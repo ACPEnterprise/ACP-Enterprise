@@ -3,7 +3,8 @@
 ## Immutable candidate
 
 - Branch: `work/om1a-merchant-payment-processing-18`
-- Application candidate: `a973cb94e9c3b47ea7811f2b7e5568ea6b2c7482`
+- Application candidate: `3243db5e43e12a561fb0a03c4482f0853fd003ab`
+- Merchant implementation commit: `a973cb94e9c3b47ea7811f2b7e5568ea6b2c7482`
 - Parent revenue-cycle handoff: `46add3cd97682710cc08242f38a7642cdb4c6cfa`
 - Preserved revenue-cycle implementation: `1f0eba92f2b1dcb1ad96ddcb488311c74427614b`
 - Preserved original bounded revenue candidate: `8c620d396f2ffa7fa630c5eecc6de78cfdfd7903`
@@ -44,10 +45,11 @@ qualification were synthetic and confined to disposable databases.
 - Backend merchant-focused rerun after the RLS route correction: `6 passed`.
 - Repository Ruff: PASS, zero findings.
 - Repository Ruff format: PASS, `1668 files already formatted`.
-- MyPy on all 13 changed backend source files: PASS, zero findings.
-- Full repository MyPy: three pre-existing findings remain in unchanged
-  `backend/app/business_economics/native_evidence.py` lines 227, 230, and 231.
-  They are not merchant-candidate regressions and were not changed here.
+- MyPy on all 13 merchant-changed backend source files: PASS, zero findings.
+- Full repository MyPy: PASS, zero findings across `1044` source files. The
+  candidate includes a behavior-neutral local narrowing for optional Invoice
+  Job lineage that cleared the three prior economics findings; its focused
+  native-evidence regression is `2 passed`.
 - Frontend: `173` test files / `808` tests PASS; lint PASS; build PASS (`2741`
   transformed modules).
 - Mobile: `20` suites / `163` tests PASS; typecheck and lint PASS.
@@ -105,8 +107,7 @@ path is not production credential lifecycle authority.
 
 1. Integrate the exact commit without modifying protected authority directly.
 2. Re-run Node `24.22.3` frontend/Mobile qualification and full integrated
-   backend gates; classify the three recorded baseline MyPy findings against the
-   integration successor.
+   backend gates.
 3. Take and independently restore a fresh database backup before migration.
 4. Upgrade through `a6c8e0g2i4k7`; verify one head, no drift, forced RLS, secret
    mounts, and runtime identity restrictions.
