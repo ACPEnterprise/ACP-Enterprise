@@ -38,6 +38,7 @@ export function EstimateDecisionControls({
   const [customerComment, setCustomerComment] = useState("");
   const [evidenceReference, setEvidenceReference] = useState("");
   const [rejectionReason, setRejectionReason] = useState("");
+  const [signatureConsent, setSignatureConsent] = useState(false);
   const [jobTypeCode, setJobTypeCode] = useState("");
   const [reportedProblem, setReportedProblem] = useState("");
   const [mode, setMode] = useState<"approve" | "reject" | null>(null);
@@ -79,6 +80,9 @@ export function EstimateDecisionControls({
         customer_comment: customerComment || undefined,
         evidence_reference: evidenceReference || undefined,
         rejection_reason: mode === "reject" ? rejectionReason : undefined,
+        signature_method:
+          mode === "approve" && signatureConsent ? "typed_name" : undefined,
+        electronic_signature_consent: mode === "approve" && signatureConsent,
       },
     });
   };
@@ -129,7 +133,7 @@ export function EstimateDecisionControls({
         ? mutations.convert.error
         : mutations.revise.isError
           ? mutations.revise.error
-        : null;
+          : null;
   return (
     <section
       className="space-y-3 border-t border-stroke pt-4"
@@ -137,7 +141,11 @@ export function EstimateDecisionControls({
     >
       <div className="flex flex-wrap gap-2">
         {!["approved", "accepted", "cancelled"].includes(estimate.status) && (
-          <Button variant="outline" disabled={busy} onClick={() => setRevising(true)}>
+          <Button
+            variant="outline"
+            disabled={busy}
+            onClick={() => setRevising(true)}
+          >
             Revise customer presentation
           </Button>
         )}
@@ -185,23 +193,46 @@ export function EstimateDecisionControls({
           onSubmit={revise}
         >
           <Alert className="sm:col-span-2">
-            This creates a new immutable revision. Existing sealed service lines and prices are retained.
+            This creates a new immutable revision. Existing sealed service lines
+            and prices are retained.
           </Alert>
           <Field label="Proposal title">
-            <Input value={revisionTitle} onChange={(event) => setRevisionTitle(event.target.value)} required />
+            <Input
+              value={revisionTitle}
+              onChange={(event) => setRevisionTitle(event.target.value)}
+              required
+            />
           </Field>
           <Field label="Expiration (optional)">
-            <Input type="datetime-local" value={revisionExpiry} onChange={(event) => setRevisionExpiry(event.target.value)} />
+            <Input
+              type="datetime-local"
+              value={revisionExpiry}
+              onChange={(event) => setRevisionExpiry(event.target.value)}
+            />
           </Field>
           <Field label="Customer message (optional)">
-            <Textarea value={revisionMessage} onChange={(event) => setRevisionMessage(event.target.value)} />
+            <Textarea
+              value={revisionMessage}
+              onChange={(event) => setRevisionMessage(event.target.value)}
+            />
           </Field>
           <Field label="Terms (optional)">
-            <Textarea value={revisionTerms} onChange={(event) => setRevisionTerms(event.target.value)} />
+            <Textarea
+              value={revisionTerms}
+              onChange={(event) => setRevisionTerms(event.target.value)}
+            />
           </Field>
           <div className="flex gap-2 sm:col-span-2">
-            <Button type="submit" loading={mutations.revise.isPending}>Create revised Draft</Button>
-            <Button type="button" variant="ghost" onClick={() => setRevising(false)}>Cancel</Button>
+            <Button type="submit" loading={mutations.revise.isPending}>
+              Create revised Draft
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setRevising(false)}
+            >
+              Cancel
+            </Button>
           </div>
         </form>
       )}
@@ -246,6 +277,22 @@ export function EstimateDecisionControls({
               />
             </Field>
           )}
+          {mode === "approve" && (
+            <label className="flex items-start gap-3 rounded-lg border border-stroke p-3 text-sm sm:col-span-2">
+              <input
+                className="mt-1"
+                type="checkbox"
+                checked={signatureConsent}
+                onChange={(event) => setSignatureConsent(event.target.checked)}
+              />
+              <span>
+                The named customer typed their name, reviewed this exact
+                Estimate revision, consented to electronic records, and intended
+                this approval as their electronic signature. Leave unchecked
+                when recording separate sanctioned evidence.
+              </span>
+            </label>
+          )}
           <div className="flex gap-2 sm:col-span-2">
             <Button type="submit" loading={mutations.decide.isPending}>
               Confirm {mode === "approve" ? "acceptance" : "rejection"}
@@ -259,41 +306,48 @@ export function EstimateDecisionControls({
       {estimate.conversion ? (
         <Alert variant="success">
           Converted to Job{" "}
-          <Link className="font-semibold underline" to={`/jobs/${estimate.conversion.job_id}`}>
+          <Link
+            className="font-semibold underline"
+            to={`/jobs/${estimate.conversion.job_id}`}
+          >
             {estimate.conversion.job_number}
           </Link>
           . The sold Estimate snapshot remains preserved.
         </Alert>
-      ) : estimate.status === "approved" && (
-        <div className="grid gap-3 rounded-lg border border-stroke p-4 sm:grid-cols-2">
-          {!estimate.service_location_id && (
-            <Alert className="sm:col-span-2" variant="warning" role="alert">
-              Select a Service Location on a revised Estimate before converting it to a Job. The approved sold snapshot remains unchanged.
-            </Alert>
-          )}
-          <Field label="Job type code (optional)">
-            <Input
-              value={jobTypeCode}
-              onChange={(event) => setJobTypeCode(event.target.value)}
-            />
-          </Field>
-          <Field label="Customer-reported problem (optional)">
-            <Textarea
-              value={reportedProblem}
-              onChange={(event) => setReportedProblem(event.target.value)}
-            />
-          </Field>
-          <div className="sm:col-span-2">
-            <Button
-              type="button"
-              loading={mutations.convert.isPending}
-              disabled={!estimate.service_location_id}
-              onClick={convert}
-            >
-              Convert approved Estimate to Job
-            </Button>
+      ) : (
+        estimate.status === "approved" && (
+          <div className="grid gap-3 rounded-lg border border-stroke p-4 sm:grid-cols-2">
+            {!estimate.service_location_id && (
+              <Alert className="sm:col-span-2" variant="warning" role="alert">
+                Select a Service Location on a revised Estimate before
+                converting it to a Job. The approved sold snapshot remains
+                unchanged.
+              </Alert>
+            )}
+            <Field label="Job type code (optional)">
+              <Input
+                value={jobTypeCode}
+                onChange={(event) => setJobTypeCode(event.target.value)}
+              />
+            </Field>
+            <Field label="Customer-reported problem (optional)">
+              <Textarea
+                value={reportedProblem}
+                onChange={(event) => setReportedProblem(event.target.value)}
+              />
+            </Field>
+            <div className="sm:col-span-2">
+              <Button
+                type="button"
+                loading={mutations.convert.isPending}
+                disabled={!estimate.service_location_id}
+                onClick={convert}
+              >
+                Convert approved Estimate to Job
+              </Button>
+            </div>
           </div>
-        </div>
+        )
       )}
       {mutations.convert.data && (
         <Alert variant="success">
@@ -308,9 +362,10 @@ export function EstimateDecisionControls({
         </Alert>
       )}
       <p className="text-xs text-content-muted">
-        These controls record explicit Customer evidence. They do not send
-        communications, infer a decision, or claim legal-signature validity. Use
-        only evidence permitted by owner-approved policy.
+        These controls do not send communications or infer a decision. A checked
+        electronic-signature consent creates digest-bound audit evidence; an
+        unchecked decision remains operator-recorded evidence only. Use only
+        evidence permitted by owner-approved policy.
       </p>
     </section>
   );

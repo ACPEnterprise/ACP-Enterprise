@@ -44,6 +44,8 @@ class DecisionInput(TransitionInput):
     customer_comment: str | None = Field(default=None, max_length=4000)
     rejection_reason: str | None = Field(default=None, max_length=4000)
     evidence_reference: str | None = Field(default=None, max_length=500)
+    signature_method: str | None = Field(default=None, pattern=r"^typed_name$")
+    electronic_signature_consent: bool = False
 
 
 class ConversionInput(EstimateSchema):

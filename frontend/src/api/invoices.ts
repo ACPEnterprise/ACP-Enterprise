@@ -1,6 +1,7 @@
 import { apiClient } from "./client";
 import type {
   CreateInvoiceInput,
+  CreateDirectInvoiceInput,
   Invoice,
   InvoiceMutationInput,
   InvoiceWorkspaceFilters,
@@ -11,6 +12,9 @@ import type {
   ManualPaymentInput,
   ManualPaymentResult,
   ReceivablesSummary,
+  RevenueDocument,
+  PaymentReceiptDocument,
+  PostingPreview,
 } from "../types/invoices";
 
 const root = "/api/v1/invoices";
@@ -90,6 +94,23 @@ export async function createInvoice(
   return (await apiClient.post<Invoice>(root, input)).data;
 }
 
+export async function createDirectInvoice(
+  input: CreateDirectInvoiceInput,
+): Promise<Invoice> {
+  return (await apiClient.post<Invoice>(`${root}/direct`, input)).data;
+}
+
+export async function getRevenueDocument(id: string): Promise<RevenueDocument> {
+  return (
+    await apiClient.get<RevenueDocument>(`${root}/${id}/customer-document`)
+  ).data;
+}
+
+export async function getPostingPreview(id: string): Promise<PostingPreview> {
+  return (await apiClient.get<PostingPreview>(`${root}/${id}/posting-preview`))
+    .data;
+}
+
 export async function issueInvoice(
   id: string,
   input: InvoiceMutationInput,
@@ -141,4 +162,15 @@ export async function getManualPaymentHistory(
 ): Promise<ManualPayment[]> {
   return (await apiClient.get<ManualPayment[]>(`${root}/${id}/manual-payments`))
     .data;
+}
+
+export async function getPaymentReceiptDocument(
+  invoiceId: string,
+  paymentId: string,
+): Promise<PaymentReceiptDocument> {
+  return (
+    await apiClient.get<PaymentReceiptDocument>(
+      `${root}/${invoiceId}/manual-payments/${paymentId}/customer-receipt`,
+    )
+  ).data;
 }

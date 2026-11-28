@@ -287,6 +287,10 @@ class EstimateRepository:
                 customer_comment=decision.customer_comment,
                 rejection_reason=decision.rejection_reason,
                 evidence_reference=decision.evidence_reference,
+                signature_method=decision.signature_method,
+                electronic_signature_consent=decision.electronic_signature_consent,
+                signature_digest=decision.signature_digest,
+                signed_at=decision.signed_at,
                 occurred_at=decision.occurred_at,
             )
             if decision is not None

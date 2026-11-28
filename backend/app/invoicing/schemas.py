@@ -19,6 +19,41 @@ class CreateInvoiceInput(InvoiceSchema):
     idempotency_key: str = Field(min_length=1, max_length=160)
 
 
+class DirectInvoiceLineInput(InvoiceSchema):
+    line_type: Literal["service", "material", "other"]
+    pricing_method: Literal["flat_rate", "custom"]
+    title: str = Field(min_length=1, max_length=240)
+    description: str = Field(min_length=1, max_length=4000)
+    quantity: Decimal = Field(gt=0, max_digits=18, decimal_places=6)
+    unit_price: Decimal = Field(ge=0, max_digits=18, decimal_places=4)
+    taxable: bool = False
+    tax_classification_id: UUID | None = None
+
+
+class CreateDirectInvoiceInput(InvoiceSchema):
+    branch_id: UUID
+    customer_id: UUID
+    service_location_id: UUID
+    job_id: UUID | None = None
+    parent_invoice_id: UUID | None = None
+    workflow_type: Literal[
+        "residential_service", "commercial_service", "new_construction"
+    ]
+    billing_type: Literal["standard", "deposit", "progress", "final", "change_order"]
+    payment_terms_code: Literal[
+        "due_on_receipt", "net_15", "net_30", "net_45", "net_60", "custom"
+    ]
+    contract_reference: str | None = Field(default=None, max_length=160)
+    billing_sequence: int | None = Field(default=None, ge=1)
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    due_date: date
+    terms: str = Field(min_length=1, max_length=8000)
+    discount_type: Literal["fixed", "percentage"] | None = None
+    discount_value: Decimal | None = Field(default=None, ge=0)
+    lines: tuple[DirectInvoiceLineInput, ...] = Field(min_length=1, max_length=100)
+    idempotency_key: str = Field(min_length=8, max_length=160)
+
+
 class MutationInput(InvoiceSchema):
     branch_id: UUID
     expected_version: int = Field(ge=1)
@@ -65,15 +100,39 @@ class ManualPaymentResult(InvoiceSchema):
     payment: ManualPaymentItem
 
 
+class PaymentReceiptDocumentItem(InvoiceSchema):
+    document_type: Literal["payment_receipt"]
+    document_number: str
+    document_digest: str
+    invoice_id: UUID
+    invoice_number: str
+    customer_name: str
+    payment_method: str
+    reference_label: str
+    amount: Decimal
+    currency: str
+    occurred_at: datetime
+    settlement_state: Literal["not_asserted"]
+    accounting_state: Literal["not_posted"]
+    evidence_notice: str
+
+
 class InvoiceItem(InvoiceSchema):
     id: UUID
     company_id: UUID
     branch_id: UUID
     customer_id: UUID
     service_location_id: UUID
-    job_id: UUID
+    job_id: UUID | None
     estimate_id: UUID | None
     estimate_revision_id: UUID | None
+    parent_invoice_id: UUID | None
+    source_type: str
+    workflow_type: str
+    billing_type: str
+    payment_terms_code: str
+    contract_reference: str | None
+    billing_sequence: int | None
     invoice_number: str
     status: str
     accounting_status: str
@@ -103,7 +162,7 @@ class InvoiceWorkspaceItem(InvoiceSchema):
     customer_display_name: str
     service_location_id: UUID
     service_location_label: str
-    job_id: UUID
+    job_id: UUID | None
     job_number: str
     estimate_id: UUID | None
     invoice_number: str
@@ -122,6 +181,59 @@ class InvoiceWorkspaceItem(InvoiceSchema):
     last_ar_activity_at: datetime | None
     legacy_evidence_missing: bool
     version: int
+
+
+class RevenueDocumentLine(InvoiceSchema):
+    position: int
+    line_type: str
+    pricing_method: str
+    title: str
+    description: str
+    quantity: Decimal
+    unit_price: Decimal
+    line_total: Decimal
+    tax_amount: Decimal
+
+
+class RevenueDocumentItem(InvoiceSchema):
+    document_type: Literal["invoice", "payment_receipt"]
+    document_number: str
+    document_digest: str
+    generated_at: datetime
+    customer_name: str
+    service_location: str
+    status: str
+    currency: str
+    issue_date: date
+    due_date: date
+    terms: str
+    workflow_type: str
+    billing_type: str
+    subtotal_amount: Decimal
+    discount_amount: Decimal
+    tax_amount: Decimal
+    total_amount: Decimal
+    open_amount: Decimal
+    lines: tuple[RevenueDocumentLine, ...]
+    evidence_notice: str
+
+
+class PostingPreviewLine(InvoiceSchema):
+    account_role: str
+    debit: Decimal
+    credit: Decimal
+    source: str
+
+
+class PostingPreviewItem(InvoiceSchema):
+    invoice_id: UUID
+    currency: str
+    preview_only: Literal[True]
+    balanced: bool
+    debit_total: Decimal
+    credit_total: Decimal
+    lines: tuple[PostingPreviewLine, ...]
+    reconciliation_exceptions: tuple[str, ...]
 
 
 class ReceivablesAgingBucket(InvoiceSchema):

@@ -8,7 +8,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database.session import get_database_session
 from app.invoicing.contracts import (
     AmountMutation,
+    CreateDirectInvoice,
     CreateFromEstimate,
+    DirectInvoiceLine,
     InvoiceMutation,
     PaymentApplication,
     RecordManualPayment,
@@ -16,6 +18,7 @@ from app.invoicing.contracts import (
 from app.invoicing.errors import InvoiceConflict, InvoiceError, InvoiceNotFound
 from app.invoicing.schemas import (
     AmountInput,
+    CreateDirectInvoiceInput,
     CreateInvoiceInput,
     CustomerBalanceItem,
     InvoiceCandidateItem,
@@ -26,7 +29,10 @@ from app.invoicing.schemas import (
     ManualPaymentResult,
     MutationInput,
     PaymentApplicationInput,
+    PaymentReceiptDocumentItem,
+    PostingPreviewItem,
     ReceivablesSummary,
+    RevenueDocumentItem,
 )
 from app.invoicing.service import invoice_service
 from app.platform.permissions.authorization import AuthorizationContext
@@ -230,6 +236,30 @@ async def get_invoice(invoice_id: UUID, context: Read, session: Session) -> Invo
     return InvoiceItem.model_validate(row)
 
 
+@router.get("/{invoice_id}/customer-document", response_model=RevenueDocumentItem)
+async def customer_document(
+    invoice_id: UUID, context: Read, session: Session
+) -> RevenueDocumentItem:
+    row = await invoice_service.customer_document(
+        session, context.company.id, context.authorized_branch_ids, invoice_id
+    )
+    if row is None:
+        raise _error(InvoiceNotFound("Invoice was not found."))
+    return RevenueDocumentItem.model_validate(row)
+
+
+@router.get("/{invoice_id}/posting-preview", response_model=PostingPreviewItem)
+async def posting_preview(
+    invoice_id: UUID, context: Read, session: Session
+) -> PostingPreviewItem:
+    row = await invoice_service.posting_preview(
+        session, context.company.id, context.authorized_branch_ids, invoice_id
+    )
+    if row is None:
+        raise _error(InvoiceNotFound("Invoice was not found."))
+    return PostingPreviewItem.model_validate(row)
+
+
 @router.post("", response_model=InvoiceItem, status_code=status.HTTP_201_CREATED)
 async def create_invoice(
     payload: CreateInvoiceInput, context: Manage, session: Session
@@ -242,6 +272,43 @@ async def create_invoice(
                 company_id=context.company.id,
                 actor_user_id=context.user.id,
                 **payload.model_dump(),
+            ),
+        )
+        return InvoiceItem.model_validate(row)
+    except InvoiceError as error:
+        raise _error(error) from error
+
+
+@router.post("/direct", response_model=InvoiceItem, status_code=status.HTTP_201_CREATED)
+async def create_direct_invoice(
+    payload: CreateDirectInvoiceInput, context: Manage, session: Session
+) -> InvoiceItem:
+    _branch(context, payload.branch_id)
+    try:
+        row = await invoice_service.create_direct(
+            session,
+            CreateDirectInvoice(
+                company_id=context.company.id,
+                actor_user_id=context.user.id,
+                branch_id=payload.branch_id,
+                customer_id=payload.customer_id,
+                service_location_id=payload.service_location_id,
+                job_id=payload.job_id,
+                parent_invoice_id=payload.parent_invoice_id,
+                workflow_type=payload.workflow_type,
+                billing_type=payload.billing_type,
+                payment_terms_code=payload.payment_terms_code,
+                contract_reference=payload.contract_reference,
+                billing_sequence=payload.billing_sequence,
+                currency=payload.currency,
+                due_date=payload.due_date,
+                terms=payload.terms,
+                discount_type=payload.discount_type,
+                discount_value=payload.discount_value,
+                lines=tuple(
+                    DirectInvoiceLine(**line.model_dump()) for line in payload.lines
+                ),
+                idempotency_key=payload.idempotency_key,
             ),
         )
         return InvoiceItem.model_validate(row)
@@ -379,6 +446,28 @@ async def manual_payment_history(
         invoice_id,
     )
     return tuple(ManualPaymentItem.model_validate(row) for row in rows)
+
+
+@router.get(
+    "/{invoice_id}/manual-payments/{payment_id}/customer-receipt",
+    response_model=PaymentReceiptDocumentItem,
+)
+async def payment_receipt_document(
+    invoice_id: UUID,
+    payment_id: UUID,
+    context: PaymentHistoryRead,
+    session: Session,
+) -> PaymentReceiptDocumentItem:
+    row = await invoice_service.payment_receipt_document(
+        session,
+        context.company.id,
+        context.authorized_branch_ids,
+        invoice_id,
+        payment_id,
+    )
+    if row is None:
+        raise _error(InvoiceNotFound("Payment receipt was not found."))
+    return PaymentReceiptDocumentItem.model_validate(row)
 
 
 @router.post("/{invoice_id}/payment-applications/reverse", response_model=InvoiceItem)

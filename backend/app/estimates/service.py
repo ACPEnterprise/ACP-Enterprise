@@ -511,6 +511,10 @@ class EstimateService:
             raise EstimateValidationError(
                 "Customer approval cannot include a rejection reason."
             )
+        if bool(spec.signature_method) != spec.electronic_signature_consent:
+            raise EstimateValidationError(
+                "Electronic approval requires both typed-signature method and consent."
+            )
         return await self._decide(session, spec=spec, decision="approved")
 
     async def reject(
@@ -611,6 +615,28 @@ class EstimateService:
                     f"Estimate cannot transition from {estimate.status} to {decision}."
                 )
             revision = await self._current_revision(session, estimate=estimate)
+            signature_digest = (
+                hashlib.sha256(
+                    json.dumps(
+                        {
+                            "estimate_id": str(estimate.id),
+                            "revision_id": str(revision.id),
+                            "decision": decision,
+                            "customer_name": spec.customer_name.strip(),
+                            "customer_email": spec.customer_email,
+                            "signature_method": spec.signature_method,
+                            "electronic_signature_consent": (
+                                spec.electronic_signature_consent
+                            ),
+                            "occurred_at": spec.occurred_at.isoformat(),
+                        },
+                        sort_keys=True,
+                        separators=(",", ":"),
+                    ).encode()
+                ).hexdigest()
+                if spec.signature_method and spec.electronic_signature_consent
+                else None
+            )
             customer_decision = EstimateCustomerDecision(
                 id=uuid4(),
                 company_id=estimate.company_id,
@@ -624,6 +650,10 @@ class EstimateService:
                 if spec.rejection_reason
                 else None,
                 evidence_reference=spec.evidence_reference,
+                signature_method=spec.signature_method,
+                electronic_signature_consent=spec.electronic_signature_consent,
+                signature_digest=signature_digest,
+                signed_at=spec.occurred_at if signature_digest else None,
                 recorded_by_user_id=spec.actor_user_id,
                 occurred_at=spec.occurred_at,
                 created_at=datetime.now(timezone.utc),
@@ -644,7 +674,11 @@ class EstimateService:
                     else EventType.ESTIMATE_REJECTED
                 ),
                 reason=f"Estimate {decision}",
-                extra_payload={"decision_id": str(customer_decision.id)},
+                extra_payload={
+                    "decision_id": str(customer_decision.id),
+                    "signature_digest": signature_digest,
+                    "electronic_signature_consent": (spec.electronic_signature_consent),
+                },
             )
         return await self._reload(
             session, company_id=spec.company_id, estimate_id=spec.estimate_id

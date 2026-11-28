@@ -50,6 +50,10 @@ export interface Estimate {
     customer_email: string | null;
     customer_comment: string | null;
     evidence_reference: string | null;
+    signature_method?: "typed_name" | null;
+    electronic_signature_consent?: boolean;
+    signature_digest?: string | null;
+    signed_at?: string | null;
     occurred_at: string;
   } | null;
   conversion?: EstimateConversion | null;
@@ -80,6 +84,8 @@ export interface EstimateDecisionInput extends EstimateTransitionInput {
   customer_comment?: string;
   rejection_reason?: string;
   evidence_reference?: string;
+  signature_method?: "typed_name";
+  electronic_signature_consent?: boolean;
 }
 
 export interface EstimateConversionInput {

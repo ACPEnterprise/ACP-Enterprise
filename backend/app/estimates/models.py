@@ -442,6 +442,12 @@ class EstimateCustomerDecision(Base):
     customer_comment: Mapped[str | None] = mapped_column(Text)
     rejection_reason: Mapped[str | None] = mapped_column(Text)
     evidence_reference: Mapped[str | None] = mapped_column(String(240))
+    signature_method: Mapped[str | None] = mapped_column(String(32))
+    electronic_signature_consent: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default="false"
+    )
+    signature_digest: Mapped[str | None] = mapped_column(String(64))
+    signed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     recorded_by_user_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True),
         ForeignKey("users.id", ondelete="RESTRICT"),

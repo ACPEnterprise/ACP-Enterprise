@@ -82,6 +82,12 @@ class Invoice(Base):
             name="fk_invoices_estimate",
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "parent_invoice_id"],
+            ["invoices.company_id", "invoices.id"],
+            name="fk_invoices_parent_invoice",
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "(identity_origin = 'native' AND invoice_number ~ '^INV-[0-9]{6,}$') "
             "OR (identity_origin = 'grandfathered_legacy' "
@@ -103,6 +109,30 @@ class Invoice(Base):
         CheckConstraint("currency ~ '^[A-Z]{3}$'", name="ck_invoices_currency"),
         CheckConstraint("version >= 1", name="ck_invoices_version"),
         CheckConstraint(
+            "source_type IN ('estimate','direct')",
+            name="ck_invoices_source_type",
+        ),
+        CheckConstraint(
+            "workflow_type IN ('residential_service','commercial_service','new_construction')",
+            name="ck_invoices_workflow_type",
+        ),
+        CheckConstraint(
+            "billing_type IN ('standard','deposit','progress','final','change_order')",
+            name="ck_invoices_billing_type",
+        ),
+        CheckConstraint(
+            "payment_terms_code IN ('due_on_receipt','net_15','net_30','net_45','net_60','custom')",
+            name="ck_invoices_payment_terms_code",
+        ),
+        CheckConstraint(
+            "billing_sequence IS NULL OR billing_sequence >= 1",
+            name="ck_invoices_billing_sequence",
+        ),
+        CheckConstraint(
+            "(billing_type = 'change_order' AND parent_invoice_id IS NOT NULL) OR billing_type <> 'change_order'",
+            name="ck_invoices_change_order_parent",
+        ),
+        CheckConstraint(
             "subtotal_amount >= 0 AND discount_amount >= 0 AND taxable_basis >= 0 AND tax_amount >= 0 AND total_amount >= 0 AND open_amount >= 0",
             name="ck_invoices_amounts",
         ),
@@ -113,6 +143,12 @@ class Invoice(Base):
         UniqueConstraint("company_id", "id", name="uq_invoices_company_id"),
         UniqueConstraint(
             "company_id", "estimate_revision_id", name="uq_invoices_estimate_revision"
+        ),
+        UniqueConstraint(
+            "company_id",
+            "contract_reference",
+            "billing_sequence",
+            name="uq_invoices_contract_billing_sequence",
         ),
         Index(
             "ix_invoices_company_branch_status_due",
@@ -143,9 +179,27 @@ class Invoice(Base):
     service_location_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), nullable=False
     )
-    job_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    job_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     estimate_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     estimate_revision_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    parent_invoice_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    source_type: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="estimate", server_default="estimate"
+    )
+    workflow_type: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="residential_service",
+        server_default="residential_service",
+    )
+    billing_type: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="standard", server_default="standard"
+    )
+    payment_terms_code: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="custom", server_default="custom"
+    )
+    contract_reference: Mapped[str | None] = mapped_column(String(160))
+    billing_sequence: Mapped[int | None] = mapped_column(Integer)
     invoice_number: Mapped[str] = mapped_column(String(40), nullable=False)
     identity_origin: Mapped[str] = mapped_column(
         String(32), nullable=False, default="native", server_default="native"
@@ -203,6 +257,14 @@ class InvoiceLine(Base):
             "discount_allocation >= 0 AND discounted_basis >= 0 AND tax_amount >= 0",
             name="ck_invoice_lines_calculations",
         ),
+        CheckConstraint(
+            "line_type IN ('service','material','other')",
+            name="ck_invoice_lines_type",
+        ),
+        CheckConstraint(
+            "pricing_method IN ('flat_rate','custom')",
+            name="ck_invoice_lines_pricing_method",
+        ),
         UniqueConstraint(
             "company_id", "invoice_id", "position", name="uq_invoice_lines_position"
         ),
@@ -222,6 +284,12 @@ class InvoiceLine(Base):
     estimate_line_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     snapshot_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     snapshot_digest: Mapped[str | None] = mapped_column(String(64))
+    line_type: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="service", server_default="service"
+    )
+    pricing_method: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="flat_rate", server_default="flat_rate"
+    )
     position: Mapped[int] = mapped_column(Integer, nullable=False)
     title: Mapped[str] = mapped_column(String(240), nullable=False)
     description: Mapped[str] = mapped_column(Text, nullable=False)

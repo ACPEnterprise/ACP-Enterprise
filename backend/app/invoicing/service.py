@@ -3,6 +3,7 @@ import json
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from typing import cast as type_cast
 from uuid import UUID, uuid4
 
 from sqlalchemy import String, and_, cast, func, or_, select, text
@@ -18,12 +19,14 @@ from app.estimates.models import (
     EstimateLineItem,
     EstimateRevision,
 )
+from app.estimates.pricing import PricingLine, calculate
 from app.events.models import BusinessEvent
 from app.events.schemas import BusinessEventCreate
 from app.events.service import BusinessEventService
 from app.events.types import EventType
 from app.invoicing.contracts import (
     AmountMutation,
+    CreateDirectInvoice,
     CreateFromEstimate,
     InvoiceMutation,
     PaymentApplication,
@@ -49,6 +52,8 @@ from app.invoicing.source_classification import (
 )
 from app.jobs.models import Job
 from app.payments.models import PaymentReceipt
+from app.price_book.models import PriceBookTaxClassification
+from app.tax_policy.models import OperationalTaxPolicy
 
 CENT = Decimal("0.01")
 
@@ -88,6 +93,299 @@ def _digest(value: object) -> str:
 
 
 class InvoiceService:
+    async def create_direct(
+        self, session: AsyncSession, spec: CreateDirectInvoice
+    ) -> Invoice:
+        """Create a native draft without fabricating Estimate or Job authority."""
+        canonical_lines = tuple(
+            {
+                "line_type": line.line_type,
+                "pricing_method": line.pricing_method,
+                "title": line.title.strip(),
+                "description": line.description.strip(),
+                "quantity": line.quantity,
+                "unit_price": line.unit_price,
+                "taxable": line.taxable,
+                "tax_classification_id": line.tax_classification_id,
+            }
+            for line in spec.lines
+        )
+        request = _digest(
+            {
+                "operation": "create_direct",
+                **{
+                    key: value
+                    for key, value in asdict(spec).items()
+                    if key not in {"actor_user_id", "lines"}
+                },
+                "lines": canonical_lines,
+            }
+        )
+        async with session.begin():
+            replay = await self._replay(
+                session, spec.company_id, spec.idempotency_key, "create_direct", request
+            )
+            if replay:
+                return replay
+            customer = await session.scalar(
+                select(Customer).where(
+                    Customer.company_id == spec.company_id,
+                    Customer.id == spec.customer_id,
+                )
+            )
+            location = await session.scalar(
+                select(ServiceLocation).where(
+                    ServiceLocation.id == spec.service_location_id,
+                    ServiceLocation.customer_id == spec.customer_id,
+                )
+            )
+            if customer is None or location is None:
+                raise InvoiceNotFound("Customer service location was not found.")
+            job: Job | None = None
+            if spec.job_id is not None:
+                job = await session.scalar(
+                    select(Job).where(
+                        Job.company_id == spec.company_id,
+                        Job.branch_id == spec.branch_id,
+                        Job.id == spec.job_id,
+                        Job.customer_id == spec.customer_id,
+                        Job.service_location_id == spec.service_location_id,
+                    )
+                )
+                if job is None:
+                    raise InvoiceNotFound("Related Job was not found.")
+            parent: Invoice | None = None
+            if spec.parent_invoice_id is not None:
+                parent = await session.scalar(
+                    select(Invoice).where(
+                        Invoice.company_id == spec.company_id,
+                        Invoice.branch_id == spec.branch_id,
+                        Invoice.id == spec.parent_invoice_id,
+                        Invoice.customer_id == spec.customer_id,
+                        Invoice.service_location_id == spec.service_location_id,
+                    )
+                )
+                if parent is None:
+                    raise InvoiceNotFound("Parent Invoice was not found.")
+            if spec.billing_type == "change_order" and parent is None:
+                raise InvoiceValidation("A change order requires a parent Invoice.")
+            if spec.billing_type in {"progress", "final", "change_order"} and (
+                not spec.contract_reference or spec.billing_sequence is None
+            ):
+                raise InvoiceValidation(
+                    "Progress, final, and change-order billing require contract and sequence evidence."
+                )
+            if spec.contract_reference and spec.billing_sequence is not None:
+                existing_stage = await session.scalar(
+                    select(Invoice).where(
+                        Invoice.company_id == spec.company_id,
+                        Invoice.contract_reference == spec.contract_reference.strip(),
+                        Invoice.billing_sequence == spec.billing_sequence,
+                    )
+                )
+                if existing_stage is not None:
+                    raise InvoiceConflict(
+                        "Contract billing sequence already has Invoice authority."
+                    )
+            if not spec.lines or any(
+                not line.title.strip()
+                or not line.description.strip()
+                or line.quantity <= 0
+                or line.unit_price < 0
+                or (line.pricing_method == "flat_rate" and line.quantity != Decimal(1))
+                or (line.taxable != (line.tax_classification_id is not None))
+                for line in spec.lines
+            ):
+                raise InvoiceValidation("Direct Invoice line authority is invalid.")
+            issue_date = datetime.now(timezone.utc).date()
+            expected_days = {
+                "due_on_receipt": 0,
+                "net_15": 15,
+                "net_30": 30,
+                "net_45": 45,
+                "net_60": 60,
+            }.get(spec.payment_terms_code)
+            if spec.due_date < issue_date or (
+                expected_days is not None
+                and spec.due_date != issue_date + timedelta(days=expected_days)
+            ):
+                raise InvoiceValidation(
+                    "Due date conflicts with selected payment terms."
+                )
+            resolved_policies: list[OperationalTaxPolicy | None] = []
+            pricing_lines: list[PricingLine] = []
+            effective_at = datetime.now(timezone.utc)
+            for position, line in enumerate(spec.lines, start=1):
+                policy: OperationalTaxPolicy | None = None
+                if line.taxable and line.tax_classification_id is not None:
+                    classification = await session.scalar(
+                        select(PriceBookTaxClassification).where(
+                            PriceBookTaxClassification.company_id == spec.company_id,
+                            PriceBookTaxClassification.id == line.tax_classification_id,
+                            PriceBookTaxClassification.taxable.is_(True),
+                            PriceBookTaxClassification.status == "active",
+                        )
+                    )
+                    if classification is None:
+                        raise InvoiceValidation(
+                            "Taxable custom lines require an active tenant-scoped tax classification."
+                        )
+                    candidates = tuple(
+                        (
+                            await session.scalars(
+                                select(OperationalTaxPolicy)
+                                .where(
+                                    OperationalTaxPolicy.company_id == spec.company_id,
+                                    OperationalTaxPolicy.tax_classification_id
+                                    == line.tax_classification_id,
+                                    OperationalTaxPolicy.currency == spec.currency,
+                                    OperationalTaxPolicy.effective_at <= effective_at,
+                                    or_(
+                                        OperationalTaxPolicy.expires_at.is_(None),
+                                        OperationalTaxPolicy.expires_at > effective_at,
+                                    ),
+                                    or_(
+                                        OperationalTaxPolicy.branch_id
+                                        == spec.branch_id,
+                                        OperationalTaxPolicy.branch_id.is_(None),
+                                    ),
+                                )
+                                .order_by(
+                                    OperationalTaxPolicy.branch_id.desc().nullslast(),
+                                    OperationalTaxPolicy.effective_at.desc(),
+                                )
+                            )
+                        ).all()
+                    )
+                    if not candidates:
+                        raise InvoiceValidation(
+                            "No effective operational tax policy exists for a taxable custom line."
+                        )
+                    preferred_branch = candidates[0].branch_id
+                    same_scope = tuple(
+                        candidate
+                        for candidate in candidates
+                        if candidate.branch_id == preferred_branch
+                        and candidate.effective_at == candidates[0].effective_at
+                    )
+                    if len(same_scope) != 1:
+                        raise InvoiceValidation("Tax policy resolution is ambiguous.")
+                    policy = candidates[0]
+                resolved_policies.append(policy)
+                pricing_lines.append(
+                    PricingLine(
+                        key=UUID(
+                            _digest(
+                                {
+                                    "position": position,
+                                    "line": canonical_lines[position - 1],
+                                }
+                            )[:32]
+                        ),
+                        amount=line.quantity * line.unit_price,
+                        taxable=line.taxable,
+                        rate_basis_points=policy.rate_basis_points if policy else 0,
+                        tax_policy_id=policy.id if policy else None,
+                        tax_policy_version=policy.version if policy else None,
+                    )
+                )
+            try:
+                pricing = calculate(
+                    tuple(pricing_lines), spec.discount_type, spec.discount_value
+                )
+            except ValueError as error:
+                raise InvoiceValidation(str(error)) from error
+            invoice = Invoice(
+                company_id=spec.company_id,
+                branch_id=spec.branch_id,
+                customer_id=spec.customer_id,
+                service_location_id=spec.service_location_id,
+                job_id=job.id if job else None,
+                estimate_id=None,
+                estimate_revision_id=None,
+                parent_invoice_id=parent.id if parent else None,
+                source_type="direct",
+                workflow_type=spec.workflow_type,
+                billing_type=spec.billing_type,
+                payment_terms_code=spec.payment_terms_code,
+                contract_reference=spec.contract_reference.strip()
+                if spec.contract_reference
+                else None,
+                billing_sequence=spec.billing_sequence,
+                invoice_number=await self._next_number(session, spec.company_id),
+                identity_origin="native",
+                status="draft",
+                accounting_status="pending",
+                currency=spec.currency,
+                issue_date=issue_date,
+                due_date=spec.due_date,
+                terms=spec.terms.strip(),
+                subtotal_amount=pricing.subtotal,
+                discount_amount=pricing.discount,
+                taxable_basis=pricing.taxable_basis,
+                tax_amount=pricing.tax,
+                total_amount=pricing.total,
+                open_amount=Decimal("0.00"),
+                calculation_digest=_digest(
+                    {
+                        "pricing": pricing,
+                        "lines": canonical_lines,
+                        "authority": "operator_configured_direct_invoice_v1",
+                    }
+                ),
+                legacy_evidence_missing=False,
+                created_by_user_id=spec.actor_user_id,
+                updated_by_user_id=spec.actor_user_id,
+            )
+            if not invoice.terms:
+                raise InvoiceValidation("Invoice terms are required.")
+            session.add(invoice)
+            await session.flush()
+            for position, (line, priced, policy) in enumerate(
+                zip(spec.lines, pricing.lines, resolved_policies, strict=True), start=1
+            ):
+                quantity = line.quantity
+                unit_price = line.unit_price
+                session.add(
+                    InvoiceLine(
+                        company_id=spec.company_id,
+                        invoice_id=invoice.id,
+                        estimate_line_id=None,
+                        snapshot_id=None,
+                        snapshot_digest=None,
+                        line_type=line.line_type,
+                        pricing_method=line.pricing_method,
+                        position=position,
+                        title=line.title.strip(),
+                        description=line.description.strip(),
+                        quantity=quantity,
+                        unit_price=unit_price,
+                        line_total=(quantity * unit_price).quantize(CENT),
+                        discount_allocation=priced.discount,
+                        discounted_basis=priced.basis,
+                        taxable=priced.taxable,
+                        tax_classification_id=line.tax_classification_id,
+                        tax_policy_id=policy.id if policy else None,
+                        tax_policy_version=policy.version if policy else None,
+                        tax_rate_basis_points=priced.rate_basis_points,
+                        tax_amount=priced.tax,
+                        currency=spec.currency,
+                        evidence={
+                            "authority": "operator_configured_direct_invoice_v1",
+                            "line_digest": _digest(canonical_lines[position - 1]),
+                            "tax_policy": "resolved_operational_tax_policy"
+                            if policy
+                            else "non_taxable",
+                        },
+                    )
+                )
+            self._idempotency(
+                session, invoice, spec.idempotency_key, "create_direct", request
+            )
+            self._event(session, invoice, EventType.INVOICE_CREATED, spec.actor_user_id)
+            await session.flush()
+            return invoice
+
     async def receivables_summary(
         self,
         session: AsyncSession,
@@ -377,6 +675,13 @@ class InvoiceService:
                 job_id=job.id,
                 estimate_id=estimate.id,
                 estimate_revision_id=revision.id,
+                parent_invoice_id=None,
+                source_type="estimate",
+                workflow_type="residential_service",
+                billing_type="standard",
+                payment_terms_code="custom",
+                contract_reference=None,
+                billing_sequence=None,
                 invoice_number=await self._next_number(session, spec.company_id),
                 identity_origin="native",
                 status="draft",
@@ -408,6 +713,8 @@ class InvoiceService:
                         estimate_line_id=line.id,
                         snapshot_id=ref.snapshot_id,
                         snapshot_digest=ref.snapshot_digest,
+                        line_type="service",
+                        pricing_method="flat_rate",
                         position=line.position,
                         title=line.title,
                         description=line.description or line.title,
@@ -771,6 +1078,62 @@ class InvoiceService:
             ).all()
         )
 
+    async def payment_receipt_document(
+        self,
+        session: AsyncSession,
+        company_id: UUID,
+        branches: frozenset[UUID],
+        invoice_id: UUID,
+        payment_id: UUID,
+    ) -> dict[str, object] | None:
+        row = (
+            await session.execute(
+                select(ManualPaymentReceipt, Invoice, Customer)
+                .join(
+                    Invoice,
+                    and_(
+                        Invoice.company_id == ManualPaymentReceipt.company_id,
+                        Invoice.id == ManualPaymentReceipt.invoice_id,
+                    ),
+                )
+                .join(
+                    Customer,
+                    and_(
+                        Customer.company_id == ManualPaymentReceipt.company_id,
+                        Customer.id == ManualPaymentReceipt.customer_id,
+                    ),
+                )
+                .where(
+                    ManualPaymentReceipt.company_id == company_id,
+                    ManualPaymentReceipt.branch_id.in_(branches),
+                    ManualPaymentReceipt.invoice_id == invoice_id,
+                    ManualPaymentReceipt.id == payment_id,
+                )
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        payment, invoice, customer = row
+        return {
+            "document_type": "payment_receipt",
+            "document_number": f"RCPT-{str(payment.id).upper()}",
+            "document_digest": payment.evidence_digest,
+            "invoice_id": invoice.id,
+            "invoice_number": invoice.invoice_number,
+            "customer_name": customer.display_name,
+            "payment_method": payment.payment_method,
+            "reference_label": payment.reference_label,
+            "amount": payment.amount,
+            "currency": payment.currency,
+            "occurred_at": payment.occurred_at,
+            "settlement_state": payment.settlement_state,
+            "accounting_state": payment.accounting_state,
+            "evidence_notice": (
+                "Receipt for operator-observed payment evidence. Bank settlement "
+                "and Accounting posting are not asserted."
+            ),
+        }
+
     async def reverse_payment_application(
         self, session: AsyncSession, spec: PaymentApplication
     ) -> Invoice:
@@ -994,7 +1357,7 @@ class InvoiceService:
                 ),
             )
             .join(ServiceLocation, ServiceLocation.id == Invoice.service_location_id)
-            .join(
+            .outerjoin(
                 Job,
                 and_(
                     Job.company_id == Invoice.company_id,
@@ -1106,7 +1469,7 @@ class InvoiceService:
                     "service_location_label": nickname
                     or f"{address}, {city}, {location_state}",
                     "job_id": invoice.job_id,
-                    "job_number": job_number,
+                    "job_number": job_number or "Direct billing",
                     "estimate_id": invoice.estimate_id,
                     "invoice_number": invoice.invoice_number,
                     "status": invoice.status,
@@ -1127,6 +1490,220 @@ class InvoiceService:
                 }
             )
         return tuple(result)
+
+    async def customer_document(
+        self,
+        session: AsyncSession,
+        company_id: UUID,
+        branches: frozenset[UUID],
+        invoice_id: UUID,
+    ) -> dict[str, object] | None:
+        row = (
+            await session.execute(
+                select(Invoice, Customer, ServiceLocation)
+                .join(
+                    Customer,
+                    and_(
+                        Customer.company_id == Invoice.company_id,
+                        Customer.id == Invoice.customer_id,
+                    ),
+                )
+                .join(
+                    ServiceLocation,
+                    ServiceLocation.id == Invoice.service_location_id,
+                )
+                .where(
+                    Invoice.company_id == company_id,
+                    Invoice.branch_id.in_(branches),
+                    Invoice.id == invoice_id,
+                )
+            )
+        ).one_or_none()
+        if row is None:
+            return None
+        invoice, customer, location = row
+        lines = tuple(
+            (
+                await session.scalars(
+                    select(InvoiceLine)
+                    .where(
+                        InvoiceLine.company_id == company_id,
+                        InvoiceLine.invoice_id == invoice_id,
+                    )
+                    .order_by(InvoiceLine.position)
+                )
+            ).all()
+        )
+        document_lines = tuple(
+            {
+                "position": line.position,
+                "line_type": line.line_type,
+                "pricing_method": line.pricing_method,
+                "title": line.title,
+                "description": line.description,
+                "quantity": line.quantity,
+                "unit_price": line.unit_price,
+                "line_total": line.line_total,
+                "tax_amount": line.tax_amount or Decimal("0.00"),
+            }
+            for line in lines
+        )
+        canonical = {
+            "invoice_id": invoice.id,
+            "version": invoice.version,
+            "number": invoice.invoice_number,
+            "customer_id": invoice.customer_id,
+            "location_id": invoice.service_location_id,
+            "status": invoice.status,
+            "currency": invoice.currency,
+            "issue_date": invoice.issue_date,
+            "due_date": invoice.due_date,
+            "terms": invoice.terms,
+            "workflow_type": invoice.workflow_type,
+            "billing_type": invoice.billing_type,
+            "subtotal": invoice.subtotal_amount,
+            "discount": invoice.discount_amount,
+            "tax": invoice.tax_amount,
+            "total": invoice.total_amount,
+            "open": invoice.open_amount,
+            "lines": document_lines,
+        }
+        return {
+            "document_type": "invoice",
+            "document_number": invoice.invoice_number,
+            "document_digest": _digest(canonical),
+            "generated_at": datetime.now(timezone.utc),
+            "customer_name": customer.display_name,
+            "service_location": location.nickname
+            or f"{location.address}, {location.city}, {location.state} {location.postal_code}",
+            "status": invoice.status,
+            "currency": invoice.currency,
+            "issue_date": invoice.issue_date,
+            "due_date": invoice.due_date,
+            "terms": invoice.terms,
+            "workflow_type": invoice.workflow_type,
+            "billing_type": invoice.billing_type,
+            "subtotal_amount": invoice.subtotal_amount,
+            "discount_amount": invoice.discount_amount,
+            "tax_amount": invoice.tax_amount,
+            "total_amount": invoice.total_amount,
+            "open_amount": invoice.open_amount,
+            "lines": document_lines,
+            "evidence_notice": (
+                "Customer-facing rendering of immutable invoice evidence. "
+                "Delivery, settlement, and accounting posting are not asserted."
+            ),
+        }
+
+    async def posting_preview(
+        self,
+        session: AsyncSession,
+        company_id: UUID,
+        branches: frozenset[UUID],
+        invoice_id: UUID,
+    ) -> dict[str, object] | None:
+        invoice = await session.scalar(
+            select(Invoice).where(
+                Invoice.company_id == company_id,
+                Invoice.branch_id.in_(branches),
+                Invoice.id == invoice_id,
+            )
+        )
+        if invoice is None:
+            return None
+        rows = (
+            await session.execute(
+                select(
+                    ARLedgerEntry.entry_type,
+                    func.coalesce(func.sum(ARLedgerEntry.amount), 0),
+                )
+                .where(
+                    ARLedgerEntry.company_id == company_id,
+                    ARLedgerEntry.invoice_id == invoice_id,
+                )
+                .group_by(ARLedgerEntry.entry_type)
+            )
+        ).all()
+        totals = {kind: Decimal(amount) for kind, amount in rows}
+        lines: list[dict[str, object]] = []
+        if invoice.status != "draft":
+            lines.extend(
+                (
+                    {
+                        "account_role": "accounts_receivable_control",
+                        "debit": invoice.total_amount,
+                        "credit": Decimal("0.00"),
+                        "source": "invoice_obligation",
+                    },
+                    {
+                        "account_role": "sales_revenue_unmapped",
+                        "debit": Decimal("0.00"),
+                        "credit": invoice.subtotal_amount - invoice.discount_amount,
+                        "source": "invoice_lines",
+                    },
+                )
+            )
+            if invoice.tax_amount:
+                lines.append(
+                    {
+                        "account_role": "sales_tax_payable_unmapped",
+                        "debit": Decimal("0.00"),
+                        "credit": invoice.tax_amount,
+                        "source": "invoice_tax_evidence",
+                    }
+                )
+        reductions = -sum(
+            (
+                totals.get(kind, Decimal("0.00"))
+                for kind in ("credit_memo", "write_off", "payment_application")
+            ),
+            Decimal("0.00"),
+        ) + sum(
+            (
+                totals.get(kind, Decimal("0.00"))
+                for kind in ("application_reversal", "write_off_reversal")
+            ),
+            Decimal("0.00"),
+        )
+        if reductions > 0:
+            lines.extend(
+                (
+                    {
+                        "account_role": "payment_or_adjustment_clearing_unmapped",
+                        "debit": reductions,
+                        "credit": Decimal("0.00"),
+                        "source": "ar_reductions",
+                    },
+                    {
+                        "account_role": "accounts_receivable_control",
+                        "debit": Decimal("0.00"),
+                        "credit": reductions,
+                        "source": "ar_reductions",
+                    },
+                )
+            )
+        debit = sum(
+            (type_cast(Decimal, line["debit"]) for line in lines), Decimal("0.00")
+        )
+        credit = sum(
+            (type_cast(Decimal, line["credit"]) for line in lines), Decimal("0.00")
+        )
+        exceptions = [
+            "Account mappings require Finance approval before posting.",
+            "Payment clearing does not assert bank settlement.",
+        ]
+        if invoice.status == "draft":
+            exceptions.append("Draft Invoice has no posting authority.")
+        return {
+            "invoice_id": invoice.id,
+            "currency": invoice.currency,
+            "preview_only": True,
+            "balanced": debit == credit,
+            "debit_total": debit,
+            "credit_total": credit,
+            "lines": tuple(lines),
+            "reconciliation_exceptions": tuple(exceptions),
+        }
 
     async def customer_balance(
         self,

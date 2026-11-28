@@ -316,6 +316,8 @@ async def _decision(
                 customer_comment=payload.customer_comment,
                 rejection_reason=payload.rejection_reason,
                 evidence_reference=payload.evidence_reference,
+                signature_method=payload.signature_method,
+                electronic_signature_consent=payload.electronic_signature_consent,
             ),
         )
         return EstimateItem.model_validate(result)

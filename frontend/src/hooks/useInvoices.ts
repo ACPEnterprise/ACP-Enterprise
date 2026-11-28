@@ -11,6 +11,9 @@ export const invoiceKeys = {
   officeDetail: (id: string, asOf: string) =>
     ["invoices", "office-detail", id, asOf] as const,
   manualPayments: (id: string) => ["invoices", id, "manual-payments"] as const,
+  customerDocument: (id: string) =>
+    ["invoices", id, "customer-document"] as const,
+  postingPreview: (id: string) => ["invoices", id, "posting-preview"] as const,
   candidates: ["invoices", "candidates"] as const,
   receivablesSummary: (asOf: string, branchId?: string) =>
     ["invoices", "receivables-summary", asOf, branchId] as const,
@@ -95,6 +98,22 @@ export function useManualPaymentHistory(id: string, enabled = true) {
   });
 }
 
+export function useRevenueDocument(id: string, enabled = true) {
+  return useQuery({
+    queryKey: invoiceKeys.customerDocument(id),
+    queryFn: () => api.getRevenueDocument(id),
+    enabled: enabled && Boolean(id),
+  });
+}
+
+export function usePostingPreview(id: string, enabled = true) {
+  return useQuery({
+    queryKey: invoiceKeys.postingPreview(id),
+    queryFn: () => api.getPostingPreview(id),
+    enabled: enabled && Boolean(id),
+  });
+}
+
 export function useInvoiceMutations() {
   const client = useQueryClient();
   const update = (invoice: Awaited<ReturnType<typeof api.getInvoice>>) => {
@@ -114,6 +133,10 @@ export function useInvoiceMutations() {
   };
   return {
     create: useMutation({ mutationFn: api.createInvoice, onSuccess: update }),
+    createDirect: useMutation({
+      mutationFn: api.createDirectInvoice,
+      onSuccess: update,
+    }),
     issue: useMutation({
       mutationFn: ({
         id,

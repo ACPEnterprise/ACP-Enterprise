@@ -43,6 +43,8 @@ def decision(
     customer_comment: str | None = None,
     rejection_reason: str | None = None,
     evidence_reference: str | None = None,
+    signature_method: str | None = None,
+    electronic_signature_consent: bool = False,
 ) -> EstimateDecisionSpec:
     return EstimateDecisionSpec(
         company_id=base.company_id,
@@ -56,6 +58,8 @@ def decision(
         customer_comment=customer_comment,
         rejection_reason=rejection_reason,
         evidence_reference=evidence_reference,
+        signature_method=signature_method,
+        electronic_signature_consent=electronic_signature_consent,
     )
 
 
@@ -123,6 +127,8 @@ async def test_sent_viewed_approved_workflow_records_events_and_customer_evidenc
         customer_email="pat@example.test",
         customer_comment="Approved as proposed",
         evidence_reference="customer-portal-request-1",
+        signature_method="typed_name",
+        electronic_signature_consent=True,
     )
     async with factory() as session:
         record = await service.approve(session, spec=approval)
@@ -130,6 +136,10 @@ async def test_sent_viewed_approved_workflow_records_events_and_customer_evidenc
     assert record.customer_decision is not None
     assert record.customer_decision.customer_name == "Pat Customer"
     assert record.customer_decision.revision_id == record.current_revision.id
+    assert record.customer_decision.signature_method == "typed_name"
+    assert record.customer_decision.electronic_signature_consent is True
+    assert record.customer_decision.signature_digest is not None
+    assert len(record.customer_decision.signature_digest) == 64
     async with factory() as session:
         event_types = tuple(
             await session.scalars(

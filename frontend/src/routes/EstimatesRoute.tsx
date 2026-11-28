@@ -147,7 +147,8 @@ export function EstimatesRoute() {
     );
     return priceBook.data?.versions.find(
       (version) =>
-        version.id === service?.current_version_id && version.status === "active",
+        version.id === service?.current_version_id &&
+        version.status === "active",
     );
   };
 
@@ -314,11 +315,39 @@ export function EstimatesRoute() {
               </table>
               <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-sm text-content-muted">
-                  Showing {estimateOffset + 1}–{Math.min(estimateOffset + estimates.data.items.length, estimates.data.total)} of {estimates.data.total} Estimates.
+                  Showing {estimateOffset + 1}–
+                  {Math.min(
+                    estimateOffset + estimates.data.items.length,
+                    estimates.data.total,
+                  )}{" "}
+                  of {estimates.data.total} Estimates.
                 </p>
                 <div className="flex gap-2">
-                  <Button type="button" variant="ghost" disabled={estimateOffset === 0} onClick={() => setEstimateOffset((offset) => Math.max(0, offset - estimatePageSize))}>Previous Estimates</Button>
-                  <Button type="button" variant="ghost" disabled={estimateOffset + estimates.data.items.length >= estimates.data.total} onClick={() => setEstimateOffset((offset) => offset + estimatePageSize)}>Next Estimates</Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={estimateOffset === 0}
+                    onClick={() =>
+                      setEstimateOffset((offset) =>
+                        Math.max(0, offset - estimatePageSize),
+                      )
+                    }
+                  >
+                    Previous Estimates
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={
+                      estimateOffset + estimates.data.items.length >=
+                      estimates.data.total
+                    }
+                    onClick={() =>
+                      setEstimateOffset((offset) => offset + estimatePageSize)
+                    }
+                  >
+                    Next Estimates
+                  </Button>
                 </div>
               </div>
             </div>
@@ -360,17 +389,37 @@ export function EstimatesRoute() {
         ) : estimate.isError ? (
           <Alert variant="danger">Estimate could not be loaded.</Alert>
         ) : (
-          estimate.data && estimate.data.current_revision && (
+          estimate.data &&
+          estimate.data.current_revision && (
             <Card>
               <CardHeader>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-                  {returnTo ? <Link className="text-action-primary hover:underline" to={returnTo}>← Back to Customer</Link> : <Link className="text-action-primary hover:underline" to={`/customers/${estimate.data.customer_id}`}>Open Customer</Link>}
+                  {returnTo ? (
+                    <Link
+                      className="text-action-primary hover:underline"
+                      to={returnTo}
+                    >
+                      ← Back to Customer
+                    </Link>
+                  ) : (
+                    <Link
+                      className="text-action-primary hover:underline"
+                      to={`/customers/${estimate.data.customer_id}`}
+                    >
+                      Open Customer
+                    </Link>
+                  )}
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle>
                     {estimate.data.current_revision.proposal_title}
                   </CardTitle>
-                  <Badge variant="neutral">{estimate.data.status}</Badge>
+                  <div className="flex items-center gap-2">
+                    <Badge variant="neutral">{estimate.data.status}</Badge>
+                    <Button variant="secondary" onClick={() => window.print()}>
+                      Print / save Estimate
+                    </Button>
+                  </div>
                 </div>
                 <CardDescription>
                   {estimate.data.estimate_number} · Immutable revision{" "}
@@ -401,7 +450,8 @@ export function EstimatesRoute() {
                             </p>
                           )}
                           <p className="text-xs text-content-muted">
-                            {line.quantity} × {money(line.unit_price, line.currency)} each
+                            {line.quantity} ×{" "}
+                            {money(line.unit_price, line.currency)} each
                           </p>
                           {line.option_id && (
                             <p className="text-xs text-content-muted">
@@ -437,20 +487,32 @@ export function EstimatesRoute() {
                   </p>
                 )}
                 {estimate.data.customer_decision && (
-                  <p className="text-sm text-content-muted">
-                    Customer decision recorded for{" "}
-                    {estimate.data.customer_decision.customer_name} at{" "}
-                    {new Date(
-                      estimate.data.customer_decision.occurred_at,
-                    ).toLocaleString()}
-                    .
-                  </p>
+                  <div className="text-sm text-content-muted">
+                    <p>
+                      Customer decision recorded for{" "}
+                      {estimate.data.customer_decision.customer_name} at{" "}
+                      {new Date(
+                        estimate.data.customer_decision.occurred_at,
+                      ).toLocaleString()}
+                      .
+                    </p>
+                    {estimate.data.customer_decision.signature_digest && (
+                      <p className="mt-1 break-all text-xs">
+                        Electronic signature evidence SHA-256{" "}
+                        {estimate.data.customer_decision.signature_digest}
+                      </p>
+                    )}
+                  </div>
                 )}
                 {canManage && (
                   <EstimateDecisionControls
                     key={`${estimate.data.id}-${estimateCustomer.data?.display_name ?? ""}`}
                     estimate={estimate.data}
-                    defaultCustomerName={estimateCustomer.data?.display_name ?? estimateCustomer.data?.business_name ?? ""}
+                    defaultCustomerName={
+                      estimateCustomer.data?.display_name ??
+                      estimateCustomer.data?.business_name ??
+                      ""
+                    }
                     mutations={mutations}
                   />
                 )}
@@ -461,7 +523,7 @@ export function EstimatesRoute() {
       {canManage && (
         <Card>
           <CardHeader>
-          <CardTitle>Create estimate</CardTitle>
+            <CardTitle>Create estimate</CardTitle>
             <CardDescription>
               Build a customer-ready estimate from approved Price Book services.
               Prices are carried from the Price Book and cannot be changed here.
@@ -475,7 +537,8 @@ export function EstimatesRoute() {
             )}
             {!canReadCustomers && (
               <Alert variant="danger">
-                Customer access is required to select a Customer and Service Location.
+                Customer access is required to select a Customer and Service
+                Location.
               </Alert>
             )}
             {(mutations.create.isError ||
@@ -514,12 +577,17 @@ export function EstimatesRoute() {
                   </option>
                 ))}
               </Select>
-              <Field label="Find Customer" helperText="Searches the admitted Customer roster.">
+              <Field
+                label="Find Customer"
+                helperText="Searches the admitted Customer roster."
+              >
                 <div className="grid gap-2 sm:grid-cols-[1fr_auto]">
                   <Input
                     aria-label="Find Estimate Customer"
                     value={customerSearchInput}
-                    onChange={(event) => setCustomerSearchInput(event.target.value)}
+                    onChange={(event) =>
+                      setCustomerSearchInput(event.target.value)
+                    }
                     placeholder="Name, number, phone, email, or address"
                     disabled={!canReadCustomers}
                   />
@@ -539,7 +607,13 @@ export function EstimatesRoute() {
               <Field
                 label="Customer"
                 required
-                helperText={customers.isError ? "Customer search is unavailable; no selection was changed." : customers.data ? `Showing ${customers.data.items.length} of ${customers.data.total_count} admitted Customers.` : undefined}
+                helperText={
+                  customers.isError
+                    ? "Customer search is unavailable; no selection was changed."
+                    : customers.data
+                      ? `Showing ${customers.data.items.length} of ${customers.data.total_count} admitted Customers.`
+                      : undefined
+                }
               >
                 <Select
                   aria-label="Estimate Customer"
@@ -555,28 +629,63 @@ export function EstimatesRoute() {
                   disabled={!canReadCustomers || customers.isLoading}
                 >
                   <option value="">Select Customer</option>
-                  {selectedCustomer.data && !customers.data?.items.some((item) => item.id === selectedCustomer.data.id) && (
-                    <option value={selectedCustomer.data.id}>{selectedCustomer.data.display_name || selectedCustomer.data.business_name || "Selected Customer"}</option>
-                  )}
+                  {selectedCustomer.data &&
+                    !customers.data?.items.some(
+                      (item) => item.id === selectedCustomer.data.id,
+                    ) && (
+                      <option value={selectedCustomer.data.id}>
+                        {selectedCustomer.data.display_name ||
+                          selectedCustomer.data.business_name ||
+                          "Selected Customer"}
+                      </option>
+                    )}
                   {customers.data?.items.map((customer) => (
                     <option key={customer.id} value={customer.id}>
-                      {customer.display_name || customer.business_name || "Unnamed Customer"}
+                      {customer.display_name ||
+                        customer.business_name ||
+                        "Unnamed Customer"}
                     </option>
                   ))}
                 </Select>
                 <div className="mt-2 flex gap-2">
-                  <Button type="button" variant="ghost" disabled={!customers.data || customerPage <= 1} onClick={() => setCustomerPage((page) => Math.max(1, page - 1))}>Previous Customers</Button>
-                  <Button type="button" variant="ghost" disabled={!customers.data || customerPage >= customers.data.total_pages} onClick={() => setCustomerPage((page) => page + 1)}>Next Customers</Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={!customers.data || customerPage <= 1}
+                    onClick={() =>
+                      setCustomerPage((page) => Math.max(1, page - 1))
+                    }
+                  >
+                    Previous Customers
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={
+                      !customers.data ||
+                      customerPage >= customers.data.total_pages
+                    }
+                    onClick={() => setCustomerPage((page) => page + 1)}
+                  >
+                    Next Customers
+                  </Button>
                 </div>
               </Field>
               <Field
                 label="Service Location"
-                helperText={form.customer && selectedCustomer.data?.properties.length === 0 ? "This Customer has no Service Locations. A location is required before Job conversion." : "Optional for a Draft Estimate; required before Job conversion."}
+                helperText={
+                  form.customer &&
+                  selectedCustomer.data?.properties.length === 0
+                    ? "This Customer has no Service Locations. A location is required before Job conversion."
+                    : "Optional for a Draft Estimate; required before Job conversion."
+                }
               >
                 <Select
                   aria-label="Estimate Service Location"
                   value={form.serviceLocation}
-                  onChange={(event) => setForm({ ...form, serviceLocation: event.target.value })}
+                  onChange={(event) =>
+                    setForm({ ...form, serviceLocation: event.target.value })
+                  }
                   disabled={!form.customer || selectedCustomer.isLoading}
                 >
                   <option value="">No Service Location selected</option>
@@ -646,8 +755,8 @@ export function EstimatesRoute() {
               {form.optionGroup && (
                 <p className="text-sm text-content-muted sm:col-span-2">
                   Good/Better/Best labels organize genuine choices. Each choice
-                  keeps its authoritative Price Book service and price; the label
-                  does not create a pricing tier or change a price.
+                  keeps its authoritative Price Book service and price; the
+                  label does not create a pricing tier or change a price.
                 </p>
               )}
               {form.optionGroup ? (
@@ -705,13 +814,13 @@ export function EstimatesRoute() {
                       : "Choose an approved service"}
                   </option>
                   {activeServices.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.code} · {item.name}
-                        {currentPriceFor(item.id)
-                          ? ` · $${Number(currentPriceFor(item.id)?.unit_price).toFixed(2)}`
-                          : ""}
-                      </option>
-                    ))}
+                    <option key={item.id} value={item.id}>
+                      {item.code} · {item.name}
+                      {currentPriceFor(item.id)
+                        ? ` · $${Number(currentPriceFor(item.id)?.unit_price).toFixed(2)}`
+                        : ""}
+                    </option>
+                  ))}
                 </Select>
               )}
               {form.serviceItem &&
@@ -736,8 +845,16 @@ export function EstimatesRoute() {
                 form.branch.length === 36 &&
                 activeServices.length === 0 && (
                   <Alert variant="warning">
-                    No approved Price Book services are available for sale yet. Draft services are waiting for owner review, and held services have a source conflict. Review the Price Book before trying again.
-                    <Link className="ml-1 font-semibold underline" to="/price-book">Open Price Book</Link>
+                    No approved Price Book services are available for sale yet.
+                    Draft services are waiting for owner review, and held
+                    services have a source conflict. Review the Price Book
+                    before trying again.
+                    <Link
+                      className="ml-1 font-semibold underline"
+                      to="/price-book"
+                    >
+                      Open Price Book
+                    </Link>
                   </Alert>
                 )}
               <Input
@@ -801,8 +918,7 @@ export function EstimatesRoute() {
                       >
                         <span>
                           {line.optionLabel ? `${line.optionLabel} · ` : ""}
-                          {line.serviceName}{" "}
-                          × {line.quantity}
+                          {line.serviceName} × {line.quantity}
                           {line.displayPrice
                             ? ` · $${Number(line.displayPrice).toFixed(2)} each`
                             : ""}

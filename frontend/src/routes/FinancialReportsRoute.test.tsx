@@ -16,42 +16,49 @@ vi.mock("../auth", () => ({
   }),
 }));
 vi.mock("../hooks/useFinancialReporting", () => ({
-  useFinancialReport: vi.fn(() => reportErrorStatus === null ? ({
-    isPending: false,
-    isError: false,
-    data: {
-      scope: {
-        scope_label: "Company",
-        branch_id: null,
-        includes_company_unassigned: true,
-      },
-      manifest: {
-        report_name: "trial_balance",
-        definition_version: "acc-rpt-1.0",
-        currency: "USD",
-        accounting_basis: "accrual",
-        ledger_cutoff: "a".repeat(64),
-        checksum: "b".repeat(64),
-      },
-      quality: {
-        integrity: "passed",
-        completeness: "complete",
-        freshness: "current",
-        reconciliation: "reconciled",
-        review: "unreviewed",
-      },
-      rows: reportRows,
-      total_beginning_balance: "0",
-      total_debits: "0",
-      total_credits: "0",
-      total_ending_balance: "0",
-    },
-  }) : ({
-    isPending: false,
-    isError: true,
-    data: undefined,
-    error: { isAxiosError: true, response: { status: reportErrorStatus } },
-  })),
+  useFinancialReport: vi.fn(() =>
+    reportErrorStatus === null
+      ? {
+          isPending: false,
+          isError: false,
+          data: {
+            scope: {
+              scope_label: "Company",
+              branch_id: null,
+              includes_company_unassigned: true,
+            },
+            manifest: {
+              report_name: "trial_balance",
+              definition_version: "acc-rpt-1.0",
+              currency: "USD",
+              accounting_basis: "accrual",
+              ledger_cutoff: "a".repeat(64),
+              checksum: "b".repeat(64),
+            },
+            quality: {
+              integrity: "passed",
+              completeness: "complete",
+              freshness: "current",
+              reconciliation: "reconciled",
+              review: "unreviewed",
+            },
+            rows: reportRows,
+            total_beginning_balance: "0",
+            total_debits: "0",
+            total_credits: "0",
+            total_ending_balance: "0",
+          },
+        }
+      : {
+          isPending: false,
+          isError: true,
+          data: undefined,
+          error: {
+            isAxiosError: true,
+            response: { status: reportErrorStatus },
+          },
+        },
+  ),
 }));
 vi.mock("../hooks/useQboAccountingEvidence", () => ({
   useQboAccountingEvidence: vi.fn(() => ({
@@ -93,11 +100,19 @@ describe("FinancialReportsRoute", () => {
   beforeEach(() => {
     allowed = false;
     reportErrorStatus = null;
-    reportRows = [{
-      account_id: "account-1", code: "1100", name: "Accounts Receivable",
-      classification: "asset", beginning_balance: "125.5", debits: "20",
-      credits: "5", ending_balance: "140.5", display_balance: "140.5",
-    }];
+    reportRows = [
+      {
+        account_id: "account-1",
+        code: "1100",
+        name: "Accounts Receivable",
+        classification: "asset",
+        beginning_balance: "125.5",
+        debits: "20",
+        credits: "5",
+        ending_balance: "140.5",
+        display_balance: "140.5",
+      },
+    ];
   });
 
   it("fails closed without report-read permission", () => {
@@ -117,14 +132,15 @@ describe("FinancialReportsRoute", () => {
     expect(screen.getByText("Reconciliation: reconciled")).toBeVisible();
     expect(screen.getByText(/Definition acc-rpt-1.0/)).toBeVisible();
     expect(screen.getByText("Audit & source evidence")).toBeVisible();
-    expect(screen.getByRole("option", { name: "Main Branch (MAIN)" })).toBeVisible();
+    expect(
+      screen.getByRole("option", { name: "Main Branch (MAIN)" }),
+    ).toBeVisible();
     expect(screen.queryByLabelText(/Branch ID/i)).not.toBeInTheDocument();
     expect(screen.getByText("$125.50")).toBeVisible();
     expect(screen.getByText("$140.50")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Open Cash Flow" })).toHaveAttribute(
-      "href",
-      "/accounting/banking?section=cash-flow",
-    );
+    expect(
+      screen.getByRole("link", { name: "Open Cash Flow" }),
+    ).toHaveAttribute("href", "/accounting/banking?section=cash-flow");
   });
 
   it("rejects reversed report periods before changing the authoritative request", () => {
@@ -141,33 +157,49 @@ describe("FinancialReportsRoute", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Choose a start date on or before the end date",
     );
-    expect(vi.mocked(useFinancialReport).mock.calls.at(-1)?.[0]).toEqual(requestBefore);
+    expect(vi.mocked(useFinancialReport).mock.calls.at(-1)?.[0]).toEqual(
+      requestBefore,
+    );
   });
 
   it("explains an empty native report without implying a loading failure", () => {
     allowed = true;
     reportRows = [];
     render(<FinancialReportsRoute />);
-    expect(screen.getByText(/No posted account balances exist for this report scope/i)).toBeVisible();
+    expect(
+      screen.getByText(
+        /No posted account balances exist for this report scope/i,
+      ),
+    ).toBeVisible();
   });
 
   it("keeps a missing native ledger distinct from historical source evidence", () => {
     allowed = true;
     reportErrorStatus = 404;
     render(<FinancialReportsRoute />);
-    expect(screen.getByText("Native accounting evidence is not admitted")).toBeVisible();
     expect(
-      screen.getByText(/Historical QuickBooks source evidence is available separately/i),
+      screen.getByText("Native accounting evidence is not admitted"),
     ).toBeVisible();
-    expect(screen.getByText(/not substituted for native Accounting records/i)).toBeVisible();
+    expect(
+      screen.getByText(
+        /Historical QuickBooks source evidence is available separately/i,
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/not substituted for native Accounting records/i),
+    ).toBeVisible();
   });
 
   it("does not relabel other report failures as an admission state", () => {
     allowed = true;
     reportErrorStatus = 409;
     render(<FinancialReportsRoute />);
-    expect(screen.getByText(/authoritative report could not be generated/i)).toBeVisible();
-    expect(screen.queryByText("Native accounting evidence is not admitted")).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/authoritative report could not be generated/i),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Native accounting evidence is not admitted"),
+    ).not.toBeInTheDocument();
   });
 
   it("rejects reversed report periods before changing the authoritative request", () => {
@@ -184,7 +216,9 @@ describe("FinancialReportsRoute", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Choose a start date on or before the end date",
     );
-    expect(vi.mocked(useFinancialReport).mock.calls.at(-1)?.[0]).toEqual(requestBefore);
+    expect(vi.mocked(useFinancialReport).mock.calls.at(-1)?.[0]).toEqual(
+      requestBefore,
+    );
   });
 
   it("rejects reversed report periods before changing the authoritative request", () => {
@@ -201,6 +235,8 @@ describe("FinancialReportsRoute", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(
       "Choose a start date on or before the end date",
     );
-    expect(vi.mocked(useFinancialReport).mock.calls.at(-1)?.[0]).toEqual(requestBefore);
+    expect(vi.mocked(useFinancialReport).mock.calls.at(-1)?.[0]).toEqual(
+      requestBefore,
+    );
   });
 });

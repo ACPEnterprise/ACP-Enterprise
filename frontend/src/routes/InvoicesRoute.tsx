@@ -22,6 +22,7 @@ import {
   Input,
   Spinner,
 } from "../ui";
+import { DirectInvoiceForm } from "../components/invoices/DirectInvoiceForm";
 
 function defaultDueDate() {
   const date = new Date();
@@ -120,11 +121,30 @@ export function InvoicesRoute() {
           </p>
         )}
       </header>
-      {mutations.create.isError && (() => {
-        const error = getOperatorApiError(mutations.create.error, "Invoice creation");
-        return <Alert variant="danger" title={error.title}>{error.message} Your completed-work selection is still available; correct the fields or refresh before retrying.</Alert>;
-      })()}
-      {mutations.create.data && <Alert variant="success" title="Draft Invoice created">The draft is ready for review. <Link className="font-semibold underline" to={`/invoices/${mutations.create.data.id}`}>Open {mutations.create.data.invoice_number}</Link></Alert>}
+      {mutations.create.isError &&
+        (() => {
+          const error = getOperatorApiError(
+            mutations.create.error,
+            "Invoice creation",
+          );
+          return (
+            <Alert variant="danger" title={error.title}>
+              {error.message} Your completed-work selection is still available;
+              correct the fields or refresh before retrying.
+            </Alert>
+          );
+        })()}
+      {mutations.create.data && (
+        <Alert variant="success" title="Draft Invoice created">
+          The draft is ready for review.{" "}
+          <Link
+            className="font-semibold underline"
+            to={`/invoices/${mutations.create.data.id}`}
+          >
+            Open {mutations.create.data.invoice_number}
+          </Link>
+        </Alert>
+      )}
       {invoices.isPending ? (
         <Spinner label="Loading Invoices" />
       ) : invoices.isError ? (
@@ -293,6 +313,7 @@ export function InvoicesRoute() {
           </CardContent>
         </Card>
       )}
+      {canManage && <DirectInvoiceForm />}
     </div>
   );
 }
