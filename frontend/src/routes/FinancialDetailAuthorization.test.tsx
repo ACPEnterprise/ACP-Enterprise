@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -20,12 +20,16 @@ vi.mock("../api/invoices", () => ({
   getInvoiceCandidates: vi.fn(),
   listInvoices: vi.fn(),
   createInvoice: vi.fn(),
+  createDirectInvoice: vi.fn(),
   issueInvoice: vi.fn(),
   creditInvoice: vi.fn(),
   writeOffInvoice: vi.fn(),
   voidInvoice: vi.fn(),
   recordManualPayment: vi.fn(),
   getManualPaymentHistory: vi.fn(),
+  getPaymentReceiptDocument: vi.fn(),
+  getRevenueDocument: vi.fn().mockRejectedValue(new Error("not required")),
+  getPostingPreview: vi.fn().mockRejectedValue(new Error("not required")),
 }));
 vi.mock("../api/payments", () => ({
   getPaymentReceipt: vi.fn(),
@@ -56,23 +60,41 @@ describe("financial object-detail authorization", () => {
 
   it("does not request an Invoice object without read authority", () => {
     renderDetail("/invoices/valid-but-unauthorized-id");
-    expect(screen.getByText(/not authorized to view this Invoice/i)).toBeVisible();
+    expect(
+      screen.getByText(/not authorized to view this Invoice/i),
+    ).toBeVisible();
     expect(invoicesApi.getInvoice).not.toHaveBeenCalled();
   });
 
   it("does not request a Payment object without read authority", () => {
     renderDetail("/payments/valid-but-unauthorized-id");
-    expect(screen.getByText(/not authorized to view this Payment/i)).toBeVisible();
+    expect(
+      screen.getByText(/not authorized to view this Payment/i),
+    ).toBeVisible();
     expect(paymentsApi.getPaymentReceipt).not.toHaveBeenCalled();
   });
 
   it("returns from an authorized Payment to its authoritative Customer", async () => {
     permissions = new Set(["COMPANY_PAYMENT_READ"]);
     vi.mocked(paymentsApi.getPaymentReceipt).mockResolvedValue({
-      id: "receipt-1", branch_id: "branch-1", customer_id: "customer-1", intent_id: "intent-1", currency: "USD", status: "settled", captured_amount: "25.00", available_amount: "0.00", applied_amount: "25.00", refunded_amount: "0.00", disputed_amount: "0.00", version: 1, captured_at: "2026-09-01T00:00:00Z",
+      id: "receipt-1",
+      branch_id: "branch-1",
+      customer_id: "customer-1",
+      intent_id: "intent-1",
+      currency: "USD",
+      status: "settled",
+      captured_amount: "25.00",
+      available_amount: "0.00",
+      applied_amount: "25.00",
+      refunded_amount: "0.00",
+      disputed_amount: "0.00",
+      version: 1,
+      captured_at: "2026-09-01T00:00:00Z",
     });
     renderDetail("/payments/receipt-1");
-    expect(await screen.findByRole("link", { name: "Back to Customer" })).toHaveAttribute("href", "/customers/customer-1");
+    expect(
+      await screen.findByRole("link", { name: "Back to Customer" }),
+    ).toHaveAttribute("href", "/customers/customer-1");
   });
 
   it("classifies manual methods without claiming processor or settlement authority", async () => {
@@ -90,6 +112,13 @@ describe("financial object-detail authorization", () => {
       job_id: "job-1",
       estimate_id: "estimate-1",
       estimate_revision_id: "revision-1",
+      parent_invoice_id: null,
+      source_type: "estimate",
+      workflow_type: "residential_service",
+      billing_type: "standard",
+      payment_terms_code: "custom",
+      contract_reference: null,
+      billing_sequence: null,
       invoice_number: "INV-000001",
       status: "issued",
       accounting_status: "pending",
@@ -110,8 +139,43 @@ describe("financial object-detail authorization", () => {
       created_at: "2026-11-28T12:00:00Z",
       updated_at: "2026-11-28T12:00:00Z",
     });
-    vi.mocked(invoicesApi.getInvoiceOfficeDetail).mockRejectedValue(new Error("not required"));
-    vi.mocked(invoicesApi.getManualPaymentHistory).mockResolvedValue([]);
+    vi.mocked(invoicesApi.getInvoiceOfficeDetail).mockRejectedValue(
+      new Error("not required"),
+    );
+    vi.mocked(invoicesApi.getManualPaymentHistory).mockResolvedValue([
+      {
+        id: "manual-payment-1",
+        invoice_id: "invoice-1",
+        customer_id: "customer-1",
+        payment_method: "check",
+        reference_label: "CHECK-1001",
+        amount: "25.00",
+        currency: "USD",
+        occurred_at: "2026-11-28T12:00:00Z",
+        settlement_state: "not_asserted",
+        accounting_state: "not_posted",
+        evidence_digest: "b".repeat(64),
+        recorded_by_user_id: "user-1",
+        created_at: "2026-11-28T12:00:00Z",
+      },
+    ]);
+    vi.mocked(invoicesApi.getPaymentReceiptDocument).mockResolvedValue({
+      document_type: "payment_receipt",
+      document_number: "RCPT-MANUAL-PAYMENT-1",
+      document_digest: "b".repeat(64),
+      invoice_id: "invoice-1",
+      invoice_number: "INV-000001",
+      customer_name: "Acceptance Customer",
+      payment_method: "check",
+      reference_label: "CHECK-1001",
+      amount: "25.00",
+      currency: "USD",
+      occurred_at: "2026-11-28T12:00:00Z",
+      settlement_state: "not_asserted",
+      accounting_state: "not_posted",
+      evidence_notice:
+        "Receipt for operator-observed payment evidence. Bank settlement and Accounting posting are not asserted.",
+    });
 
     renderDetail("/invoices/invoice-1");
 
@@ -120,7 +184,16 @@ describe("financial object-detail authorization", () => {
     expect(method).toHaveTextContent("Externally verified ACH evidence");
     expect(method).toHaveTextContent("Externally verified card evidence");
     expect(
-      screen.getByText(/No choice charges a card, debits a bank, or claims settlement/i),
+      screen.getByText(
+        /No choice charges a card, debits a bank, or claims settlement/i,
+      ),
     ).toBeVisible();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Open customer receipt" }),
+    );
+    expect(
+      await screen.findByText("RCPT-MANUAL-PAYMENT-1"),
+    ).toBeVisible();
+    expect(screen.getByText(/Bank settlement and Accounting posting/)).toBeVisible();
   });
 });

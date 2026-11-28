@@ -172,6 +172,17 @@ try {
           expected: [revenue.invoice_number, "Office payment history", "Cash", "Check", "settlement not confirmed"],
         },
         {
+          name: "direct-invoice-desktop",
+          path: `/invoices/${revenue.direct_invoice_id}`,
+          viewport: { width: 1440, height: 1000 },
+          expected: [
+            revenue.direct_invoice_number,
+            "Customer-facing Invoice document",
+            "Accounting posting preview",
+            "No journal has been posted.",
+          ],
+        },
+        {
           name: "revenue-cycle-mobile",
           path: "/revenue-cycle",
           viewport: { width: 390, height: 844, mobile: true },

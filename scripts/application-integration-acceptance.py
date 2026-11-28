@@ -301,8 +301,20 @@ def revenue_cycle_flow(
             "customer_email": "acceptance-customer@example.invalid",
             "customer_comment": "Synthetic approval only.",
             "evidence_reference": f"synthetic-acceptance-{suffix}",
+            "signature_method": "typed_name",
+            "electronic_signature_consent": True,
         },
     )
+    customer_decision = estimate.get("customer_decision")
+    if (
+        not isinstance(customer_decision, dict)
+        or customer_decision.get("signature_method") != "typed_name"
+        or customer_decision.get("electronic_signature_consent") is not True
+        or len(str(customer_decision.get("signature_digest", ""))) != 64
+    ):
+        raise AcceptanceFailure(
+            "Estimate approval did not retain digest-bound signature evidence"
+        )
     conversion = mutate(
         "POST",
         f"/api/v1/estimates/{estimate['id']}/convert-to-job",
@@ -412,6 +424,158 @@ def revenue_cycle_flow(
         raise AcceptanceFailure(
             "manual payment evidence overstated settlement or posting"
         )
+    receipt_id = str(payment_history[-1]["id"])
+    _, receipt_document = request(
+        base_url,
+        "GET",
+        f"/api/v1/invoices/{invoice['id']}/manual-payments/{receipt_id}/customer-receipt",
+        token=token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    if (
+        not isinstance(receipt_document, dict)
+        or receipt_document.get("document_type") != "payment_receipt"
+        or len(str(receipt_document.get("document_digest", ""))) != 64
+        or receipt_document.get("settlement_state") != "not_asserted"
+        or receipt_document.get("accounting_state") != "not_posted"
+    ):
+        raise AcceptanceFailure("Customer payment receipt overstated financial state")
+
+    direct_common: dict[str, object] = {
+        "branch_id": branch_id,
+        "customer_id": customer_id,
+        "service_location_id": location_id,
+        "payment_terms_code": "net_30",
+        "currency": "USD",
+        "due_date": due_date,
+        "terms": "Synthetic Net 30 qualification terms; not an All County policy.",
+        "discount_type": "fixed",
+        "discount_value": "5.00",
+        "lines": [
+            {
+                "line_type": "service",
+                "pricing_method": "flat_rate",
+                "title": "Synthetic flat-rate additional work",
+                "description": "Qualification-only customer-facing service.",
+                "quantity": "1.00",
+                "unit_price": "100.00",
+                "taxable": True,
+                "tax_classification_id": str(tax["id"]),
+            },
+            {
+                "line_type": "material",
+                "pricing_method": "custom",
+                "title": "Synthetic custom material",
+                "description": "Qualification-only material quantity.",
+                "quantity": "2.00",
+                "unit_price": "25.00",
+                "taxable": False,
+            },
+        ],
+    }
+
+    def direct_invoice(
+        *,
+        workflow_type: str,
+        billing_type: str,
+        sequence: int | None,
+        parent_invoice_id: str | None = None,
+    ) -> dict[str, object]:
+        payload = {
+            **direct_common,
+            "workflow_type": workflow_type,
+            "billing_type": billing_type,
+            "contract_reference": f"SYNTHETIC-CONTRACT-{suffix}",
+            "billing_sequence": sequence,
+            "parent_invoice_id": parent_invoice_id,
+            "idempotency_key": f"acceptance-direct-{billing_type}-{suffix}",
+        }
+        return mutate("POST", "/api/v1/invoices/direct", payload)
+
+    deposit = direct_invoice(
+        workflow_type="residential_service",
+        billing_type="deposit",
+        sequence=None,
+    )
+    progress = direct_invoice(
+        workflow_type="commercial_service",
+        billing_type="progress",
+        sequence=1,
+    )
+    final = direct_invoice(
+        workflow_type="new_construction",
+        billing_type="final",
+        sequence=2,
+    )
+    change_order = direct_invoice(
+        workflow_type="commercial_service",
+        billing_type="change_order",
+        sequence=3,
+        parent_invoice_id=str(progress["id"]),
+    )
+    if {
+        deposit.get("billing_type"),
+        progress.get("billing_type"),
+        final.get("billing_type"),
+        change_order.get("billing_type"),
+    } != {"deposit", "progress", "final", "change_order"}:
+        raise AcceptanceFailure("Direct staged billing authority was incomplete")
+
+    for path in (
+        f"/api/v1/invoices/{change_order['id']}/customer-document",
+        f"/api/v1/invoices/{change_order['id']}/posting-preview",
+    ):
+        _, artifact = request(
+            base_url,
+            "GET",
+            path,
+            token=token,
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+        if not isinstance(artifact, dict):
+            raise AcceptanceFailure(f"Revenue artifact was unavailable: {path}")
+        if path.endswith("customer-document") and len(
+            str(artifact.get("document_digest", ""))
+        ) != 64:
+            raise AcceptanceFailure("Customer Invoice document was not digest-bound")
+        if path.endswith("posting-preview") and (
+            artifact.get("preview_only") is not True
+            or artifact.get("balanced") is not True
+            or artifact.get("debit_total") != artifact.get("credit_total")
+        ):
+            raise AcceptanceFailure("Accounting posting preview was not balanced")
+
+    deposit = mutate(
+        "POST",
+        f"/api/v1/invoices/{deposit['id']}/issue",
+        {
+            "branch_id": branch_id,
+            "expected_version": int(deposit["version"]),
+            "idempotency_key": f"acceptance-deposit-issue-{suffix}",
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    credited_deposit = mutate(
+        "POST",
+        f"/api/v1/invoices/{deposit['id']}/credits",
+        {
+            "branch_id": branch_id,
+            "expected_version": int(deposit["version"]),
+            "idempotency_key": f"acceptance-deposit-credit-{suffix}",
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+            "amount": str(deposit["open_amount"]),
+            "reason_code": "synthetic_qualification_credit",
+        },
+    )
+    if (
+        credited_deposit.get("status") != "paid"
+        or Decimal(str(credited_deposit.get("open_amount"))) != 0
+    ):
+        raise AcceptanceFailure("Authorized credit did not close the synthetic deposit")
     _, balance = request(
         base_url,
         "GET",
@@ -457,6 +621,11 @@ def revenue_cycle_flow(
         "open_balance": "0.00",
         "payment_count": 2,
         "payment_methods": ["cash", "check"],
+        "payment_receipt_id": receipt_id,
+        "signature_digest": customer_decision["signature_digest"],
+        "direct_invoice_id": change_order["id"],
+        "direct_invoice_number": change_order["invoice_number"],
+        "staged_billing_types": ["deposit", "progress", "final", "change_order"],
         "settlement_state": "not_asserted",
         "accounting_state": "not_posted",
     }
@@ -787,6 +956,9 @@ def readback(base_url: str, credentials: dict[str, object], receipt_path: Path) 
             f"/api/v1/jobs/{revenue['job_id']}",
             f"/api/v1/invoices/{revenue['invoice_id']}",
             f"/api/v1/invoices/{revenue['invoice_id']}/manual-payments",
+            f"/api/v1/invoices/{revenue['direct_invoice_id']}",
+            f"/api/v1/invoices/{revenue['direct_invoice_id']}/customer-document",
+            f"/api/v1/invoices/{revenue['direct_invoice_id']}/posting-preview",
         ):
             request(
                 base_url,

@@ -17,6 +17,41 @@ class CreateFromEstimate:
 
 
 @dataclass(frozen=True, slots=True)
+class DirectInvoiceLine:
+    line_type: str
+    pricing_method: str
+    title: str
+    description: str
+    quantity: Decimal
+    unit_price: Decimal
+    taxable: bool
+    tax_classification_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CreateDirectInvoice:
+    company_id: UUID
+    branch_id: UUID
+    customer_id: UUID
+    service_location_id: UUID
+    job_id: UUID | None
+    parent_invoice_id: UUID | None
+    workflow_type: str
+    billing_type: str
+    payment_terms_code: str
+    contract_reference: str | None
+    billing_sequence: int | None
+    currency: str
+    due_date: date
+    terms: str
+    discount_type: str | None
+    discount_value: Decimal | None
+    lines: tuple[DirectInvoiceLine, ...]
+    actor_user_id: UUID
+    idempotency_key: str
+
+
+@dataclass(frozen=True, slots=True)
 class InvoiceMutation:
     company_id: UUID
     branch_id: UUID

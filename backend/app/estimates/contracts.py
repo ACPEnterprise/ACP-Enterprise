@@ -79,6 +79,10 @@ class EstimateCustomerDecisionRecord:
     customer_comment: str | None
     rejection_reason: str | None
     evidence_reference: str | None
+    signature_method: str | None
+    electronic_signature_consent: bool
+    signature_digest: str | None
+    signed_at: datetime | None
     occurred_at: datetime
 
 
@@ -115,6 +119,8 @@ class EstimateDecisionSpec(EstimateTransitionSpec):
     customer_comment: str | None = None
     rejection_reason: str | None = None
     evidence_reference: str | None = None
+    signature_method: str | None = None
+    electronic_signature_consent: bool = False
 
 
 @dataclass(frozen=True, slots=True)
