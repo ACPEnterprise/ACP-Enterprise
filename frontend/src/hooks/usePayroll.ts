@@ -11,6 +11,7 @@ import {
   getPayrollPolicy, draftPayrollPolicy, approvePayrollPolicy,
   type CompensationDraft,
   calculatePayrollRun, closePayrollRun, reviewPayrollRun, decidePayrollRunReview, approvePayrollRun, assemblePayrollRun, issuePayrollPaperCheck, voidPayrollPaperCheck, reissuePayrollPaperCheck,
+  listOwnPayStatements,
 } from "../api/payroll";
 
 export const usePayrollOperationsSummary = (enabled = true) =>
@@ -32,6 +33,8 @@ export const usePayrollPeriodOperations = (payPeriodId: string | null, enabled =
   });
 export const usePayrollOperatingRegisters = (enabled = true) =>
   useQuery({ queryKey: ["payroll", "operating-registers"], queryFn: listPayrollOperatingRegisters, enabled });
+export const useOwnPayStatements = (enabled = true) =>
+  useQuery({ queryKey: ["payroll", "own-pay-statements"], queryFn: listOwnPayStatements, enabled });
 
 export function usePayrollRunActions() {
   const client = useQueryClient();
