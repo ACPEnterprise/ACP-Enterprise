@@ -140,8 +140,8 @@ try {
   const checks = [
     { name: "customer", path: `/customers/${receipt.customer_id}`, expected: ["Integration Acceptance", "History completeness", "Service locations"] },
     { name: "job", path: `/jobs/${receipt.job_id}`, expected: ["Integration acceptance service request", "Customer", "Service Location", "Appointments"] },
-    { name: "scheduling", path: "/scheduling", expected: ["Schedule", "Appointments"] },
-    { name: "dispatch", path: "/dispatch", expected: ["Schedule", "Appointments"] },
+    { name: "scheduling", path: "/scheduling", expected: ["Service Board", "Schedule", "Dispatch"] },
+    { name: "dispatch", path: "/dispatch", expected: ["Service Board", "Schedule", "Dispatch"] },
     { name: "employees", path: "/employees", expected: ["Employees"] },
     { name: "price-book", path: "/price-book", expected: ["Price Book"] },
     { name: "estimates", path: "/estimates", expected: ["Estimates"] },
