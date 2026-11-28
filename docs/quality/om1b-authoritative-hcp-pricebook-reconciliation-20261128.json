@@ -1,0 +1,164 @@
+{
+  "schema": "twelvehats.hcp-pricebook-reconciliation.v1",
+  "date": "2026-11-28",
+  "execution_identity": "OM1-B",
+  "authority": "OWNER_AUTHORIZED_HCP_UI_EXPORT",
+  "custody": {
+    "originals_preserved_read_only": true,
+    "files": [
+      {
+        "observed_identity": "AllCountyPlumbingandLeak_pricebook_export-1.csv",
+        "bytes": 68994,
+        "sha256": "8489e81c84684f49441159cbd65c191ed510cb8eb036340a07bff49027858a2c",
+        "disposition": "PRIMARY_SERVICES_WITH_COMPONENT_ALLOWANCES"
+      },
+      {
+        "observed_identity": "AllCountyPlumbingandLeak_pricebook_export.csv",
+        "bytes": 65252,
+        "sha256": "a3b28d765652bf46f0475f14aef6bd6c10ec52ec3d402946b2e86d2c372100b2",
+        "disposition": "CORROBORATING_SERVICES_COMMERCIAL_FIELDS_MATCH"
+      },
+      {
+        "observed_identity": "AllCountyPlumbingandLeak_pricebook_materials_export.csv",
+        "bytes": 83666,
+        "sha256": "56631fdaaefc0ec6fda17f98f8aa761dfcaeb11faf20c855d2be1e7900bd7823",
+        "disposition": "PRIMARY_MATERIALS"
+      }
+    ]
+  },
+  "counts": {
+    "categories": 50,
+    "services": 317,
+    "materials": 476,
+    "equipment": 0,
+    "total_items": 793,
+    "duplicate_source_uuids": 0,
+    "normalized_item_code_duplicates": 0
+  },
+  "classifications": {
+    "categories": [
+      "Air Conditioner",
+      "Angle Stop",
+      "ANNUAL MAINTENANCE MEMBERSHIP",
+      "Bath",
+      "Bathroom",
+      "Caulk",
+      "Cement  -  -   Concrete Block",
+      "Cleanout",
+      "Control Your Home From Your Phone",
+      "Custom Services",
+      "Customer Supplied",
+      "Diagnostic Fees",
+      "Disposals",
+      "Drain Opening",
+      "Drain Repair",
+      "Extended Warranties",
+      "Fittings",
+      "Gas Piping",
+      "Google",
+      "Heat Pump Water Heaters",
+      "Heater / Furnace",
+      "Helpful Task Codes",
+      "Hose Bibb",
+      "Hydrojetting",
+      "Kitchen",
+      "Kitchen Faucets",
+      "New Toilets",
+      "Options",
+      "Package Deals",
+      "Pipe",
+      "Residential Leak Detection",
+      "Sewer",
+      "Sewer Line",
+      "Shower",
+      "Slab Leak",
+      "Smoke Test",
+      "Specialty Water Heaters",
+      "Stack Replacement",
+      "Sump Pumps",
+      "T/S Faucets",
+      "Tankless",
+      "Toilet",
+      "Toilet Repairs",
+      "Uncategorized",
+      "Uponor and Fittings",
+      "Utility Room",
+      "Water Heater",
+      "Water Heaters",
+      "water main",
+      "Water Piping"
+    ],
+    "service_industries": {
+      "Plumbing": 282,
+      "Heating & Air Conditioning": 35
+    },
+    "service_taxable": {
+      "false": 317
+    },
+    "material_taxable": {
+      "true": 379,
+      "false": 97
+    },
+    "service_online_booking": {
+      "true": 281,
+      "false": 36
+    },
+    "material_markup": {
+      "true": 471,
+      "false": 5
+    }
+  },
+  "financial_reconciliation": {
+    "currency": "USD",
+    "service_price_total": "266810.93",
+    "service_cost_total": "106368.81",
+    "material_price_total": "84343.14",
+    "material_cost_total": "37160.86",
+    "service_zero_price_records": 39,
+    "service_zero_cost_records": 49,
+    "material_zero_price_records": 1,
+    "material_zero_cost_records": 4,
+    "services_projection_digest": "1c4fe5e747e785fae7ea24cbfeadd87b06515f5517b68bdef2aa512a4b01710c",
+    "materials_projection_digest": "662e5ae7be10cf365c2dfa9d7e112716b31532d17450b7b04b7fa3d594b68b3f"
+  },
+  "prior_recovery": {
+    "prior_services": 218,
+    "authoritative_services": 317,
+    "additional_services": 99,
+    "prior_material_rows": 361,
+    "prior_unique_materials": 360,
+    "authoritative_materials": 476,
+    "additional_material_rows": 115,
+    "additional_unique_materials": 116,
+    "prior_material_rows_represented_by_exact_description_to_name": 360,
+    "authoritative_materials_matching_prior_unique_names": 359,
+    "disposition": "HCP_UUID_SOURCE_SUPERSEDES_PRIOR_CANDIDATE_IDENTITY_FOR_CUTOVER"
+  },
+  "source_completeness": {
+    "description_missing_name_used_for_draft": 92,
+    "unit_of_measure_missing": 331,
+    "unit_of_measure_unrecognized_preserved_verbatim": 1,
+    "task_code_missing": 80,
+    "part_number_missing": 109,
+    "service_labor_allowance_records": 46,
+    "service_material_allowance_records": 11,
+    "active_inactive_status_available": false,
+    "photographs_available": false,
+    "equipment_dataset_available": false
+  },
+  "normalization": {
+    "sha256": "0f855c8b0bec0354d78904f958901eafd25864e3468ce6827ab8c6f88c217794",
+    "draft_effective_at": "2026-11-28T15:53:21-05:00",
+    "lifecycle": "DRAFT_ONLY",
+    "prices_invented": false,
+    "costs_invented": false,
+    "activation_authorized": false
+  },
+  "boundaries": {
+    "hcp_mutated": false,
+    "hosted_all_county_mutated": false,
+    "protected_financial_records_mutated": false,
+    "deployment_performed": false,
+    "docker_started": false
+  }
+}

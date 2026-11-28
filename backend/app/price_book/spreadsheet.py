@@ -21,6 +21,7 @@ from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import PriceBookPermission
 
 from .errors import PriceBookConflict, PriceBookValidation
+from .interchange_contract import HEADERS
 from .models import (
     PriceBookAuditEntry,
     PriceBookCategory,
@@ -32,29 +33,6 @@ from .models import (
 )
 from .schemas import SpreadsheetImportIssue, SpreadsheetImportResult
 
-HEADERS = (
-    "category_code",
-    "category_name",
-    "parent_category_code",
-    "item_type",
-    "item_code",
-    "item_name",
-    "customer_description",
-    "internal_description",
-    "pricing_method",
-    "unit_of_measure",
-    "image_reference",
-    "tax_code",
-    "currency",
-    "unit_price",
-    "effective_at",
-    "labor_hours",
-    "labor_hourly_cost",
-    "material_cost",
-    "equipment_cost",
-    "item_status",
-    "price_status",
-)
 REQUIRED = {
     "category_code",
     "category_name",
@@ -89,6 +67,7 @@ class ImportRow:
     labor_hourly_cost: Decimal | None
     material_cost: Decimal | None
     equipment_cost: Decimal | None
+    aggregate_direct_cost: Decimal | None
 
 
 def _digest(csv_text: str) -> str:
@@ -168,7 +147,10 @@ def parse_spreadsheet(
     seen_items: set[str] = set()
     category_definitions: dict[str, tuple[str, str | None]] = {}
     for source_row, raw in enumerate(raw_rows[:5000], 2):
-        value = {key: (raw.get(key) or "").strip() for key in fieldnames}
+        # Optional columns may be absent from older exports.  Resolve against the
+        # governed schema rather than only the supplied header so additive
+        # interchange fields remain backwards compatible.
+        value = {key: (raw.get(key) or "").strip() for key in HEADERS}
         category_code = value["category_code"].upper()
         category_name = value["category_name"]
         parent_code = value["parent_category_code"].upper() or None
@@ -282,6 +264,25 @@ def parse_spreadsheet(
             field="equipment_cost",
             issues=issues,
         )
+        aggregate_direct_cost = _decimal(
+            value["aggregate_direct_cost"],
+            row=source_row,
+            field="aggregate_direct_cost",
+            issues=issues,
+        )
+        if aggregate_direct_cost is not None and any(
+            value is not None for value in (labor_cost, material_cost, equipment_cost)
+        ):
+            issues.append(
+                SpreadsheetImportIssue(
+                    row=source_row,
+                    field="aggregate_direct_cost",
+                    message=(
+                        "Aggregate direct cost cannot be combined with classified "
+                        "labor, material, or equipment costs."
+                    ),
+                )
+            )
         effective_at: datetime | None = None
         effective_text = value["effective_at"]
         if effective_text:
@@ -370,6 +371,7 @@ def parse_spreadsheet(
                 labor_hourly_cost=labor_cost,
                 material_cost=material_cost,
                 equipment_cost=equipment_cost,
+                aggregate_direct_cost=aggregate_direct_cost,
             )
         )
     return tuple(rows), tuple(issues)
@@ -693,6 +695,15 @@ async def import_spreadsheet(
                         row.equipment_cost,
                     )
                 )
+            if row.aggregate_direct_cost is not None:
+                components.append(
+                    (
+                        "other_direct",
+                        "Aggregate direct cost evidence",
+                        Decimal(1),
+                        row.aggregate_direct_cost,
+                    )
+                )
             for position, (kind, label, quantity, cost) in enumerate(components, 1):
                 session.add(
                     PriceBookComponent(
@@ -797,6 +808,7 @@ async def export_spreadsheet(
             "labor_hourly_cost": "",
             "material_cost": "",
             "equipment_cost": "",
+            "aggregate_direct_cost": "",
         }
         if version is not None and costs_visible:
             components = tuple(
@@ -823,6 +835,13 @@ async def export_spreadsheet(
                 ):
                     component_values["material_cost"] = str(
                         component.quantity * component.unit_cost
+                    )
+                elif (
+                    component.component_type == "other_direct"
+                    and component.label == "Aggregate direct cost evidence"
+                ):
+                    component_values["aggregate_direct_cost"] = (
+                        "" if component.unit_cost is None else str(component.unit_cost)
                     )
                 elif (
                     component.component_type == "other_direct"

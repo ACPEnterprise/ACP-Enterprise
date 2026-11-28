@@ -1,0 +1,26 @@
+"""Dependency-light Price Book interchange schema shared by offline adapters."""
+
+HEADERS = (
+    "category_code",
+    "category_name",
+    "parent_category_code",
+    "item_type",
+    "item_code",
+    "item_name",
+    "customer_description",
+    "internal_description",
+    "pricing_method",
+    "unit_of_measure",
+    "image_reference",
+    "tax_code",
+    "currency",
+    "unit_price",
+    "effective_at",
+    "labor_hours",
+    "labor_hourly_cost",
+    "material_cost",
+    "equipment_cost",
+    "aggregate_direct_cost",
+    "item_status",
+    "price_status",
+)
