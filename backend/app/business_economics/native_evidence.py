@@ -224,11 +224,14 @@ class NativeEconomicsEvidenceService:
         invoice_totals: dict[UUID, int] = defaultdict(int)
         invoice_currency: dict[UUID, set[str]] = defaultdict(set)
         for invoice in invoices:
-            row = jobs.get(invoice.job_id)
+            job_id = invoice.job_id
+            if job_id is None:
+                continue
+            row = jobs.get(job_id)
             if row is None:
                 continue
-            invoice_totals[invoice.job_id] += _minor(invoice.total_amount)
-            invoice_currency[invoice.job_id].add(invoice.currency.upper())
+            invoice_totals[job_id] += _minor(invoice.total_amount)
+            invoice_currency[job_id].add(invoice.currency.upper())
             row["references"].append(
                 self._reference(
                     family="REVENUE",
