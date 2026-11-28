@@ -17,6 +17,7 @@ from app.price_book.candidate_admission import (
     admit_candidate_plan,
     candidate_review_page,
     classify_packet,
+    material_candidate_review_page,
 )
 from app.price_book.errors import PriceBookConflict
 from app.price_book.models import (
@@ -110,6 +111,10 @@ def test_sealed_candidate_packet_classifies_every_row() -> None:
         "tax_review_required": 218,
         "price_review_required": 218,
         "activation_ready": 0,
+        "material_candidates": 361,
+        "material_unique_identities": 360,
+        "material_source_required": 359,
+        "material_duplicate_rows": 2,
     }
     assert all(item["activation_blockers"] for item in plan.services)
 
@@ -176,7 +181,7 @@ async def test_admission_is_draft_only_replay_safe_and_searchable(
         "categories": 16,
         "services": 179,
         "active_versions": 0,
-        "bindings": 234,
+        "bindings": 595,
         "audits": 196,
     }
 
@@ -266,6 +271,23 @@ async def test_admission_is_draft_only_replay_safe_and_searchable(
             item["admission_status"] == "held" for item in held_water_heaters["items"]
         )
         assert all_held["total"] == 39
+        material_review = await material_candidate_review_page(
+            session,
+            company_id=context.company.id,
+            search="828627",
+            review_flag="DUPLICATE_CANDIDATE",
+            limit=200,
+            offset=0,
+            costs_visible=False,
+        )
+        assert material_review["total"] == 2
+        assert material_review["counts"] == {
+            "candidate_materials": 361,
+            "source_required": 361,
+            "duplicate_rows": 2,
+            "native_materials_created": 0,
+        }
+        assert all(item["cost_evidence"] is None for item in material_review["items"])
         assert native_water_heaters.total_service_items > 0
         assert all(
             item.status == "draft" for item in native_water_heaters.service_items
@@ -273,7 +295,7 @@ async def test_admission_is_draft_only_replay_safe_and_searchable(
     assert after == {
         "categories": 16,
         "services": 179,
-        "bindings": 234,
+        "bindings": 595,
         "audits": 196,
     }
 

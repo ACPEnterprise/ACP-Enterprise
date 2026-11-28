@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import get_database_session
@@ -13,7 +13,7 @@ from app.platform.permissions.dependencies import require_permission
 from app.platform.reliability.correlation import current_correlation_id
 from app.platform.reliability.failures import ClientRecovery, FailureCode, SafeFailure
 
-from .candidate_admission import candidate_review_page
+from .candidate_admission import candidate_review_page, material_candidate_review_page
 from .errors import (
     PriceBookConflict,
     PriceBookError,
@@ -36,6 +36,7 @@ from .schemas import (
     CategoryItem,
     CategoryUpdate,
     LifecycleRequest,
+    MaterialCandidateReviewPage,
     OptionCreate,
     OptionGroupCreate,
     OptionGroupItem,
@@ -51,10 +52,13 @@ from .schemas import (
     ServiceItemUpdate,
     SnapshotItem,
     SnapshotRequest,
+    SpreadsheetImportRequest,
+    SpreadsheetImportResult,
     TaxClassificationCreate,
     TaxClassificationItem,
 )
 from .service import price_book_service
+from .spreadsheet import export_spreadsheet, import_spreadsheet
 
 router = APIRouter(prefix="/api/v1/price-book", tags=["Price Book"])
 DatabaseSession = Annotated[AsyncSession, Depends(get_database_session)]
@@ -99,6 +103,60 @@ async def candidate_review(
     )
 
 
+@router.get("/material-candidate-review", response_model=MaterialCandidateReviewPage)
+async def material_candidate_review(
+    context: ReadContext,
+    session: DatabaseSession,
+    search: Annotated[str | None, Query(max_length=200)] = None,
+    review_flag: Annotated[str | None, Query(max_length=80)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> MaterialCandidateReviewPage:
+    return MaterialCandidateReviewPage.model_validate(
+        await material_candidate_review_page(
+            session,
+            company_id=context.company.id,
+            search=search,
+            review_flag=review_flag,
+            limit=limit,
+            offset=offset,
+            costs_visible=context.has_permission(PriceBookPermission.MANAGE),
+        )
+    )
+
+
+@router.get("/spreadsheet/export")
+async def spreadsheet_export(
+    context: ReadContext, session: DatabaseSession
+) -> Response:
+    csv_text = await export_spreadsheet(session, context=context)
+    return Response(
+        content=csv_text,
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": 'attachment; filename="twelvehats-price-book.csv"'
+        },
+    )
+
+
+@router.post("/spreadsheet/import", response_model=SpreadsheetImportResult)
+async def spreadsheet_import(
+    payload: SpreadsheetImportRequest,
+    context: ManageContext,
+    session: DatabaseSession,
+) -> SpreadsheetImportResult:
+    try:
+        return await import_spreadsheet(
+            session,
+            context=context,
+            csv_text=payload.csv_text,
+            mode=payload.mode,
+            idempotency_key=payload.idempotency_key,
+        )
+    except PriceBookError as error:
+        raise http_error(error) from error
+
+
 def http_error(error: PriceBookError) -> HTTPException:
     if isinstance(error, PriceBookNotFound):
         failure = SafeFailure(
@@ -140,6 +198,9 @@ async def catalog(
     branch_id: Annotated[UUID | None, Query()] = None,
     search: Annotated[str | None, Query(max_length=200)] = None,
     category_id: Annotated[UUID | None, Query()] = None,
+    item_type: Annotated[
+        str | None, Query(pattern=r"^(service|material|equipment)$")
+    ] = None,
     item_status: Annotated[
         str | None, Query(pattern=r"^(draft|active|inactive|archived)$")
     ] = None,
@@ -157,6 +218,7 @@ async def catalog(
             branch_id=branch_id,
             search=search,
             category_id=category_id,
+            item_type=item_type,
             item_status=item_status,
             version_status=version_status,
             sellable_only=sellable_only,

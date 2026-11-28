@@ -1,0 +1,53 @@
+{
+  "schema": "twelvehats.om1b.pricebook-operational-qualification.v1",
+  "date": "2026-11-28",
+  "execution_identity": "OM1-B",
+  "branch": "work/om1b-pricebook-operational-readiness-20261128",
+  "baseline_sha": "b9f25e26a5d905db0789d2cb42fb2fe9106e5e7f",
+  "acceptance_disposition": "FAIL",
+  "actual_protected_acceptance": false,
+  "synthetic_isolated_qualification": true,
+  "deployment_performed": false,
+  "hcp_mutated": false,
+  "hosted_all_county_mutated": false,
+  "quickbooks_mutated": false,
+  "docker_started": false,
+  "qualification": {
+    "alembic_zero_to_head": "PASS",
+    "alembic_downgrade_upgrade": "PASS",
+    "changed_backend_ruff": "PASS",
+    "changed_backend_mypy": "PASS",
+    "backend_pricebook_estimates_invoicing_field_service": {
+      "status": "PASS",
+      "passed": 116
+    },
+    "frontend_vitest": {
+      "status": "PASS",
+      "files": 175,
+      "passed": 816
+    },
+    "frontend_changed_file_eslint": "PASS",
+    "frontend_typescript_and_vite_build": "PASS",
+    "frontend_full_eslint": {
+      "status": "BASELINE_FAIL",
+      "path": "frontend/src/components/customers/HistoricalCustomerSearch.tsx",
+      "line": 26,
+      "rule": "react-hooks/set-state-in-effect",
+      "modified_by_candidate": false
+    },
+    "authenticated_real_browser": {
+      "status": "BLOCKED",
+      "reason": "MACOS_CODEX_SANDBOX_DENIED_CHROMIUM_MACH_RENDEZVOUS",
+      "os_error": 1100,
+      "screenshots_captured": 0
+    }
+  },
+  "source_gates": {
+    "preserved_hcp_pricebook_records": 0,
+    "fresh_authorized_hcp_services_export_required": true,
+    "fresh_authorized_hcp_materials_export_required": true,
+    "tax_certification_required": true,
+    "owner_activation_required": true
+  },
+  "production_eligible": false
+}

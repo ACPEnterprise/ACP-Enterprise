@@ -39,8 +39,10 @@ class CandidatePlan:
     packet_digest: str
     readiness_digest: str
     source_digest: str
+    material_source_digest: str
     categories: tuple[dict[str, Any], ...]
     services: tuple[dict[str, Any], ...]
+    materials: tuple[dict[str, Any], ...]
     counts: dict[str, int]
 
 
@@ -147,6 +149,91 @@ async def candidate_review_page(
     }
 
 
+async def material_candidate_review_page(
+    session: AsyncSession,
+    *,
+    company_id: UUID,
+    search: str | None,
+    review_flag: str | None,
+    limit: int,
+    offset: int,
+    costs_visible: bool,
+) -> dict[str, object]:
+    """Return every preserved material row without promoting it to native authority."""
+    bindings = list(
+        (
+            await session.scalars(
+                select(PriceBookCandidateBinding)
+                .where(
+                    PriceBookCandidateBinding.company_id == company_id,
+                    PriceBookCandidateBinding.entity_type == "material",
+                )
+                .order_by(PriceBookCandidateBinding.candidate_identity)
+            )
+        ).all()
+    )
+    needle = search.strip().casefold() if search else None
+    filtered: list[PriceBookCandidateBinding] = []
+    for binding in bindings:
+        evidence = binding.candidate_evidence
+        hierarchy = cast(list[object], evidence.get("category_hierarchy", []))
+        values = (
+            str(evidence.get("vendor_sku", "")),
+            str(evidence.get("source_name", "")),
+            str(evidence.get("description", "")),
+            " / ".join(str(value) for value in hierarchy),
+        )
+        if needle and not any(needle in value.casefold() for value in values):
+            continue
+        if review_flag and review_flag not in binding.review_flags:
+            continue
+        filtered.append(binding)
+
+    items = []
+    for binding in filtered[offset : offset + limit]:
+        evidence = binding.candidate_evidence
+        source = cast(dict[str, object], evidence.get("source", {}))
+        items.append(
+            {
+                "candidate_identity": evidence.get("candidate_identity"),
+                "source_name": evidence.get("source_name"),
+                "description": evidence.get("description"),
+                "category_hierarchy": evidence.get("category_hierarchy", []),
+                "vendor_sku": evidence.get("vendor_sku"),
+                "unit": evidence.get("unit"),
+                "cost_evidence": evidence.get("cost_evidence")
+                if costs_visible
+                else None,
+                "customer_price": evidence.get("customer_price"),
+                "taxable_source_value": evidence.get("taxable_source_value"),
+                "admission_status": binding.admission_status,
+                "review_flags": binding.review_flags,
+                "activation_blockers": binding.activation_blockers,
+                "source_sheet": source.get("sheet"),
+                "source_row": source.get("row"),
+                "source_digest": binding.source_digest,
+                "evidence_digest": binding.evidence_digest,
+            }
+        )
+    return {
+        "items": items,
+        "counts": {
+            "candidate_materials": len(bindings),
+            "source_required": sum(
+                "SOURCE_REQUIRED" in row.review_flags for row in bindings
+            ),
+            "duplicate_rows": sum(
+                "DUPLICATE_CANDIDATE" in row.review_flags for row in bindings
+            ),
+            "native_materials_created": 0,
+        },
+        "total": len(filtered),
+        "limit": limit,
+        "offset": offset,
+        "costs_visible": costs_visible,
+    }
+
+
 def classify_packet(
     configuration: dict[str, Any],
     readiness: dict[str, Any],
@@ -156,18 +243,29 @@ def classify_packet(
 ) -> CandidatePlan:
     categories = tuple(configuration.get("categories", ()))
     services = tuple(configuration.get("service_candidates", ()))
+    materials = tuple(
+        configuration.get("vendor_material_import", {}).get("candidates", ())
+    )
     audits = {
         item["candidate_identity"]: item for item in readiness.get("service_audits", ())
     }
-    if len(categories) != 16 or len(services) != 218 or len(audits) != 218:
+    if (
+        len(categories) != 16
+        or len(services) != 218
+        or len(materials) != 361
+        or len(audits) != 218
+    ):
         raise PriceBookValidation("Candidate packet row accounting is incomplete.")
     registrations = {
         item["source_key"]: item
         for item in configuration.get("source_registrations", ())
     }
     flat_rate = registrations.get("flat_rate_price_book")
+    material_source = registrations.get("vendor_materials_template")
     if not flat_rate or not flat_rate.get("sha256"):
         raise PriceBookValidation("Flat-rate source provenance is unavailable.")
+    if not material_source or not material_source.get("sha256"):
+        raise PriceBookValidation("Material source provenance is unavailable.")
 
     classified: list[dict[str, Any]] = []
     for candidate in services:
@@ -224,6 +322,16 @@ def classify_packet(
             for item in classified
         ),
         "activation_ready": sum(not item["activation_blockers"] for item in classified),
+        "material_candidates": len(materials),
+        "material_unique_identities": int(
+            configuration["vendor_material_import"]["unique_candidate_identity_count"]
+        ),
+        "material_source_required": sum(
+            item.get("review_state") == "SOURCE_REQUIRED" for item in materials
+        ),
+        "material_duplicate_rows": sum(
+            item.get("review_state") == "DUPLICATE_CANDIDATE" for item in materials
+        ),
     }
     if counts != {
         "candidate_categories": 16,
@@ -234,6 +342,10 @@ def classify_packet(
         "tax_review_required": 218,
         "price_review_required": 218,
         "activation_ready": 0,
+        "material_candidates": 361,
+        "material_unique_identities": 360,
+        "material_source_required": 359,
+        "material_duplicate_rows": 2,
     }:
         raise PriceBookValidation(
             "Candidate classifications do not match sealed controls."
@@ -243,8 +355,10 @@ def classify_packet(
         packet_digest=packet_digest or canonical_digest(configuration),
         readiness_digest=readiness_digest or canonical_digest(readiness),
         source_digest=str(flat_rate["sha256"]),
+        material_source_digest=str(material_source["sha256"]),
         categories=categories,
         services=tuple(classified),
+        materials=materials,
         counts=counts,
     )
 
@@ -443,6 +557,33 @@ async def admit_candidate_plan(
                 )
             )
 
+        for material in plan.materials:
+            source = cast(dict[str, object], material.get("source", {}))
+            source_row = source.get("row")
+            if not isinstance(source_row, int):
+                raise PriceBookValidation("Material source row is invalid.")
+            row = source_row
+            duplicate = material.get("review_state") == "DUPLICATE_CANDIDATE"
+            flags = ["SOURCE_REQUIRED", "CUSTOMER_PRICE_REQUIRED"]
+            blockers = ["SOURCE_REQUIRED", "CUSTOMER_PRICE_REQUIRED"]
+            if duplicate:
+                flags.append("DUPLICATE_CANDIDATE")
+                blockers.append("DUPLICATE_CANDIDATE")
+            session.add(
+                _binding(
+                    run=run,
+                    plan=plan,
+                    identity=f"material:{material['candidate_identity']}:row:{row}",
+                    entity_type="material",
+                    native_id=None,
+                    status="held",
+                    evidence=material,
+                    flags=sorted(flags),
+                    blockers=sorted(blockers),
+                    source_digest=plan.material_source_digest,
+                )
+            )
+
         result: dict[str, object] = {
             **plan.counts,
             "created_categories": created_categories,
@@ -478,6 +619,7 @@ def _binding(
     evidence: dict[str, Any],
     flags: list[str],
     blockers: list[str],
+    source_digest: str | None = None,
 ) -> PriceBookCandidateBinding:
     source = evidence.get("source", {})
     return PriceBookCandidateBinding(
@@ -489,7 +631,7 @@ def _binding(
         admission_status=status,
         evidence_digest=canonical_digest(evidence),
         source_key=str(source.get("source_key", "flat_rate_price_book")),
-        source_digest=plan.source_digest,
+        source_digest=source_digest or plan.source_digest,
         review_flags=flags,
         activation_blockers=blockers,
         candidate_evidence=evidence,

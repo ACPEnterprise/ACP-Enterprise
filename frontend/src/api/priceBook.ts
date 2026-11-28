@@ -2,6 +2,8 @@ import { apiClient } from "./client";
 import type {
   PriceBookCatalog,
   PriceBookCandidateReviewPage,
+  PriceBookMaterialCandidateReviewPage,
+  PriceBookSpreadsheetImportResult,
   PriceBookActivationReadiness,
   PriceBookAuditItem,
   PriceBookAdjustmentProposal,
@@ -23,6 +25,7 @@ export async function getPriceBook(
     search?: string;
     categoryId?: string;
     itemStatus?: string;
+    itemType?: "service" | "material" | "equipment";
     limit?: number;
     offset?: number;
     sellableOnly?: boolean;
@@ -35,6 +38,7 @@ export async function getPriceBook(
         ...(filters.search ? { search: filters.search } : {}),
         ...(filters.categoryId ? { category_id: filters.categoryId } : {}),
         ...(filters.itemStatus ? { item_status: filters.itemStatus } : {}),
+        ...(filters.itemType ? { item_type: filters.itemType } : {}),
         limit: filters.limit ?? 500,
         offset: filters.offset ?? 0,
         ...(filters.sellableOnly ? { sellable_only: true } : {}),
@@ -72,6 +76,38 @@ export async function getCandidateReview(params: {
     await apiClient.get<PriceBookCandidateReviewPage>(`${path}/candidate-review`, {
       params,
     })
+  ).data;
+}
+export async function getMaterialCandidateReview(params: {
+  search?: string;
+  review_flag?: string;
+  limit?: number;
+  offset?: number;
+}): Promise<PriceBookMaterialCandidateReviewPage> {
+  return (
+    await apiClient.get<PriceBookMaterialCandidateReviewPage>(
+      `${path}/material-candidate-review`,
+      { params },
+    )
+  ).data;
+}
+export async function exportPriceBookSpreadsheet(): Promise<string> {
+  return (
+    await apiClient.get<string>(`${path}/spreadsheet/export`, {
+      responseType: "text",
+    })
+  ).data;
+}
+export async function importPriceBookSpreadsheet(data: {
+  csv_text: string;
+  mode: "preview" | "apply";
+  idempotency_key: string;
+}): Promise<PriceBookSpreadsheetImportResult> {
+  return (
+    await apiClient.post<PriceBookSpreadsheetImportResult>(
+      `${path}/spreadsheet/import`,
+      data,
+    )
   ).data;
 }
 export async function createCommercialSnapshot(
@@ -135,6 +171,10 @@ export async function createServiceItem(data: {
   name: string;
   customer_description: string;
   internal_description?: string;
+  item_type: "service" | "material" | "equipment";
+  pricing_method: "flat_rate" | "custom";
+  unit_of_measure: string;
+  image_reference?: string;
 }): Promise<PriceBookServiceItem> {
   return (
     await apiClient.post<PriceBookServiceItem>(`${path}/service-items`, data)
@@ -149,6 +189,10 @@ export async function updateServiceItem(
     name: string;
     customer_description: string;
     internal_description?: string;
+    item_type: "service" | "material" | "equipment";
+    pricing_method: "flat_rate" | "custom";
+    unit_of_measure: string;
+    image_reference?: string;
     status: "draft" | "active" | "inactive" | "archived";
     expected_version: number;
   },

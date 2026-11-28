@@ -166,9 +166,13 @@ class FieldContact(FieldSchema):
 
 class FieldPriceBookItem(FieldSchema):
     item_id: UUID
+    item_type: str
     code: str
     name: str
     customer_description: str
+    pricing_method: str
+    unit_of_measure: str
+    image_reference: str | None
     price_version_id: UUID
     unit_price: Decimal
     currency: str

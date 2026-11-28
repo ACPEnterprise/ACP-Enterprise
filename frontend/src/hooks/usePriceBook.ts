@@ -12,6 +12,8 @@ export const priceBookKeys = {
     ["price-book", "catalog", branch, filters] as const,
   candidateReview: (params: Record<string, unknown>) =>
     ["price-book", "candidate-review", params] as const,
+  materialCandidateReview: (params: Record<string, unknown>) =>
+    ["price-book", "material-candidate-review", params] as const,
 };
 export function usePriceBook(
   branch?: string,
@@ -32,6 +34,16 @@ export function useCandidateReview(
   return useQuery({
     queryKey: priceBookKeys.candidateReview(params),
     queryFn: () => api.getCandidateReview(params),
+    enabled,
+  });
+}
+export function useMaterialCandidateReview(
+  params: Parameters<typeof api.getMaterialCandidateReview>[0],
+  enabled = true,
+) {
+  return useQuery({
+    queryKey: priceBookKeys.materialCandidateReview(params),
+    queryFn: () => api.getMaterialCandidateReview(params),
     enabled,
   });
 }
@@ -159,6 +171,10 @@ export function usePriceBookMutations() {
         expectedVersion: number;
         reason: string;
       }) => api.recordActivationReview(versionId, decision, expectedVersion, reason),
+      onSuccess: refresh,
+    }),
+    spreadsheetImport: useMutation({
+      mutationFn: api.importPriceBookSpreadsheet,
       onSuccess: refresh,
     }),
   };

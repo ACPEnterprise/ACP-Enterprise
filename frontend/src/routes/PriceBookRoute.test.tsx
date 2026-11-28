@@ -76,6 +76,20 @@ vi.mock("../hooks/usePriceBook", () => ({
     },
     });
   },
+  useMaterialCandidateReview: () => ({
+    isPending: false,
+    isError: false,
+    data: {
+      items: [],
+      counts: {
+        candidate_materials: 361,
+        source_required: 361,
+        duplicate_rows: 2,
+        native_materials_created: 0,
+      },
+      total: 361,
+    },
+  }),
   usePriceBook: (_branch: string | undefined, _enabled: boolean, filters: Record<string, unknown>) => {
     catalogQueryState.calls.push(filters);
     return {
@@ -124,6 +138,10 @@ vi.mock("../hooks/usePriceBook", () => ({
             name: "Drain clearing",
             code: "DRAIN-CLEAR",
             status: "draft",
+            item_type: "service",
+            pricing_method: "flat_rate",
+            unit_of_measure: "each",
+            image_reference: null,
             customer_description: "Clear a drain.",
             internal_description: "Use approved cable and inspect trap.",
           },
@@ -285,6 +303,14 @@ vi.mock("../hooks/usePriceBook", () => ({
       error: null,
       mutateAsync: vi.fn(),
     },
+    spreadsheetImport: {
+      isPending: false,
+      isError: false,
+      error: null,
+      data: undefined,
+      mutateAsync: vi.fn(),
+      reset: vi.fn(),
+    },
   }),
 }));
 
@@ -306,6 +332,29 @@ describe("PriceBookRoute", () => {
     expect(
       screen.getAllByText("Drain › Sewer › Main Line").length,
     ).toBeGreaterThan(0);
+  });
+
+  it("filters operational item types and exposes governed spreadsheet controls", async () => {
+    render(<PriceBookRoute />, { wrapper: MemoryRouter });
+
+    fireEvent.change(screen.getByLabelText("Filter Price Book item type"), {
+      target: { value: "material" },
+    });
+    await waitFor(() =>
+      expect(catalogQueryState.calls).toContainEqual(
+        expect.objectContaining({ itemType: "material", offset: 0 }),
+      ),
+    );
+
+    expect(screen.getByLabelText("Price Book item type")).toHaveValue("service");
+    expect(screen.getByLabelText("Price Book pricing method")).toHaveValue(
+      "flat_rate",
+    );
+    expect(
+      screen.getByRole("button", { name: "Export Price Book CSV" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("Import Price Book CSV")).toBeInTheDocument();
+    expect(screen.getByText("Recovered material candidates")).toBeVisible();
   });
 
   it("edits category hierarchy and lifecycle through governed authority", async () => {
@@ -390,7 +439,9 @@ describe("PriceBookRoute", () => {
 
     expect(screen.getByText("Matching services").nextElementSibling).toHaveTextContent("75");
     expect(screen.getByText("Ready for review on this page").nextElementSibling).toHaveTextContent("1");
-    expect(screen.getByText("Showing 1–1 of 75 services.")).toBeInTheDocument();
+    expect(
+      screen.getByText("Showing 1–1 of 75 Price Book items."),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Next services" }));
 
     await waitFor(() =>
@@ -518,7 +569,7 @@ describe("PriceBookRoute", () => {
     );
     expect(screen.getByRole("heading", { name: "Price Book" })).toBeVisible();
     expect(
-      screen.getByRole("button", { name: "Create service item" }),
+      screen.getByRole("button", { name: "Create Price Book item" }),
     ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Create tax classification" }),
@@ -569,7 +620,7 @@ describe("PriceBookRoute", () => {
     });
     expect(screen.getAllByText("Drain clearing")).not.toHaveLength(0);
     fireEvent.click(
-      screen.getByRole("button", { name: "Open service details" }),
+      screen.getByRole("button", { name: "Open item details" }),
     );
     expect(
       screen.getByRole("region", { name: "Selected service details" }),

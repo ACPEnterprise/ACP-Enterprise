@@ -120,9 +120,13 @@ class FieldSourceService:
         return tuple(
             FieldPriceBookItem(
                 item_id=item.id,
+                item_type=item.item_type,
                 code=item.code,
                 name=item.name,
                 customer_description=item.customer_description,
+                pricing_method=item.pricing_method,
+                unit_of_measure=item.unit_of_measure,
+                image_reference=item.image_reference,
                 price_version_id=version.id,
                 unit_price=version.unit_price,
                 currency=version.currency,
