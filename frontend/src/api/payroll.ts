@@ -160,6 +160,18 @@ export interface PayrollPolicyStatus {
   drafts: Array<{ id: string; version: number; effective_start: string; reason: string }>;
 }
 
+export interface OwnPayStatement {
+  id: string;
+  pay_period_id: string;
+  version: number;
+  currency: string;
+  payment_status: string;
+  ytd_status: string;
+  lifecycle: string;
+  digest: string;
+  corrected: boolean;
+}
+
 export async function getPayrollOperationsSummary(): Promise<PayrollOperationsSummary> {
   return (await apiClient.get<PayrollOperationsSummary>("/api/v1/payroll/operations/summary")).data;
 }
@@ -191,6 +203,13 @@ export async function getPayrollPeriodOperations(payPeriodId: string): Promise<P
 
 export async function listPayrollOperatingRegisters(): Promise<PayrollOperatingRegister[]> {
   return (await apiClient.get<PayrollOperatingRegister[]>("/api/v1/payroll/operations/registers")).data;
+}
+export async function listOwnPayStatements(): Promise<OwnPayStatement[]> {
+  return (await apiClient.get<OwnPayStatement[]>("/api/v1/payroll/me/pay-statements")).data;
+}
+
+export function ownPayStatementArtifactUrl(statementId: string): string {
+  return `/api/v1/payroll/me/pay-statements/${encodeURIComponent(statementId)}/artifact`;
 }
 export async function calculatePayrollRun(runId: string, idempotencyKey: string): Promise<Record<string, unknown>> {
   return (await apiClient.post(`/api/v1/payroll/operator/runs/${runId}/calculate`, { idempotency_key: idempotencyKey })).data;

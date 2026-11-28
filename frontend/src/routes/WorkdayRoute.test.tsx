@@ -5,6 +5,7 @@ import { AxiosError, AxiosHeaders } from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as workdayApi from "../api/timekeeping";
+import { useOwnPayStatements } from "../hooks/usePayroll";
 import { AuthenticationContext, type AuthenticationContextValue } from "../auth/AuthenticationContext";
 import { WorkdayRoute } from "./WorkdayRoute";
 
@@ -18,6 +19,7 @@ vi.mock("../api/timekeeping", async (loadOriginal) => {
     submitTimeEntry: vi.fn(),
   };
 });
+vi.mock("../hooks/usePayroll", () => ({ useOwnPayStatements: vi.fn() }));
 
 const state = (value: workdayApi.WorkdayStateName): workdayApi.PunchState => ({
   state: value,
@@ -93,6 +95,7 @@ function renderWorkday(context = auth()) {
 }
 
 beforeEach(() => {
+  vi.mocked(useOwnPayStatements).mockReturnValue({ data: [], isLoading: false, isError: false } as never);
   vi.mocked(workdayApi.getOwnPunchState).mockReset().mockResolvedValue(state("not_clocked_in"));
   vi.mocked(workdayApi.getOwnTimecard).mockReset().mockResolvedValue(timecard());
   vi.mocked(workdayApi.recordOwnPunch).mockReset().mockImplementation(async (action) => ({
@@ -111,6 +114,19 @@ beforeEach(() => {
 });
 
 describe("mobile Workday Time route", () => {
+  it("shows issued employee pay statements without exposing payment actions", async () => {
+    vi.mocked(useOwnPayStatements).mockReturnValue({
+      data: [{ id: "statement-1", pay_period_id: "period-1", version: 2, currency: "USD", payment_status: "not_available", ytd_status: "authoritative", lifecycle: "issued", digest: "digest", corrected: true }],
+      isLoading: false,
+      isError: false,
+    } as never);
+    renderWorkday(auth(["COMPANY_TIMEKEEPING_OWN_READ", "COMPANY_PAYROLL_STATEMENT_OWN_READ"]));
+    expect(await screen.findByRole("heading", { name: "Pay statements" })).toBeVisible();
+    expect(screen.getByText(/version 2 · corrected/i)).toBeVisible();
+    expect(screen.getByRole("link", { name: "View statement" })).toHaveAttribute("href", "/api/v1/payroll/me/pay-statements/statement-1/artifact");
+    expect(screen.queryByRole("button", { name: /pay|submit|transfer/i })).not.toBeInTheDocument();
+  });
+
   it.each([
     ["not_clocked_in", ["Clock In"], ["Start Break", "End Break", "Clock Out"]],
     ["clocked_in", ["Start Break", "Clock Out"], ["Clock In", "End Break"]],
