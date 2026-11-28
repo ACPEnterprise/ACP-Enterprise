@@ -3,8 +3,10 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.database.session import get_database_session
 from app.field_service.activities import field_activity_service
 from app.field_service.artifacts import field_artifact_service
@@ -34,6 +36,7 @@ from app.field_service.schemas import (
     FieldEquipmentProjection,
     FieldEstimatePresentation,
     FieldHistoryProjection,
+    FieldHostedCheckoutInput,
     FieldJobSources,
     FieldJobState,
     FieldPriceBookItem,
@@ -45,6 +48,13 @@ from app.field_service.schemas import (
 )
 from app.field_service.service import field_service
 from app.field_service.sources import field_source_service
+from app.invoicing.models import Invoice
+from app.jobs.models import Job
+from app.payments.contracts import CreateHostedCheckout
+from app.payments.errors import PaymentError, PaymentSecurityError
+from app.payments.merchant_runtime import MerchantRuntime
+from app.payments.merchant_service import merchant_payment_service
+from app.payments.schemas import HostedCheckoutItem
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import (
     AssetPermission,
@@ -98,6 +108,10 @@ PriceBookRead = Annotated[
     AuthorizationContext,
     Depends(require_all_permissions(JobPermission.READ, PriceBookPermission.READ)),
 ]
+PaymentCollect = Annotated[
+    AuthorizationContext,
+    Depends(require_all_permissions(JobPermission.EXECUTE, PaymentPermission.COLLECT)),
+]
 
 
 def field_error(error: FieldServiceError) -> HTTPException:
@@ -124,6 +138,21 @@ def field_error(error: FieldServiceError) -> HTTPException:
         current_correlation_id(),
     )
     return HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, failure.detail())
+
+
+def field_payment_error(error: PaymentError) -> HTTPException:
+    failure = SafeFailure(
+        FailureCode.RESOURCE_STATE_CONFLICT,
+        "Secure payment checkout could not be established.",
+        ClientRecovery.RETRY_AFTER_REFRESH,
+        current_correlation_id(),
+    )
+    code = (
+        status.HTTP_403_FORBIDDEN
+        if isinstance(error, PaymentSecurityError)
+        else status.HTTP_409_CONFLICT
+    )
+    return HTTPException(code, failure.detail())
 
 
 @router.post("/jobs/{job_id}/activity", response_model=FieldActivityOut)
@@ -287,6 +316,73 @@ async def job_sources(
         )
     except FieldServiceError as error:
         raise field_error(error) from error
+
+
+@router.post(
+    "/jobs/{job_id}/hosted-checkout",
+    response_model=HostedCheckoutItem,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_field_hosted_checkout(
+    job_id: UUID,
+    payload: FieldHostedCheckoutInput,
+    context: PaymentCollect,
+    session: Session,
+) -> HostedCheckoutItem:
+    """Create checkout without disclosing tenant routing data to the device."""
+    try:
+        async with session.begin():
+            assignment = await field_service._assigned_job(session, context, job_id)
+            job = await session.scalar(
+                select(Job).where(
+                    Job.company_id == context.company.id,
+                    Job.branch_id == assignment.branch_id,
+                    Job.id == job_id,
+                )
+            )
+            invoice = await session.scalar(
+                select(Invoice)
+                .where(
+                    Invoice.company_id == context.company.id,
+                    Invoice.branch_id == assignment.branch_id,
+                    Invoice.job_id == job_id,
+                )
+                .order_by(Invoice.created_at.desc())
+                .limit(1)
+            )
+            configuration = await merchant_payment_service.active_configuration(
+                session, context.company.id
+            )
+        if job is None or invoice is None:
+            raise FieldServiceNotFound("Payable assigned Invoice was not found.")
+        if configuration is None:
+            raise PaymentSecurityError("Merchant account is not configured.")
+        runtime = MerchantRuntime(settings)
+        provider = runtime.checkout_provider(configuration)
+        if settings.merchant_checkout_return_origin is None:
+            raise PaymentSecurityError("Merchant return origin is unavailable.")
+        row = await merchant_payment_service.create_checkout(
+            session,
+            spec=CreateHostedCheckout(
+                company_id=context.company.id,
+                branch_id=assignment.branch_id,
+                customer_id=job.customer_id,
+                invoice_id=invoice.id,
+                amount=invoice.open_amount,
+                currency=invoice.currency,
+                accepted_methods=payload.accepted_methods,
+                idempotency_key=payload.idempotency_key,
+                actor_user_id=context.user.id,
+            ),
+            configuration=configuration,
+            provider=provider,
+            return_origin=settings.merchant_checkout_return_origin,
+        )
+        return HostedCheckoutItem.model_validate(row)
+    except FieldServiceError as error:
+        raise field_error(error) from error
+    except PaymentError as error:
+        raise field_payment_error(error) from error
 
 
 @router.get("/jobs/{job_id}/price-book", response_model=tuple[FieldPriceBookItem, ...])

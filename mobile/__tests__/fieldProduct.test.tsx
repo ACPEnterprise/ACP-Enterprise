@@ -99,6 +99,29 @@ describe("permission-driven field product contracts", () => {
     expect(JSON.stringify(request.mock.calls)).not.toMatch(/employee_id|branch_id/);
   });
 
+  it("creates mobile checkout from server-derived assigned Job authority", async () => {
+    const request = jest.fn().mockResolvedValue({
+      id: "50000000-0000-4000-8000-000000000001",
+      checkout_url: "https://square.link/u/synthetic",
+      status: "active",
+    });
+    const service = createFieldService({ request } as unknown as ApiClient);
+    const job = "40000000-0000-4000-8000-000000000001";
+    await service.createHostedCheckout!(job);
+
+    expect(request.mock.calls[0]?.[0]).toBe(
+      `/api/v1/technician/jobs/${job}/hosted-checkout`,
+    );
+    const body = JSON.parse(
+      String((request.mock.calls[0]?.[2] as RequestInit).body),
+    );
+    expect(body.accepted_methods).toEqual(["card", "ach"]);
+    expect(body.idempotency_key).toMatch(/^mobile-field:hosted-checkout:/);
+    expect(JSON.stringify(body)).not.toMatch(
+      /branch|customer|invoice|amount|currency|card_number|cvv|account_number/i,
+    );
+  });
+
   it("removes cached Job data when refreshed authority is revoked", async () => {
     const item = { appointment_id: "30000000-0000-4000-8000-000000000001", appointment_number: "APT-1", job_id: "40000000-0000-4000-8000-000000000001", job_number: "JOB-1", job_status: "ready", job_version: 1, customer_display_name: "Synthetic Customer", service_location_label: "Synthetic Site", window_start_at: "2026-09-02T12:00:00Z", window_end_at: "2026-09-02T13:00:00Z", assignment_status: "assigned", assignment_version: 1, arrival_state: "pending" as const, field_execution_enabled: true };
     let denied = false; let reconnect: ((connected: boolean) => void) | undefined;

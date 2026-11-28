@@ -212,6 +212,13 @@ class FieldJobSources(FieldSchema):
     completion: FieldJobState
 
 
+class FieldHostedCheckoutInput(FieldSchema):
+    accepted_methods: tuple[Literal["card", "ach"], ...] = ("card",)
+    idempotency_key: str = Field(
+        min_length=8, max_length=120, pattern=r"^[A-Za-z0-9._:-]+$"
+    )
+
+
 class FieldArtifactIntentInput(FieldSchema):
     artifact_class: Literal["photo", "field_document", "equipment_evidence"]
     media_type: Literal["image/jpeg", "image/png", "image/heic", "application/pdf"]
@@ -346,4 +353,4 @@ class FieldReadinessProjection(FieldSchema):
     inspection_interaction: Literal["policy_required", "source_required"]
     notification_inbox: Literal["source_required"] = "source_required"
     push_provider: Literal["external_provider_required"] = "external_provider_required"
-    payment_collection: Literal["not_authorized"] = "not_authorized"
+    payment_collection: Literal["provider_hosted", "not_authorized"] = "not_authorized"

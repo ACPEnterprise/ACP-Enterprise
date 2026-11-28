@@ -37,6 +37,8 @@ vi.mock("../api/payments", () => ({
   collectPayment: vi.fn(),
   applyPayment: vi.fn(),
   refundPayment: vi.fn(),
+  getMerchantReadiness: vi.fn(),
+  createHostedCheckout: vi.fn(),
 }));
 
 function renderDetail(path: string) {
