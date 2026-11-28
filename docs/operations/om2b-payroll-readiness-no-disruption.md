@@ -3,6 +3,10 @@
 Date: 2026-11-27  
 Scope: isolated synthetic qualification only
 
+Clean successor: `work/om2b-all-county-payroll-cycle-02`, based on
+`7ecc072235afce652529d3eec1ee5a2cde5f6ab1`. The successor selectively carries the
+accepted workforce and Payroll changes without importing the obsolete branch ancestry.
+
 This week's Payroll remains in Lianne's existing spreadsheet process. This work does
 not submit Payroll, move funds, post Accounting, call a provider, or change protected
 Employee compensation.
@@ -37,6 +41,10 @@ Employee compensation.
 6. Assemble, calculate, review, accept review, approve, and close. Keep payment,
    filing, Accounting posting, and provider execution disabled until separately
    authorized.
+7. Compare the reviewed register and employee statements with Lianne's existing
+   spreadsheet for the same period before any future cutover. Resolve every difference;
+   do not perform duplicate live entry and do not treat synthetic agreement as protected
+   acceptance.
 
 ## Synthetic qualification evidence
 
@@ -48,6 +56,10 @@ Employee compensation.
   downstream handoff.
 - Frontend Payroll route: 13 passed. Covered pay-period setup, non-empty pending
   projection, review/accept/approve controls, and idempotent Close invocation.
+- Clean-successor frontend qualification: Payroll, Workforce, and Workday routes passed
+  31 focused tests; the production TypeScript/Vite build passed. Employees with the
+  own-statement permission can view only issued statement artifacts, while the UI exposes
+  no submit, transfer, or payment action.
 
 These results are synthetic qualification, not actual All County operational or
 protected Payroll acceptance. Real readiness remains blocked until the checklist's
