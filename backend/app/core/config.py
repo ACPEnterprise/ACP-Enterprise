@@ -52,6 +52,18 @@ class Settings(BaseSettings):
     qbo_repository_root: str = "/app"
     hcp_source4_evidence_root: str | None = None
 
+    # Live banking credentials are protected files; configuration contains only
+    # paths and public callback metadata.
+    banking_provider_enabled: bool = False
+    banking_provider_identity: str | None = None
+    banking_plaid_client_id_file: str | None = None
+    banking_plaid_secret_file: str | None = None
+    banking_item_token_key_file: str | None = None
+    banking_oauth_redirect_uri: str | None = None
+    banking_webhook_uri: str | None = None
+    banking_runtime_root: str | None = None
+    banking_transactions_days_requested: int = Field(default=730, ge=30, le=730)
+
     # Google Ads secrets remain in the platform secret provider. These values are
     # opaque references and callback metadata only; live access is separately gated.
     google_ads_oauth_client_reference: str | None = None
@@ -250,6 +262,56 @@ class Settings(BaseSettings):
             ):
                 raise ValueError(
                     "Google Ads requires an absolute protected runtime root"
+                )
+        if self.banking_provider_enabled:
+            if self.environment != "production":
+                raise ValueError(
+                    "Live banking provider access is restricted to Production"
+                )
+            if self.banking_provider_identity != "plaid":
+                raise ValueError("The qualified banking provider identity is plaid")
+            protected_files = (
+                self.banking_plaid_client_id_file,
+                self.banking_plaid_secret_file,
+                self.banking_item_token_key_file,
+            )
+            if any(
+                not value
+                or not Path(value).is_absolute()
+                or not value.startswith("/run/secrets/twelve-hats/banking/")
+                for value in protected_files
+            ):
+                raise ValueError(
+                    "Banking provider credentials require protected banking files"
+                )
+            expected_suffixes = (
+                "/api/v1/accounting/banking/provider/oauth/callback",
+                "/api/v1/accounting/banking/provider/webhooks/plaid",
+            )
+            for value, suffix in zip(
+                (self.banking_oauth_redirect_uri, self.banking_webhook_uri),
+                expected_suffixes,
+                strict=True,
+            ):
+                if (
+                    not value
+                    or not value.startswith("https://")
+                    or not value.endswith(suffix)
+                    or "*" in value
+                ):
+                    raise ValueError(
+                        "Banking provider endpoints require exact HTTPS URLs"
+                    )
+            if (
+                not self.banking_runtime_root
+                or not Path(self.banking_runtime_root).is_absolute()
+            ):
+                raise ValueError(
+                    "Banking provider requires an absolute protected runtime root"
+                )
+            if self.banking_transactions_days_requested != 730:
+                raise ValueError(
+                    "Production banking must request maximum initial history"
                 )
         if self.qbo_sandbox_enabled:
             expected_callback = (

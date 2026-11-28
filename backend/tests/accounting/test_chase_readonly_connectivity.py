@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
 
@@ -20,6 +20,7 @@ from app.accounting.bank_connectivity import (
     identify_internal_transfers,
     reconcile_accounting_evidence,
     recurring_debt_candidates,
+    rolling_cash_forecasts,
 )
 
 NOW = datetime(2026, 11, 28, 15, tzinfo=timezone.utc)
@@ -258,3 +259,30 @@ def test_qbo_reconciliation_preserves_evidence_and_never_recognizes_revenue_agai
     assert by_id["deposit"].revenue_expense_effect == Decimal(0)
     assert by_id["out"].state == "INTERNAL_TRANSFER"
     assert by_id["in"].state == "INTERNAL_TRANSFER"
+
+
+def test_governed_forecasts_require_all_five_horizons_and_preserve_missing_inputs() -> (
+    None
+):
+    cash = consolidate_cash(SyntheticPlaid().accounts(connection()))
+    company_id = uuid4()
+    inputs = tuple(
+        financial_intelligence_input(
+            company_id=company_id,
+            cash=cash,
+            projection_end=NOW.date() + timedelta(days=days),
+            upcoming_obligations=None if days == 90 else Decimal("1000"),
+            payroll_requirement=Decimal("7000"),
+            debt_service_requirement=Decimal("500"),
+            operating_break_even_revenue=Decimal("45000"),
+            projected_collections=Decimal("3000"),
+            evidence_digests=(str(days).zfill(64),),
+        )
+        for days in (7, 14, 30, 60, 90)
+    )
+    forecasts = rolling_cash_forecasts(inputs)
+    assert tuple(item.horizon_days for item in forecasts) == (7, 14, 30, 60, 90)
+    assert forecasts[-1].completeness == "MISSING_INPUTS"
+    assert forecasts[-1].projected_cash is None
+    with pytest.raises(BankingIntegrityError, match="five"):
+        rolling_cash_forecasts(inputs[:-1])

@@ -479,6 +479,7 @@ def assess_historical_coverage(
             ("CSV", "OFX", "QFX", "PDF_STATEMENT"),
             "NO_PROVIDER_EVIDENCE",
         )
+
     provider_start = min(item.posted_date for item in posted)
     provider_end = max(item.posted_date for item in posted)
     if provider_start > requested_start:
@@ -501,6 +502,49 @@ def assess_historical_coverage(
         None,
         (),
         "PROVIDER_RANGE_PRESENT_UNVERIFIED",
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class RollingCashForecast:
+    horizon_days: int
+    actual_cash: Decimal
+    available_cash: Decimal | None
+    projected_cash: Decimal | None
+    projected_shortfall: Decimal | None
+    projection_end: date
+    completeness: str
+    evidence_digest: str
+
+
+def rolling_cash_forecasts(
+    inputs: tuple[FinancialIntelligenceInput, ...],
+) -> tuple[RollingCashForecast, ...]:
+    """Expose only the governed 7/14/30/60/90-day forecast horizons."""
+    required = (7, 14, 30, 60, 90)
+    if len(inputs) != len(required):
+        raise BankingIntegrityError("All five governed forecast horizons are required")
+    ordered = tuple(sorted(inputs, key=lambda item: item.projection_end))
+    anchor = ordered[0].balance_as_of.date()
+    horizons = tuple((item.projection_end - anchor).days for item in ordered)
+    if horizons != required:
+        raise BankingIntegrityError(
+            "Forecast periods must be 7, 14, 30, 60, and 90 days"
+        )
+    if len({item.company_id for item in ordered}) != 1:
+        raise BankingIntegrityError("Cross-Company forecast composition is prohibited")
+    return tuple(
+        RollingCashForecast(
+            horizon,
+            item.actual_cash,
+            item.available_cash,
+            item.projected_cash,
+            item.projected_shortfall,
+            item.projection_end,
+            "COMPLETE" if item.projected_cash is not None else "MISSING_INPUTS",
+            item.evidence_digest,
+        )
+        for horizon, item in zip(required, ordered, strict=True)
     )
 
 

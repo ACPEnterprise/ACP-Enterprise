@@ -36,6 +36,15 @@ x-backend-environment: &backend-environment
   QBO_PRODUCTION_ENABLED: "false"
   QBO_PRODUCTION_EVIDENCE_ROOT: /var/lib/twelve-hats-evidence/qbo-production-readonly
   HCP_SOURCE4_EVIDENCE_ROOT: /var/lib/twelve-hats-evidence/hcp/source4
+  BANKING_PROVIDER_ENABLED: ${BANKING_PROVIDER_ENABLED:-false}
+  BANKING_PROVIDER_IDENTITY: ${BANKING_PROVIDER_IDENTITY:-plaid}
+  BANKING_PLAID_CLIENT_ID_FILE: /run/secrets/twelve-hats/banking/plaid-client-id
+  BANKING_PLAID_SECRET_FILE: /run/secrets/twelve-hats/banking/plaid-secret
+  BANKING_ITEM_TOKEN_KEY_FILE: /run/secrets/twelve-hats/banking/item-token-keyring.json
+  BANKING_OAUTH_REDIRECT_URI: ${BANKING_OAUTH_REDIRECT_URI:-}
+  BANKING_WEBHOOK_URI: ${BANKING_WEBHOOK_URI:-}
+  BANKING_RUNTIME_ROOT: /var/lib/twelve-hats-evidence/banking
+  BANKING_TRANSACTIONS_DAYS_REQUESTED: "730"
 
 x-default-logging: &default-logging
   driver: json-file
