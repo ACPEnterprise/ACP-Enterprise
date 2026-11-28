@@ -11,6 +11,7 @@ import {
   type TrialBalance,
 } from "../api/financialReporting";
 import { useAuth, useHasPermission } from "../auth";
+import { QboHistoricalArchive } from "../components/accounting/QboHistoricalArchive";
 import { QboSourceEvidence } from "../components/accounting/QboSourceEvidence";
 import { useFinancialReport } from "../hooks/useFinancialReporting";
 import {
@@ -379,9 +380,18 @@ export function FinancialReportsRoute() {
           </Card>
         ) : null}
       </section>
+      <section aria-label="QuickBooks historical accounting" className="space-y-4">
+        <div>
+          <h2 className="text-xl font-semibold">QuickBooks historical accounting</h2>
+          <p className="text-sm text-content-muted">
+            Read-only source-backed financial history, separate from TwelveHats posted accounting.
+          </p>
+        </div>
+        <QboHistoricalArchive enabled={canRead} />
+      </section>
       <details className="space-y-4">
         <summary className="cursor-pointer text-lg font-semibold">Audit &amp; source evidence</summary>
-        <QboSourceEvidence enabled={canRead} />
+        <QboSourceEvidence enabled={canRead} includeHistoricalArchive={false} />
       </details>
     </div>
   );

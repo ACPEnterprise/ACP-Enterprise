@@ -515,7 +515,13 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
   );
 }
 
-export function QboSourceEvidence({ enabled }: { enabled: boolean }) {
+export function QboSourceEvidence({
+  enabled,
+  includeHistoricalArchive = true,
+}: {
+  enabled: boolean;
+  includeHistoricalArchive?: boolean;
+}) {
   const [basis, setBasis] = useState<"cash" | "accrual">("cash");
   const [startDate, setStartDate] = useState("2026-05-01");
   const [endDate, setEndDate] = useState("2026-05-31");
@@ -573,7 +579,7 @@ export function QboSourceEvidence({ enabled }: { enabled: boolean }) {
       ) : (
         <Workspace value={evidence.data} />
       )}
-      <QboHistoricalArchive enabled={enabled} />
+      {includeHistoricalArchive ? <QboHistoricalArchive enabled={enabled} /> : null}
       <Card>
         <CardHeader>
           <CardTitle>Real-company Profit &amp; Loss</CardTitle>

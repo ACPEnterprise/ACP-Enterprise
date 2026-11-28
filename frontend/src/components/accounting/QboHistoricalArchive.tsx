@@ -25,6 +25,24 @@ import {
 const display = (value: unknown) =>
   value === null || value === undefined || value === "" ? "—" : String(value);
 
+const formatDollars = (value: unknown) => {
+  if (value === null || value === undefined || value === "") return "—";
+  const amount = Number(value);
+  return Number.isFinite(amount)
+    ? new Intl.NumberFormat(undefined, {
+        style: "currency",
+        currency: "USD",
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2,
+      }).format(amount)
+    : String(value);
+};
+
+const reportCell = (value: unknown, column: string | undefined) =>
+  column && /amount|balance|debit|credit|total|income|expense|asset|liabilit|equity|cash/i.test(column)
+    ? formatDollars(value)
+    : display(value);
+
 export function QboHistoricalArchive({ enabled }: { enabled: boolean }) {
   const catalog = useQboHistoricalCatalog(enabled);
   const [kind, setKind] = useState<QboHistoricalKind>("transaction");
@@ -74,11 +92,17 @@ export function QboHistoricalArchive({ enabled }: { enabled: boolean }) {
             <div><dt className="text-content-muted">Disclosed exceptions</dt><dd>{value.exception_count}</dd></div>
           </dl>
           <dl className="grid gap-3 rounded-lg border border-stroke p-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-            <div><dt className="text-content-muted">Trial Balance</dt><dd>${value.reconciliation_controls.trial_balance.manual_debits} debits / ${value.reconciliation_controls.trial_balance.manual_credits} credits</dd><dd className="text-xs text-content-muted">Difference ${value.reconciliation_controls.trial_balance.difference}</dd></div>
-            <div><dt className="text-content-muted">Balance Sheet</dt><dd>${value.reconciliation_controls.balance_sheet.assets} assets / ${value.reconciliation_controls.balance_sheet.liabilities_plus_equity} liabilities + equity</dd><dd className="text-xs text-content-muted">Equation difference ${value.reconciliation_controls.balance_sheet.equation_difference}</dd></div>
-            <div><dt className="text-content-muted">Profit and Loss</dt><dd>Net income ${value.reconciliation_controls.profit_and_loss.net_income}</dd><dd className="text-xs text-content-muted">Provider difference ${value.reconciliation_controls.profit_and_loss.provider_difference}</dd></div>
-            <div><dt className="text-content-muted">General Ledger</dt><dd>{value.reconciliation_controls.general_ledger.manual_dated_rows.toLocaleString()} dated rows</dd><dd className="text-xs text-content-muted">Amount difference ${value.reconciliation_controls.general_ledger.amount_difference}</dd></div>
+            <div><dt className="text-content-muted">Trial Balance</dt><dd>{formatDollars(value.reconciliation_controls.trial_balance.manual_debits)} debits / {formatDollars(value.reconciliation_controls.trial_balance.manual_credits)} credits</dd><dd className="text-xs text-content-muted">Difference {formatDollars(value.reconciliation_controls.trial_balance.difference)}</dd></div>
+            <div><dt className="text-content-muted">Balance Sheet</dt><dd>{formatDollars(value.reconciliation_controls.balance_sheet.assets)} assets / {formatDollars(value.reconciliation_controls.balance_sheet.liabilities_plus_equity)} liabilities + equity</dd><dd className="text-xs text-content-muted">Equation difference {formatDollars(value.reconciliation_controls.balance_sheet.equation_difference)}</dd></div>
+            <div><dt className="text-content-muted">Profit and Loss</dt><dd>Net income {formatDollars(value.reconciliation_controls.profit_and_loss.net_income)}</dd><dd className="text-xs text-content-muted">Provider difference {formatDollars(value.reconciliation_controls.profit_and_loss.provider_difference)}</dd></div>
+            <div><dt className="text-content-muted">General Ledger</dt><dd>{value.reconciliation_controls.general_ledger.manual_dated_rows.toLocaleString()} dated rows</dd><dd className="text-xs text-content-muted">Amount difference {formatDollars(value.reconciliation_controls.general_ledger.amount_difference)}</dd></div>
           </dl>
+          <div className="rounded-lg border border-status-warning/40 bg-status-warning/10 p-4 text-sm">
+            <strong>Accounts Payable and aging</strong>
+            <p className="mt-1 text-content-muted">
+              No authoritative bill or AP-aging source dataset was supplied in the sealed QuickBooks archive or fresh Accounting-scope acquisition. Purchases and vendor history remain searchable; no AP balance is inferred from them.
+            </p>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[42rem] text-sm">
               <thead><tr className="text-left"><th>Dataset</th><th>Records</th><th>Coverage</th><th>Custody digest</th></tr></thead>
@@ -121,9 +145,9 @@ export function QboHistoricalArchive({ enabled }: { enabled: boolean }) {
                 <table className="w-full min-w-[64rem] text-sm">
                   <tbody>
                     {report.data.rows.slice(0, 1000).map((row) => {
-                      if ("cells" in row) return <tr className="border-b border-stroke" key={row.row_number}>{row.cells.map((cell, cellIndex) => <td className="px-2 py-1" key={`${row.row_number}-${cellIndex}`}>{display(cell)}</td>)}</tr>;
+                      if ("cells" in row) return <tr className="border-b border-stroke" key={row.row_number}>{row.cells.map((cell, cellIndex) => <td className="px-2 py-1 tabular-nums" key={`${row.row_number}-${cellIndex}`}>{reportCell(cell, report.data?.columns[cellIndex])}</td>)}</tr>;
                       const record = row as QboHistoricalRecord;
-                      return <tr className="border-b border-stroke" key={record.source_identity}><td className="py-1">{display(record.transaction_date)}</td><td>{display(record.transaction_type)}</td><td>{display(record.reference)}</td><td>{display(record.name)}</td><td>{display(record.description)}</td><td>{display(record.account)}</td><td>{display(record.amount)}</td><td>{display(record.balance)}</td></tr>;
+                      return <tr className="border-b border-stroke" key={record.source_identity}><td className="py-1">{display(record.transaction_date)}</td><td>{display(record.transaction_type)}</td><td>{display(record.reference)}</td><td>{display(record.name)}</td><td>{display(record.description)}</td><td>{display(record.account)}</td><td className="tabular-nums">{formatDollars(record.amount)}</td><td className="tabular-nums">{formatDollars(record.balance)}</td></tr>;
                     })}
                   </tbody>
                 </table>
@@ -169,7 +193,7 @@ export function QboHistoricalArchive({ enabled }: { enabled: boolean }) {
                         <td>{display(row.name)}</td>
                         <td>{display(row.description)}</td>
                         <td>{display(row.account)}<div className="text-content-muted">{display(row.account_type)}</div></td>
-                        <td>{display(row.amount)}<div className="text-content-muted">{row.net_amount !== undefined ? `Net ${display(row.net_amount)}` : `Balance ${display(row.open_balance ?? row.balance)}`}</div></td>
+                        <td className="tabular-nums">{formatDollars(row.amount)}<div className="text-content-muted">{row.net_amount !== undefined ? `Net ${formatDollars(row.net_amount)}` : `Balance ${formatDollars(row.open_balance ?? row.balance)}`}</div></td>
                         <td className="font-mono text-xs" title={row.source_identity}>{row.source_identity.slice(0, 12)}…</td>
                       </tr>
                     ))}
