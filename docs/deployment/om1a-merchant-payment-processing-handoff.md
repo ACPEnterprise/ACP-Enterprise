@@ -3,7 +3,7 @@
 ## Immutable candidate
 
 - Branch: `work/om1a-merchant-payment-processing-18`
-- Application candidate: `3243db5e43e12a561fb0a03c4482f0853fd003ab`
+- Application candidate: `de0d9f04fd3ceaf44bf8c7dfd042b80990f0c86f`
 - Merchant implementation commit: `a973cb94e9c3b47ea7811f2b7e5568ea6b2c7482`
 - Parent revenue-cycle handoff: `46add3cd97682710cc08242f38a7642cdb4c6cfa`
 - Preserved revenue-cycle implementation: `1f0eba92f2b1dcb1ad96ddcb488311c74427614b`
@@ -43,6 +43,10 @@ qualification were synthetic and confined to disposable databases.
 
 - Backend payment/field/Invoice/Accounting/Beacon regression: `118 passed`.
 - Backend merchant-focused rerun after the RLS route correction: `6 passed`.
+- Mutation-coverage, Invoice, and merchant regression after hosted CI identified
+  missing classifications: `37 passed`. All six merchant mutations and the
+  preserved direct-Invoice mutation now have explicit replay classifications
+  bound into the platform contract fingerprint.
 - Repository Ruff: PASS, zero findings.
 - Repository Ruff format: PASS, `1668 files already formatted`.
 - MyPy on all 13 merchant-changed backend source files: PASS, zero findings.
