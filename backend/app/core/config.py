@@ -53,6 +53,14 @@ class Settings(BaseSettings):
     qbo_repository_root: str = "/app"
     hcp_source4_evidence_root: str | None = None
 
+    # Merchant credentials and webhook signing material are resolved only from
+    # this protected runtime root. Tenant-owned database rows retain opaque
+    # references and non-secret provider metadata.
+    merchant_payments_enabled: bool = False
+    merchant_runtime_root: str | None = None
+    merchant_repository_root: str = "/app"
+    merchant_checkout_return_origin: str | None = None
+
     # Google Ads secrets remain in the platform secret provider. These values are
     # opaque references and callback metadata only; live access is separately gated.
     google_ads_oauth_client_reference: str | None = None
@@ -252,6 +260,21 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Google Ads requires an absolute protected runtime root"
                 )
+        if self.merchant_payments_enabled:
+            if self.environment not in {"test", "beta", "production"}:
+                raise ValueError(
+                    "Merchant payments are restricted to qualified environments"
+                )
+            if (
+                not self.merchant_runtime_root
+                or not Path(self.merchant_runtime_root).is_absolute()
+            ):
+                raise ValueError("Merchant payments require a protected runtime root")
+            if (
+                not self.merchant_checkout_return_origin
+                or not self.merchant_checkout_return_origin.startswith("https://")
+            ):
+                raise ValueError("Merchant payments require an HTTPS return origin")
         if self.qbo_sandbox_enabled:
             expected_callback = (
                 "https://preview.allcountyhomeservices.com"

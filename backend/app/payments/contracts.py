@@ -5,6 +5,7 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 ProviderOutcome = Literal["authorized", "captured", "declined", "failed", "ambiguous"]
+PaymentMethod = Literal["card", "ach"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,6 +54,50 @@ class WebhookVerifier(Protocol):
         timestamp: str,
         merchant_account: str,
     ) -> VerifiedWebhook: ...
+
+
+@dataclass(frozen=True, slots=True)
+class HostedCheckoutRequest:
+    operation_id: UUID
+    provider_idempotency_key: str
+    merchant_account: str
+    location_id: str
+    amount: Decimal
+    currency: str
+    description: str
+    reference_id: str
+    redirect_url: str
+    accepted_methods: tuple[PaymentMethod, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class HostedCheckoutResult:
+    provider_checkout_id: str
+    provider_order_id: str
+    checkout_url: str
+    created_at: datetime
+    evidence_digest: str
+
+
+class HostedCheckoutProvider(Protocol):
+    name: str
+
+    async def create_checkout(
+        self, request: HostedCheckoutRequest
+    ) -> HostedCheckoutResult: ...
+
+
+@dataclass(frozen=True, slots=True)
+class CreateHostedCheckout:
+    company_id: UUID
+    branch_id: UUID
+    customer_id: UUID
+    invoice_id: UUID
+    amount: Decimal
+    currency: str
+    accepted_methods: tuple[PaymentMethod, ...]
+    idempotency_key: str
+    actor_user_id: UUID
 
 
 @dataclass(frozen=True, slots=True)

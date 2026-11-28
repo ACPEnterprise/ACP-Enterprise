@@ -26,6 +26,7 @@ from app.payments.models import (
     PaymentAttempt,
     PaymentIntent,
     PaymentReceipt,
+    ProviderOperationRoute,
     ReceiptEvent,
     ReconciliationException,
     Refund,
@@ -217,6 +218,16 @@ async def test_concurrent_collection_and_refund_replay_have_one_economic_authori
                 select(func.count(Refund.id)).where(
                     Refund.company_id == company.id,
                     Refund.idempotency_key == refund.idempotency_key,
+                )
+            )
+            == 1
+        )
+        assert (
+            await session.scalar(
+                select(func.count(ProviderOperationRoute.id)).where(
+                    ProviderOperationRoute.company_id == company.id,
+                    ProviderOperationRoute.branch_id == branch.id,
+                    ProviderOperationRoute.reference_kind == "refund",
                 )
             )
             == 1
@@ -730,6 +741,42 @@ async def test_settlement_replay_binds_complete_economic_evidence(
         async with factory() as session:
             with pytest.raises(PaymentConflict, match="conflicts with replay"):
                 await service.record_settlement(session, contradiction)
+
+
+@pytest.mark.asyncio
+async def test_settlement_variance_is_retained_for_reconciliation(
+    payment_fixture,
+) -> None:
+    factory, company, _, actor, _ = payment_fixture
+    service = PaymentService(CountingFakeProvider(), "synthetic-merchant")
+    command = RecordSettlement(
+        company_id=company.id,
+        provider="deterministic_fake",
+        merchant_account="synthetic-merchant",
+        provider_payout_id=f"variance-{uuid4()}",
+        currency="USD",
+        settlement_date=date(2026, 11, 28),
+        gross_amount=Decimal("100.00"),
+        refund_amount=Decimal("0.00"),
+        dispute_amount=Decimal("0.00"),
+        fee_amount=Decimal("3.00"),
+        adjustment_amount=Decimal("0.00"),
+        net_amount=Decimal("96.50"),
+        evidence_digest="f" * 64,
+        actor_user_id=actor.id,
+    )
+    async with factory() as session:
+        settlement = await service.record_settlement(session, command)
+    assert settlement.status == "reconciliation_required"
+    async with factory() as session:
+        exception = await session.scalar(
+            select(ReconciliationException).where(
+                ReconciliationException.company_id == company.id,
+                ReconciliationException.entity_id == settlement.id,
+                ReconciliationException.reason_code == "settlement_variance",
+            )
+        )
+    assert exception is not None
 
 
 @pytest.mark.asyncio

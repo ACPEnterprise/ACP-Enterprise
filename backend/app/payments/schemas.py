@@ -35,6 +35,80 @@ class RefundInput(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=120)
 
 
+class DepositInput(BaseModel):
+    branch_id: UUID
+    receipt_ids: tuple[UUID, ...] = Field(min_length=1, max_length=500)
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    destination_reference: str = Field(min_length=1, max_length=255)
+    idempotency_key: str = Field(min_length=8, max_length=120)
+
+
+class SettlementInput(BaseModel):
+    provider_payout_id: str = Field(min_length=1, max_length=255)
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    settlement_date: date
+    gross_amount: Decimal = Field(ge=0, decimal_places=2)
+    refund_amount: Decimal = Field(ge=0, decimal_places=2)
+    dispute_amount: Decimal = Field(ge=0, decimal_places=2)
+    fee_amount: Decimal = Field(ge=0, decimal_places=2)
+    adjustment_amount: Decimal = Field(decimal_places=2)
+    net_amount: Decimal = Field(decimal_places=2)
+    evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class DisputeInput(BaseModel):
+    branch_id: UUID
+    amount: Decimal = Field(gt=0, decimal_places=2)
+    provider_dispute_id: str = Field(min_length=1, max_length=255)
+    evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    idempotency_key: str = Field(min_length=8, max_length=120)
+    expected_version: int = Field(ge=1)
+
+
+class HostedCheckoutInput(BaseModel):
+    branch_id: UUID
+    customer_id: UUID
+    invoice_id: UUID
+    amount: Decimal = Field(gt=0, decimal_places=2)
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    accepted_methods: tuple[Literal["card", "ach"], ...] = ("card",)
+    idempotency_key: str = Field(min_length=8, max_length=120)
+
+
+class HostedCheckoutItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    branch_id: UUID
+    customer_id: UUID
+    invoice_id: UUID
+    intent_id: UUID
+    provider: str
+    amount: Decimal
+    currency: str
+    accepted_methods: list[str]
+    status: str
+    checkout_url: str | None
+    created_at: datetime
+
+
+class MerchantReadinessItem(BaseModel):
+    configured: bool
+    credentials_ready: bool
+    provider: str | None = None
+    environment: str | None = None
+    accepted_methods: tuple[str, ...] = ()
+    mobile_collection_enabled: bool = False
+    live_money_movement: bool = False
+
+
+class MerchantConfigurationInput(BaseModel):
+    environment: Literal["sandbox", "production"]
+    merchant_account: str = Field(pattern=r"^[A-Za-z0-9_-]{2,120}$")
+    location_id: str = Field(pattern=r"^[A-Za-z0-9_-]{2,120}$")
+    accepted_methods: tuple[Literal["card", "ach"], ...] = ("card",)
+    mobile_collection_enabled: bool = True
+
+
 class IntentItem(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     id: UUID
@@ -72,6 +146,36 @@ class RefundItem(BaseModel):
     currency: str
     status: str
     reason: str
+
+
+class DepositItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    branch_id: UUID
+    currency: str
+    status: str
+    gross_amount: Decimal
+    destination_reference: str
+    evidence_digest: str
+    created_at: datetime
+
+
+class SettlementItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: UUID
+    provider: str
+    provider_payout_id: str
+    currency: str
+    settlement_date: date
+    gross_amount: Decimal
+    refund_amount: Decimal
+    dispute_amount: Decimal
+    fee_amount: Decimal
+    adjustment_amount: Decimal
+    net_amount: Decimal
+    status: str
+    evidence_digest: str
+    received_at: datetime
 
 
 EvidenceState = Literal[

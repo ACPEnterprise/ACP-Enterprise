@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
@@ -101,6 +102,198 @@ class PaymentIntent(Base):
         DateTime(timezone=True), nullable=False, default=utc_now
     )
     updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class MerchantAccountConfiguration(Base):
+    """Tenant-owned non-secret merchant metadata and protected-secret references."""
+
+    __tablename__ = "payment_merchant_accounts"
+    __table_args__ = (
+        CheckConstraint(
+            "environment IN ('sandbox','production')",
+            name="ck_payment_merchant_accounts_environment",
+        ),
+        CheckConstraint(
+            "status IN ('pending','active','disabled','revoked')",
+            name="ck_payment_merchant_accounts_status",
+        ),
+        CheckConstraint(
+            "api_credential_reference NOT LIKE '%://%' AND "
+            "webhook_secret_reference NOT LIKE '%://%'",
+            name="ck_payment_merchant_accounts_opaque_references",
+        ),
+        UniqueConstraint("company_id", "provider", "merchant_account"),
+        UniqueConstraint("company_id", "id"),
+        Index(
+            "ix_payment_merchant_accounts_active",
+            "company_id",
+            "environment",
+            "status",
+        ),
+        Index(
+            "uq_payment_merchant_accounts_one_active_company",
+            "company_id",
+            unique=True,
+            postgresql_where=text("status = 'active'"),
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    environment: Mapped[str] = mapped_column(String(16), nullable=False)
+    merchant_account: Mapped[str] = mapped_column(String(120), nullable=False)
+    location_id: Mapped[str] = mapped_column(String(120), nullable=False)
+    api_credential_reference: Mapped[str] = mapped_column(String(240), nullable=False)
+    webhook_secret_reference: Mapped[str] = mapped_column(String(240), nullable=False)
+    webhook_notification_url: Mapped[str] = mapped_column(String(500), nullable=False)
+    accepted_methods: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=lambda: ["card"]
+    )
+    mobile_collection_enabled: Mapped[bool] = mapped_column(
+        nullable=False, default=True
+    )
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="pending")
+    activated_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    activated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class HostedCheckoutSession(Base):
+    """One-time provider-hosted checkout; no payment instrument is retained."""
+
+    __tablename__ = "payment_hosted_checkout_sessions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "branch_id"],
+            ["branches.company_id", "branches.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "customer_id"],
+            ["customers.company_id", "customers.id"],
+            name="fk_payment_hosted_checkouts_customer_scope",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "branch_id", "invoice_id", "customer_id"],
+            [
+                "invoices.company_id",
+                "invoices.branch_id",
+                "invoices.id",
+                "invoices.customer_id",
+            ],
+            name="fk_payment_hosted_checkouts_invoice_scope",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "merchant_configuration_id"],
+            ["payment_merchant_accounts.company_id", "payment_merchant_accounts.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "intent_id"],
+            ["payment_intents.company_id", "payment_intents.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "status IN ('creating','active','completed','failed','expired','cancelled','reconciliation_required')",
+            name="ck_payment_hosted_checkout_sessions_status",
+        ),
+        UniqueConstraint("company_id", "idempotency_key"),
+        UniqueConstraint("company_id", "provider", "provider_checkout_id"),
+        UniqueConstraint("company_id", "provider", "provider_order_id"),
+        UniqueConstraint("company_id", "id"),
+        Index(
+            "ix_payment_hosted_checkout_sessions_scope",
+            "company_id",
+            "branch_id",
+            "invoice_id",
+            "status",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    branch_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    customer_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    invoice_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    intent_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    merchant_configuration_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), nullable=False
+    )
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    merchant_account: Mapped[str] = mapped_column(String(120), nullable=False)
+    provider_checkout_id: Mapped[str | None] = mapped_column(String(255))
+    provider_order_id: Mapped[str | None] = mapped_column(String(255))
+    checkout_url: Mapped[str | None] = mapped_column(String(1000))
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    accepted_methods: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="creating")
+    idempotency_key: Mapped[str] = mapped_column(String(120), nullable=False)
+    request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    provider_evidence_digest: Mapped[str | None] = mapped_column(String(64))
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class ProviderOperationRoute(Base):
+    """Minimal company-scoped route from signed provider evidence to one Branch."""
+
+    __tablename__ = "payment_provider_operation_routes"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "branch_id"],
+            ["branches.company_id", "branches.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "reference_kind IN ('order','refund')",
+            name="ck_payment_provider_operation_routes_kind",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "provider",
+            "merchant_account",
+            "reference_kind",
+            "provider_reference_id",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    branch_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    merchant_account: Mapped[str] = mapped_column(String(120), nullable=False)
+    reference_kind: Mapped[str] = mapped_column(String(16), nullable=False)
+    provider_reference_id: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
 
@@ -310,8 +503,9 @@ class Settlement(Base):
     __tablename__ = "payment_settlements"
     __table_args__ = (
         CheckConstraint(
-            "gross_amount - refund_amount - dispute_amount - fee_amount + adjustment_amount = net_amount",
-            name="payment_settlements_check",
+            "gross_amount >= 0 AND refund_amount >= 0 AND dispute_amount >= 0 "
+            "AND fee_amount >= 0",
+            name="ck_payment_settlements_nonnegative",
         ),
         UniqueConstraint(
             "company_id", "provider", "merchant_account", "provider_payout_id"

@@ -6,7 +6,7 @@ from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.models import Customer
@@ -38,6 +38,7 @@ from app.payments.models import (
     PaymentIntent,
     PaymentPostingReceipt,
     PaymentReceipt,
+    ProviderOperationRoute,
     ReceiptEvent,
     ReconciliationException,
     Refund,
@@ -365,10 +366,22 @@ class PaymentService:
             receipt = await self._receipt(
                 session, spec.company_id, spec.branch_id, spec.receipt_id, True
             )
+            intent = await session.get(PaymentIntent, receipt.intent_id)
+            if intent is None or not intent.provider_operation_id:
+                raise PaymentConflict("Refund lacks captured provider lineage.")
+            reserved = await session.scalar(
+                select(func.coalesce(func.sum(Refund.amount), 0)).where(
+                    Refund.company_id == spec.company_id,
+                    Refund.receipt_id == receipt.id,
+                    Refund.status.in_(
+                        ("requested", "submitted", "pending", "reconciliation_required")
+                    ),
+                )
+            )
             if (
                 receipt.version != spec.expected_version
                 or amount <= 0
-                or amount > receipt.available_amount
+                or amount > receipt.available_amount - Decimal(reserved or 0)
                 or not spec.reason.strip()
             ):
                 raise PaymentConflict(
@@ -390,16 +403,31 @@ class PaymentService:
             self._event(
                 session, refund, EventType.PAYMENT_REFUND_REQUESTED, spec.actor_user_id
             )
-        result = await self.provider.refund(
-            ProviderRequest(
-                refund.id,
-                f"refund_{refund.id.hex}",
-                self.merchant_account,
-                amount,
-                refund.currency,
-                "opaque_refund",
+        try:
+            result = await self.provider.refund(
+                ProviderRequest(
+                    refund.id,
+                    f"refund_{refund.id.hex}",
+                    self.merchant_account,
+                    amount,
+                    refund.currency,
+                    intent.provider_operation_id,
+                )
             )
-        )
+        except Exception:  # noqa: BLE001 -- provider response loss is ambiguous
+            result = ProviderResult(
+                outcome="ambiguous",
+                provider_operation_id=None,
+                provider_code="provider_response_unavailable",
+                evidence_digest=_digest(
+                    {
+                        "operation": "refund",
+                        "refund_id": refund.id,
+                        "provider_idempotency_key": f"refund_{refund.id.hex}",
+                        "outcome": "provider_response_unavailable",
+                    }
+                ),
+            )
         async with session.begin():
             locked_refund = await session.scalar(
                 select(Refund)
@@ -413,6 +441,17 @@ class PaymentService:
             refund = locked_refund
             refund.provider_operation_id = result.provider_operation_id
             refund.evidence_digest = result.evidence_digest
+            if result.provider_operation_id:
+                session.add(
+                    ProviderOperationRoute(
+                        company_id=spec.company_id,
+                        branch_id=spec.branch_id,
+                        provider=self.provider.name,
+                        merchant_account=self.merchant_account,
+                        reference_kind="refund",
+                        provider_reference_id=result.provider_operation_id,
+                    )
+                )
             refund.status = (
                 "reconciliation_required"
                 if result.outcome == "ambiguous"

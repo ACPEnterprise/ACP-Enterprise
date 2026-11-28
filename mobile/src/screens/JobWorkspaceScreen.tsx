@@ -69,11 +69,12 @@ function Detail({ assignment, timezone, stale, onDirections }: { assignment: Day
   </View>;
 }
 
-export function JobWorkspaceScreen({ appointmentId, initialAssignment, initialTimezone, businessDate, service, fieldService, timekeeping, network, canReadField = false, canExecuteField = false, canPunch = false, canReadAssets = false, canReadEstimates = false, canReadSources = false, canReadPriceBook = false }: { appointmentId: string; initialAssignment: DayAssignment | null; initialTimezone: string; businessDate?: string; service: EmployeeOperationsService; fieldService: FieldService; timekeeping?: TimekeepingService; network: NetworkMonitor; canReadField?: boolean; canExecuteField?: boolean; canPunch?: boolean; canReadAssets?: boolean; canReadEstimates?: boolean; canReadSources?: boolean; canReadPriceBook?: boolean }) {
+export function JobWorkspaceScreen({ appointmentId, initialAssignment, initialTimezone, businessDate, service, fieldService, timekeeping, network, canReadField = false, canExecuteField = false, canPunch = false, canReadAssets = false, canReadEstimates = false, canReadSources = false, canReadPriceBook = false, canCollectPayments = false }: { appointmentId: string; initialAssignment: DayAssignment | null; initialTimezone: string; businessDate?: string; service: EmployeeOperationsService; fieldService: FieldService; timekeeping?: TimekeepingService; network: NetworkMonitor; canReadField?: boolean; canExecuteField?: boolean; canPunch?: boolean; canReadAssets?: boolean; canReadEstimates?: boolean; canReadSources?: boolean; canReadPriceBook?: boolean; canCollectPayments?: boolean }) {
   const detail = useAssignmentDetail(service, network, appointmentId, initialAssignment);
   const [directionsError, setDirectionsError] = useState(false);
   const [summary, setSummary] = useState("");
   const [contactActionError, setContactActionError] = useState(false);
+  const [paymentLinkError, setPaymentLinkError] = useState(false);
   const timezone = detail.timezone ?? initialTimezone;
   const serviceDate = businessDate ?? detail.assignment?.window_start_at.slice(0, 10) ?? initialAssignment?.window_start_at.slice(0, 10) ?? new Date().toISOString().slice(0, 10);
   const field = useFieldWorkspace(fieldService, network, appointmentId, detail.assignment?.job_id ?? initialAssignment?.job_id ?? null, serviceDate, canReadField);
@@ -106,12 +107,24 @@ export function JobWorkspaceScreen({ appointmentId, initialAssignment, initialTi
       setContactActionError(true);
     }
   }
+  async function openHostedCheckout() {
+    if (!context.jobSources || !fieldService.createHostedCheckout) return;
+    setPaymentLinkError(false);
+    try {
+      const checkout = await fieldService.createHostedCheckout(context.jobSources.job_id);
+      if (!checkout.checkout_url || !(await Linking.canOpenURL(checkout.checkout_url))) throw new Error("Hosted checkout unavailable");
+      await Linking.openURL(checkout.checkout_url);
+    } catch {
+      setPaymentLinkError(true);
+    }
+  }
   const refreshAll = () => Promise.all([detail.refresh(), field.refresh(), context.refresh()]);
   return <ScrollView testID="job-workspace-scroll" keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag" style={styles.safe} contentContainerStyle={styles.body} refreshControl={<RefreshControl refreshing={detail.status === "loading" || detail.refreshing || field.status === "loading" || context.status === "loading"} onRefresh={() => void refreshAll()} accessibilityLabel="Refresh latest Job information" />}>
     <Text accessibilityRole="header" style={styles.title}>Job</Text>
     <Text style={styles.readOnly}>{canExecuteField ? "Job status and My Time are separate." : "Read-only assigned work. Job status and My Time are separate."}</Text>
     {directionsError && <Text accessibilityRole="alert" style={styles.message}>Directions are unavailable on this device. The service address remains shown below.</Text>}
     {contactActionError && <Text accessibilityRole="alert" style={styles.message}>This contact action is unavailable on this device. The confirmed contact details remain shown below.</Text>}
+    {paymentLinkError && <Text accessibilityRole="alert" style={styles.message}>Secure checkout could not be confirmed. Do not retry until payment reconciliation is reviewed.</Text>}
     {message && <Text accessibilityRole="alert" style={stale ? styles.stale : styles.message}>{message}</Text>}
     {detail.status === "loading" && !detail.assignment && <Text accessibilityLabel="Loading authoritative assignment detail">Loading assignment…</Text>}
     {detail.assignment && <Detail assignment={detail.assignment} timezone={timezone} stale={stale} onDirections={() => void openDirections()} />}
@@ -157,6 +170,7 @@ export function JobWorkspaceScreen({ appointmentId, initialAssignment, initialTi
             {context.jobSources.contact.email && <><Text style={styles.line}>{context.jobSources.contact.email}</Text><Pressable accessibilityRole="link" accessibilityLabel={`Email ${context.jobSources.contact.display_name}`} onPress={() => void openContact(emailUrl(context.jobSources!.contact!.email!))} style={styles.directions}><Text style={styles.directionsText}>Email Customer</Text></Pressable></>}
           </View>}
           <Text style={styles.readOnly}>Calling or composing email opens the device app. ACP Employee does not send a message automatically.</Text>
+          {canCollectPayments && context.readiness?.payment_collection === "provider_hosted" && context.jobSources.invoice && context.jobSources.invoice.open_amount > 0 && <><PrimaryButton label="Open secure customer checkout" accessibilityLabel="Open processor hosted customer checkout" onPress={() => void openHostedCheckout()} /><Text style={styles.readOnly}>Card and bank details stay on the processor-hosted page. ACP Employee never receives them.</Text></>}
         </View>}
         {canReadAssets && context.equipment && <View accessibilityLabel="Assigned Job equipment">
           <Text style={styles.sectionTitle}>Equipment</Text>
@@ -175,7 +189,7 @@ export function JobWorkspaceScreen({ appointmentId, initialAssignment, initialTi
         <Text style={styles.sectionTitle}>Availability</Text>
         <Text style={styles.line}>Customer messages: sent only by ACP Enterprise when enabled</Text>
         <Text style={styles.line}>Job notifications aren't available yet</Text>
-        <Text style={styles.line}>Payment collection: not authorized in ACP Employee</Text>
+        <Text style={styles.line}>Payment collection: {canCollectPayments && context.readiness?.payment_collection === "provider_hosted" ? "secure processor-hosted checkout available" : "not authorized in ACP Employee"}</Text>
       </View>
     </View>}
   </ScrollView>;

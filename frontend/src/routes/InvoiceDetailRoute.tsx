@@ -12,6 +12,10 @@ import {
   usePostingPreview,
   useRevenueDocument,
 } from "../hooks/useInvoices";
+import {
+  useCreateHostedCheckout,
+  useMerchantReadiness,
+} from "../hooks/useMerchantPayments";
 import type {
   ManualPaymentMethod,
   PaymentReceiptDocument,
@@ -48,6 +52,11 @@ export function InvoiceDetailRoute() {
     "COMPANY_INVOICE_MANUAL_PAYMENT_RECORD",
   );
   const canReadPayments = useHasPermission("COMPANY_PAYMENT_READ");
+  const canCollectPayments = useHasPermission("COMPANY_PAYMENT_COLLECT");
+  const merchantReadiness = useMerchantReadiness(canCollectPayments);
+  const hostedCheckout = useCreateHostedCheckout();
+  const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null);
+  const [hostedAmount, setHostedAmount] = useState("");
   const mutations = useInvoiceMutations();
   const [adjustment, setAdjustment] = useState({ amount: "", reason: "" });
   const [manualPayment, setManualPayment] = useState({
@@ -608,6 +617,92 @@ export function InvoiceDetailRoute() {
                   Accounting treatment.
                 </p>
               </form>
+            </CardContent>
+          </Card>
+        )}
+      {canCollectPayments &&
+        ["issued", "partially_paid", "adjusted"].includes(
+          invoice.data.status,
+        ) && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Secure card or ACH payment</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {merchantReadiness.isPending ? (
+                <Spinner label="Checking merchant readiness" />
+              ) : !merchantReadiness.data?.credentials_ready ? (
+                <Alert variant="warning">
+                  A tenant merchant account and protected sandbox credentials
+                  must be admitted before a secure payment link can be created.
+                </Alert>
+              ) : (
+                <>
+                  <p className="text-sm text-content-muted">
+                    The customer enters card or bank details only on the
+                    processor-hosted page. TwelveHats never receives or stores
+                    a card number, CVV, or bank account number.
+                  </p>
+                  <Input
+                    aria-label="Secure payment amount"
+                    type="number"
+                    min="0.01"
+                    max={invoice.data.open_amount}
+                    step="0.01"
+                    placeholder={`Up to ${invoice.data.open_amount} ${invoice.data.currency}`}
+                    value={hostedAmount}
+                    onChange={(event) => setHostedAmount(event.target.value)}
+                  />
+                  <Button
+                    loading={hostedCheckout.isPending}
+                    disabled={
+                      Boolean(hostedAmount) &&
+                      (!Number.isFinite(Number(hostedAmount)) ||
+                        Number(hostedAmount) <= 0 ||
+                        Number(hostedAmount) > Number(invoice.data.open_amount))
+                    }
+                    onClick={() => {
+                      setCheckoutUrl(null);
+                      void hostedCheckout
+                        .mutateAsync({
+                          branch_id: invoice.data.branch_id,
+                          customer_id: invoice.data.customer_id,
+                          invoice_id: invoice.data.id,
+                          amount: hostedAmount || invoice.data.open_amount,
+                          currency: invoice.data.currency,
+                          accepted_methods:
+                            merchantReadiness.data?.accepted_methods.includes(
+                              "ach",
+                            )
+                              ? ["card", "ach"]
+                              : ["card"],
+                          idempotency_key: crypto.randomUUID(),
+                        })
+                        .then((checkout) =>
+                          setCheckoutUrl(checkout.checkout_url),
+                        );
+                    }}
+                  >
+                    Create one-time secure payment link
+                  </Button>
+                  {checkoutUrl && (
+                    <a
+                      className="inline-flex min-h-11 items-center rounded-md bg-action-primary px-4 text-sm font-semibold text-content-inverse"
+                      href={checkoutUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      Open processor-hosted checkout
+                    </a>
+                  )}
+                  {hostedCheckout.isError && (
+                    <Alert variant="danger">
+                      The processor did not confirm the payment link. Do not
+                      retry with a new key until reconciliation is reviewed.
+                    </Alert>
+                  )}
+                </>
+              )}
             </CardContent>
           </Card>
         )}

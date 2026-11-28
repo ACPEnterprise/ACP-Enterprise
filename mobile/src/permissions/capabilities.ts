@@ -1,4 +1,4 @@
-export type Capability = "home.view" | "time.self.view" | "time.self.punch" | "my_day.view" | "jobs.view" | "jobs.execute" | "pay.self.view" | "assets.view" | "estimates.view" | "job.sources.view" | "price_book.view" | "invoices.view" | "payments.view" | "communications.view" | "notifications.view" | "team_time.view" | "lia.view" | "accounting.read";
+export type Capability = "home.view" | "time.self.view" | "time.self.punch" | "my_day.view" | "jobs.view" | "jobs.execute" | "pay.self.view" | "assets.view" | "estimates.view" | "job.sources.view" | "price_book.view" | "invoices.view" | "payments.view" | "payments.collect" | "communications.view" | "notifications.view" | "team_time.view" | "lia.view" | "accounting.read";
 export const INITIAL_CAPABILITIES: readonly Capability[] = ["home.view", "time.self.view"];
 export function can(capabilities: readonly Capability[], capability: Capability): boolean { return capabilities.includes(capability); }
 export function capabilitiesFromPermissions(permissionCodes: readonly string[]): Capability[] {
@@ -13,6 +13,7 @@ export function capabilitiesFromPermissions(permissionCodes: readonly string[]):
   if (permissionCodes.includes("COMPANY_ESTIMATE_READ")) capabilities.push("estimates.view");
   if (permissionCodes.includes("COMPANY_INVOICE_READ")) capabilities.push("invoices.view");
   if (permissionCodes.includes("COMPANY_PAYMENT_READ")) capabilities.push("payments.view");
+  if (permissionCodes.includes("COMPANY_PAYMENT_COLLECT")) capabilities.push("payments.collect");
   if (permissionCodes.includes("COMPANY_COMMUNICATIONS_READ")) capabilities.push("communications.view");
   if (permissionCodes.includes("COMPANY_PRICE_BOOK_READ")) capabilities.push("price_book.view");
   if (permissionCodes.includes("COMPANY_EMPLOYEE_OPERATIONS_OWN_LIA_READ")) capabilities.push("lia.view");

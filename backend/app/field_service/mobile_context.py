@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.customers.models import Customer, ServiceLocation
 from app.dispatch.models import DispatchAssignment, DispatchCrewMember
 from app.estimates.models import (
@@ -34,6 +35,8 @@ from app.operational_assets.models import (
     AssetOperationalPolicy,
     AssetRelationship,
 )
+from app.payments.merchant_runtime import MerchantRuntime
+from app.payments.models import MerchantAccountConfiguration
 from app.platform.permissions.authorization import AuthorizationContext
 from app.scheduling.models import Appointment
 from app.workforce.models import (
@@ -482,6 +485,15 @@ class MobileFieldContext:
             )
             .limit(1)
         )
+        merchant_collection = await session.scalar(
+            select(MerchantAccountConfiguration)
+            .where(
+                MerchantAccountConfiguration.company_id == context.company.id,
+                MerchantAccountConfiguration.status == "active",
+                MerchantAccountConfiguration.mobile_collection_enabled.is_(True),
+            )
+            .limit(1)
+        )
         return FieldReadinessProjection(
             fleet=tuple(fleet),
             workforce_profile_available=profile is not None,
@@ -489,6 +501,12 @@ class MobileFieldContext:
             availability_state=availability,
             inspection_interaction=(
                 "source_required" if inspection_policy else "policy_required"
+            ),
+            payment_collection=(
+                "provider_hosted"
+                if merchant_collection
+                and MerchantRuntime(settings).credentials_ready(merchant_collection)
+                else "not_authorized"
             ),
         )
 

@@ -16,7 +16,7 @@ EXPECTED_CHECKS = {
     },
     "payment_refunds": {"payment_refunds_amount_check"},
     "payment_deposits": {"payment_deposits_gross_amount_check"},
-    "payment_settlements": {"payment_settlements_check"},
+    "payment_settlements": {"ck_payment_settlements_nonnegative"},
 }
 
 
@@ -24,6 +24,7 @@ def test_payment_models_are_registered_with_alembic_metadata() -> None:
     env = (Path(__file__).resolve().parents[2] / "alembic/env.py").read_text()
     assert "from app.payments import models as payment_models" in env
     assert "payment_webhook_receipts" in Base.metadata.tables
+    assert "payment_provider_operation_routes" in Base.metadata.tables
 
 
 def test_payment_checks_have_the_migrated_canonical_names() -> None:

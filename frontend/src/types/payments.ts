@@ -20,6 +20,41 @@ export interface RefundPaymentInput {
   branch_id: string; amount: string; reason: string; expected_version: number; idempotency_key: string;
 }
 
+export interface MerchantReadiness {
+  configured: boolean;
+  credentials_ready: boolean;
+  provider: string | null;
+  environment: string | null;
+  accepted_methods: string[];
+  mobile_collection_enabled: boolean;
+  live_money_movement: boolean;
+}
+
+export interface HostedCheckoutInput {
+  branch_id: string;
+  customer_id: string;
+  invoice_id: string;
+  amount: string;
+  currency: string;
+  accepted_methods: Array<"card" | "ach">;
+  idempotency_key: string;
+}
+
+export interface HostedCheckout {
+  id: string;
+  branch_id: string;
+  customer_id: string;
+  invoice_id: string;
+  intent_id: string;
+  provider: string;
+  amount: string;
+  currency: string;
+  accepted_methods: string[];
+  status: string;
+  checkout_url: string | null;
+  created_at: string;
+}
+
 export type MoneyEvidenceState =
   | "AVAILABLE"
   | "MEASURED_ZERO"
