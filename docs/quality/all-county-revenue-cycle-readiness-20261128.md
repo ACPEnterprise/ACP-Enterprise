@@ -1,122 +1,138 @@
-# All County revenue-cycle readiness handoff — 2026-11-28
+# All County revenue-cycle completion handoff — 2026-11-28
 
 ## Decision
 
-`COMPLETE_REVENUE_CYCLE_OPERATIONAL_READINESS=FAIL`
+`INTERNALLY_RESOLVABLE_REVENUE_CYCLE=PASS`
 
-The native, non-money-moving customer-to-cash path is qualified in an isolated
-environment. Complete operational readiness is not asserted because the current
-application has no admitted live payment processor, legally qualified customer
-signature/delivery channel, or complete direct/progress/change-order billing
-authority. This packet does not convert those external or product gates into a
-passing result.
+`LIVE_REVENUE_CYCLE_OPERATIONAL_ACCEPTANCE=FAIL`
 
-## Authority and safety boundary
+The application-owned revenue-cycle work is complete and qualified for Laptop
+Master integration. Live acceptance remains false because no merchant account,
+processor credentials, real All County commercial/tax policies, or external
+customer-delivery policy was authorized. The application fails closed at those
+boundaries; this handoff neither charges money nor invents financial policy.
 
-- Parent application authority: `28be5861ee0c9a51b0c8c32866f8d75519de5a68`.
-- Isolated branch: `work/om1a-revenue-cycle-readiness-16`.
-- All acceptance transactions used generated identities in disposable
-  PostgreSQL 16 and Redis 7 containers.
-- No QuickBooks, HCP, processor, bank, card, ACH, customer-communication,
-  hosted environment, protected database, or historical financial record was
-  read or mutated.
-- The candidate adds migration `y4z6b8d0f2h5`, directly after
-  `x3y5z7a9c1e4`. It expands only the enumerated non-settlement manual-payment
-  evidence methods. The downgrade refuses to proceed when expanded-method
-  evidence exists; it never deletes or rewrites a financial record.
+## Authority and lineage
 
-## Qualified native path
+- Preserved qualified parent: `8c620d396f2ffa7fa630c5eecc6de78cfdfd7903`.
+- Exact application candidate: `1f0eba92f2b1dcb1ad96ddcb488311c74427614b`.
+- Isolated branch: `work/om1a-revenue-cycle-completion-17`.
+- New schema head: `z5b7d9f1h3j6`, descending from `y4z6b8d0f2h5`.
+- All acceptance data was synthetic and disposable.
+- No hosted deployment, QuickBooks/HCP write, processor call, customer
+  communication, bank/card/ACH operation, or protected financial mutation was
+  performed.
 
-The assembled acceptance gate now performs the following through the real,
-authenticated HTTP surface:
+## Completed application authority
 
-1. Create a governed Price Book category, tax classification, service version,
-   labor/material cost inputs, active price, and immutable commercial snapshot.
-2. Create and revise an Estimate, calculate a 10% discount and 7% synthetic tax,
-   then retain immutable revision 2.
-3. Record send, view, and synthetic customer-approval evidence. No customer
-   communication or legal-signature validity is claimed.
-4. Convert the approved Estimate once to a Job, then activate, start, and
-   complete that Job.
-5. Create and issue one Invoice from the accepted Estimate/Job lineage without
-   re-entering price or tax facts.
-6. Record and apply a partial cash receipt and a final check receipt. The
-   Invoice reaches paid with two retained receipt records and a zero Customer
-   open balance.
-7. Verify that neither receipt claims settlement or Accounting posting, and
-   that a second tenant cannot read the Invoice.
-8. Restart backend and frontend services and read the Estimate, Job, Invoice,
-   and payment history in a fresh authenticated session.
-9. Render the Estimate at desktop size, the Invoice/payment history at tablet
-   size, and the Revenue Cycle at mobile size in a real headless browser.
+The candidate provides:
 
-The manual evidence contract now distinguishes `cash`, `check`,
-`ach_external`, `card_external`, and `other_manual`. The external ACH/card
-choices require independently verified processor evidence. They do not charge,
-debit, settle, post to QuickBooks, or create Accounting authority.
+1. Estimate creation and revision from immutable Price Book snapshots,
+   including customer option sets, service/material cost inputs, flat-rate
+   prices, discounts, governed tax classification, and customer-facing terms.
+2. Explicit typed-signature approval evidence bound to the Estimate revision,
+   signer, time, method, consent text, and immutable SHA-256 digest. Unsigned
+   legacy operator decisions remain distinguishable.
+3. Estimate-to-Job and Estimate-to-Invoice lineage without re-entry or duplicate
+   conversion.
+4. Direct Invoice creation without an Estimate or Job, using tenant-validated
+   Customer, Location, Branch, and optional Job authority.
+5. Custom service, material, and other direct-Invoice lines with explicit
+   flat-rate or custom pricing. Estimate lines continue to require governed
+   Price Book snapshots; operators may create governed custom services there
+   instead of bypassing pricing and tax controls.
+6. Residential service, commercial service, and new-construction workflow
+   classifications.
+7. Standard, deposit, progress, final, and change-order billing. Change orders
+   require a parent Invoice. Progress/final/change-order sequences require a
+   contract reference and reject duplicate sequence numbers.
+8. Due-on-receipt, Net 15/30/45/60, and explicit custom payment terms. Standard
+   terms reject contradictory due dates.
+9. Partial and multiple manual payment evidence, printable digest-bound customer
+   receipts, deposits, payment applications, credits, write-offs, voids, and
+   provider-governed refund workflows. Manual evidence never claims settlement.
+10. Professional printable Estimate, Invoice, and receipt views with immutable
+    evidence digests and preserved 2-pixel red work-card borders.
+11. Balanced accounting posting previews with visible unmapped account-role
+    exceptions. Preview endpoints explicitly state that no journal was posted.
+12. Customer balance, receivables, payment history, and fresh-session readback,
+    while retaining the distinction between native transactions and historical
+    HCP/QBO evidence.
 
-## Capability disposition
+Tax is never accepted as an arbitrary client-supplied rate. A direct Invoice
+may reference only an active tenant-scoped tax classification, and the backend
+must resolve exactly one effective governed operational tax policy or fail
+closed.
 
-| Requirement | Current disposition |
-| --- | --- |
-| Existing/new Customer, Location, Price Book, discounts, tax, revisions, options, Estimate-to-Job conversion | Qualified native foundation; real All County policy/catalog acceptance remains human-governed. |
-| Approved Estimate to completed Job to issued Invoice | Qualified with immutable source lineage and no duplicate entry. |
-| Multiple and partial manual payments; cash/check/external ACH/card evidence | Qualified as non-settlement evidence with idempotency and complete audit history. |
-| Historical HCP/QBO distinction | Preserved; synthetic native records do not alter or masquerade as historical source evidence. |
-| Direct Invoice authoring independent of accepted Estimate/Job | Not implemented as complete authoritative workflow. |
-| Custom Estimate lines outside a governed Price Book snapshot | Not implemented. |
-| Change orders, deposits, progress schedules, and final-billing schedules | Not implemented as complete authoritative workflows. |
-| Customer-ready Estimate/Invoice/receipt artifacts and delivery | Partial UI only; no qualified artifact/delivery authority. |
-| Legally qualified electronic signature | Not implemented for Estimates; current controls retain decision evidence and explicitly disclaim legal-signature validity. |
-| Live card/ACH collection, payment links, fees, settlement, payout, chargeback, live refund | Provider gate; the retained processor adapter fails closed. |
-| Automatic native/QBO journal posting and reconciliation | Governance seam exists, but the qualified receipts remain `not_posted`; no posting is inferred. |
+## Payment processor disposition
+
+The existing architecture is provider-neutral and already separates Payment
+Intent, Receipt, Application, Refund, Deposit, Settlement, fee, dispute, and
+reconciliation evidence. `ExistingProcessorAdapter` intentionally rejects live
+collection, refund, and lookup until an admitted provider is configured; tests
+use `DeterministicFakeProvider` only.
+
+The smallest supported merchant strategy is to admit one adapter behind the
+existing `PaymentProvider` contract for the owner-selected processor, using
+provider-hosted checkout/payment links or browser tokenization, opaque provider
+identifiers, signed webhooks, and the existing idempotency and reconciliation
+controls. TwelveHats must not receive PAN/CVV. A processor brand is not selected
+by this engineering handoff.
 
 ## Qualification evidence
 
-- Ruff: pass, zero findings across `backend`.
-- Ruff format: pass, 1,660 files checked.
-- MyPy: pass, zero findings across 1,040 source files.
-- Focused PostgreSQL/Redis backend suite: 159 passed; zero failed; disposable
-  PostgreSQL 16 and Redis 7 cleanup verified. Thirty existing SQLAlchemy
-  transaction-cleanup warnings remain non-failing.
-- Migration lifecycle: fresh upgrade to `y4z6b8d0f2h5`, single head, no
-  autogenerate drift; downgrade logic fails closed around retained
-  expanded-method evidence.
-- Frontend production build: pass under pinned Node 24.22.3.
+- Ruff: PASS, zero findings across backend.
+- Ruff format: PASS, 1,661 backend files checked.
+- MyPy: PASS, zero findings across the 19 changed backend modules/tests.
+- Focused backend revenue-cycle suite: 19 passed, zero failed. Ten existing
+  SQLAlchemy fixture-cleanup warnings are non-failing.
+- Migration lifecycle: fresh PostgreSQL 16 upgrade to `z5b7d9f1h3j6`, one head,
+  no generated schema drift. Downgrade fails closed around direct-Invoice and
+  signed-decision evidence.
+- Frontend lint: PASS.
+- Frontend tests: 173 files, 807 passed, zero failed. The seven stale QBO report
+  mock failures from the preserved baseline are corrected without changing QBO
+  production behavior.
+- Frontend production build: PASS on pinned Node 24.22.3.
 - Frontend dependency audit: zero vulnerabilities.
-- Revenue-focused frontend: 24 passed; zero failed.
-- Full frontend run: 800 passed, 7 failed. All seven are the pre-existing
-  `FinancialReportsRoute.test.tsx` stale mock omission of
-  `useQboHistoricalCatalog`; neither that test nor the QBO archive hook is
-  changed by this branch. This is not a revenue-cycle regression.
-- Assembled application acceptance: pass, including protected-principal
-  authentication, authorization, tenant isolation, restricted database
-  identity, service restart/readback, and backup/isolated restore of 429 public
-  tables.
-- Authenticated responsive browser: 3/3 pass (desktop, tablet, mobile).
+- Assembled application: PASS using PostgreSQL 16 and Redis 7, including the
+  authenticated revenue API workflow, fresh-session persistence, restricted
+  runtime database identity, positive authorization, negative authorization,
+  and cross-tenant denial.
+- Authenticated browser: 4/4 responsive checkpoints passed for Estimate,
+  Invoice/payment history, direct Invoice/document/posting preview, and mobile
+  Revenue Cycle.
+- Browser receipt SHA-256:
+  `20f4f37e29001c7d74d4c664876a9fb81a88acbcc0ca34d43a552515efa7b3e8`.
+- Backup and isolated restore: PASS across 429 public tables.
 
 ## Integration and rollback
 
-Laptop Master should integrate the published branch without squashing away the
-migration, verify that `y4z6b8d0f2h5` is the sole descendant of the then-current
-head, and rerun the candidate-specific assembled gate with
-`REVENUE_CYCLE_ACCEPTANCE=true`. Rollback is application-first, followed by the
-migration downgrade only when no `cash`, `ach_external`, or `card_external`
-manual-payment evidence exists. If such evidence exists, the downgrade must
-remain blocked until Finance supplies an explicit, non-destructive successor
-plan.
+Laptop Master should integrate this branch as a reviewed non-protected handoff,
+reconcile `z5b7d9f1h3j6` with the then-current migration graph, and rerun:
 
-No deployment is authorized by this handoff.
+```sh
+REVENUE_CYCLE_ACCEPTANCE=true ./scripts/qualify-application-integration.sh
+```
 
-## Exact external and owner gates
+Deploy application code only after the normal backup and migration gates. For
+rollback, restore the prior application first. Migration downgrade is permitted
+only when no direct Invoice or signed Estimate decision uses the new columns;
+otherwise it must remain blocked and use the candidate-bound database backup.
+This packet grants no deployment authority.
 
-1. Select and contract an approved merchant processor and merchant account;
-   authorize test-mode credential/webhook custody and the card/ACH/payment-link
-   methods to admit.
-2. Approve provider-specific settlement, fee, payout, dispute, refund,
-   reconciliation, and duplicate/replay contracts before live collection.
-3. Select an authorized e-sign/customer-communication mechanism and approve the
-   legal acceptance, document-retention, and delivery policy.
-4. Owner/accountant approval remains required for real All County tax,
-   discounts, active prices, residential/commercial terms, deposit/progress
-   schedules, credit/refund policy, and Accounting/QBO mappings.
+## Genuine external decisions and authorizations
+
+1. Owner selection/contracting of the merchant processor and merchant account,
+   plus test-mode credential and webhook custody.
+2. Approval of live card, ACH, payment-link, refund, fee, payout, dispute,
+   settlement, and reconciliation policies.
+3. Approval of All County prices, tax jurisdictions/rates, discounts, commercial
+   terms, deposit/progress schedules, credit/refund policy, and native/QBO
+   account-role mappings.
+4. Selection and legal approval of the customer communication and electronic
+   signature delivery mechanism.
+
+Until those actions occur, synthetic and manual evidence paths are usable for
+qualification, but live money movement and customer communication remain
+blocked by design.
