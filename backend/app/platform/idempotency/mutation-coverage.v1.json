@@ -2212,6 +2212,76 @@
     },
     {
       "classification": "IDEMPOTENCY_REQUIRED",
+      "domain": "invoices",
+      "mechanism": "Company command lock, durable direct-Invoice request identity and request digest",
+      "method": "POST",
+      "operation_id": "create_direct_invoice_api_v1_invoices_direct_post",
+      "path": "/api/v1/invoices/direct",
+      "reason": "The accepted request identity recovers the same direct Invoice while contradictory Customer, Job, terms, or lines fail closed.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "NATURALLY_IDEMPOTENT",
+      "domain": "payments",
+      "mechanism": "one active Company merchant binding plus exact target-state conflict detection",
+      "method": "POST",
+      "operation_id": "configure_merchant_account_api_v1_payments_merchant_configuration_post",
+      "path": "/api/v1/payments/merchant-configuration",
+      "reason": "Identical configuration converges on the existing binding while contradictory replacement fails closed.",
+      "tenant_scope": "COMPANY_WITH_MEMBERSHIP_CONTEXT"
+    },
+    {
+      "classification": "IDEMPOTENCY_REQUIRED",
+      "domain": "payments",
+      "mechanism": "Company command lock, durable checkout identity, request digest and provider idempotency key",
+      "method": "POST",
+      "operation_id": "create_hosted_checkout_api_v1_payments_checkout_sessions_post",
+      "path": "/api/v1/payments/checkout-sessions",
+      "reason": "The accepted request identity recovers the same hosted checkout while contradictory economic input fails closed.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "IDEMPOTENCY_REQUIRED",
+      "domain": "technician",
+      "mechanism": "server-derived assigned Invoice authority plus durable checkout request identity and provider idempotency key",
+      "method": "POST",
+      "operation_id": "create_field_hosted_checkout_api_v1_technician_jobs__job_id__hosted_checkout_post",
+      "path": "/api/v1/technician/jobs/{job_id}/hosted-checkout",
+      "reason": "Mobile replay recovers one hosted checkout and cannot override tenant, Invoice, amount, or currency authority.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "IDEMPOTENCY_REQUIRED",
+      "domain": "payments",
+      "mechanism": "Company command lock, durable deposit identity, receipt uniqueness and evidence digest",
+      "method": "POST",
+      "operation_id": "create_deposit_api_v1_payments_deposits_post",
+      "path": "/api/v1/payments/deposits",
+      "reason": "The accepted request identity recovers one receipt grouping while contradictory deposit evidence fails closed.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "NATURALLY_IDEMPOTENT",
+      "domain": "payments",
+      "mechanism": "unique provider payout identity plus exact settlement and evidence comparison",
+      "method": "POST",
+      "operation_id": "reconcile_settlement_api_v1_payments_settlements_post",
+      "path": "/api/v1/payments/settlements",
+      "reason": "Provider payout replay returns the existing settlement only when every economic field and evidence digest agree.",
+      "tenant_scope": "COMPANY_WITH_MEMBERSHIP_CONTEXT"
+    },
+    {
+      "classification": "IDEMPOTENCY_REQUIRED",
+      "domain": "payments",
+      "mechanism": "Company command lock, provider dispute uniqueness, request digest and expected Receipt version",
+      "method": "POST",
+      "operation_id": "reconcile_dispute_api_v1_payments_receipts__receipt_id__disputes_post",
+      "path": "/api/v1/payments/receipts/{receipt_id}/disputes",
+      "reason": "The accepted request identity binds one dispute to one versioned Receipt and rejects contradictory replay.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "IDEMPOTENCY_REQUIRED",
       "domain": "payments",
       "mechanism": "domain durable command/receipt identity and request digest",
       "method": "POST",
@@ -3828,6 +3898,6 @@
       "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
     }
   ],
-  "fingerprint": "76768bd8cb621f969d6b1f653f239a743e8c96814bde99eaa7a67cb8219bc13b",
+  "fingerprint": "b1c9631a97f91c2f13477e38e27a39e5f9984b2c23944868167bc8d260026fdf",
   "schema_version": "1"
 }
