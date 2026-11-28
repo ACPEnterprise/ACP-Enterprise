@@ -3,11 +3,13 @@ import axios from "axios";
 import { useAuth, useHasPermission } from "../auth";
 import {
   useCandidateReview,
+  useMaterialCandidateReview,
   useActivationReadiness,
   usePriceBookAudit,
   usePriceBook,
   usePriceBookMutations,
 } from "../hooks/usePriceBook";
+import { exportPriceBookSpreadsheet } from "../api/priceBook";
 import {
   Alert,
   Badge,
@@ -59,12 +61,17 @@ export function PriceBookRoute() {
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
+  const [itemTypeFilter, setItemTypeFilter] = useState("all");
   const [catalogOffset, setCatalogOffset] = useState(0);
   const catalogPageSize = 50;
   const catalog = usePriceBook(branch || undefined, canRead, {
     search: search.trim() || undefined,
     categoryId: categoryFilter === "all" ? undefined : categoryFilter,
     itemStatus: statusFilter === "all" ? undefined : statusFilter,
+    itemType:
+      itemTypeFilter === "all"
+        ? undefined
+        : (itemTypeFilter as "service" | "material" | "equipment"),
     limit: catalogPageSize,
     offset: catalogOffset,
   });
@@ -92,13 +99,18 @@ export function PriceBookRoute() {
     label: "",
     position: "1",
   });
-  const [item, setItem] = useState({
+  const emptyItem = {
     category_id: "",
     code: "",
     name: "",
     customer_description: "",
     internal_description: "",
-  });
+    item_type: "service" as "service" | "material" | "equipment",
+    pricing_method: "flat_rate" as "flat_rate" | "custom",
+    unit_of_measure: "each",
+    image_reference: "",
+  };
+  const [item, setItem] = useState(emptyItem);
   const [editItem, setEditItem] = useState<{
     id: string;
     version: number;
@@ -141,6 +153,18 @@ export function PriceBookRoute() {
     },
     canManage && Boolean(activeCompany),
   );
+  const [materialOffset, setMaterialOffset] = useState(0);
+  const [materialSearch, setMaterialSearch] = useState("");
+  const materialCandidateReview = useMaterialCandidateReview(
+    {
+      search: materialSearch.trim() || undefined,
+      limit: 50,
+      offset: materialOffset,
+    },
+    canManage && Boolean(activeCompany),
+  );
+  const [spreadsheetText, setSpreadsheetText] = useState("");
+  const [spreadsheetKey, setSpreadsheetKey] = useState("");
   const selectedService = catalog.data?.service_items.find(
     (service) => service.id === selectedServiceId,
   );
@@ -279,16 +303,43 @@ export function PriceBookRoute() {
               branch_id: branch || undefined,
             }),
       () => {
-        setItem({
-          category_id: "",
-          code: "",
-          name: "",
-          customer_description: "",
-          internal_description: "",
-        });
+        setItem(emptyItem);
         setEditItem(null);
       },
     );
+  };
+  const previewSpreadsheet = async () => {
+    if (!spreadsheetText) return;
+    await performMutation(() =>
+      mutations.spreadsheetImport.mutateAsync({
+        csv_text: spreadsheetText,
+        mode: "preview",
+        idempotency_key: spreadsheetKey,
+      }),
+    );
+  };
+  const applySpreadsheet = async () => {
+    if (!spreadsheetText || !mutations.spreadsheetImport.data?.valid) return;
+    await performMutation(() =>
+      mutations.spreadsheetImport.mutateAsync({
+        csv_text: spreadsheetText,
+        mode: "apply",
+        idempotency_key: spreadsheetKey,
+      }),
+    );
+  };
+  const downloadSpreadsheet = async () => {
+    try {
+      const csvText = await exportPriceBookSpreadsheet();
+      const url = URL.createObjectURL(new Blob([csvText], { type: "text/csv" }));
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "twelvehats-price-book.csv";
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      /* The API recovery boundary retains authorization-safe failure details. */
+    }
   };
   const submitDraft = async (event: FormEvent) => {
     event.preventDefault();
@@ -792,6 +843,116 @@ export function PriceBookRoute() {
               )}
             </CardContent>
           </Card>}
+          {canManage && (
+            <Card>
+              <CardHeader>
+                <CardTitle>Recovered material candidates</CardTitle>
+                <CardDescription>
+                  Every preserved source row remains held until vendor identity,
+                  duplicate disposition, and customer pricing are resolved. Source
+                  cost evidence is visible only to Price Book managers.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-4">
+                  <div><strong>{materialCandidateReview.data?.counts.candidate_materials ?? 0}</strong><p className="text-sm text-content-muted">Source rows</p></div>
+                  <div><strong>{materialCandidateReview.data?.counts.source_required ?? 0}</strong><p className="text-sm text-content-muted">Need vendor source</p></div>
+                  <div><strong>{materialCandidateReview.data?.counts.duplicate_rows ?? 0}</strong><p className="text-sm text-content-muted">Duplicate rows</p></div>
+                  <div><strong>0</strong><p className="text-sm text-content-muted">Native items created</p></div>
+                </div>
+                <Input
+                  aria-label="Search recovered material candidates"
+                  placeholder="Search part number or description"
+                  value={materialSearch}
+                  onChange={(event) => {
+                    setMaterialSearch(event.target.value);
+                    setMaterialOffset(0);
+                  }}
+                />
+                {materialCandidateReview.isPending ? (
+                  <Spinner label="Loading material candidates" />
+                ) : materialCandidateReview.isError ? (
+                  <Alert variant="danger">Material evidence could not be loaded. No native item was created.</Alert>
+                ) : (
+                  <div className="space-y-2" aria-label="Recovered material candidates">
+                    {(materialCandidateReview.data?.items ?? []).map((candidate) => (
+                      <article key={`${candidate.candidate_identity}-${candidate.source_row}`} className="rounded-lg border border-stroke p-3">
+                        <div className="flex flex-wrap items-start justify-between gap-2">
+                          <div>
+                            <p className="text-xs text-content-muted">{candidate.category_hierarchy.join(" / ")} · {candidate.vendor_sku ?? "No part number"}</p>
+                            <h3 className="font-semibold">{candidate.source_name ?? candidate.description ?? "Unnamed material"}</h3>
+                          </div>
+                          <Badge variant="warning">Held — source required</Badge>
+                        </div>
+                        <p className="mt-2 text-sm">{candidate.description}</p>
+                        <p className="mt-2 text-xs text-content-muted">
+                          {candidate.cost_evidence != null ? `Source cost evidence $${candidate.cost_evidence} · ` : ""}
+                          {candidate.customer_price == null ? "Customer price not supplied" : `Candidate price $${candidate.customer_price}`} · source row {candidate.source_row}
+                        </p>
+                      </article>
+                    ))}
+                  </div>
+                )}
+                <div className="flex justify-end gap-2">
+                  <Button type="button" variant="ghost" disabled={materialOffset === 0} onClick={() => setMaterialOffset((value) => Math.max(0, value - 50))}>Previous materials</Button>
+                  <Button type="button" variant="ghost" disabled={materialOffset + (materialCandidateReview.data?.items.length ?? 0) >= (materialCandidateReview.data?.total ?? 0)} onClick={() => setMaterialOffset((value) => value + 50)}>Next materials</Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+          <Card>
+            <CardHeader>
+              <CardTitle>Spreadsheet interchange</CardTitle>
+              <CardDescription>
+                Export the authorized catalog or preview a governed CSV import.
+                Imports are atomic, replay-safe, and create drafts only; they never
+                activate or overwrite price history.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <Button type="button" variant="outline" onClick={() => void downloadSpreadsheet()}>
+                Export Price Book CSV
+              </Button>
+              {canManage && (
+                <>
+                  <label className="block text-sm font-semibold" htmlFor="price-book-spreadsheet">Import Price Book CSV</label>
+                  <input
+                    id="price-book-spreadsheet"
+                    className="block min-h-11 w-full rounded-md border border-stroke bg-surface px-3 py-2 text-sm"
+                    type="file"
+                    accept=".csv,text/csv"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      if (!file) return;
+                      void file.text().then((value) => {
+                        setSpreadsheetText(value);
+                        setSpreadsheetKey(`pricebook-import-${crypto.randomUUID()}`);
+                        mutations.spreadsheetImport.reset();
+                      });
+                    }}
+                  />
+                  <div className="flex flex-wrap gap-2">
+                    <Button type="button" variant="outline" disabled={!spreadsheetText} loading={mutations.spreadsheetImport.isPending} onClick={() => void previewSpreadsheet()}>Preview import</Button>
+                    <Button type="button" disabled={!mutations.spreadsheetImport.data?.valid || mutations.spreadsheetImport.data.mode !== "preview"} loading={mutations.spreadsheetImport.isPending} onClick={() => void applySpreadsheet()}>Apply as drafts</Button>
+                  </div>
+                  {mutations.spreadsheetImport.data && (
+                    <Alert variant={mutations.spreadsheetImport.data.valid ? "success" : "warning"}>
+                      {mutations.spreadsheetImport.data.valid
+                        ? `${mutations.spreadsheetImport.data.row_count} rows validated: ${mutations.spreadsheetImport.data.create_categories} categories, ${mutations.spreadsheetImport.data.create_items} items, and ${mutations.spreadsheetImport.data.create_price_versions} draft prices.`
+                        : `${mutations.spreadsheetImport.data.issues.length} validation issues must be resolved before import.`}
+                    </Alert>
+                  )}
+                  {(mutations.spreadsheetImport.data?.issues ?? []).length > 0 && (
+                    <ul className="space-y-1 text-sm" aria-label="Spreadsheet validation issues">
+                      {mutations.spreadsheetImport.data?.issues.map((issue) => (
+                        <li key={`${issue.row}-${issue.field}-${issue.message}`}>Row {issue.row}, {issue.field}: {issue.message}</li>
+                      ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </CardContent>
+          </Card>
           {reviewVersionId && (
             <Card>
               <CardHeader>
@@ -1116,7 +1277,7 @@ export function PriceBookRoute() {
               </Card>
               <Card>
                 <CardHeader>
-                  <CardTitle>{editItem ? "Edit service item" : "New service item"}</CardTitle>
+                  <CardTitle>{editItem ? "Edit Price Book item" : "New Price Book item"}</CardTitle>
                 </CardHeader>
                 <CardContent>
                   <form
@@ -1124,7 +1285,7 @@ export function PriceBookRoute() {
                     onSubmit={(e) => void submitItem(e)}
                   >
                     <Select
-                      aria-label="Service category"
+                      aria-label="Price Book item category"
                       value={item.category_id}
                       onChange={(e) =>
                         setItem({ ...item, category_id: e.target.value })
@@ -1138,8 +1299,25 @@ export function PriceBookRoute() {
                         </option>
                       ))}
                     </Select>
+                    <Select
+                      aria-label="Price Book item type"
+                      value={item.item_type}
+                      onChange={(event) => setItem({ ...item, item_type: event.target.value as "service" | "material" | "equipment" })}
+                    >
+                      <option value="service">Service</option>
+                      <option value="material">Material</option>
+                      <option value="equipment">Equipment</option>
+                    </Select>
+                    <Select
+                      aria-label="Price Book pricing method"
+                      value={item.pricing_method}
+                      onChange={(event) => setItem({ ...item, pricing_method: event.target.value as "flat_rate" | "custom" })}
+                    >
+                      <option value="flat_rate">Flat-rate</option>
+                      <option value="custom">Custom pricing</option>
+                    </Select>
                     <Input
-                      aria-label="Service code"
+                      aria-label="Price Book item code"
                       placeholder="Code"
                       value={item.code}
                       onChange={(e) =>
@@ -1148,7 +1326,7 @@ export function PriceBookRoute() {
                       required
                     />
                     <Input
-                      aria-label="Service name"
+                      aria-label="Price Book item name"
                       placeholder="Name"
                       value={item.name}
                       onChange={(e) =>
@@ -1174,12 +1352,25 @@ export function PriceBookRoute() {
                       value={item.internal_description}
                       onChange={(e) => setItem({ ...item, internal_description: e.target.value })}
                     />
+                    <Input
+                      aria-label="Unit of measure"
+                      placeholder="each, hour, foot, gallon"
+                      value={item.unit_of_measure}
+                      onChange={(event) => setItem({ ...item, unit_of_measure: event.target.value })}
+                      required
+                    />
+                    <Input
+                      aria-label="Item photograph reference"
+                      placeholder="Same-origin path, for example /media/price-book/item.jpg"
+                      value={item.image_reference}
+                      onChange={(event) => setItem({ ...item, image_reference: event.target.value })}
+                    />
                     <Button
                       fullWidth
                       type="submit"
                       loading={mutations.item.isPending || mutations.itemUpdate.isPending}
                     >
-                      {editItem ? "Save service item" : "Create service item"}
+                      {editItem ? "Save Price Book item" : "Create Price Book item"}
                     </Button>
                     {editItem && (
                       <Button
@@ -1188,7 +1379,7 @@ export function PriceBookRoute() {
                         variant="ghost"
                         onClick={() => {
                           setEditItem(null);
-                          setItem({ category_id: "", code: "", name: "", customer_description: "", internal_description: "" });
+                          setItem(emptyItem);
                         }}
                       >
                         Cancel edit
@@ -1587,7 +1778,7 @@ export function PriceBookRoute() {
               </CardDescription>
             </CardHeader>
             <CardContent>
-              <div className="mb-4 grid gap-3 sm:grid-cols-3">
+              <div className="mb-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                 <Input
                   aria-label="Search Price Book"
                   placeholder="Search services"
@@ -1612,6 +1803,19 @@ export function PriceBookRoute() {
                       {categoryDisplayName(category.id)}
                     </option>
                   ))}
+                </Select>
+                <Select
+                  aria-label="Filter Price Book item type"
+                  value={itemTypeFilter}
+                  onChange={(event) => {
+                    setItemTypeFilter(event.target.value);
+                    setCatalogOffset(0);
+                  }}
+                >
+                  <option value="all">All item types</option>
+                  <option value="service">Services</option>
+                  <option value="material">Materials</option>
+                  <option value="equipment">Equipment</option>
                 </Select>
                 <Select
                   aria-label="Filter Price Book status"
@@ -1654,7 +1858,7 @@ export function PriceBookRoute() {
                 ))}
               </nav>
               <p className="mb-3 text-sm text-content-muted" aria-live="polite">
-                Showing {catalog.data?.total_service_items ? catalogOffset + 1 : 0}–{Math.min(catalogOffset + services.length, catalog.data?.total_service_items ?? 0)} of {catalog.data?.total_service_items ?? 0} services.
+                Showing {catalog.data?.total_service_items ? catalogOffset + 1 : 0}–{Math.min(catalogOffset + services.length, catalog.data?.total_service_items ?? 0)} of {catalog.data?.total_service_items ?? 0} Price Book items.
               </p>
               {selectedService && (
                 <section
@@ -1733,6 +1937,7 @@ export function PriceBookRoute() {
                           <div className="flex flex-wrap gap-2">
                             <strong>{service.name}</strong>
                             <code>{service.code}</code>
+                            <Badge variant="neutral">{service.item_type}</Badge>
                             <Badge
                               variant={
                                 service.status === "active"
@@ -1747,13 +1952,16 @@ export function PriceBookRoute() {
                           <p className="mt-1 text-sm text-content-muted">
                             {service.customer_description}
                           </p>
+                          <p className="mt-1 text-xs text-content-muted">
+                            {service.pricing_method.replaceAll("_", " ")} · {service.unit_of_measure}
+                          </p>
                           <Button
                             className="mt-2"
                             type="button"
                             variant="secondary"
                             onClick={() => setSelectedServiceId(service.id)}
                           >
-                            Open service details
+                            Open item details
                           </Button>
                           {canManage && (
                             <Button
@@ -1767,6 +1975,10 @@ export function PriceBookRoute() {
                                   name: service.name,
                                   customer_description: service.customer_description,
                                   internal_description: service.internal_description ?? "",
+                                  item_type: service.item_type,
+                                  pricing_method: service.pricing_method,
+                                  unit_of_measure: service.unit_of_measure,
+                                  image_reference: service.image_reference ?? "",
                                 });
                                 setEditItem({
                                   id: service.id,
@@ -1775,7 +1987,7 @@ export function PriceBookRoute() {
                                 });
                               }}
                             >
-                              Edit service details
+                              Edit item details
                             </Button>
                           )}
                         </div>
@@ -1796,7 +2008,7 @@ export function PriceBookRoute() {
                               </p>
                               {canManage && version.expected_direct_cost && (
                                 <p className="text-xs text-content-muted">
-                                  Expected direct cost {version.currency} {version.expected_direct_cost} · Expected direct contribution {version.currency} {version.expected_direct_contribution}
+                                  Expected direct cost {version.currency} {version.expected_direct_cost} · Gross profit {version.currency} {version.expected_direct_contribution}{version.gross_margin_percent ? ` · Gross margin ${version.gross_margin_percent}%` : ""}
                                 </p>
                               )}
                               {canManage && version.components.length > 0 && (

@@ -1,0 +1,136 @@
+{
+  "activation_status": "NOT_ACTIVATED",
+  "boundaries": {
+    "activation_authorized": false,
+    "costs_invented": false,
+    "hcp_mutated": false,
+    "prices_invented": false,
+    "protected_financial_records_mutated": false
+  },
+  "configuration_version": "all-county-price-book-candidate-1",
+  "contract": "twelvehats.pricebook.source-recovery-inventory.v1",
+  "financial_evidence_totals": {
+    "configured_labor_hours": "502.95",
+    "currency": "USD",
+    "service_after_hours_prices": "391245.00",
+    "service_aggregate_material_costs": "37151.00",
+    "service_essential_member_prices": "234630.00",
+    "service_nonzero_material_cost_records": 194,
+    "service_plus_member_prices": "221560.00",
+    "service_premier_member_prices": "208545.00",
+    "service_standard_prices": "260659.00",
+    "vendor_material_costs": "27291.14940254799828953"
+  },
+  "hcp_acquisition": {
+    "materials_export_required": true,
+    "owner_action_required": true,
+    "preserved_hcp_pricebook_records": 0,
+    "provider_write_authorized": false,
+    "public_api_pricebook_endpoint_documented": false,
+    "reference": "https://help.housecallpro.com/en/articles/7173129-price-book-import-or-export-services-and-materials",
+    "services_export_required": true,
+    "supported_read_only_method": "AUTHORIZED_HCP_UI_CSV_EXPORT"
+  },
+  "recovered": {
+    "categories": 16,
+    "equipment_records": 0,
+    "hcp_native_active_inactive_statuses": 0,
+    "material_costs": 361,
+    "material_customer_prices": 0,
+    "material_descriptions": 361,
+    "material_duplicate_rows": 2,
+    "material_names": 361,
+    "material_tax_flags": 361,
+    "material_unique_source_identities": 360,
+    "material_units": 361,
+    "materials": 361,
+    "photograph_references": 0,
+    "service_aggregate_material_costs": 218,
+    "service_codes": 218,
+    "service_descriptions": 218,
+    "service_labor_allowances": 218,
+    "service_names": 218,
+    "service_standard_prices": 218,
+    "service_tax_classifications_certified": 0,
+    "service_tax_reviews_required": 218,
+    "services": 218,
+    "services_held_for_source_conflict": 39,
+    "services_safe_for_draft_admission": 179
+  },
+  "source_registrations": [
+    {
+      "authority_classification": "OWNER_PRICING_SOURCE",
+      "bytes": 71150,
+      "observed_identity": "All_County_Flat_Rate_Price_Book.xlsx",
+      "sha256": "8dd5afbfba930cc88d32cc6ff7fd3e25525215593b2003c1471f8e6e0759cb45",
+      "source_key": "flat_rate_price_book"
+    },
+    {
+      "authority_classification": "OWNER_RECOMMENDATION",
+      "bytes": 26250,
+      "observed_identity": "All_County_Parts_Markup_Schedule.xlsx",
+      "sha256": "b4a838b4c490f5da6526549544acf76c3db9c5dbea9900e4a8df4a3a48327d71",
+      "source_key": "parts_markup_schedule"
+    },
+    {
+      "authority_classification": "OWNER_OPERATIONAL_SOURCE",
+      "bytes": 287208,
+      "observed_identity": "pricebook_materials_template.numbers",
+      "sha256": "487afcbbce7584471c691507616c2f87464ee2959105b1b03bfe41eee03e92a9",
+      "source_key": "vendor_materials_template"
+    },
+    {
+      "authority_classification": "OWNER_CUSTOMER_FACING_SOURCE",
+      "bytes": 96520,
+      "observed_identity": "All_County_Membership_Brochure.pdf",
+      "sha256": "191245abf31e4fc9981008b438c3900af3dfe3d1d8de49cbbef11f7006508e63",
+      "source_key": "membership_brochure"
+    },
+    {
+      "authority_classification": "OWNER_RECOMMENDATION",
+      "bytes": 18974,
+      "observed_identity": "All_County_Pinellas_Pricing_Recommendation.docx",
+      "sha256": "6c919b518828c47e5930745b1d66772c8a37e1ec37abb4ae65a1570a69fcfa19",
+      "source_key": "pricing_recommendation"
+    },
+    {
+      "authority_classification": "OWNER_RECOMMENDATION",
+      "bytes": 20879,
+      "observed_identity": "All_County_Sales_Script.docx",
+      "sha256": "ffd08762bad5b9307231b94e40c9246afd5beb199f599c4424e95a3e3f7a5baf",
+      "source_key": "sales_script"
+    },
+    {
+      "authority_classification": "OWNER_RECOMMENDATION",
+      "bytes": 21024,
+      "observed_identity": "All_County_Water_Heater_Sales_Script.docx",
+      "sha256": "c9e815becc8011764e1c8f8752d218358c53d89d62c0fe70f7cc5e5bd4abf317",
+      "source_key": "water_heater_script"
+    }
+  ],
+  "successor_material_source": {
+    "bytes": 288499,
+    "disposition": "OWNER_CONFIRMATION_REQUIRED",
+    "duplicate_candidate_identities": {
+      "vendor-unresolved:828627": [
+        43,
+        64
+      ]
+    },
+    "identity": "pricebook_materials_template_hughes supply.numbers",
+    "normalized_projection_matches_preserved": true,
+    "row_count": 361,
+    "sha256": "0b6914647b7787085e6c598e101f92bf435d0764506382f034e3e58e12ff2487",
+    "unique_candidate_identities": 360,
+    "vendor_identity_admitted": false
+  },
+  "unresolved_without_fresh_authorized_source": [
+    "HCP-native service and material UUIDs",
+    "HCP active/inactive states",
+    "HCP item photographs",
+    "HCP-only categories or subcategories",
+    "equipment records not present in the preserved packet",
+    "certified tax classifications",
+    "vendor identity for the 361 material rows"
+  ]
+}

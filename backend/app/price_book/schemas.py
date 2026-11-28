@@ -45,11 +45,30 @@ class ServiceItemCreate(PriceBookSchema):
     name: str = Field(min_length=1, max_length=240)
     customer_description: str = Field(min_length=1, max_length=4000)
     internal_description: str | None = Field(default=None, max_length=4000)
+    item_type: str = Field(default="service", pattern=r"^(service|material|equipment)$")
+    pricing_method: str = Field(default="flat_rate", pattern=r"^(flat_rate|custom)$")
+    unit_of_measure: str = Field(default="each", min_length=1, max_length=40)
+    image_reference: str | None = Field(default=None, max_length=1000)
 
     @field_validator("code")
     @classmethod
     def normalize_code(cls, value: str) -> str:
         return value.strip().upper()
+
+    @field_validator("unit_of_measure")
+    @classmethod
+    def normalize_unit(cls, value: str) -> str:
+        return value.strip().lower()
+
+    @field_validator("image_reference")
+    @classmethod
+    def validate_image_reference(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        normalized = value.strip()
+        if not normalized.startswith("/") or normalized.startswith("//"):
+            raise ValueError("Image reference must be a same-origin absolute path.")
+        return normalized
 
 
 class ServiceItemUpdate(ServiceItemCreate):
@@ -274,6 +293,10 @@ class ServiceItem(PriceBookSchema):
     internal_description: str | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    item_type: str
+    pricing_method: str
+    unit_of_measure: str
+    image_reference: str | None
     status: str
     current_version_id: UUID | None
     version: int
@@ -316,6 +339,7 @@ class PriceVersionItem(PriceBookSchema):
     cost_readiness: str = "INSUFFICIENT_COST_EVIDENCE"
     expected_direct_cost: Decimal | None = None
     expected_direct_contribution: Decimal | None = None
+    gross_margin_percent: Decimal | None = None
 
 
 class SnapshotItem(PriceBookSchema):
@@ -410,6 +434,58 @@ class CandidateReviewPage(PriceBookSchema):
     limit: int
     offset: int
     costs_visible: bool
+
+
+class MaterialCandidateReviewItem(PriceBookSchema):
+    candidate_identity: str
+    source_name: str | None
+    description: str | None
+    category_hierarchy: list[str]
+    vendor_sku: str | None
+    unit: str | None
+    cost_evidence: str | None
+    customer_price: str | None
+    taxable_source_value: bool | None
+    admission_status: str
+    review_flags: list[str]
+    activation_blockers: list[str]
+    source_sheet: str
+    source_row: int
+    source_digest: str
+    evidence_digest: str
+
+
+class MaterialCandidateReviewPage(PriceBookSchema):
+    items: list[MaterialCandidateReviewItem]
+    counts: dict[str, int]
+    total: int
+    limit: int
+    offset: int
+    costs_visible: bool
+
+
+class SpreadsheetImportRequest(PriceBookSchema):
+    csv_text: str = Field(min_length=1, max_length=5_000_000)
+    mode: str = Field(pattern=r"^(preview|apply)$")
+    idempotency_key: str = Field(pattern=r"^[A-Za-z0-9._:-]{8,128}$")
+
+
+class SpreadsheetImportIssue(PriceBookSchema):
+    row: int
+    field: str
+    message: str
+
+
+class SpreadsheetImportResult(PriceBookSchema):
+    mode: str
+    valid: bool
+    payload_digest: str
+    row_count: int
+    create_categories: int
+    create_items: int
+    create_price_versions: int
+    replayed: bool
+    issues: tuple[SpreadsheetImportIssue, ...]
 
 
 class BulkMaterializeRequest(PriceBookSchema):

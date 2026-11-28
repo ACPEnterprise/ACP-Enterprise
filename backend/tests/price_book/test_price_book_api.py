@@ -11,6 +11,9 @@ def test_price_book_permissions_and_openapi_are_bounded() -> None:
     paths = app.openapi()["paths"]
     assert "/api/v1/price-book" in paths
     assert "/api/v1/price-book/candidate-review" in paths
+    assert "/api/v1/price-book/material-candidate-review" in paths
+    assert "/api/v1/price-book/spreadsheet/export" in paths
+    assert "/api/v1/price-book/spreadsheet/import" in paths
     assert "/api/v1/price-book/versions/{version_id}/activation-readiness" in paths
     assert "/api/v1/price-book/versions/{version_id}/review/price" in paths
     assert "/api/v1/price-book/versions/{version_id}/review/tax" in paths
@@ -54,6 +57,19 @@ async def test_price_book_api_fails_closed_without_authentication() -> None:
             "/api/v1/price-book/versions/00000000-0000-0000-0000-000000000001/activate",
             json={"expected_version": 1, "reason": "test"},
         )
+        spreadsheet_export = await client.get(
+            "/api/v1/price-book/spreadsheet/export"
+        )
+        spreadsheet_import = await client.post(
+            "/api/v1/price-book/spreadsheet/import",
+            json={
+                "csv_text": "item_code\nTEST",
+                "mode": "preview",
+                "idempotency_key": "unauthenticated-test",
+            },
+        )
     assert read.status_code == 401
     assert manage.status_code == 401
     assert activate.status_code == 401
+    assert spreadsheet_export.status_code == 401
+    assert spreadsheet_import.status_code == 401

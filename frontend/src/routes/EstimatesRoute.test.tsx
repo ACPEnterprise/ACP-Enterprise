@@ -182,6 +182,7 @@ vi.mock("../api/priceBook", () => ({
   createAdjustmentProposal: vi.fn(),
   decideAdjustmentProposal: vi.fn(),
   materializeAdjustmentProposal: vi.fn(),
+  importPriceBookSpreadsheet: vi.fn(),
 }));
 
 function renderRoute(path = "/estimates") {

@@ -1,0 +1,26 @@
+{
+  "schema": "twelvehats.om1b.pricebook-browser-blocker.v1",
+  "date": "2026-11-28",
+  "execution_identity": "OM1-B",
+  "actual_browser_attempted": true,
+  "application_acceptance_executed": false,
+  "protected_data_used": false,
+  "screenshots_captured": 0,
+  "attempts": [
+    {
+      "engine": "playwright-cached-chromium-headless-shell-1187",
+      "result": "PROCESS_TERMINATED_BEFORE_CDP",
+      "exit_code": 133,
+      "fatal": "MachPortRendezvousServer bootstrap_check_in permission denied",
+      "os_error": 1100
+    },
+    {
+      "engine": "system-google-chrome",
+      "result": "PROCESS_TERMINATED_BEFORE_CDP",
+      "exit_code": 134
+    }
+  ],
+  "disposition": "HOST_LEVEL_BROWSER_EXECUTION_REQUIRED",
+  "synthetic_browser_pass_claimed": false,
+  "protected_acceptance_claimed": false
+}

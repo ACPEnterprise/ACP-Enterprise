@@ -110,6 +110,7 @@ class PriceBookService:
         branch_id: UUID | None = None,
         search: str | None = None,
         category_id: UUID | None = None,
+        item_type: str | None = None,
         item_status: str | None = None,
         version_status: str | None = None,
         sellable_only: bool = False,
@@ -194,6 +195,8 @@ class PriceBookService:
             )
         if item_status is not None:
             item_query = item_query.where(PriceBookServiceItem.status == item_status)
+        if item_type is not None:
+            item_query = item_query.where(PriceBookServiceItem.item_type == item_type)
         if search:
             normalized_search = search.strip()
             term = f"%{normalized_search}%"
@@ -419,6 +422,15 @@ class PriceBookService:
                 "expected_direct_contribution": version.unit_price - total
                 if costs_visible and total is not None
                 else None,
+                "gross_margin_percent": (
+                    (
+                        (version.unit_price - total) / version.unit_price * Decimal(100)
+                    ).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+                    if costs_visible
+                    and total is not None
+                    and version.unit_price != Decimal(0)
+                    else None
+                ),
             }
         )
 
@@ -690,6 +702,10 @@ class PriceBookService:
                 name=payload.name.strip(),
                 customer_description=payload.customer_description.strip(),
                 internal_description=payload.internal_description,
+                item_type=payload.item_type,
+                pricing_method=payload.pricing_method,
+                unit_of_measure=payload.unit_of_measure,
+                image_reference=payload.image_reference,
                 created_by_user_id=context.user.id,
                 created_at=now,
                 updated_at=now,
@@ -846,6 +862,10 @@ class PriceBookService:
                 "name": item.name,
                 "status": item.status,
                 "category_id": str(item.category_id),
+                "item_type": item.item_type,
+                "pricing_method": item.pricing_method,
+                "unit_of_measure": item.unit_of_measure,
+                "image_reference": item.image_reference,
             }
             item.branch_id = payload.branch_id
             item.category_id = payload.category_id
@@ -854,6 +874,10 @@ class PriceBookService:
             item.customer_description = payload.customer_description.strip()
             if "internal_description" in payload.model_fields_set:
                 item.internal_description = payload.internal_description
+            item.item_type = payload.item_type
+            item.pricing_method = payload.pricing_method
+            item.unit_of_measure = payload.unit_of_measure
+            item.image_reference = payload.image_reference
             item.status = payload.status
             item.version += 1
             item.updated_at = utc_now()
@@ -873,6 +897,10 @@ class PriceBookService:
                     "name": item.name,
                     "status": item.status,
                     "category_id": str(item.category_id),
+                    "item_type": item.item_type,
+                    "pricing_method": item.pricing_method,
+                    "unit_of_measure": item.unit_of_measure,
+                    "image_reference": item.image_reference,
                 },
                 reason="Service item maintained by authorized operator.",
                 version=item.version,
@@ -1616,6 +1644,10 @@ class PriceBookService:
                 "service_item_id": str(item.id),
                 "price_version_id": str(version.id),
                 "item_code": item.code,
+                "item_type": item.item_type,
+                "pricing_method": item.pricing_method,
+                "unit_of_measure": item.unit_of_measure,
+                "image_reference": item.image_reference,
                 "description": item.customer_description,
                 "quantity": str(payload.quantity),
                 "unit_price": str(version.unit_price),

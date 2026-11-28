@@ -20,7 +20,12 @@ from app.platform.permissions.dependencies import get_authorization_context
 from app.platform.permissions.models import Permission
 from app.platform.users.models import User
 from app.price_book.errors import PriceBookConflict, PriceBookNotFound
-from app.price_book.models import PriceBookAuditEntry, PriceBookCommercialSnapshot
+from app.price_book.models import (
+    PriceBookAuditEntry,
+    PriceBookCommercialSnapshot,
+    PriceBookServiceItem,
+    PriceBookSpreadsheetImport,
+)
 from app.price_book.router import router as price_book_router
 from app.price_book.schemas import (
     AdjustmentProposalCreate,
@@ -40,6 +45,7 @@ from app.price_book.schemas import (
     TaxClassificationCreate,
 )
 from app.price_book.service import PriceBookService
+from app.price_book.spreadsheet import export_spreadsheet, import_spreadsheet
 from fastapi import FastAPI
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -278,6 +284,7 @@ async def test_activation_snapshot_idempotency_and_immutable_history(
     assert manager_catalog.versions[0].cost_readiness == "COST_COMPLETE"
     assert manager_catalog.versions[0].expected_direct_cost == Decimal("75.75")
     assert manager_catalog.versions[0].expected_direct_contribution == Decimal("74.20")
+    assert manager_catalog.versions[0].gross_margin_percent == Decimal("49.48")
     async with factory() as session:
         category_search = await service.catalog(
             session,
@@ -797,6 +804,85 @@ def context_with_permissions(
         credential_version=context.credential_version,
         authorization_version=context.authorization_version,
     )
+
+
+@pytest.mark.asyncio
+async def test_spreadsheet_preview_apply_replay_and_cost_redaction(
+    price_book_fixture,
+) -> None:
+    factory, base_context, _branch = price_book_fixture
+    context = context_with_permissions(
+        base_context, frozenset({PriceBookPermission.READ, PriceBookPermission.MANAGE})
+    )
+    service = PriceBookService()
+    async with factory() as session:
+        await service.create_tax(
+            session,
+            context=context,
+            payload=TaxClassificationCreate(
+                code="OWNER-REVIEW", name="Owner review", taxable=False
+            ),
+        )
+    csv_text = """category_code,category_name,parent_category_code,item_type,item_code,item_name,customer_description,internal_description,pricing_method,unit_of_measure,image_reference,tax_code,currency,unit_price,effective_at,labor_hours,labor_hourly_cost,material_cost,equipment_cost,item_status,price_status
+EQUIP,Equipment,,equipment,EQ-001,Drain camera,Camera inspection equipment,Internal evidence,custom,each,/media/price-book/eq-001.jpg,OWNER-REVIEW,USD,275.00,2026-11-28T12:00:00-05:00,1.5,40.00,15.00,20.00,draft,draft
+"""
+    async with factory() as session:
+        preview = await import_spreadsheet(
+            session,
+            context=context,
+            csv_text=csv_text,
+            mode="preview",
+            idempotency_key="spreadsheet-equipment-001",
+        )
+    assert preview.valid is True
+    assert preview.create_categories == 1
+    assert preview.create_items == 1
+    assert preview.create_price_versions == 1
+
+    async with factory() as session:
+        applied = await import_spreadsheet(
+            session,
+            context=context,
+            csv_text=csv_text,
+            mode="apply",
+            idempotency_key="spreadsheet-equipment-001",
+        )
+    assert applied.valid is True
+    assert applied.replayed is False
+
+    async with factory() as session:
+        replay = await import_spreadsheet(
+            session,
+            context=context,
+            csv_text=csv_text,
+            mode="apply",
+            idempotency_key="spreadsheet-equipment-001",
+        )
+        item = await session.scalar(
+            select(PriceBookServiceItem).where(
+                PriceBookServiceItem.company_id == context.company.id,
+                PriceBookServiceItem.code == "EQ-001",
+            )
+        )
+        receipt_count = await session.scalar(
+            select(func.count())
+            .select_from(PriceBookSpreadsheetImport)
+            .where(PriceBookSpreadsheetImport.company_id == context.company.id)
+        )
+    assert replay.replayed is True
+    assert receipt_count == 1
+    assert item is not None
+    assert item.item_type == "equipment"
+    assert item.pricing_method == "custom"
+    assert item.status == "draft"
+
+    async with factory() as session:
+        manager_export = await export_spreadsheet(session, context=context)
+        public_export = await export_spreadsheet(session, context=base_context)
+    assert "Internal evidence" in manager_export
+    assert "40.0000" in manager_export
+    assert "Internal evidence" not in public_export
+    assert "40.0000" not in public_export
 
 
 @pytest.mark.asyncio

@@ -142,6 +142,14 @@ class PriceBookServiceItem(Base):
             "status IN ('draft','active','inactive','archived')",
             name="ck_price_book_items_status",
         ),
+        CheckConstraint(
+            "item_type IN ('service','material','equipment')",
+            name="ck_price_book_items_type",
+        ),
+        CheckConstraint(
+            "pricing_method IN ('flat_rate','custom')",
+            name="ck_price_book_items_pricing_method",
+        ),
         CheckConstraint("version >= 1", name="ck_price_book_items_version"),
         UniqueConstraint("company_id", "code", name="uq_price_book_items_code"),
         UniqueConstraint("company_id", "id", name="uq_price_book_items_company_id"),
@@ -152,6 +160,7 @@ class PriceBookServiceItem(Base):
             "status",
             "category_id",
         ),
+        Index("ix_price_book_items_type", "company_id", "item_type", "status"),
     )
     id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), primary_key=True, default=uuid4
@@ -167,6 +176,16 @@ class PriceBookServiceItem(Base):
     name: Mapped[str] = mapped_column(String(240), nullable=False)
     customer_description: Mapped[str] = mapped_column(Text, nullable=False)
     internal_description: Mapped[str | None] = mapped_column(Text)
+    item_type: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="service", server_default="service"
+    )
+    pricing_method: Mapped[str] = mapped_column(
+        String(20), nullable=False, default="flat_rate", server_default="flat_rate"
+    )
+    unit_of_measure: Mapped[str] = mapped_column(
+        String(40), nullable=False, default="each", server_default="each"
+    )
+    image_reference: Mapped[str | None] = mapped_column(String(1000))
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft")
     current_version_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -741,7 +760,7 @@ class PriceBookCandidateBinding(Base):
             ondelete="RESTRICT",
         ),
         CheckConstraint(
-            "entity_type IN ('category','service')",
+            "entity_type IN ('category','service','material')",
             name="ck_price_book_candidate_bindings_entity_type",
         ),
         CheckConstraint(
@@ -782,6 +801,47 @@ class PriceBookCandidateBinding(Base):
     review_flags: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
     activation_blockers: Mapped[list[str]] = mapped_column(JSONB, nullable=False)
     candidate_evidence: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now, nullable=False
+    )
+
+
+class PriceBookSpreadsheetImport(Base):
+    __tablename__ = "price_book_spreadsheet_imports"
+    __table_args__ = (
+        CheckConstraint(
+            "payload_digest ~ '^[0-9a-f]{64}$'",
+            name="ck_price_book_spreadsheet_import_digest",
+        ),
+        CheckConstraint("row_count > 0", name="ck_price_book_spreadsheet_import_rows"),
+        UniqueConstraint(
+            "company_id",
+            "idempotency_key",
+            name="uq_price_book_spreadsheet_import_key",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "id",
+            name="uq_price_book_spreadsheet_import_company_id",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    payload_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    row_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    result_counts: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False
     )

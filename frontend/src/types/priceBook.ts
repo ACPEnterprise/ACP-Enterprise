@@ -27,6 +27,10 @@ export interface PriceBookServiceItem {
   name: string;
   customer_description: string;
   internal_description: string | null;
+  item_type: "service" | "material" | "equipment";
+  pricing_method: "flat_rate" | "custom";
+  unit_of_measure: string;
+  image_reference: string | null;
   status: string;
   current_version_id: string | null;
   version: number;
@@ -59,6 +63,7 @@ export interface PriceBookVersion {
   cost_readiness: "COST_COMPLETE" | "INSUFFICIENT_COST_EVIDENCE";
   expected_direct_cost?: string;
   expected_direct_contribution?: string;
+  gross_margin_percent?: string;
 }
 export interface PriceBookOptionGroup {
   id: string;
@@ -119,6 +124,46 @@ export interface PriceBookCandidateReviewPage {
   limit: number;
   offset: number;
   costs_visible: boolean;
+}
+
+export interface PriceBookMaterialCandidateReviewItem {
+  candidate_identity: string;
+  source_name: string | null;
+  description: string | null;
+  category_hierarchy: string[];
+  vendor_sku: string | null;
+  unit: string | null;
+  cost_evidence?: string;
+  customer_price: string | null;
+  taxable_source_value: boolean | null;
+  admission_status: "held";
+  review_flags: string[];
+  activation_blockers: string[];
+  source_sheet: string;
+  source_row: number;
+  source_digest: string;
+  evidence_digest: string;
+}
+
+export interface PriceBookMaterialCandidateReviewPage {
+  items: PriceBookMaterialCandidateReviewItem[];
+  counts: Record<string, number>;
+  total: number;
+  limit: number;
+  offset: number;
+  costs_visible: boolean;
+}
+
+export interface PriceBookSpreadsheetImportResult {
+  mode: "preview" | "apply";
+  valid: boolean;
+  payload_digest: string;
+  row_count: number;
+  create_categories: number;
+  create_items: number;
+  create_price_versions: number;
+  replayed: boolean;
+  issues: Array<{ row: number; field: string; message: string }>;
 }
 
 export interface PriceBookActivationReadiness {
