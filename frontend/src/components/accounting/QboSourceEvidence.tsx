@@ -34,6 +34,11 @@ const money = (value: QboAmount) => {
 const when = (value: string | null) =>
   value === null ? "Unavailable" : new Date(value).toLocaleString();
 
+const limitationLabel = (value: string) =>
+  value === "response_family_limit_reached_2000"
+    ? "Technical audit index shows up to 2,000 records per source family; the sealed acquisition remains complete."
+    : value.replaceAll("_", " ");
+
 function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
   const [invoiceFilter, setInvoiceFilter] = useState<"open" | "closed" | "all">(
     "open",
@@ -125,7 +130,7 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
         <Alert variant="warning" title="Evidence limitations">
           <ul className="list-disc space-y-1 pl-5">
             {value.limitations.map((item) => (
-              <li key={item}>{item}</li>
+              <li key={item}>{limitationLabel(item)}</li>
             ))}
           </ul>
         </Alert>
