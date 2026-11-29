@@ -1,10 +1,10 @@
 # OM1-B Price Book operational acceptance handoff
 
-Date: 2026-11-29  
-Branch: `work/om1b-authoritative-pricebook-lia-20261128`  
-Published source baseline: `381d9c1f09b8058db63682bceeb636af53c70df8`  
-Qualified code checkpoint: `2a918a3144e96da1268626ae183b299f07022782`  
-Deployment: **not performed**  
+Date: 2026-11-29
+Branch: `work/om1b-authoritative-pricebook-lia-20261128`
+Published source baseline: `381d9c1f09b8058db63682bceeb636af53c70df8`
+Qualified code checkpoint: `2a918a3144e96da1268626ae183b299f07022782`
+Deployment: **not performed**
 Protected acceptance: **not performed**
 
 ## Outcome

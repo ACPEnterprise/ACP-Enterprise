@@ -1,7 +1,7 @@
 # OM2-B protected Payroll acceptance preparation
 
-Date: 2026-11-29  
-Payroll candidate: `fb24a9e56ee2689441cb46c49da2813e7509ba16`  
+Date: 2026-11-29
+Payroll candidate: `fb24a9e56ee2689441cb46c49da2813e7509ba16`
 Keith Demo candidate: `ca0b89f931c193bd983c938d4af89c80e75ae0fb`
 
 ## Boundary
