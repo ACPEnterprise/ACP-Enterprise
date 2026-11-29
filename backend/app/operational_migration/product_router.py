@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
@@ -202,14 +202,19 @@ async def hcp_historical_customer_search(
         code = (
             status.HTTP_422_UNPROCESSABLE_CONTENT
             if str(error)
-            in {"search_query_too_short", "search_limit_invalid", "search_offset_invalid"}
+            in {
+                "search_query_too_short",
+                "search_limit_invalid",
+                "search_offset_invalid",
+            }
             else status.HTTP_503_SERVICE_UNAVAILABLE
         )
         return _history_unavailable(code)
     except (OSError, ValueError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
-    if result["items"]:
-        source_ids = [item["source_customer_id"] for item in result["items"]]
+    items = cast(list[dict[str, object]], result["items"])
+    if items:
+        source_ids = [str(item["source_customer_id"]) for item in items]
         identities = (
             await session.execute(
                 select(
@@ -230,11 +235,14 @@ async def hcp_historical_customer_search(
         for source_system, source_id, customer_id in identities:
             # SOURCE.4 is the authoritative successor identity when both
             # predecessor and successor bindings are retained.
-            if source_id not in native_by_source or source_system == "housecall_pro_source4":
+            if (
+                source_id not in native_by_source
+                or source_system == "housecall_pro_source4"
+            ):
                 native_by_source[source_id] = str(customer_id)
-        for item in result["items"]:
+        for item in items:
             item["native_customer_id"] = native_by_source.get(
-                item["source_customer_id"]
+                str(item["source_customer_id"])
             )
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 

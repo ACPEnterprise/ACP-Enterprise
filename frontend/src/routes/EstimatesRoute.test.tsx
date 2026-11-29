@@ -496,6 +496,9 @@ describe("EstimatesRoute", () => {
       id: "estimate-custom",
     } as never);
     renderRoute();
+    expect(
+      screen.getByText(/Authorized custom services require an explicit selling price/),
+    ).toBeVisible();
     fireEvent.change(screen.getByLabelText("Estimate Customer"), {
       target: { value: "customer-1" },
     });

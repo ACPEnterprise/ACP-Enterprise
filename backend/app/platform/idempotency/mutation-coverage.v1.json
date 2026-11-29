@@ -2321,6 +2321,16 @@
       "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
     },
     {
+      "classification": "IDEMPOTENCY_REQUIRED",
+      "domain": "price_book",
+      "mechanism": "Company-scoped spreadsheet import receipt, idempotency key, and exact content digest",
+      "method": "POST",
+      "operation_id": "spreadsheet_import_api_v1_price_book_spreadsheet_import_post",
+      "path": "/api/v1/price-book/spreadsheet/import",
+      "reason": "Exact replay returns the durable import receipt while contradictory content reuse is rejected before a second draft mutation.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
       "classification": "EXPLICIT_EXEMPTION",
       "domain": "price_book",
       "mechanism": "legacy compatibility boundary; no shared durable receipt asserted",
@@ -3898,6 +3908,6 @@
       "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
     }
   ],
-  "fingerprint": "b1c9631a97f91c2f13477e38e27a39e5f9984b2c23944868167bc8d260026fdf",
+  "fingerprint": "f9673414397fb34f70e475d487d0d2d406fde36ab519eeeb9dd640e344298919",
   "schema_version": "1"
 }

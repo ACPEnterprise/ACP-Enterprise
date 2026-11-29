@@ -348,10 +348,21 @@ async def test_accepted_work_creates_and_issues_one_exact_receivable(invoice_fix
     issued = await issue(factory, actor, invoice)
     assert issued.open_amount == issued.total_amount
     async with factory() as session:
-        assert await session.scalar(select(func.count(InvoiceLine.id))) == len(
-            estimate.current_revision.lines
+        invoice_lines = tuple(
+            (
+                await session.scalars(
+                    select(InvoiceLine).order_by(InvoiceLine.position)
+                )
+            ).all()
         )
         entries = tuple((await session.scalars(select(ARLedgerEntry))).all())
+    assert len(invoice_lines) == len(estimate.current_revision.lines)
+    assert [line.snapshot_id for line in invoice_lines] == [
+        line.snapshot_id for line in estimate.current_revision.lines
+    ]
+    assert [line.snapshot_digest for line in invoice_lines] == [
+        line.snapshot_digest for line in estimate.current_revision.lines
+    ]
     assert len(entries) == 1
     assert entries[0].entry_type == "obligation"
     assert entries[0].amount == issued.total_amount

@@ -540,7 +540,9 @@ export function EstimatesRoute() {
             <CardTitle>Create estimate</CardTitle>
             <CardDescription>
               Build a customer-ready estimate from approved Price Book services.
-              Prices are carried from the Price Book and cannot be changed here.
+              Flat-rate prices are carried from the Price Book. Authorized custom
+              services require an explicit selling price and reason, captured in
+              the immutable estimate snapshot.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">

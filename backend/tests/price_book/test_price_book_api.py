@@ -57,9 +57,7 @@ async def test_price_book_api_fails_closed_without_authentication() -> None:
             "/api/v1/price-book/versions/00000000-0000-0000-0000-000000000001/activate",
             json={"expected_version": 1, "reason": "test"},
         )
-        spreadsheet_export = await client.get(
-            "/api/v1/price-book/spreadsheet/export"
-        )
+        spreadsheet_export = await client.get("/api/v1/price-book/spreadsheet/export")
         spreadsheet_import = await client.post(
             "/api/v1/price-book/spreadsheet/import",
             json={

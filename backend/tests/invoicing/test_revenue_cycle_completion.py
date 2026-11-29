@@ -11,11 +11,11 @@ from app.invoicing.contracts import (
     RecordManualPayment,
 )
 from app.invoicing.errors import InvoiceConflict, InvoiceNotFound, InvoiceValidation
-from app.invoicing.models import InvoiceLine
+from app.invoicing.models import AccountingPostingReceipt, InvoiceLine
 from app.invoicing.service import InvoiceService
 from app.price_book.models import PriceBookTaxClassification
 from app.tax_policy.models import OperationalTaxPolicy
-from sqlalchemy import select
+from sqlalchemy import func, select
 from tests.estimates.test_estimate_foundation import (
     estimate_fixture as estimate_foundation_fixture,  # noqa: F401
 )
@@ -162,10 +162,27 @@ async def test_direct_invoice_documents_partial_payment_and_posting_preview(
     assert preview["preview_only"] is True
     assert preview["balanced"] is True
     assert preview["debit_total"] == preview["credit_total"]
+    assert tuple(
+        (line["account_role"], line["source"]) for line in preview["lines"]
+    ) == (
+        ("accounts_receivable_control", "invoice_obligation"),
+        ("sales_revenue_unmapped", "invoice_lines"),
+        ("payment_or_adjustment_clearing_unmapped", "ar_reductions"),
+        ("accounts_receivable_control", "ar_reductions"),
+    )
+    assert preview["debit_total"] == Decimal("450.00")
+    assert preview["credit_total"] == Decimal("450.00")
     assert receipt_document is not None
     assert receipt_document["document_digest"] == receipt.evidence_digest
     assert receipt_document["settlement_state"] == "not_asserted"
     assert workspace[0]["job_number"] == "Direct billing"
+    async with factory() as session:
+        assert (
+            await session.scalar(
+                select(func.count()).select_from(AccountingPostingReceipt)
+            )
+            == 0
+        )
 
 
 @pytest.mark.asyncio
@@ -232,6 +249,48 @@ async def test_direct_invoice_workflow_and_staged_billing_authority(
     assert row.workflow_type == workflow_type
     assert row.billing_type == billing_type
     assert row.billing_sequence == billing_sequence
+    assert row.source_type == "direct"
+    assert row.estimate_id is None
+    assert row.estimate_revision_id is None
+    assert row.total_amount == Decimal("375.00")
+
+    occurred = datetime.now(timezone.utc)
+    async with factory() as session:
+        issued = await InvoiceService().issue(
+            session,
+            InvoiceMutation(
+                company_id=company.id,
+                branch_id=branch.id,
+                invoice_id=row.id,
+                expected_version=row.version,
+                actor_user_id=actor.id,
+                idempotency_key=(
+                    f"issue-{workflow_type}-{billing_type}-{billing_sequence}"
+                ),
+                occurred_at=occurred,
+            ),
+        )
+    async with factory() as session:
+        document = await InvoiceService().customer_document(
+            session, company.id, frozenset({branch.id}), row.id
+        )
+        preview = await InvoiceService().posting_preview(
+            session, company.id, frozenset({branch.id}), row.id
+        )
+    assert document is not None
+    assert document["workflow_type"] == workflow_type
+    assert document["billing_type"] == billing_type
+    assert document["total_amount"] == Decimal("375.00")
+    assert preview is not None
+    assert preview["preview_only"] is True
+    assert preview["debit_total"] == issued.total_amount
+    assert preview["credit_total"] == issued.total_amount
+    assert tuple(
+        (line["account_role"], line["source"]) for line in preview["lines"]
+    ) == (
+        ("accounts_receivable_control", "invoice_obligation"),
+        ("sales_revenue_unmapped", "invoice_lines"),
+    )
 
 
 @pytest.mark.asyncio
