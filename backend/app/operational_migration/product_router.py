@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
@@ -212,8 +212,9 @@ async def hcp_historical_customer_search(
         return _history_unavailable(code)
     except (OSError, ValueError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
-    if result["items"]:
-        source_ids = [item["source_customer_id"] for item in result["items"]]
+    items = cast(list[dict[str, object]], result["items"])
+    if items:
+        source_ids = [str(item["source_customer_id"]) for item in items]
         identities = (
             await session.execute(
                 select(
@@ -239,9 +240,9 @@ async def hcp_historical_customer_search(
                 or source_system == "housecall_pro_source4"
             ):
                 native_by_source[source_id] = str(customer_id)
-        for item in result["items"]:
+        for item in items:
             item["native_customer_id"] = native_by_source.get(
-                item["source_customer_id"]
+                str(item["source_customer_id"])
             )
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
