@@ -202,7 +202,11 @@ async def hcp_historical_customer_search(
         code = (
             status.HTTP_422_UNPROCESSABLE_CONTENT
             if str(error)
-            in {"search_query_too_short", "search_limit_invalid", "search_offset_invalid"}
+            in {
+                "search_query_too_short",
+                "search_limit_invalid",
+                "search_offset_invalid",
+            }
             else status.HTTP_503_SERVICE_UNAVAILABLE
         )
         return _history_unavailable(code)
@@ -230,7 +234,10 @@ async def hcp_historical_customer_search(
         for source_system, source_id, customer_id in identities:
             # SOURCE.4 is the authoritative successor identity when both
             # predecessor and successor bindings are retained.
-            if source_id not in native_by_source or source_system == "housecall_pro_source4":
+            if (
+                source_id not in native_by_source
+                or source_system == "housecall_pro_source4"
+            ):
                 native_by_source[source_id] = str(customer_id)
         for item in result["items"]:
             item["native_customer_id"] = native_by_source.get(
