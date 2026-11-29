@@ -2,7 +2,14 @@ from datetime import datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 
 class PriceBookSchema(BaseModel):
@@ -144,7 +151,22 @@ class SnapshotRequest(PriceBookSchema):
     idempotency_key: str = Field(pattern=r"^[A-Za-z0-9._:-]{8,128}$")
     option_group_id: UUID | None = None
     option_id: UUID | None = None
+    custom_unit_price: Decimal | None = Field(default=None, ge=0)
+    custom_price_reason: str | None = Field(default=None, min_length=3, max_length=500)
     historical: bool = False
+
+    @model_validator(mode="after")
+    def require_complete_custom_price_authority(self) -> "SnapshotRequest":
+        if (self.custom_unit_price is None) != (self.custom_price_reason is None):
+            raise ValueError(
+                "Custom unit price and its authorization reason must be supplied together."
+            )
+        if self.custom_price_reason is not None:
+            normalized_reason = self.custom_price_reason.strip()
+            if len(normalized_reason) < 3:
+                raise ValueError("Custom price authorization reason is too short.")
+            self.custom_price_reason = normalized_reason
+        return self
 
 
 class OptionGroupCreate(PriceBookSchema):

@@ -15,11 +15,15 @@ from app.platform.branch.models import Branch
 from app.platform.company.membership_models import Membership
 from app.platform.company.models import Company
 from app.platform.permissions.authorization import AuthorizationContext
-from app.platform.permissions.codes import PriceBookPermission
+from app.platform.permissions.codes import EstimatePermission, PriceBookPermission
 from app.platform.permissions.dependencies import get_authorization_context
 from app.platform.permissions.models import Permission
 from app.platform.users.models import User
-from app.price_book.errors import PriceBookConflict, PriceBookNotFound
+from app.price_book.errors import (
+    PriceBookConflict,
+    PriceBookNotFound,
+    PriceBookValidation,
+)
 from app.price_book.models import (
     PriceBookAuditEntry,
     PriceBookCommercialSnapshot,
@@ -167,7 +171,7 @@ async def concurrent_price_book_fixture():
         await engine.dispose()
 
 
-async def seed_draft(factory, context, branch):
+async def seed_draft(factory, context, branch, *, pricing_method="flat_rate"):
     service = PriceBookService()
     async with factory() as session:
         category = await service.create_category(
@@ -194,6 +198,7 @@ async def seed_draft(factory, context, branch):
                 customer_description="Clear one standard drain.",
                 internal_description="Use approved cable and inspect trap.",
                 branch_id=None,
+                pricing_method=pricing_method,
             ),
         )
     effective = datetime.now(timezone.utc) + timedelta(hours=1)
@@ -368,6 +373,92 @@ async def test_activation_snapshot_idempotency_and_immutable_history(
             )
             == 1
         )
+
+
+@pytest.mark.asyncio
+async def test_custom_estimate_price_is_authorized_and_snapshot_bound(
+    price_book_fixture,
+):
+    factory, base_context, branch = price_book_fixture
+    service, item, version, effective = await seed_draft(
+        factory, base_context, branch, pricing_method="custom"
+    )
+    async with factory() as session:
+        await service.activate(
+            session,
+            context=base_context,
+            version_id=version.id,
+            expected_version=1,
+            reason="Synthetic custom-price qualification item",
+        )
+    request = SnapshotRequest(
+        branch_id=branch.id,
+        quantity=Decimal(2),
+        currency="USD",
+        effective_at=effective + timedelta(minutes=1),
+        idempotency_key="custom-estimate-line-001",
+        custom_unit_price=Decimal("225.00"),
+        custom_price_reason="Job-specific access conditions",
+    )
+    estimate_manager = context_with_permissions(
+        base_context, frozenset({EstimatePermission.MANAGE})
+    )
+    async with factory() as session:
+        snapshot = await service.snapshot(
+            session, context=estimate_manager, item_id=item.id, payload=request
+        )
+    assert snapshot.unit_price == Decimal("225.00")
+    assert snapshot.extended_amount == Decimal("450.00")
+    assert snapshot.snapshot_data["source_unit_price"] == "149.9500"
+    assert snapshot.snapshot_data["custom_unit_price"] == "225.00"
+    assert (
+        snapshot.snapshot_data["custom_price_reason"]
+        == "Job-specific access conditions"
+    )
+    unauthorized_request = request.model_copy(
+        update={"idempotency_key": "custom-estimate-line-denied-001"}
+    )
+    with pytest.raises(PriceBookValidation, match="management authority"):
+        async with factory() as session:
+            await service.snapshot(
+                session,
+                context=base_context,
+                item_id=item.id,
+                payload=unauthorized_request,
+            )
+
+
+@pytest.mark.asyncio
+async def test_flat_rate_item_rejects_custom_estimate_price(price_book_fixture):
+    factory, context, branch = price_book_fixture
+    service, item, version, effective = await seed_draft(factory, context, branch)
+    async with factory() as session:
+        await service.activate(
+            session,
+            context=context,
+            version_id=version.id,
+            expected_version=1,
+            reason="Synthetic flat-rate qualification item",
+        )
+    estimate_manager = context_with_permissions(
+        context, frozenset({EstimatePermission.MANAGE})
+    )
+    with pytest.raises(PriceBookValidation, match="only for a custom-priced item"):
+        async with factory() as session:
+            await service.snapshot(
+                session,
+                context=estimate_manager,
+                item_id=item.id,
+                payload=SnapshotRequest(
+                    branch_id=branch.id,
+                    quantity=Decimal(1),
+                    currency="USD",
+                    effective_at=effective + timedelta(minutes=1),
+                    idempotency_key="flat-rate-custom-denied-001",
+                    custom_unit_price=Decimal("225.00"),
+                    custom_price_reason="Attempted override",
+                ),
+            )
 
 
 @pytest.mark.asyncio

@@ -94,6 +94,8 @@ export function EstimatesRoute() {
     expiresAt: "",
     discountType: "",
     discountValue: "",
+    customUnitPrice: "",
+    customPriceReason: "",
   });
   const [proposalLines, setProposalLines] = useState<
     Array<{
@@ -105,6 +107,8 @@ export function EstimatesRoute() {
       optionLabel?: string;
       quantity: string;
       displayPrice?: string;
+      customUnitPrice?: string;
+      customPriceReason?: string;
     }>
   >([]);
   const [serviceSearch, setServiceSearch] = useState("");
@@ -176,6 +180,14 @@ export function EstimatesRoute() {
               optionGroup: selectedOption?.option_group_id,
               optionLabel: selectedOption?.label,
               quantity: form.quantity,
+              customUnitPrice:
+                selectedService.pricing_method === "custom"
+                  ? form.customUnitPrice
+                  : undefined,
+              customPriceReason:
+                selectedService.pricing_method === "custom"
+                  ? form.customPriceReason.trim()
+                  : undefined,
             },
           ]
         : proposalLines;
@@ -192,6 +204,8 @@ export function EstimatesRoute() {
             idempotency_key: `estimate-${crypto.randomUUID()}`,
             option_group_id: requested.optionGroup,
             option_id: requested.option || undefined,
+            custom_unit_price: requested.customUnitPrice || undefined,
+            custom_price_reason: requested.customPriceReason || undefined,
           },
         });
         lines.push({
@@ -566,6 +580,8 @@ export function EstimatesRoute() {
                     serviceItem: "",
                     optionGroup: "",
                     option: "",
+                    customUnitPrice: "",
+                    customPriceReason: "",
                   });
                 }}
                 required
@@ -716,6 +732,8 @@ export function EstimatesRoute() {
                     serviceItem: "",
                     optionGroup: "",
                     option: "",
+                    customUnitPrice: "",
+                    customPriceReason: "",
                   });
                 }}
                 disabled={!canReadPriceBook || form.branch.length !== 36}
@@ -740,6 +758,8 @@ export function EstimatesRoute() {
                     optionGroup: event.target.value,
                     option: "",
                     serviceItem: "",
+                    customUnitPrice: "",
+                    customPriceReason: "",
                   });
                 }}
               >
@@ -771,6 +791,8 @@ export function EstimatesRoute() {
                       ...form,
                       option: event.target.value,
                       serviceItem: option?.service_item_id ?? "",
+                      customUnitPrice: "",
+                      customPriceReason: "",
                     });
                   }}
                   required
@@ -803,6 +825,8 @@ export function EstimatesRoute() {
                       ...form,
                       serviceItem: event.target.value,
                       option: "",
+                      customUnitPrice: "",
+                      customPriceReason: "",
                     })
                   }
                   required={proposalLines.length === 0}
@@ -841,6 +865,39 @@ export function EstimatesRoute() {
                     </div>
                   ) : null;
                 })()}
+              {form.serviceItem &&
+                priceBook.data?.service_items.find(
+                  (candidate) => candidate.id === form.serviceItem,
+                )?.pricing_method === "custom" && (
+                  <div className="grid gap-3 sm:col-span-2 sm:grid-cols-2">
+                    <Input
+                      aria-label="Custom line selling price"
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={form.customUnitPrice}
+                      onChange={(event) =>
+                        setForm({ ...form, customUnitPrice: event.target.value })
+                      }
+                      placeholder="Authorized selling price"
+                      required
+                    />
+                    <Input
+                      aria-label="Custom price reason"
+                      value={form.customPriceReason}
+                      onChange={(event) =>
+                        setForm({ ...form, customPriceReason: event.target.value })
+                      }
+                      placeholder="Reason for this job-specific price"
+                      minLength={3}
+                      required
+                    />
+                    <p className="text-xs text-content-muted sm:col-span-2">
+                      This job-specific price is retained in the immutable estimate
+                      snapshot. It does not change the published Price Book price.
+                    </p>
+                  </div>
+                )}
               {!priceBook.isPending &&
                 form.branch.length === 36 &&
                 activeServices.length === 0 && (
@@ -871,7 +928,13 @@ export function EstimatesRoute() {
               <Button
                 type="button"
                 variant="outline"
-                disabled={!form.serviceItem}
+                disabled={
+                  !form.serviceItem ||
+                  (priceBook.data?.service_items.find(
+                    (candidate) => candidate.id === form.serviceItem,
+                  )?.pricing_method === "custom" &&
+                    (!form.customUnitPrice || !form.customPriceReason.trim()))
+                }
                 onClick={() => {
                   const service = priceBook.data?.service_items.find(
                     (item) => item.id === form.serviceItem,
@@ -891,6 +954,14 @@ export function EstimatesRoute() {
                       optionLabel: selectedOption?.label,
                       quantity: form.quantity,
                       displayPrice: currentPriceFor(service.id)?.unit_price,
+                      customUnitPrice:
+                        service.pricing_method === "custom"
+                          ? form.customUnitPrice
+                          : undefined,
+                      customPriceReason:
+                        service.pricing_method === "custom"
+                          ? form.customPriceReason.trim()
+                          : undefined,
                     },
                   ]);
                   setForm({
@@ -899,6 +970,8 @@ export function EstimatesRoute() {
                     optionGroup: "",
                     option: "",
                     quantity: "1",
+                    customUnitPrice: "",
+                    customPriceReason: "",
                   });
                 }}
               >
@@ -921,6 +994,9 @@ export function EstimatesRoute() {
                           {line.serviceName} × {line.quantity}
                           {line.displayPrice
                             ? ` · $${Number(line.displayPrice).toFixed(2)} each`
+                            : ""}
+                          {line.customUnitPrice
+                            ? ` · custom $${Number(line.customUnitPrice).toFixed(2)} each`
                             : ""}
                         </span>
                         <Button
@@ -1003,6 +1079,10 @@ export function EstimatesRoute() {
                   !canReadCustomers ||
                   !form.customer ||
                   !form.branch ||
+                  (priceBook.data?.service_items.find(
+                    (candidate) => candidate.id === form.serviceItem,
+                  )?.pricing_method === "custom" &&
+                    (!form.customUnitPrice || !form.customPriceReason.trim())) ||
                   (!form.serviceItem && proposalLines.length === 0)
                 }
                 loading={

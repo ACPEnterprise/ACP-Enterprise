@@ -1,0 +1,45 @@
+{
+  "schema": "twelvehats.om1b.pricebook-browser-qualification.v1",
+  "date": "2026-11-29",
+  "execution_identity": "OM1-B",
+  "candidate_baseline": "381d9c1f09b8058db63682bceeb636af53c70df8",
+  "status": "BLOCKED",
+  "actual_browser_acceptance": false,
+  "protected_all_county_acceptance": false,
+  "attempts": [
+    {
+      "browser": "Google Chrome system installation",
+      "transport": "Chrome DevTools local port",
+      "result": "PROCESS_EXITED_BEFORE_DEBUG_TARGET",
+      "diagnostic": "No debugging endpoint became available within five seconds; browser log remained empty under the managed process sandbox."
+    },
+    {
+      "browser": "Playwright cached Chromium headless shell",
+      "transport": "Chrome DevTools local port",
+      "result": "HOST_SANDBOX_DENIED",
+      "diagnostic": "Chromium terminated at MachPortRendezvousServer bootstrap_check_in with permission denied before application navigation."
+    },
+    {
+      "browser": "Safari WebDriver",
+      "transport": "W3C WebDriver local endpoint",
+      "result": "PROCESS_EXITED_BEFORE_WEBDRIVER_ENDPOINT",
+      "diagnostic": "safaridriver did not expose a session endpoint inside the managed process sandbox. No host configuration was changed."
+    }
+  ],
+  "security_boundary": {
+    "browser_sandbox_weakened": false,
+    "unrestricted_execution_used": false,
+    "host_registration_changed": false,
+    "production_accessed": false,
+    "deployment_performed": false
+  },
+  "remaining_acceptance": [
+    "Authenticated service and material search",
+    "Category navigation",
+    "Source selling price, cost, and available-cost margin display",
+    "Price Book selection in an Estimate",
+    "Authorized custom-priced Estimate line",
+    "Desktop 1440px, tablet 768px, and mobile 390px usability",
+    "Representative screenshots and persistence readback"
+  ]
+}
