@@ -5,8 +5,15 @@ from uuid import uuid4
 import pytest
 from app.core.config import settings
 from app.demo.models import DemoEnvironment, DemoScenario
-from app.demo.service import DEMO_PERMISSION_CODES, SalesDemoService
+from app.demo.service import (
+    DEMO_PERMISSION_CODES,
+    PRESERVED_DEMO_COMPANY_ID,
+    SalesDemoService,
+)
+from app.platform.branch.models import Branch
+from app.platform.company.membership_models import Membership
 from app.platform.company.models import Company
+from app.platform.onboarding.service import OnboardingConflictError
 from app.platform.permissions.catalog_sync import permission_catalog_sync_service
 from app.platform.permissions.codes import (
     AccountsPayablePermission,
@@ -14,7 +21,7 @@ from app.platform.permissions.codes import (
     PaymentPermission,
 )
 from app.platform.permissions.models import Permission, Role, RolePermission
-from app.platform.users.models import User
+from app.platform.users.models import User, UserCredential
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 

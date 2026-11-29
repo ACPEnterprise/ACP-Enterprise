@@ -257,7 +257,6 @@ def initial_flow(
         minutes=next_slot_minutes
     )
     window_end = window_start + timedelta(minutes=60)
-    readiness_end = window_start + timedelta(hours=8)
     request(
         base_url,
         "PUT",
