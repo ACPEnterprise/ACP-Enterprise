@@ -538,9 +538,10 @@ def revenue_cycle_flow(
         )
         if not isinstance(artifact, dict):
             raise AcceptanceFailure(f"Revenue artifact was unavailable: {path}")
-        if path.endswith("customer-document") and len(
-            str(artifact.get("document_digest", ""))
-        ) != 64:
+        if (
+            path.endswith("customer-document")
+            and len(str(artifact.get("document_digest", ""))) != 64
+        ):
             raise AcceptanceFailure("Customer Invoice document was not digest-bound")
         if path.endswith("posting-preview") and (
             artifact.get("preview_only") is not True

@@ -59,7 +59,7 @@ async def approved_run(session: AsyncSession, values: dict[str, object]):  # typ
         company_id, values["reviewer_id"], {PayrollPermission.RUN_REVIEW}
     )
     approve: Any = FakeContext(
-        company_id, values["reviewer_id"], {PayrollPermission.RUN_APPROVE}
+        company_id, values["actor_id"], {PayrollPermission.RUN_APPROVE}
     )
     service = PayrollRunService()
     candidate = await service.assemble_candidate(
