@@ -82,7 +82,7 @@ describe("BookCustomerWorkPanel", () => {
     await userEvent.type(screen.getByRole("textbox", { name: /Postal code/ }), "12207");
     expect(createCustomer).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Confirm Customer and Location" }));
-    expect(createCustomer).toHaveBeenCalledWith(expect.objectContaining({ first_name: "Jamie", last_name: "New", source: "csr_dispatch_intake" }));
+    expect(createCustomer).toHaveBeenCalledWith(expect.objectContaining({ first_name: "Jamie", last_name: "New", source: "csr_dispatch_intake", status: "active" }));
     expect(addCustomerProperty).toHaveBeenCalledWith("customer-new", expect.objectContaining({ address_line_1: "20 Main St", is_primary: true }));
   });
 

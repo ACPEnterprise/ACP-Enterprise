@@ -69,7 +69,7 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
         secondary_phone: null,
         email: newCustomer.email.trim() || null,
         preferred_contact_method: newCustomer.email.trim() ? "email" : "phone",
-        status: "prospect",
+        status: "active",
         source: "csr_dispatch_intake",
         is_vip: false,
         internal_notes: null,
