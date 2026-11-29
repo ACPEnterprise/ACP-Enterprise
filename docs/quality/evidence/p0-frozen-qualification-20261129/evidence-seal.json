@@ -1,0 +1,144 @@
+{
+  "artifacts": [
+    {
+      "path": "backend_dependencies.log",
+      "sha256": "9261363b733079a641c2e4cc9bc46ffa1d8336945a87f807b6cf68847dbc9b09",
+      "size_bytes": 30
+    },
+    {
+      "path": "backend_dependency_pins.log",
+      "sha256": "96d89babee1f4fdbb42430241eb9d27e04922d94024873b75a27e6f6859a564b",
+      "size_bytes": 48
+    },
+    {
+      "path": "backend_format.log",
+      "sha256": "4d0420fd98649edfce7a8d5d8e9f58f670b49f06f6d0a93a725ad5362979ab7e",
+      "size_bytes": 29
+    },
+    {
+      "path": "backend_lint.log",
+      "sha256": "82b3e6a6c090a57601d22943bd23fca9218d1031dbe5a7b754092f9a156b4f18",
+      "size_bytes": 19
+    },
+    {
+      "path": "backend_tests.log",
+      "sha256": "6717dbb841f3f9bb7620259ec5f1e0cf18bfe4d7435e658af25b8e137454e474",
+      "size_bytes": 98204
+    },
+    {
+      "path": "backend_types.log",
+      "sha256": "092f13620a11c65c9a9bc0007289d765bfed6261474bafe52646506cb3802795",
+      "size_bytes": 46
+    },
+    {
+      "path": "backend_vulnerabilities.log",
+      "sha256": "15950a68a7ed99c59779717acefdceb3f69cfd31bde67d2c954f2a3cea4d7955",
+      "size_bytes": 31
+    },
+    {
+      "path": "frontend_build.log",
+      "sha256": "010f5c0e1053a3055bbd10b4e6a5329179cc505e181c6ec9b2f133ae9f6f8416",
+      "size_bytes": 10451
+    },
+    {
+      "path": "frontend_dependencies.log",
+      "sha256": "7eb79596e19a6eb0a213b42e0c889b302c61149d3b1d5655dcb48bfe674bb62a",
+      "size_bytes": 376
+    },
+    {
+      "path": "frontend_lint.log",
+      "sha256": "0d4695f4da2780a75fa8d28ae5fabe88093b7de3774417c514e2ecd90774e01f",
+      "size_bytes": 35
+    },
+    {
+      "path": "frontend_tests.log",
+      "sha256": "56f91d919501e0f8a4da520dd3d6e4f1b66b0d264fd94dee12a6396b13601859",
+      "size_bytes": 115213
+    },
+    {
+      "path": "frontend_types.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size_bytes": 0
+    },
+    {
+      "path": "frontend_vulnerabilities.log",
+      "sha256": "6d8c5c8f3d7684adb070417bd608d01ae90aa3dc26a65af03ffda4955f38d9a3",
+      "size_bytes": 24
+    },
+    {
+      "path": "migration_heads.log",
+      "sha256": "ba761942da3ee4180b6bd78c193b1923629f35d987cd5f4d2cc161c707719769",
+      "size_bytes": 95090
+    },
+    {
+      "path": "mobile_configuration.log",
+      "sha256": "82769124abe7fb38ff99ddd5184bd87dfce5e03f37bed7e5ad06a01a968cf58d",
+      "size_bytes": 166
+    },
+    {
+      "path": "mobile_dependencies.log",
+      "sha256": "5e455195cf604db7982a5c6c09d3e0aee1825c3d8ff218bc784e81d41567d0c2",
+      "size_bytes": 2175
+    },
+    {
+      "path": "mobile_lint.log",
+      "sha256": "9ae1e2a527b03c7b3292b103ffe4fcaab45c6ae57b74872c9e015d4cc5ec7d45",
+      "size_bytes": 46
+    },
+    {
+      "path": "mobile_tests.log",
+      "sha256": "b65d7c44b5adc8c7c1d04312274dbdcfdef2df6fe18cc7903ab2d529470263b2",
+      "size_bytes": 943
+    },
+    {
+      "path": "mobile_types.log",
+      "sha256": "b891a6a1f152c810391bd39238a2eb83c3bdadd701c5b4b76a105c903f666bac",
+      "size_bytes": 55
+    },
+    {
+      "path": "mobile_vulnerabilities.log",
+      "sha256": "6d8c5c8f3d7684adb070417bd608d01ae90aa3dc26a65af03ffda4955f38d9a3",
+      "size_bytes": 24
+    },
+    {
+      "path": "mutation_registry.log",
+      "sha256": "6592f0b08700e1794d4a1fd53dc079894c524599428b89d987aea9eab3f1e052",
+      "size_bytes": 112
+    },
+    {
+      "path": "qualification-packet.json",
+      "sha256": "5c658af846df42185d3f04c237876376f61ca80ec332111f98f5574816470690",
+      "size_bytes": 25494
+    },
+    {
+      "path": "qualification_configuration.log",
+      "sha256": "081a89859accd36effc800362199eb61d06504ef53d96aa7b9b39391070a126d",
+      "size_bytes": 140
+    },
+    {
+      "path": "release_revision.log",
+      "sha256": "20ae0c1e02d74217658bb787615a633fffd7423d9270857fdff286abed574fe6",
+      "size_bytes": 149
+    },
+    {
+      "path": "repository_cleanliness.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size_bytes": 0
+    },
+    {
+      "path": "repository_provenance.log",
+      "sha256": "bac659758df4b456eebd04cecebebfc83ecbc20a2f95066edeada83778f12bf5",
+      "size_bytes": 41
+    },
+    {
+      "path": "secret_custody.log",
+      "sha256": "b68b6e715de4896c62b186dd0154eb6d921c7fb4bec92ba02de14668adb4be18",
+      "size_bytes": 114
+    }
+  ],
+  "candidate_sha": "add2f4d66b10c8741a39d88b15635ed1f009594c",
+  "contract": "enterprise-release-evidence-seal/v1",
+  "digest": "e41d8e6415e4154b23deef2dc5033a35f9b3d7d309558d99b875a777f294da33",
+  "packet_digest": "41b156e69a624b53cebef86ab81dfe2bf1e6a72d5b057ecab288e6d9616e29dc",
+  "profile": "local"
+}
