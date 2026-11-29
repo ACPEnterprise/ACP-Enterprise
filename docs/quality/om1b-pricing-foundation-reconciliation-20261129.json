@@ -1,0 +1,129 @@
+{
+  "authority_disposition": {
+    "build_1_material_costs": "SOURCE_EVIDENCE_VENDOR_AND_EFFECTIVE_DATE_REQUIRED",
+    "build_1_pricing_policies": "OWNER_REVIEW_REQUIRED",
+    "build_1_service_prices": "OWNER_SOURCE_CANDIDATES_NOT_ACTIVATED",
+    "hcp_material_prices": "REFERENCE_EVIDENCE_NOT_CONTROLLING_PRICE",
+    "hcp_service_prices": "REFERENCE_EVIDENCE_NOT_CONTROLLING_PRICE",
+    "missing_cost_rule": "UNKNOWN_NEVER_ZERO"
+  },
+  "boundaries": {
+    "catalog_items_created": 0,
+    "hcp_prices_authoritative": false,
+    "name_only_auto_merge_allowed": false,
+    "prices_selected_or_activated": 0,
+    "protected_records_mutated": 0,
+    "source_files_modified": 0
+  },
+  "inventory": {
+    "build_1_explicit_overrides": 10,
+    "build_1_formula_prices": 208,
+    "build_1_material_rows": 361,
+    "build_1_services": 218,
+    "build_1_unique_material_identities": 360,
+    "hcp_materials": 476,
+    "hcp_services": 317
+  },
+  "material_reconciliation": {
+    "ambiguous_links": 0,
+    "build_1_customer_prices_present": 0,
+    "build_1_rows_without_exact_link": 0,
+    "cost_different_to_cent": 0,
+    "cost_equal_to_cent": 361,
+    "cost_unavailable": 0,
+    "disposition": "REUSE_SOURCE_IDENTITY_AFTER_GOVERNED_REVIEW_NO_DUPLICATE_ITEM",
+    "duplicate_build_1_source_rows": 1,
+    "exact_part_and_description_review_links": 361,
+    "hcp_materials_without_exact_build_1_link": 116,
+    "unique_hcp_materials_linked": 360
+  },
+  "mode": "READ_ONLY_EVIDENCE_RECONCILIATION",
+  "observed_at": "2026-11-29T14:00:00-05:00",
+  "schema": "twelvehats.pricebook-foundation-reconciliation.v1",
+  "service_reconciliation": {
+    "build_1_services_requiring_semantic_review": 218,
+    "disposition": "NO_AUTOMATIC_SERVICE_IDENTITY_MERGE",
+    "exact_review_links": 0,
+    "hcp_services_without_exact_build_1_link": 317,
+    "link_methods": {
+      "ambiguous": 0
+    },
+    "selling_price_different_on_exact_links": 0,
+    "selling_price_equal_on_exact_links": 0,
+    "selling_price_unavailable_on_exact_links": 0
+  },
+  "source_custody": {
+    "build_1_registrations": [
+      {
+        "authority_classification": "OWNER_PRICING_SOURCE",
+        "bytes": 71150,
+        "observed_identity": "All_County_Flat_Rate_Price_Book.xlsx",
+        "sha256": "8dd5afbfba930cc88d32cc6ff7fd3e25525215593b2003c1471f8e6e0759cb45",
+        "source_key": "flat_rate_price_book"
+      },
+      {
+        "authority_classification": "OWNER_RECOMMENDATION",
+        "bytes": 26250,
+        "observed_identity": "All_County_Parts_Markup_Schedule.xlsx",
+        "sha256": "b4a838b4c490f5da6526549544acf76c3db9c5dbea9900e4a8df4a3a48327d71",
+        "source_key": "parts_markup_schedule"
+      },
+      {
+        "authority_classification": "OWNER_OPERATIONAL_SOURCE",
+        "bytes": 287208,
+        "observed_identity": "pricebook_materials_template.numbers",
+        "sha256": "487afcbbce7584471c691507616c2f87464ee2959105b1b03bfe41eee03e92a9",
+        "source_key": "vendor_materials_template"
+      },
+      {
+        "authority_classification": "OWNER_CUSTOMER_FACING_SOURCE",
+        "bytes": 96520,
+        "observed_identity": "All_County_Membership_Brochure.pdf",
+        "sha256": "191245abf31e4fc9981008b438c3900af3dfe3d1d8de49cbbef11f7006508e63",
+        "source_key": "membership_brochure"
+      },
+      {
+        "authority_classification": "OWNER_RECOMMENDATION",
+        "bytes": 18974,
+        "observed_identity": "All_County_Pinellas_Pricing_Recommendation.docx",
+        "sha256": "6c919b518828c47e5930745b1d66772c8a37e1ec37abb4ae65a1570a69fcfa19",
+        "source_key": "pricing_recommendation"
+      },
+      {
+        "authority_classification": "OWNER_RECOMMENDATION",
+        "bytes": 20879,
+        "observed_identity": "All_County_Sales_Script.docx",
+        "sha256": "ffd08762bad5b9307231b94e40c9246afd5beb199f599c4424e95a3e3f7a5baf",
+        "source_key": "sales_script"
+      },
+      {
+        "authority_classification": "OWNER_RECOMMENDATION",
+        "bytes": 21024,
+        "observed_identity": "All_County_Water_Heater_Sales_Script.docx",
+        "sha256": "c9e815becc8011764e1c8f8752d218358c53d89d62c0fe70f7cc5e5bd4abf317",
+        "source_key": "water_heater_script"
+      }
+    ],
+    "build_packet": {
+      "bytes": 619284,
+      "observed_identity": "all-county-build-1.configuration.json",
+      "sha256": "09b9b3f132b38c5882ea2b338860f68df5fe6efaec8ec8f69a9853ab2ccac08c"
+    },
+    "hcp_materials": {
+      "bytes": 83666,
+      "observed_identity": "AllCountyPlumbingandLeak_pricebook_materials_export.csv",
+      "sha256": "56631fdaaefc0ec6fda17f98f8aa761dfcaeb11faf20c855d2be1e7900bd7823"
+    },
+    "hcp_services": {
+      "bytes": 68994,
+      "observed_identity": "AllCountyPlumbingandLeak_pricebook_export-1.csv",
+      "sha256": "8489e81c84684f49441159cbd65c191ed510cb8eb036340a07bff49027858a2c"
+    },
+    "hcp_services_corroboration": {
+      "bytes": 65252,
+      "commercial_projection_equal": true,
+      "observed_identity": "AllCountyPlumbingandLeak_pricebook_export.csv",
+      "sha256": "a3b28d765652bf46f0475f14aef6bd6c10ec52ec3d402946b2e86d2c372100b2"
+    }
+  }
+}
