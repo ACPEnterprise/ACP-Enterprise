@@ -70,7 +70,13 @@ async function evaluate(expression) {
   return response.result?.value;
 }
 async function screenshot(name) {
-  const capture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+  const metrics = await command("Page.getLayoutMetrics");
+  const size = metrics.cssContentSize;
+  const capture = await command("Page.captureScreenshot", {
+    format: "png",
+    captureBeyondViewport: true,
+    clip: { x: 0, y: 0, width: Math.ceil(size.width), height: Math.ceil(size.height), scale: 1 },
+  });
   const bytes = Buffer.from(capture.data, "base64");
   const path = join(artifactsDirectory, `${name}.png`);
   writeFileSync(path, bytes, { mode: 0o600 });
@@ -188,7 +194,7 @@ try {
           await fulfill(requestId, 200, [{ id: companyId, code: "PRQUAL", name: "Pricing Qualification", membership_id: "50000000-0000-4000-8000-000000000001", default_branch_id: null, has_all_branch_access: true, branches: [] }]);
         } else if (path === "/api/v1/authorization/context") {
           authenticatedCalls += 1;
-          await fulfill(requestId, 200, { permission_codes: ["COMPANY_ECONOMICS_POLICY_READ", "COMPANY_ECONOMICS_POLICY_DRAFT", "COMPANY_ECONOMICS_POLICY_APPROVE", "COMPANY_PRICE_BOOK_READ"] });
+          await fulfill(requestId, 200, { permission_codes: ["COMPANY_ECONOMICS_POLICY_READ", "COMPANY_ECONOMICS_POLICY_DRAFT", "COMPANY_ECONOMICS_POLICY_APPROVE", "COMPANY_ECONOMICS_MEASUREMENT_READ", "COMPANY_PRICE_BOOK_READ"] });
         } else if (path === "/api/v1/pricing-intelligence/objectives" && method === "GET") {
           authenticatedCalls += 1; await fulfill(requestId, 200, objectives);
         } else if (path === "/api/v1/pricing-intelligence/objectives" && method === "POST") {
@@ -201,12 +207,24 @@ try {
           const input = JSON.parse(request.postData ?? "{}");
           const objective = objectives.find((item) => item.id === input.objective_id);
           const financial = financialResult(objective);
-          const created = { id: "60000000-0000-4000-8000-000000000001", objective_id: objective.id, service_item_id: null, input_snapshot: input, result_snapshot: { financial, service_name: null, service_price_band: null, historical_workbook_candidate: null, benchmark_comparisons: [], methodology_classification: "newly_designed", publication_authority: "none_draft_only" }, input_digest: "a".repeat(64), result_digest: "b".repeat(64), status: "draft_only", created_at: "2026-11-29T13:01:00Z" };
+          const created = { id: "60000000-0000-4000-8000-000000000001", objective_id: objective.id, service_item_id: input.service_item_id, input_snapshot: input, result_snapshot: { financial, service_name: "Water heater replacement", service_price_band: { minimum_price: "9000.00", recommended_price: "9950.00", upper_supported_price: "10555.00", management_strategies: [
+            { key: "market_competitive", name: "Market competitive", price: "10555.00", achieved_service_margin: "0.18", status: "evidence_bound_scenario", consequence: "Uses governed comparable-scope evidence; conversion effects remain unknown." },
+            { key: "balanced_profitability", name: "Balanced profitability", price: "9475.00", achieved_service_margin: "0.13", status: "modeled_management_scenario", consequence: "Recovers costs without the complete target margin." },
+            { key: "target_profitability", name: "Target profitability", price: "9950.00", achieved_service_margin: "0.15", status: "modeled_management_scenario", consequence: "Meets the deterministic target; market acceptance is not assumed." },
+          ] }, historical_workbook_candidate: { standard_candidate: "9300.00" }, benchmark_comparisons: [], methodology_classification: "newly_designed", publication_authority: "none_draft_only" }, input_digest: "a".repeat(64), result_digest: "b".repeat(64), status: "draft_only", created_at: "2026-11-29T13:01:00Z" };
           runs = [created, ...runs]; authenticatedCalls += 1; await fulfill(requestId, 201, created);
         } else if (path === "/api/v1/pricing-intelligence/benchmarks") {
-          authenticatedCalls += 1; await fulfill(requestId, 200, []);
+          authenticatedCalls += 1; await fulfill(requestId, 200, [{ id: "80000000-0000-4000-8000-000000000001", metric_key: "direct_cost_ratio", value: "0.35", unit: "ratio", source_title: "Qualified synthetic benchmark fixture", publisher: "Laptop Reviewer", source_uri: null, source_digest: "c".repeat(64), published_on: "2026-11-01", retrieved_on: "2026-11-29", definition: "Direct cost divided by admitted revenue.", methodology: "Synthetic acceptance fixture only.", applicability: { trade: "plumbing", geography: "qualification", company_size: "synthetic", business_segment: "residential service", service_mix: "synthetic" }, status: "approved", created_at: "2026-11-29T12:00:00Z" }]);
         } else if (path === "/api/v1/price-book") {
-          authenticatedCalls += 1; await fulfill(requestId, 200, { categories: [], tax_classifications: [], service_items: [], versions: [], option_groups: [], options: [], total_service_items: 0, limit: 500, offset: 0, costs_visible: true });
+          authenticatedCalls += 1; await fulfill(requestId, 200, { categories: [], tax_classifications: [], service_items: [
+            { id: "70000000-0000-4000-8000-000000000001", code: "HCP-NAME-001", name: "Water heater replacement", current_version_id: "71000000-0000-4000-8000-000000000001" },
+            { id: "70000000-0000-4000-8000-000000000002", code: "HCP-NAME-002", name: "Sewer redrain", current_version_id: null },
+          ], versions: [{ id: "71000000-0000-4000-8000-000000000001", service_item_id: "70000000-0000-4000-8000-000000000001", components: [
+            { id: "72000000-0000-4000-8000-000000000001", component_type: "labor", label: "Installation labor", quantity: "8", unit_cost: "55", position: 1 },
+            { id: "72000000-0000-4000-8000-000000000002", component_type: "material", label: "Water heater assembly", quantity: "1", unit_cost: "1800", position: 2 },
+          ] }], option_groups: [], options: [], total_service_items: 2, limit: 500, offset: 0, costs_visible: true });
+        } else if (path === "/api/v1/business-economics/workspace") {
+          authenticatedCalls += 1; await fulfill(requestId, 200, { period: { start: "2025-11-29", end: "2026-11-29" }, prior_period: { start: "2024-11-29", end: "2025-11-28" }, quality_state: "complete", currency: "USD", source_result_count: 40, excluded_job_count: 0, job_count: 40, complete_job_count: 40, unclassified_job_count: 0, totals: { revenue: 70000000, labor: 21000000, materials: 14000000, equipment: 0, truck: 0, overhead: null, gross_profit: 35000000, net_profit: null }, jobs: [], service_categories: [], customers: [], branches: [], fully_allocated_available: false, explanation: "Synthetic admitted direct-contribution evidence.", comparison: { state: "unavailable" }, readiness: { evidence: "ready", allocation_policy: "unconfigured", attribution: "ready", allocation_authority: { state: "unconfigured", pool_policy: "unconfigured", basis_policy: "unconfigured", source_evidence: "insufficient_source", supported_basis_types: [], owner_decision: null, callback_economics: "external_gate" }, policy_gaps: [] }, beacon_conditions: [], owner_question_acceptance: { version: "1", matrix_digest: "d".repeat(64), mutation_authority: "none", questions: [] } });
         } else if (path.startsWith("/api/")) await fulfill(requestId, 404, { detail: "Synthetic browser qualification route not configured." });
         else await command("Fetch.continueRequest", { requestId });
       } catch (error) {
@@ -248,10 +266,29 @@ try {
     const text = await evaluate("document.body.innerText");
     if (!text.includes("Draft revision 2 saved")) throw new Error("objective revision was not saved");
   });
+  await evaluate(`(() => {
+    const select = [...document.querySelectorAll('select')].find((item) => [...item.options].some((option) => option.text.includes('Water heater replacement')));
+    const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+    setter.call(select, '70000000-0000-4000-8000-000000000001');
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+    const market = document.querySelector('input[aria-label="Market-supported upper price"]');
+    const inputSetter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    inputSetter.call(market, '10555');
+    market.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
+  await eventually(async () => {
+    if (!await evaluate("Boolean(document.querySelector('input[aria-label=\"Market evidence reference\"]'))")) throw new Error("market evidence input unavailable");
+  });
+  await evaluate(`(() => {
+    const evidence = document.querySelector('input[aria-label="Market evidence reference"]');
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(evidence, 'governed comparable-scope fixture');
+    evidence.dispatchEvent(new Event('input', { bubbles: true }));
+  })()`);
   await evaluate(`([...document.querySelectorAll('button')].find((item) => item.innerText.includes('Calculate draft recommendation'))).click()`);
   await eventually(async () => {
     const text = await evaluate("document.body.innerText");
-    if (!text.includes("$989,361.70") || !text.includes("Publication authority: none")) throw new Error("changed objectives did not flow to sealed results");
+    if (!text.includes("$989,361.70") || !text.includes("Publication authority: none") || !text.includes("Market competitive") || !text.includes("Balanced profitability") || !text.includes("Target profitability") || !text.includes("$700,000.00") || !text.includes("Sewer redrain") || !text.includes("No zero substitution")) throw new Error("management acceptance evidence is incomplete");
   });
   const results = [];
   const artifacts = [];

@@ -11,10 +11,19 @@ Status: qualified implementation candidate; no deployment or price activation
   evidence, mobile navigation, revenue-cycle, and banking behavior are not
   modified.
 
-Laptop Master should compose this successor only after confirming the target
-candidate still has sole head `b7d9f1h3j5l8`. If a new migration has landed,
-re-parent or merge through the authoritative graph; do not edit an applied
-revision.
+Remote inspection on 2026-11-29 found the current consolidated application
+candidate `6f4bc9de1bb2117dbe280974241064987c3ee784` with 225 unique revisions and
+sole Alembic head `d9f5h7j1l3n5`. That head merges the governed
+revenue/Price Book head `b7d9f1h3j5l8` with banking head `c8e4g2i6k0m4`.
+It does not contain this pricing candidate.
+
+Laptop Master must therefore preserve published pricing revision
+`c8e2g4i6k8m1` and add a globally unique no-op merge revision whose parents
+are `d9f5h7j1l3n5` and `c8e2g4i6k8m1` when composing the candidate. Do not
+rewrite either published revision and do not use `c8e4g2i6k0m4` as the pricing
+parent merely because its identifier is similar. Confirm the protected
+database has never recorded `c8e2g4i6k8m1` before any alternative re-parenting
+decision.
 
 ## Delivered contracts
 
@@ -51,8 +60,8 @@ The recovered historical formulas are deliberately bounded:
 1. Confirm this successor branch tip and the target's current Alembic head.
 2. Compose application files without replacing newer navigation, Price Book,
    Estimate, revenue-cycle, or banking work.
-3. Run `alembic heads`; require exactly `c8e2g4i6k8m1`, or reconcile the graph
-   before running any upgrade.
+3. Add the integration-authority merge described above, then run `alembic
+   heads`; require exactly that new merge head before running any upgrade.
 4. Run the targeted engine and migration-contract tests, backend import/OpenAPI
    check, frontend typecheck/lint/unit/build, and workbook audit.
 5. In an isolated PostgreSQL qualification database, upgrade, verify forced

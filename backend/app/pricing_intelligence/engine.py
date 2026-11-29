@@ -267,6 +267,21 @@ def calculate_service_price_band(
             "minimum_price": None,
             "recommended_price": None,
             "upper_supported_price": market_supported_upper_price,
+            "management_strategies": [
+                {
+                    "key": key,
+                    "name": name,
+                    "price": None,
+                    "achieved_service_margin": None,
+                    "status": "incomplete_cost_evidence",
+                    "consequence": "A strategy price cannot be calculated until labor and direct-cost evidence is complete.",
+                }
+                for key, name in (
+                    ("market_competitive", "Market competitive"),
+                    ("balanced_profitability", "Balanced profitability"),
+                    ("target_profitability", "Target profitability"),
+                )
+            ],
             "missing_inputs": missing,
             "status": "incomplete",
         }
@@ -288,6 +303,13 @@ def calculate_service_price_band(
         raise ValueError("processing and margin assumptions do not support pricing")
     minimum = _money(base / minimum_denominator)
     recommended = _money(base / recommendation_denominator)
+    balanced = _money((minimum + recommended) / Decimal(2))
+
+    def achieved_margin(price: Decimal) -> Decimal | None:
+        if price <= ZERO:
+            return None
+        return _rate((price * minimum_denominator - base) / price)
+
     warnings: list[str] = []
     if market_supported_upper_price is None:
         warnings.append("No governed market evidence supports an upper price.")
@@ -295,6 +317,34 @@ def calculate_service_price_band(
         warnings.append(
             "Recommended price exceeds the supplied market-supported upper price; management review is required."
         )
+    market_strategy = {
+        "key": "market_competitive",
+        "name": "Market competitive",
+        "price": market_supported_upper_price,
+        "achieved_service_margin": (
+            achieved_margin(market_supported_upper_price)
+            if market_supported_upper_price is not None
+            else None
+        ),
+        "status": (
+            "missing_market_evidence"
+            if market_supported_upper_price is None
+            else (
+                "below_financial_floor"
+                if market_supported_upper_price < minimum
+                else "evidence_bound_scenario"
+            )
+        ),
+        "consequence": (
+            "No governed comparable price is available; TwelveHats will not invent a market anchor."
+            if market_supported_upper_price is None
+            else (
+                "The supplied market evidence is below the calculated financial floor and is not financially acceptable without changing cost or scope."
+                if market_supported_upper_price < minimum
+                else "Uses the governed market evidence as a scenario; conversion effects remain unknown until supported by company outcomes."
+            )
+        ),
+    }
     return {
         "minimum_price": minimum,
         "recommended_price": recommended,
@@ -304,6 +354,25 @@ def calculate_service_price_band(
         ),
         "missing_inputs": [],
         "warnings": warnings,
+        "management_strategies": [
+            market_strategy,
+            {
+                "key": "balanced_profitability",
+                "name": "Balanced profitability",
+                "price": balanced,
+                "achieved_service_margin": achieved_margin(balanced),
+                "status": "modeled_management_scenario",
+                "consequence": "Splits the difference between the financial floor and the full target; it recovers costs but does not achieve the complete target margin.",
+            },
+            {
+                "key": "target_profitability",
+                "name": "Target profitability",
+                "price": recommended,
+                "achieved_service_margin": achieved_margin(recommended),
+                "status": "modeled_management_scenario",
+                "consequence": "Meets the deterministic service-level target under the supplied inputs; market acceptance is not assumed.",
+            },
+        ],
         "status": "draft_only",
     }
 

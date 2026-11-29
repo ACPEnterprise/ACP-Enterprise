@@ -132,6 +132,46 @@ def test_service_band_fails_closed_when_cost_is_missing() -> None:
     )
     assert result["recommended_price"] is None
     assert result["status"] == "incomplete"
+    assert all(
+        item["status"] == "incomplete_cost_evidence"
+        for item in result["management_strategies"]
+    )
+
+
+def test_management_strategies_are_distinct_and_do_not_invent_market_evidence() -> None:
+    result = calculate_service_price_band(
+        explicit_direct_cost=Decimal(250),
+        labor_hours=Decimal(3),
+        annual_fixed_requirement=Decimal(400000),
+        annual_productive_hours=Decimal(4000),
+        payment_processing_ratio=Decimal("0.03"),
+        target_margin=Decimal("0.10"),
+        market_supported_upper_price=None,
+    )
+    strategies = {item["key"]: item for item in result["management_strategies"]}
+    assert strategies["market_competitive"]["price"] is None
+    assert strategies["market_competitive"]["status"] == "missing_market_evidence"
+    assert strategies["balanced_profitability"]["price"] == Decimal("599.60")
+    assert strategies["target_profitability"]["price"] == Decimal("632.18")
+    assert (
+        strategies["balanced_profitability"]["achieved_service_margin"]
+        < strategies["target_profitability"]["achieved_service_margin"]
+    )
+
+
+def test_market_strategy_discloses_when_evidence_is_below_financial_floor() -> None:
+    result = calculate_service_price_band(
+        explicit_direct_cost=Decimal(250),
+        labor_hours=Decimal(3),
+        annual_fixed_requirement=Decimal(400000),
+        annual_productive_hours=Decimal(4000),
+        payment_processing_ratio=Decimal("0.03"),
+        target_margin=Decimal("0.10"),
+        market_supported_upper_price=Decimal(500),
+    )
+    market = result["management_strategies"][0]
+    assert market["status"] == "below_financial_floor"
+    assert market["price"] == Decimal(500)
 
 
 def test_recovered_break_even_workbook_dependency_chain_parity() -> None:

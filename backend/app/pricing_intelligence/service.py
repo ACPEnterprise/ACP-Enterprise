@@ -264,6 +264,7 @@ class PricingIntelligenceService:
         service_result: dict[str, object] | None = None
         workbook_candidate: dict[str, Decimal | str] | None = None
         service_name: str | None = None
+        service_evidence: dict[str, object] | None = None
         if payload.service_item_id is not None:
             service = await session.scalar(
                 select(PriceBookServiceItem).where(
@@ -311,7 +312,31 @@ class PricingIntelligenceService:
                 else:
                     missing_components.append("price book cost components")
             else:
+                components = []
                 missing_components.append("current price book version")
+            service_evidence = {
+                "service_item_id": str(service.id),
+                "service_code": service.code,
+                "service_name": service.name,
+                "current_version_id": (
+                    str(service.current_version_id)
+                    if service.current_version_id is not None
+                    else None
+                ),
+                "components": [
+                    {
+                        "component_id": str(component.id),
+                        "component_type": component.component_type,
+                        "code": component.code,
+                        "label": component.label,
+                        "quantity": component.quantity,
+                        "unit_cost": component.unit_cost,
+                    }
+                    for component in components
+                ],
+                "missing_evidence": missing_components,
+                "historical_selling_price_consumed": False,
+            }
             service_result = calculate_service_price_band(
                 explicit_direct_cost=costs if not missing_components else None,
                 labor_hours=labor_hours if not missing_components else None,
@@ -406,6 +431,7 @@ class PricingIntelligenceService:
                     "variance": company_value - benchmark_value,
                     "unit": benchmark.unit,
                     "source_title": benchmark.source_title,
+                    "source_digest": benchmark.source_digest,
                     "published_on": benchmark.published_on,
                     "applicability": benchmark.applicability,
                 }
@@ -413,11 +439,20 @@ class PricingIntelligenceService:
 
         input_snapshot, input_digest = _canonical(
             {
-                "objective_id": str(objective.id),
-                "objective_revision": objective.revision,
+                "objective": {
+                    "id": str(objective.id),
+                    "revision": objective.revision,
+                    "desired_owner_salary": objective.desired_owner_salary,
+                    "target_net_operating_margin": objective.target_net_operating_margin,
+                    "currency": objective.currency,
+                    "advanced_assumptions": objective.advanced_assumptions,
+                    "methodology_classification": objective.methodology_classification,
+                    "methodology_notes": objective.methodology_notes,
+                },
                 "service_item_id": str(payload.service_item_id)
                 if payload.service_item_id
                 else None,
+                "service_evidence": service_evidence,
                 "market_supported_upper_price": payload.market_supported_upper_price,
                 "market_evidence_reference": payload.market_evidence_reference,
                 "sensitivity": payload.sensitivity,

@@ -2,6 +2,10 @@ import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useHasPermission } from "../auth";
 import {
+  getEconomicsWorkspace,
+  type EconomicsWorkspace,
+} from "../api/businessEconomics";
+import {
   approvePricingObjective,
   createPricingObjective,
   createPricingPreview,
@@ -14,7 +18,7 @@ import {
   type PricingRun,
 } from "../api/pricingIntelligence";
 import { getPriceBook } from "../api/priceBook";
-import type { PriceBookServiceItem } from "../types/priceBook";
+import type { PriceBookServiceItem, PriceBookVersion } from "../types/priceBook";
 import {
   Alert,
   Badge,
@@ -61,9 +65,21 @@ const money = (value: unknown, currency = "USD") => {
 };
 const percent = (value: string) => `${(Number(value) * 100).toFixed(1)}%`;
 const label = (value: string) => value.replaceAll("_", " ");
+const minorMoney = (value: number | null | undefined, currency: string | null) =>
+  value == null || !currency ? "Unknown" : money(value / 100, currency);
+
+interface ManagementStrategy {
+  key: string;
+  name: string;
+  price: string | null;
+  achieved_service_margin: string | null;
+  status: string;
+  consequence: string;
+}
 
 export function PricingIntelligenceRoute() {
   const canRead = useHasPermission("COMPANY_ECONOMICS_POLICY_READ");
+  const canReadPerformance = useHasPermission("COMPANY_ECONOMICS_MEASUREMENT_READ");
   const canDraft = useHasPermission("COMPANY_ECONOMICS_POLICY_DRAFT");
   const canApprove = useHasPermission("COMPANY_ECONOMICS_POLICY_APPROVE");
   const [loading, setLoading] = useState(true);
@@ -74,6 +90,9 @@ export function PricingIntelligenceRoute() {
   const [runs, setRuns] = useState<PricingRun[]>([]);
   const [benchmarks, setBenchmarks] = useState<PricingBenchmark[]>([]);
   const [services, setServices] = useState<PriceBookServiceItem[]>([]);
+  const [priceVersions, setPriceVersions] = useState<PriceBookVersion[]>([]);
+  const [performance, setPerformance] = useState<EconomicsWorkspace | null>(null);
+  const [performanceUnavailable, setPerformanceUnavailable] = useState(false);
   const [selectedObjectiveId, setSelectedObjectiveId] = useState("");
   const [selectedServiceId, setSelectedServiceId] = useState("");
   const [form, setForm] = useState(EMPTY);
@@ -91,6 +110,15 @@ export function PricingIntelligenceRoute() {
     volume: "",
     evidence: "",
   });
+  const performancePeriod = useMemo(() => {
+    const end = new Date();
+    const start = new Date(end);
+    start.setUTCFullYear(start.getUTCFullYear() - 1);
+    return {
+      start: start.toISOString().slice(0, 10),
+      end: end.toISOString().slice(0, 10),
+    };
+  }, []);
 
   const refresh = async () => {
     if (!canRead) return;
@@ -107,7 +135,19 @@ export function PricingIntelligenceRoute() {
       setRuns(nextRuns);
       setBenchmarks(nextBenchmarks);
       setServices(catalog.service_items);
+      setPriceVersions(catalog.versions);
       setSelectedObjectiveId((current) => current || nextObjectives[0]?.id || "");
+      if (canReadPerformance) {
+        try {
+          setPerformance(
+            await getEconomicsWorkspace(performancePeriod.start, performancePeriod.end),
+          );
+          setPerformanceUnavailable(false);
+        } catch {
+          setPerformance(null);
+          setPerformanceUnavailable(true);
+        }
+      }
     } catch {
       setError("Pricing intelligence could not be loaded. No values were inferred or changed.");
     } finally {
@@ -121,7 +161,7 @@ export function PricingIntelligenceRoute() {
     void refresh();
     // Refresh is intentionally keyed to the effective read permission.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRead]);
+  }, [canRead, canReadPerformance]);
 
   const selectedObjective = objectives.find((item) => item.id === selectedObjectiveId);
   const currentRun = useMemo(
@@ -138,6 +178,23 @@ export function PricingIntelligenceRoute() {
   const alternatives = Array.isArray(financial.management_alternatives)
     ? (financial.management_alternatives as string[])
     : [];
+  const strategies = Array.isArray(
+    currentRun?.result_snapshot.service_price_band?.management_strategies,
+  )
+    ? (currentRun.result_snapshot.service_price_band.management_strategies as ManagementStrategy[])
+    : [];
+  const catalogReadiness = useMemo(() => services.map((service) => {
+    const version = priceVersions.find((item) => item.id === service.current_version_id);
+    const components = version?.components ?? [];
+    const blockers: string[] = [];
+    if (!version) blockers.push("current price version");
+    if (version && components.length === 0) blockers.push("cost assembly");
+    if (version && !components.some((item) => item.component_type === "labor")) blockers.push("labor assumption");
+    if (version && !components.some((item) => item.component_type === "material")) blockers.push("material assembly review");
+    if (components.some((item) => item.unit_cost == null)) blockers.push("component cost");
+    return { service, blockers };
+  }), [priceVersions, services]);
+  const incompleteCatalog = catalogReadiness.filter((item) => item.blockers.length > 0);
 
   const saveObjective = async (event: FormEvent) => {
     event.preventDefault();
@@ -257,6 +314,38 @@ export function PricingIntelligenceRoute() {
         cannot activate a Price Book version or rewrite an Estimate or Invoice.
       </Alert>
 
+      <Card>
+        <CardHeader>
+          <CardTitle>Current company financial performance</CardTitle>
+          <CardDescription>
+            Verified admitted Job economics for {performancePeriod.start} through {performancePeriod.end};
+            these values are never replaced with assumptions.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          {!canReadPerformance ? (
+            <Alert variant="warning">Your role cannot inspect company performance evidence.</Alert>
+          ) : performanceUnavailable || !performance ? (
+            <Alert variant="warning">Current performance evidence is unavailable. Pricing calculations will not treat it as zero.</Alert>
+          ) : !performance.totals ? (
+            <Alert variant="warning">
+              Current performance is {performance.quality_state}. {performance.explanation}
+            </Alert>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              <div><p className="text-sm text-content-muted">Admitted revenue</p><strong>{minorMoney(performance.totals.revenue, performance.currency)}</strong></div>
+              <div><p className="text-sm text-content-muted">Direct labor</p><strong>{minorMoney(performance.totals.labor, performance.currency)}</strong></div>
+              <div><p className="text-sm text-content-muted">Materials</p><strong>{minorMoney(performance.totals.materials, performance.currency)}</strong></div>
+              <div><p className="text-sm text-content-muted">Gross contribution</p><strong>{minorMoney(performance.totals.gross_profit, performance.currency)}</strong></div>
+              <div><p className="text-sm text-content-muted">Net operating result</p><strong>{minorMoney(performance.totals.net_profit, performance.currency)}</strong></div>
+              <div><p className="text-sm text-content-muted">Evidence quality</p><strong>{performance.quality_state}</strong></div>
+              <div><p className="text-sm text-content-muted">Complete Jobs</p><strong>{performance.complete_job_count} / {performance.job_count}</strong></div>
+              <div><p className="text-sm text-content-muted">Fully allocated</p><strong>{performance.fully_allocated_available ? "Yes" : "No"}</strong></div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,.95fr)]">
         <Card>
           <CardHeader>
@@ -347,9 +436,9 @@ export function PricingIntelligenceRoute() {
           <div className="grid gap-4 md:grid-cols-3">
             <Field label="Objective revision"><Select value={selectedObjectiveId} onChange={(event) => setSelectedObjectiveId(event.target.value)}>{objectives.map((item) => <option key={item.id} value={item.id}>Revision {item.revision} · {item.status}</option>)}</Select></Field>
             <Field label="Price Book service (optional)"><Select value={selectedServiceId} onChange={(event) => setSelectedServiceId(event.target.value)}><option value="">Company model only</option>{services.map((item) => <option key={item.id} value={item.id}>{item.code} · {item.name}</option>)}</Select></Field>
-            <Field label="Market-supported upper price" helperText="Leave blank unless evidence exists."><Input min="0" step="any" type="number" value={marketUpper} onChange={(event) => setMarketUpper(event.target.value)} /></Field>
+            <Field label="Market-supported upper price" helperText="Leave blank unless evidence exists."><Input aria-label="Market-supported upper price" min="0" step="any" type="number" value={marketUpper} onChange={(event) => setMarketUpper(event.target.value)} /></Field>
           </div>
-          {marketUpper && <Field label="Market evidence reference" required><Input required value={marketEvidence} onChange={(event) => setMarketEvidence(event.target.value)} /></Field>}
+          {marketUpper && <Field label="Market evidence reference" required><Input aria-label="Market evidence reference" required value={marketEvidence} onChange={(event) => setMarketEvidence(event.target.value)} /></Field>}
           <details className="rounded-lg border border-stroke p-4">
             <summary className="cursor-pointer font-semibold">Price sensitivity scenarios (optional)</summary>
             <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -390,8 +479,43 @@ export function PricingIntelligenceRoute() {
             <p className="break-all text-xs text-content-muted">Result evidence {currentRun.result_digest}</p>
             <p className="font-semibold">Publication authority: none</p>
           </CardContent></Card>
+          <Card className="md:col-span-2 xl:col-span-3"><CardHeader><CardTitle>Management pricing strategies</CardTitle><CardDescription>These are deterministic decision scenarios, not predictions of market acceptance.</CardDescription></CardHeader><CardContent>
+            {strategies.length === 0 ? <Alert variant="warning">Select a service with complete cost and labor evidence to compare strategies.</Alert> : (
+              <div className="grid gap-4 lg:grid-cols-3">
+                {strategies.map((strategy) => (
+                  <div className="rounded-lg border border-stroke p-4" key={strategy.key}>
+                    <div className="flex flex-wrap items-center justify-between gap-2"><strong>{strategy.name}</strong><Badge variant={strategy.status.includes("missing") || strategy.status.includes("below") ? "warning" : "neutral"}>{label(strategy.status)}</Badge></div>
+                    <p className="mt-3 text-xl font-bold">{money(strategy.price)}</p>
+                    <p className="mt-1 text-sm text-content-muted">Service-level margin: {strategy.achieved_service_margin == null ? "Unknown" : percent(strategy.achieved_service_margin)}</p>
+                    <p className="mt-3 text-sm">{strategy.consequence}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent></Card>
         </div>
       )}
+
+      <Card>
+        <CardHeader><CardTitle>Catalog repricing readiness</CardTitle><CardDescription>Service names come from the tenant catalog. Historical HCP selling prices are not evaluated or inherited.</CardDescription></CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            <Badge variant="neutral">{services.length} catalog services reviewed</Badge>
+            <Badge variant={incompleteCatalog.length ? "warning" : "success"}>{incompleteCatalog.length} require evidence review</Badge>
+          </div>
+          {incompleteCatalog.length === 0 ? <p className="text-sm text-content-muted">All loaded services have a current labor and material cost basis.</p> : (
+            <div className="max-h-80 overflow-y-auto rounded-lg border border-stroke">
+              {incompleteCatalog.slice(0, 100).map(({ service, blockers }) => (
+                <div className="border-b border-stroke p-3 last:border-b-0" key={service.id}>
+                  <strong>{service.name}</strong>
+                  <p className="text-xs text-content-muted">{service.code} · Missing or unresolved: {blockers.join(", ")}. No zero substitution.</p>
+                </div>
+              ))}
+              {incompleteCatalog.length > 100 && <p className="p-3 text-sm text-content-muted">Showing 100 of {incompleteCatalog.length} services requiring review.</p>}
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader><CardTitle>Governed industry benchmarks</CardTitle><CardDescription>Only sourced, dated, defined observations appear here. Workbook planning text is not admitted.</CardDescription></CardHeader>
