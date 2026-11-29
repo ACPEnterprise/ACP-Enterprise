@@ -1,0 +1,82 @@
+{
+  "audit_mode": "READ_ONLY_SOURCE_AND_ARCHITECTURE_REVIEW",
+  "observed_at": "2026-11-29T14:52:28-05:00",
+  "baseline": {
+    "application_composition_sha": "85ee928827f814f860f94b487194ba0910daf23d",
+    "pricing_foundation_predecessor_sha": "822ecb672ce8e0441532382c9c6954bdf3131acb"
+  },
+  "boundaries": {
+    "application_code_changed": false,
+    "catalog_items_created": 0,
+    "hcp_prices_controlling": false,
+    "prices_calculated": 0,
+    "prices_activated": 0,
+    "protected_records_mutated": 0,
+    "source_files_modified": 0
+  },
+  "catalog": {
+    "build_1_explicit_overrides": 10,
+    "build_1_formula_candidates": 208,
+    "build_1_services": 218,
+    "governed_semantic_crosswalk_required": true,
+    "hcp_hvac_services": 35,
+    "hcp_materials": 476,
+    "hcp_plumbing_services": 282,
+    "hcp_services": 317,
+    "name_only_auto_merge_allowed": false
+  },
+  "formula_authority": {
+    "build_1_projection_reproducible": true,
+    "cell_level_excel_equivalence_verified": false,
+    "disposition": "BLOCK_NATIVE_EQUIVALENCE_CLAIM_UNTIL_ORIGINAL_WORKBOOK_RECOVERED",
+    "missing_required_engine_inputs_are_zero": false,
+    "raw_workbook_formulas_available": false
+  },
+  "observed_distinct_material_source": {
+    "archive_integrity": "PASS",
+    "bytes": 288499,
+    "content_equivalence_verified": false,
+    "disposition": "NEW_VERSIONED_OBSERVATION_NOT_CANONICAL_SUBSTITUTE",
+    "observed_identity": "pricebook_materials_template_hughes supply.numbers",
+    "path_classification": "OWNER_DESKTOP_READ_ONLY_OBSERVATION",
+    "sha256": "0b6914647b7787085e6c598e101f92bf435d0764506382f034e3e58e12ff2487"
+  },
+  "original_source_search": {
+    "canonical_originals_found": 0,
+    "locations": [
+      "Desktop",
+      "Documents",
+      "Downloads",
+      "Development worktrees",
+      "Library/CloudStorage",
+      "Spotlight index"
+    ]
+  },
+  "registered_originals": [
+    {
+      "bytes": 71150,
+      "current_state": "ORIGINAL_BYTES_UNAVAILABLE_ON_OM1",
+      "identity": "All_County_Flat_Rate_Price_Book.xlsx",
+      "sha256": "8dd5afbfba930cc88d32cc6ff7fd3e25525215593b2003c1471f8e6e0759cb45"
+    },
+    {
+      "bytes": 26250,
+      "current_state": "ORIGINAL_BYTES_UNAVAILABLE_ON_OM1",
+      "identity": "All_County_Parts_Markup_Schedule.xlsx",
+      "sha256": "b4a838b4c490f5da6526549544acf76c3db9c5dbea9900e4a8df4a3a48327d71"
+    },
+    {
+      "bytes": 287208,
+      "current_state": "CANONICAL_ORIGINAL_BYTES_UNAVAILABLE_ON_OM1",
+      "identity": "pricebook_materials_template.numbers",
+      "sha256": "487afcbbce7584471c691507616c2f87464ee2959105b1b03bfe41eee03e92a9"
+    }
+  ],
+  "source_authority": {
+    "hcp_catalog_and_audit_only": true,
+    "lia_mutation_authority": "none",
+    "management_approval_required_before_publication": true,
+    "native_engine_tenant_configurable": true,
+    "original_all_county_methodology_is_initial_candidate_foundation": true
+  }
+}
