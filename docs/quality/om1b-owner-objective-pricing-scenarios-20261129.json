@@ -1,0 +1,157 @@
+{
+  "classification": "SYNTHETIC_ILLUSTRATION_NOT_ALL_COUNTY_FACT_OR_INDUSTRY_BENCHMARK",
+  "constant_inputs_digest": "75a7ee5c944aa7294ae391c601ae905edd5290f6f9511f77a5a0512f59865aa7",
+  "contract_version": "twelvehats.owner-pricing-objectives.reference.v1",
+  "mutation_authority": "none",
+  "only_changed_inputs": [
+    "desired_annual_salary",
+    "target_net_operating_margin"
+  ],
+  "price_sensitivity": {
+    "cases": {
+      "conservative": {
+        "acceptance_rate": "0.400000",
+        "completed_job_count": "40.000000",
+        "contribution": "14000.00",
+        "revenue": "24000.00"
+      },
+      "expected_input_not_prediction": {
+        "acceptance_rate": "0.500000",
+        "completed_job_count": "50.000000",
+        "contribution": "17500.00",
+        "revenue": "30000.00"
+      },
+      "favorable": {
+        "acceptance_rate": "0.600000",
+        "completed_job_count": "60.000000",
+        "contribution": "21000.00",
+        "revenue": "36000.00"
+      }
+    },
+    "input": {
+      "baseline_acceptance_rate": "0.60",
+      "baseline_price": "500",
+      "baseline_variable_cost": "250",
+      "proposed_price": "600",
+      "proposed_variable_cost": "250",
+      "qualified_estimate_count": "100"
+    },
+    "limitation": "Scenario acceptance rates are explicit synthetic inputs, not predictions.",
+    "thresholds": {
+      "contribution_preserving_acceptance_rate": "0.428571",
+      "revenue_preserving_acceptance_rate": "0.500000"
+    }
+  },
+  "scenarios": {
+    "baseline_objective": {
+      "capacity": {
+        "accounting_objective_feasible_at_historical_yield": true,
+        "capacity_revenue_at_historical_yield": "1700000.00",
+        "cash_objective_feasible_at_historical_yield": true,
+        "limitations": [
+          "Capacity at historical yield is not a forecast of customer response.",
+          "No market benchmark or acceptance probability is inferred."
+        ],
+        "revenue_gap": "-280000.00"
+      },
+      "contract_version": "twelvehats.owner-pricing-objectives.reference.v1",
+      "mutation_authority": "none",
+      "objectives": {
+        "desired_annual_salary": "100000",
+        "target_net_operating_margin": "0.10"
+      },
+      "requirements": {
+        "break_even_revenue": "1183333.33",
+        "calculation_digest": "60f6a97c6a8d2ca9d17ab908d8df4430c0e7fcf1c7d63e7a1d69478fd9995495",
+        "contribution_ratio_before_target_profit": "0.600000",
+        "desired_owner_salary": "100000",
+        "fixed_operating_requirement": "710000.00",
+        "owner_salary_burden": "10000.00",
+        "required_annual_revenue": "1420000.00",
+        "required_cash_revenue": "1620000.00",
+        "required_contribution": "852000.00",
+        "required_gross_profit": "923000.00",
+        "required_monthly_revenue": "118333.33",
+        "required_productive_hour_revenue": "177.50",
+        "target_net_operating_profit": "142000.00"
+      },
+      "scenario_classification": "FINANCIALLY_AND_OPERATIONALLY_PLAUSIBLE_REQUIRES_MARKET_REVIEW",
+      "service_price": {
+        "allocated_operating_recovery": "177.50",
+        "direct_labor_cost": "100.00",
+        "direct_material_cost": "150",
+        "equipment_and_other_direct_cost": "50",
+        "financial_minimum": "502.63",
+        "limitations": [
+          "This vector does not claim workbook formula equivalence.",
+          "Material markup, market support, tax, and customer response require separate approved evidence.",
+          "The upper spread is an explicit scenario input, not an industry norm."
+        ],
+        "methodology": "SYNTHETIC_TOTAL_COST_TARGET_MARGIN_REQUIRES_MANAGEMENT_APPROVAL",
+        "recommended": "561.76",
+        "service_identity": "synthetic-service-001",
+        "upper_supported": "589.85"
+      },
+      "source_digests": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222222222222222222222222222",
+        "3333333333333333333333333333333333333333333333333333333333333333"
+      ]
+    },
+    "higher_objective": {
+      "capacity": {
+        "accounting_objective_feasible_at_historical_yield": false,
+        "capacity_revenue_at_historical_yield": "1700000.00",
+        "cash_objective_feasible_at_historical_yield": false,
+        "limitations": [
+          "Capacity at historical yield is not a forecast of customer response.",
+          "No market benchmark or acceptance probability is inferred."
+        ],
+        "revenue_gap": "460000.00"
+      },
+      "contract_version": "twelvehats.owner-pricing-objectives.reference.v1",
+      "mutation_authority": "none",
+      "objectives": {
+        "desired_annual_salary": "240000",
+        "target_net_operating_margin": "0.20"
+      },
+      "requirements": {
+        "break_even_revenue": "1440000.00",
+        "calculation_digest": "f198d7174b73bfd0f3791d4f61854695c3ade0ae6a9d1e3125c3ff4427421e8a",
+        "contribution_ratio_before_target_profit": "0.600000",
+        "desired_owner_salary": "240000",
+        "fixed_operating_requirement": "864000.00",
+        "owner_salary_burden": "24000.00",
+        "required_annual_revenue": "2160000.00",
+        "required_cash_revenue": "2410000.00",
+        "required_contribution": "1296000.00",
+        "required_gross_profit": "1404000.00",
+        "required_monthly_revenue": "180000.00",
+        "required_productive_hour_revenue": "270.00",
+        "target_net_operating_profit": "432000.00"
+      },
+      "scenario_classification": "CAPACITY_CONFLICT_REQUIRES_MANAGEMENT_ALTERNATIVES",
+      "service_price": {
+        "allocated_operating_recovery": "216.00",
+        "direct_labor_cost": "100.00",
+        "direct_material_cost": "150",
+        "equipment_and_other_direct_cost": "50",
+        "financial_minimum": "543.16",
+        "limitations": [
+          "This vector does not claim workbook formula equivalence.",
+          "Material markup, market support, tax, and customer response require separate approved evidence.",
+          "The upper spread is an explicit scenario input, not an industry norm."
+        ],
+        "methodology": "SYNTHETIC_TOTAL_COST_TARGET_MARGIN_REQUIRES_MANAGEMENT_APPROVAL",
+        "recommended": "688.00",
+        "service_identity": "synthetic-service-001",
+        "upper_supported": "722.40"
+      },
+      "source_digests": [
+        "1111111111111111111111111111111111111111111111111111111111111111",
+        "2222222222222222222222222222222222222222222222222222222222222222",
+        "3333333333333333333333333333333333333333333333333333333333333333"
+      ]
+    }
+  }
+}

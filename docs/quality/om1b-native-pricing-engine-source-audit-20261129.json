@@ -36,9 +36,23 @@
     "archive_integrity": "PASS",
     "bytes": 288499,
     "content_equivalence_verified": false,
-    "disposition": "NEW_VERSIONED_OBSERVATION_NOT_CANONICAL_SUBSTITUTE",
+    "disposition": "NORMALIZED_PROJECTION_MATCH_NEW_VERSIONED_OBSERVATION_NOT_CANONICAL_SUBSTITUTE",
     "observed_identity": "pricebook_materials_template_hughes supply.numbers",
+    "normalized_business_projection_equivalence_verified": true,
     "path_classification": "OWNER_DESKTOP_READ_ONLY_OBSERVATION",
+    "read_only_reinspection": {
+      "duplicate_candidate_identities": {
+        "vendor-unresolved:828627": [
+          43,
+          64
+        ]
+      },
+      "normalized_projection_matches_preserved": true,
+      "parser": "numbers-parser==4.16.3",
+      "reinspected_at": "2026-11-29T15:03:35-05:00",
+      "row_count": 361,
+      "unique_candidate_identities": 360
+    },
     "sha256": "0b6914647b7787085e6c598e101f92bf435d0764506382f034e3e58e12ff2487"
   },
   "original_source_search": {

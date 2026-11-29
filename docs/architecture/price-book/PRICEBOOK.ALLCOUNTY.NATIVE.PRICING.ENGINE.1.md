@@ -2,6 +2,11 @@
 
 Status: implementation plan prepared; no price calculated, activated, or deployed
 
+Owner-directed profitability, benchmarking, capacity, sensitivity, and
+cross-domain data contracts extend this plan in
+`PRICEBOOK.ALLCOUNTY.PROFITABILITY.INTELLIGENCE.1.md`. The extension preserves
+this plan's source, activation, tenant-isolation, and formula-equivalence gates.
+
 ## Authority and baseline
 
 This plan is prepared against the qualified revenue-cycle and Price Book
@@ -35,7 +40,7 @@ The machine-readable source audit is
 | `All_County_Flat_Rate_Price_Book.xlsx` | `8dd5afbfba930cc88d32cc6ff7fd3e25525215593b2003c1471f8e6e0759cb45` | Original bytes unavailable on OM1; Build 1 projection retained. Raw formula equivalence is not verified. |
 | `All_County_Parts_Markup_Schedule.xlsx` | `b4a838b4c490f5da6526549544acf76c3db9c5dbea9900e4a8df4a3a48327d71` | Original bytes unavailable; twelve candidate tiers retained as owner recommendation, not active policy. |
 | `pricebook_materials_template.numbers` | `487afcbbce7584471c691507616c2f87464ee2959105b1b03bfe41eee03e92a9` | Canonical bytes unavailable; 361-row/360-identity projection retained. |
-| `pricebook_materials_template_hughes supply.numbers` | `0b6914647b7787085e6c598e101f92bf435d0764506382f034e3e58e12ff2487` | A distinct 288,499-byte Desktop file. It is a new versioned observation, not a substitute for the canonical source. Content equivalence is unverified. |
+| `pricebook_materials_template_hughes supply.numbers` | `0b6914647b7787085e6c598e101f92bf435d0764506382f034e3e58e12ff2487` | A distinct 288,499-byte Desktop file. Fresh read-only parsing confirms its 361-row normalized business projection matches the preserved canonical projection. Its package digest remains distinct, so it is a separate source revision rather than the canonical byte original. |
 | HCP services | `8489e81c84684f49441159cbd65c191ed510cb8eb036340a07bff49027858a2c` | 317 catalog records: 282 Plumbing and 35 HVAC. Price is audit-only. |
 | HCP materials | `56631fdaaefc0ec6fda17f98f8aa761dfcaeb11faf20c855d2be1e7900bd7823` | 476 material observations. Cost requires source/as-of qualification. |
 
