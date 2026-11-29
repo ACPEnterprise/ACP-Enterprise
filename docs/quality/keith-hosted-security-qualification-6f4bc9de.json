@@ -1,0 +1,69 @@
+{
+  "contract": "keith-hosted-security-qualification.v1",
+  "status": "FAIL_PENDING_INDEPENDENT_HOSTED_REVIEW",
+  "access_state": "DISABLED_NOT_ISSUED",
+  "candidate": {
+    "application_sha": "6f4bc9de1bb2117dbe280974241064987c3ee784",
+    "handoff_branch": "handoff/p0-final-operational-integration-20261129",
+    "schema_head": "d9f5h7j1l3n5",
+    "migration_lineage_digest": "cdc322074ef3e296858186d3aa2ebfbea11db4c4d239e8ea37a23401f564eb54"
+  },
+  "synthetic_tenant": {
+    "company_id": "c36895cf-8a6f-5c31-a2ed-474dee8d0fc4",
+    "company_name": "TwelveHats Demo Services",
+    "branch_name": "Metro Demo Branch",
+    "seed_version": "twelvehats.sales-demo.v1",
+    "provenance": "Deterministic synthetic seed only; source-record import is prohibited by the restoration guard.",
+    "source_hashes": {
+      "backend/app/demo/service.py": "f754f042324f37c7341306504717c97111cd7ed10e1c033c46320701c57c7d72",
+      "backend/app/demo/models.py": "2013f38aeed22708416d01033582234ff832c692e552dcc81dcea03b7908ad13",
+      "backend/app/demo/enrichment.py": "88a67901eceff7974e9ef0be17575f80d43d2ff53b004406abdfe5f82d9676db",
+      "backend/app/demo/estimating.py": "4b58f85cde245707709017e14ce52c8a660b567c350d119d12cbde0c61b0f76f",
+      "backend/tests/demo/test_sales_demo_company.py": "dbd1f1501b581508c7e6512632600cc3e51eefb3a8127489bb46e08654112455",
+      "backend/scripts/restore_sales_demo_access.py": "a559ded1f28607695393b1bc16408b29f1769c4e9a6e424753a2f43a4c9c4c33"
+    }
+  },
+  "hosted_artifacts_observed_read_only": {
+    "url": "https://beta.twelve-hats.com",
+    "frontend": "sha256:03ecfc1f1b7b85f8437106b2ff11657ea87fe161794df4ebe41848ef2c4f5da9",
+    "backend": "sha256:861e254bd07df10b4d9227d09a0466425d5ac4a850b2fccb001f423d21358e1a",
+    "postgres": "sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685",
+    "redis": "sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf",
+    "runtime_role": "acp_app",
+    "forced_rls": true,
+    "protected_config_identity": "NOT_AVAILABLE_IN_THIS_CUSTODY",
+    "note": "These are preserved-host observations, not an assertion that the frozen candidate is deployed."
+  },
+  "protected_hosted_observation": {
+    "observed_at_utc": "2026-11-29T20:18:48Z",
+    "database": "acp_allcounty_working",
+    "role_superuser_or_bypassrls": false,
+    "demo_company_visible_to_acp_app": false,
+    "demo_memberships_visible_to_acp_app": 0,
+    "keith_named_user_visible_to_acp_app": false,
+    "keith_named_demo_membership_visible_to_acp_app": false,
+    "schema": "x3y5z7a9c1e4",
+    "mutation": "none"
+  },
+  "controls": {
+    "non_demo_membership": "restoration script blocks active, invited, or suspended non-Demo membership",
+    "platform_admin": "restoration script blocks active PLATFORM_OWNER/PLATFORM_ADMIN assignment",
+    "credential": "existing credential required; hash and version are verified unchanged",
+    "agreement": "mandatory Sales Demo agreement required",
+    "external_operations": "non-production guard requires provider and delivery operations disabled",
+    "storage": "tenant-scoped access required; hosted evidence pending"
+  },
+  "qualification": {
+    "synthetic_local_boundary_test": "PASS",
+    "backend": "4145 passed, 19 skipped for unavailable protected custody packages",
+    "ruff_check": "PASS",
+    "ruff_format_check": "PASS",
+    "mypy": "PASS",
+    "fresh_zero_to_head_migration": "PASS",
+    "hosted_negative_browser_suite": "NOT_EXECUTED",
+    "hosted_storage_and_attachment_isolation": "NOT_EXECUTED",
+    "hosted_ai_context_isolation": "NOT_EXECUTED",
+    "reviewer_disposition": "FAIL_PENDING_COMPLETE_HOSTED_EVIDENCE",
+    "enablement": "PROHIBITED until Laptop Reviewer independently issues security PASS"
+  }
+}
