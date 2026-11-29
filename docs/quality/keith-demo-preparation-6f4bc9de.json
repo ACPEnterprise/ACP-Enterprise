@@ -1,0 +1,56 @@
+{
+  "contract": "keith-demo-hosted-preparation.v1",
+  "application_candidate": "6f4bc9de1bb2117dbe280974241064987c3ee784",
+  "security_evidence_commit": "da8c0c3276447b7fa03f3fb2c2a4a1c9f0831e1e",
+  "keith_access": "DISABLED",
+  "preview": {
+    "database": "acp_enterprise_preview",
+    "schema": "r4s6u8w0y2a4",
+    "role": "acp_enterprise",
+    "company_id": "c36895cf-8a6f-5c31-a2ed-474dee8d0fc4",
+    "company": "TwelveHats Demo Services",
+    "company_code": "DEMO_01616F24_1",
+    "environment": "ready/generation-1/twelvehats.sales-demo.v2",
+    "memberships": 3,
+    "customers": 18,
+    "jobs": 36,
+    "appointments": 34,
+    "estimates": 0,
+    "invoices": 25,
+    "demo_scenarios": 8,
+    "keith_named_users": 0,
+    "keith_demo_memberships": 0,
+    "active_sales_demo_users": 2,
+    "active_platform_owner_users": 1,
+    "active_release_principal_manager_users": 1
+  },
+  "working_allcounty": {
+    "database": "acp_allcounty_working",
+    "schema": "x3y5z7a9c1e4",
+    "demo_company_rows": 0,
+    "demo_membership_rows": 0
+  },
+  "preview_artifacts": {
+    "backend": "sha256:2d4e8b40d5ce4533641ca4daf0df42b6b60566f8a5439460210b4804be8d7a38",
+    "frontend": "sha256:1c252e2a6250a0b3935a2d7c74dd78f2a0e5ff0191183ef7b2af8c19b8f65362",
+    "postgres": "sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685",
+    "redis": "sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf"
+  },
+  "provenance": {
+    "source": "deterministic repository Sales Demo seed/enrichment; no real-company source import",
+    "seed_version": "twelvehats.sales-demo.v1",
+    "enrichment_version": "twelvehats.sales-demo.v2",
+    "service_sha256": "f754f042324f37c7341306504717c97111cd7ed10e1c033c46320701c57c7d72",
+    "enrichment_sha256": "88a67901eceff7974e9ef0be17575f80d43d2ff53b004406abdfe5f82d9676db"
+  },
+  "qualification": {
+    "synthetic_seed_boundary": "PASS",
+    "tenant_security": "FAIL_PENDING_REMEDIATION",
+    "failure": "A Demo-associated identity has PLATFORM_OWNER authority and another has BETA_RELEASE_ACCEPTANCE_PRINCIPAL_MANAGER authority.",
+    "authenticated_browser_negative_suite": "NOT_EXECUTED",
+    "storage_and_ai_isolation": "NOT_EXECUTED",
+    "external_disablement": "NOT_INDEPENDENTLY_VERIFIED",
+    "keith_enablement": "PROHIBITED"
+  },
+  "authorization_boundary": "No hosted mutation, credential issuance, invitation, or external operation was performed. Separate authorization is required before privileged Demo remediation or fresh hosted provisioning."
+}
