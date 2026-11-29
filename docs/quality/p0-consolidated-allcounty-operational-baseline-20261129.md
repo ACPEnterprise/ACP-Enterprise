@@ -10,7 +10,7 @@ Status: frozen for independent qualification
 - Hosted schema: `x3y5z7a9c1e4`
 - Database role: `acp_app`; forced row security: enabled
 - Protected checkpoint: `checkpoints/operational-integration-20261129/checkpoint.json`
-- Checkpoint SHA-256: `35ceb7ec0baf4cdd179f055fba3b28a5a250887611c3683789a1ed33e9f546cc`
+- Checkpoint: machine-generated SHA is recorded in the protected checkpoint receipt.
 
 The hosted runtime is unchanged at the database and backend layers. The
 frontend artifact contains the qualified mobile navigation correction and CSR
