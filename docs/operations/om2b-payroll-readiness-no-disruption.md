@@ -1,6 +1,6 @@
 # Payroll readiness without current-week disruption
 
-Date: 2026-11-27  
+Date: 2026-11-27
 Scope: isolated synthetic qualification only
 
 Clean successor: `work/om2b-all-county-payroll-cycle-02`, based on
