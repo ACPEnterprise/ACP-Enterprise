@@ -261,7 +261,22 @@ export PYTHONPATH="$root/backend${PYTHONPATH:+:$PYTHONPATH}"
   "$python_executable" -m alembic upgrade head
   "$python_executable" -m alembic current --check-heads
   if [ "$migration_lifecycle" = true ]; then
-    "$python_executable" -m alembic downgrade -1
+    migration_downgrade_target=$("$python_executable" -c '
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
+scripts = ScriptDirectory.from_config(Config("alembic.ini"))
+head = scripts.get_revision(scripts.get_current_head())
+parents = head.down_revision
+print(parents[0] if isinstance(parents, tuple) else "-1")
+')
+    case "$migration_downgrade_target" in
+      *[!A-Za-z0-9_-]*|'')
+        echo "could not resolve a bounded migration downgrade target" >&2
+        exit 1
+        ;;
+    esac
+    "$python_executable" -m alembic downgrade "$migration_downgrade_target"
     "$python_executable" -m alembic upgrade head
   fi
   "$python_executable" -m alembic check

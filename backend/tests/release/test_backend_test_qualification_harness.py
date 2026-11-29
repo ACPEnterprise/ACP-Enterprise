@@ -68,6 +68,8 @@ def _fake_tools(tmp_path: Path) -> tuple[Path, Path, Path]:
         '"$REDIS_USERNAME" "$REDIS_PASSWORD_FILE" "$*" >> "$PYTHON_LOG"\n'
         'case " $* " in\n'
         '  *" -c import socket;"*) printf "55432\\n"; exit 0 ;;\n'
+        '  *"alembic.config import Config"*) '
+        'printf "merge-parent-revision\\n"; exit 0 ;;\n'
         '  *" -m pytest "*) '
         'if test -n "${FAKE_PYTEST_HOLD_MARKER:-}"; then '
         'touch "$FAKE_PYTEST_HOLD_MARKER"; '
@@ -86,6 +88,7 @@ def _run_harness(
     *,
     pytest_status: str = "0",
     cleanup_status: str = "0",
+    migration_lifecycle: bool = False,
 ) -> tuple[subprocess.CompletedProcess[str], Path, Path]:
     root = Path(__file__).parents[3]
     fake_bin, docker_log, python_log = _fake_tools(tmp_path)
@@ -104,14 +107,21 @@ def _run_harness(
         "FAKE_PYTEST_STATUS": pytest_status,
         "FAKE_CLEANUP_STATUS": cleanup_status,
     }
-    completed = subprocess.run(
+    command = [
+        str(root / "scripts/qualify-backend-tests"),
+    ]
+    if migration_lifecycle:
+        command.append("--migration-lifecycle")
+    command.extend(
         (
-            str(root / "scripts/qualify-backend-tests"),
             "--python",
             str(fake_bin / "python"),
             "-q",
             "backend/tests/payroll",
-        ),
+        )
+    )
+    completed = subprocess.run(
+        command,
         cwd=tmp_path,
         env=environment,
         check=False,
@@ -149,6 +159,18 @@ def test_backend_harness_replaces_caller_database_and_cleans_up(
     assert "network rm owned-postgres-network" in cleanup_log
     assert "BACKEND_TEST_DATABASE_CLEANUP=VERIFIED" in completed.stdout
     assert "BACKEND_TEST_REDIS=DISPOSABLE_LOOPBACK_REDIS_7_ACL" in completed.stdout
+
+
+def test_backend_harness_uses_a_declared_parent_for_merge_head_lifecycle(
+    tmp_path: Path,
+) -> None:
+    completed, _, python_log = _run_harness(tmp_path, migration_lifecycle=True)
+
+    assert completed.returncode == 0, completed.stderr
+    invocations = python_log.read_text(encoding="utf-8")
+    assert "from alembic.config import Config" in invocations
+    assert "-m alembic downgrade merge-parent-revision" in invocations
+    assert invocations.count("-m alembic upgrade head") == 2
 
 
 def test_backend_harness_preserves_test_failure_and_still_cleans_up(

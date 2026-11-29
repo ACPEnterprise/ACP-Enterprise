@@ -64,6 +64,9 @@ from replacing the newer Laptop Master implementations.
 
 - Fresh PostgreSQL 16 empty-to-head migration: **PASS**.
 - Alembic heads/current: one merge head, `b7d9f1h3j5l8`: **PASS**.
+- Merge-head downgrade to its declared parents and forward upgrade back to
+  `b7d9f1h3j5l8`: **PASS**. The qualification harness now resolves a declared
+  parent instead of issuing Alembic's ambiguous relative `-1` request.
 - Alembic drift check: no new upgrade operations: **PASS**.
 - Focused revenue, Estimate, Price Book, merchant, and provider tests:
   `101 passed` after rerunning the two custody tests from their required
