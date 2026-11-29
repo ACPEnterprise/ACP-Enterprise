@@ -313,6 +313,11 @@ class Settings(BaseSettings):
                 raise ValueError(
                     "Production banking must request maximum initial history"
                 )
+            required_csp = ("https://cdn.plaid.com", "https://*.plaid.com")
+            if any(value not in self.content_security_policy for value in required_csp):
+                raise ValueError(
+                    "Banking provider requires the Plaid Link CSP allowlist"
+                )
         if self.qbo_sandbox_enabled:
             expected_callback = (
                 "https://preview.allcountyhomeservices.com"

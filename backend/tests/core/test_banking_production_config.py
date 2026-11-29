@@ -22,6 +22,7 @@ BASE = {
     "banking_webhook_uri": "https://app.twelve-hats.com/api/v1/accounting/banking/provider/webhooks/plaid",
     "banking_runtime_root": "/var/lib/twelve-hats-evidence/banking",
     "banking_transactions_days_requested": 730,
+    "content_security_policy": "default-src 'self'; script-src 'self' https://cdn.plaid.com; connect-src 'self' https://*.plaid.com; frame-src https://*.plaid.com",
 }
 
 
@@ -39,6 +40,7 @@ def test_production_banking_configuration_accepts_protected_readonly_shape() -> 
         ("banking_plaid_secret_file", "/tmp/secret", "protected"),
         ("banking_oauth_redirect_uri", "http://localhost/callback", "HTTPS"),
         ("banking_transactions_days_requested", 90, "maximum"),
+        ("content_security_policy", "default-src 'self'", "CSP allowlist"),
     ),
 )
 def test_production_banking_configuration_fails_closed(

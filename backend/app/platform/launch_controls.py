@@ -125,6 +125,8 @@ PLATFORM_OWNER_ADMIN_PERMISSIONS = frozenset().union(
         AccountingPermission.FINANCE_APPROVE,
         AccountingPermission.OPENING_STATE_APPROVE,
         AccountingPermission.REPORT_READ,
+        AccountingPermission.BANK_PROVIDER_ADMIN,
+        AccountingPermission.BANK_PROVIDER_SYNC,
         LuminaryPermission.READ,
         LuminaryPermission.ANALYZE,
         BeaconPermission.REVIEW,

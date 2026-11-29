@@ -23,11 +23,13 @@ from app.accounting.banking_schemas import (
     BankReconciliationPreviewResponse,
     BankReconciliationResponse,
     BankReconciliationTransition,
+    BankStatementParseRequest,
     BankTransactionIngest,
     BankTransactionMatchResponse,
     BankTransactionResponse,
     CashFlowResponse,
 )
+from app.accounting.bank_statement_import import parse_statement
 from app.accounting.errors import (
     AccountingConflict,
     AccountingNotFound,
@@ -133,6 +135,30 @@ async def ingest_bank_transaction(
             )
         return BankTransactionResponse.model_validate(row)
     except (AccountingConflict, AccountingNotFound, AccountingValidation) as error:
+        raise translate(error) from error
+
+
+@router.post(
+    "/accounts/{bank_account_id}/imports/statement/parse",
+    response_model=BankImportPreviewRequest,
+)
+async def parse_bank_statement(
+    bank_account_id: UUID,
+    data: BankStatementParseRequest,
+    context: ReconcileContext,
+    session: DatabaseSession,
+) -> BankImportPreviewRequest:
+    account = await session.scalar(
+        select(BankAccount).where(
+            BankAccount.id == bank_account_id,
+            BankAccount.company_id == context.company.id,
+        )
+    )
+    if account is None:
+        raise translate(AccountingNotFound("bank_account_not_found"))
+    try:
+        return parse_statement(data)
+    except AccountingValidation as error:
         raise translate(error) from error
 
 

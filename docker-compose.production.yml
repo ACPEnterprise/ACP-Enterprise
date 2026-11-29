@@ -45,6 +45,7 @@ x-backend-environment: &backend-environment
   BANKING_WEBHOOK_URI: ${BANKING_WEBHOOK_URI:-}
   BANKING_RUNTIME_ROOT: /var/lib/twelve-hats-evidence/banking
   BANKING_TRANSACTIONS_DAYS_REQUESTED: "730"
+  CONTENT_SECURITY_POLICY: ${CONTENT_SECURITY_POLICY:?Set the Plaid Link production CSP}
 
 x-default-logging: &default-logging
   driver: json-file
@@ -105,6 +106,12 @@ services:
       IDENTITY_OUTBOX_WORKER_ENABLED: "true"
     command: ["python", "-m", "app.communications.identity_worker"]
     restart: unless-stopped
+
+  banking-sync-worker:
+    <<: *backend-runtime
+    profiles: ["banking-readonly"]
+    command: ["python", "-m", "app.accounting.bank_sync_worker"]
+    restart: "no"
 
   frontend:
     image: ${ACP_FRONTEND_IMAGE:?Set an immutable frontend image digest}

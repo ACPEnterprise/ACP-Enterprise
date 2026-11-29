@@ -27,17 +27,25 @@ not access actual All County financial information.
 - Recurring capital-loan candidate detection based on three monthly observations.
 - Auditable Luminary/LIA/Beacon financial input contract separating actual cash
   from projections and withholding calculations when inputs are absent.
+- Hosted, permission-gated Plaid Link and Chase OAuth-resume flow; server-side
+  public-token exchange and authoritative Chase institution verification.
+- AES-256-GCM Item-token and cursor persistence, tenant-bound account crosswalk,
+  provider migration, signed-webhook replay control, bounded historical and
+  incremental worker, recovery, and confirmed provider revocation.
+- Chase CSV/OFX/QFX gap parser feeding the existing preview/confirm boundary.
+- Dedicated provider administration and synchronization permissions; ordinary
+  Accounting read access cannot connect, recover, synchronize, or revoke Items.
 
 ## Qualification
 
-- New Chase synthetic acceptance: `6 passed`.
-- Surrounding Banking, Luminary, LIA, and Beacon regression: `71 passed`.
-- Ruff check: passed.
+- Runtime/provider and surrounding financial-intelligence qualification: `137 passed`.
+- Existing Banking regressions and rendered provider browser tests: `12 passed`.
+- Production frontend build, ESLint, Ruff, and single Alembic head: passed.
 - Full pinned environment installation: blocked because the configured package
   index does not provide `fastapi==0.141.1`. The pin was not changed. Qualification
-  used an isolated Python 3.12 environment with available FastAPI 0.128.8; the
-  changed module has no FastAPI dependency. The already built application image
-  reports Python 3.12.13.
+  used an isolated Python 3.12 qualification environment. The already built
+  application image reports Python 3.12.13. The mirror must be synchronized; the
+  valid pin was not modified.
 
 ## External gates
 

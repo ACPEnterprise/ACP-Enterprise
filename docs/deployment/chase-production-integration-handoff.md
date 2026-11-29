@@ -1,6 +1,6 @@
 # Chase production integration handoff
 
-Status: **prepared; provider registration, hosted OAuth runtime, and deployment are not authorized**
+Status: **implementation qualified synthetically; provider registration, owner authorization, and deployment remain unauthorized**
 
 Candidate base: `f1bd6b9396d47393aa52a2180b671407ee986ceb`
 
@@ -92,10 +92,12 @@ origin consistently in DNS/TLS, `PRODUCTION_HOSTNAME`, CORS, allowed hosts, Plai
 Dashboard, and both variables below. Never register a wildcard, Preview URL,
 localhost, raw IP, or HTTP URL.
 
-This candidate adds fail-closed configuration for these endpoints but does **not**
-claim the hosted Link-token, public-token exchange, callback, webhook-verification,
-encrypted Item-token persistence, or scheduler endpoints already exist. Laptop
-Master must integrate/qualify those runtime components before enabling the flag.
+This candidate implements the hosted Link-token, browser Link/OAuth-resume,
+server-side public-token exchange, signed webhook, encrypted Item-token and cursor
+custody, account crosswalk, synchronization, recovery, and revocation boundaries.
+Qualification is synthetic: no Plaid Production Item or All County account has
+been connected, and the feature flag must remain disabled until the external
+gates below are satisfied.
 
 ## Runtime configuration and custody
 
@@ -139,9 +141,9 @@ uses `no-new-privileges`.
 
 ## Database and permission integration
 
-Existing tables cover canonical bank accounts, transactions, matches, and
-reconciliations. Before hosted activation, a reviewed migration must add tenant-
-scoped provider connection state containing only:
+Migration `y4z6b8d0f2h5` adds tenant-scoped provider connections, explicit
+provider-to-canonical account bindings, immutable balance snapshots, and signed
+webhook replay receipts. It contains only:
 
 - company ID, provider and non-secret Item ID;
 - encrypted Item-token ciphertext, key ID and algorithm/version;
@@ -164,7 +166,7 @@ disconnect, or change selected accounts. Synchronization runs as a scoped system
 principal. Reconciliation remains `COMPANY_ACCOUNTING_RECONCILE`; closure remains
 `COMPANY_ACCOUNTING_FINANCE_APPROVE`. No permission grants money movement.
 
-## Hosted flow Laptop Master must integrate and qualify
+## Implemented hosted flow Laptop Master must integrate and qualify
 
 1. Authenticated Company-scoped finance administrator requests a single-use Link
    token. Server loads protected client files and sets `transactions` with
@@ -178,16 +180,20 @@ principal. Reconciliation remains `COMPANY_ACCOUNTING_RECONCILE`; closure remain
    only ciphertext. Responses/logs never contain either token.
 4. Read back Item/institution/account metadata and require owner confirmation of
    two intended masked checking accounts before acquisition admission.
-5. Run initial Transactions Sync to exhaustion. Commit cursor only in the same
-   transaction as the full partition. Preserve added/modified/removed evidence
-   and pending-to-posted lineage. Use webhook replay protection.
+5. Run initial Transactions Sync to exhaustion. The worker commits its encrypted
+   cursor in the same database transaction as the partition. Added/modified rows,
+   removal counts, pending-to-posted lineage, provider digests, and signed webhook
+   replay identities are preserved.
 6. Retrieve current/available balances under bounded policy; Balance calls can be
    billable, so do not poll indiscriminately. Record provider `as_of` separately.
 7. Handle `SYNC_UPDATES_AVAILABLE`, consent-expiration/disconnect, Item login
    required, account deselection, cursor pagination mutation/restart, and bounded
    retry without unchanged retry loops.
-8. Display connection health, consent expiry, last successful update, account
-   masks, and revocation—not secrets—in the hosted Banking workspace.
+8. The hosted Banking workspace displays connection health, last successful
+   update, account masks, two-account binding, recovery, manual sync and
+   revocation—not secrets. Run the bounded `banking-readonly` worker after
+   verified update webhooks and on an owner-approved schedule; it does not poll or
+   remain resident by itself.
 
 ## Historical acquisition and QuickBooks reconciliation
 
@@ -198,9 +204,10 @@ An earliest row is not proof the intervening period is complete.
 
 For gaps, owner exports each Chase account separately in CSV, OFX, or QFX and
 provides official PDF statements as statement evidence inside protected custody.
-Use the existing preview/confirm import boundary. Preserve original files sealed
-and hash them; normalize into source-specific identities; never overwrite Plaid
-rows. Cross-source duplicates are reconciled, not deleted.
+Use the Banking CSV/OFX/QFX parser followed by the existing preview/confirm import
+boundary. Preserve original files sealed and hash them; normalize into
+source-specific identities; never overwrite Plaid rows. Cross-source duplicates
+are reconciled, not deleted.
 
 Protected QuickBooks evidence is matched by explicit bank lineage first. Same
 amount/date/account without explicit identity remains review-required. Invoice

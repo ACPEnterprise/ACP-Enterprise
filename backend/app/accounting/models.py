@@ -11,6 +11,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -230,6 +231,181 @@ class BankAccount(Base):
         DateTime(timezone=True), nullable=False, default=utc_now
     )
     updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class BankProviderConnection(Base):
+    """Tenant-scoped provider Item; plaintext access tokens never persist."""
+
+    __tablename__ = "accounting_bank_provider_connections"
+    __table_args__ = (
+        CheckConstraint("provider IN ('plaid')", name="ck_bank_provider_identity"),
+        CheckConstraint(
+            "state IN ('pending_account_binding','active','login_required','revoked','error')",
+            name="ck_bank_provider_state",
+        ),
+        UniqueConstraint(
+            "company_id", "provider", "provider_item_id", name="uq_bank_provider_item"
+        ),
+        UniqueConstraint("company_id", "id", name="uq_bank_provider_company_id"),
+    )
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    provider: Mapped[str] = mapped_column(String(24), nullable=False)
+    provider_item_id: Mapped[str] = mapped_column(String(180), nullable=False)
+    institution_id: Mapped[str] = mapped_column(String(180), nullable=False)
+    institution_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    token_key_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    token_nonce: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    token_ciphertext: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
+    token_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    sync_cursor_nonce: Mapped[bytes | None] = mapped_column(LargeBinary)
+    sync_cursor_ciphertext: Mapped[bytes | None] = mapped_column(LargeBinary)
+    sync_cursor_digest: Mapped[str | None] = mapped_column(String(64))
+    selected_accounts: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, default=list
+    )
+    consent_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    state: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="pending_account_binding"
+    )
+    last_sync_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_error_code: Mapped[str | None] = mapped_column(String(80))
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    revoked_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class BankProviderWebhookReceipt(Base):
+    __tablename__ = "accounting_bank_provider_webhook_receipts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connection_id"],
+            [
+                "accounting_bank_provider_connections.company_id",
+                "accounting_bank_provider_connections.id",
+            ],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "connection_id",
+            "webhook_code",
+            "body_digest",
+            name="uq_bank_provider_webhook_replay",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    connection_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    provider: Mapped[str] = mapped_column(String(24), nullable=False)
+    provider_item_id: Mapped[str] = mapped_column(String(180), nullable=False)
+    webhook_type: Mapped[str] = mapped_column(String(80), nullable=False)
+    webhook_code: Mapped[str] = mapped_column(String(80), nullable=False)
+    body_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    received_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class BankProviderBalanceSnapshot(Base):
+    __tablename__ = "accounting_bank_provider_balance_snapshots"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "bank_account_id"],
+            ["accounting_bank_accounts.company_id", "accounting_bank_accounts.id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "bank_account_id",
+            "source_as_of",
+            "source_digest",
+            name="uq_bank_provider_balance_evidence",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    bank_account_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    current_balance: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    available_balance: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    source_as_of: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    source_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class BankProviderAccountBinding(Base):
+    """Explicit provider crosswalk that preserves canonical account provenance."""
+
+    __tablename__ = "accounting_bank_provider_account_bindings"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "connection_id"],
+            [
+                "accounting_bank_provider_connections.company_id",
+                "accounting_bank_provider_connections.id",
+            ],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "bank_account_id"],
+            ["accounting_bank_accounts.company_id", "accounting_bank_accounts.id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "connection_id",
+            "provider_account_id",
+            name="uq_bank_provider_account_identity",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "connection_id",
+            "bank_account_id",
+            name="uq_bank_provider_canonical_account",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    connection_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    provider_account_id: Mapped[str] = mapped_column(String(180), nullable=False)
+    bank_account_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
 

@@ -33,15 +33,15 @@ accounting posting are outside this authorization.
    checking accounts, grants read-only data access, chooses the desired consent
    duration, and returns through the registered redirect.
 6. The backend exchanges the one-time public token server-side. The resulting
-   access token is written directly to protected token custody; only an opaque
-   reference, tenant/company identity, Plaid Item identity, selected account IDs,
-   consent expiry, and non-secret evidence digests may be persisted by TwelveHats.
+   access token and incremental cursor are AES-256-GCM encrypted with tenant-bound
+   authenticated data using the protected keyring; plaintext is never persisted
+   or returned. Plaid client credentials remain protected files.
 7. Read back the two selected masked account identities. The owner confirms they
    are the intended All County checking accounts before the first acquisition.
-8. Run a complete bounded initial Transactions Sync partition, preserve all added,
-   modified, and removed evidence, acquire current/available balances, and commit
-   the cursor only atomically with the transaction partition. Activate
-   `SYNC_UPDATES_AVAILABLE` handling for subsequent incremental acquisition.
+8. Run the bounded `banking-readonly` worker to complete initial Transactions
+   Sync, acquire distinct current/available balances, and atomically commit the
+   encrypted cursor with transaction evidence. Signed Plaid webhooks are replay-
+   protected; schedule or trigger the same worker for incremental acquisition.
 9. Compare the earliest provider transaction for each account with the requested
    business-history start and monthly statement inventory. An early transaction
    is not proof that a month is complete.
@@ -57,6 +57,11 @@ accounting posting are outside this authorization.
     have zero company income/expense effect.
 12. An authorized finance reviewer accepts or holds exceptions and separately
     closes reconciliations. The connection remains read-only.
+
+Revocation is initiated only by a provider administrator in Banking. TwelveHats
+first confirms Plaid Item removal and then marks the local connection revoked;
+admitted evidence is retained. `ITEM_LOGIN_REQUIRED` and consent-related webhooks
+hold the connection until the owner completes hosted Link update mode.
 
 ## Historical acquisition contract
 
@@ -90,4 +95,3 @@ move money, post accounting, or override bank/Accounting authority.
 - Plaid Transactions history and 730-day maximum: https://plaid.com/docs/transactions/
 - Plaid Transactions Sync and webhooks: https://plaid.com/docs/api/products/transactions/
 - Chase transaction/statement download capability: https://www.chase.com/business/support/payments/standalone-solutions/business-online
-
