@@ -5,8 +5,45 @@ Status: **integration-rehearsed; provider activation remains disabled**
 Banking candidate: `0cb8235a321e602f91cd8c8ee9412764ef795b12`
 
 Laptop Master baseline observed on 2026-11-29:
-`6c54088da490dd665b33b447f81ff8a4d66acc6d` from
+`3e7b227c6fa05792cb8ed4c535d5155a45536018` from
 `handoff/p0-final-correction-recovery-6783a78`.
+
+## Final migration consolidation receipt
+
+The identifier `y4z6b8d0f2h5` is duplicated across two published candidates:
+
+- banking: `y4z6b8d0f2h5_create_bank_provider_connections.py`, introduced by
+  `0cb8235a321e602f91cd8c8ee9412764ef795b12`;
+- OM1-A revenue cycle: `y4z6b8d0f2h5_expand_manual_payment_methods.py`, with
+  successor `z5b7d9f1h3j6_complete_revenue_cycle_authority.py`.
+
+Both currently declare `x3y5z7a9c1e4` as their parent. Repository history shows
+that the OM1-A identifier was published first and already has a published
+successor. The least-disruptive source correction is therefore to retain
+OM1-A's identifier and lineage, and assign the banking migration a new unique
+revision identifier and Laptop-Master-selected consolidated parent. **No rename
+or reparent has been made on this branch:** Laptop Master owns the final graph.
+
+The latest Laptop Master handoff contains no protected-runtime receipt proving
+the value of `alembic_version` for this candidate. Repository state and isolated
+zero-to-head tests are not evidence of protected-database state. Consequently,
+the required assertion that a renamed revision has never been applied to a
+protected database is **not yet verified**. Before changing either published
+revision, Laptop Master must capture this read-only evidence from every protected
+database in scope:
+
+```sql
+SELECT version_num FROM alembic_version ORDER BY version_num;
+```
+
+The receipt must identify the database/environment without exposing secrets,
+record the query timestamp and deployed application SHA, and show whether
+`y4z6b8d0f2h5` or the proposed replacement identifier is present. If
+`y4z6b8d0f2h5` is present anywhere, it must not be silently repurposed or renamed;
+Laptop Master must use a forward-only merge/repair plan based on the migration
+actually applied. If it is absent everywhere, the banking source revision may be
+renamed before admission, followed by a fresh zero-to-head, `alembic heads`,
+`alembic current`, downgrade/re-upgrade, and drift qualification.
 
 ## Integration result
 
@@ -49,6 +86,25 @@ The local x86 macOS Python 3.12 interpreter is not the supported build reference
 it has no compatible wheel for `cryptography==50.0.1` and attempts a Rust source
 build. Laptop Reviewer should use the governed Linux Python 3.12 builder/image,
 or an approved native environment for which every pinned artifact is mirrored.
+
+Laptop Reviewer can reproduce the supported environment without changing the
+shared workstation environment:
+
+```bash
+docker run --rm -v "$PWD:/workspace:ro" -w /workspace/backend \
+  python:3.12-slim sh -eu -c '
+    python -m venv /tmp/twelvehats-review
+    /tmp/twelvehats-review/bin/python -m pip install --upgrade pip
+    /tmp/twelvehats-review/bin/pip install -r requirements.txt
+    /tmp/twelvehats-review/bin/python -c \
+      "import fastapi, cryptography, xlrd, xlsxwriter; print(fastapi.__version__, cryptography.__version__, xlrd.__version__, xlsxwriter.__version__)"
+  '
+```
+
+Expected key versions are Python `3.12.x`, FastAPI `0.141.1`, cryptography
+`50.0.1`, xlrd `2.0.2`, and XlsxWriter `3.2.9`. Use the approved internal index
+in governed qualification after it contains these exact artifacts; the public
+index was used only to establish that the unchanged pins are resolvable.
 
 Required package-index correction:
 
