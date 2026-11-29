@@ -41,7 +41,7 @@ Primary references:
    code, cookie, or trusted-device evidence is entered into TwelveHats, Codex,
    chat, source control, or a support ticket.
 2. Select the first checking account and download the maximum activity offered
-   by Chase. Prefer QBO/OFX or QFX because their bank transaction identifiers
+   by Chase. Prefer OFX or QFX because their bank transaction identifiers
    are stronger replay evidence; CSV remains supported. Record the exact offered
    start and end dates.
 3. Repeat separately for the second checking account. Do not combine the files.
