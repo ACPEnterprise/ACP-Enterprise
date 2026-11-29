@@ -183,8 +183,9 @@ signed Estimates, contracts, or Invoices.
 Every calculation identifies exactly one methodology class:
 
 **A — Verified historical methodology.** Raw source formulas and approved test
-vectors prove the calculation. None currently qualifies for Excel-equivalence
-because the two registered workbooks are absent.
+vectors prove the calculation. The recovered break-even and flat-rate workbook
+formulas now qualify for this class for the specifically implemented dependency
+chains documented in `PRICEBOOK.ALLCOUNTY.WORKBOOK.FORMULA.RECOVERY.1.md`.
 
 **B — Reconstructed methodology requiring validation.** Build 1's preserved
 projection and deterministic builder reproduce 208 formula candidates, 10
@@ -304,21 +305,22 @@ contracts, and Invoices remain immutable.
 
 ## Original-source recovery and distinct Numbers revision
 
-The registered originals were last known under `~/Desktop/ACPL docs` and were
-ingested on `2026-09-02T16:33:46-04:00`. Their filesystem modification times
-were not preserved in the registered packet and must be reported as unknown:
+Two formula-bearing sources are now present under `~/Desktop/ACPL docs` and
+were inspected read-only. They were not copied into Git:
 
 | Registered filename | Bytes | SHA-256 | Last modification |
 |---|---:|---|---|
-| `All_County_Flat_Rate_Price_Book.xlsx` | 71,150 | `8dd5afbfba930cc88d32cc6ff7fd3e25525215593b2003c1471f8e6e0759cb45` | Unknown; not inferred from ingestion time |
+| `All_County_Break_Even_Calculator.xlsx` | 25,930 | `1ea3d5dcb27ca6d6347d1d9db9246309b917ed7d66af0ddcdeaed6e9dfdca090` | 2026-05-02 15:52:39 -0400 |
+| `All_County_Flat_Rate_Price_Book.xlsx` | 71,150 | `8dd5afbfba930cc88d32cc6ff7fd3e25525215593b2003c1471f8e6e0759cb45` | 2026-05-02 16:43:22 -0400 |
 | `All_County_Parts_Markup_Schedule.xlsx` | 26,250 | `b4a838b4c490f5da6526549544acf76c3db9c5dbea9900e4a8df4a3a48327d71` | Unknown; not inferred from ingestion time |
 | `pricebook_materials_template.numbers` | 287,208 | `487afcbbce7584471c691507616c2f87464ee2959105b1b03bfe41eee03e92a9` | Unknown; not inferred from ingestion time |
 
-Still missing are raw formulas and cached values for Settings, Markup, the 16
-category sheets, Quick Reference, All Items, and Quote Builder; workbook
-calculation/rounding settings; formula dependency order; and evidence for
-burden, capacity, overhead, cash, commission, processing, contingency, and tax
-treatment.
+Formula text, names, dependencies, inputs, settings, the 12-tier markup table,
+16 category sheets, Quick Reference, All Items, and Quote Builder are now
+inventoried. The flat-rate workbook does not contain cached formula results.
+Still missing are independently verified current inputs for burden, capacity,
+overhead, cash, commission, processing, contingency, tax treatment, and cited
+industry benchmarks. Those values remain unknown rather than zero.
 
 The distinct Desktop file
 `pricebook_materials_template_hughes supply.numbers` is 288,499 bytes with

@@ -1,6 +1,6 @@
 # PRICEBOOK.ALLCOUNTY.NATIVE.PRICING.ENGINE.1
 
-Status: implementation plan prepared; no price calculated, activated, or deployed
+Status: phase-one implementation complete; draft calculations only; no price activated or deployed
 
 Owner-directed profitability, benchmarking, capacity, sensitivity, and
 cross-domain data contracts extend this plan in
@@ -37,7 +37,8 @@ The machine-readable source audit is
 
 | Source | Registered SHA-256 | Current disposition |
 |---|---|---|
-| `All_County_Flat_Rate_Price_Book.xlsx` | `8dd5afbfba930cc88d32cc6ff7fd3e25525215593b2003c1471f8e6e0759cb45` | Original bytes unavailable on OM1; Build 1 projection retained. Raw formula equivalence is not verified. |
+| `All_County_Break_Even_Calculator.xlsx` | `1ea3d5dcb27ca6d6347d1d9db9246309b917ed7d66af0ddcdeaed6e9dfdca090` | Owner-supplied 25,930-byte source is present read-only on OM1. Its 95 formulas and three names are inventoried. |
+| `All_County_Flat_Rate_Price_Book.xlsx` | `8dd5afbfba930cc88d32cc6ff7fd3e25525215593b2003c1471f8e6e0759cb45` | Owner-supplied 71,150-byte source exactly matches the registered identity. All 2,478 formulas and 25 defined-name entries are inventoried. |
 | `All_County_Parts_Markup_Schedule.xlsx` | `b4a838b4c490f5da6526549544acf76c3db9c5dbea9900e4a8df4a3a48327d71` | Original bytes unavailable; twelve candidate tiers retained as owner recommendation, not active policy. |
 | `pricebook_materials_template.numbers` | `487afcbbce7584471c691507616c2f87464ee2959105b1b03bfe41eee03e92a9` | Canonical bytes unavailable; 361-row/360-identity projection retained. |
 | `pricebook_materials_template_hughes supply.numbers` | `0b6914647b7787085e6c598e101f92bf435d0764506382f034e3e58e12ff2487` | A distinct 288,499-byte Desktop file. Fresh read-only parsing confirms its 361-row normalized business projection matches the preserved canonical projection. Its package digest remains distinct, so it is a separate source revision rather than the canonical byte original. |
@@ -58,10 +59,12 @@ member_candidate = round_to_workbook_5(candidate * (1 - tier_discount))
 after_hours_candidate = round_to_workbook_5(candidate * after_hours_multiplier)
 ```
 
-That is verified as the code path that produced the sealed Build 1 projection;
-it is not yet verified as cell-for-cell Excel equivalence because the source
-workbooks are absent. The projection preserves named references, settings,
-source sheets and rows, but it does not preserve every raw cell formula.
+That is verified against the recovered formula text and named ranges as well as
+the sealed Build 1 projection. The read-only extraction and limitation register
+are in `PRICEBOOK.ALLCOUNTY.WORKBOOK.FORMULA.RECOVERY.1.md`. Decimal parity is
+implemented for the governing break-even dependency chain and service-row
+pricing formula. Formula recovery does not turn historical prices into active
+policy and does not validate uncited benchmark assumptions.
 
 The workbook evidence also does not yet establish all inputs required by the
 owner's native engine: burden composition, productive/billable capacity,

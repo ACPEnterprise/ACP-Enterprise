@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
 import axios from "axios";
 import { useAuth, useHasPermission } from "../auth";
 import {
@@ -610,6 +611,12 @@ export function PriceBookRoute() {
           Sales / Commercial Operations
         </p>
         <h1 className="mt-1 text-2xl font-bold sm:text-3xl">Price Book</h1>
+        <Link
+          className="mt-3 inline-flex min-h-11 items-center text-sm font-semibold text-action-primary"
+          to="/price-book/pricing-intelligence"
+        >
+          Open owner-directed pricing
+        </Link>
         <p className="mt-2 text-content-muted">
           Create controlled service prices and activate immutable commercial
           versions.

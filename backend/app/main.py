@@ -101,6 +101,7 @@ from app.platform.users.identity_router import (
     self_service_router as identity_self_service_router,
 )
 from app.price_book.router import router as price_book_router
+from app.pricing_intelligence.router import router as pricing_intelligence_router
 from app.procurement_matching.router import router as procurement_matching_router
 from app.purchasing.router import router as purchasing_router
 from app.qbo_source.router import router as qbo_source_router
@@ -230,6 +231,7 @@ app.include_router(workforce_router)
 app.include_router(field_service_router)
 app.include_router(field_purchase_router)
 app.include_router(price_book_router)
+app.include_router(pricing_intelligence_router)
 app.include_router(estimates_router)
 app.include_router(invoicing_router)
 app.include_router(payments_router)

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "observed_at": "2026-11-29",
+  "custody": {
+    "mode": "read_only_in_place",
+    "repository_copy_created": false,
+    "source_directory_committed": false
+  },
+  "workbooks": [
+    {
+      "filename": "All_County_Break_Even_Calculator.xlsx",
+      "byte_size": 25930,
+      "sha256": "1ea3d5dcb27ca6d6347d1d9db9246309b917ed7d66af0ddcdeaed6e9dfdca090",
+      "modified_at_local": "2026-05-02T15:52:39-04:00",
+      "formula_count": 95,
+      "defined_name_count": 3,
+      "identity_result": "matches_owner_supplied_identity_newly_registered"
+    },
+    {
+      "filename": "All_County_Flat_Rate_Price_Book.xlsx",
+      "byte_size": 71150,
+      "sha256": "8dd5afbfba930cc88d32cc6ff7fd3e25525215593b2003c1471f8e6e0759cb45",
+      "modified_at_local": "2026-05-02T16:43:22-04:00",
+      "formula_count": 2478,
+      "defined_name_count": 25,
+      "service_row_count": 218,
+      "identity_result": "exact_registered_hash_and_size_match"
+    }
+  ],
+  "native_implementation": {
+    "break_even_dependency_chain": "verified_historical_formula_parity",
+    "flat_rate_formula": "verified_historical_formula_parity",
+    "owner_salary_mapping": "primary_management_objective",
+    "company_net_profit_mapping": "separate_from_historical_pricing_gross_margin",
+    "price_publication_authority": "none_draft_only"
+  },
+  "benchmark_admission": {
+    "workbook_values_admitted_as_verified_norms": false,
+    "reason": "source, date, sample, definition, and methodology are absent"
+  }
+}

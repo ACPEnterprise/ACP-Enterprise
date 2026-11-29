@@ -46,6 +46,7 @@ import {
   onboardingHandle,
   notFoundHandle,
   priceBookHandle,
+  pricingIntelligenceHandle,
   schedulingHandle,
   serviceAgreementsHandle,
   technicianHandle,
@@ -398,6 +399,14 @@ export const appRoutes: RouteObject[] = [
             lazy: async () => ({
               Component: (await import("../routes/LuminaryRoute"))
                 .LuminaryRoute,
+            }),
+          },
+          {
+            path: "price-book/pricing-intelligence",
+            handle: pricingIntelligenceHandle,
+            lazy: async () => ({
+              Component: (await import("../routes/PricingIntelligenceRoute"))
+                .PricingIntelligenceRoute,
             }),
           },
           {

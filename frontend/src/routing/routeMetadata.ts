@@ -223,6 +223,18 @@ export const priceBookHandle = {
   },
 } as const satisfies ShellRouteHandle;
 
+export const pricingIntelligenceHandle = {
+  workspace: {
+    pageTitle: "Owner-Directed Pricing",
+    breadcrumbs: [
+      { label: "Price Book", path: "/price-book" },
+      { label: "Owner-Directed Pricing" },
+    ],
+    helpTopic: "pricing-intelligence",
+    aiContext: "pricing-intelligence",
+  },
+} as const satisfies ShellRouteHandle;
+
 export const estimatesHandle = {
   workspace: {
     pageTitle: "Estimates",
