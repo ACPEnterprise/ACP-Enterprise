@@ -21,7 +21,11 @@ def _date(value: str) -> date:
     text = value.strip()
     for pattern in ("%m/%d/%Y", "%m/%d/%y", "%Y-%m-%d", "%Y%m%d"):
         try:
-            return datetime.strptime(text[:10], pattern).date()
+            return (
+                datetime.strptime(text[:10], pattern)
+                .replace(tzinfo=timezone.utc)
+                .date()
+            )
         except ValueError:
             continue
     raise AccountingValidation("statement_date_invalid")

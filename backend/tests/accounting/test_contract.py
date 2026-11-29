@@ -91,6 +91,8 @@ def test_accounting_permission_vocabulary_is_exact_and_catalogued() -> None:
         "COMPANY_ACCOUNTING_FINANCE_APPROVE",
         "COMPANY_ACCOUNTING_OPENING_STATE_APPROVE",
         "COMPANY_ACCOUNTING_REPORT_READ",
+        "COMPANY_ACCOUNTING_BANK_PROVIDER_ADMIN",
+        "COMPANY_ACCOUNTING_BANK_PROVIDER_SYNC",
     }
     definitions = {item.code: item for item in permission_catalog.definitions}
     assert AccountingPermission.ALL <= definitions.keys()
@@ -157,6 +159,10 @@ def test_exact_accounting_table_boundary_and_posting_constraints() -> None:
         "accounting_opening_control_packages",
         "accounting_opening_control_exceptions",
         "accounting_operations",
+        "accounting_bank_provider_connections",
+        "accounting_bank_provider_webhook_receipts",
+        "accounting_bank_provider_balance_snapshots",
+        "accounting_bank_provider_account_bindings",
     }
     journal_constraints = {item.name for item in Journal.__table__.constraints}
     line_constraints = {item.name for item in JournalLine.__table__.constraints}

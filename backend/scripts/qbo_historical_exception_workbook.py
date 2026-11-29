@@ -13,7 +13,7 @@ import os
 from pathlib import Path
 from typing import Any, cast
 
-import xlsxwriter  # type: ignore[import-untyped]
+import xlsxwriter  # type: ignore[import-not-found, import-untyped]
 from app.qbo_source.historical_archive import (
     historical_archive_catalog,
     transaction_type_counts,

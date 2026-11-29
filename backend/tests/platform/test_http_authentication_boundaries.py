@@ -12,6 +12,12 @@ OAUTH_CALLBACK_BOUNDARIES = {
     ("GET", "/api/v1/integrations/qbo/oauth/callback"),
     ("GET", "/api/v1/integrations/qbo/production/oauth/callback"),
 }
+PROVIDER_WEBHOOK_BOUNDARIES = {
+    (
+        "POST",
+        "/api/v1/accounting/banking/provider/webhooks/plaid",
+    ),
+}
 IDENTITY_BOOTSTRAP_AND_RECOVERY_BOUNDARIES = {
     ("POST", "/api/v1/auth/email-verification/confirm"),
     ("POST", "/api/v1/auth/login"),
@@ -76,6 +82,13 @@ NON_BEARER_BOUNDARY_JUSTIFICATIONS = {
             "and signed message proofs instead of a human access-token bearer."
         )
         for boundary in WORKER_PROOF_BOUNDARIES
+    },
+    **{
+        boundary: (
+            "Provider webhook uses Plaid signature verification and replay-protected "
+            "provider evidence instead of a human access-token bearer."
+        )
+        for boundary in PROVIDER_WEBHOOK_BOUNDARIES
     },
 }
 

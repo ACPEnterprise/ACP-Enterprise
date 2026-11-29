@@ -6,7 +6,6 @@ from uuid import uuid4
 
 import httpx
 import pytest
-
 from app.accounting.bank_connectivity import AccountKind
 from app.accounting.bank_provider import (
     BankItemCipher,

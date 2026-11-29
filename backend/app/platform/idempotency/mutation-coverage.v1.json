@@ -448,6 +448,86 @@
       "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
     },
     {
+      "classification": "NON_MUTATING_READ_ONLY",
+      "domain": "accounting",
+      "mechanism": "Pure normalized statement parsing without persistence or accounting authority changes",
+      "method": "POST",
+      "operation_id": "parse_bank_statement_api_v1_accounting_banking_accounts__bank_account_id__imports_statement_parse_post",
+      "path": "/api/v1/accounting/banking/accounts/{bank_account_id}/imports/statement/parse",
+      "reason": "The uploaded statement is parsed into preview evidence only; persistence requires the separate governed confirmation operation.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "EXPLICIT_EXEMPTION",
+      "domain": "accounting",
+      "mechanism": "Provider authorization token issuance intentionally creates a fresh short-lived token",
+      "method": "POST",
+      "operation_id": "create_link_token_api_v1_accounting_banking_provider_link_token_post",
+      "path": "/api/v1/accounting/banking/provider/link-token",
+      "reason": "Each accepted provider-link request intentionally requests a new short-lived authorization token; replay is not equivalent to the original authorization attempt.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "NATURALLY_IDEMPOTENT",
+      "domain": "accounting",
+      "mechanism": "Company/provider-item uniqueness and encrypted token replacement with canonical provider identity",
+      "method": "POST",
+      "operation_id": "exchange_public_token_api_v1_accounting_banking_provider_exchange_post",
+      "path": "/api/v1/accounting/banking/provider/exchange",
+      "reason": "A provider item is admitted once per company and subsequent exact exchange converges on the existing connection; conflicting provider identity fails closed.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "NATURALLY_IDEMPOTENT",
+      "domain": "accounting",
+      "mechanism": "Company/connection/provider-account uniqueness and complete selected binding target",
+      "method": "POST",
+      "operation_id": "bind_accounts_api_v1_accounting_banking_provider_connections__connection_id__bindings_post",
+      "path": "/api/v1/accounting/banking/provider/connections/{connection_id}/bindings",
+      "reason": "Account binding converges on the selected provider accounts and rejects duplicate or contradictory canonical bindings.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "NATURALLY_IDEMPOTENT",
+      "domain": "accounting",
+      "mechanism": "Connection lock and provider transaction identity with source-digest replay protection",
+      "method": "POST",
+      "operation_id": "synchronize_api_v1_accounting_banking_provider_connections__connection_id__sync_post",
+      "path": "/api/v1/accounting/banking/provider/connections/{connection_id}/sync",
+      "reason": "Repeated synchronization upserts the same provider facts and source identities without duplicating transactions; source drift fails closed.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "NATURALLY_IDEMPOTENT",
+      "domain": "accounting",
+      "mechanism": "Connection state transition and provider item validation with terminal active state",
+      "method": "POST",
+      "operation_id": "recovery_complete_api_v1_accounting_banking_provider_connections__connection_id__recovery_complete_post",
+      "path": "/api/v1/accounting/banking/provider/connections/{connection_id}/recovery-complete",
+      "reason": "Repeated recovery completion validates the same provider item and converges on the active connection state.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "EXPLICIT_EXEMPTION",
+      "domain": "accounting",
+      "mechanism": "Provider recovery authorization token issuance intentionally creates a fresh short-lived token",
+      "method": "POST",
+      "operation_id": "recovery_link_token_api_v1_accounting_banking_provider_connections__connection_id__recovery_link_token_post",
+      "path": "/api/v1/accounting/banking/provider/connections/{connection_id}/recovery-link-token",
+      "reason": "Each accepted recovery request intentionally requests a new short-lived provider authorization token; replay is not equivalent to the original recovery attempt.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "NATURALLY_IDEMPOTENT",
+      "domain": "accounting",
+      "mechanism": "Company/connection revocation state transition with provider removal and terminal revoked state",
+      "method": "DELETE",
+      "operation_id": "revoke_connection_api_v1_accounting_banking_provider_connections__connection_id__delete",
+      "path": "/api/v1/accounting/banking/provider/connections/{connection_id}",
+      "reason": "Repeated revocation is a terminal state transition; the provider item is removed only on the first transition and later requests remain revoked.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
       "classification": "NATURALLY_IDEMPOTENT",
       "domain": "accounting",
       "mechanism": "domain durable command/receipt identity and request digest",
@@ -3906,8 +3986,18 @@
       "path": "/api/v1/workforce/administration/employees/{employee_id}/permissions",
       "reason": "The versioned PUT replaces the full permission target and rejects stale authorization state.",
       "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "NATURALLY_IDEMPOTENT",
+      "domain": "accounting",
+      "mechanism": "Plaid signature verification plus provider item, webhook code, and body digest uniqueness",
+      "method": "POST",
+      "operation_id": "plaid_webhook_api_v1_accounting_banking_provider_webhooks_plaid_post",
+      "path": "/api/v1/accounting/banking/provider/webhooks/plaid",
+      "reason": "Signed provider webhook replay is absorbed by the unique Company/item/code/body digest receipt; invalid or contradictory evidence fails closed.",
+      "tenant_scope": "PLATFORM_GLOBAL"
     }
   ],
-  "fingerprint": "f9673414397fb34f70e475d487d0d2d406fde36ab519eeeb9dd640e344298919",
+  "fingerprint": "16131d82f23020fc02af63698c9dba0f07d85be7015b152fd21362340ce3b99d",
   "schema_version": "1"
 }

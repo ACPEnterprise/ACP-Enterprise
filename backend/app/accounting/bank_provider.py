@@ -20,10 +20,10 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting.bank_connectivity import (
+    AccountKind,
     ProviderAccount,
     ProviderTransaction,
     SyncPage,
-    AccountKind,
     _normalize,
 )
 from app.accounting.models import (
@@ -59,7 +59,7 @@ class BankItemCipher:
         self.keys = keys
 
     @classmethod
-    def from_file(cls, path: str | None) -> "BankItemCipher":
+    def from_file(cls, path: str | None) -> BankItemCipher:
         if not path:
             raise BankProviderError("item_token_key_unconfigured")
         try:
@@ -519,7 +519,7 @@ class BankProviderService:
             jwk = await client.verification_key(header["kid"])
             if jwk.get("alg") != "ES256" or jwk.get("expired_at") is not None:
                 raise BankProviderError("webhook_key_invalid")
-            key = jwt.algorithms.ECAlgorithm.from_jwk(jwk)
+            key: Any = jwt.algorithms.ECAlgorithm.from_jwk(jwk)
             claims = jwt.decode(
                 verification,
                 key=key,

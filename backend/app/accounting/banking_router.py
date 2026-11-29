@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.bank_statement_import import parse_statement
 from app.accounting.banking import NormalizedBankEvidence, bank_authority_service
 from app.accounting.banking_operator import banking_operator_service
 from app.accounting.banking_schemas import (
@@ -29,7 +30,6 @@ from app.accounting.banking_schemas import (
     BankTransactionResponse,
     CashFlowResponse,
 )
-from app.accounting.bank_statement_import import parse_statement
 from app.accounting.errors import (
     AccountingConflict,
     AccountingNotFound,

@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.bank_connectivity import assess_historical_coverage
 from app.accounting.bank_provider import (
     BankProviderError,
     _consent_expiration,
@@ -23,7 +24,6 @@ from app.accounting.bank_provider import (
     build_item_cipher,
     build_plaid_client,
 )
-from app.accounting.bank_connectivity import assess_historical_coverage
 from app.accounting.banking import NormalizedBankEvidence
 from app.accounting.models import (
     BankAccount,
@@ -211,9 +211,8 @@ async def bind_accounts(
     selected = {
         str(row["provider_account_id"]): row for row in connection.selected_accounts
     }
-    if len(set(item.provider_account_id for item in payload.bindings)) != 2 or set(
-        item.provider_account_id for item in payload.bindings
-    ) != set(selected):
+    provider_account_ids = {item.provider_account_id for item in payload.bindings}
+    if len(provider_account_ids) != 2 or provider_account_ids != set(selected):
         raise HTTPException(status.HTTP_409_CONFLICT, "selected_accounts_mismatch")
     if len({item.bank_account_id for item in payload.bindings}) != 2:
         raise HTTPException(

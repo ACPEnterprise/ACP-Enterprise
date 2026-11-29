@@ -1,7 +1,5 @@
 import pytest
-
 from app.core.config import Settings
-
 
 BASE = {
     "environment": "production",
