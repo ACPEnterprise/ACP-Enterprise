@@ -1,4 +1,5 @@
 import { isAxiosError } from "axios";
+import { Link } from "react-router";
 import { useState } from "react";
 
 import {
@@ -254,12 +255,12 @@ export function FinancialReportsRoute() {
             </CardDescription>
           </CardHeader>
           <CardContent>
-            <a
+            <Link
               className="font-semibold text-action-primary"
-              href="/accounting/banking?section=cash-flow"
+              to="/accounting/banking?section=cash-flow"
             >
               Open Cash Flow
-            </a>
+            </Link>
           </CardContent>
         </Card>
         <Card>

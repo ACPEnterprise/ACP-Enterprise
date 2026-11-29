@@ -1,8 +1,17 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useFinancialReport } from "../hooks/useFinancialReporting";
 import { FinancialReportsRoute } from "./FinancialReportsRoute";
+
+function renderFinancialReports() {
+  return render(
+    <MemoryRouter>
+      <FinancialReportsRoute />
+    </MemoryRouter>,
+  );
+}
 
 let allowed = false;
 let reportRows: Array<Record<string, string>> = [];
@@ -116,7 +125,7 @@ describe("FinancialReportsRoute", () => {
   });
 
   it("fails closed without report-read permission", () => {
-    render(<FinancialReportsRoute />);
+    renderFinancialReports();
     expect(
       screen.getByText(/not authorized to read financial statements/i),
     ).toBeVisible();
@@ -125,7 +134,7 @@ describe("FinancialReportsRoute", () => {
 
   it("shows scope, cutoff, and independent quality states", () => {
     allowed = true;
-    render(<FinancialReportsRoute />);
+    renderFinancialReports();
     expect(useFinancialReport).toHaveBeenCalledWith(expect.any(Object), true);
     expect(screen.getByText(/Company · USD · accrual · cutoff/)).toBeVisible();
     expect(screen.getByText("Integrity: passed")).toBeVisible();
@@ -145,7 +154,7 @@ describe("FinancialReportsRoute", () => {
 
   it("rejects reversed report periods before changing the authoritative request", () => {
     allowed = true;
-    render(<FinancialReportsRoute />);
+    renderFinancialReports();
     const requestBefore = vi.mocked(useFinancialReport).mock.calls.at(-1)?.[0];
     fireEvent.change(screen.getByLabelText("Start date"), {
       target: { value: "2026-09-20" },
@@ -165,7 +174,7 @@ describe("FinancialReportsRoute", () => {
   it("explains an empty native report without implying a loading failure", () => {
     allowed = true;
     reportRows = [];
-    render(<FinancialReportsRoute />);
+    renderFinancialReports();
     expect(
       screen.getByText(
         /No posted account balances exist for this report scope/i,
@@ -176,7 +185,7 @@ describe("FinancialReportsRoute", () => {
   it("keeps a missing native ledger distinct from historical source evidence", () => {
     allowed = true;
     reportErrorStatus = 404;
-    render(<FinancialReportsRoute />);
+    renderFinancialReports();
     expect(
       screen.getByText("Native accounting evidence is not admitted"),
     ).toBeVisible();
@@ -193,7 +202,7 @@ describe("FinancialReportsRoute", () => {
   it("does not relabel other report failures as an admission state", () => {
     allowed = true;
     reportErrorStatus = 409;
-    render(<FinancialReportsRoute />);
+    renderFinancialReports();
     expect(
       screen.getByText(/authoritative report could not be generated/i),
     ).toBeVisible();
@@ -204,7 +213,7 @@ describe("FinancialReportsRoute", () => {
 
   it("rejects reversed report periods before changing the authoritative request", () => {
     allowed = true;
-    render(<FinancialReportsRoute />);
+    renderFinancialReports();
     const requestBefore = vi.mocked(useFinancialReport).mock.calls.at(-1)?.[0];
     fireEvent.change(screen.getByLabelText("Start date"), {
       target: { value: "2026-09-20" },
@@ -223,7 +232,7 @@ describe("FinancialReportsRoute", () => {
 
   it("rejects reversed report periods before changing the authoritative request", () => {
     allowed = true;
-    render(<FinancialReportsRoute />);
+    renderFinancialReports();
     const requestBefore = vi.mocked(useFinancialReport).mock.calls.at(-1)?.[0];
     fireEvent.change(screen.getByLabelText("Start date"), {
       target: { value: "2026-09-20" },
