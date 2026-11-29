@@ -6,6 +6,7 @@ import {
   LogOut,
   RefreshCw,
   ShieldAlert,
+  FileText,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -16,6 +17,8 @@ import {
   type TimeEntry,
 } from "../api/timekeeping";
 import { useHasPermission } from "../auth/usePermissions";
+import { ownPayStatementArtifactUrl } from "../api/payroll";
+import { useOwnPayStatements } from "../hooks/usePayroll";
 import {
   useOwnPunch,
   useOwnTimecard,
@@ -37,6 +40,7 @@ import {
 
 const OWN_PUNCH = "COMPANY_TIMEKEEPING_OWN_PUNCH";
 const OWN_READ = "COMPANY_TIMEKEEPING_OWN_READ";
+const OWN_PAY_STATEMENT_READ = "COMPANY_PAYROLL_STATEMENT_OWN_READ";
 
 const actionPresentation: Record<
   PunchAction,
@@ -104,8 +108,10 @@ function AccessFailure({ failure, retry }: { failure: ReturnType<typeof classify
 export function WorkdayRoute() {
   const canRead = useHasPermission(OWN_READ);
   const canPunch = useHasPermission(OWN_PUNCH);
+  const canReadPayStatements = useHasPermission(OWN_PAY_STATEMENT_READ);
   const state = useOwnWorkdayState(canRead);
   const timecard = useOwnTimecard(canRead);
+  const payStatements = useOwnPayStatements(canReadPayStatements);
   const punch = useOwnPunch();
   const submitTimeEntry = useSubmitOwnTimeEntry();
   const refetchState = state.refetch;
@@ -313,6 +319,42 @@ export function WorkdayRoute() {
         )}
         <p className="text-body-s text-content-muted">See something incorrect? Contact an authorized manager. Employee editing is not enabled.</p>
       </section>
+
+      {canReadPayStatements && (
+        <section aria-labelledby="pay-statements-heading" className="space-y-ui-3">
+          <div>
+            <h3 id="pay-statements-heading" className="text-heading-s">Pay statements</h3>
+            <p className="text-body-s text-content-muted">Issued statements from approved Payroll runs. Viewing a statement does not initiate payment.</p>
+          </div>
+          {payStatements.isLoading && <Spinner label="Loading pay statements" />}
+          {payStatements.isError && <Alert variant="warning" title="Pay statements unavailable">No statement is treated as issued until the authoritative Payroll service returns it.</Alert>}
+          {payStatements.data?.length === 0 && <EmptyState icon={<FileText />} title="No issued pay statements" description="An authorized Payroll administrator must complete and issue a statement before it appears here." />}
+          {payStatements.data && payStatements.data.length > 0 && (
+            <ol className="space-y-ui-3">
+              {payStatements.data.map((statement) => (
+                <li key={statement.id}>
+                  <Card elevation="none">
+                    <CardContent className="flex flex-wrap items-center justify-between gap-ui-3 pt-ui-4 sm:pt-ui-6">
+                      <div>
+                        <p className="font-semibold">Pay statement · version {statement.version}{statement.corrected ? " · corrected" : ""}</p>
+                        <p className="text-body-s text-content-muted">Payment {statement.payment_status.replaceAll("_", " ")} · YTD {statement.ytd_status.replaceAll("_", " ")}</p>
+                      </div>
+                      <a
+                        className="inline-flex min-h-11 items-center justify-center rounded-md border border-stroke-strong px-ui-3 text-body-s font-semibold text-content hover:bg-surface-muted"
+                        href={ownPayStatementArtifactUrl(statement.id)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        View statement
+                      </a>
+                    </CardContent>
+                  </Card>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
     </div>
   );
 }
