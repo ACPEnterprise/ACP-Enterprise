@@ -358,7 +358,7 @@ async def create_field_hosted_checkout(
         if configuration is None:
             raise PaymentSecurityError("Merchant account is not configured.")
         runtime = MerchantRuntime(settings)
-        provider = runtime.checkout_provider(configuration)
+        provider = await runtime.checkout_provider(configuration)
         if settings.merchant_checkout_return_origin is None:
             raise PaymentSecurityError("Merchant return origin is unavailable.")
         row = await merchant_payment_service.create_checkout(

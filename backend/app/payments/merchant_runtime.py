@@ -1,12 +1,16 @@
 from __future__ import annotations
 
+from collections.abc import Mapping
+from datetime import datetime, timezone
 from pathlib import Path
+from types import MappingProxyType
 
 from app.core.config import Settings
+from app.payments.contracts import HostedPaymentProvider, WebhookVerifier
 from app.payments.errors import PaymentSecurityError
-from app.payments.merchant_provider import (
-    SquareHostedCheckoutProvider,
-    SquareWebhookVerifier,
+from app.payments.merchant_adapters import (
+    MerchantProviderAdapter,
+    default_merchant_adapters,
 )
 from app.payments.models import MerchantAccountConfiguration
 from app.platform.secrets import ProtectedSecretProvider, SecretProviderError
@@ -15,39 +19,53 @@ from app.platform.secrets import ProtectedSecretProvider, SecretProviderError
 class MerchantRuntime:
     """Resolve one tenant merchant binding without exposing secret material."""
 
-    def __init__(self, settings: Settings) -> None:
+    def __init__(
+        self,
+        settings: Settings,
+        adapters: Mapping[str, MerchantProviderAdapter] | None = None,
+    ) -> None:
         self.settings = settings
-
-    def checkout_provider(
-        self, configuration: MerchantAccountConfiguration
-    ) -> SquareHostedCheckoutProvider:
-        self._validate(configuration, require_active=True)
-        material = self._secrets(configuration).read(
-            configuration.api_credential_reference
+        selected = dict(adapters or default_merchant_adapters())
+        if any(name != adapter.name for name, adapter in selected.items()):
+            raise PaymentSecurityError("Merchant adapter registry is invalid.")
+        self.adapters: Mapping[str, MerchantProviderAdapter] = MappingProxyType(
+            selected
         )
-        token = material.values.get("access_token")
-        if not token:
-            raise PaymentSecurityError("Merchant API credential is incomplete.")
-        return SquareHostedCheckoutProvider(
-            access_token=token,
+
+    async def checkout_provider(
+        self, configuration: MerchantAccountConfiguration
+    ) -> HostedPaymentProvider:
+        self._validate(configuration, require_active=True)
+        return await self._adapter(configuration).checkout_provider(
+            custody=self._secrets(configuration),
+            reference=configuration.api_credential_reference,
             environment=configuration.environment,
+            merchant_account=configuration.merchant_account,
+            now=datetime.now(timezone.utc),
         )
 
     def webhook_verifier(
         self, configuration: MerchantAccountConfiguration
-    ) -> SquareWebhookVerifier:
+    ) -> WebhookVerifier:
         self._validate(configuration, require_active=True)
         material = self._secrets(configuration).read(
             configuration.webhook_secret_reference
         )
-        signature_key = material.values.get("signature_key")
-        if not signature_key:
-            raise PaymentSecurityError("Merchant webhook secret is incomplete.")
-        return SquareWebhookVerifier(
-            signature_key=signature_key,
+        return self._adapter(configuration).webhook_verifier(
+            material=material,
             notification_url=configuration.webhook_notification_url,
-            secret_version=str(material.generation),
         )
+
+    def webhook_headers(
+        self,
+        configuration: MerchantAccountConfiguration,
+        headers: Mapping[str, str],
+    ) -> tuple[str, str]:
+        self._validate(configuration, require_active=True)
+        return self._adapter(configuration).webhook_headers(headers)
+
+    def supports_provider(self, provider: str) -> bool:
+        return provider in self.adapters
 
     def credentials_ready(self, configuration: MerchantAccountConfiguration) -> bool:
         try:
@@ -58,8 +76,16 @@ class MerchantRuntime:
             webhook = self._secrets(configuration).read(
                 configuration.webhook_secret_reference
             )
-            if not api.values.get("access_token") or not webhook.values.get(
-                "signature_key"
+            adapter = self._adapter(configuration)
+            if (
+                not adapter.credential_ready(
+                    material=api,
+                    environment=configuration.environment,
+                    merchant_account=configuration.merchant_account,
+                    now=datetime.now(timezone.utc),
+                )
+                or not adapter.webhook_fields <= webhook.values.keys()
+                or any(not webhook.values[field] for field in adapter.webhook_fields)
             ):
                 raise PaymentSecurityError("Merchant credential is incomplete.")
         except (PaymentSecurityError, SecretProviderError):
@@ -71,17 +97,17 @@ class MerchantRuntime:
     ) -> None:
         if not self.settings.merchant_payments_enabled:
             raise PaymentSecurityError("Merchant payments are not enabled.")
-        if (
-            require_active and configuration.status != "active"
-        ) or configuration.provider != "square":
+        if require_active and configuration.status != "active":
             raise PaymentSecurityError("Merchant account is not active.")
-        expected_prefix = f"payments/{configuration.environment}/square/company/"
-        if any(
-            not reference.startswith(expected_prefix)
-            for reference in (
-                configuration.api_credential_reference,
-                configuration.webhook_secret_reference,
-            )
+        if not self.supports_provider(configuration.provider):
+            raise PaymentSecurityError("Merchant provider is not supported.")
+        expected_base = (
+            f"payments/{configuration.environment}/{configuration.provider}/company/"
+            f"{configuration.company_id}"
+        )
+        if (
+            configuration.api_credential_reference != f"{expected_base}/api"
+            or configuration.webhook_secret_reference != f"{expected_base}/webhook"
         ):
             raise PaymentSecurityError("Merchant secret reference scope is invalid.")
         if (
@@ -91,6 +117,14 @@ class MerchantRuntime:
             raise PaymentSecurityError(
                 "Live merchant access is environment restricted."
             )
+
+    def _adapter(
+        self, configuration: MerchantAccountConfiguration
+    ) -> MerchantProviderAdapter:
+        adapter = self.adapters.get(configuration.provider)
+        if adapter is None:
+            raise PaymentSecurityError("Merchant provider is not supported.")
+        return adapter
 
     def _secrets(
         self, configuration: MerchantAccountConfiguration

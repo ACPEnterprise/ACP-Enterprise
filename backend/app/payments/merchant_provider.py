@@ -51,9 +51,7 @@ class SquareHostedCheckoutProvider:
         self._base_url = (
             SQUARE_SANDBOX_API if environment == "sandbox" else SQUARE_PRODUCTION_API
         )
-        self._client = client or httpx.AsyncClient(
-            timeout=httpx.Timeout(30), follow_redirects=False
-        )
+        self._client = client
 
     async def create_checkout(
         self, request: HostedCheckoutRequest
@@ -86,7 +84,8 @@ class SquareHostedCheckoutProvider:
             },
         }
         try:
-            response = await self._client.post(
+            response = await self._request(
+                "POST",
                 f"{self._base_url}/v2/online-checkout/payment-links",
                 headers={
                     "Authorization": f"Bearer {self._token}",
@@ -148,7 +147,8 @@ class SquareHostedCheckoutProvider:
             "payment_id": request.opaque_payment_method,
         }
         try:
-            response = await self._client.post(
+            response = await self._request(
+                "POST",
                 f"{self._base_url}/v2/refunds",
                 headers=self._headers(),
                 json=payload,
@@ -178,7 +178,8 @@ class SquareHostedCheckoutProvider:
 
     async def lookup(self, provider_operation_id: str) -> ProviderResult:
         try:
-            response = await self._client.get(
+            response = await self._request(
+                "GET",
                 f"{self._base_url}/v2/payments/{provider_operation_id}",
                 headers=self._headers(),
             )
@@ -204,6 +205,14 @@ class SquareHostedCheckoutProvider:
             "Content-Type": "application/json",
         }
 
+    async def _request(self, method: str, url: str, **kwargs: Any) -> httpx.Response:
+        if self._client is not None:
+            return await self._client.request(method, url, **kwargs)
+        async with httpx.AsyncClient(
+            timeout=httpx.Timeout(30), follow_redirects=False
+        ) as client:
+            return await client.request(method, url, **kwargs)
+
 
 class SquareWebhookVerifier:
     """Verify the exact raw body before exposing a bounded event projection."""
@@ -214,6 +223,8 @@ class SquareWebhookVerifier:
         signature_key: str,
         notification_url: str,
         secret_version: str,
+        previous_signature_key: str | None = None,
+        previous_secret_version: str | None = None,
     ) -> None:
         parsed = urlparse(notification_url)
         if parsed.scheme != "https" or not parsed.netloc:
@@ -223,6 +234,11 @@ class SquareWebhookVerifier:
         self._key = signature_key.encode()
         self._url = notification_url
         self._version = secret_version
+        self._previous = (
+            (previous_signature_key.encode(), previous_secret_version)
+            if previous_signature_key and previous_secret_version
+            else None
+        )
 
     def verify(
         self,
@@ -233,10 +249,8 @@ class SquareWebhookVerifier:
         merchant_account: str,
     ) -> VerifiedWebhook:
         del timestamp  # Square binds the signature to URL + exact raw body.
-        expected = base64.b64encode(
-            hmac.new(self._key, self._url.encode() + raw_body, hashlib.sha256).digest()
-        ).decode()
-        if not signature or not hmac.compare_digest(expected, signature):
+        matched_version = self._matched_version(raw_body, signature)
+        if matched_version is None:
             raise PaymentSecurityError("Invalid merchant webhook signature.")
         try:
             document = json.loads(raw_body)
@@ -249,6 +263,13 @@ class SquareWebhookVerifier:
             provider_object = _square_event_object(object_wrapper)
         except (json.JSONDecodeError, KeyError, TypeError, ValueError) as error:
             raise PaymentSecurityError("Malformed merchant webhook payload.") from error
+        if (
+            not event_id
+            or event_id == "None"
+            or occurred_at.tzinfo is None
+            or not event_type
+        ):
+            raise PaymentSecurityError("Malformed merchant webhook payload.")
         provider_merchant = str(
             document.get("merchant_id") or provider_object.get("merchant_id") or ""
         )
@@ -262,8 +283,23 @@ class SquareWebhookVerifier:
             occurred_at=occurred_at.astimezone(timezone.utc),
             allowed_evidence=allowed,
             evidence_digest=hashlib.sha256(raw_body).hexdigest(),
-            secret_version=self._version,
+            secret_version=matched_version,
         )
+
+    def _matched_version(self, raw_body: bytes, signature: str) -> str | None:
+        if not signature:
+            return None
+        message = self._url.encode() + raw_body
+        candidates = [(self._key, self._version)]
+        if self._previous is not None:
+            candidates.append(self._previous)
+        for key, version in candidates:
+            expected = base64.b64encode(
+                hmac.new(key, message, hashlib.sha256).digest()
+            ).decode()
+            if version and hmac.compare_digest(expected, signature):
+                return version
+        return None
 
 
 def _square_event_object(wrapper: object) -> dict[str, object]:
@@ -305,6 +341,20 @@ def _allowed_square_evidence(
         evidence["amount_minor"] = str(amount)
     if currency is not None:
         evidence["currency"] = str(currency)
+    if not evidence["provider_operation_id"]:
+        raise PaymentSecurityError("Merchant event identity is unavailable.")
+    if event_type.startswith("payment.") and not evidence["order_id"]:
+        raise PaymentSecurityError("Merchant payment lineage is unavailable.")
+    if amount is not None:
+        try:
+            if isinstance(amount, bool) or int(amount) <= 0:
+                raise ValueError
+        except (TypeError, ValueError) as error:
+            raise PaymentSecurityError("Merchant event amount is invalid.") from error
+    if currency is not None and (
+        not isinstance(currency, str) or len(currency) != 3 or not currency.isupper()
+    ):
+        raise PaymentSecurityError("Merchant event currency is invalid.")
     return evidence
 
 

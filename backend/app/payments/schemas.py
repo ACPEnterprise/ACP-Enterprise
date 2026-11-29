@@ -102,6 +102,7 @@ class MerchantReadinessItem(BaseModel):
 
 
 class MerchantConfigurationInput(BaseModel):
+    provider: str = Field(default="square", pattern=r"^[a-z][a-z0-9_]{1,31}$")
     environment: Literal["sandbox", "production"]
     merchant_account: str = Field(pattern=r"^[A-Za-z0-9_-]{2,120}$")
     location_id: str = Field(pattern=r"^[A-Za-z0-9_-]{2,120}$")

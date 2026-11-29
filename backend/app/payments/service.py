@@ -526,7 +526,6 @@ class PaymentService:
                     (
                         prior.event_type != evidence.event_type,
                         prior.evidence_digest != evidence.evidence_digest,
-                        prior.secret_version != evidence.secret_version,
                         prior.allowed_evidence != evidence.allowed_evidence,
                     )
                 )

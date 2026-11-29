@@ -1,0 +1,43 @@
+{
+    "schema_version": "merchant-provider-admission/v1",
+    "provider": "swipe_pay",
+    "preferred_by_owner": true,
+    "executable_registry_status": "NOT_REGISTERED",
+    "activation_status": "BLOCKED_EXTERNAL_DOCUMENTATION",
+    "reference_implementation": "square",
+    "reference_account_required": false,
+    "known_facts": [],
+    "required_authoritative_evidence": [
+        "official API and hosted-checkout documentation",
+        "sandbox and production API origins",
+        "OAuth authorization, token, refresh, revocation, scope and account-binding contracts",
+        "hosted checkout return and cancellation behavior",
+        "allowed checkout hostnames",
+        "idempotency and retry semantics",
+        "payment, ACH, refund, payout and dispute state machines",
+        "webhook event catalog, signature algorithm, canonical input, headers and timestamp tolerance",
+        "merchant and location identity verification procedure",
+        "PCI responsibility and processor-hosted/tokenized component certification",
+        "sandbox credentials and certification requirements"
+    ],
+    "implemented_provider_neutral_contracts": [
+        "explicit immutable adapter registry",
+        "tenant-and-provider-exact protected secret references",
+        "hosted checkout and post-capture provider protocols",
+        "provider-specific webhook header extraction and verifier factory",
+        "protected OAuth access/refresh token lifecycle with scope, expiry and merchant binding",
+        "compare-and-swap token rotation",
+        "bounded current-and-previous webhook key overlap",
+        "fail-closed secret revocation",
+        "one-megabyte webhook request limit",
+        "adapter conformance injection tests"
+    ],
+    "prohibited_until_admitted": [
+        "inventing endpoints, scopes, headers, signature rules or event mappings",
+        "registering swipe_pay in the executable runtime",
+        "provisioning credentials",
+        "contacting the provider",
+        "creating hosted checkout sessions",
+        "processing or refunding payments"
+    ]
+}
