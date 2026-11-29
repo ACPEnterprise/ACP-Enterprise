@@ -1,0 +1,142 @@
+import base64
+import json
+from datetime import date
+from decimal import Decimal
+from uuid import uuid4
+
+import httpx
+import pytest
+
+from app.accounting.bank_connectivity import AccountKind
+from app.accounting.bank_provider import (
+    BankItemCipher,
+    BankProviderError,
+    PlaidReadOnlyClient,
+)
+from app.accounting.bank_statement_import import parse_statement
+from app.accounting.banking_schemas import BankStatementParseRequest
+
+
+def test_item_token_cipher_is_tenant_bound_and_detects_tampering(tmp_path) -> None:
+    key = b"k" * 32
+    path = tmp_path / "keyring.json"
+    path.write_text(
+        json.dumps(
+            {
+                "active_key_id": "k1",
+                "keys": {"k1": base64.urlsafe_b64encode(key).decode()},
+            }
+        )
+    )
+    cipher = BankItemCipher.from_file(str(path))
+    company_id = uuid4()
+    key_id, nonce, ciphertext, digest = cipher.seal(
+        company_id, "access-production-secret"
+    )
+    assert (
+        cipher.open(
+            company_id, key_id=key_id, nonce=nonce, ciphertext=ciphertext, digest=digest
+        )
+        == "access-production-secret"
+    )
+    with pytest.raises(BankProviderError, match="item_token_authentication_failed"):
+        cipher.open(
+            uuid4(), key_id=key_id, nonce=nonce, ciphertext=ciphertext, digest=digest
+        )
+
+
+@pytest.mark.asyncio
+async def test_link_token_is_read_only_checking_and_requests_730_days() -> None:
+    captured = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(json.loads(request.content))
+        return httpx.Response(200, json={"link_token": "link-sandbox"})
+
+    client = PlaidReadOnlyClient(
+        client_id="client",
+        secret="secret",
+        base_url="https://sandbox.plaid.com",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    token = await client.create_link_token(
+        company_id=uuid4(),
+        user_id=uuid4(),
+        redirect_uri="https://app.example/callback",
+        webhook_uri="https://app.example/webhook",
+        days_requested=730,
+    )
+    assert token == "link-sandbox"
+    assert captured["products"] == ["transactions"]
+    assert captured["transactions"] == {"days_requested": 730}
+    assert captured["account_filters"] == {
+        "depository": {"account_subtypes": ["checking"]}
+    }
+    assert not (
+        {"auth", "transfer", "payment_initiation"}
+        & set(captured["products"] + captured["optional_products"])
+    )
+    assert captured["optional_products"] == ["balance"]
+
+
+@pytest.mark.asyncio
+async def test_balance_adapter_keeps_current_and_available_distinct() -> None:
+    async def handler(_: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "accounts": [
+                    {
+                        "account_id": "a1",
+                        "type": "depository",
+                        "subtype": "checking",
+                        "name": "Operating",
+                        "mask": "1234",
+                        "balances": {
+                            "current": 1000.25,
+                            "available": 875.25,
+                            "iso_currency_code": "USD",
+                        },
+                    }
+                ]
+            },
+        )
+
+    client = PlaidReadOnlyClient(
+        client_id="client",
+        secret="secret",
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+    )
+    accounts = await client.balances("opaque")
+    assert accounts[0].kind is AccountKind.CHECKING
+    assert accounts[0].current_balance == Decimal("1000.25")
+    assert accounts[0].available_balance == Decimal("875.25")
+
+
+def test_chase_csv_gap_import_is_stable_and_transfer_aware() -> None:
+    request = BankStatementParseRequest(
+        statement_identity="Chase 2025-01",
+        format="csv",
+        content="Details,Posting Date,Description,Amount,Type,Balance,Check or Slip #\nDEBIT,01/05/2025,Online Transfer to 9876,-250.00,ACH_DEBIT,750.00,\nCREDIT,01/06/2025,Customer Deposit,400.00,ACH_CREDIT,1150.00,\n",
+    )
+    result = parse_statement(request)
+    assert (result.period_start, result.period_end) == (
+        date(2025, 1, 5),
+        date(2025, 1, 6),
+    )
+    assert result.transactions[0].kind == "transfer"
+    assert result.transactions[0].direction == "outflow"
+    assert result.transactions[1].direction == "inflow"
+    assert all(len(row.source_digest) == 64 for row in result.transactions)
+
+
+def test_qfx_gap_import_preserves_fitid() -> None:
+    content = "<OFX><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20250107120000<TRNAMT>-45.67<FITID>chase-fitid-1<NAME>Capital loan payment<MEMO>Monthly debt service</STMTTRN></BANKTRANLIST></OFX>"
+    result = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="statement.qfx", format="qfx", content=content
+        )
+    )
+    assert result.transactions[0].external_transaction_id == "chase-fitid-1"
+    assert result.transactions[0].amount == Decimal("45.67")
+    assert result.transactions[0].direction == "outflow"

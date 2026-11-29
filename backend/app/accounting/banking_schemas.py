@@ -176,6 +176,14 @@ class BankImportPreviewRequest(BaseModel):
     transactions: tuple[BankTransactionIngest, ...]
 
 
+class BankStatementParseRequest(BaseModel):
+    statement_identity: str = Field(min_length=1, max_length=240)
+    format: Literal["csv", "ofx", "qfx"]
+    content: str = Field(min_length=1, max_length=10_000_000)
+    opening_balance: Decimal | None = None
+    ending_balance: Decimal | None = None
+
+
 class BankImportDisposition(BaseModel):
     source_system: str
     source_identity: str

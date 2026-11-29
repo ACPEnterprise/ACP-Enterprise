@@ -1,10 +1,11 @@
 import { apiClient } from "./client";
-import type { BankSummary, BankTransaction, CashFlow, Drilldown, ImportConfirm, ImportPreview, ImportRequest, MatchReview, Reconciliation, ReconciliationPrepare, ReconciliationPreview } from "../types/banking";
+import type { BankSummary, BankTransaction, CashFlow, Drilldown, ImportConfirm, ImportPreview, ImportRequest, MatchReview, ProviderAccountCoverage, ProviderConnection, ProviderSyncResult, Reconciliation, ReconciliationPrepare, ReconciliationPreview } from "../types/banking";
 
 const root = "/api/v1/accounting/banking";
 export const getBankingSummary = async () => (await apiClient.get<BankSummary[]>(`${root}/summary`)).data;
 export const getBankTransactions = async (accountId: string) => (await apiClient.get<BankTransaction[]>(`${root}/accounts/${accountId}/transactions`)).data;
 export const previewBankImport = async (accountId: string, request: ImportRequest) => (await apiClient.post<ImportPreview>(`${root}/accounts/${accountId}/imports/preview`, request)).data;
+export const parseBankStatement = async (accountId: string, request: { statement_identity: string; format: "csv" | "ofx" | "qfx"; content: string; opening_balance: string | null; ending_balance: string | null }) => (await apiClient.post<ImportRequest>(`${root}/accounts/${accountId}/imports/statement/parse`, request)).data;
 export const confirmBankImport = async (accountId: string, request: ImportRequest, previewDigest: string) => (await apiClient.post<ImportConfirm>(`${root}/accounts/${accountId}/imports/confirm`, { ...request, preview_digest: previewDigest })).data;
 export const getMatchReview = async (accountId?: string) => (await apiClient.get<MatchReview[]>(`${root}/match-review`, { params: accountId ? { bank_account_id: accountId } : {} })).data;
 export const matchBankTransaction = async (accountId: string, transactionId: string) => (await apiClient.post(`${root}/accounts/${accountId}/transactions/${transactionId}/match`)).data;
@@ -16,3 +17,14 @@ export const prepareReconciliation = async (accountId: string, request: Reconcil
 export const submitReconciliation = async (accountId: string, reconciliationId: string, expectedVersion: number) => (await apiClient.post<Reconciliation>(`${root}/accounts/${accountId}/reconciliations/${reconciliationId}/submit`, { expected_version: expectedVersion })).data;
 export const closeReconciliation = async (accountId: string, reconciliationId: string, expectedVersion: number) => (await apiClient.post<Reconciliation>(`${root}/accounts/${accountId}/reconciliations/${reconciliationId}/close`, { expected_version: expectedVersion })).data;
 export const getCashFlow = async (periodStart: string, periodEnd: string) => (await apiClient.get<CashFlow>(`${root}/cash-flow`, { params: { period_start: periodStart, period_end: periodEnd, basis: "posted_cash_movement" } })).data;
+
+const providerRoot = `${root}/provider`;
+export const createBankLinkToken = async () => (await apiClient.post<{ link_token: string }>(`${providerRoot}/link-token`)).data;
+export const exchangeBankPublicToken = async (publicToken: string) => (await apiClient.post<ProviderConnection>(`${providerRoot}/exchange`, { public_token: publicToken })).data;
+export const getBankProviderConnections = async () => (await apiClient.get<ProviderConnection[]>(`${providerRoot}/connections`)).data;
+export const bindBankProviderAccounts = async (connectionId: string, bindings: { provider_account_id: string; bank_account_id: string }[]) => (await apiClient.post<ProviderConnection>(`${providerRoot}/connections/${connectionId}/bindings`, { bindings })).data;
+export const synchronizeBankProvider = async (connectionId: string) => (await apiClient.post<ProviderSyncResult>(`${providerRoot}/connections/${connectionId}/sync`)).data;
+export const getBankProviderCoverage = async (connectionId: string) => (await apiClient.get<ProviderAccountCoverage[]>(`${providerRoot}/connections/${connectionId}/coverage`)).data;
+export const createBankRecoveryLinkToken = async (connectionId: string) => (await apiClient.post<{ link_token: string }>(`${providerRoot}/connections/${connectionId}/recovery-link-token`)).data;
+export const completeBankRecovery = async (connectionId: string) => (await apiClient.post<ProviderConnection>(`${providerRoot}/connections/${connectionId}/recovery-complete`)).data;
+export const revokeBankProviderConnection = async (connectionId: string) => { await apiClient.delete(`${providerRoot}/connections/${connectionId}`); };

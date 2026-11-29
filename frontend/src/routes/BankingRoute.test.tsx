@@ -27,6 +27,16 @@ vi.mock("../api/banking", () => ({
   submitReconciliation: vi.fn(),
   closeReconciliation: vi.fn(),
   getCashFlow: vi.fn(),
+  parseBankStatement: vi.fn(),
+  createBankLinkToken: vi.fn(),
+  exchangeBankPublicToken: vi.fn(),
+  getBankProviderConnections: vi.fn(),
+  getBankProviderCoverage: vi.fn(),
+  bindBankProviderAccounts: vi.fn(),
+  synchronizeBankProvider: vi.fn(),
+  createBankRecoveryLinkToken: vi.fn(),
+  completeBankRecovery: vi.fn(),
+  revokeBankProviderConnection: vi.fn(),
 }));
 
 const transaction = {
@@ -102,6 +112,7 @@ describe("BankingRoute", () => {
     currentUserId = "preparer-user";
     deniedPermission = "";
     vi.clearAllMocks();
+    vi.mocked(banking.getBankProviderConnections).mockResolvedValue([]);
     vi.mocked(banking.getBankingSummary).mockResolvedValue([
       {
         account: {
