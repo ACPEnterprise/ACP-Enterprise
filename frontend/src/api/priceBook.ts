@@ -120,6 +120,8 @@ export async function createCommercialSnapshot(
     idempotency_key: string;
     option_group_id?: string;
     option_id?: string;
+    custom_unit_price?: string;
+    custom_price_reason?: string;
   },
 ): Promise<PriceBookSnapshot> {
   return (

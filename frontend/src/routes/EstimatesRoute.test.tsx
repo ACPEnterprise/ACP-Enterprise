@@ -150,6 +150,7 @@ vi.mock("../api/priceBook", () => ({
         code: "HEAT-1",
         name: "Heating service",
         customer_description: "Heating service",
+        pricing_method: "flat_rate",
         status: "active",
         current_version_id: "version-1",
       },
@@ -201,7 +202,48 @@ describe("EstimatesRoute", () => {
     vi.mocked(estimatesApi.createEstimate).mockReset();
     vi.mocked(estimatesApi.listEstimates).mockClear();
     vi.mocked(estimatesApi.getEstimate).mockClear();
-    vi.mocked(priceBookApi.getPriceBook).mockClear();
+    vi.mocked(priceBookApi.getPriceBook).mockReset().mockResolvedValue({
+      categories: [
+        { id: "category-1", code: "DRAIN", name: "Drain Cleaning", status: "active" },
+      ],
+      tax_classifications: [],
+      option_groups: [
+        { id: "group-1", code: "CHOICE", name: "Good / Better / Best", status: "active" },
+      ],
+      options: [
+        {
+          id: "option-1",
+          option_group_id: "group-1",
+          service_item_id: "service-1",
+          label: "Better",
+          position: 2,
+        },
+      ],
+      service_items: [
+        {
+          id: "service-1",
+          code: "HEAT-1",
+          name: "Heating service",
+          customer_description: "Heating service",
+          pricing_method: "flat_rate",
+          status: "active",
+          current_version_id: "version-1",
+        },
+      ],
+      versions: [
+        {
+          id: "version-1",
+          service_item_id: "service-1",
+          status: "active",
+          currency: "USD",
+          unit_price: "149.00",
+        },
+      ],
+      total_service_items: 1,
+      limit: 500,
+      offset: 0,
+      costs_visible: false,
+    } as never);
     vi.mocked(priceBookApi.createCommercialSnapshot).mockClear();
   });
   it("fails closed without read permission", () => {
@@ -373,7 +415,7 @@ describe("EstimatesRoute", () => {
     await screen.findByRole("option", {
       name: "HEAT-1 · Heating service · $149.00",
     });
-    fireEvent.change(await screen.findByLabelText("Price Book service"), {
+    fireEvent.change(screen.getByLabelText("Price Book service"), {
       target: { value: "service-1" },
     });
     fireEvent.change(screen.getByLabelText("Proposal title"), {
@@ -411,6 +453,74 @@ describe("EstimatesRoute", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Add another service" }));
     expect(screen.getByText(/Better · Heating service/)).toBeVisible();
+  });
+
+  it("binds an authorized custom price and reason to the estimate snapshot", async () => {
+    permissions = new Set([
+      "COMPANY_ESTIMATE_READ",
+      "COMPANY_ESTIMATE_MANAGE",
+      "COMPANY_PRICE_BOOK_READ",
+      "COMPANY_CUSTOMER_READ",
+    ]);
+    vi.mocked(priceBookApi.getPriceBook).mockResolvedValue({
+      categories: [],
+      tax_classifications: [],
+      option_groups: [],
+      options: [],
+      service_items: [
+        {
+          id: "custom-service-1",
+          code: "CUSTOM-1",
+          name: "Custom field scope",
+          customer_description: "Approved custom field scope",
+          pricing_method: "custom",
+          status: "active",
+          current_version_id: "custom-version-1",
+        },
+      ],
+      versions: [
+        {
+          id: "custom-version-1",
+          service_item_id: "custom-service-1",
+          status: "active",
+          currency: "USD",
+          unit_price: "0.00",
+        },
+      ],
+      total_service_items: 1,
+      limit: 500,
+      offset: 0,
+      costs_visible: false,
+    } as never);
+    vi.mocked(estimatesApi.createEstimate).mockResolvedValue({
+      id: "estimate-custom",
+    } as never);
+    renderRoute();
+    fireEvent.change(screen.getByLabelText("Estimate Customer"), {
+      target: { value: "customer-1" },
+    });
+    await screen.findByRole("option", {
+      name: "CUSTOM-1 · Custom field scope · $0.00",
+    });
+    fireEvent.change(screen.getByLabelText("Price Book service"), {
+      target: { value: "custom-service-1" },
+    });
+    fireEvent.change(screen.getByLabelText("Custom line selling price"), {
+      target: { value: "225.00" },
+    });
+    fireEvent.change(screen.getByLabelText("Custom price reason"), {
+      target: { value: "Job-specific access conditions" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save estimate" }));
+    await waitFor(() =>
+      expect(priceBookApi.createCommercialSnapshot).toHaveBeenCalledWith(
+        "custom-service-1",
+        expect.objectContaining({
+          custom_unit_price: "225.00",
+          custom_price_reason: "Job-specific access conditions",
+        }),
+      ),
+    );
   });
 
   it("preserves staged services while searching for another line", async () => {

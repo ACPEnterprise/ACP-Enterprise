@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Search } from "lucide-react";
 import { Link } from "react-router";
 
@@ -16,16 +16,17 @@ export function HistoricalCustomerSearch({
 }) {
   const [input, setInput] = useState("");
   const [localQuery, setLocalQuery] = useState("");
-  const [offset, setOffset] = useState(0);
-  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
   const query = controlledQuery ?? localQuery;
+  const [page, setPage] = useState({ query, offset: 0 });
+  const [selection, setSelection] = useState<{
+    query: string;
+    sourceId: string | null;
+  }>({ query, sourceId: null });
+  const offset = page.query === query ? page.offset : 0;
+  const selectedSourceId =
+    selection.query === query ? selection.sourceId : null;
   const search = useHcpHistoricalCustomerSearch(query, offset);
   const history = useHcpCustomerSourceHistoryBySource(selectedSourceId);
-
-  useEffect(() => {
-    setOffset(0);
-    setSelectedSourceId(null);
-  }, [query]);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -70,7 +71,7 @@ export function HistoricalCustomerSearch({
                     <span className="mt-1 block text-sm text-content-muted">{item.primary_location ?? "Location unavailable in source evidence"}</span>
                   </Link>
                 ) : (
-                  <button className="block min-h-11 w-full text-left" type="button" onClick={() => setSelectedSourceId(item.source_customer_id)}>
+                  <button className="block min-h-11 w-full text-left" type="button" onClick={() => setSelection({ query, sourceId: item.source_customer_id })}>
                     <span className="flex flex-wrap items-center gap-2"><strong>{item.display_name}</strong><Badge variant="information">Customer</Badge>{standalone && <span className="sr-only">OLDER HISTORY</span>}</span>
                     <span className="mt-1 block text-sm text-content-muted">{item.primary_location ?? "Location unavailable in source evidence"}</span>
                   </button>
@@ -81,8 +82,8 @@ export function HistoricalCustomerSearch({
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-content-muted">
             <span>{search.data.match_count.toLocaleString()} source-backed customer records available</span>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" disabled={offset === 0} onClick={() => setOffset((value) => Math.max(0, value - 20))}>Previous</Button>
-              <Button type="button" variant="outline" disabled={!search.data.limited} onClick={() => setOffset((value) => value + 20)}>More customers</Button>
+              <Button type="button" variant="outline" disabled={offset === 0} onClick={() => setPage({ query, offset: Math.max(0, offset - 20) })}>Previous</Button>
+              <Button type="button" variant="outline" disabled={!search.data.limited} onClick={() => setPage({ query, offset: offset + 20 })}>More customers</Button>
             </div>
           </div>
         </div>

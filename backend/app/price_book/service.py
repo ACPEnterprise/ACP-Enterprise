@@ -22,7 +22,7 @@ from app.platform.idempotency.reliability import (
     mutation_reliability_service,
 )
 from app.platform.permissions.authorization import AuthorizationContext
-from app.platform.permissions.codes import PriceBookPermission
+from app.platform.permissions.codes import EstimatePermission, PriceBookPermission
 
 from .errors import PriceBookConflict, PriceBookNotFound, PriceBookValidation
 from .models import (
@@ -1546,6 +1546,14 @@ class PriceBookService:
                     or existing.snapshot_data.get("option_id")
                     != (str(payload.option_id) if payload.option_id else None)
                     or existing.snapshot_data.get("historical") != payload.historical
+                    or existing.snapshot_data.get("custom_unit_price")
+                    != (
+                        str(payload.custom_unit_price)
+                        if payload.custom_unit_price is not None
+                        else None
+                    )
+                    or existing.snapshot_data.get("custom_price_reason")
+                    != payload.custom_price_reason
                 ):
                     raise PriceBookConflict(
                         "Idempotency key was already used for a different snapshot request."
@@ -1562,6 +1570,15 @@ class PriceBookService:
                 item.branch_id is not None and item.branch_id != payload.branch_id
             ):
                 raise PriceBookNotFound("Eligible service item was not found.")
+            if payload.custom_unit_price is not None:
+                if item.pricing_method != "custom":
+                    raise PriceBookValidation(
+                        "A custom selling price is permitted only for a custom-priced item."
+                    )
+                if not context.has_permission(EstimatePermission.MANAGE):
+                    raise PriceBookValidation(
+                        "Estimate management authority is required for custom pricing."
+                    )
             if (payload.option_group_id is None) != (payload.option_id is None):
                 raise PriceBookValidation(
                     "Option group and option must be supplied together."
@@ -1637,9 +1654,14 @@ class PriceBookService:
                     )
                 ).all()
             )
-            extended = (
-                Decimal(payload.quantity) * Decimal(version.unit_price)
-            ).quantize(Decimal("0.01"), rounding=ROUND_HALF_EVEN)
+            applied_unit_price = (
+                payload.custom_unit_price
+                if payload.custom_unit_price is not None
+                else version.unit_price
+            )
+            extended = (Decimal(payload.quantity) * applied_unit_price).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_EVEN
+            )
             data: dict[str, object] = {
                 "service_item_id": str(item.id),
                 "price_version_id": str(version.id),
@@ -1650,7 +1672,14 @@ class PriceBookService:
                 "image_reference": item.image_reference,
                 "description": item.customer_description,
                 "quantity": str(payload.quantity),
-                "unit_price": str(version.unit_price),
+                "unit_price": str(applied_unit_price),
+                "source_unit_price": str(version.unit_price),
+                "custom_unit_price": (
+                    str(payload.custom_unit_price)
+                    if payload.custom_unit_price is not None
+                    else None
+                ),
+                "custom_price_reason": payload.custom_price_reason,
                 "extended_amount": str(extended),
                 "currency": version.currency,
                 "rounding_mode": version.rounding_mode,
@@ -1692,7 +1721,7 @@ class PriceBookService:
                 service_item_id=item.id,
                 price_version_id=version.id,
                 quantity=payload.quantity,
-                unit_price=version.unit_price,
+                unit_price=applied_unit_price,
                 extended_amount=extended,
                 currency=version.currency,
                 effective_at=payload.effective_at,
