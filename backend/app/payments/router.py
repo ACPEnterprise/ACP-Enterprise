@@ -2,7 +2,7 @@ from datetime import date, datetime, timezone
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -166,6 +166,9 @@ async def configure_merchant_account(
     """Bind non-secret merchant metadata to deterministic protected references."""
     if settings.merchant_checkout_return_origin is None:
         raise _error(PaymentSecurityError("Merchant runtime origin is unavailable."))
+    runtime = MerchantRuntime(settings)
+    if not runtime.supports_provider(payload.provider):
+        raise _error(PaymentSecurityError("Merchant provider is not supported."))
     methods = sorted(set(payload.accepted_methods))
     if not methods:
         raise _error(PaymentConflict("At least one payment method is required."))
@@ -173,7 +176,7 @@ async def configure_merchant_account(
         configuration = await session.scalar(
             select(MerchantAccountConfiguration).where(
                 MerchantAccountConfiguration.company_id == context.company.id,
-                MerchantAccountConfiguration.provider == "square",
+                MerchantAccountConfiguration.provider == payload.provider,
                 MerchantAccountConfiguration.environment == payload.environment,
                 MerchantAccountConfiguration.status.in_(("pending", "active")),
             )
@@ -181,12 +184,13 @@ async def configure_merchant_account(
         if configuration is None:
             configuration_id = uuid4()
             base_reference = (
-                f"payments/{payload.environment}/square/company/{context.company.id}"
+                f"payments/{payload.environment}/{payload.provider}/company/"
+                f"{context.company.id}"
             )
             configuration = MerchantAccountConfiguration(
                 id=configuration_id,
                 company_id=context.company.id,
-                provider="square",
+                provider=payload.provider,
                 environment=payload.environment,
                 merchant_account=payload.merchant_account,
                 location_id=payload.location_id,
@@ -216,7 +220,6 @@ async def configure_merchant_account(
                     "Existing merchant binding must be disabled before replacement."
                 )
             )
-    runtime = MerchantRuntime(settings)
     ready = runtime.credentials_ready(configuration)
     if ready and configuration.status != "active":
         async with session.begin():
@@ -262,7 +265,7 @@ async def create_hosted_checkout(
         raise _error(PaymentSecurityError("Merchant account is not configured."))
     runtime = MerchantRuntime(settings)
     try:
-        provider = runtime.checkout_provider(configuration)
+        provider = await runtime.checkout_provider(configuration)
         if settings.merchant_checkout_return_origin is None:
             raise PaymentSecurityError("Merchant return origin is unavailable.")
         row = await merchant_payment_service.create_checkout(
@@ -291,9 +294,6 @@ async def receive_merchant_webhook(
     configuration_id: UUID,
     request: Request,
     session: Session,
-    signature: Annotated[
-        str | None, Header(alias="X-Square-HmacSha256-Signature")
-    ] = None,
 ) -> None:
     # Company identity is part of the provider-registered URL. It provides only
     # an initial RLS boundary; no mutation occurs until the protected secret has
@@ -310,15 +310,14 @@ async def receive_merchant_webhook(
     if configuration is None:
         raise _not_found()
     try:
-        evidence = (
-            MerchantRuntime(settings)
-            .webhook_verifier(configuration)
-            .verify(
-                raw_body=await request.body(),
-                signature=signature or "",
-                timestamp="",
-                merchant_account=configuration.merchant_account,
-            )
+        runtime = MerchantRuntime(settings)
+        signature, timestamp = runtime.webhook_headers(configuration, request.headers)
+        raw_body = await _bounded_webhook_body(request)
+        evidence = runtime.webhook_verifier(configuration).verify(
+            raw_body=raw_body,
+            signature=signature,
+            timestamp=timestamp,
+            merchant_account=configuration.merchant_account,
         )
         reference_kind: str | None = None
         provider_reference_id: str | None = None
@@ -481,14 +480,17 @@ async def refund_receipt(
                 await merchant_payment_service.active_configuration(
                     session, context.company.id
                 )
-                if intent is not None and intent.provider == "square"
+                if intent is not None
                 else None
             )
-        if intent is not None and intent.provider == "square":
-            if configuration is None:
+        if intent is not None and intent.provider != payment_service.provider.name:
+            if configuration is None or (
+                configuration.provider != intent.provider
+                or configuration.merchant_account != intent.merchant_account
+            ):
                 raise PaymentSecurityError("Merchant account is not configured.")
             service = PaymentService(
-                MerchantRuntime(settings).checkout_provider(configuration),
+                await MerchantRuntime(settings).checkout_provider(configuration),
                 configuration.merchant_account,
             )
         return RefundItem.model_validate(
@@ -504,6 +506,23 @@ async def refund_receipt(
         )
     except PaymentError as exc:
         raise _error(exc) from exc
+
+
+async def _bounded_webhook_body(request: Request, limit: int = 1_048_576) -> bytes:
+    content_length = request.headers.get("content-length")
+    try:
+        if content_length is not None and int(content_length) > limit:
+            raise PaymentSecurityError("Merchant webhook payload is too large.")
+    except ValueError as error:
+        raise PaymentSecurityError(
+            "Merchant webhook content length is invalid."
+        ) from error
+    body = bytearray()
+    async for chunk in request.stream():
+        body.extend(chunk)
+        if len(body) > limit:
+            raise PaymentSecurityError("Merchant webhook payload is too large.")
+    return bytes(body)
 
 
 @router.post(
@@ -543,7 +562,7 @@ async def reconcile_settlement(
         if configuration is None:
             raise PaymentSecurityError("Merchant account is not configured.")
         service = PaymentService(
-            MerchantRuntime(settings).checkout_provider(configuration),
+            await MerchantRuntime(settings).checkout_provider(configuration),
             configuration.merchant_account,
         )
         row = await service.record_settlement(

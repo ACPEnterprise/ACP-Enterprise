@@ -223,3 +223,61 @@ def test_square_webhook_verifies_raw_body_url_merchant_and_bounded_evidence() ->
             timestamp="",
             merchant_account="another-merchant",
         )
+
+    rotated = SquareWebhookVerifier(
+        signature_key="synthetic-new-key",
+        notification_url=url,
+        secret_version="8",
+        previous_signature_key=key,
+        previous_secret_version="7",
+    )
+    overlap = rotated.verify(
+        raw_body=body,
+        signature=signature,
+        timestamp="",
+        merchant_account="merchant-synthetic",
+    )
+    assert overlap.secret_version == "7"
+
+
+def test_square_webhook_rejects_missing_lineage_and_invalid_money() -> None:
+    key = "synthetic-signature-key"
+    url = "https://example.test/webhook"
+    verifier = SquareWebhookVerifier(
+        signature_key=key, notification_url=url, secret_version="1"
+    )
+    for payment in (
+        {
+            "id": "payment",
+            "merchant_id": "merchant",
+            "status": "COMPLETED",
+            "amount_money": {"amount": 100, "currency": "USD"},
+        },
+        {
+            "id": "payment",
+            "merchant_id": "merchant",
+            "order_id": "order",
+            "status": "COMPLETED",
+            "amount_money": {"amount": -1, "currency": "usd"},
+        },
+    ):
+        body = json.dumps(
+            {
+                "merchant_id": "merchant",
+                "event_id": "event",
+                "type": "payment.updated",
+                "created_at": "2026-11-28T12:00:00Z",
+                "data": {"object": {"payment": payment}},
+            },
+            separators=(",", ":"),
+        ).encode()
+        signature = base64.b64encode(
+            hmac.new(key.encode(), url.encode() + body, hashlib.sha256).digest()
+        ).decode()
+        with pytest.raises(PaymentSecurityError):
+            verifier.verify(
+                raw_body=body,
+                signature=signature,
+                timestamp="",
+                merchant_account="merchant",
+            )

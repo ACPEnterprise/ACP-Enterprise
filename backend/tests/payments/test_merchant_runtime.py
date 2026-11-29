@@ -1,4 +1,6 @@
 from pathlib import Path
+from types import SimpleNamespace
+from typing import cast
 from uuid import UUID, uuid4
 
 import pytest
@@ -10,26 +12,34 @@ from app.platform.secrets import ProtectedSecretProvider
 
 
 def configuration(
-    company_id: UUID, *, status: str = "pending", environment: str = "sandbox"
+    company_id: UUID,
+    *,
+    status: str = "pending",
+    environment: str = "sandbox",
+    provider: str = "square",
 ) -> MerchantAccountConfiguration:
-    prefix = f"payments/{environment}/square/company/{company_id}"
-    return MerchantAccountConfiguration(
-        company_id=company_id,
-        provider="square",
-        environment=environment,
-        merchant_account="merchant-synthetic",
-        location_id="location-synthetic",
-        api_credential_reference=f"{prefix}/api",
-        webhook_secret_reference=f"{prefix}/webhook",
-        webhook_notification_url=(
-            "https://example.test/api/v1/payments/webhooks/company/config"
+    prefix = f"payments/{environment}/{provider}/company/{company_id}"
+    return cast(
+        MerchantAccountConfiguration,
+        SimpleNamespace(
+            company_id=company_id,
+            provider=provider,
+            environment=environment,
+            merchant_account="merchant-synthetic",
+            location_id="location-synthetic",
+            api_credential_reference=f"{prefix}/api",
+            webhook_secret_reference=f"{prefix}/webhook",
+            webhook_notification_url=(
+                "https://example.test/api/v1/payments/webhooks/company/config"
+            ),
+            accepted_methods=["card", "ach"],
+            status=status,
         ),
-        accepted_methods=["card", "ach"],
-        status=status,
     )
 
 
-def test_runtime_requires_protected_readback_before_active_provider(
+@pytest.mark.asyncio
+async def test_runtime_requires_protected_readback_before_active_provider(
     tmp_path: Path,
 ) -> None:
     company_id = uuid4()
@@ -63,10 +73,10 @@ def test_runtime_requires_protected_readback_before_active_provider(
     )
     assert runtime.credentials_ready(pending)
     with pytest.raises(PaymentSecurityError):
-        runtime.checkout_provider(pending)
+        await runtime.checkout_provider(pending)
 
     active = configuration(company_id, status="active")
-    assert runtime.checkout_provider(active).name == "square"
+    assert (await runtime.checkout_provider(active)).name == "square"
     assert runtime.webhook_verifier(active) is not None
     assert all(
         path.stat().st_mode & 0o077 == 0
@@ -74,7 +84,8 @@ def test_runtime_requires_protected_readback_before_active_provider(
     )
 
 
-def test_runtime_rejects_production_merchant_in_test(tmp_path: Path) -> None:
+@pytest.mark.asyncio
+async def test_runtime_rejects_production_merchant_in_test(tmp_path: Path) -> None:
     settings = Settings(
         environment="test",
         merchant_payments_enabled=True,
@@ -85,4 +96,31 @@ def test_runtime_rejects_production_merchant_in_test(tmp_path: Path) -> None:
     row = configuration(uuid4(), status="active", environment="production")
     assert not MerchantRuntime(settings).credentials_ready(row)
     with pytest.raises(PaymentSecurityError):
-        MerchantRuntime(settings).checkout_provider(row)
+        await MerchantRuntime(settings).checkout_provider(row)
+
+
+@pytest.mark.asyncio
+async def test_runtime_rejects_cross_company_and_unknown_provider_references(
+    tmp_path: Path,
+) -> None:
+    company_id = uuid4()
+    runtime = MerchantRuntime(
+        Settings(
+            environment="test",
+            merchant_payments_enabled=True,
+            merchant_runtime_root=str(tmp_path / "runtime"),
+            merchant_repository_root=str(Path.cwd()),
+            merchant_checkout_return_origin="https://example.test",
+        )
+    )
+    foreign = configuration(company_id, status="active")
+    foreign.api_credential_reference = f"payments/sandbox/square/company/{uuid4()}/api"
+    assert not runtime.credentials_ready(foreign)
+    with pytest.raises(PaymentSecurityError):
+        await runtime.checkout_provider(foreign)
+
+    unknown = configuration(company_id, status="active", provider="swipe_pay")
+    assert not runtime.supports_provider("swipe_pay")
+    assert not runtime.credentials_ready(unknown)
+    with pytest.raises(PaymentSecurityError):
+        await runtime.checkout_provider(unknown)

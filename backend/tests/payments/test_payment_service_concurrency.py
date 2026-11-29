@@ -804,12 +804,23 @@ async def test_webhook_contradiction_persists_one_reconciliation_exception(
         )
     assert replay.id == first.id
 
+    # Secret-generation provenance may change during bounded key overlap; the
+    # provider's signed economic event is still an exact replay.
+    async with factory() as session:
+        rotated_replay = await service.record_webhook(
+            session,
+            company.id,
+            "deterministic_fake",
+            replace(evidence, secret_version="v2"),
+        )
+    assert rotated_replay.id == first.id
+
     contradiction = replace(
         evidence,
         event_type="payment.refunded",
         allowed_evidence={"amount": "26.00", "currency": "USD"},
         evidence_digest="0" * 64,
-        secret_version="v2",
+        secret_version="v3",
     )
     for _ in range(2):
         async with factory() as session:

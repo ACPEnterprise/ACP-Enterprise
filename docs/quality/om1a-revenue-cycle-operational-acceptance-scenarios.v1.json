@@ -1,0 +1,71 @@
+{
+    "schema_version": "revenue-cycle-operational-acceptance/v1",
+    "candidate_base": "2d7a3e05d595886943e6b56cd9f71c91c3a9525d",
+    "execution_authority": "Laptop Master protected acceptance only",
+    "external_money_movement": false,
+    "required_roles": [
+        "CSR",
+        "ESTIMATE_MANAGE",
+        "INVOICE_MANAGE",
+        "PAYMENT_COLLECT",
+        "PAYMENT_REFUND",
+        "FINANCE_RECONCILE",
+        "TECHNICIAN"
+    ],
+    "scenarios": [
+        {
+            "id": "RESIDENTIAL-SERVICE-01",
+            "workflow": "residential_service",
+            "steps": [
+                "create customer, location and job",
+                "select active immutable price-book revision and retain snapshot digest",
+                "prepare Good/Better/Best estimate options plus governed custom line",
+                "capture customer approval and signature evidence",
+                "convert accepted option once without duplicate entry",
+                "issue deposit or final invoice",
+                "record synthetic partial manual payment and receipt",
+                "verify open balance and balanced accounting posting preview"
+            ]
+        },
+        {
+            "id": "COMMERCIAL-SERVICE-01",
+            "workflow": "commercial_service",
+            "steps": [
+                "create contract-referenced estimate with approved commercial terms",
+                "freeze estimate language and price snapshots",
+                "issue progress invoice and additional-work change order",
+                "record multiple synthetic payments",
+                "verify overdue and partial-payment states",
+                "verify receipt, credit/refund authority and reconciliation preview"
+            ]
+        },
+        {
+            "id": "NEW-CONSTRUCTION-01",
+            "workflow": "new_construction",
+            "steps": [
+                "create optioned estimate tied to customer, location and job",
+                "approve governed scope and preserve revision history",
+                "issue deposit, sequenced progress and final invoices",
+                "reject duplicate billing sequence and contradictory replay",
+                "record synthetic payment evidence",
+                "verify final balance, documents and accounting preview"
+            ]
+        }
+    ],
+    "cross_scenario_gates": [
+        "fresh authenticated browser sessions at desktop, tablet and mobile widths",
+        "positive authorized access and negative role denial",
+        "cross-tenant read and write denial",
+        "persistence after refresh, logout, login and application restart",
+        "immutable price, language, approval, invoice and receipt evidence",
+        "idempotent estimate conversion, invoice creation, payment and refund commands",
+        "no provider call when merchant processing is disabled",
+        "no accounting posting or external communication without separate authority",
+        "exact application SHA, schema head, protected configuration and rollback receipt"
+    ],
+    "commission_boundary": {
+        "automatic_entitlement": false,
+        "reason": "No approved employee attribution, commission basis, timing, split or reversal policy exists.",
+        "required_future_contract": "An approved payment-to-job-to-employee evidence adapter producing immutable ApprovedAdditionalEarning evidence, including refund and chargeback supersession."
+    }
+}

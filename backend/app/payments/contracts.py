@@ -87,6 +87,10 @@ class HostedCheckoutProvider(Protocol):
     ) -> HostedCheckoutResult: ...
 
 
+class HostedPaymentProvider(PaymentProvider, HostedCheckoutProvider, Protocol):
+    """Provider that supports hosted checkout and post-capture operations."""
+
+
 @dataclass(frozen=True, slots=True)
 class CreateHostedCheckout:
     company_id: UUID
