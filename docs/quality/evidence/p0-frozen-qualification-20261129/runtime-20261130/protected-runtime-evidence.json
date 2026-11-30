@@ -1,0 +1,75 @@
+{
+  "application_archive_sha256": "93a72021affb91e58e6b40c93976918f16cf760748b05136eaf469715dd5f629",
+  "artifact_id": 15330631574,
+  "artifact_manifest_canonical_sha256": "74bcfa9288f31da66afcaca53e8f4a00f2a3ceae9577f694c168ec678777bdc1",
+  "artifact_packaging_findings": [
+    "application archive omits backend/alembic.ini required by the backend image health check and migration command",
+    "application archive omits frontend build metadata and nginx.preview.conf required by the frontend Dockerfile",
+    "candidate checkout supplied these unchanged, candidate-bound files read-only for the isolated build"
+  ],
+  "artifact_zip_sha256": "7bae94f9a3f9230a4b63041adefb87d6a0c22294d074275bdd3977e78dfbf587",
+  "authentication": {
+    "browser_acceptance": "BLOCKED_PENDING_SECURE_IDENTITY_PROVISION_OR_RESET",
+    "leanne_identity_present": false,
+    "normal_owner_identity_present": false,
+    "present_identity_status": "active",
+    "present_isolated_identity": "mifo66@gmail.com"
+  },
+  "backend_image_id": "sha256:16eb968513f61cdf0caf1124c750ea71175dd20abfd53c42fafeae21f51d8cec",
+  "backend_url": "http://127.0.0.1:28200",
+  "baseline_backup": {
+    "mode": "0600",
+    "sha256": "a78f13e6556d1955707eaf43e0b445809c9e1c4ad60e3d91359737c6f62544f8"
+  },
+  "candidate_backup": {
+    "mode": "0600",
+    "sha256": "e15799be6f2da691ed79ba90e0fb69d89b3fdf97cadc326c88aff857695a1427"
+  },
+  "candidate_sha": "add2f4d66b10c8741a39d88b15635ed1f009594c",
+  "ci_run": 46311462881,
+  "contract": "p0-protected-acceptance-runtime/v1",
+  "database": "acp_application_acceptance",
+  "database_role": {
+    "bypass_rls": false,
+    "name": "acp_app",
+    "superuser": false
+  },
+  "external_mutation": false,
+  "frontend_acceptance_edge_image_id": "sha256:0bfe78ff8b93a52289b63c24b58e1495a52c6a1c3e3a6bd5393f1adf22e44451",
+  "frontend_image_id": "sha256:bf4f6ecdf9c3334fb81a7a739a1a12bcac19e1190242e8964a511470b5c868e8",
+  "live_deployment": false,
+  "protected_mounts": {
+    "attachment_manifest_sha256": "78c10134808cb65327cc8a2d3f31127a8270123febd745969b65036ee5183f3d",
+    "media_files_observed": 5428,
+    "media_size_observed": "22G",
+    "mount_mode": "read-only",
+    "runtime_identity": "uid=100 gid=101",
+    "source_manifest_sha256": "114c6c90848e409df4c964d79a8589c0ea7299ad267bdb56287ddd178477185b"
+  },
+  "restore_rehearsal": {
+    "baseline": {
+      "counts": {
+        "companies": 1,
+        "customers": 5147,
+        "jobs": 1203
+      },
+      "head": "x3y5z7a9c1e4"
+    },
+    "candidate": {
+      "counts": {
+        "companies": 1,
+        "customers": 5147,
+        "jobs": 1203
+      },
+      "head": "d9f5h7j1l3n5"
+    }
+  },
+  "rls": {
+    "forced_tables": 415,
+    "rls_tables": 415
+  },
+  "runtime_url": "http://127.0.0.1:28205/",
+  "schema_baseline": "x3y5z7a9c1e4",
+  "schema_candidate": "d9f5h7j1l3n5",
+  "tooling_archive_sha256": "99257dcc5a8eaa136731ce5689669965288a0a41fe5e77338d22ddffc352023d"
+}
