@@ -165,6 +165,7 @@ async def hcp_customer_source_history(
         result = project_customer_source_history(
             Path(settings.hcp_source4_evidence_root),
             source_customer_id=next(iter(source_ids)),
+            expected_company_id=str(context.company.id),
             attachment_root=(
                 Path(settings.hcp_historical_attachment_root)
                 if settings.hcp_historical_attachment_root
@@ -197,6 +198,7 @@ async def hcp_historical_customer_search(
             query=query,
             limit=limit,
             offset=offset,
+            expected_company_id=str(context.company.id),
         )
     except HcpCustomerSourceHistoryError as error:
         code = (
@@ -276,6 +278,7 @@ async def hcp_customer_history_by_source(
         result = project_customer_source_history(
             Path(settings.hcp_source4_evidence_root),
             source_customer_id=source_customer_id,
+            expected_company_id=str(context.company.id),
             attachment_root=(
                 Path(settings.hcp_historical_attachment_root)
                 if settings.hcp_historical_attachment_root
@@ -296,9 +299,24 @@ async def hcp_source_history_attachment(
     context: CustomerRead,
 ) -> Response:
     """Serve only a recovered, source-indexed body from protected custody."""
-    del context
     if not settings.hcp_historical_attachment_root:
         return _history_unavailable()
+    source_root = (
+        Path(settings.hcp_source4_evidence_root)
+        if settings.hcp_source4_evidence_root
+        else None
+    )
+    if source_root is None:
+        return _history_unavailable()
+    source_manifest_path = source_root / "acquisition-package-manifest.json"
+    if not source_manifest_path.is_file():
+        source_manifest_path = source_root / "current-source-manifest.json"
+    try:
+        source_manifest = json.loads(source_manifest_path.read_bytes())
+        if str(source_manifest.get("company_id") or "") != str(context.company.id):
+            return _history_unavailable(status.HTTP_403_FORBIDDEN)
+    except (OSError, ValueError, TypeError):
+        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
     custody = Path(settings.hcp_historical_attachment_root).resolve()
     manifest_path = custody / "attachment-custody-manifest.json"
     if not manifest_path.is_file():

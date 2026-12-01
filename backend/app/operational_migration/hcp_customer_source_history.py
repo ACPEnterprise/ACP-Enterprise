@@ -16,6 +16,13 @@ class HcpCustomerSourceHistoryError(ValueError):
     pass
 
 
+def _validate_manifest_scope(
+    manifest: Mapping[str, Any], expected_company_id: str | None
+) -> None:
+    if expected_company_id is not None and str(manifest.get("company_id") or "") != str(expected_company_id):
+        raise HcpCustomerSourceHistoryError("source_package_company_mismatch")
+
+
 def _job_details(root: Path) -> dict[str, dict[str, Any]]:
     details: dict[str, dict[str, Any]] = {}
     for path in sorted((root / "raw" / "job-details").glob("*.json")):
@@ -211,6 +218,7 @@ def project_customer_source_history(
     *,
     source_customer_id: str,
     attachment_root: Path | None = None,
+    expected_company_id: str | None = None,
 ) -> dict[str, object]:
     """Project exact provider-linked history without creating Accounting truth."""
     manifest_path = root / "acquisition-package-manifest.json"
@@ -223,6 +231,7 @@ def project_customer_source_history(
         "hcp-current-provider-acquisition/v1",
     }:
         raise HcpCustomerSourceHistoryError("unsupported_source_package")
+    _validate_manifest_scope(manifest, expected_company_id)
     if not (
         manifest.get("request_methods") == ["GET"]
         or manifest.get("policy") == "GET_ONLY"
@@ -462,7 +471,12 @@ def project_customer_source_history(
 
 
 def search_customer_source_history(
-    root: Path, *, query: str = "", limit: int = 20, offset: int = 0
+    root: Path,
+    *,
+    query: str = "",
+    limit: int = 20,
+    offset: int = 0,
+    expected_company_id: str | None = None,
 ) -> dict[str, object]:
     """Search sealed source Customers without requiring native admission."""
     normalized = " ".join(query.casefold().split())
@@ -478,6 +492,7 @@ def search_customer_source_history(
         manifest_path = root / "current-source-manifest.json"
     manifest_bytes = manifest_path.read_bytes()
     manifest = json.loads(manifest_bytes)
+    _validate_manifest_scope(manifest, expected_company_id)
     if not (
         manifest.get("request_methods") == ["GET"]
         or manifest.get("policy") == "GET_ONLY"

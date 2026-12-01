@@ -1,5 +1,6 @@
 from datetime import date, datetime, time, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from pathlib import Path
 from typing import Any, ClassVar, TypedDict
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -77,10 +78,32 @@ class AnalyticsService:
         return ZoneInfo(settings.business_timezone)
 
     @staticmethod
-    def _historical() -> HistoricalAnalyticsResponse:
+    def _source_manifest_mtime(root: str | None) -> int:
+        if not root:
+            return 0
+        base = Path(root)
+        for name in ("bounded-manifest.json", "current-source-manifest.json", "acquisition-package-manifest.json"):
+            path = base / name
+            if path.is_file():
+                try:
+                    return path.stat().st_mtime_ns
+                except OSError:
+                    return 0
+        return 0
+
+    @staticmethod
+    def _historical(company_id: UUID) -> HistoricalAnalyticsResponse:
+        qbo_root = (
+            settings.qbo_production_evidence_root
+            if settings.qbo_production_acp_company_id == company_id
+            else None
+        )
         value = load_historical_analytics(
             settings.hcp_source4_evidence_root,
-            settings.qbo_production_evidence_root,
+            qbo_root,
+            expected_company_id=str(company_id),
+            hcp_manifest_mtime_ns=AnalyticsService._source_manifest_mtime(settings.hcp_source4_evidence_root),
+            qbo_manifest_mtime_ns=AnalyticsService._source_manifest_mtime(qbo_root),
         )
 
         def metric(name: str, source: object) -> MetricValue:
@@ -291,7 +314,7 @@ class AnalyticsService:
                 completeness=cls._completeness(len(events), 0),
             ),
             recent_activity=recent_activity,
-            historical=cls._historical(),
+            historical=cls._historical(company_id),
         )
 
     @classmethod
@@ -303,9 +326,17 @@ class AnalyticsService:
         basis: str = "native_business_events",
     ) -> RevenueTrendResponse:
         if basis == "historical_source_evidence":
+            qbo_root = (
+                settings.qbo_production_evidence_root
+                if settings.qbo_production_acp_company_id == company_id
+                else None
+            )
             historical = load_historical_analytics(
                 settings.hcp_source4_evidence_root,
-                settings.qbo_production_evidence_root,
+                qbo_root,
+                expected_company_id=str(company_id),
+                hcp_manifest_mtime_ns=cls._source_manifest_mtime(settings.hcp_source4_evidence_root),
+                qbo_manifest_mtime_ns=cls._source_manifest_mtime(qbo_root),
             )
             start, end, source_points = historical_revenue_trend(historical, days)
             if start is None or end is None:

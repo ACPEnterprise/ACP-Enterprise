@@ -217,6 +217,7 @@ def _qbo_projection(
 def load_historical_analytics(
     hcp_root_text: str | None,
     qbo_root_text: str | None,
+    expected_company_id: str | None = None,
     hcp_manifest_mtime_ns: int = 0,
     qbo_manifest_mtime_ns: int = 0,
 ) -> HistoricalAnalytics:
@@ -225,7 +226,15 @@ def load_historical_analytics(
     if hcp_root_text:
         root = Path(hcp_root_text)
         if root.is_dir():
-            hcp_values = _hcp_projection(root)
+            manifest_path = root / "acquisition-package-manifest.json"
+            if not manifest_path.is_file():
+                manifest_path = root / "current-source-manifest.json"
+            try:
+                manifest = json.loads(manifest_path.read_bytes())
+                if expected_company_id is None or str(manifest.get("company_id") or "") == str(expected_company_id):
+                    hcp_values = _hcp_projection(root)
+            except (OSError, ValueError, TypeError):
+                pass
 
     qbo_values = (0, 0, HistoricalMetric(None, 0, 0), HistoricalMetric(None, 0, 0), None, None, {})
     if qbo_root_text:

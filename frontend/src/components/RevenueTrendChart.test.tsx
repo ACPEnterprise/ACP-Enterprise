@@ -60,8 +60,14 @@ describe("RevenueTrendChart", () => {
     render(<RevenueTrendChart />);
     expect(screen.getByText(/America\/New_York · PARTIAL evidence/)).toBeInTheDocument();
     expect(screen.getByText(/1 monetary event\(s\) excluded/)).toBeInTheDocument();
-    expect(revenueHook.useRevenueTrend).toHaveBeenCalledWith(7);
+    expect(revenueHook.useRevenueTrend).toHaveBeenCalledWith(
+      7,
+      "historical_source_evidence",
+    );
     fireEvent.change(screen.getByLabelText("Trend period"), { target: { value: "30" } });
-    expect(revenueHook.useRevenueTrend).toHaveBeenLastCalledWith(30);
+    expect(revenueHook.useRevenueTrend).toHaveBeenLastCalledWith(
+      30,
+      "historical_source_evidence",
+    );
   });
 });

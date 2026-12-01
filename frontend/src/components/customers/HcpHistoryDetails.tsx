@@ -123,7 +123,12 @@ export function HcpHistoryDetails({
     jobDate(right).localeCompare(jobDate(left)),
   );
   const estimateById = new Map(history.estimates.map((item) => [item.source_id, item]));
-  const invoiceByJob = new Map(history.invoices.map((item) => [item.source_job_id, item]));
+  const invoicesByJob = new Map<string, typeof history.invoices>();
+  for (const invoice of history.invoices) {
+    const existing = invoicesByJob.get(invoice.source_job_id) ?? [];
+    existing.push(invoice);
+    invoicesByJob.set(invoice.source_job_id, existing);
+  }
 
   return (
     <section aria-label="Historical customer journey" className="mt-4 rounded-xl border-2 border-[#c01529] bg-surface-subtle p-4 sm:p-5">
@@ -159,7 +164,7 @@ export function HcpHistoryDetails({
 
       <div className="mt-5 space-y-3">
         {jobs.map((job) => {
-          const invoice = invoiceByJob.get(job.source_id);
+          const invoices = invoicesByJob.get(job.source_id) ?? [];
           const notes = job.notes ?? [];
           const attachments = job.attachments ?? [];
           const assignedEmployees = job.assigned_employee_source_ids ?? [];
@@ -167,7 +172,9 @@ export function HcpHistoryDetails({
           const estimateIds = [job.original_estimate_id, ...(job.original_estimate_ids ?? [])].filter(
             (value): value is string => Boolean(value),
           );
-          const estimate = estimateIds.map((id) => estimateById.get(id)).find(Boolean);
+          const estimates = estimateIds
+            .map((id) => estimateById.get(id))
+            .filter((value): value is NonNullable<typeof value> => Boolean(value));
           return (
             <article className="rounded-xl border-2 border-[#c01529] bg-surface p-4" key={job.source_id}>
               <div className="flex flex-wrap items-start justify-between gap-3">
@@ -180,8 +187,8 @@ export function HcpHistoryDetails({
               <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                 <div><dt className="text-content-muted">Scheduled service date</dt><dd>{dateValue(job.service_date ?? job.scheduled_start)}</dd></div>
                 <div><dt className="text-content-muted">Service address</dt><dd>{locationLabel(history, job.source_location_id) !== "Held relationship: source Location unavailable" ? locationLabel(history, job.source_location_id) : job.source_location ? [job.source_location.address, job.source_location.city, job.source_location.state, job.source_location.postal_code].filter(Boolean).join(", ") || "Address unavailable in source evidence" : "Held relationship: source Location unavailable"}</dd></div>
-                <div><dt className="text-content-muted">Invoice amount</dt><dd>{money(invoice?.amount_cents)}</dd></div>
-                <div><dt className="text-content-muted">Payment status</dt><dd>{invoiceStatus(invoice)}</dd></div>
+                <div><dt className="text-content-muted">Invoice amount</dt><dd>{invoices.length ? invoices.map((invoice) => money(invoice.amount_cents)).join(", ") : money(null)}</dd></div>
+                <div><dt className="text-content-muted">Payment status</dt><dd>{invoices.length ? invoices.map(invoiceStatus).join(", ") : invoiceStatus(undefined)}</dd></div>
                 <div><dt className="text-content-muted">Technicians</dt><dd>{assignedEmployeeNames.length ? assignedEmployeeNames.join(", ") : assignedEmployees.length ? assignedEmployees.join(", ") : "Technician assignment unavailable in source evidence"}</dd></div>
                 <div><dt className="text-content-muted">Original source ID</dt><dd className="break-all">{job.source_id}</dd></div>
               </dl>
@@ -190,22 +197,18 @@ export function HcpHistoryDetails({
               <div className="mt-4 grid gap-3 lg:grid-cols-2">
                 <details open className="rounded-lg border border-stroke p-3">
                   <summary className="cursor-pointer font-medium">Estimate</summary>
-                  {estimate ? (
+                  {estimates.length ? (
                     <>
-                      <p className="mt-1 text-sm">{estimate.number ?? "Estimate number unavailable"} · {estimate.status ?? "Status unavailable"}</p>
-                      <ul className="mt-2 space-y-1 text-sm">{estimate.options.map((option) => <li key={option.source_id}>{option.name ?? "Line item description unavailable"} · {money(option.amount_cents)}</li>)}</ul>
+                      {estimates.map((estimate) => <div key={estimate.source_id} className="mt-2"><p className="text-sm">{estimate.number ?? "Estimate number unavailable"} · {estimate.status ?? "Status unavailable"}</p><ul className="mt-1 space-y-1 text-sm">{estimate.options.map((option) => <li key={option.source_id}>{option.name ?? "Line item description unavailable"} · {money(option.amount_cents)}</li>)}</ul></div>)}
                     </>
                   ) : <p className="mt-1 text-sm text-content-muted">No preceding estimate is linked in source evidence.</p>}
                 </details>
                 <details open className="rounded-lg border border-stroke p-3">
                   <summary className="cursor-pointer font-medium">Invoice and payments</summary>
-                  {invoice ? (
+                  {invoices.length ? (
                     <>
-                      <p className="mt-1 text-sm"><strong>Invoice {invoice.number ?? "number unavailable"}</strong> · {dateValue(invoice.invoice_date)} · {invoiceStatus(invoice)}</p>
-                      <p className="mt-1 text-sm">Outstanding: {money(invoice.balance_cents)}</p>
-                      {paymentNoteDisclosure(notes) && <p className="mt-2 rounded-md bg-status-warning/10 p-2 text-sm text-status-warning">Source note: “{paymentNoteDisclosure(notes)}”. This note is preserved but is not counted as a payment transaction because the source invoice contains no payment record.</p>}
-                      {(invoice.line_items ?? []).length > 0 && <ul className="mt-2 space-y-1 text-sm">{invoice.line_items.map((line, index) => <li key={`${invoice.source_id}-line-${index}`}>{line.description ?? "Line item description unavailable"} · {money(line.amount_cents)}</li>)}</ul>}
-                      {invoice.payments.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.payments.map((payment) => <li key={payment.source_id}>Payment {payment.source_id} · {dateValue(payment.date)} · {money(payment.amount_cents)} · {payment.status}</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No payment records in source evidence.</p>}
+                      {invoices.map((invoice) => <div key={invoice.source_id} className="mt-2 border-b border-stroke pb-2 last:border-b-0"><p className="text-sm"><strong>Invoice {invoice.number ?? "number unavailable"}</strong> · {dateValue(invoice.invoice_date)} · {invoiceStatus(invoice)}</p><p className="mt-1 text-sm">Outstanding: {money(invoice.balance_cents)}</p>{(invoice.line_items ?? []).length > 0 && <ul className="mt-2 space-y-1 text-sm">{invoice.line_items.map((line, index) => <li key={`${invoice.source_id}-line-${index}`}>{line.description ?? "Line item description unavailable"} · {money(line.amount_cents)}</li>)}</ul>}{invoice.payments.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.payments.map((payment) => <li key={payment.source_id}>Payment {payment.source_id} · {dateValue(payment.date)} · {money(payment.amount_cents)} · {payment.status}</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No payment records in source evidence.</p>}</div>)}
+                      {paymentNoteDisclosure(notes) && <p className="mt-2 rounded-md bg-status-warning/10 p-2 text-sm text-status-warning">Source note: “{paymentNoteDisclosure(notes)}”. This note is preserved but is not counted as a payment transaction because source evidence contains no payment record.</p>}
                     </>
                   ) : <p className="mt-1 text-sm text-content-muted">No invoice is linked in source evidence.</p>}
                 </details>
