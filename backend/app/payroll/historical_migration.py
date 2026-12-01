@@ -44,6 +44,15 @@ LIMITATIONS = [
 ]
 
 
+def _is_synthetic_employee(employee: object) -> bool:
+    """Exclude identified acceptance fixtures from real-company matching."""
+    employee_number = str(getattr(employee, "employee_number", "") or "")
+    display_name = str(getattr(employee, "display_name", "") or "")
+    return employee_number.startswith("DEMO-") or employee_number == "DEMO0001" or (
+        employee_number == "EMP-0005" and display_name.startswith("Disposable Beta")
+    )
+
+
 def _normalized_name(value: object) -> str:
     """Canonicalize QuickBooks ``Last, First`` and native ``First Last`` names.
 
@@ -207,9 +216,7 @@ def build_plan(
     by_name: dict[str, list[Employee]] = {}
     by_identifier: dict[str, list[Employee]] = {}
     for employee in employees:
-        if getattr(
-            employee, "employee_number", None
-        ) == "EMP-0005" and employee.display_name.startswith("Disposable Beta"):
+        if _is_synthetic_employee(employee):
             continue
         by_name.setdefault(_normalized_name(employee.display_name), []).append(employee)
         identifiers = {

@@ -18,6 +18,14 @@ MIGRATION_SCHEMA = "f2h4j6l8n0p2"
 EXPECTED_LIANNE_EMAIL = "hrlianne22@yahoo.com"
 
 
+def _is_synthetic_employee(employee: object) -> bool:
+    employee_number = str(getattr(employee, "employee_number", "") or "")
+    display_name = str(getattr(employee, "display_name", "") or "")
+    return employee_number.startswith("DEMO-") or employee_number == "DEMO0001" or (
+        employee_number == "EMP-0005" and display_name.startswith("Disposable Beta")
+    )
+
+
 def _guard(database_url: str, *, apply: bool) -> None:
     parsed = urlparse(database_url.replace("postgresql+asyncpg", "postgresql", 1))
     if parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
@@ -65,10 +73,7 @@ async def _execute(args: argparse.Namespace) -> dict[str, object]:
         legitimate = [
             item
             for item in employees
-            if not (
-                item.employee_number == "EMP-0005"
-                and item.display_name.startswith("Disposable Beta")
-            )
+            if not _is_synthetic_employee(item)
         ]
         if len(legitimate) != 8:
             raise RuntimeError(
