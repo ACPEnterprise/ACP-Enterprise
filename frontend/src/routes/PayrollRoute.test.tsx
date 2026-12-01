@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   useComplianceSchemas,
+  useHistoricalPayroll,
   usePayrollOperationsSummary,
   usePayrollPeriodOperations,
   usePayrollOperatingRegisters,
@@ -74,6 +75,33 @@ describe("PayrollRoute authorization", () => {
     );
     vi.mocked(usePayPeriods).mockReturnValue(query([]) as never);
     vi.mocked(useCreatePayPeriod).mockReturnValue({ mutateAsync: vi.fn(), isPending: false } as never);
+    vi.mocked(useHistoricalPayroll).mockReturnValue(query(undefined) as never);
+  });
+
+  it("shows admitted history and preserves an unmatched identity", () => {
+    permissionState.values = new Set(["COMPANY_PAYROLL_REPORTING_READ"]);
+    vi.mocked(usePayrollOperationsSummary).mockReturnValue(query({
+      blocker_count: 0, history_ready: true, aggregate_approved_gross: "0.00", aggregate_approved_net: "0.00", reconciliation_state: "reconciled",
+      provider_readiness: { filing: "not_configured", payment: "not_configured", remittance: "not_configured" }, run_counts: {}, member_dispositions: {}, payment_counts: {}, remittance_counts: {}, reporting_counts: {}, statement_counts: {}, adjustment_counts: {},
+    }) as never);
+    vi.mocked(useHistoricalPayroll).mockReturnValue(query({
+      contract_version: "all-county-historical-payroll/v1", total: 709, offset: 0, limit: 100,
+      aggregate_gross: "791559.79", aggregate_net: "658979.95", records: [], limitations: [], mutation_authority: "none",
+      identity_reconciliation: [{
+        source_identity: "source-1", source_name: "Former, Employee", identity_state: "UNRESOLVED", resolution_reason: "no_exact_native_employee",
+        employee_id: null, employee_number: null, employee_name: null, paycheck_count: 12, gross_wages: "1000.00", net_wages: "800.00",
+        first_pay_date: "2021-01-01", last_pay_date: "2022-01-01", gross_wages_2026: "0.00", employee_taxes: null,
+        employer_taxes: null, deductions: null, ytd_detail: null, detail_status: "UNAVAILABLE_IN_LABELED_SOURCE",
+      }],
+    }) as never);
+
+    render(<MemoryRouter><PayrollRoute /></MemoryRouter>);
+
+    expect(screen.getByText("709")).toBeVisible();
+    expect(screen.getByText("$791559.79")).toBeVisible();
+    fireEvent.click(screen.getByText(/Employee reconciliation/));
+    expect(screen.getByText("Former, Employee")).toBeVisible();
+    expect(screen.getByText("Unmatched — preserved")).toBeVisible();
   });
 
   it("disables every protected query without reporting read authority", () => {

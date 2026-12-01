@@ -13,7 +13,8 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 
 SOURCE_SCHEMA = "d9f5h7j1l3n5"
-MIGRATION_SCHEMA = "e1g3i5k7m9o1"
+ADMISSION_SCHEMA = "e1g3i5k7m9o1"
+MIGRATION_SCHEMA = "f2h4j6l8n0p2"
 EXPECTED_LIANNE_EMAIL = "hrlianne22@yahoo.com"
 
 
@@ -44,7 +45,9 @@ async def _execute(args: argparse.Namespace) -> dict[str, object]:
         )
         schema = await session.scalar(text("SELECT version_num FROM alembic_version"))
         allowed_schemas = (
-            {MIGRATION_SCHEMA} if args.apply else {SOURCE_SCHEMA, MIGRATION_SCHEMA}
+            {MIGRATION_SCHEMA}
+            if args.apply
+            else {SOURCE_SCHEMA, ADMISSION_SCHEMA, MIGRATION_SCHEMA}
         )
         if schema not in allowed_schemas:
             raise RuntimeError(
@@ -67,8 +70,10 @@ async def _execute(args: argparse.Namespace) -> dict[str, object]:
                 and item.display_name.startswith("Disposable Beta")
             )
         ]
-        if len(legitimate) != 9:
-            raise RuntimeError("expected exactly nine recovered Employee rows")
+        if len(legitimate) != 8:
+            raise RuntimeError(
+                "expected exactly eight legitimate recovered Employee rows"
+            )
         lianne = [
             item
             for item in legitimate
@@ -103,27 +108,72 @@ async def _execute(args: argparse.Namespace) -> dict[str, object]:
         if administrator is None:
             raise RuntimeError("Lianne COMPANY_ADMINISTRATOR membership is missing")
 
-        plan = build_plan(archive_root=Path(args.archive_root), employees=employees)
+        native_identifiers: dict[UUID, list[str]] = {}
+        for employee in legitimate:
+            if employee.membership_id is None:
+                continue
+            employee_membership = await session.scalar(
+                select(Membership).where(
+                    Membership.company_id == company_id,
+                    Membership.id == employee.membership_id,
+                )
+            )
+            if employee_membership is None:
+                continue
+            employee_user = await session.scalar(
+                select(User).where(User.id == employee_membership.user_id)
+            )
+            if employee_user is not None and employee_user.normalized_email:
+                native_identifiers[employee.id] = [
+                    f"email:{employee_user.normalized_email.casefold()}"
+                ]
+
+        plan = build_plan(
+            archive_root=Path(args.archive_root),
+            employees=employees,
+            native_identifiers=native_identifiers,
+        )
         result: dict[str, object] = {
             "mode": "apply" if args.apply else "dry_run",
             "company_id": str(company_id),
             "employee_rows": len(legitimate),
             "lianne_identity": "preserved",
+            "lianne_employee_id": str(lianne[0].id),
+            "lianne_membership_id": str(membership.id),
+            "lianne_administrator_role": "preserved",
             "identities": len(plan.identities),
             "paychecks": len(plan.paychecks),
             "aggregate_gross": str(plan.aggregate_gross),
             "aggregate_net": str(plan.aggregate_net),
             "gross_2026": str(plan.gross_2026),
             "net_2026": str(plan.net_2026),
+            "wage_control_2026": dict(plan.wage_control_2026),
+            "detail_control_totals": dict(plan.detail_control_totals),
+            "paycheck_gross_matches_2026_wage_control": (
+                str(plan.gross_2026) == "302958.77"
+                and bool(plan.wage_control_2026.get("verified_unique"))
+            ),
             "source_manifest_sha256": plan.source_manifest_sha256,
             "unsupported_inputs": [
-                "employee_and_employer_tax_detail",
-                "deduction_detail",
+                "employee_and_employer_tax_detail_when_absent_from_labeled_source",
+                "deduction_detail_when_absent_from_labeled_source",
                 "compensation_basis_and_rate_history",
                 "commission_detail",
                 "timecard_detail",
                 "authoritative_ytd_detail",
             ],
+            "identities_with_employee_tax_evidence": sum(
+                item.employee_taxes is not None for item in plan.identities
+            ),
+            "identities_with_employer_tax_evidence": sum(
+                item.employer_taxes is not None for item in plan.identities
+            ),
+            "identities_with_deduction_evidence": sum(
+                item.deductions is not None for item in plan.identities
+            ),
+            "identities_with_ytd_evidence": sum(
+                item.ytd_totals is not None for item in plan.identities
+            ),
             "external_mutation": False,
         }
         if args.apply:

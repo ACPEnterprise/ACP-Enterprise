@@ -76,6 +76,28 @@ class HistoricalPayrollIdentity(Base):
     resolution_state: Mapped[str] = mapped_column(String(20), nullable=False)
     resolution_reason: Mapped[str] = mapped_column(String(240), nullable=False)
     evidence_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    paycheck_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    aggregate_gross_wages: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal(0), server_default="0"
+    )
+    aggregate_net_wages: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal(0), server_default="0"
+    )
+    gross_wages_2026: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal(0), server_default="0"
+    )
+    net_wages_2026: Mapped[Decimal] = mapped_column(
+        Numeric(18, 2), nullable=False, default=Decimal(0), server_default="0"
+    )
+    employee_taxes: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    employer_taxes: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    deductions: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    ytd_totals: Mapped[dict[str, object] | None] = mapped_column(JSONB)
+    reconciliation_evidence: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )

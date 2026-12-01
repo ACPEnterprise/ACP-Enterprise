@@ -148,6 +148,37 @@ async def payroll_historical_paychecks(
             .limit(limit)
         )
     ).all()
+    identity_rows = (
+        await session.execute(
+            select(
+                HistoricalPayrollIdentity,
+                Employee,
+                func.count(HistoricalPaycheck.id),
+                func.coalesce(func.sum(HistoricalPaycheck.gross_wages), 0),
+                func.coalesce(func.sum(HistoricalPaycheck.net_wages), 0),
+                func.min(HistoricalPaycheck.pay_date),
+                func.max(HistoricalPaycheck.pay_date),
+                func.coalesce(
+                    func.sum(HistoricalPaycheck.gross_wages).filter(
+                        func.extract("year", HistoricalPaycheck.pay_date) == 2026
+                    ),
+                    0,
+                ),
+            )
+            .join(
+                HistoricalPaycheck,
+                HistoricalPaycheck.historical_identity_id
+                == HistoricalPayrollIdentity.id,
+            )
+            .outerjoin(
+                Employee,
+                Employee.id == HistoricalPayrollIdentity.native_employee_id,
+            )
+            .where(HistoricalPayrollIdentity.company_id == authorization.company.id)
+            .group_by(HistoricalPayrollIdentity.id, Employee.id)
+            .order_by(HistoricalPayrollIdentity.normalized_name)
+        )
+    ).all()
     return {
         "contract_version": "all-county-historical-payroll/v1",
         "total": int(total or 0),
@@ -181,6 +212,56 @@ async def payroll_historical_paychecks(
                 "source_status": paycheck.source_status,
             }
             for paycheck, identity, employee in rows
+        ],
+        "identity_reconciliation": [
+            {
+                "source_identity": identity.source_identity,
+                "source_name": identity.display_name,
+                "identity_state": identity.resolution_state,
+                "resolution_reason": identity.resolution_reason,
+                "employee_id": str(employee.id) if employee else None,
+                "employee_number": employee.employee_number if employee else None,
+                "employee_name": employee.display_name if employee else None,
+                "paycheck_count": int(paycheck_count),
+                "gross_wages": str(gross_wages),
+                "net_wages": str(net_wages),
+                "first_pay_date": first_pay_date.isoformat()
+                if first_pay_date
+                else None,
+                "last_pay_date": last_pay_date.isoformat() if last_pay_date else None,
+                "gross_wages_2026": str(gross_wages_2026),
+                "employee_taxes": str(identity.employee_taxes)
+                if identity.employee_taxes is not None
+                else None,
+                "employer_taxes": str(identity.employer_taxes)
+                if identity.employer_taxes is not None
+                else None,
+                "deductions": str(identity.deductions)
+                if identity.deductions is not None
+                else None,
+                "ytd_detail": identity.ytd_totals,
+                "detail_status": "SOURCE_SUPPORTED"
+                if any(
+                    value is not None
+                    for value in (
+                        identity.employee_taxes,
+                        identity.employer_taxes,
+                        identity.deductions,
+                        identity.ytd_totals,
+                    )
+                )
+                else "UNAVAILABLE_IN_LABELED_SOURCE",
+            }
+            for (
+                identity,
+                employee,
+                paycheck_count,
+                gross_wages,
+                net_wages,
+                first_pay_date,
+                last_pay_date,
+                gross_wages_2026,
+            ) in identity_rows
         ],
         "limitations": LIMITATIONS,
         "mutation_authority": "none",
