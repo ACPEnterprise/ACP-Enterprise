@@ -6,6 +6,15 @@ from uuid import uuid4
 from app.payroll import historical_migration
 
 
+def test_name_normalization_equates_source_and_native_formats() -> None:
+    assert historical_migration.normalized_employee_name("Donahue, Alex") == (
+        historical_migration.normalized_employee_name("Alex Donahue")
+    )
+    assert historical_migration.normalized_employee_name("  Hernández, Lianne ") == (
+        "lianne hernandez"
+    )
+
+
 def _records() -> list[dict[str, object]]:
     names = [
         "Alex Donahue",
@@ -45,6 +54,36 @@ def test_plan_preserves_counts_totals_and_active_alex(monkeypatch) -> None:
         "historical_payroll_records",
         lambda **_: {"total": 709, "records": records},
     )
+    monkeypatch.setattr(
+        historical_migration,
+        "historical_employee_evidence",
+        lambda **_: [{"name": "Donahue, Alex", "email": "alex@example.test"}],
+    )
+    monkeypatch.setattr(
+        historical_migration,
+        "historical_payroll_detail_evidence",
+        lambda **_: [
+            {
+                "dataset": "payroll_summary",
+                "name": "Donahue, Alex",
+                "metrics": {
+                    "employee_taxes": "123.45",
+                    "employer_taxes": "67.89",
+                    "ytd_gross": "302958.77",
+                },
+            },
+            {
+                "dataset": "payroll_deductions",
+                "name": "Alex Donahue",
+                "metrics": {"deductions": "10.00"},
+            },
+        ],
+    )
+    monkeypatch.setattr(
+        historical_migration,
+        "historical_2026_wage_control",
+        lambda **_: {"verified_unique": True, "matches": [{"amount": "302958.77"}]},
+    )
     active_alex = SimpleNamespace(
         id=uuid4(), display_name="Alex Donahue", status="active"
     )
@@ -56,7 +95,9 @@ def test_plan_preserves_counts_totals_and_active_alex(monkeypatch) -> None:
     )
 
     plan = historical_migration.build_plan(
-        archive_root=Path("/sealed"), employees=[active_alex, stale_alex, lianne]
+        archive_root=Path("/sealed"),
+        employees=[active_alex, stale_alex, lianne],
+        native_identifiers={active_alex.id: ["email:alex@example.test"]},
     )
 
     assert len(plan.paychecks) == 709
@@ -65,6 +106,21 @@ def test_plan_preserves_counts_totals_and_active_alex(monkeypatch) -> None:
     alex = next(item for item in plan.identities if item.display_name == "Alex Donahue")
     assert alex.native_employee_id == active_alex.id
     assert alex.resolution_state == "MATCHED"
+    assert alex.resolution_reason == "unique_supporting_identifier"
+    assert alex.employee_taxes == Decimal("123.45")
+    assert alex.employer_taxes == Decimal("67.89")
+    assert alex.deductions == Decimal("10.00")
+    assert alex.ytd_totals == {"ytd_gross": "302958.77"}
+    assert plan.detail_control_totals == {
+        "employee_taxes": "123.45",
+        "employer_taxes": "67.89",
+        "deductions": "10.00",
+    }
+    unmatched = [
+        item for item in plan.identities if item.resolution_state == "UNRESOLVED"
+    ]
+    assert len(unmatched) == 28
+    assert all(item.native_employee_id is None for item in unmatched)
 
 
 def test_plan_refuses_incomplete_source_population(monkeypatch) -> None:
@@ -77,6 +133,17 @@ def test_plan_refuses_incomplete_source_population(monkeypatch) -> None:
         historical_migration,
         "historical_payroll_records",
         lambda **_: {"total": 708, "records": []},
+    )
+    monkeypatch.setattr(
+        historical_migration, "historical_employee_evidence", lambda **_: []
+    )
+    monkeypatch.setattr(
+        historical_migration, "historical_payroll_detail_evidence", lambda **_: []
+    )
+    monkeypatch.setattr(
+        historical_migration,
+        "historical_2026_wage_control",
+        lambda **_: {"verified_unique": True},
     )
 
     try:

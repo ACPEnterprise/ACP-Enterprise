@@ -209,7 +209,30 @@ export function PayrollRoute() {
                   >Next</Button>
                 </div>
               )}
-              <Alert variant="information">Tax, deduction, commission, timecard, compensation-basis, and authoritative YTD detail remain unavailable unless separately supported by protected evidence.</Alert>
+              <details>
+                <summary className="cursor-pointer font-semibold">Employee reconciliation ({historicalPayroll.data.identity_reconciliation.length} historical identities)</summary>
+                <div className="mt-3 overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead><tr className="border-b border-stroke"><th className="py-2">Historical identity</th><th>Employee association</th><th>Checks</th><th>Gross</th><th>Net</th><th>2026 gross</th><th>Taxes / deductions</th></tr></thead>
+                    <tbody>{historicalPayroll.data.identity_reconciliation.map((identity) => (
+                      <tr className="border-b border-stroke" key={identity.source_identity}>
+                        <td className="py-2">{identity.source_name}<span className="block text-content-muted capitalize">{label(identity.identity_state)}</span></td>
+                        <td>{identity.employee_name ?? "Unmatched — preserved"}<span className="block text-content-muted">{identity.employee_number ?? identity.resolution_reason.replaceAll("_", " ")}</span></td>
+                        <td>{identity.paycheck_count}</td>
+                        <td>${identity.gross_wages}</td>
+                        <td>${identity.net_wages}</td>
+                        <td>${identity.gross_wages_2026}</td>
+                        <td>
+                          {identity.employee_taxes === null && identity.employer_taxes === null && identity.deductions === null
+                            ? "Unavailable in labeled source"
+                            : `Employee tax ${identity.employee_taxes ?? "—"} · Employer tax ${identity.employer_taxes ?? "—"} · Deductions ${identity.deductions ?? "—"}`}
+                        </td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              </details>
+              <Alert variant="information">Tax, deduction, and YTD values are shown only when a labeled protected source supports the Employee identity. Commission, timecard, and compensation-basis details remain unavailable unless separately supported.</Alert>
             </>
           )}
         </CardContent>

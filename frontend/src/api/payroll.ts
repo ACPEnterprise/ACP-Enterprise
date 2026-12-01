@@ -43,6 +43,26 @@ export interface HistoricalPayrollPage {
   aggregate_gross: string;
   aggregate_net: string;
   records: HistoricalPayrollRecord[];
+  identity_reconciliation: Array<{
+    source_identity: string;
+    source_name: string;
+    identity_state: "MATCHED" | "UNRESOLVED" | "QUARANTINED";
+    resolution_reason: string;
+    employee_id: string | null;
+    employee_number: string | null;
+    employee_name: string | null;
+    paycheck_count: number;
+    gross_wages: string;
+    net_wages: string;
+    first_pay_date: string | null;
+    last_pay_date: string | null;
+    gross_wages_2026: string;
+    employee_taxes: string | null;
+    employer_taxes: string | null;
+    deductions: string | null;
+    ytd_detail: Record<string, string> | null;
+    detail_status: string;
+  }>;
   limitations: string[];
   mutation_authority: "none";
 }

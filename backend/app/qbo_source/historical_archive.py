@@ -11,6 +11,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -425,6 +426,198 @@ def historical_payroll_records(
         ],
         "mutation_authority": "none",
     }
+
+
+def historical_employee_evidence(*, root: Path) -> list[dict[str, object]]:
+    """Return bounded matching evidence from the sealed Employee Details report.
+
+    This is an internal migration projection. It deliberately excludes SSN, tax
+    elections, compensation, and every column not needed for identity matching.
+    """
+    root, _, _, inventory = _verified(root)
+    dataset = next(item for item in _DATASETS if item.key == "employees")
+    entry = next(item for item in inventory if item.get("name") == dataset.filename)
+
+    def value(values: Mapping[str, object], *aliases: str) -> object | None:
+        normalized = {
+            re.sub(r"[^a-z0-9]+", " ", str(key).casefold()).strip(): item
+            for key, item in values.items()
+        }
+        for alias in aliases:
+            candidate = normalized.get(alias)
+            if candidate not in {None, ""}:
+                return candidate
+        return None
+
+    evidence: list[dict[str, object]] = []
+    for row_number, values in _xls_data_rows(root / "raw" / dataset.filename):
+        name = value(values, "employee", "employee name", "name")
+        if name in {None, ""}:
+            continue
+        encoded = json.dumps(
+            values, sort_keys=True, separators=(",", ":"), default=str
+        ).encode()
+        evidence.append(
+            {
+                "name": name,
+                "email": value(values, "email", "email address"),
+                "phone": value(values, "phone", "phone number", "mobile"),
+                "employee_number": value(
+                    values, "employee id", "employee number", "employee no"
+                ),
+                "hire_date": _source_date(
+                    value(values, "hire date", "hired date", "start date")
+                ),
+                "termination_date": _source_date(
+                    value(
+                        values,
+                        "termination date",
+                        "release date",
+                        "inactive date",
+                    )
+                ),
+                "source_file_sha256": str(entry["sha256"]),
+                "source_row_number": row_number,
+                "row_sha256": hashlib.sha256(encoded).hexdigest(),
+            }
+        )
+    return evidence
+
+
+def historical_2026_wage_control(*, root: Path) -> dict[str, object]:
+    """Locate the reported 2026 wage control in the sealed P&L source.
+
+    The value is not inferred from paycheck rows. Its source row and label are
+    returned so reconciliation can state what the control actually represents.
+    """
+    report = historical_report(
+        root=root,
+        report="profit_and_loss",
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 11, 19),
+    )
+    expected = Decimal("302958.77")
+    matches: list[dict[str, object]] = []
+    for projected in cast(list[Mapping[str, object]], report["rows"]):
+        cells = projected.get("cells")
+        if not isinstance(cells, list):
+            continue
+        values = [_decimal(cell) for cell in cells if str(cell).strip()]
+        if expected not in values:
+            continue
+        labels = [
+            str(cell).strip()
+            for cell in cells
+            if str(cell).strip() and not re.search(r"\d", str(cell))
+        ]
+        matches.append(
+            {
+                "row_number": projected.get("row_number"),
+                "label": " / ".join(labels),
+                "amount": format(expected, "f"),
+            }
+        )
+    return {
+        "report_type": "profit_and_loss",
+        "basis": report["basis"],
+        "start_date": report["start_date"],
+        "end_date": report["end_date"],
+        "source_sha256": report["source_sha256"],
+        "matches": matches,
+        "verified_unique": len(matches) == 1,
+    }
+
+
+def historical_payroll_detail_evidence(*, root: Path) -> list[dict[str, object]]:
+    """Project labeled employee-level values from sealed Payroll reports.
+
+    Only explicit labeled source values are returned. Unknown columns remain
+    absent rather than being interpreted as tax, deduction, or YTD authority.
+    """
+    root, _, _, inventory = _verified(root)
+    inventory_by_name = {str(item["name"]): item for item in inventory}
+    evidence: list[dict[str, object]] = []
+    for dataset_key in (
+        "payroll_summary",
+        "payroll_deductions",
+        "payroll_tax_liability",
+    ):
+        dataset = next(item for item in _DATASETS if item.key == dataset_key)
+        entry = inventory_by_name[dataset.filename]
+        for row_number, values in _xls_data_rows(root / "raw" / dataset.filename):
+            normalized = {
+                re.sub(r"[^a-z0-9]+", " ", str(key).casefold()).strip(): value
+                for key, value in values.items()
+            }
+            metrics: dict[str, str] = {}
+            aliases = {
+                "gross_wages": ("gross pay", "gross wages", "total pay"),
+                "net_wages": ("net pay", "net wages"),
+                "employee_taxes": ("employee taxes", "employee tax"),
+                "employer_taxes": ("employer taxes", "employer tax"),
+                "deductions": (
+                    "employee deductions",
+                    "deductions",
+                    "deduction amount",
+                ),
+                "ytd_gross": ("ytd gross", "gross pay ytd"),
+                "ytd_net": ("ytd net", "net pay ytd"),
+                "ytd_employee_taxes": ("ytd employee taxes",),
+                "ytd_employer_taxes": ("ytd employer taxes",),
+                "ytd_deductions": ("ytd deductions",),
+            }
+            for metric, headings in aliases.items():
+                for heading in headings:
+                    source_value = normalized.get(heading)
+                    if source_value in {None, ""}:
+                        continue
+                    try:
+                        metrics[metric] = format(
+                            Decimal(
+                                str(source_value).replace(",", "").replace("$", "")
+                            ).quantize(Decimal("0.01")),
+                            "f",
+                        )
+                    except (InvalidOperation, ValueError):
+                        pass
+                    break
+            if not metrics:
+                continue
+            name = next(
+                (
+                    normalized[key]
+                    for key in ("employee", "employee name", "name")
+                    if normalized.get(key) not in {None, ""}
+                ),
+                None,
+            )
+            if name is None:
+                name = next(
+                    (
+                        value
+                        for value in values.values()
+                        if isinstance(value, str)
+                        and len(value.split()) >= 2
+                        and any(character.isalpha() for character in value)
+                    ),
+                    None,
+                )
+            if name is None:
+                continue
+            encoded = json.dumps(
+                values, sort_keys=True, separators=(",", ":"), default=str
+            ).encode()
+            evidence.append(
+                {
+                    "dataset": dataset_key,
+                    "name": name,
+                    "metrics": metrics,
+                    "source_file_sha256": str(entry["sha256"]),
+                    "source_row_number": row_number,
+                    "row_sha256": hashlib.sha256(encoded).hexdigest(),
+                }
+            )
+    return evidence
 
 
 def historical_report(
