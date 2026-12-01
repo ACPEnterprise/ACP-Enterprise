@@ -19,6 +19,27 @@ class MetricValue(BaseModel):
 class CountMetric(BaseModel):
     name: str
     value: int = 0
+    observed_event_count: int = 0
+    completeness: str = "NO_EVENTS"
+    authority: str = "business_event_projection"
+
+
+class HistoricalAnalyticsResponse(BaseModel):
+    available: bool = False
+    authority: str = "historical_source_evidence"
+    source_systems: list[str] = Field(default_factory=list)
+    coverage_start: date | None = None
+    coverage_end: date | None = None
+    currency: str | None = None
+    customer_count: int = 0
+    job_count: int = 0
+    completed_job_count: int = 0
+    appointment_count: int = 0
+    invoice_count: int = 0
+    payment_count: int = 0
+    booked_revenue: MetricValue
+    cash_collected: MetricValue
+    notes: list[str] = Field(default_factory=list)
 
 
 class RecentActivityItem(BaseModel):
@@ -40,6 +61,7 @@ class AnalyticsSummaryResponse(BaseModel):
     total_events: CountMetric
 
     recent_activity: list[RecentActivityItem]
+    historical: HistoricalAnalyticsResponse | None = None
 
 
 AnalyticsMetricKey = Literal[
@@ -95,4 +117,6 @@ class RevenueTrendResponse(BaseModel):
     authority: str = "business_event_projection"
     completeness: str = "NO_EVENTS"
     excluded_event_count: int = 0
+    basis: str = "native_business_events"
+    currency: str | None = None
     points: list[RevenueTrendPoint]

@@ -55,11 +55,15 @@ async def get_revenue_trend(
     session: DatabaseSession,
     authorization: AnalyticsReader,
     days: Annotated[int, Query(ge=1, le=90)] = 7,
+    basis: Annotated[
+        str, Query(pattern="^(native_business_events|historical_source_evidence)$")
+    ] = "native_business_events",
 ) -> RevenueTrendResponse:
     return await AnalyticsService.get_revenue_trend(
         session=session,
         company_id=authorization.company.id,
         days=days,
+        basis=basis,
     )
 
 

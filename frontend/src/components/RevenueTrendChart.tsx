@@ -19,7 +19,7 @@ function formatAmount(value: number): string {
 
 export function RevenueTrendChart() {
   const [days, setDays] = useState(7);
-  const { data, isLoading, isError } = useRevenueTrend(days);
+  const { data, isLoading, isError } = useRevenueTrend(days, "historical_source_evidence");
 
   const chartData =
     data?.points.map((point) => ({
@@ -61,7 +61,7 @@ export function RevenueTrendChart() {
         <p className="text-xs text-content-muted">
           {data?.period_start ? `${new Date(data.period_start).toLocaleDateString()}–${new Date(data.period_end).toLocaleDateString()} · ${data.timezone}` : "Period unavailable"}
           {data?.completeness ? ` · ${data.completeness} evidence` : ""}
-          {" · currency unavailable"}
+          {data?.currency ? ` · ${data.currency}` : " · currency unavailable"}
         </p>
         <label className="text-xs font-medium text-content-secondary">
           Trend period

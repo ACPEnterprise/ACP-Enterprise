@@ -14,10 +14,13 @@ export async function getAnalyticsSummary(): Promise<AnalyticsSummary> {
   return response.data;
 }
 
-export async function getRevenueTrend(days = 7): Promise<RevenueTrend> {
+export async function getRevenueTrend(
+  days = 7,
+  basis: "native_business_events" | "historical_source_evidence" = "native_business_events",
+): Promise<RevenueTrend> {
   const response = await apiClient.get<RevenueTrend>(
     "/api/v1/analytics/revenue-trend",
-    { params: { days } },
+    { params: { days, basis } },
   );
 
   return response.data;

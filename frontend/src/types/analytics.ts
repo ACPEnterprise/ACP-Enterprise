@@ -11,6 +11,27 @@ export interface AnalyticsMetric {
 export interface AnalyticsCountMetric {
   name: string;
   value: string | number;
+  observed_event_count?: number;
+  completeness?: "COMPLETE" | "PARTIAL" | "NO_EVENTS";
+  authority?: string;
+}
+
+export interface HistoricalAnalyticsSummary {
+  available: boolean;
+  authority: string;
+  source_systems: string[];
+  coverage_start: string | null;
+  coverage_end: string | null;
+  currency: string | null;
+  customer_count: number;
+  job_count: number;
+  completed_job_count: number;
+  appointment_count: number;
+  invoice_count: number;
+  payment_count: number;
+  booked_revenue: AnalyticsMetric;
+  cash_collected: AnalyticsMetric;
+  notes: string[];
 }
 
 export interface RecentActivity {
@@ -30,6 +51,7 @@ export interface AnalyticsSummary {
   appointments_booked: AnalyticsCountMetric;
   total_events: AnalyticsCountMetric;
   recent_activity: RecentActivity[];
+  historical?: HistoricalAnalyticsSummary | null;
 }
 
 export type AnalyticsMetricKey =
@@ -83,5 +105,7 @@ export interface RevenueTrend {
   authority: string;
   completeness: "COMPLETE" | "PARTIAL" | "NO_EVENTS";
   excluded_event_count: number;
+  basis: string;
+  currency: string | null;
   points: RevenueTrendPoint[];
 }

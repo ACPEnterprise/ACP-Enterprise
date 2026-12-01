@@ -7,12 +7,14 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.analytics.historical import historical_revenue_trend, load_historical_analytics
 from app.analytics.schemas import (
     AnalyticsDrilldownEvent,
     AnalyticsDrilldownResponse,
     AnalyticsMetricKey,
     AnalyticsSummaryResponse,
     CountMetric,
+    HistoricalAnalyticsResponse,
     MetricValue,
     RecentActivityItem,
     RevenueTrendPoint,
@@ -73,6 +75,45 @@ class AnalyticsService:
     @staticmethod
     def _business_zone() -> ZoneInfo:
         return ZoneInfo(settings.business_timezone)
+
+    @staticmethod
+    def _historical() -> HistoricalAnalyticsResponse:
+        value = load_historical_analytics(
+            settings.hcp_source4_evidence_root,
+            settings.qbo_production_evidence_root,
+        )
+
+        def metric(name: str, source: object) -> MetricValue:
+            historical = source
+            return MetricValue(
+                name=name,
+                value=historical.value,
+                event_count=(
+                    historical.observed_count - historical.excluded_count
+                ),
+                observed_event_count=historical.observed_count,
+                excluded_event_count=historical.excluded_count,
+                completeness=historical.completeness,
+                authority="sealed_source_evidence",
+            )
+
+        return HistoricalAnalyticsResponse(
+            available=value.available,
+            authority=value.authority,
+            source_systems=list(value.source_systems),
+            coverage_start=value.coverage_start,
+            coverage_end=value.coverage_end,
+            currency=value.currency,
+            customer_count=value.customer_count,
+            job_count=value.job_count,
+            completed_job_count=value.completed_job_count,
+            appointment_count=value.appointment_count,
+            invoice_count=value.invoice_count,
+            payment_count=value.payment_count,
+            booked_revenue=metric("Historical Booked Revenue", value.booked_revenue),
+            cash_collected=metric("Historical Cash Collected", value.cash_collected),
+            notes=list(value.notes),
+        )
 
     @classmethod
     def _today_utc_range(cls) -> tuple[datetime, datetime]:
@@ -208,7 +249,8 @@ class AnalyticsService:
             cash_collected=MetricValue(
                 name="Cash Collected Today",
                 value=None
-                if excluded_payment_count and not payment_count
+                if (excluded_payment_count and not payment_count)
+                or not observed_payment_count
                 else cash_collected,
                 event_count=payment_count,
                 observed_event_count=observed_payment_count,
@@ -220,7 +262,8 @@ class AnalyticsService:
             booked_revenue=MetricValue(
                 name="Booked Revenue Today",
                 value=None
-                if excluded_estimate_count and not estimate_count
+                if (excluded_estimate_count and not estimate_count)
+                or not observed_estimate_count
                 else booked_revenue,
                 event_count=estimate_count,
                 observed_event_count=observed_estimate_count,
@@ -232,16 +275,23 @@ class AnalyticsService:
             new_customers=CountMetric(
                 name="New Customers Today",
                 value=customer_count,
+                observed_event_count=customer_count,
+                completeness=cls._completeness(customer_count, 0),
             ),
             appointments_booked=CountMetric(
                 name="Appointments Booked Today",
                 value=appointment_count,
+                observed_event_count=appointment_count,
+                completeness=cls._completeness(appointment_count, 0),
             ),
             total_events=CountMetric(
                 name="Business Events Today",
                 value=len(events),
+                observed_event_count=len(events),
+                completeness=cls._completeness(len(events), 0),
             ),
             recent_activity=recent_activity,
+            historical=cls._historical(),
         )
 
     @classmethod
@@ -250,7 +300,63 @@ class AnalyticsService:
         session: AsyncSession,
         company_id: UUID,
         days: int = 7,
+        basis: str = "native_business_events",
     ) -> RevenueTrendResponse:
+        if basis == "historical_source_evidence":
+            historical = load_historical_analytics(
+                settings.hcp_source4_evidence_root,
+                settings.qbo_production_evidence_root,
+            )
+            start, end, source_points = historical_revenue_trend(historical, days)
+            if start is None or end is None:
+                return RevenueTrendResponse(
+                    period_start=datetime.now(timezone.utc),
+                    period_end=datetime.now(timezone.utc),
+                    timezone=settings.business_timezone,
+                    days=days,
+                    authority="sealed_source_evidence",
+                    completeness="NO_EVENTS",
+                    basis="historical_source_evidence",
+                    currency=historical.currency,
+                    points=[],
+                )
+            points = [
+                RevenueTrendPoint(
+                    date=day,
+                    booked_revenue=values[0],
+                    cash_collected=values[1],
+                    booked_event_count=int(values[2]),
+                    payment_event_count=int(values[3]),
+                    excluded_booked_event_count=int(values[4]),
+                    excluded_payment_event_count=int(values[5]),
+                )
+                for day, values in source_points
+            ]
+            excluded = sum(
+                point.excluded_booked_event_count
+                + point.excluded_payment_event_count
+                for point in points
+            )
+            observed = sum(
+                point.booked_event_count
+                + point.payment_event_count
+                + point.excluded_booked_event_count
+                + point.excluded_payment_event_count
+                for point in points
+            )
+            return RevenueTrendResponse(
+                period_start=datetime.combine(start, time.min, tzinfo=cls._business_zone()).astimezone(timezone.utc),
+                period_end=datetime.combine(end, time.max, tzinfo=cls._business_zone()).astimezone(timezone.utc),
+                timezone=settings.business_timezone,
+                days=days,
+                authority="sealed_source_evidence",
+                completeness=cls._completeness(observed, excluded),
+                excluded_event_count=excluded,
+                basis="historical_source_evidence",
+                currency=historical.currency,
+                points=points,
+            )
+
         period_start, period_end, first_date = cls._trend_utc_range(days)
         business_zone = cls._business_zone()
 
@@ -351,6 +457,8 @@ class AnalyticsService:
             days=days,
             completeness=cls._completeness(observed_event_count, excluded_event_count),
             excluded_event_count=excluded_event_count,
+            basis="native_business_events",
+            currency="USD" if observed_event_count else None,
             points=points,
         )
 

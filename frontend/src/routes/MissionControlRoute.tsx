@@ -25,6 +25,10 @@ function formatEventName(eventType: string): string {
     .replace(/\b\w/g, (character) => character.toUpperCase());
 }
 
+function formatCount(metric: { value: string | number; completeness?: string }): string {
+  return metric.completeness === "NO_EVENTS" ? "No current events" : String(metric.value);
+}
+
 export function MissionControlRoute() {
   const canRead = useHasPermission("COMPANY_ANALYTICS_READ");
   const { data, isLoading, isError, dataUpdatedAt } = useAnalyticsSummary(canRead);
@@ -32,9 +36,9 @@ export function MissionControlRoute() {
     ? [
         { key: "cash_collected" as AnalyticsMetricKey, label: data.cash_collected.name, value: formatCurrency(data.cash_collected.value) },
         { key: "booked_revenue" as AnalyticsMetricKey, label: data.booked_revenue.name, value: formatCurrency(data.booked_revenue.value) },
-        { key: "new_customers" as AnalyticsMetricKey, label: data.new_customers.name, value: String(data.new_customers.value) },
-        { key: "appointments_booked" as AnalyticsMetricKey, label: data.appointments_booked.name, value: String(data.appointments_booked.value) },
-        { key: "total_events" as AnalyticsMetricKey, label: data.total_events.name, value: String(data.total_events.value) },
+        { key: "new_customers" as AnalyticsMetricKey, label: data.new_customers.name, value: formatCount(data.new_customers) },
+        { key: "appointments_booked" as AnalyticsMetricKey, label: data.appointments_booked.name, value: formatCount(data.appointments_booked) },
+        { key: "total_events" as AnalyticsMetricKey, label: data.total_events.name, value: formatCount(data.total_events) },
       ]
     : [];
 
@@ -76,6 +80,30 @@ export function MissionControlRoute() {
       )}
       {data && (
         <>
+          {data.historical?.available && (
+            <section className="mb-ui-6 space-y-ui-4" aria-labelledby="historical-analytics-heading">
+              <div>
+                <p className="text-sm font-semibold text-action-primary">Historical source analytics</p>
+                <h3 id="historical-analytics-heading" className="mt-1 text-xl font-semibold text-content">Recovered business history</h3>
+                <p className="mt-1 text-sm text-content-muted">
+                  Read-only HCP operational history and QBO source evidence. Coverage {data.historical.coverage_start ?? "unavailable"}–{data.historical.coverage_end ?? "unavailable"}; currency {data.historical.currency ?? "unavailable"}.
+                </p>
+              </div>
+              <div className="grid gap-ui-3 sm:grid-cols-2 xl:grid-cols-6">
+                <KPIStatCard label="Historical customers" value={String(data.historical.customer_count)} href="/customers" />
+                <KPIStatCard label="Historical jobs" value={String(data.historical.job_count)} href="/jobs" />
+                <KPIStatCard label="Completed jobs" value={String(data.historical.completed_job_count)} href="/jobs" />
+                <KPIStatCard label="Historical appointments" value={String(data.historical.appointment_count)} href="/dispatch" />
+                <KPIStatCard label="Historical invoices" value={String(data.historical.invoice_count)} href="/invoices" />
+                <KPIStatCard label="Historical payments" value={String(data.historical.payment_count)} href="/payments" />
+              </div>
+              <div className="grid gap-ui-3 sm:grid-cols-2">
+                <Card className="dashboard-card-border p-ui-4"><p className="text-sm text-content-muted">Historical booked revenue</p><p className="mt-1 text-2xl font-semibold">{formatCurrency(data.historical.booked_revenue.value)}</p><p className="mt-1 text-xs text-content-muted">{data.historical.booked_revenue.completeness} · QBO source evidence</p></Card>
+                <Card className="dashboard-card-border p-ui-4"><p className="text-sm text-content-muted">Historical cash collected</p><p className="mt-1 text-2xl font-semibold">{formatCurrency(data.historical.cash_collected.value)}</p><p className="mt-1 text-xs text-content-muted">{data.historical.cash_collected.completeness} · QBO source evidence</p></Card>
+              </div>
+              <Alert variant="information">HCP and QBO monetary records are not added together. QBO is the sole monetary authority for these historical totals; HCP remains the operational-history authority.</Alert>
+            </section>
+          )}
           {(data.cash_collected.completeness === "PARTIAL" || data.booked_revenue.completeness === "PARTIAL") && (
             <Alert variant="warning" title="Some monetary events were excluded">
               Analytics found payment or booking events without usable monetary evidence. Displayed totals include only admitted amounts; missing amounts were not treated as zero.
