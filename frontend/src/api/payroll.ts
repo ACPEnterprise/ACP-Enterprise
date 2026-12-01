@@ -20,6 +20,33 @@ export interface PayrollOperationsSummary {
   };
 }
 
+export interface HistoricalPayrollRecord {
+  id: string;
+  source_identity: string;
+  employee_id: string | null;
+  employee_number: string | null;
+  employee_name: string;
+  identity_state: "MATCHED" | "UNRESOLVED" | "QUARANTINED";
+  pay_date: string | null;
+  gross_wages: string | null;
+  net_wages: string | null;
+  payment_method: string | null;
+  reference: string | null;
+  source_status: string | null;
+}
+
+export interface HistoricalPayrollPage {
+  contract_version: string;
+  total: number;
+  offset: number;
+  limit: number;
+  aggregate_gross: string;
+  aggregate_net: string;
+  records: HistoricalPayrollRecord[];
+  limitations: string[];
+  mutation_authority: "none";
+}
+
 export interface PayrollReportMetadata {
   id: string;
   employee_id: string | null;
@@ -174,6 +201,13 @@ export interface OwnPayStatement {
 
 export async function getPayrollOperationsSummary(): Promise<PayrollOperationsSummary> {
   return (await apiClient.get<PayrollOperationsSummary>("/api/v1/payroll/operations/summary")).data;
+}
+export async function listHistoricalPayroll(offset = 0, year?: number): Promise<HistoricalPayrollPage> {
+  return (
+    await apiClient.get<HistoricalPayrollPage>("/api/v1/payroll/history", {
+      params: { year, offset, limit: 100 },
+    })
+  ).data;
 }
 export async function getPayrollPolicy(): Promise<PayrollPolicyStatus> {
   return (await apiClient.get<PayrollPolicyStatus>("/api/v1/payroll/operator/policy")).data;

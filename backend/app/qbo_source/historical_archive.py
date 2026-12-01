@@ -391,7 +391,7 @@ def historical_payroll_records(
             values=values,
             record_kind="payroll",
             fields={
-                "transaction_date": values.get("Pay date"),
+                "transaction_date": _source_date(values.get("Pay date")),
                 "name": values.get("Name"),
                 "amount": values.get("Total pay"),
                 "net_amount": values.get("Net pay"),
