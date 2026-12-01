@@ -8,11 +8,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.database.session import get_database_session
+from app.platform.employees.models import Employee
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.dependencies import require_permission
 from app.platform.reliability.correlation import current_correlation_id
@@ -24,7 +25,10 @@ from .compliance import (
     ProtectedPayrollReportStorage,
 )
 from .contracts import PayrollAuthorizationError, PayrollConflictError
+from .historical_migration import LIMITATIONS
 from .models import (
+    HistoricalPaycheck,
+    HistoricalPayrollIdentity,
     PayrollComplianceSchemaRecord,
     PayrollFilingPackageRecord,
     PayrollReportingSnapshotRecord,
@@ -98,6 +102,89 @@ class PayrollFilingPackageMetadata(BaseModel):
     schema_version: str
     state: str
     package_digest: str
+
+
+@router.get("/history", name="payroll-historical-paychecks")
+async def payroll_historical_paychecks(
+    authorization: ReportingRead,
+    session: Session,
+    year: int | None = Query(default=None, ge=2000, le=2100),
+    employee_id: UUID | None = None,
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=200),
+) -> dict[str, object]:
+    """Return admitted source Payroll history without execution authority."""
+    filters = [HistoricalPaycheck.company_id == authorization.company.id]
+    if year is not None:
+        filters.append(func.extract("year", HistoricalPaycheck.pay_date) == year)
+    if employee_id is not None:
+        filters.append(HistoricalPaycheck.native_employee_id == employee_id)
+    total = await session.scalar(
+        select(func.count(HistoricalPaycheck.id)).where(*filters)
+    )
+    totals = (
+        await session.execute(
+            select(
+                func.coalesce(func.sum(HistoricalPaycheck.gross_wages), 0),
+                func.coalesce(func.sum(HistoricalPaycheck.net_wages), 0),
+            ).where(*filters)
+        )
+    ).one()
+    rows = (
+        await session.execute(
+            select(HistoricalPaycheck, HistoricalPayrollIdentity, Employee)
+            .join(
+                HistoricalPayrollIdentity,
+                HistoricalPayrollIdentity.id
+                == HistoricalPaycheck.historical_identity_id,
+            )
+            .outerjoin(Employee, Employee.id == HistoricalPaycheck.native_employee_id)
+            .where(*filters)
+            .order_by(
+                HistoricalPaycheck.pay_date.desc().nullslast(),
+                HistoricalPaycheck.source_row_number,
+            )
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+    return {
+        "contract_version": "all-county-historical-payroll/v1",
+        "total": int(total or 0),
+        "offset": offset,
+        "limit": limit,
+        "aggregate_gross": str(totals[0]),
+        "aggregate_net": str(totals[1]),
+        "records": [
+            {
+                "id": str(paycheck.id),
+                "source_identity": paycheck.source_identity,
+                "employee_id": str(paycheck.native_employee_id)
+                if paycheck.native_employee_id
+                else None,
+                "employee_number": employee.employee_number if employee else None,
+                "employee_name": employee.display_name
+                if employee
+                else identity.display_name,
+                "identity_state": identity.resolution_state,
+                "pay_date": paycheck.pay_date.isoformat()
+                if paycheck.pay_date
+                else None,
+                "gross_wages": str(paycheck.gross_wages)
+                if paycheck.gross_wages is not None
+                else None,
+                "net_wages": str(paycheck.net_wages)
+                if paycheck.net_wages is not None
+                else None,
+                "payment_method": paycheck.payment_method,
+                "reference": paycheck.reference,
+                "source_status": paycheck.source_status,
+            }
+            for paycheck, identity, employee in rows
+        ],
+        "limitations": LIMITATIONS,
+        "mutation_authority": "none",
+    }
 
 
 class ComplianceSchemaWrite(BaseModel):

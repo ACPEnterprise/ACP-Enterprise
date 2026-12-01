@@ -12,10 +12,17 @@ import {
   type CompensationDraft,
   calculatePayrollRun, closePayrollRun, reviewPayrollRun, decidePayrollRunReview, approvePayrollRun, assemblePayrollRun, issuePayrollPaperCheck, voidPayrollPaperCheck, reissuePayrollPaperCheck,
   listOwnPayStatements,
+  listHistoricalPayroll,
 } from "../api/payroll";
 
 export const usePayrollOperationsSummary = (enabled = true) =>
   useQuery({ queryKey: ["payroll", "operations"], queryFn: getPayrollOperationsSummary, enabled });
+export const useHistoricalPayroll = (enabled = true, offset = 0, year?: number) =>
+  useQuery({
+    queryKey: ["payroll", "history", offset, year],
+    queryFn: () => listHistoricalPayroll(offset, year),
+    enabled,
+  });
 export const usePayrollPolicy = (enabled = true) =>
   useQuery({ queryKey: ["payroll", "policy"], queryFn: getPayrollPolicy, enabled });
 

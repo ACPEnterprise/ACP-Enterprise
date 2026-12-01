@@ -2,7 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useHasPermission } from "../auth";
 import { Link, useSearchParams } from "react-router";
 
-import { useComplianceSchemas, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPeriodOperations, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
+import { useComplianceSchemas, useHistoricalPayroll, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPeriodOperations, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
 import { useCreatePayPeriod, useCurrentPayPeriod, usePayPeriods } from "../hooks/useWorkdayTime";
 import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Spinner } from "../ui";
 import { PayrollEmployeeSetup } from "../components/payroll/PayrollEmployeeSetup";
@@ -58,12 +58,14 @@ function StateList({ values, empty }: { values: Record<string, number>; empty: s
 }
 
 export function PayrollRoute() {
+  const [historyOffset, setHistoryOffset] = useState(0);
   const [searchParams, setSearchParams] = useSearchParams();
   const setupEmployeeId = searchParams.get("employee");
   const canReadReporting = useHasPermission("COMPANY_PAYROLL_REPORTING_READ");
   const canRead = canReadReporting;
   const canReadCutover = useHasPermission("COMPANY_PAYROLL_CUTOVER_READ");
   const operations = usePayrollOperationsSummary(canRead);
+  const historicalPayroll = useHistoricalPayroll(canRead, historyOffset);
   const reports = usePayrollReports(canRead);
   const schemas = useComplianceSchemas(canRead);
   const canReadTime = useHasPermission("COMPANY_TIMEKEEPING_ADMIN_READ");
@@ -157,6 +159,61 @@ export function PayrollRoute() {
         <Card><CardHeader><CardTitle>Payroll totals</CardTitle><CardDescription>Gross · taxes/deductions · net</CardDescription></CardHeader><CardContent>{approvedRunCount ? `${value.aggregate_approved_gross} · ${value.aggregate_approved_net}` : "Not calculated"}</CardContent></Card>
         <Card><CardHeader><CardTitle>Checks to write</CardTitle><CardDescription>Paper-check evidence only</CardDescription></CardHeader><CardContent className="text-xl font-bold">{value.payment_counts.issued ?? 0}</CardContent></Card>
       </section>
+      <Card id="historical-payroll">
+        <CardHeader>
+          <CardTitle>Historical Payroll</CardTitle>
+          <CardDescription>Recovered paycheck history with Employee-level source identity. This history cannot execute Payroll or post Accounting entries.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {historicalPayroll.isPending && <Spinner label="Loading historical Payroll" />}
+          {historicalPayroll.isError && <Alert variant="danger">Historical Payroll could not be loaded. No Payroll value was inferred or changed.</Alert>}
+          {historicalPayroll.data && (
+            <>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div><span className="block text-sm text-content-muted">Recovered checks</span><strong className="text-xl">{historicalPayroll.data.total}</strong></div>
+                <div><span className="block text-sm text-content-muted">Source gross</span><strong className="text-xl">${historicalPayroll.data.aggregate_gross}</strong></div>
+                <div><span className="block text-sm text-content-muted">Source net</span><strong className="text-xl">${historicalPayroll.data.aggregate_net}</strong></div>
+              </div>
+              {historicalPayroll.data.records.length ? (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-sm">
+                    <thead><tr className="border-b border-stroke"><th className="py-2">Pay date</th><th>Employee</th><th>Gross</th><th>Net</th><th>Identity</th></tr></thead>
+                    <tbody>{historicalPayroll.data.records.map((record) => (
+                      <tr className="border-b border-stroke" key={record.id}>
+                        <td className="py-2">{record.pay_date ?? "Date unavailable"}</td>
+                        <td>{record.employee_name}<span className="block text-content-muted">{record.employee_number ?? "Historical identity only"}</span></td>
+                        <td>{record.gross_wages === null ? "Unavailable" : `$${record.gross_wages}`}</td>
+                        <td>{record.net_wages === null ? "Unavailable" : `$${record.net_wages}`}</td>
+                        <td className="capitalize">{label(record.identity_state)}</td>
+                      </tr>
+                    ))}</tbody>
+                  </table>
+                </div>
+              ) : <p className="text-content-muted">No historical paycheck rows have been admitted for this Company.</p>}
+              {historicalPayroll.data.total > historicalPayroll.data.limit && (
+                <div className="flex items-center justify-between gap-3">
+                  <Button
+                    disabled={historicalPayroll.data.offset === 0}
+                    onClick={() => setHistoryOffset(Math.max(0, historicalPayroll.data.offset - historicalPayroll.data.limit))}
+                    type="button"
+                    variant="secondary"
+                  >Previous</Button>
+                  <span className="text-sm text-content-muted">
+                    {historicalPayroll.data.offset + 1}–{Math.min(historicalPayroll.data.offset + historicalPayroll.data.records.length, historicalPayroll.data.total)} of {historicalPayroll.data.total}
+                  </span>
+                  <Button
+                    disabled={historicalPayroll.data.offset + historicalPayroll.data.records.length >= historicalPayroll.data.total}
+                    onClick={() => setHistoryOffset(historicalPayroll.data.offset + historicalPayroll.data.limit)}
+                    type="button"
+                    variant="secondary"
+                  >Next</Button>
+                </div>
+              )}
+              <Alert variant="information">Tax, deduction, commission, timecard, compensation-basis, and authoritative YTD detail remain unavailable unless separately supported by protected evidence.</Alert>
+            </>
+          )}
+        </CardContent>
+      </Card>
       {setupEmployeeId && <PayrollEmployeeSetup employeeId={setupEmployeeId} payPeriodId={effectivePayPeriodId} />}
       <PayrollPolicySetup />
       {canReadCutover && <PayrollCutoverReview />}

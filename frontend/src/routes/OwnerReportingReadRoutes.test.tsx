@@ -16,6 +16,7 @@ vi.mock("../auth", () => ({
   useHasPermission: (code: string) => permissions.has(code),
 }));
 vi.mock("../hooks/usePayroll", () => ({
+  useHistoricalPayroll: () => ({ data: undefined, isPending: false, isError: false }),
   usePayrollPolicy: () => ({
     isPending: false,
     isError: false,

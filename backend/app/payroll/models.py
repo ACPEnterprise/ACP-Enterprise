@@ -31,6 +31,125 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+class HistoricalPayrollIdentity(Base):
+    """A source payroll identity that never grants operational access."""
+
+    __tablename__ = "historical_payroll_identities"
+    __table_args__ = (
+        CheckConstraint(
+            "resolution_state IN ('MATCHED','UNRESOLVED','QUARANTINED')",
+            name="ck_historical_payroll_identity_resolution",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "native_employee_id"],
+            ["employees.company_id", "employees.id"],
+            name="fk_historical_payroll_identity_employee",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "source_system",
+            "source_identity",
+            name="uq_historical_payroll_identity_source",
+        ),
+        UniqueConstraint(
+            "company_id", "id", name="uq_historical_payroll_identity_company_id"
+        ),
+        Index(
+            "ix_historical_payroll_identity_resolution",
+            "company_id",
+            "resolution_state",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT")
+    )
+    native_employee_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    source_system: Mapped[str] = mapped_column(String(40), nullable=False)
+    source_identity: Mapped[str] = mapped_column(String(64), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    normalized_name: Mapped[str] = mapped_column(String(200), nullable=False)
+    resolution_state: Mapped[str] = mapped_column(String(20), nullable=False)
+    resolution_reason: Mapped[str] = mapped_column(String(240), nullable=False)
+    evidence_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, onupdate=utc_now
+    )
+
+
+class HistoricalPaycheck(Base):
+    """Admitted read-only paycheck history; never an executable Payroll run."""
+
+    __tablename__ = "historical_paychecks"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "historical_identity_id"],
+            [
+                "historical_payroll_identities.company_id",
+                "historical_payroll_identities.id",
+            ],
+            name="fk_historical_paycheck_identity",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "native_employee_id"],
+            ["employees.company_id", "employees.id"],
+            name="fk_historical_paycheck_employee",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "source_identity ~ '^[0-9a-f]{64}$' AND source_file_sha256 ~ '^[0-9a-f]{64}$' "
+            "AND row_sha256 ~ '^[0-9a-f]{64}$' AND migration_digest ~ '^[0-9a-f]{64}$'",
+            name="ck_historical_paycheck_digests",
+        ),
+        CheckConstraint("currency = 'USD'", name="ck_historical_paycheck_currency"),
+        UniqueConstraint(
+            "company_id", "source_identity", name="uq_historical_paycheck_source"
+        ),
+        UniqueConstraint("company_id", "id", name="uq_historical_paycheck_company_id"),
+        Index(
+            "ix_historical_paycheck_employee_date",
+            "company_id",
+            "native_employee_id",
+            "pay_date",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT")
+    )
+    historical_identity_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), nullable=False
+    )
+    native_employee_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    source_identity: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_file_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    row_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_row_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    pay_date: Mapped[date | None] = mapped_column(Date)
+    gross_wages: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    net_wages: Mapped[Decimal | None] = mapped_column(Numeric(18, 2))
+    payment_method: Mapped[str | None] = mapped_column(String(80))
+    reference: Mapped[str | None] = mapped_column(String(120))
+    source_status: Mapped[str | None] = mapped_column(String(80))
+    currency: Mapped[str] = mapped_column(String(3), nullable=False, default="USD")
+    migration_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    limitations: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
 class PayrollCompensationProrationPolicyVersion(Base):
     __tablename__ = "payroll_compensation_proration_policy_versions"
     __table_args__ = (
