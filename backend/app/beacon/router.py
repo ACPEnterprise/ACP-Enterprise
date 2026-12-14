@@ -70,7 +70,7 @@ from app.beacon.schemas import (
 from app.beacon.service import SIGNAL_TTL, beacon_query_service
 from app.beacon.workflow import BeaconWorkflowCommand, beacon_workflow_service
 from app.database.session import get_database_session
-from app.demo.enrichment import DEMO_COMPANY_ID
+from app.demo.guards import is_ready_demo_company
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import AnalyticsPermission, BeaconPermission
 from app.platform.permissions.dependencies import (
@@ -107,6 +107,7 @@ BeaconOwnerOrAssigner = Annotated[
 
 async def require_owner_or_sales_demo_reviewer(
     context: ResolvedAuthorization,
+    session: DatabaseSession,
 ) -> AuthorizationContext:
     """Permit read-only active recommendations for the isolated sales demo.
 
@@ -116,9 +117,9 @@ async def require_owner_or_sales_demo_reviewer(
     if context.has_permission(BeaconPermission.OWN):
         return context
     if (
-        context.company.id == DEMO_COMPANY_ID
-        and context.has_permission(BeaconPermission.REVIEW)
+        context.has_permission(BeaconPermission.REVIEW)
         and any(role.code == "SALES_DEMO" for role in context.effective_roles)
+        and await is_ready_demo_company(session, context.company.id)
     ):
         return context
     raise HTTPException(status_code=403, detail="Permission denied.")

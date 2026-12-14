@@ -4,6 +4,8 @@ from uuid import uuid4
 
 import httpx
 import pytest
+from fastapi import FastAPI
+
 from app.beacon.errors import (
     BeaconSignalNotFoundError,
     BeaconSignalStaleError,
@@ -11,13 +13,15 @@ from app.beacon.errors import (
     BeaconWorkflowConflictError,
     BeaconWorkflowOwnerInvalidError,
 )
-from app.beacon.router import _lifecycle_http_error
+from app.beacon.router import (
+    _lifecycle_http_error,
+    require_owner_or_sales_demo_reviewer,
+)
 from app.beacon.router import router as beacon_router
 from app.beacon.workflow import beacon_workflow_service
 from app.database.session import get_database_session
 from app.platform.permissions.codes import AnalyticsPermission, BeaconPermission
 from app.platform.permissions.dependencies import get_authorization_context
-from fastapi import FastAPI
 
 
 def test_beacon_errors_use_safe_recovery_envelopes_without_reflection() -> None:
@@ -123,3 +127,23 @@ async def test_beacon_routes_bind_read_claim_assign_and_release_independently(
             assert response.status_code == 404
 
     assert mutate.await_count == 5
+
+
+@pytest.mark.asyncio
+async def test_sales_demo_beacon_read_accepts_ready_dynamic_tenant_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ready = AsyncMock(return_value=True)
+    monkeypatch.setattr("app.beacon.router.is_ready_demo_company", ready)
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=uuid4()),
+        user=SimpleNamespace(id=uuid4()),
+        effective_roles=(SimpleNamespace(code="SALES_DEMO"),),
+        has_permission=lambda code: code == BeaconPermission.REVIEW,
+    )
+    session = object()
+
+    result = await require_owner_or_sales_demo_reviewer(context, session)
+
+    assert result is context
+    ready.assert_awaited_once_with(session, context.company.id)
