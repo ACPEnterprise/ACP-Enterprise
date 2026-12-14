@@ -7,6 +7,7 @@ import { askLia } from "../api/lia";
 import { createDemoEstimateDrafts, type DemoEstimateDraft } from "../api/demo";
 
 const DEMO_COMPANY_ID = "c36895cf-8a6f-5c31-a2ed-474dee8d0fc4";
+const DEMO_COMPANY_NAME = "TwelveHats Demo Services";
 
 const destinations: Record<string, string> = {
   new_service_call: "/customers", emergency_drain: "/dispatch", water_heater_estimate: "/estimates",
@@ -32,7 +33,10 @@ export function SalesDemoRoute() {
   const { activeCompany, refreshAuthorization, switchCompany } = useAuth();
   const [companySwitchError, setCompanySwitchError] = useState<string | null>(null);
   const switchAttempted = useRef(false);
-  const demoReady = activeCompany?.id === DEMO_COMPANY_ID;
+  // Provisioned demo tenants have per-representative IDs. The backend remains
+  // authoritative; this name check only prevents the UI from switching a
+  // ready synthetic tenant back to the preserved Demo company.
+  const demoReady = activeCompany?.name === DEMO_COMPANY_NAME;
   const contextError = companySwitchError ?? (!switchCompany && activeCompany && !demoReady
     ? "This session cannot select the Demo company. Sign in with the supported Demo access account."
     : null);

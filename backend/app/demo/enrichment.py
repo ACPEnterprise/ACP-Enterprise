@@ -20,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.business_economics.models import EconomicsProfitabilityResultRecord
 from app.customers.models import Customer, ServiceLocation
+from app.demo.guards import is_ready_demo_company
 from app.demo.models import DemoEnvironment
 from app.dispatch.models import DispatchAssignment
 from app.estimates.models import (
@@ -36,7 +37,6 @@ from app.estimates.models import (
 from app.invoicing.models import Invoice
 from app.jobs.models import Job, JobAppointmentLink
 from app.platform.branch.models import Branch
-from app.platform.company.models import Company
 from app.platform.employees.models import Employee
 from app.price_book.models import (
     PriceBookCategory,
@@ -179,21 +179,15 @@ class DemoEnrichmentService:
         company_id: UUID = DEMO_COMPANY_ID,
         actor_id: UUID | None = None,
     ) -> DemoEnrichmentResult:
-        if company_id != DEMO_COMPANY_ID:
-            raise ValueError(
-                "Sales Demo enrichment is restricted to the approved Demo company."
-            )
-        company = await session.get(Company, company_id)
-        if company is None or company.status != "active":
-            raise ValueError("The approved Demo company is not active.")
+        if not await is_ready_demo_company(session, company_id):
+            raise ValueError("The synthetic Demo company is not ready.")
         environment = await session.scalar(
             select(DemoEnvironment).where(
                 DemoEnvironment.active_company_id == company_id,
                 DemoEnvironment.status == "ready",
             )
         )
-        if environment is None:
-            raise ValueError("The approved Demo environment is not ready.")
+        assert environment is not None
         actor_id = actor_id or environment.owner_user_id
         branch = await session.scalar(
             select(Branch).where(

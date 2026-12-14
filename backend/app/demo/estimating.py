@@ -12,14 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.business_economics.models import EconomicsProfitabilityResultRecord
 from app.customers.models import Customer, ServiceLocation
+from app.demo.guards import is_ready_demo_company
 from app.estimates.contracts import CreateEstimateSpec, EstimateLineSpec
 from app.estimates.models import Estimate, EstimateNumberSequence, EstimateRevision
 from app.estimates.service import EstimateService
 from app.lia.contracts import EvidenceReference
 from app.platform.permissions.authorization import AuthorizationContext
 from app.price_book.models import PriceBookCommercialSnapshot, PriceBookServiceItem
-
-from .enrichment import DEMO_COMPANY_ID
 
 
 def _money(value: Decimal) -> Decimal:
@@ -48,13 +47,14 @@ async def build_water_heater_estimate(
     *,
     context: AuthorizationContext,
 ) -> DemoEstimateResult | None:
-    if context.company.id != DEMO_COMPANY_ID:
+    company_id = context.company.id
+    if not await is_ready_demo_company(session, company_id):
         return None
     items = list(
         (
             await session.scalars(
                 select(PriceBookServiceItem).where(
-                    PriceBookServiceItem.company_id == DEMO_COMPANY_ID,
+                    PriceBookServiceItem.company_id == company_id,
                     PriceBookServiceItem.code.in_(
                         ("WH-ELECTRIC-50", "WH-ELECTRIC-50-PREM", "WH-ELECTRIC-50-PLUS")
                     ),
@@ -69,7 +69,7 @@ async def build_water_heater_estimate(
         (
             await session.scalars(
                 select(PriceBookCommercialSnapshot).where(
-                    PriceBookCommercialSnapshot.company_id == DEMO_COMPANY_ID,
+                    PriceBookCommercialSnapshot.company_id == company_id,
                     PriceBookCommercialSnapshot.service_item_id.in_(
                         [item.id for item in items]
                     ),
@@ -86,7 +86,7 @@ async def build_water_heater_estimate(
             select(func.count())
             .select_from(EconomicsProfitabilityResultRecord)
             .where(
-                EconomicsProfitabilityResultRecord.company_id == DEMO_COMPANY_ID,
+                EconomicsProfitabilityResultRecord.company_id == company_id,
                 EconomicsProfitabilityResultRecord.lifecycle == "admitted",
             )
         )
@@ -159,7 +159,7 @@ async def build_water_heater_estimate(
                 count=1,
                 state="ACTIVE",
                 source_contract_version="sales-demo-price-book.v2",
-                company_id=DEMO_COMPANY_ID,
+                company_id=company_id,
                 branch_ids=(context.active_branch.id,) if context.active_branch else (),
                 limitations=("Synthetic demonstration data; not All County pricing.",),
             )
@@ -176,7 +176,7 @@ async def build_water_heater_estimate(
             count=historical_count,
             state="ADMITTED",
             source_contract_version="sales-demo-economics.v2",
-            company_id=DEMO_COMPANY_ID,
+        company_id=company_id,
             branch_ids=(context.active_branch.id,) if context.active_branch else (),
             limitations=(
                 "Historical averages support comparison; they are not guaranteed future costs.",
@@ -211,9 +211,10 @@ async def create_water_heater_drafts(
     result = await build_water_heater_estimate(session, context=context)
     if result is None or context.active_branch is None:
         return None
+    company_id = context.company.id
     customer = await session.scalar(
         select(Customer)
-        .where(Customer.company_id == DEMO_COMPANY_ID)
+        .where(Customer.company_id == company_id)
         .order_by(Customer.created_at, Customer.id)
     )
     if customer is None:
@@ -230,7 +231,7 @@ async def create_water_heater_drafts(
         (
             await session.scalars(
                 select(Estimate.estimate_number).where(
-                    Estimate.company_id == DEMO_COMPANY_ID
+                    Estimate.company_id == company_id
                 )
             )
         ).all()
@@ -240,11 +241,11 @@ async def create_water_heater_drafts(
         default=0,
     )
     await session.rollback()
-    sequence = await session.get(EstimateNumberSequence, DEMO_COMPANY_ID)
+    sequence = await session.get(EstimateNumberSequence, company_id)
     if sequence is None:
         session.add(
             EstimateNumberSequence(
-                company_id=DEMO_COMPANY_ID,
+                company_id=company_id,
                 last_value=sequence_watermark,
                 updated_at=datetime.now(UTC),
             )
@@ -264,7 +265,7 @@ async def create_water_heater_drafts(
                 EstimateRevision.estimate_id == Estimate.id,
             )
             .where(
-                Estimate.company_id == DEMO_COMPANY_ID,
+                Estimate.company_id == company_id,
                 Estimate.customer_id == customer_id,
                 Estimate.status == "draft",
                 EstimateRevision.proposal_title == title,
@@ -287,7 +288,7 @@ async def create_water_heater_drafts(
         created = await estimate_service.create(
             session,
             spec=CreateEstimateSpec(
-                company_id=DEMO_COMPANY_ID,
+                company_id=company_id,
                 branch_id=context.active_branch.id,
                 customer_id=customer_id,
                 service_location_id=service_location_id,

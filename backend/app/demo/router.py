@@ -5,8 +5,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database.session import get_database_session
-from app.demo.enrichment import DEMO_COMPANY_ID, demo_enrichment_service
+from app.demo.enrichment import demo_enrichment_service
 from app.demo.estimating import create_water_heater_drafts
+from app.demo.guards import is_ready_demo_company
 from app.demo.models import DemoEnvironment, DemoFeedback, DemoScenario
 from app.demo.schemas import (
     DemoFeedbackCreate,
@@ -120,7 +121,7 @@ async def enrich(context: DemoContext, session: DatabaseSession) -> dict[str, ob
     This endpoint cannot create tenants or memberships and is hard-scoped to the
     preserved Demo company.  Replays are deterministic and idempotent.
     """
-    if context.company.id != DEMO_COMPANY_ID:
+    if not await is_ready_demo_company(session, context.company.id):
         raise HTTPException(status_code=403, detail="Demo enrichment is tenant-scoped.")
     try:
         result = await demo_enrichment_service.enrich(
@@ -144,7 +145,7 @@ async def water_heater_drafts(
     context: EstimateDraftContext, session: DatabaseSession
 ) -> dict[str, object]:
     """Create or reuse the three editable Demo Good/Better/Best drafts."""
-    if context.company.id != DEMO_COMPANY_ID:
+    if not await is_ready_demo_company(session, context.company.id):
         raise HTTPException(status_code=403, detail="Demo estimating is tenant-scoped.")
     try:
         drafts = await create_water_heater_drafts(session, context=context)

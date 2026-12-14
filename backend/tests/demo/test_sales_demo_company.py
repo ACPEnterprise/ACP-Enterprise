@@ -3,7 +3,12 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from app.core.config import settings
+from app.demo.enrichment import demo_enrichment_service
+from app.demo.estimating import build_water_heater_estimate
 from app.demo.models import DemoEnvironment, DemoScenario
 from app.demo.service import (
     DEMO_PERMISSION_CODES,
@@ -22,8 +27,6 @@ from app.platform.permissions.codes import (
 )
 from app.platform.permissions.models import Permission, Role, RolePermission
 from app.platform.users.models import User, UserCredential
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
 def configuration(**changes: object):
@@ -163,6 +166,36 @@ async def test_per_rep_tenant_seed_reset_isolation_and_scenarios():
     assert scenarios_by_code["overdue_ar"].record_refs["invoice_id"]
     assert scenarios_by_code["margin_problem"].record_refs["job_id"]
     assert granted == DEMO_PERMISSION_CODES
+
+    async with factory() as session:
+        enriched = await demo_enrichment_service.enrich(
+            session,
+            company_id=reset.company_id,
+            actor_id=user_ids[0],
+        )
+        await session.commit()
+    assert enriched.company_id == reset.company_id
+
+    async with factory() as session:
+        demo_company = await session.get(Company, reset.company_id)
+        demo_branch = await session.scalar(
+            select(Branch).where(
+                Branch.company_id == reset.company_id,
+                Branch.is_primary.is_(True),
+            )
+        )
+        estimate = await build_water_heater_estimate(
+            session,
+            context=SimpleNamespace(
+                company=demo_company,
+                active_branch=demo_branch,
+                user=SimpleNamespace(id=user_ids[0]),
+            ),
+        )
+    assert estimate is not None
+    assert estimate.packages and all(
+        item[1] is not None for item in estimate.packages
+    )
 
     burst_user_id = uuid4()
     async with factory() as session:

@@ -48,3 +48,11 @@ it("switches away from an All County session before loading Demo data", async ()
   expect(screen.queryByRole("heading", { name: "Intelligent contractor operations" })).not.toBeInTheDocument();
   await waitFor(() => expect(authMock.switchCompany).toHaveBeenCalledWith("c36895cf-8a6f-5c31-a2ed-474dee8d0fc4"));
 });
+
+it("keeps an isolated per-representative Demo tenant active", () => {
+  authMock.activeCompany = { id: "per-rep-demo", name: "TwelveHats Demo Services" };
+  authMock.switchCompany.mockClear();
+  render(<MemoryRouter><SalesDemoRoute /></MemoryRouter>);
+  expect(screen.getByRole("heading", { name: "Intelligent contractor operations" })).toBeInTheDocument();
+  expect(authMock.switchCompany).not.toHaveBeenCalled();
+});
