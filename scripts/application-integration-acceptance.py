@@ -620,6 +620,24 @@ def login(base_url: str, email: str, password: str) -> dict[str, object]:
     return result
 
 
+def rotate_acceptance_session(base_url: str, token_bundle: dict[str, object]) -> dict[str, object]:
+    refresh_token = token_bundle.get("refresh_token")
+    if not isinstance(refresh_token, str) or not refresh_token:
+        raise AcceptanceFailure("acceptance session custody lacks a refresh token")
+    _, result = request(
+        base_url,
+        "POST",
+        "/api/v1/auth/refresh",
+        body={"refresh_token": refresh_token},
+        expected={200},
+    )
+    if not isinstance(result, dict) or not isinstance(result.get("access_token"), str):
+        raise AcceptanceFailure("refresh response did not contain an access token")
+    if not isinstance(result.get("refresh_token"), str):
+        raise AcceptanceFailure("refresh response did not contain a rotated refresh token")
+    return result
+
+
 def tenant_headers(
     company: dict[str, object],
 ) -> tuple[str, str]:
@@ -1166,14 +1184,21 @@ def initial_flow(
     if reuse_owner_token:
         if smoke_token_path.is_symlink() or smoke_token_path.stat().st_mode & 0o077:
             raise AcceptanceFailure("reusable acceptance token custody is unsafe")
-        owner_token = smoke_token_path.read_text(encoding="utf-8").strip()
-        if not owner_token:
-            raise AcceptanceFailure("reusable acceptance token custody is empty")
+        try:
+            token_bundle = json.loads(smoke_token_path.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as error:
+            raise AcceptanceFailure("reusable acceptance token custody is invalid") from error
+        if not isinstance(token_bundle, dict):
+            raise AcceptanceFailure("reusable acceptance token custody is not an object")
+        token_bundle = rotate_acceptance_session(base_url, token_bundle)
+        owner_token = str(token_bundle["access_token"])
     else:
-        owner = login(base_url, email, password)
-        owner_token = str(owner["access_token"])
+        token_bundle = login(base_url, email, password)
+        owner_token = str(token_bundle["access_token"])
     if smoke_token_path is not None:
-        smoke_token_path.write_text(owner_token + "\n", encoding="utf-8")
+        smoke_token_path.write_text(
+            json.dumps(token_bundle, sort_keys=True) + "\n", encoding="utf-8"
+        )
         smoke_token_path.chmod(0o600)
     _, companies = request(
         base_url,
