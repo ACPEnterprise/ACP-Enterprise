@@ -1,0 +1,44 @@
+# MOAB Enterprise Capability Register — 2026-12-14
+
+This register is bound to the current integration checkpoint and is updated only
+from reproducible evidence. “Operational acceptance” means an authenticated
+workflow was completed through the rendered application; unit tests, API health,
+archives, and source inspection do not satisfy that field.
+
+Current checkpoint: `7bea6ec78e1327567dc7c85ca7ae6ab8e883c559`
+
+Current branch: `integration/p0-final-correction-recovery-20261127`
+
+Deployment state: **not deployed by this workstream**. The protected Beta and
+existing local environments remain unchanged.
+
+| Department / capability | Actual capability at checkpoint | Verified deficiency or gate | Priority | Assigned owner | Implementation status | Browser qualification | Deployment | Remaining blocker |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Customer management and history | Customer search and history components exist; default roster ordering is now alphabetical | Full enterprise customer lifecycle still needs consolidated browser run | P0 | Laptop Master / James | Corrected | Partial; targeted component evidence | Not deployed | End-to-end create/edit/search/readback |
+| CSR and call intake | CSR intake and customer/job orchestration are implemented | Consolidated authenticated mutation/readback is not yet bound to this SHA | P0 | James | Existing, under review | Pending exact-SHA run | Not deployed | Browser persistence evidence |
+| Scheduling and dispatch | Scheduling, reschedule/cancel, assignment and dispatch routes exist | Full 30-day boundary simulation not yet run on final SHA | P0 | James | Existing, under review | Pending exact-SHA run | Not deployed | Browser workflow packet |
+| Technician mobile / My Day | Technician and My Day routes/tests exist | Physical-device/mobile acceptance remains distinct from desktop tests | P0 | James | Existing | Partial | Not deployed | Exact-SHA mobile browser/device evidence |
+| Jobs and field completion | Job lifecycle and field evidence paths exist | Integrated customer-to-cash run remains pending | P0 | James | Existing | Partial | Not deployed | Integrated browser simulation |
+| Price Book and estimates | Price Book and estimate components exist | Activation, estimate creation and revision readback need exact-SHA verification | P0 | James | Existing | Partial | Not deployed | Browser mutation/readback |
+| Invoicing and payment recording | Invoice/payment routes and operational AR contracts exist | Real-money/provider actions remain prohibited; synthetic browser evidence must be bound to final SHA | P0 | Wegener / James | Existing | Partial / synthetic only | Not deployed | Exact-SHA browser evidence |
+| Accounts receivable / payable | AR/AP modules and reconciliation contracts exist | Accounting exception decisions remain held for authorized review | P0 | Wegener | Existing | Partial | Not deployed | Exception register and browser reports |
+| Banking and reconciliation | Banking workspace and historical reporting components exist | Live provider activation is disabled; disconnected and historical states need final browser proof | P0 | Wegener | Existing | Partial | Not deployed | Authenticated report/navigation run |
+| Accounting / GL / statements | Historical accounting and reporting implementation exists | No financial posting; full report reconciliation and AP/AR evidence remain gates | P0 | Wegener | Existing | Partial | Not deployed | Source-bound report acceptance |
+| Employee management / onboarding | Employee, membership, role and onboarding surfaces exist | Lianne and full roster need exact consolidated browser verification | P0 | Gauss | Existing | Partial | Not deployed | Authenticated roster and permission evidence |
+| Payroll / commissions / timekeeping | Payroll checkpoint includes calculation, timekeeping handoff and historical reconciliation safeguards | Native end-to-end payroll, 709-check reconciliation, checks/pay statements and accounting close remain incomplete | P0 | Laptop Master / payroll lane | In progress | Disposable payroll browser PASS; department release pending | Not deployed | Independent exact-SHA and real-input gates |
+| Inventory and materials | Inventory/material and purchasing modules exist | Enterprise browser boundary run pending | P1 | Gauss | Existing, under review | Partial | Not deployed | Synthetic lifecycle evidence |
+| Marketing / lead attribution | Marketing and pipeline routes exist | Full workflow qualification not yet bound to this SHA | P1 | Gauss | Existing, under review | Pending | Not deployed | Browser workflow evidence |
+| Business reporting / dashboards | Mission Control, economics, Luminary and Beacon routes exist | Historical/native/source coverage must be distinguished; no unavailable-as-zero reporting | P0 | Gauss / Wegener | Existing, under review | Partial | Not deployed | Multi-period source-backed verification |
+| Company administration | Company, branch, access and policy administration exist | Tenant and permission negative tests must be included in exact-SHA packet | P0 | Gauss | Existing | Partial | Not deployed | Authenticated negative testing |
+| Permissions and security | Role, membership, RLS and fail-closed contracts exist | Reviewer qualification and hosted evidence remain external gates | P0 | Gauss / Laptop Reviewer | Existing | Partial | Not deployed | Independent security packet |
+| Historical migration / reconciliation | HCP, QBO and payroll source-backed paths exist | Source exceptions must remain quarantined and every family needs current application accessibility evidence | P0 | Laptop Master / all lanes | In progress | Partial | Not deployed | Record-level consolidated reconciliation |
+| Platform reliability / integrations | Reliability, idempotency, provider-gate and recovery contracts exist | Healthy Redis, infrastructure restore and external provider gates remain separate | P0 | Laptop Master / Gauss | Existing | Partial | Not deployed | Disposable restore and dependency evidence |
+
+## Release rule
+
+No row is promoted based solely on implementation or automated tests. A
+departmental scope becomes releasable only when its exact integrated SHA has
+passing regression evidence, authenticated browser evidence, data/tenant
+checks, and an explicit deployment decision. External provider operations,
+financial posting, payroll execution, and production mutations remain disabled.
+
