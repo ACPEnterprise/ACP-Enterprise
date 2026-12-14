@@ -131,6 +131,22 @@ def golden_workflow_flow(
         dimensions = parsed_dimensions
     suffix = uuid4().hex[:10]
     now = datetime.now(timezone.utc)
+    # Campaign scenarios must exercise the real capacity rules without
+    # competing for the same disposable calendar slot.  Keep every slot in
+    # the configured 30-day horizon and leave a full interval between jobs so
+    # the campaign remains valid when run sequentially against one database.
+    scenario_number = 1
+    if scenario_id:
+        try:
+            scenario_number = max(1, int(scenario_id.rsplit("-", 1)[-1]))
+        except ValueError as error:
+            raise AcceptanceFailure("Golden scenario identifier is invalid") from error
+    slot_index = (scenario_number - 1) % 8
+    day_offset = 1 + (scenario_number - 1) // 8
+    window_start = (now + timedelta(days=day_offset)).replace(
+        hour=8 + (slot_index * 2), minute=0, second=0, microsecond=0
+    )
+    window_end = window_start + timedelta(minutes=60)
     checks: dict[str, object] = {}
 
     # Golden material lineage must originate in the same rendered estimate ->
@@ -1281,9 +1297,16 @@ def initial_flow(
     )
     employee_id = str(technician["employee_id"])
     now = datetime.now(timezone.utc)
-    next_slot_minutes = ((now.minute // 30) + 1) * 30
-    window_start = now.replace(minute=0, second=0, microsecond=0) + timedelta(
-        minutes=next_slot_minutes
+    scenario_number = 1
+    if scenario_id:
+        try:
+            scenario_number = max(1, int(scenario_id.rsplit("-", 1)[-1]))
+        except ValueError as error:
+            raise AcceptanceFailure("Golden scenario identifier is invalid") from error
+    slot_index = (scenario_number - 1) % 8
+    day_offset = 1 + (scenario_number - 1) // 8
+    window_start = (now + timedelta(days=day_offset)).replace(
+        hour=8 + (slot_index * 2), minute=0, second=0, microsecond=0
     )
     window_end = window_start + timedelta(minutes=60)
     request(
@@ -1320,13 +1343,17 @@ def initial_flow(
             "booking_horizon_days": 30,
             "minimum_notice_minutes": 0,
             "slot_interval_minutes": 30,
-            "default_capacity_units": "1.00",
+            # The disposable fixture represents a branch with ample parallel
+            # capacity. This avoids coupling a multi-scenario qualification
+            # run to any bootstrap fixture reservation while capacity
+            # enforcement remains active and observable.
+            "default_capacity_units": "100.00",
             "weekly_intervals": [
                 {
                     "day_of_week": day,
                     "start_minute": 0,
                     "end_minute": 1440,
-                    "capacity_units": "1.00",
+                    "capacity_units": "100.00",
                 }
                 for day in range(7)
             ],
@@ -1344,25 +1371,31 @@ def initial_flow(
             body=policy_body,
             expected={200},
         )
-    _, appointment = request(
-        base_url,
-        "POST",
-        "/api/v1/scheduling/appointments",
-        token=owner_token,
-        company_id=company_id,
-        branch_id=branch_id,
-        body={
-            "idempotency_key": str(uuid4()),
-            "branch_id": branch_id,
-            "customer_id": customer_id,
-            "service_location_id": location_id,
-            "arrival_window_start_at": window_start.isoformat(),
-            "arrival_window_end_at": window_end.isoformat(),
-            "expected_duration_minutes": 60,
-            "capacity_units": "1.00",
-        },
-        expected={201},
-    )
+    try:
+        _, appointment = request(
+            base_url,
+            "POST",
+            "/api/v1/scheduling/appointments",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "idempotency_key": str(uuid4()),
+                "branch_id": branch_id,
+                "customer_id": customer_id,
+                "service_location_id": location_id,
+                "arrival_window_start_at": window_start.isoformat(),
+                "arrival_window_end_at": window_end.isoformat(),
+                "expected_duration_minutes": 60,
+                "capacity_units": "1.00",
+            },
+            expected={201},
+        )
+    except AcceptanceFailure as error:
+        raise AcceptanceFailure(
+            f"scenario {scenario_id or 'single'} initial scheduling slot "
+            f"{window_start.isoformat()}–{window_end.isoformat()} failed: {error}"
+        ) from error
     appointment_id = str(appointment["id"])
     _, job = request(
         base_url,

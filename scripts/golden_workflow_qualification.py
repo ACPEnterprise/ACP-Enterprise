@@ -171,7 +171,9 @@ def browser_command(
 
 
 def _validate_artifacts(receipt: dict[str, Any], browser_receipt: Path) -> None:
-    artifacts = receipt.get("artifacts")
+    # Golden browser receipts name the same immutable screenshot inventory
+    # `screenshots`; older route receipts use `artifacts`.
+    artifacts = receipt.get("artifacts") or receipt.get("screenshots")
     if not isinstance(artifacts, list) or not artifacts:
         raise QualificationFailure("browser receipt contains no rendered artifacts")
     artifact_dir = Path(f"{browser_receipt}.artifacts")
@@ -196,7 +198,9 @@ def _validate_artifacts(receipt: dict[str, Any], browser_receipt: Path) -> None:
 
 def validate_api_receipt(path: Path, expected_sha: str) -> dict[str, Any]:
     receipt = _read_json(path)
-    if receipt.get("schema") != API_SCHEMA:
+    # The established application runner calls this discriminator `contract`;
+    # accept `schema` only for forward-compatible receipts from newer runners.
+    if receipt.get("contract", receipt.get("schema")) != API_SCHEMA:
         raise QualificationFailure("application integration receipt has the wrong schema")
     if receipt.get("company_id") is None or receipt.get("job_id") is None:
         raise QualificationFailure("application integration receipt lacks required record identity")
