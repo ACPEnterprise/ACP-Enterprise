@@ -898,6 +898,24 @@ def revenue_cycle_flow(
             "occurred_at": datetime.now(timezone.utc).isoformat(),
         },
     )
+    # Invoice mutations are protected by optimistic concurrency.  A separate
+    # authoritative projection may advance the invoice between issue and the
+    # first payment (the long campaign exposed this after many scenarios).
+    # Re-read through the authenticated application surface immediately before
+    # recording payment evidence instead of carrying a potentially stale
+    # response version into the next mutation.
+    _, refreshed_invoice = request(
+        base_url,
+        "GET",
+        f"/api/v1/invoices/{invoice['id']}",
+        token=token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    if not isinstance(refreshed_invoice, dict):
+        raise AcceptanceFailure("issued Invoice refresh returned no object")
+    invoice = refreshed_invoice
     total = Decimal(str(invoice["total_amount"]))
     first_amount = Decimal("40.00")
     first_payment = mutate(
@@ -916,6 +934,18 @@ def revenue_cycle_flow(
     invoice = first_payment["invoice"]
     if not isinstance(invoice, dict) or invoice.get("status") != "partially_paid":
         raise AcceptanceFailure("partial cash evidence did not preserve Invoice state")
+    _, refreshed_invoice = request(
+        base_url,
+        "GET",
+        f"/api/v1/invoices/{invoice['id']}",
+        token=token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    if not isinstance(refreshed_invoice, dict):
+        raise AcceptanceFailure("partially paid Invoice refresh returned no object")
+    invoice = refreshed_invoice
     second_payment = mutate(
         "POST",
         f"/api/v1/invoices/{invoice['id']}/manual-payments",
