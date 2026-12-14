@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "2e354a131bfa9f3c466e506ef310ef790550aadd",
+    "sha": "bafd7d28cdc67b64da335e5fa8fb404b20d025f8",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -69,9 +69,9 @@
     },
     {
       "id": "browser-launch-infrastructure-20261214",
-      "candidate": "30910f48ee9a74d9d99a815069d57bec23e636a1",
+      "candidate": "bafd7d28cdc67b64da335e5fa8fb404b20d025f8",
       "result": "PASS",
-      "details": "100 sequential and 4 concurrent disposable Chromium launches passed with --use-mock-keychain, unique loopback debugging ports, isolated profiles and cleanup retry; durable evidence: docs/quality/browser-launch-qualification-20261214.json"
+      "details": "100 sequential and 4 concurrent disposable Chromium launches passed with --use-mock-keychain, unique loopback debugging ports, isolated profiles, cleanup retry and lifecycle diagnostics; durable evidence: docs/quality/browser-launch-qualification-20261214.json"
     },
     {
       "id": "golden-rendered-technician-successor-20261214",

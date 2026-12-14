@@ -1,7 +1,8 @@
 {
   "schema": "twelvehats.browser-launch-qualification.v1",
-  "application_candidate": "30910f48ee9a74d9d99a815069d57bec23e636a1",
-  "launcher_sha256": "0f2795c19c65a83fe0e70488ca5f53125fa48e30d54d780d527dcc4677a4506d",
+  "tooling_commit": "bafd7d28cdc67b64da335e5fa8fb404b20d025f8",
+  "application_candidate": "989e89d08046083067fc345862a124b8ba5557bb",
+  "launcher_sha256": "53fb3282b08b64f4e4a7a274117e4b059ffffbb2a09521e42bc560c984f9d4aa",
   "qualification_script_sha256": "45762011d5b37cb5322a5c7a90ed785514dc0d0141c4a6c6979f3eeab2e56447",
   "browser": {
     "executable": "/Users/michaelfouse/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
