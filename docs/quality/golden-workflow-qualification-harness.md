@@ -12,9 +12,9 @@ For every scenario the harness runs, in order:
 1. `scripts/application-integration-acceptance.py` creates disposable API
    setup evidence. Its receipt is explicitly marked `api_setup_only` by the
    harness and can never satisfy the UI gate.
-2. `frontend/tests/real-browser-workflow.mjs` logs in through the rendered
-   `/login` page, visits the scenario's rendered routes, and writes exact route
-   results plus SHA-256-hashed screenshots.
+2. `frontend/tests/golden-workflow-browser.mjs` logs in through the rendered
+   `/login` page, executes the technician job workflow, and writes exact
+   workflow results plus SHA-256-hashed screenshots.
 3. The harness validates authenticated status, the exact serving SHA, expected
    synthetic fixture, passing rendered checks, artifact existence, mode 0600,
    byte count, and screenshot digest before writing a scenario receipt.
@@ -81,3 +81,13 @@ source inspection, or route string is not browser acceptance.
 The browser runner still requires its approved Chromium executable through
 `OM2B_CHROME_EXECUTABLE` when the default path is unavailable. If Chromium
 cannot run, the harness fails closed and records no browser PASS.
+
+The disposable Compose qualification can run the full 100-scenario campaign
+explicitly with `GOLDEN_WORKFLOW_CAMPAIGN=true`. The campaign is not enabled by
+default and leaves the existing one-scenario smoke path unchanged:
+
+```bash
+GOLDEN_WORKFLOW_CAMPAIGN=true \
+OM2B_CHROME_EXECUTABLE="/approved/isolated/Chrome" \
+bash scripts/qualify-application-integration.sh
+```

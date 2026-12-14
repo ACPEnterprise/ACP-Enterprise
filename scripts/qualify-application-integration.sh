@@ -203,6 +203,25 @@ if [[ "${GOLDEN_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
   echo "Golden Workflow authenticated browser acceptance: PASS ($browser_output)"
 fi
 
+# Optional full Golden campaign. The campaign runs in this same disposable
+# runtime, but each scenario gets its own API setup, technician credential
+# custody, rendered browser session, and hashed artifacts. It is intentionally
+# explicit so the normal one-scenario qualification remains fast.
+if [[ "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" == "true" ]]; then
+  campaign_manifest="${GOLDEN_WORKFLOW_MANIFEST:-$WORK_DIR/golden-workflow-manifest.json}"
+  campaign_output="${GOLDEN_WORKFLOW_OUTPUT:-$WORK_DIR/golden-workflow-campaign}"
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/build-golden-workflow-scenario-manifest.py" \
+    --candidate "$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+    --base-url "http://127.0.0.1:${published_frontend_port}" \
+    --output "$campaign_manifest"
+  "$PYTHON_BIN" "$ROOT_DIR/scripts/golden_workflow_qualification.py" \
+    --manifest "$campaign_manifest" \
+    --credentials "$CREDENTIAL_FILE" \
+    --output-dir "$campaign_output" \
+    --repo-root "$ROOT_DIR"
+  echo "Golden Workflow rendered campaign: PASS ($campaign_output)"
+fi
+
 # Host-created files are owned by the host-side user.  Stage the token through
 # stdin into a file created by the actual non-root backend identity so a
 # read-only bind mount preserves mode 0600 without requiring root or changing
