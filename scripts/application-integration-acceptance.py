@@ -1224,6 +1224,13 @@ def initial_flow(
         scenario_dimensions = parsed_dimensions
     suffix = uuid4().hex[:10]
     scenario_label = f" {scenario_id}" if scenario_id else ""
+    customer_type = scenario_dimensions.get("customer_type", "residential")
+    # Keep the qualification manifest's human-readable dimension stable while
+    # translating its historical label to the application's canonical enum at
+    # the request boundary.
+    customer_type = {
+        "property_manager": "property_management",
+    }.get(customer_type, customer_type)
     customer_status, customer = request(
         base_url,
         "POST",
@@ -1232,7 +1239,7 @@ def initial_flow(
         company_id=company_id,
         branch_id=branch_id,
         body={
-            "customer_type": scenario_dimensions.get("customer_type", "residential"),
+            "customer_type": customer_type,
             "display_name": f"Integration Acceptance{scenario_label} {suffix}",
             "preferred_contact_method": "phone",
             "status": "active",
