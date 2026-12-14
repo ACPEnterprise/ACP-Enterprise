@@ -1,0 +1,70 @@
+{
+  "schema": "twelvehats.moab-execution-queue/v1",
+  "status": "ACTIVE",
+  "last_updated": "2026-12-14",
+  "frozen_review_candidate": {
+    "sha": "989e89d08046083067fc345862a124b8ba5557bb",
+    "remote_ref": "origin/review/moab-enterprise-989e89d0-20261214",
+    "mutable": false
+  },
+  "controlled_successor": {
+    "sha": "bddb0b5fb644085fc0b05adc846a5b9086dbb552",
+    "branch": "integration/p0-final-correction-recovery-20261127",
+    "deployment": "not_deployed"
+  },
+  "acceptance_gates": {
+    "golden_workflow_001_operational": {"required": 100, "passed": 0, "status": "OPEN"},
+    "golden_workflow_002_accounting": {"required": 100, "passed": 0, "status": "OPEN"},
+    "daily_reconciliations": {"required": 30, "passed": 0, "status": "OPEN"},
+    "payroll_cycles": {"required": 6, "passed": 0, "status": "OPEN"},
+    "commercial_onboarding": {"required": 10, "passed": 0, "status": "OPEN"},
+    "beacon_luminary_lia": {"required": "complete", "passed": false, "status": "OPEN"},
+    "desktop_mobile": {"required": "complete", "passed": false, "status": "OPEN"},
+    "enterprise_browser_coverage": {"required": "exhaustive", "passed": false, "status": "OPEN"},
+    "independent_exact_sha_review": {"required": true, "passed": false, "status": "OPEN"},
+    "unexplained_financial_variance": {"required": "0.00", "observed": null, "status": "OPEN"}
+  },
+  "evidence": [
+    {
+      "id": "controlled-successor-local-qualification",
+      "candidate": "989e89d08046083067fc345862a124b8ba5557bb",
+      "result": "partial",
+      "details": "Existing exact-checkpoint backend/frontend/disposable workflow evidence; not enterprise browser completion"
+    },
+    {
+      "id": "technician-paid-job-clock-successor",
+      "candidate": "bddb0b5fb644085fc0b05adc846a5b9086dbb552",
+      "result": "code-integrated",
+      "details": "Paid job clock-on/off UI and timekeeping invalidation; frontend lint/build and timekeeping tests passed"
+    },
+    {
+      "id": "accounting-gates",
+      "candidate": "bddb0b5fb644085fc0b05adc846a5b9086dbb552",
+      "result": "fail-closed",
+      "details": "Accounting qualification correctly refuses PASS without authenticated rendered Golden #001 receipts"
+    },
+    {
+      "id": "intelligence-demo",
+      "candidate": "bddb0b5fb644085fc0b05adc846a5b9086dbb552",
+      "result": "synthetic-tests-pass",
+      "details": "Persisted synthetic Beacon/Luminary/LIA evidence tests pass; authenticated browser commercial acceptance remains open"
+    }
+  ],
+  "next_actions": [
+    "Restore or start a supported disposable PostgreSQL/Redis environment and capture the protected-smoke token issuance failure with sanitized evidence",
+    "Integrate and qualify technician material issue, LIA estimate, completion costing and profitability UI",
+    "Execute the first complete authenticated rendered customer-to-cash workflow and emit a candidate-bound Golden #001 receipt",
+    "Run accounting reconciliation immediately against the first operational receipt",
+    "Expand only after the first workflow passes to the 100-scenario campaign, 30-day reconciliation and six payroll cycles",
+    "Complete authenticated intelligence and ten-company onboarding browser evidence",
+    "Run independent exact-SHA review against the final immutable successor"
+  ],
+  "safeguards": {
+    "production_deployment": false,
+    "financial_posting": false,
+    "payroll_execution": false,
+    "provider_activation": false,
+    "external_system_mutation": false,
+    "frozen_candidate_mutation": false
+  }
+}
