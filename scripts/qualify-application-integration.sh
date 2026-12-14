@@ -215,6 +215,8 @@ if [[ "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" == "true" ]]; then
     --base-url "http://127.0.0.1:${published_frontend_port}" \
     --count "${GOLDEN_WORKFLOW_SCENARIO_COUNT:-100}" \
     --output "$campaign_manifest"
+  GOLDEN_REUSE_OWNER_TOKEN=true \
+  GOLDEN_OWNER_TOKEN_FILE="$SMOKE_TOKEN_FILE" \
   "$PYTHON_BIN" "$ROOT_DIR/scripts/golden_workflow_qualification.py" \
     --manifest "$campaign_manifest" \
     --credentials "$CREDENTIAL_FILE" \

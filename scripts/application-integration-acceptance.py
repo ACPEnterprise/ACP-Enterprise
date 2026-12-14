@@ -1158,8 +1158,20 @@ def initial_flow(
 ) -> None:
     email = str(credentials["email"])
     password = str(credentials["password"])
-    owner = login(base_url, email, password)
-    owner_token = str(owner["access_token"])
+    reuse_owner_token = (
+        os.environ.get("GOLDEN_REUSE_OWNER_TOKEN") == "true"
+        and smoke_token_path is not None
+        and smoke_token_path.is_file()
+    )
+    if reuse_owner_token:
+        if smoke_token_path.is_symlink() or smoke_token_path.stat().st_mode & 0o077:
+            raise AcceptanceFailure("reusable acceptance token custody is unsafe")
+        owner_token = smoke_token_path.read_text(encoding="utf-8").strip()
+        if not owner_token:
+            raise AcceptanceFailure("reusable acceptance token custody is empty")
+    else:
+        owner = login(base_url, email, password)
+        owner_token = str(owner["access_token"])
     if smoke_token_path is not None:
         smoke_token_path.write_text(owner_token + "\n", encoding="utf-8")
         smoke_token_path.chmod(0o600)

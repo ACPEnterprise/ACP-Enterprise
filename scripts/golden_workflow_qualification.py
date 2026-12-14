@@ -152,6 +152,9 @@ def api_command(
     ]
     if scenario.revenue_cycle:
         command.append("--revenue-cycle")
+    reusable_owner_token = os.environ.get("GOLDEN_OWNER_TOKEN_FILE")
+    if reusable_owner_token:
+        command.extend(["--smoke-token-file", reusable_owner_token])
     return command
 
 
