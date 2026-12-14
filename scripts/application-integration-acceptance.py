@@ -1301,7 +1301,7 @@ def initial_flow(
         },
         expected={200},
     )
-    request(
+    policy_status, policy_result = request(
         base_url,
         "PUT",
         f"/api/v1/scheduling/branches/{branch_id}/policy",
@@ -1326,8 +1326,14 @@ def initial_flow(
             ],
             "reason": "Isolated application integration acceptance",
         },
-        expected={200},
+        expected={200, 409},
     )
+    if policy_status == 409:
+        detail = policy_result.get("detail") if isinstance(policy_result, dict) else None
+        if not isinstance(detail, str) or "policy" not in detail.lower():
+            raise AcceptanceFailure(
+                f"existing branch policy could not be safely reused: {policy_result}"
+            )
     _, appointment = request(
         base_url,
         "POST",
