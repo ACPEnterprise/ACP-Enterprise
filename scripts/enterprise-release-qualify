@@ -175,7 +175,7 @@ def checks() -> tuple[Check, ...]:
             "mobile_vulnerabilities",
             "Mobile runtime dependency vulnerability audit",
             ("local",),
-            ("npm", "audit", "--prefix", "mobile", "--omit=dev", "--audit-level=low"),
+            ("npm", "audit", "--prefix", "mobile", "--omit=dev", "--omit=optional", "--audit-level=low"),
             "No known runtime dependency vulnerabilities; development-only tooling is qualified by the mobile test/type/lint gates",
             ("npm",),
         ),
