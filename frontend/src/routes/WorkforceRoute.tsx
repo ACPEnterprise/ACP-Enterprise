@@ -43,6 +43,13 @@ function visiblePosition(employee: { job_title: string | null; employee_type: st
   return title || employee.employee_type.replaceAll("_", " ");
 }
 
+function compareDisplayNames(left: { display_name: string }, right: { display_name: string }) {
+  return left.display_name.localeCompare(right.display_name, undefined, {
+    sensitivity: "base",
+    numeric: true,
+  });
+}
+
 const ACCESS_PROFILES = [
   { label: "Company Administrator", code: "COMPANY_ADMINISTRATOR", aliases: ["COMPANY_ADMINISTRATOR", "OWNER"] },
   { label: "Office Manager", code: "OFFICE_MANAGER", aliases: ["OFFICE_MANAGER"] },
@@ -190,7 +197,7 @@ export function WorkforceRoute() {
         && (!branchFilter || item.home_branch_id === branchFilter)
         && statusMatches
         && (!readinessFilter || item.readiness_state === readinessFilter);
-    });
+    }).sort(compareDisplayNames);
   }, [branchFilter, directory.data, readinessFilter, search, statusFilter]);
   const filteredHistorical = useMemo(() => {
     if (statusFilter === "active") return [];
@@ -198,7 +205,7 @@ export function WorkforceRoute() {
     return (historicalDirectory.data?.items ?? []).filter((item) =>
       (!query || [item.display_name, item.source_identity, item.source_system, item.source_status ?? "", item.lifecycle_state].some((value) => value.toLowerCase().includes(query)))
       && (!readinessFilter || readinessFilter === "INSUFFICIENT_EVIDENCE"),
-    );
+    ).sort(compareDisplayNames);
   }, [historicalDirectory.data, readinessFilter, search, statusFilter]);
   const morningReview = useMemo(
     () => ({

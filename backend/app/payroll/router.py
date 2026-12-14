@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -29,6 +30,7 @@ from .historical_migration import LIMITATIONS
 from .models import (
     HistoricalPaycheck,
     HistoricalPayrollIdentity,
+    HistoricalPayrollImportRow,
     PayrollComplianceSchemaRecord,
     PayrollFilingPackageRecord,
     PayrollReportingSnapshotRecord,
@@ -119,17 +121,9 @@ async def payroll_historical_paychecks(
         filters.append(func.extract("year", HistoricalPaycheck.pay_date) == year)
     if employee_id is not None:
         filters.append(HistoricalPaycheck.native_employee_id == employee_id)
-    total = await session.scalar(
+    native_total = await session.scalar(
         select(func.count(HistoricalPaycheck.id)).where(*filters)
     )
-    totals = (
-        await session.execute(
-            select(
-                func.coalesce(func.sum(HistoricalPaycheck.gross_wages), 0),
-                func.coalesce(func.sum(HistoricalPaycheck.net_wages), 0),
-            ).where(*filters)
-        )
-    ).one()
     rows = (
         await session.execute(
             select(HistoricalPaycheck, HistoricalPayrollIdentity, Employee)
@@ -144,8 +138,26 @@ async def payroll_historical_paychecks(
                 HistoricalPaycheck.pay_date.desc().nullslast(),
                 HistoricalPaycheck.source_row_number,
             )
-            .offset(offset)
-            .limit(limit)
+        )
+    ).all()
+    imported_filters = [
+        HistoricalPayrollImportRow.company_id == authorization.company.id,
+        HistoricalPayrollImportRow.status == "COMMITTED",
+    ]
+    if year is not None:
+        imported_filters.append(
+            func.extract("year", HistoricalPayrollImportRow.pay_date) == year
+        )
+    if employee_id is not None:
+        imported_filters.append(HistoricalPayrollImportRow.employee_id == employee_id)
+    imported_total = await session.scalar(
+        select(func.count(HistoricalPayrollImportRow.id)).where(*imported_filters)
+    )
+    imported_rows = (
+        await session.execute(
+            select(HistoricalPayrollImportRow, Employee)
+            .outerjoin(Employee, Employee.id == HistoricalPayrollImportRow.employee_id)
+            .where(*imported_filters)
         )
     ).all()
     identity_rows = (
@@ -179,40 +191,66 @@ async def payroll_historical_paychecks(
             .order_by(HistoricalPayrollIdentity.normalized_name)
         )
     ).all()
+    record_rows = [
+        {
+            "id": str(paycheck.id),
+            "source_identity": paycheck.source_identity,
+            "employee_id": str(paycheck.native_employee_id)
+            if paycheck.native_employee_id
+            else None,
+            "employee_number": employee.employee_number if employee else None,
+            "employee_name": employee.display_name
+            if employee
+            else identity.display_name,
+            "identity_state": identity.resolution_state,
+            "pay_date": paycheck.pay_date.isoformat() if paycheck.pay_date else None,
+            "gross_wages": str(paycheck.gross_wages)
+            if paycheck.gross_wages is not None
+            else None,
+            "net_wages": str(paycheck.net_wages)
+            if paycheck.net_wages is not None
+            else None,
+            "payment_method": paycheck.payment_method,
+            "reference": paycheck.reference,
+            "source_status": paycheck.source_status,
+            "record_kind": "recovered_source_paycheck",
+        }
+        for paycheck, identity, employee in rows
+    ]
+    record_rows.extend(
+        {
+            "id": str(imported.id),
+            "source_identity": f"historical-import:{imported.row_digest}",
+            "employee_id": str(imported.employee_id) if imported.employee_id else None,
+            "employee_number": employee.employee_number if employee else None,
+            "employee_name": employee.display_name if employee else imported.employee,
+            "identity_state": "MATCHED" if employee else "UNRESOLVED",
+            "pay_date": imported.pay_date.isoformat() if imported.pay_date else None,
+            "gross_wages": str(imported.gross) if imported.gross is not None else None,
+            "net_wages": str(imported.net) if imported.net is not None else None,
+            "payment_method": "previously_paid_external",
+            "reference": imported.check_number,
+            "source_status": "HISTORICAL_IMPORT_COMMITTED",
+            "record_kind": "previously_paid_import",
+        }
+        for imported, employee in imported_rows
+    )
+    record_rows.sort(key=lambda item: item["pay_date"] or "", reverse=True)
+
+    def aggregate_record_amount(field: str) -> str:
+        values = [item[field] for item in record_rows]
+        if any(value is None for value in values):
+            return "UNKNOWN"
+        return str(sum((Decimal(str(value)) for value in values), Decimal("0.00")))
+
     return {
         "contract_version": "all-county-historical-payroll/v1",
-        "total": int(total or 0),
+        "total": int(native_total or 0) + int(imported_total or 0),
         "offset": offset,
         "limit": limit,
-        "aggregate_gross": str(totals[0]),
-        "aggregate_net": str(totals[1]),
-        "records": [
-            {
-                "id": str(paycheck.id),
-                "source_identity": paycheck.source_identity,
-                "employee_id": str(paycheck.native_employee_id)
-                if paycheck.native_employee_id
-                else None,
-                "employee_number": employee.employee_number if employee else None,
-                "employee_name": employee.display_name
-                if employee
-                else identity.display_name,
-                "identity_state": identity.resolution_state,
-                "pay_date": paycheck.pay_date.isoformat()
-                if paycheck.pay_date
-                else None,
-                "gross_wages": str(paycheck.gross_wages)
-                if paycheck.gross_wages is not None
-                else None,
-                "net_wages": str(paycheck.net_wages)
-                if paycheck.net_wages is not None
-                else None,
-                "payment_method": paycheck.payment_method,
-                "reference": paycheck.reference,
-                "source_status": paycheck.source_status,
-            }
-            for paycheck, identity, employee in rows
-        ],
+        "aggregate_gross": aggregate_record_amount("gross_wages"),
+        "aggregate_net": aggregate_record_amount("net_wages"),
+        "records": record_rows[offset : offset + limit],
         "identity_reconciliation": [
             {
                 "source_identity": identity.source_identity,

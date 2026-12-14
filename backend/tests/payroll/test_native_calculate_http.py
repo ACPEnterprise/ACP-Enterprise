@@ -11,6 +11,7 @@ import httpx
 import pytest
 import pytest_asyncio
 from app.core.config import settings
+from app.customers.models import Customer  # noqa: F401
 from app.database.session import get_database_session
 from app.events.models import BusinessEvent
 from app.payroll.calculation import GrossPayCalculationError
@@ -38,6 +39,9 @@ from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.dependencies import get_authorization_context
 from app.platform.permissions.models import Permission
 from app.platform.users.models import User
+from app.scheduling.models import (  # noqa: F401
+    Appointment,  # register table for Job FKs
+)
 from app.timekeeping.models import PayPeriod
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from fastapi import FastAPI

@@ -65,6 +65,30 @@ const summary = {
 
 describe("WorkforceRoute", () => {
   afterEach(() => { authState.permissionCodes = []; });
+
+  it("renders the employee directory in deterministic alphabetical order", () => {
+    mockEligibility();
+    vi.mocked(workforceHooks.useWorkforceDirectory).mockReturnValue({
+      isLoading: false,
+      isError: false,
+      isSuccess: true,
+      data: [
+        { ...summary, employee_id: "employee-z", display_name: "Zoë Adams" },
+        { ...summary, employee_id: "employee-a", display_name: "alex baker" },
+      ],
+    } as never);
+    vi.mocked(workforceHooks.useWorkforceEmployee).mockReturnValue({ data: undefined } as never);
+
+    render(<MemoryRouter><WorkforceRoute /></MemoryRouter>);
+
+    const employeeButtons = screen.getAllByRole("button").filter((button) =>
+      /alex baker|Zoë Adams/.test(button.textContent ?? ""),
+    );
+    expect(employeeButtons).toHaveLength(2);
+    expect(employeeButtons[0]).toHaveTextContent(/^alex baker/);
+    expect(employeeButtons[1]).toHaveTextContent(/^Zoë Adams/);
+  });
+
   function mockEligibility() {
     vi.mocked(workforceHooks.useEmployeePermissionUpdate).mockReturnValue({
       isPending: false,

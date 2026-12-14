@@ -21,8 +21,12 @@ EXPECTED_LIANNE_EMAIL = "hrlianne22@yahoo.com"
 def _is_synthetic_employee(employee: object) -> bool:
     employee_number = str(getattr(employee, "employee_number", "") or "")
     display_name = str(getattr(employee, "display_name", "") or "")
-    return employee_number.startswith("DEMO-") or employee_number == "DEMO0001" or (
-        employee_number == "EMP-0005" and display_name.startswith("Disposable Beta")
+    return (
+        employee_number.startswith("DEMO-")
+        or employee_number == "DEMO0001"
+        or (
+            employee_number == "EMP-0005" and display_name.startswith("Disposable Beta")
+        )
     )
 
 
@@ -70,11 +74,7 @@ async def _execute(args: argparse.Namespace) -> dict[str, object]:
                 )
             ).all()
         )
-        legitimate = [
-            item
-            for item in employees
-            if not _is_synthetic_employee(item)
-        ]
+        legitimate = [item for item in employees if not _is_synthetic_employee(item)]
         if len(legitimate) != 8:
             raise RuntimeError(
                 "expected exactly eight legitimate recovered Employee rows"

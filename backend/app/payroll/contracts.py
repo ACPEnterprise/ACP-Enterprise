@@ -190,7 +190,10 @@ class ResolvedOvertimeTreatment:
     treatment: OvertimePremiumTreatment
     exception_id: str | None
     weekly_threshold_minutes: int | None
+    daily_threshold_minutes: int | None
+    double_time_threshold_minutes: int | None
     premium_multiplier: Decimal | None
+    double_time_multiplier: Decimal | None
     all_approved_minutes_regular_rate_payable: bool
     legal_compliance_review_required: bool
 
@@ -201,6 +204,8 @@ class OvertimeMinuteQualification:
     regular_rate_payable_minutes: int
     premium_eligible_minutes: int
     premium_multiplier: Decimal | None
+    double_time_eligible_minutes: int = 0
+    double_time_multiplier: Decimal | None = None
 
 
 def resolve_overtime_treatment(
@@ -244,7 +249,10 @@ def resolve_overtime_treatment(
             treatment=exception.treatment,
             exception_id=exception.exception_id,
             weekly_threshold_minutes=None,
+            daily_threshold_minutes=None,
+            double_time_threshold_minutes=None,
             premium_multiplier=None,
+            double_time_multiplier=None,
             all_approved_minutes_regular_rate_payable=True,
             legal_compliance_review_required=exception.legal_compliance_review_required,
         )
@@ -253,7 +261,10 @@ def resolve_overtime_treatment(
         treatment=OvertimePremiumTreatment.COMPANY_STANDARD,
         exception_id=None,
         weekly_threshold_minutes=policy.weekly_threshold_minutes,
+        daily_threshold_minutes=policy.daily_threshold_minutes,
+        double_time_threshold_minutes=policy.double_time_threshold_minutes,
         premium_multiplier=policy.multiplier,
+        double_time_multiplier=policy.double_time_multiplier,
         all_approved_minutes_regular_rate_payable=True,
         legal_compliance_review_required=False,
     )
@@ -262,23 +273,66 @@ def resolve_overtime_treatment(
 def qualify_overtime_minutes(
     approved_hours_worked_minutes: int,
     treatment: ResolvedOvertimeTreatment,
+    *,
+    daily_approved_minutes: tuple[int, ...] | None = None,
 ) -> OvertimeMinuteQualification:
     """Qualify synthetic time only; this does not calculate monetary Payroll."""
     if approved_hours_worked_minutes < 0:
         raise PayrollAuthorityError("approved minutes cannot be negative")
-    premium_minutes = 0
+    if daily_approved_minutes is not None and any(
+        value < 0 for value in daily_approved_minutes
+    ):
+        raise PayrollAuthorityError("daily approved minutes cannot be negative")
+    if (
+        daily_approved_minutes is not None
+        and sum(daily_approved_minutes) != approved_hours_worked_minutes
+    ):
+        raise PayrollAuthorityError("daily approved minutes total mismatch")
     if (
         treatment.treatment is OvertimePremiumTreatment.COMPANY_STANDARD
-        and treatment.weekly_threshold_minutes is not None
-    ):
-        premium_minutes = max(
-            0, approved_hours_worked_minutes - treatment.weekly_threshold_minutes
+        and (
+            treatment.daily_threshold_minutes is not None
+            or treatment.double_time_threshold_minutes is not None
         )
+        and daily_approved_minutes is None
+    ):
+        raise PayrollAuthorityError(
+            "daily time detail is required for daily or double-time rules"
+        )
+
+    premium_minutes = 0
+    double_time_minutes = 0
+    if treatment.treatment is OvertimePremiumTreatment.COMPANY_STANDARD:
+        weekly_minutes = (
+            max(
+                0,
+                approved_hours_worked_minutes - treatment.weekly_threshold_minutes,
+            )
+            if treatment.weekly_threshold_minutes is not None
+            else 0
+        )
+        daily_minutes = 0
+        if daily_approved_minutes is not None:
+            if treatment.double_time_threshold_minutes is not None:
+                double_time_minutes = sum(
+                    max(0, value - treatment.double_time_threshold_minutes)
+                    for value in daily_approved_minutes
+                )
+            if treatment.daily_threshold_minutes is not None:
+                daily_minutes = sum(
+                    max(0, value - treatment.daily_threshold_minutes)
+                    for value in daily_approved_minutes
+                )
+            daily_minutes = max(daily_minutes, double_time_minutes)
+        premium_minutes = max(0, daily_minutes - double_time_minutes)
+        premium_minutes += max(0, weekly_minutes - daily_minutes)
     return OvertimeMinuteQualification(
         approved_hours_worked_minutes=approved_hours_worked_minutes,
         regular_rate_payable_minutes=approved_hours_worked_minutes,
         premium_eligible_minutes=premium_minutes,
         premium_multiplier=treatment.premium_multiplier,
+        double_time_eligible_minutes=double_time_minutes,
+        double_time_multiplier=treatment.double_time_multiplier,
     )
 
 

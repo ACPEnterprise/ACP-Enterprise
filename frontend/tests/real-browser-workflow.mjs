@@ -144,7 +144,21 @@ try {
   });
 
   const revenue = receipt.revenue_cycle;
-  const checks = process.env.QBO_HISTORICAL_ACCEPTANCE === "true"
+  const checks = process.env.PAYROLL_ACCEPTANCE === "true"
+    ? [{
+      name: "payroll-administration",
+      path: "/payroll",
+      viewport: { width: 1440, height: 1000 },
+      expected: [
+        "Payroll Administration",
+        "Historical Payroll",
+        "Open Payroll policy setup",
+        "Open pay-period setup",
+        "Open Employee readiness",
+        "Record reviewed manual payroll",
+      ],
+    }]
+    : process.env.QBO_HISTORICAL_ACCEPTANCE === "true"
     ? [{
       name: "qbo-historical-accounting",
       path: "/financial-reports",
@@ -204,6 +218,24 @@ try {
   for (const check of checks) {
     await setViewport(check.viewport);
     await navigate(check.path);
+    if (check.name === "payroll-administration") {
+      await eventually(async () => {
+        const result = await evaluate(`(() => {
+          const links = [...document.querySelectorAll('a[href^="/payroll#"]')];
+          const targets = links.map((link) => decodeURIComponent(link.getAttribute('href').slice('/payroll#'.length)));
+          if (targets.length < 4) return { ok: false, reason: 'expected payroll section links were not rendered', targets };
+          for (const target of targets) {
+            const element = document.getElementById(target);
+            if (!element) return { ok: false, reason: 'target element is not mounted: ' + target, target, targets };
+            element.scrollIntoView({ block: 'start' });
+            if (element.getBoundingClientRect().height <= 0) return { ok: false, reason: 'target is not visible', target };
+          }
+          return { ok: true, targets };
+        })()`);
+        if (!result?.ok) throw new Error(result?.reason ?? "payroll destinations unavailable");
+        return result;
+      });
+    }
     if (check.name === "qbo-historical-accounting") {
       await eventually(async () => {
         const opened = await evaluate(`(() => {
@@ -233,7 +265,9 @@ try {
     browser: process.env.OM2B_BROWSER_LABEL ?? "Chromium-compatible browser",
     base_url: baseUrl,
     serving_sha: servingSha,
-    fixture: process.env.QBO_HISTORICAL_ACCEPTANCE === "true"
+    fixture: process.env.PAYROLL_ACCEPTANCE === "true"
+      ? "SYNTHETIC_DISPOSABLE_PAYROLL"
+      : process.env.QBO_HISTORICAL_ACCEPTANCE === "true"
       ? "ISOLATED_QBO_HISTORICAL_CUSTODY"
       : process.env.REVENUE_CYCLE_ACCEPTANCE === "true"
         ? "SYNTHETIC_REVENUE_CYCLE_DISPOSABLE"

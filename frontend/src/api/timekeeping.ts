@@ -310,3 +310,26 @@ export async function getAdminTimecardOperations(payPeriodId: string): Promise<A
     )
   ).data;
 }
+
+export interface PayrollTimeInputSnapshot {
+  snapshot_id: string;
+  version: number;
+  employee_id: string;
+  pay_period_id: string;
+  period_start: string;
+  period_end: string;
+  approved_revision_ids: string[];
+  total_approved_minutes: number;
+  snapshot_digest: string;
+}
+
+export async function sealPayrollTimeInput(
+  payPeriodId: string,
+  employeeId: string,
+): Promise<PayrollTimeInputSnapshot> {
+  return (
+    await apiClient.post<PayrollTimeInputSnapshot>(
+      `/api/v1/timekeeping/pay-periods/${payPeriodId}/employees/${employeeId}/payroll-time-input`,
+    )
+  ).data;
+}

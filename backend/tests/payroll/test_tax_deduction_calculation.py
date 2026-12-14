@@ -196,7 +196,9 @@ def test_employee_withholding_and_payroll_counterparts_are_distinct() -> None:
         gross, PayrollInputDomain.TAX, "synthetic_withholding", protected=True
     )
     employee_tax = resolution(gross, PayrollInputDomain.TAX, "synthetic_employee_tax")
-    employer_tax = resolution(gross, PayrollInputDomain.TAX, "synthetic_employer_tax")
+    employer_tax = resolution(
+        gross, PayrollInputDomain.EMPLOYER_CONTRIBUTION, "synthetic_employer_tax"
+    )
     result = execute(
         gross=gross,
         admission=admission(gross, (withholding, employee_tax, employer_tax)),

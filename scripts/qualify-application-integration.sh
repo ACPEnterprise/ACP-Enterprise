@@ -114,12 +114,18 @@ if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" ]]; then
   acceptance_args+=(--revenue-cycle)
 fi
 
-"$PYTHON_BIN" "$ROOT_DIR/scripts/application-integration-acceptance.py" \
+acceptance_command=(
+  "$PYTHON_BIN"
+  "$ROOT_DIR/scripts/application-integration-acceptance.py"
+)
+if (( ${#acceptance_args[@]} > 0 )); then
+  acceptance_command+=("${acceptance_args[@]}")
+fi
+"${acceptance_command[@]}" \
   --base-url "http://127.0.0.1:${published_frontend_port}" \
   --credential-file "$CREDENTIAL_FILE" \
   --receipt "$RECEIPT_FILE" \
-  --smoke-token-file "$SMOKE_TOKEN_FILE" \
-  "${acceptance_args[@]}"
+  --smoke-token-file "$SMOKE_TOKEN_FILE"
 
 if [[ -n "${QBO_HISTORICAL_ARCHIVE_HOST:-}" ]]; then
   browser_output="${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/qbo-historical-browser-acceptance.json}"
@@ -135,6 +141,23 @@ if [[ -n "${QBO_HISTORICAL_ARCHIVE_HOST:-}" ]]; then
       qbo-historical
   chmod 600 "$browser_output"
   echo "QBO historical authenticated browser acceptance: PASS ($browser_output)"
+fi
+
+if [[ "${PAYROLL_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
+  browser_output="${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/payroll-browser-acceptance.json}"
+  mkdir -p "$(dirname "$browser_output")"
+  chmod 700 "$(dirname "$browser_output")"
+  OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+    PAYROLL_ACCEPTANCE=true \
+    OM2B_CHROME_EXECUTABLE="${OM2B_CHROME_EXECUTABLE:?Set OM2B_CHROME_EXECUTABLE for payroll browser acceptance}" \
+    node "$ROOT_DIR/frontend/tests/real-browser-workflow.mjs" \
+      "http://127.0.0.1:${published_frontend_port}" \
+      "$CREDENTIAL_FILE" \
+      "$RECEIPT_FILE" \
+      "$browser_output" \
+      payroll
+  chmod 600 "$browser_output"
+  echo "Payroll authenticated browser acceptance: PASS ($browser_output)"
 fi
 
 if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" ]]; then

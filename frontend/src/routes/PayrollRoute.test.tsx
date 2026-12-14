@@ -48,6 +48,8 @@ vi.mock("../hooks/useWorkdayTime", () => ({
     isError: false,
   })),
   usePayPeriods: vi.fn(() => ({ data: [], isLoading: false, isError: false })),
+  useAdminTimecardOperations: vi.fn(() => ({ data: { employees: [], limitations: [] }, isPending: false, isError: false })),
+  useSealPayrollTimeInput: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 vi.mock("../components/payroll/PayrollEmployeeSetup", () => ({
   PayrollEmployeeSetup: ({ employeeId }: { employeeId: string }) => (
@@ -79,7 +81,7 @@ describe("PayrollRoute authorization", () => {
   });
 
   it("shows admitted history and preserves an unmatched identity", () => {
-    permissionState.values = new Set(["COMPANY_PAYROLL_REPORTING_READ"]);
+    permissionState.values = new Set(["COMPANY_PAYROLL_REPORTING_READ", "COMPANY_PAYROLL_POLICY_READ"]);
     vi.mocked(usePayrollOperationsSummary).mockReturnValue(query({
       blocker_count: 0, history_ready: true, aggregate_approved_gross: "0.00", aggregate_approved_net: "0.00", reconciliation_state: "reconciled",
       provider_readiness: { filing: "not_configured", payment: "not_configured", remittance: "not_configured" }, run_counts: {}, member_dispositions: {}, payment_counts: {}, remittance_counts: {}, reporting_counts: {}, statement_counts: {}, adjustment_counts: {},
@@ -347,7 +349,7 @@ describe("PayrollRoute authorization", () => {
         <PayrollRoute />
       </MemoryRouter>,
     );
-    expect(screen.getAllByText("Marisol Rivera")).toHaveLength(4);
+    expect(screen.getAllByText("Marisol Rivera")).toHaveLength(5);
     expect(screen.getByText("40.00")).toBeVisible();
     expect(screen.queryByText("No time entries")).not.toBeInTheDocument();
     expect(screen.queryByText("Time Evidence Missing")).not.toBeInTheDocument();
@@ -474,11 +476,30 @@ describe("PayrollRoute authorization", () => {
     expect(screen.getByText("3. Lianne and other included Employees")).toBeVisible();
     expect(screen.getByText("4. Accepted time")).toBeVisible();
     expect(screen.getByText("5. Assemble → Calculate → Review → Approve → Close")).toBeVisible();
-    expect(screen.getByRole("link", { name: "Open Payroll policy setup" })).toHaveAttribute("href", "/#payroll-policy-setup");
-    expect(screen.getByRole("link", { name: "Open pay-period setup" })).toHaveAttribute("href", "/#pay-periods");
-    expect(screen.getByRole("link", { name: "Open Employee readiness" })).toHaveAttribute("href", "/#payroll-period-review");
-    expect(screen.getByRole("link", { name: "Open Time & Attendance" })).toHaveAttribute("href", "/employees");
+    expect(screen.getByRole("link", { name: "Open Payroll policy setup" })).toHaveAttribute("href", "/payroll#payroll-policy-setup");
+    expect(screen.getByRole("link", { name: "Open pay-period setup" })).toHaveAttribute("href", "/payroll#pay-periods");
+    expect(screen.getByRole("link", { name: "Open Employee readiness" })).toHaveAttribute("href", "/payroll#payroll-period-review");
+    expect(screen.getByRole("link", { name: "Open Time & Attendance" })).toHaveAttribute("href", "/employees#timecard-operations");
+    expect(screen.getByText("SETUP REQUIRED")).toBeVisible();
+    expect(screen.queryByText("READY TO ASSEMBLE")).not.toBeInTheDocument();
     expect(screen.getByText(/no Payroll is calculated or paid from setup/i)).toBeVisible();
+  });
+
+  it("activates same-route payroll sections instead of relying on browser hash scrolling", () => {
+    permissionState.values = new Set(["COMPANY_PAYROLL_REPORTING_READ", "COMPANY_PAYROLL_POLICY_READ"]);
+    vi.mocked(usePayrollOperationsSummary).mockReturnValue(query({ blocker_count: 0, history_ready: false, aggregate_approved_gross: "0.00", aggregate_approved_net: "0.00", reconciliation_state: "attention_required", provider_readiness: { filing: "not_configured", payment: "not_configured", remittance: "not_configured" }, run_counts: {}, member_dispositions: {}, payment_counts: {}, remittance_counts: {}, reporting_counts: {}, statement_counts: {}, adjustment_counts: {} }) as never);
+    const scrollIntoView = vi.fn();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
+
+    try {
+      render(<MemoryRouter initialEntries={["/payroll"]}><PayrollRoute /></MemoryRouter>);
+      fireEvent.click(screen.getByRole("link", { name: "Open Payroll policy setup" }));
+      expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+    } finally {
+      if (originalScrollIntoView) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: originalScrollIntoView });
+      else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 
   it("renders and invokes Approve Payroll for reviewed accepted state", async () => {

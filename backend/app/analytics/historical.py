@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeAlias
 
 from app.qbo_source.bounded_evidence import (
     latest_bounded_evidence,
@@ -36,6 +36,46 @@ class HistoricalMetric:
         return "PARTIAL" if self.excluded_count else "COMPLETE"
 
 
+HistoricalRevenuePoint: TypeAlias = tuple[
+    Decimal | None,
+    Decimal | None,
+    int,
+    int,
+    int,
+    int,
+]
+HcpProjection: TypeAlias = tuple[int, int, int, int, date | None, date | None]
+QboProjection: TypeAlias = tuple[
+    int,
+    int,
+    HistoricalMetric,
+    HistoricalMetric,
+    date | None,
+    date | None,
+    dict[date, HistoricalRevenuePoint],
+]
+
+
+@dataclass
+class _RevenuePointAccumulator:
+    booked_revenue: Decimal = Decimal(0)
+    cash_collected: Decimal = Decimal(0)
+    booked_event_count: int = 0
+    payment_event_count: int = 0
+    excluded_booked_event_count: int = 0
+    excluded_payment_event_count: int = 0
+
+    def as_point(self) -> HistoricalRevenuePoint:
+        return (
+            self.booked_revenue,
+            self.cash_collected,
+            self.booked_event_count,
+            self.payment_event_count,
+            self.excluded_booked_event_count,
+            self.excluded_payment_event_count,
+        )
+
+
 @dataclass(frozen=True)
 class HistoricalAnalytics:
     available: bool
@@ -53,7 +93,7 @@ class HistoricalAnalytics:
     booked_revenue: HistoricalMetric
     cash_collected: HistoricalMetric
     notes: tuple[str, ...]
-    revenue_points: Mapping[date, tuple[Decimal | None, Decimal | None, int, int, int, int]]
+    revenue_points: Mapping[date, HistoricalRevenuePoint]
 
 
 def _decimal(value: object) -> Decimal | None:
@@ -123,7 +163,9 @@ def _hcp_projection(root: Path) -> tuple[int, int, int, int, date | None, date |
         }:
             completed += 1
         schedule = job.get("schedule")
-        scheduled = schedule.get("scheduled_start") if isinstance(schedule, Mapping) else None
+        scheduled = (
+            schedule.get("scheduled_start") if isinstance(schedule, Mapping) else None
+        )
         scheduled = scheduled or job.get("start_time") or job.get("service_date")
         parsed = _date(scheduled)
         if parsed:
@@ -137,7 +179,9 @@ def _hcp_projection(root: Path) -> tuple[int, int, int, int, date | None, date |
             continue
         appointments = value.get("appointments")
         if isinstance(appointments, list):
-            appointment_count += sum(1 for item in appointments if isinstance(item, dict))
+            appointment_count += sum(
+                1 for item in appointments if isinstance(item, dict)
+            )
 
     return (
         len(customers),
@@ -151,7 +195,7 @@ def _hcp_projection(root: Path) -> tuple[int, int, int, int, date | None, date |
 
 def _qbo_projection(
     root: Path,
-) -> tuple[int, int, HistoricalMetric, HistoricalMetric, date | None, date | None, dict[date, list[object]]]:
+) -> QboProjection:
     packet = latest_bounded_evidence(root)
     if packet is None:
         empty = HistoricalMetric(None, 0, 0)
@@ -162,8 +206,8 @@ def _qbo_projection(
     invoice_count = payment_count = 0
     invoice_excluded = payment_excluded = 0
     dates: list[date] = []
-    points: dict[date, list[object]] = defaultdict(
-        lambda: [Decimal(0), Decimal(0), 0, 0, 0, 0]
+    points: defaultdict[date, _RevenuePointAccumulator] = defaultdict(
+        _RevenuePointAccumulator
     )
     for _, envelope in load_bounded_envelopes(packet):
         family = envelope.native_entity_type.casefold()
@@ -175,9 +219,7 @@ def _qbo_projection(
             or envelope.source_updated_at
         )
         amount = _decimal(
-            meaning.get("TotalAmt")
-            or meaning.get("Amount")
-            or meaning.get("Balance")
+            meaning.get("TotalAmt") or meaning.get("Amount") or meaning.get("Balance")
         )
         if family not in {"invoice", "payment"}:
             continue
@@ -190,8 +232,8 @@ def _qbo_projection(
                 invoice_count += 1
                 invoice_total += amount
                 values = points[record_date]
-                values[0] = values[0] + amount
-                values[2] = values[2] + 1
+                values.booked_revenue += amount
+                values.booked_event_count += 1
         else:
             if amount is None or record_date is None:
                 payment_excluded += 1
@@ -199,17 +241,25 @@ def _qbo_projection(
                 payment_count += 1
                 payment_total += amount
                 values = points[record_date]
-                values[1] = values[1] + amount
-                values[3] = values[3] + 1
+                values.cash_collected += amount
+                values.payment_event_count += 1
 
     return (
         invoice_count,
         payment_count,
-        HistoricalMetric(invoice_total if invoice_count else None, invoice_count + invoice_excluded, invoice_excluded),
-        HistoricalMetric(payment_total if payment_count else None, payment_count + payment_excluded, payment_excluded),
+        HistoricalMetric(
+            invoice_total if invoice_count else None,
+            invoice_count + invoice_excluded,
+            invoice_excluded,
+        ),
+        HistoricalMetric(
+            payment_total if payment_count else None,
+            payment_count + payment_excluded,
+            payment_excluded,
+        ),
         min(dates) if dates else None,
         max(dates) if dates else None,
-        points,
+        {day: values.as_point() for day, values in points.items()},
     )
 
 
@@ -222,7 +272,7 @@ def load_historical_analytics(
     qbo_manifest_mtime_ns: int = 0,
 ) -> HistoricalAnalytics:
     del hcp_manifest_mtime_ns, qbo_manifest_mtime_ns
-    hcp_values = (0, 0, 0, 0, None, None)
+    hcp_values: HcpProjection = (0, 0, 0, 0, None, None)
     if hcp_root_text:
         root = Path(hcp_root_text)
         if root.is_dir():
@@ -231,12 +281,22 @@ def load_historical_analytics(
                 manifest_path = root / "current-source-manifest.json"
             try:
                 manifest = json.loads(manifest_path.read_bytes())
-                if expected_company_id is None or str(manifest.get("company_id") or "") == str(expected_company_id):
+                if expected_company_id is None or str(
+                    manifest.get("company_id") or ""
+                ) == str(expected_company_id):
                     hcp_values = _hcp_projection(root)
             except (OSError, ValueError, TypeError):
                 pass
 
-    qbo_values = (0, 0, HistoricalMetric(None, 0, 0), HistoricalMetric(None, 0, 0), None, None, {})
+    qbo_values: QboProjection = (
+        0,
+        0,
+        HistoricalMetric(None, 0, 0),
+        HistoricalMetric(None, 0, 0),
+        None,
+        None,
+        {},
+    )
     if qbo_root_text:
         root = Path(qbo_root_text)
         if root.is_dir():
@@ -245,8 +305,16 @@ def load_historical_analytics(
             except (OSError, ValueError, KeyError):
                 pass
 
-    coverage = [value for value in (*hcp_values[4:], *qbo_values[4:6]) if value]
-    available = any(value > 0 for value in hcp_values[:4]) or qbo_values[2].observed_count > 0 or qbo_values[3].observed_count > 0
+    coverage = [
+        value
+        for value in (*hcp_values[4:], *qbo_values[4:6])
+        if isinstance(value, date)
+    ]
+    available = (
+        any(value > 0 for value in hcp_values[:4])
+        or qbo_values[2].observed_count > 0
+        or qbo_values[3].observed_count > 0
+    )
     notes = (
         "HCP counts are source-backed operational history and are not native business events.",
         "QBO invoices and payments are the sole monetary source for this projection; HCP invoice/payment evidence is not added to the totals.",
@@ -258,7 +326,9 @@ def load_historical_analytics(
         source_systems=("housecall_pro", "quickbooks_online"),
         coverage_start=min(coverage) if coverage else None,
         coverage_end=max(coverage) if coverage else None,
-        currency="USD" if qbo_values[2].observed_count or qbo_values[3].observed_count else None,
+        currency="USD"
+        if qbo_values[2].observed_count or qbo_values[3].observed_count
+        else None,
         customer_count=hcp_values[0],
         job_count=hcp_values[1],
         completed_job_count=hcp_values[2],
@@ -272,12 +342,14 @@ def load_historical_analytics(
     )
 
 
-def historical_revenue_trend(data: HistoricalAnalytics, days: int) -> tuple[date | None, date | None, list[tuple[date, tuple[object, ...]]]]:
+def historical_revenue_trend(
+    data: HistoricalAnalytics, days: int
+) -> tuple[date | None, date | None, list[tuple[date, HistoricalRevenuePoint]]]:
     if not data.revenue_points or data.coverage_end is None:
         return None, None, []
     end = data.coverage_end
     start = end - timedelta(days=days - 1)
-    points = []
+    points: list[tuple[date, HistoricalRevenuePoint]] = []
     for offset in range(days):
         day = start + timedelta(days=offset)
         values = data.revenue_points.get(day, (None, None, 0, 0, 0, 0))

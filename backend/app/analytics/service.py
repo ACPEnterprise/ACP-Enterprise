@@ -8,7 +8,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.analytics.historical import historical_revenue_trend, load_historical_analytics
+from app.analytics.historical import (
+    HistoricalMetric,
+    historical_revenue_trend,
+    load_historical_analytics,
+)
 from app.analytics.schemas import (
     AnalyticsDrilldownEvent,
     AnalyticsDrilldownResponse,
@@ -82,7 +86,11 @@ class AnalyticsService:
         if not root:
             return 0
         base = Path(root)
-        for name in ("bounded-manifest.json", "current-source-manifest.json", "acquisition-package-manifest.json"):
+        for name in (
+            "bounded-manifest.json",
+            "current-source-manifest.json",
+            "acquisition-package-manifest.json",
+        ):
             path = base / name
             if path.is_file():
                 try:
@@ -102,18 +110,17 @@ class AnalyticsService:
             settings.hcp_source4_evidence_root,
             qbo_root,
             expected_company_id=str(company_id),
-            hcp_manifest_mtime_ns=AnalyticsService._source_manifest_mtime(settings.hcp_source4_evidence_root),
+            hcp_manifest_mtime_ns=AnalyticsService._source_manifest_mtime(
+                settings.hcp_source4_evidence_root
+            ),
             qbo_manifest_mtime_ns=AnalyticsService._source_manifest_mtime(qbo_root),
         )
 
-        def metric(name: str, source: object) -> MetricValue:
-            historical = source
+        def metric(name: str, historical: HistoricalMetric) -> MetricValue:
             return MetricValue(
                 name=name,
                 value=historical.value,
-                event_count=(
-                    historical.observed_count - historical.excluded_count
-                ),
+                event_count=(historical.observed_count - historical.excluded_count),
                 observed_event_count=historical.observed_count,
                 excluded_event_count=historical.excluded_count,
                 completeness=historical.completeness,
@@ -335,7 +342,9 @@ class AnalyticsService:
                 settings.hcp_source4_evidence_root,
                 qbo_root,
                 expected_company_id=str(company_id),
-                hcp_manifest_mtime_ns=cls._source_manifest_mtime(settings.hcp_source4_evidence_root),
+                hcp_manifest_mtime_ns=cls._source_manifest_mtime(
+                    settings.hcp_source4_evidence_root
+                ),
                 qbo_manifest_mtime_ns=cls._source_manifest_mtime(qbo_root),
             )
             start, end, source_points = historical_revenue_trend(historical, days)
@@ -364,8 +373,7 @@ class AnalyticsService:
                 for day, values in source_points
             ]
             excluded = sum(
-                point.excluded_booked_event_count
-                + point.excluded_payment_event_count
+                point.excluded_booked_event_count + point.excluded_payment_event_count
                 for point in points
             )
             observed = sum(
@@ -376,8 +384,12 @@ class AnalyticsService:
                 for point in points
             )
             return RevenueTrendResponse(
-                period_start=datetime.combine(start, time.min, tzinfo=cls._business_zone()).astimezone(timezone.utc),
-                period_end=datetime.combine(end, time.max, tzinfo=cls._business_zone()).astimezone(timezone.utc),
+                period_start=datetime.combine(
+                    start, time.min, tzinfo=cls._business_zone()
+                ).astimezone(timezone.utc),
+                period_end=datetime.combine(
+                    end, time.max, tzinfo=cls._business_zone()
+                ).astimezone(timezone.utc),
                 timezone=settings.business_timezone,
                 days=days,
                 authority="sealed_source_evidence",

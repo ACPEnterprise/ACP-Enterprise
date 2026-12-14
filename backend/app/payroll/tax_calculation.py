@@ -450,9 +450,15 @@ class PayrollTaxDeductionCalculationEngine:
             tax_instructions,
             key=lambda item: (item.responsibility.value, item.component_key),
         ):
+            authority_domain = (
+                PayrollInputDomain.EMPLOYER_CONTRIBUTION
+                if tax_instruction.responsibility
+                is TaxResponsibility.EMPLOYER_PAYROLL_TAX
+                else PayrollInputDomain.TAX
+            )
             resolution = _resolution(
                 admission,
-                domain=PayrollInputDomain.TAX,
+                domain=authority_domain,
                 authority_id=tax_instruction.authority_id,
                 authority_digest=tax_instruction.authority_digest,
             )

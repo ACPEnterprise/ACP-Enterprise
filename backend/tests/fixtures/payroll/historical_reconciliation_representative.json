@@ -1,0 +1,73 @@
+{
+  "employees": [
+    {
+      "employee_id": "fictional-employee-001",
+      "employee_number": "FIC-001",
+      "display_name": "Ada Example",
+      "email": "ada@example.test"
+    },
+    {
+      "employee_id": "fictional-employee-002",
+      "employee_number": "FIC-002",
+      "display_name": "Bea Example",
+      "email": "bea@example.test"
+    }
+  ],
+  "period": {
+    "period_start": "2026-11-28",
+    "period_end": "2026-12-04",
+    "pay_date": "2026-12-11"
+  },
+  "rows": [
+    {
+      "source_system": "fictional-payroll-register",
+      "source_record_id": "fictional-check-001",
+      "source_employee_reference": "FIC-001",
+      "employee_name": "Ada Example",
+      "employee_number": "FIC-001",
+      "email": "ada@example.test",
+      "phone": null,
+      "check_number": "FIC-1001",
+      "gross": "1200.00",
+      "net": "930.00",
+      "employee_taxes": "210.00",
+      "deductions": "60.00",
+      "employer_taxes": "96.00",
+      "taxable_wages": {
+        "federal": "1200.00",
+        "social_security": "1200.00",
+        "medicare": "1200.00",
+        "state": "1200.00"
+      }
+    },
+    {
+      "source_system": "fictional-payroll-register",
+      "source_record_id": "fictional-check-002",
+      "source_employee_reference": "FIC-002",
+      "employee_name": "Bea Example",
+      "employee_number": "FIC-002",
+      "email": "bea@example.test",
+      "phone": null,
+      "check_number": "FIC-1002",
+      "gross": "800.00",
+      "net": "640.00",
+      "employee_taxes": "120.00",
+      "deductions": "40.00",
+      "employer_taxes": "64.00",
+      "taxable_wages": {
+        "federal": "800.00",
+        "social_security": "800.00",
+        "medicare": "800.00",
+        "state": "800.00"
+      }
+    }
+  ],
+  "accounting": {
+    "accounting_record_id": "fictional-journal-001",
+    "gross": "2000.00",
+    "employee_taxes": "330.00",
+    "deductions": "100.00",
+    "employer_taxes": "160.00",
+    "net": "1570.00"
+  }
+}

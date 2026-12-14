@@ -10,6 +10,7 @@ import {
   getCurrentPayPeriod,
   getPayPeriods,
   createPayPeriod,
+  sealPayrollTimeInput,
   recordOwnPunch,
   submitTimeEntry,
   type PunchAction,
@@ -118,6 +119,21 @@ export function useAdminTimecardOperations(payPeriodId: string | null, enabled =
     queryFn: () => getAdminTimecardOperations(payPeriodId!),
     enabled: enabled && Boolean(payPeriodId),
     retry: false,
+  });
+}
+
+export function useSealPayrollTimeInput() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ payPeriodId, employeeId }: { payPeriodId: string; employeeId: string }) =>
+      sealPayrollTimeInput(payPeriodId, employeeId),
+    onSuccess: async (_snapshot, variables) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: workdayKeys.adminOperations(variables.payPeriodId) }),
+        client.invalidateQueries({ queryKey: ["payroll", "period-operations", variables.payPeriodId] }),
+        client.invalidateQueries({ queryKey: ["payroll"] }),
+      ]);
+    },
   });
 }
 

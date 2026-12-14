@@ -19,7 +19,9 @@ class HcpCustomerSourceHistoryError(ValueError):
 def _validate_manifest_scope(
     manifest: Mapping[str, Any], expected_company_id: str | None
 ) -> None:
-    if expected_company_id is not None and str(manifest.get("company_id") or "") != str(expected_company_id):
+    if expected_company_id is not None and str(manifest.get("company_id") or "") != str(
+        expected_company_id
+    ):
         raise HcpCustomerSourceHistoryError("source_package_company_mismatch")
 
 

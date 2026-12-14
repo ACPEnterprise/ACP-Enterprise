@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   readinessRefetch: vi.fn(),
   briefingRefetch: vi.fn(),
   askMutate: vi.fn(),
+  feedbackMutate: vi.fn(),
   askError: undefined as unknown,
 }));
 
@@ -101,6 +102,12 @@ vi.mock("../hooks/useLia", () => ({
     error: state.askError,
     data: undefined,
   }),
+  useLiaFeedback: () => ({
+    mutate: state.feedbackMutate,
+    isPending: false,
+    isSuccess: false,
+    isError: false,
+  }),
 }));
 
 describe("LIA workspace", () => {
@@ -120,6 +127,11 @@ describe("LIA workspace", () => {
     expect(screen.getByText("Autonomous mutation")).toBeInTheDocument();
     expect(screen.getByText("Disabled")).toBeInTheDocument();
     expect(screen.getByText("Why LIA said this")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Helpful" }));
+    expect(state.feedbackMutate).toHaveBeenCalledWith({
+      request_id: "request",
+      rating: "HELPFUL",
+    });
     expect(
       screen.getByRole("textbox", { name: "Ask LIA a question" }),
     ).toBeInTheDocument();

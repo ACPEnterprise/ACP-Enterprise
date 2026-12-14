@@ -111,9 +111,7 @@ def build_package(
         {
             "source_run_id": packet.manifest.get("run_id"),
             "source_manifest_sha256": packet.manifest_sha256,
-            "bounded_snapshot_sha256": packet.manifest.get(
-                "bounded_snapshot_sha256"
-            ),
+            "bounded_snapshot_sha256": packet.manifest.get("bounded_snapshot_sha256"),
             "accountant_register_digest": decision_register["register_digest"],
             "execution": {
                 "application_endpoint": (
