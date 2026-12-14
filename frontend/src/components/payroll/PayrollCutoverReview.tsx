@@ -21,7 +21,10 @@ export function PayrollCutoverReview() {
   const bridgeCertification = useMutation({ mutationFn: ({ periodId, role, version }: { periodId: string; role: "owner" | "accountant"; version: number }) => certifyBridgePeriod(periodId, { certifier_role: role, expected_version: version, idempotency_key: crypto.randomUUID() }), onSuccess: refresh });
   if (review.isLoading) return <Spinner label="Loading Payroll cutover review" />;
   if (review.isError || !review.data) return <Alert variant="danger">Payroll cutover review is unavailable. No authority was changed.</Alert>;
-  if (!review.data.review) return <Card><CardHeader><CardTitle>Cutover Review</CardTitle><CardDescription>Candidate evidence remains non-authoritative until certified.</CardDescription></CardHeader><CardContent><Button onClick={() => start.mutate({ idempotency_key: crypto.randomUUID() })}>Start protected review</Button></CardContent></Card>;
+  if (!review.data.review) return <section className="space-y-4" aria-labelledby="cutover-title">
+    <Card><CardHeader><CardTitle id="cutover-title">Cutover Review</CardTitle><CardDescription>Candidate evidence remains non-authoritative until certified.</CardDescription></CardHeader><CardContent><Button onClick={() => start.mutate({ idempotency_key: crypto.randomUUID() })}>Start protected review</Button></CardContent></Card>
+    <Card id="manual-bridge-payroll"><CardHeader><CardTitle>Manual bridge and final-check evidence</CardTitle><CardDescription>Start the protected review before recording externally calculated physical Payroll evidence. No Payroll is calculated or executed here.</CardDescription></CardHeader><CardContent><Button onClick={() => start.mutate({ idempotency_key: crypto.randomUUID() })}>Start protected review</Button></CardContent></Card>
+  </section>;
   const reviewId = review.data.review.id;
   const submitFact = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault(); setMessage(""); const data = new FormData(event.currentTarget);
