@@ -225,6 +225,44 @@ async def test_per_rep_tenant_seed_reset_isolation_and_scenarios():
 
 
 @pytest.mark.asyncio
+async def test_ten_representative_demo_tenants_are_isolated_and_seeded():
+    engine = create_async_engine(settings.database_url)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    service = SalesDemoService(configuration=configuration())
+    user_ids = tuple(uuid4() for _ in range(10))
+    async with factory() as session:
+        await permission_catalog_sync_service.synchronize(session)
+        session.add_all(
+            [
+                User(
+                    id=user_id,
+                    normalized_email=f"demo-cohort-{user_id}@example.invalid",
+                    first_name="Synthetic",
+                    last_name="Representative",
+                    display_name="Synthetic Representative",
+                    status="active",
+                    authorization_version=1,
+                )
+                for user_id in user_ids
+            ]
+        )
+        await session.commit()
+
+    results = []
+    for user_id in user_ids:
+        async with factory() as session:
+            result = await service.provision(session, context=context(user_id))
+            await session.commit()
+            results.append(result)
+
+    assert len({result.company_id for result in results}) == 10
+    assert all(result.counts["customers"] == 18 for result in results)
+    assert all(result.counts["jobs"] == 12 for result in results)
+    assert all(result.counts["invoices"] == 5 for result in results)
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
 async def test_preserved_demo_restoration_keeps_credential_and_refuses_real_access():
     engine = create_async_engine(settings.database_url)
     factory = async_sessionmaker(engine, expire_on_commit=False)
