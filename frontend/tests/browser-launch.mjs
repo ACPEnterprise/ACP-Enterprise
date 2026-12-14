@@ -17,7 +17,7 @@ export async function reserveDebugPort() {
 }
 
 export function chromiumLaunchArgs({ debuggingPort, profile }) {
-  return [
+  const args = [
     "--headless=new",
     "--disable-gpu",
     "--no-first-run",
@@ -29,6 +29,10 @@ export function chromiumLaunchArgs({ debuggingPort, profile }) {
     `--user-data-dir=${profile}`,
     "about:blank",
   ];
+  // Linux Chromium otherwise probes the host keyring.  This is only for the
+  // disposable synthetic profile; application authentication remains real.
+  if (process.platform === "linux") args.splice(4, 0, "--password-store=basic");
+  return args;
 }
 
 export function attachDiagnostics(child) {

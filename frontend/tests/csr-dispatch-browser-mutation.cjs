@@ -1,5 +1,6 @@
 const { chromium } = require("playwright");
 const { readFileSync, writeFileSync } = require("node:fs");
+const { platform } = require("node:process");
 
 const [baseUrl, ownerPath, technicianPath, receiptPath, outputPath, phase = "initial"] = process.argv.slice(2);
 if (!baseUrl || !ownerPath || !technicianPath || !receiptPath || !outputPath) {
@@ -42,9 +43,17 @@ async function assertTechnicianReadback(browser, state) {
 }
 
 (async () => {
+  const launchArgs = [
+    "--no-sandbox",
+    "--use-mock-keychain",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--remote-debugging-address=127.0.0.1",
+  ];
+  if (platform === "linux") launchArgs.push("--password-store=basic");
   const browser = await chromium.launch({
     headless: true,
-    args: ["--no-sandbox", "--use-mock-keychain", "--remote-debugging-address=127.0.0.1"],
+    args: launchArgs,
   });
   try {
     if (phase === "readback") {
