@@ -7,12 +7,13 @@ afterEach(() => configureAuthentication(null));
 
 describe("authenticated API client", () => {
   it("attaches the current access token", async () => {
-    configureAuthentication({ getAccessToken: () => "access-token", getActiveCompanyId: () => "company-1", refresh: vi.fn(), clear: vi.fn() });
+    configureAuthentication({ getAccessToken: () => "access-token", getActiveCompanyId: () => "company-1", getActiveBranchId: () => "branch-1", refresh: vi.fn(), clear: vi.fn() });
     const response = await apiClient.get("/protected", {
       adapter: async (config) => ({ data: {}, status: 200, statusText: "OK", headers: {}, config }),
     });
     expect(response.config.headers.get("Authorization")).toBe("Bearer access-token");
     expect(response.config.headers.get("X-Company-ID")).toBe("company-1");
+    expect(response.config.headers.get("X-Branch-ID")).toBe("branch-1");
   });
 
   it("refreshes once and retries a protected request after a 401", async () => {

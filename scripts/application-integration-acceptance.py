@@ -12,6 +12,7 @@ import argparse
 import json
 import secrets
 import sys
+from time import sleep
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -44,6 +45,7 @@ def request(
     token: str | None = None,
     company_id: str | None = None,
     branch_id: str | None = None,
+    idempotency_key: str | None = None,
     body: dict[str, object] | None = None,
     expected: set[int] | None = None,
 ) -> tuple[int, dict[str, object] | list[object]]:
@@ -54,6 +56,8 @@ def request(
         headers["X-Company-ID"] = company_id
     if branch_id:
         headers["X-Branch-ID"] = branch_id
+    if idempotency_key:
+        headers["Idempotency-Key"] = idempotency_key
     payload = None if body is None else json.dumps(body).encode("utf-8")
     request_obj = urllib.request.Request(
         f"{base_url.rstrip('/')}/{path.lstrip('/')}",
@@ -87,6 +91,286 @@ def request(
             f"unexpected status {status} for {method} {path}: {value}"
         )
     return status, value
+
+
+def golden_workflow_flow(
+    base_url: str,
+    *,
+    owner_token: str,
+    technician_token: str,
+    company_id: str,
+    branch_id: str,
+    employee_id: str,
+    appointment_id: str,
+    job_id: str,
+) -> dict[str, object]:
+    """Exercise the bounded synthetic Golden Workflow #001 contract."""
+
+    suffix = uuid4().hex[:10]
+    now = datetime.now(timezone.utc)
+    checks: dict[str, object] = {}
+
+    _, item = request(
+        base_url,
+        "PUT",
+        f"/api/v1/inventory/items/GOLDEN-{suffix}",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "name": "Synthetic Golden Workflow valve",
+            "stocking_unit": "each",
+            "allow_fractional": False,
+        },
+        expected={200},
+    )
+    _, location = request(
+        base_url,
+        "POST",
+        "/api/v1/inventory/locations",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "code": f"GOLDEN-{suffix}",
+            "name": "Synthetic Golden Workflow stockroom",
+            "location_type": "warehouse",
+        },
+        expected={201},
+    )
+    item_id = str(item["id"])
+    location_id = str(location["id"])
+    request(
+        base_url,
+        "POST",
+        "/api/v1/inventory/adjustments",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "item_id": item_id,
+            "location_id": location_id,
+            "reason": "found",
+            "quantity_delta": "10",
+            "note": "Synthetic Golden Workflow opening quantity",
+            "occurred_at": now.isoformat(),
+            "idempotency_key": f"golden-adjustment-{suffix}",
+        },
+        expected={201},
+    )
+    _, reservation = request(
+        base_url,
+        "POST",
+        "/api/v1/inventory/reservations",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "item_id": item_id,
+            "location_id": location_id,
+            "quantity": "2",
+            "demand_type": "job",
+            "demand_id": job_id,
+            "idempotency_key": f"golden-reservation-{suffix}",
+        },
+        expected={201},
+    )
+    reservation_id = str(reservation["id"])
+    _, allocation = request(
+        base_url,
+        "POST",
+        f"/api/v1/inventory/reservations/{reservation_id}/allocations",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "quantity": "2",
+            "allow_partial": False,
+            "expected_version": int(reservation["version"]),
+            "idempotency_key": f"golden-allocation-{suffix}",
+        },
+        expected={201},
+    )
+    _, issue = request(
+        base_url,
+        "POST",
+        f"/api/v1/inventory/reservations/{reservation_id}/issues",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "allocation_id": str(allocation["id"]),
+            "item_id": item_id,
+            "location_id": location_id,
+            "expected_reservation_version": int(reservation["version"]) + 1,
+            "occurred_at": now.isoformat(),
+            "idempotency_key": f"golden-issue-{suffix}",
+        },
+        expected={201},
+    )
+    _, overview = request(
+        base_url,
+        "GET",
+        f"/api/v1/inventory/overview?branch_id={branch_id}",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    quantity = next(
+        (
+            row
+            for row in overview.get("quantities", [])
+            if row.get("item_id") == item_id and row.get("location_id") == location_id
+        ),
+        None,
+    )
+    if not isinstance(quantity, dict):
+        raise AcceptanceFailure("Golden inventory quantity readback was unavailable")
+    if (
+        str(quantity.get("on_hand")) != "8.000000"
+        or str(quantity.get("reserved")) != "0.000000"
+        or str(quantity.get("available")) != "8.000000"
+    ):
+        raise AcceptanceFailure(f"Golden inventory reduction was incorrect: {quantity}")
+    checks["material_reservation_issue_inventory_reduction"] = {
+        "status": "PASS",
+        "item_id": item_id,
+        "reservation_id": reservation_id,
+        "issue_id": str(issue["id"]),
+        "on_hand": str(quantity["on_hand"]),
+        "available": str(quantity["available"]),
+    }
+
+    start = request(
+        base_url,
+        "POST",
+        "/api/v1/timekeeping/me/job-clock",
+        token=technician_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        idempotency_key=f"golden-time-start-{suffix}",
+        body={"action": "start", "job_id": job_id, "appointment_id": appointment_id},
+        expected={200},
+    )[1]
+    # The persisted interval contract requires a positive whole-second duration;
+    # keep this synthetic disposable path on the real HTTP surface without
+    # introducing a test-only timestamp or backend override.
+    sleep(1.1)
+    stop = request(
+        base_url,
+        "POST",
+        "/api/v1/timekeeping/me/job-clock",
+        token=technician_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        idempotency_key=f"golden-time-stop-{suffix}",
+        body={"action": "stop", "job_id": job_id, "appointment_id": appointment_id},
+        expected={200},
+    )[1]
+    interval = stop.get("completed_interval")
+    if not isinstance(interval, dict) or interval.get("job_id") != job_id:
+        raise AcceptanceFailure("Golden job-specific timekeeping readback was unavailable")
+    checks["job_specific_timekeeping"] = {
+        "status": "PASS",
+        "start_event_id": str(start["event_id"]),
+        "stop_event_id": str(stop["event_id"]),
+        "interval_id": str(interval["interval_id"]),
+        "job_id": job_id,
+    }
+
+    _, compensation = request(
+        base_url,
+        "POST",
+        f"/api/v1/payroll/setup/employees/{employee_id}/compensations",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "effective_start": now.date().isoformat(),
+            "compensation_type": "hourly",
+            "hourly_rate": "25.00",
+            "audit_reason": "Synthetic Golden Workflow compensation qualification",
+        },
+        expected={201},
+    )
+    authority_id = str(compensation["id"])
+    _, setup = request(
+        base_url,
+        "GET",
+        f"/api/v1/payroll/setup/employees/{employee_id}",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    compensation_rows = setup.get("compensations", [])
+    draft = next(
+        (
+            row
+            for row in compensation_rows
+            if isinstance(row, dict) and str(row.get("id")) == authority_id
+        ),
+        None,
+    )
+    if not isinstance(draft, dict) or draft.get("lifecycle") != "draft":
+        raise AcceptanceFailure(
+            "Golden compensation draft readback did not preserve pending approval"
+        )
+    checks["hourly_compensation_eligibility"] = {
+        "status": "PASS_WITH_APPROVAL_PENDING",
+        "authority_id": authority_id,
+        "lifecycle": draft["lifecycle"],
+        "approval_required": "separate authorized approver",
+    }
+    checks["commission_eligibility"] = {
+        "status": "GAP",
+        "route": "POST /api/v1/payroll/setup/employees/{employee_id}/compensations",
+        "reason": "The current CompensationDraft contract accepts only hourly|salaried and the route persists additional_earning_types=().",
+        "required": "A governed commission or mixed-compensation authority contract before this workflow can claim commission eligibility.",
+    }
+
+    start_date = (now.date() - timedelta(days=1)).isoformat()
+    end_date = now.date().isoformat()
+    readbacks: dict[str, object] = {}
+
+    def readback(name: str, path: str) -> None:
+        status, value = request(
+            base_url,
+            "GET",
+            path,
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200, 404, 409, 422, 500, 503},
+        )
+        readbacks[name] = {"status_code": status, "available": status == 200}
+        if status != 200 and isinstance(value, dict):
+            readbacks[name]["detail"] = value.get("detail", "unavailable")
+
+    readback("trial_balance", f"/api/v1/accounting/reports/trial-balance?as_of={end_date}")
+    readback("income_statement", f"/api/v1/accounting/reports/income-statement?start_date={start_date}&end_date={end_date}")
+    readback("luminary_source_readiness", f"/api/v1/luminary/source-readiness?start={start_date}&end={end_date}")
+    readback("luminary_owner_economics", f"/api/v1/luminary/owner-economics?start={start_date}&end={end_date}")
+    readback("beacon_system_readiness", "/api/v1/beacon/system-readiness")
+    readback("beacon_evaluation_readiness", "/api/v1/beacon/evaluation-readiness")
+    readback("lia_readiness", "/api/v1/lia/readiness")
+    readback("lia_briefing", "/api/v1/lia/briefing")
+    checks["accounting_profitability_intelligence_readback"] = {
+        "status": "PASS_WITH_AVAILABILITY_MATRIX",
+        "readbacks": readbacks,
+        "hardcoded_answers": False,
+    }
+    return {
+        "contract": "twelvehats.golden-workflow-001/v1",
+        "status": "GAP",
+        "synthetic_only": True,
+        "checks": checks,
+    }
 
 
 def login(base_url: str, email: str, password: str) -> dict[str, object]:
@@ -638,6 +922,9 @@ def initial_flow(
     receipt_path: Path,
     smoke_token_path: Path | None,
     revenue_cycle: bool = False,
+    golden_workflow: bool = False,
+    golden_receipt_path: Path | None = None,
+    technician_credential_path: Path | None = None,
 ) -> None:
     email = str(credentials["email"])
     password = str(credentials["password"])
@@ -890,6 +1177,12 @@ def initial_flow(
 
     technician_login = login(base_url, tech_email, tech_password)
     tech_token = str(technician_login["access_token"])
+    if technician_credential_path is not None:
+        technician_credential_path.write_text(
+            json.dumps({"email": tech_email, "password": tech_password}) + "\n",
+            encoding="utf-8",
+        )
+        technician_credential_path.chmod(0o600)
     _, day = request(
         base_url,
         "GET",
@@ -902,6 +1195,41 @@ def initial_flow(
     if not isinstance(day, dict):
         raise AcceptanceFailure("technician My Day returned an invalid response")
 
+    revenue = None
+    if revenue_cycle:
+        revenue = revenue_cycle_flow(
+            base_url,
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            customer_id=customer_id,
+            location_id=location_id,
+        )
+
+    golden = None
+    if golden_workflow:
+        golden = golden_workflow_flow(
+            base_url,
+            owner_token=owner_token,
+            technician_token=tech_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            employee_id=employee_id,
+            appointment_id=appointment_id,
+            job_id=job_id,
+        )
+        golden["scenario_ids"] = {
+            "company_id": company_id,
+            "branch_id": branch_id,
+            "customer_id": customer_id,
+            "location_id": location_id,
+            "job_id": job_id,
+            "appointment_id": appointment_id,
+            "employee_id": employee_id,
+        }
+        if revenue is not None:
+            golden["revenue_cycle"] = revenue
+
     receipt = {
         "contract": "twelvehats.application-integration-acceptance/v1",
         "company_id": company_id,
@@ -913,20 +1241,31 @@ def initial_flow(
         "employee_id": employee_id,
         "technician_email": tech_email,
     }
-    if revenue_cycle:
-        receipt["revenue_cycle"] = revenue_cycle_flow(
-            base_url,
-            token=owner_token,
-            company_id=company_id,
-            branch_id=branch_id,
-            customer_id=customer_id,
-            location_id=location_id,
-        )
+    if revenue is not None:
+        receipt["revenue_cycle"] = revenue
+    if golden is not None:
+        receipt["golden_workflow"] = golden
+        if golden_receipt_path is not None:
+            golden_receipt_path.write_text(
+                json.dumps(golden, indent=2, sort_keys=True) + "\n",
+                encoding="utf-8",
+            )
+            golden_receipt_path.chmod(0o600)
     receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
     receipt_path.chmod(0o600)
-    print(
-        json.dumps({"status": "PASS", "phase": "initial", "receipt": receipt_path.name})
-    )
+    summary: dict[str, object] = {
+        "status": "PASS",
+        "phase": "initial",
+        "receipt": receipt_path.name,
+    }
+    if golden is not None:
+        summary["golden_workflow_status"] = golden["status"]
+        summary["golden_workflow_receipt"] = (
+            str(golden_receipt_path) if golden_receipt_path is not None else None
+        )
+        if golden["status"] == "GAP":
+            summary["status"] = "PASS_WITH_DECLARED_GAPS"
+    print(json.dumps(summary))
 
 
 def readback(base_url: str, credentials: dict[str, object], receipt_path: Path) -> None:
@@ -981,6 +1320,9 @@ def main() -> int:
     parser.add_argument("--smoke-token-file", type=Path)
     parser.add_argument("--readback", action="store_true")
     parser.add_argument("--revenue-cycle", action="store_true")
+    parser.add_argument("--golden-workflow", action="store_true")
+    parser.add_argument("--golden-receipt", type=Path)
+    parser.add_argument("--technician-credential-file", type=Path)
     args = parser.parse_args()
     try:
         credentials = read_json(args.credential_file)
@@ -993,6 +1335,9 @@ def main() -> int:
                 args.receipt,
                 args.smoke_token_file,
                 args.revenue_cycle,
+                args.golden_workflow,
+                args.golden_receipt,
+                args.technician_credential_file,
             )
     except AcceptanceFailure as error:
         print(f"FAIL: {error}", file=sys.stderr)

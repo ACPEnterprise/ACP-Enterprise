@@ -98,6 +98,10 @@ export function AuthProvider({ children }: AuthProviderProps) {
     configureAuthentication({
       getAccessToken: () => accessTokenRef.current,
       getActiveCompanyId: () => activeCompanyRef.current?.id ?? null,
+      getActiveBranchId: () => {
+        const company = activeCompanyRef.current;
+        return company?.default_branch_id ?? company?.branches[0]?.id ?? null;
+      },
       refresh,
       clear: clearAuthentication,
     });

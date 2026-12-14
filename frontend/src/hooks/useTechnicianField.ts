@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import * as api from "../api/technicianField";
+import { getOwnActiveJobClock, recordOwnJobClock, type JobClockAction } from "../api/timekeeping";
 import type { CustomerDisposition } from "../types/technicianField";
 
 const key = (jobId: string) => ["technician-field", jobId] as const;
@@ -18,6 +19,19 @@ export function useTechnicianField(jobId: string, jobVersion: number, assignment
   const update = (value: Awaited<ReturnType<typeof api.getFieldJob>>) => client.setQueryData(key(jobId), value);
   return {
     state: useFieldJobState(jobId),
+    jobClock: useQuery({
+      queryKey: ["technician-field", jobId, "job-clock"],
+      queryFn: getOwnActiveJobClock,
+      enabled: Boolean(jobId),
+      retry: false,
+    }),
+    jobClockMutation: useMutation({
+      mutationFn: (input: { action: JobClockAction; appointmentId: string | null }) =>
+        recordOwnJobClock(input.action, jobId, input.appointmentId, crypto.randomUUID()),
+      onSuccess: async () => {
+        await client.invalidateQueries({ queryKey: ["technician-field", jobId, "job-clock"] });
+      },
+    }),
     note: useMutation({ mutationFn: (content: string) => api.addWorkNote(jobId, content, jobVersion, assignmentVersion), onSuccess: update }),
     approval: useMutation({
       mutationFn: (input: { disposition: CustomerDisposition; customerName: string; reason: string }) =>

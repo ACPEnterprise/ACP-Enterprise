@@ -17,6 +17,7 @@ interface RetriableRequestConfig extends InternalAxiosRequestConfig {
 interface AuthenticationHandlers {
   getAccessToken: () => string | null;
   getActiveCompanyId: () => string | null;
+  getActiveBranchId?: () => string | null;
   refresh: () => Promise<string | null>;
   clear: () => void;
 }
@@ -35,6 +36,8 @@ export function authenticatedRequestHeaders(): Headers {
   const companyId = authenticationHandlers?.getActiveCompanyId();
   if (accessToken) headers.set("Authorization", `Bearer ${accessToken}`);
   if (companyId) headers.set("X-Company-ID", companyId);
+  const branchId = authenticationHandlers?.getActiveBranchId?.();
+  if (branchId) headers.set("X-Branch-ID", branchId);
   return headers;
 }
 
@@ -60,6 +63,8 @@ apiClient.interceptors.request.use((config) => {
   if (accessToken) config.headers.set("Authorization", `Bearer ${accessToken}`);
   const companyId = authenticationHandlers?.getActiveCompanyId();
   if (companyId) config.headers.set("X-Company-ID", companyId);
+  const branchId = authenticationHandlers?.getActiveBranchId?.();
+  if (branchId) config.headers.set("X-Branch-ID", branchId);
   return config;
 });
 

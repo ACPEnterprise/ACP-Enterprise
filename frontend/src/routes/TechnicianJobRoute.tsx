@@ -2,6 +2,8 @@ import { ArrowLeft, Clock3, Mail, MapPin, Phone } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 
+import { useHasPermission } from "../auth";
+import { useInventory, useInventoryMutations, useJobMaterials } from "../hooks/useInventory";
 import { useTechnicianField } from "../hooks/useTechnicianField";
 import { useOwnActiveJobClock, useOwnJobClock } from "../hooks/useWorkdayTime";
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Field, Spinner, Textarea } from "../ui";
@@ -20,7 +22,15 @@ export function TechnicianJobRoute() {
   const activeJobClock = useOwnActiveJobClock(Boolean(jobId));
   const jobClock = useOwnJobClock();
   const job = field.state;
+  const canReadInventory = useHasPermission("COMPANY_INVENTORY_READ");
+  const canReserveInventory = useHasPermission("COMPANY_INVENTORY_RESERVE");
+  const materials = useJobMaterials(jobId, canReadInventory);
+  const inventory = useInventory(undefined, canReadInventory);
+  const inventoryMutations = useInventoryMutations();
   const [workSummary, setWorkSummary] = useState("");
+  const jobReservations = inventory.data?.reservations.filter(
+    (reservation) => reservation.demand_type === "job" && reservation.demand_id === jobId,
+  ) ?? [];
   return (
     <div className="mx-auto w-full max-w-3xl space-y-ui-5 pb-ui-8">
       <Link className="inline-flex min-h-11 items-center gap-ui-2 font-semibold text-action-primary" to="/technician/jobs">
@@ -60,6 +70,86 @@ export function TechnicianJobRoute() {
           </CardContent>
         </Card>
       )}
+      {job.data && field.jobClock.data && (
+        <Card>
+          <CardHeader><CardTitle>Paid time on this Job</CardTitle></CardHeader>
+          <CardContent className="space-y-ui-3">
+            <p className="text-body-s text-content-muted">
+              This records job-specific paid time and remains separate from the job activity state above.
+            </p>
+            {field.jobClock.data.active && field.jobClock.data.job_id !== job.data.job_id ? (
+              <Alert variant="warning">Another Job is currently active. Stop it before starting time on this Job.</Alert>
+            ) : null}
+            <p className="font-semibold">
+              {field.jobClock.data.active ? "Clocked onto this Job" : "Not clocked onto this Job"}
+            </p>
+            {!field.jobClock.data.active ? (
+              <Button
+                onClick={() => field.jobClockMutation.mutate({ action: "start", appointmentId: job.data.appointment_id })}
+                loading={field.jobClockMutation.isPending}
+              >
+                Start paid Job time
+              </Button>
+            ) : field.jobClock.data.job_id === job.data.job_id ? (
+              <Button
+                variant="outline"
+                onClick={() => field.jobClockMutation.mutate({ action: "stop", appointmentId: job.data.appointment_id })}
+                loading={field.jobClockMutation.isPending}
+              >
+                Stop paid Job time
+              </Button>
+            ) : null}
+            {field.jobClockMutation.isError && <Alert variant="danger" title="Job time was not recorded">Refresh the Job clock state and try again.</Alert>}
+          </CardContent>
+        </Card>
+      )}
+      {job.data && canReadInventory && materials.data ? (
+        <Card>
+          <CardHeader><CardTitle>Materials for this Job</CardTitle></CardHeader>
+          <CardContent className="space-y-ui-3">
+            <p className="text-body-s text-content-muted">Only reservations explicitly bound to this Job can be issued here.</p>
+            {materials.data.requirements.map((requirement) => (
+              <div key={`${requirement.component_code ?? requirement.label}-${requirement.inventory_item_id ?? "unbound"}`} className="rounded-lg border border-border-subtle p-ui-3">
+                <p className="font-semibold">{requirement.label}</p>
+                <p className="text-body-s text-content-muted">Expected {requirement.expected_quantity} {requirement.stocking_unit ?? "unit(s)"}; consumed {requirement.consumed_quantity ?? "Unknown"}</p>
+                {jobReservations.filter((reservation) => reservation.item_id === requirement.inventory_item_id).flatMap((reservation) => {
+                  const issuedAllocationIds = new Set(
+                    (inventory.data?.material_issues ?? [])
+                      .filter((issue) => issue.issue_type === "issue")
+                      .map((issue) => issue.allocation_id),
+                  );
+                  return (inventory.data?.allocations ?? [])
+                    .filter((allocation) => allocation.reservation_id === reservation.id && !issuedAllocationIds.has(allocation.id))
+                    .map((allocation) => (
+                      <Button
+                        key={allocation.id}
+                        className="mt-ui-2"
+                        disabled={!canReserveInventory}
+                        loading={inventoryMutations.issueMaterial.isPending}
+                        onClick={() => inventoryMutations.issueMaterial.mutate({
+                          reservationId: reservation.id,
+                          data: {
+                            branch_id: reservation.branch_id,
+                            allocation_id: allocation.id,
+                            item_id: reservation.item_id,
+                            location_id: reservation.location_id,
+                            expected_reservation_version: reservation.version,
+                            occurred_at: new Date().toISOString(),
+                            idempotency_key: crypto.randomUUID(),
+                          },
+                        })}
+                      >
+                        Issue {allocation.quantity} {reservation.stocking_unit} to Job
+                      </Button>
+                    ));
+                })}
+              </div>
+            ))}
+            {jobReservations.length === 0 && <p className="text-body-s text-content-muted">No allocated reservation is bound to this Job.</p>}
+            {inventoryMutations.issueMaterial.isError && <Alert variant="danger" title="Material issue was not recorded">Refresh the reservation and allocation state before retrying.</Alert>}
+          </CardContent>
+        </Card>
+      ) : null}
       {job.data && (
         <Card>
           <CardHeader><CardTitle>Paid job time</CardTitle></CardHeader>
@@ -107,6 +197,11 @@ export function TechnicianJobRoute() {
               <p><span className="font-semibold">Invoice:</span> {job.data.invoice_handoff_status?.replaceAll("_", " ") ?? "Not ready"}</p>
               <p>{job.data.completion_ready ? "Completion requirements satisfied" : "Work remains in progress"}</p>
               {job.data.missing_requirements.length > 0 && <p>Still needed: {job.data.missing_requirements.join(", ").replaceAll("_", " ")}</p>}
+            </div>
+            <div className="flex flex-wrap gap-ui-2">
+              <Link className="inline-flex min-h-11 items-center rounded-md border border-stroke px-ui-3 font-semibold text-action-primary" to={`/lia?contextDomain=jobs&contextId=${encodeURIComponent(job.data.job_id)}`}>Ask LIA about this Job</Link>
+              <Link className="inline-flex min-h-11 items-center rounded-md border border-stroke px-ui-3 font-semibold text-action-primary" to="/business-economics">Open profitability readback</Link>
+              {job.data.invoice_id && <Link className="inline-flex min-h-11 items-center rounded-md border border-stroke px-ui-3 font-semibold text-action-primary" to={`/invoices/${job.data.invoice_id}`}>Open linked Invoice</Link>}
             </div>
             {field.note.isError && <Alert variant="danger" title="Work summary not saved">Refresh the Job and try again. No success was assumed.</Alert>}
           </CardContent>

@@ -18,6 +18,7 @@ PROJECT="acp_application_acceptance_$$"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/acp-application-acceptance.XXXXXX")"
 ENV_FILE="$WORK_DIR/compose.env"
 CREDENTIAL_FILE="$WORK_DIR/owner-credentials.json"
+TECHNICIAN_CREDENTIAL_FILE="$WORK_DIR/technician-credentials.json"
 SMOKE_TOKEN_FILE="$WORK_DIR/smoke-token"
 RECEIPT_FILE="$WORK_DIR/acceptance-receipt.json"
 SMOKE_CUSTODY_VOLUME="${PROJECT}-smoke-custody"
@@ -113,6 +114,12 @@ acceptance_args=()
 if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" ]]; then
   acceptance_args+=(--revenue-cycle)
 fi
+if [[ "${GOLDEN_WORKFLOW_ACCEPTANCE:-false}" == "true" ]]; then
+  acceptance_args+=(--golden-workflow)
+fi
+if [[ -n "${GOLDEN_WORKFLOW_RECEIPT:-}" ]]; then
+  acceptance_args+=(--golden-receipt "${GOLDEN_WORKFLOW_RECEIPT}")
+fi
 
 acceptance_command=(
   "$PYTHON_BIN"
@@ -125,7 +132,8 @@ fi
   --base-url "http://127.0.0.1:${published_frontend_port}" \
   --credential-file "$CREDENTIAL_FILE" \
   --receipt "$RECEIPT_FILE" \
-  --smoke-token-file "$SMOKE_TOKEN_FILE"
+  --smoke-token-file "$SMOKE_TOKEN_FILE" \
+  --technician-credential-file "$TECHNICIAN_CREDENTIAL_FILE"
 
 if [[ -n "${QBO_HISTORICAL_ARCHIVE_HOST:-}" ]]; then
   browser_output="${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/qbo-historical-browser-acceptance.json}"
@@ -174,6 +182,22 @@ if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" ]]; then
       revenue-cycle
   chmod 600 "$browser_output"
   echo "Revenue-cycle authenticated browser acceptance: PASS ($browser_output)"
+fi
+
+if [[ "${GOLDEN_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
+  browser_output="${GOLDEN_BROWSER_OUTPUT:-${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/golden-workflow-browser-acceptance.json}}"
+  mkdir -p "$(dirname "$browser_output")"
+  chmod 700 "$(dirname "$browser_output")"
+  OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+    OM2B_CHROME_EXECUTABLE="${OM2B_CHROME_EXECUTABLE:?Set OM2B_CHROME_EXECUTABLE for Golden browser acceptance}" \
+    node "$ROOT_DIR/frontend/tests/golden-workflow-browser.mjs" \
+      "http://127.0.0.1:${published_frontend_port}" \
+      "$CREDENTIAL_FILE" \
+      "$TECHNICIAN_CREDENTIAL_FILE" \
+      "$RECEIPT_FILE" \
+      "$browser_output"
+  chmod 600 "$browser_output"
+  echo "Golden Workflow authenticated browser acceptance: PASS ($browser_output)"
 fi
 
 # Host-created files are owned by the host-side user.  Stage the token through
