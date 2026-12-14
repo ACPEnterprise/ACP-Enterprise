@@ -509,6 +509,24 @@ def golden_workflow_flow(
         "job_id": job_id,
     }
 
+    compensation_type = (
+        "salaried"
+        if dimensions.get("compensation") == "salary_nonexempt"
+        else "hourly"
+    )
+    commission_enabled = dimensions.get("compensation") in {
+        "hourly_commission",
+        "commission_only",
+    }
+    compensation_body = {
+        "effective_start": now.date().isoformat(),
+        "compensation_type": compensation_type,
+        "hourly_rate": "25.00" if compensation_type == "hourly" else None,
+        "salary_amount": "52000.00" if compensation_type == "salaried" else None,
+        "salary_frequency": "annual" if compensation_type == "salaried" else None,
+        "additional_earning_types": ["commission"] if commission_enabled else [],
+        "audit_reason": "Synthetic Golden Workflow compensation qualification",
+    }
     _, compensation = request(
         base_url,
         "POST",
@@ -516,12 +534,7 @@ def golden_workflow_flow(
         token=owner_token,
         company_id=company_id,
         branch_id=branch_id,
-        body={
-            "effective_start": now.date().isoformat(),
-            "compensation_type": "salaried" if dimensions.get("compensation") == "salary_nonexempt" else "hourly",
-            "hourly_rate": "25.00",
-            "audit_reason": "Synthetic Golden Workflow compensation qualification",
-        },
+        body=compensation_body,
         expected={201},
     )
     authority_id = str(compensation["id"])
@@ -553,12 +566,24 @@ def golden_workflow_flow(
         "lifecycle": draft["lifecycle"],
         "approval_required": "separate authorized approver",
     }
-    checks["commission_eligibility"] = {
-        "status": "GAP",
-        "route": "POST /api/v1/payroll/setup/employees/{employee_id}/compensations",
-        "reason": "The current CompensationDraft contract accepts only hourly|salaried and the route persists additional_earning_types=().",
-        "required": "A governed commission or mixed-compensation authority contract before this workflow can claim commission eligibility.",
-    }
+    if commission_enabled:
+        if draft.get("additional_earning_types") != ["commission"]:
+            raise AcceptanceFailure(
+                "Golden commission compensation was not preserved in the authority draft"
+            )
+        checks["commission_eligibility"] = {
+            "status": "PASS_WITH_APPROVAL_PENDING",
+            "authority_id": authority_id,
+            "additional_earning_types": draft["additional_earning_types"],
+            "lifecycle": draft["lifecycle"],
+            "approval_required": "separate authorized approver",
+        }
+    else:
+        checks["commission_eligibility"] = {
+            "status": "NOT_APPLICABLE",
+            "authority_id": authority_id,
+            "additional_earning_types": [],
+        }
 
     start_date = (now.date() - timedelta(days=1)).isoformat()
     end_date = now.date().isoformat()
