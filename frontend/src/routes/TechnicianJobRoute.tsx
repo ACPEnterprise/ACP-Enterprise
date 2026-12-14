@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router";
 
 import { useTechnicianField } from "../hooks/useTechnicianField";
+import { useOwnActiveJobClock, useOwnJobClock } from "../hooks/useWorkdayTime";
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Field, Spinner, Textarea } from "../ui";
 
 const appointmentTime = new Intl.DateTimeFormat(undefined, {
@@ -16,6 +17,8 @@ const appointmentTime = new Intl.DateTimeFormat(undefined, {
 export function TechnicianJobRoute() {
   const { jobId = "" } = useParams();
   const field = useTechnicianField(jobId, 1, 1);
+  const activeJobClock = useOwnActiveJobClock(Boolean(jobId));
+  const jobClock = useOwnJobClock();
   const job = field.state;
   const [workSummary, setWorkSummary] = useState("");
   return (
@@ -54,6 +57,40 @@ export function TechnicianJobRoute() {
               {job.data.customer_reported_problem && <div className="sm:col-span-2"><dt className="font-semibold">Customer request</dt><dd className="whitespace-pre-wrap break-words">{job.data.customer_reported_problem}</dd></div>}
               {job.data.internal_description && <div className="sm:col-span-2"><dt className="font-semibold">Job details</dt><dd className="whitespace-pre-wrap break-words">{job.data.internal_description}</dd></div>}
             </dl>
+          </CardContent>
+        </Card>
+      )}
+      {job.data && (
+        <Card>
+          <CardHeader><CardTitle>Paid job time</CardTitle></CardHeader>
+          <CardContent className="space-y-ui-3">
+            <p className="text-body-s text-content-muted">
+              Job time is separate from your paid workday clock and flows into timekeeping for payroll review.
+            </p>
+            {activeJobClock.isError && <Alert variant="warning" title="Job clock unavailable">Refresh before recording paid job time.</Alert>}
+            {activeJobClock.data?.active && activeJobClock.data.job_id !== job.data.job_id && (
+              <Alert variant="warning" title="Another job is clocked">Clock off the active job before starting this one.</Alert>
+            )}
+            <div className="flex flex-wrap items-center gap-ui-2">
+              {activeJobClock.data?.active && activeJobClock.data.job_id === job.data.job_id ? (
+                <Button
+                  variant="outline"
+                  disabled={jobClock.isPending}
+                  onClick={() => jobClock.mutate({ action: "stop", jobId: job.data!.job_id, appointmentId: job.data!.appointment_id })}
+                >
+                  Clock off job
+                </Button>
+              ) : (
+                <Button
+                  disabled={jobClock.isPending || Boolean(activeJobClock.data?.active)}
+                  onClick={() => jobClock.mutate({ action: "start", jobId: job.data!.job_id, appointmentId: job.data!.appointment_id })}
+                >
+                  Clock on to job
+                </Button>
+              )}
+              {activeJobClock.data?.active && activeJobClock.data.job_id === job.data.job_id && <Badge>Clocked on</Badge>}
+            </div>
+            {jobClock.isError && <Alert variant="danger" title="Job time not recorded">Refresh the current assignment and try again. No payroll time was assumed.</Alert>}
           </CardContent>
         </Card>
       )}

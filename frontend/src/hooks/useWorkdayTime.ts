@@ -12,6 +12,8 @@ import {
   createPayPeriod,
   sealPayrollTimeInput,
   recordOwnPunch,
+  getOwnActiveJobClock,
+  recordOwnJobClock,
   submitTimeEntry,
   type PunchAction,
   type TimeCorrectionInput,
@@ -26,6 +28,7 @@ export const workdayKeys = {
   adminOperations: (payPeriodId: string | null) => ["workday", "admin-operations", payPeriodId] as const,
   currentPayPeriod: () => ["workday", "current-pay-period"] as const,
   payPeriods: () => ["workday", "pay-periods"] as const,
+  activeJobClock: () => [...workdayKeys.all, "active-job-clock"] as const,
 };
 
 async function refreshSupervisorTimeAuthority(client: ReturnType<typeof useQueryClient>) {
@@ -143,6 +146,32 @@ export function useOwnTimecard(enabled = true) {
     queryFn: getOwnTimecard,
     enabled,
     retry: false,
+  });
+}
+
+export function useOwnActiveJobClock(enabled = true) {
+  return useQuery({
+    queryKey: workdayKeys.activeJobClock(),
+    queryFn: getOwnActiveJobClock,
+    enabled,
+    retry: false,
+    refetchOnWindowFocus: true,
+  });
+}
+
+export function useOwnJobClock() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ action, jobId, appointmentId }: { action: "start" | "stop"; jobId: string; appointmentId: string | null }) =>
+      recordOwnJobClock(action, jobId, appointmentId, crypto.randomUUID()),
+    onSettled: async () => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: workdayKeys.activeJobClock() }),
+        client.invalidateQueries({ queryKey: workdayKeys.timecard() }),
+        client.invalidateQueries({ queryKey: workdayKeys.adminReview() }),
+        client.invalidateQueries({ queryKey: ["payroll"] }),
+      ]);
+    },
   });
 }
 
