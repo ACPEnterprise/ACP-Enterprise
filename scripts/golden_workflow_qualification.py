@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""Fail-closed multi-scenario Golden Workflow qualification harness.
+
+The existing application-integration runner creates disposable API evidence.
+The existing real-browser runner creates authenticated rendered UI evidence.
+This harness composes them without allowing API setup to stand in for browser
+acceptance.  It never accepts credentials as command-line values.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+
+MANIFEST_SCHEMA = "twelvehats.golden-workflow-scenarios/v1"
+HARNESS_SCHEMA = "twelvehats.golden-workflow-qualification/v1"
+BROWSER_SCHEMA = "twelvehats.om2b.real-browser-workflow.v1"
+API_SCHEMA = "twelvehats.application-integration-acceptance/v1"
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{2,127}$")
+PROFILES = {"default", "revenue_cycle", "qbo_historical", "payroll"}
+
+
+class QualificationFailure(RuntimeError):
+    """A missing or invalid qualification gate."""
+
+
+@dataclass(frozen=True)
+class Scenario:
+    manifest_id: str
+    materiality_id: str
+    description: str
+    browser_profile: str
+    revenue_cycle: bool
+
+
+@dataclass(frozen=True)
+class Manifest:
+    candidate_sha: str
+    base_url: str
+    scenarios: tuple[Scenario, ...]
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _read_json(path: Path, *, require_private: bool = True) -> dict[str, Any]:
+    if path.is_symlink() or not path.is_file():
+        raise QualificationFailure(f"custody file is not a regular file: {path}")
+    if require_private and path.stat().st_mode & 0o077:
+        raise QualificationFailure(f"custody file is not mode-restricted: {path}")
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise QualificationFailure(f"invalid custody JSON: {path}") from error
+    if not isinstance(value, dict):
+        raise QualificationFailure(f"custody JSON must be an object: {path}")
+    return value
+
+
+def _sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _require_string(value: Any, name: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise QualificationFailure(f"manifest field {name} must be a non-empty string")
+    return value
+
+
+def load_manifest(path: Path) -> Manifest:
+    payload = _read_json(path, require_private=False)
+    if payload.get("schema") != MANIFEST_SCHEMA:
+        raise QualificationFailure("unsupported Golden Workflow manifest schema")
+    candidate_sha = _require_string(payload.get("candidate_sha"), "candidate_sha")
+    if not SHA_RE.fullmatch(candidate_sha):
+        raise QualificationFailure("candidate_sha must be a 40-character lowercase Git SHA")
+    base_url = _require_string(payload.get("base_url"), "base_url")
+    if not (base_url.startswith("http://") or base_url.startswith("https://")):
+        raise QualificationFailure("base_url must use http or https")
+    raw_scenarios = payload.get("scenarios")
+    if not isinstance(raw_scenarios, list) or len(raw_scenarios) < 2:
+        raise QualificationFailure("at least two materially distinct scenarios are required")
+
+    scenarios: list[Scenario] = []
+    ids: set[str] = set()
+    materialities: set[str] = set()
+    for raw in raw_scenarios:
+        if not isinstance(raw, dict):
+            raise QualificationFailure("each scenario must be an object")
+        manifest_id = _require_string(raw.get("manifest_id"), "scenario.manifest_id")
+        materiality_id = _require_string(raw.get("materiality_id"), "scenario.materiality_id")
+        description = _require_string(raw.get("description"), "scenario.description")
+        profile = _require_string(raw.get("browser_profile"), "scenario.browser_profile")
+        if not ID_RE.fullmatch(manifest_id) or not ID_RE.fullmatch(materiality_id):
+            raise QualificationFailure("scenario IDs must use lowercase durable identifiers")
+        if manifest_id in ids:
+            raise QualificationFailure(f"duplicate scenario manifest_id: {manifest_id}")
+        if materiality_id in materialities:
+            raise QualificationFailure(f"scenarios are not materially distinct: {materiality_id}")
+        if profile not in PROFILES:
+            raise QualificationFailure(f"unsupported browser_profile: {profile}")
+        revenue_cycle = raw.get("revenue_cycle", profile == "revenue_cycle")
+        if not isinstance(revenue_cycle, bool):
+            raise QualificationFailure(f"scenario revenue_cycle must be boolean: {manifest_id}")
+        if revenue_cycle != (profile == "revenue_cycle"):
+            raise QualificationFailure(
+                f"scenario profile and revenue_cycle flag disagree: {manifest_id}"
+            )
+        ids.add(manifest_id)
+        materialities.add(materiality_id)
+        scenarios.append(Scenario(manifest_id, materiality_id, description, profile, revenue_cycle))
+    return Manifest(candidate_sha, base_url.rstrip("/"), tuple(scenarios))
+
+
+def api_command(
+    *, python_executable: str, repo_root: Path, manifest: Manifest, scenario: Scenario,
+    credentials: Path, receipt: Path,
+) -> list[str]:
+    command = [
+        python_executable,
+        str(repo_root / "scripts/application-integration-acceptance.py"),
+        "--base-url", manifest.base_url,
+        "--credential-file", str(credentials),
+        "--receipt", str(receipt),
+    ]
+    if scenario.revenue_cycle:
+        command.append("--revenue-cycle")
+    return command
+
+
+def browser_command(
+    *, node_executable: str, repo_root: Path, manifest: Manifest, credentials: Path,
+    api_receipt: Path, browser_receipt: Path,
+) -> list[str]:
+    return [
+        node_executable,
+        str(repo_root / "frontend/tests/real-browser-workflow.mjs"),
+        manifest.base_url,
+        str(credentials),
+        str(api_receipt),
+        str(browser_receipt),
+        "initial",
+    ]
+
+
+def _validate_artifacts(receipt: dict[str, Any], browser_receipt: Path) -> None:
+    artifacts = receipt.get("artifacts")
+    if not isinstance(artifacts, list) or not artifacts:
+        raise QualificationFailure("browser receipt contains no rendered artifacts")
+    artifact_dir = Path(f"{browser_receipt}.artifacts")
+    if not artifact_dir.is_dir() or artifact_dir.is_symlink():
+        raise QualificationFailure("browser artifact directory is unavailable")
+    for artifact in artifacts:
+        if not isinstance(artifact, dict):
+            raise QualificationFailure("browser artifact receipt is malformed")
+        name = artifact.get("name")
+        expected_hash = artifact.get("sha256")
+        expected_bytes = artifact.get("bytes")
+        if not isinstance(name, str) or not isinstance(expected_hash, str) or not isinstance(expected_bytes, int):
+            raise QualificationFailure("browser artifact receipt lacks exact hash metadata")
+        path = artifact_dir / f"{name}.png"
+        if path.parent != artifact_dir or not path.is_file() or path.is_symlink():
+            raise QualificationFailure(f"rendered artifact is missing: {name}")
+        if path.stat().st_mode & 0o077:
+            raise QualificationFailure(f"rendered artifact is not mode-restricted: {name}")
+        if path.stat().st_size != expected_bytes or _sha256(path) != expected_hash:
+            raise QualificationFailure(f"rendered artifact hash mismatch: {name}")
+
+
+def validate_api_receipt(path: Path, expected_sha: str) -> dict[str, Any]:
+    receipt = _read_json(path)
+    if receipt.get("schema") != API_SCHEMA:
+        raise QualificationFailure("application integration receipt has the wrong schema")
+    if receipt.get("company_id") is None or receipt.get("job_id") is None:
+        raise QualificationFailure("application integration receipt lacks required record identity")
+    # This receipt is intentionally classified as API setup and never as UI evidence.
+    return receipt
+
+
+def validate_browser_receipt(path: Path, expected_sha: str, scenario: Scenario) -> dict[str, Any]:
+    receipt = _read_json(path)
+    if receipt.get("schema") != BROWSER_SCHEMA:
+        raise QualificationFailure("browser receipt has the wrong schema")
+    if receipt.get("authenticated") is not True:
+        raise QualificationFailure("browser receipt is not authenticated")
+    if receipt.get("all_county_operational_acceptance") is not False:
+        raise QualificationFailure("synthetic browser receipt has an invalid acceptance marker")
+    if receipt.get("serving_sha") != expected_sha:
+        raise QualificationFailure("browser receipt serving SHA does not match the manifest")
+    if receipt.get("phase") != "initial":
+        raise QualificationFailure("browser receipt is not an initial rendered workflow receipt")
+    results = receipt.get("results")
+    if not isinstance(results, list) or not results:
+        raise QualificationFailure("browser receipt contains no rendered route results")
+    if any(not isinstance(result, dict) or result.get("status") != "PASS" for result in results):
+        raise QualificationFailure("one or more rendered browser checks did not pass")
+    expected_fixture = {
+        "default": "SYNTHETIC_DISPOSABLE",
+        "revenue_cycle": "SYNTHETIC_REVENUE_CYCLE_DISPOSABLE",
+        "qbo_historical": "ISOLATED_QBO_HISTORICAL_CUSTODY",
+        "payroll": "SYNTHETIC_DISPOSABLE_PAYROLL",
+    }[scenario.browser_profile]
+    if receipt.get("fixture") != expected_fixture:
+        raise QualificationFailure("browser fixture does not match the scenario profile")
+    _validate_artifacts(receipt, path)
+    return receipt
+
+
+def _write_json(path: Path, payload: dict[str, Any]) -> None:
+    path.write_text(f"{json.dumps(payload, indent=2, sort_keys=True)}\n", encoding="utf-8")
+    path.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+
+def _run(command: list[str], *, env: dict[str, str], log_path: Path) -> int:
+    with log_path.open("w", encoding="utf-8") as log:
+        completed = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=False)
+    log.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    return completed.returncode
+
+
+def run_harness(
+    *, manifest_path: Path, credentials: Path, output_dir: Path, repo_root: Path,
+    python_executable: str = sys.executable, node_executable: str = "node",
+) -> int:
+    manifest = load_manifest(manifest_path)
+    _read_json(credentials)
+    if credentials.is_symlink() or credentials.stat().st_mode & 0o077:
+        raise QualificationFailure("credential custody must be a private regular file")
+    output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir.chmod(0o700)
+    scenario_results: list[dict[str, Any]] = []
+    failure: str | None = None
+    for scenario in manifest.scenarios:
+        scenario_dir = output_dir / "scenarios" / scenario.manifest_id
+        scenario_dir.mkdir(parents=True, exist_ok=True)
+        scenario_dir.chmod(0o700)
+        api_receipt = scenario_dir / "application-api-receipt.json"
+        browser_receipt = scenario_dir / "rendered-browser-receipt.json"
+        try:
+            api_status = _run(
+                api_command(
+                    python_executable=python_executable, repo_root=repo_root,
+                    manifest=manifest, scenario=scenario, credentials=credentials,
+                    receipt=api_receipt,
+                ),
+                env=os.environ.copy(), log_path=scenario_dir / "application-api.log",
+            )
+            if api_status != 0:
+                raise QualificationFailure(f"API setup failed with exit code {api_status}")
+            api = validate_api_receipt(api_receipt, manifest.candidate_sha)
+            env = os.environ.copy()
+            env["OM2B_SERVING_SHA"] = manifest.candidate_sha
+            for key in ("REVENUE_CYCLE_ACCEPTANCE", "QBO_HISTORICAL_ACCEPTANCE", "PAYROLL_ACCEPTANCE"):
+                env.pop(key, None)
+            if scenario.browser_profile == "revenue_cycle":
+                env["REVENUE_CYCLE_ACCEPTANCE"] = "true"
+            elif scenario.browser_profile == "qbo_historical":
+                env["QBO_HISTORICAL_ACCEPTANCE"] = "true"
+            elif scenario.browser_profile == "payroll":
+                env["PAYROLL_ACCEPTANCE"] = "true"
+            browser_status = _run(
+                browser_command(
+                    node_executable=node_executable, repo_root=repo_root,
+                    manifest=manifest, credentials=credentials,
+                    api_receipt=api_receipt, browser_receipt=browser_receipt,
+                ), env=env, log_path=scenario_dir / "rendered-browser.log",
+            )
+            if browser_status != 0:
+                raise QualificationFailure(f"rendered browser workflow failed with exit code {browser_status}")
+            browser = validate_browser_receipt(browser_receipt, manifest.candidate_sha, scenario)
+            result = {
+                "manifest_id": scenario.manifest_id,
+                "materiality_id": scenario.materiality_id,
+                "description": scenario.description,
+                "api_setup_only": True,
+                "rendered_ui_verified": True,
+                "application_api_receipt": str(api_receipt),
+                "application_api_receipt_sha256": _sha256(api_receipt),
+                "rendered_browser_receipt": str(browser_receipt),
+                "rendered_browser_receipt_sha256": _sha256(browser_receipt),
+                "rendered_route_count": len(browser["results"]),
+                "api_company_id": api["company_id"],
+                "status": "PASS",
+            }
+            _write_json(scenario_dir / "qualification-receipt.json", {
+                "schema": HARNESS_SCHEMA,
+                "receipt_type": "scenario",
+                "created_at": _now(),
+                "candidate_sha": manifest.candidate_sha,
+                **result,
+            })
+            scenario_results.append(result)
+        except QualificationFailure as error:
+            failure = f"{scenario.manifest_id}: {error}"
+            scenario_results.append({
+                "manifest_id": scenario.manifest_id,
+                "materiality_id": scenario.materiality_id,
+                "api_setup_only": True,
+                "rendered_ui_verified": False,
+                "status": "FAIL",
+                "failure": str(error),
+            })
+            break
+
+    aggregate = {
+        "schema": HARNESS_SCHEMA,
+        "receipt_type": "aggregate",
+        "created_at": _now(),
+        "candidate_sha": manifest.candidate_sha,
+        "manifest_sha256": _sha256(manifest_path),
+        "rendered_ui_required": True,
+        "api_only_setup_counts_as_ui": False,
+        "status": "PASS" if failure is None and len(scenario_results) == len(manifest.scenarios) else "FAIL",
+        "scenarios": scenario_results,
+    }
+    if failure is not None:
+        aggregate["failure"] = failure
+    _write_json(output_dir / "golden-workflow-qualification.json", aggregate)
+    return 0 if aggregate["status"] == "PASS" else 1
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--credentials", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, required=True)
+    parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
+    parser.add_argument("--python", dest="python_executable", default=sys.executable)
+    parser.add_argument("--node", dest="node_executable", default="node")
+    args = parser.parse_args()
+    try:
+        return run_harness(
+            manifest_path=args.manifest, credentials=args.credentials,
+            output_dir=args.output_dir, repo_root=args.repo_root,
+            python_executable=args.python_executable, node_executable=args.node_executable,
+        )
+    except QualificationFailure as error:
+        print(f"golden workflow qualification failed closed: {error}", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
