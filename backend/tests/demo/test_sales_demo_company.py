@@ -1,4 +1,5 @@
 import asyncio
+from decimal import Decimal
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -18,6 +19,7 @@ from app.demo.service import (
     PRESERVED_DEMO_COMPANY_ID,
     SalesDemoService,
 )
+from app.inventory.models import MaterialIssue, StockMovement
 from app.jobs.models import Job
 from app.lia.contracts import LiaRequest
 from app.lia.service import lia_service
@@ -408,6 +410,21 @@ async def test_intelligence_reads_shared_enriched_golden_workflow_records():
             inventory_operation.payload["golden_workflow_id"]
             == scenario.record_refs["golden_workflow_id"]
         )
+        material_issue = await session.scalar(
+            select(MaterialIssue).where(
+                MaterialIssue.company_id == provisioned.company_id,
+                MaterialIssue.external_reference_id == job.id,
+                MaterialIssue.issue_type == "issue",
+            )
+        )
+        assert material_issue is not None
+        issue_movement = await session.get(StockMovement, material_issue.movement_id)
+        assert issue_movement is not None
+        assert issue_movement.unit_cost == Decimal("120.00")
+        assert issue_movement.currency == "USD"
+        assert issue_movement.valuation_method == "synthetic_standard_cost"
+        assert inventory_operation.payload["material_issue_id"] == str(material_issue.id)
+        assert inventory_operation.payload["stock_movement_id"] == str(issue_movement.id)
 
         beacon = await beacon_query_service.get_operational_attention_queue(
             session, context=context_value
@@ -432,6 +449,11 @@ async def test_intelligence_reads_shared_enriched_golden_workflow_records():
         item.get("job_id") == str(job.id)
         for item in luminary["job_economics"]
     )
+    golden_luminary_job = next(
+        item for item in luminary["job_economics"] if item.get("job_id") == str(job.id)
+    )
+    assert golden_luminary_job["material_usage_count"] == 1
+    assert golden_luminary_job["actual_material_cost_minor"] == 12000
     assert estimate.company_id == provisioned.company_id
     assert estimate.classification == "DERIVED"
     assert {item.domain for item in estimate.evidence} >= {

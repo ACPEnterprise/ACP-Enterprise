@@ -1037,6 +1037,22 @@ class InventoryRepository:
         )
         if quantity.reserved < allocation.quantity:
             raise InventoryConflict("Reservation projection is inconsistent")
+        valuation = await session.scalar(
+            select(StockMovement)
+            .where(
+                StockMovement.company_id == spec.company_id,
+                StockMovement.branch_id == spec.branch_id,
+                StockMovement.item_id == spec.item_id,
+                StockMovement.destination_location_id == spec.location_id,
+                StockMovement.unit_cost.is_not(None),
+                StockMovement.currency.is_not(None),
+                StockMovement.valuation_method.is_not(None),
+                StockMovement.movement_type.in_(
+                    ("opening", "increase", "purchase_receipt", "material_issue_reversal")
+                ),
+            )
+            .order_by(StockMovement.occurred_at.desc(), StockMovement.id.desc())
+        )
         issue = MaterialIssue(
             id=uuid4(),
             company_id=spec.company_id,
@@ -1072,6 +1088,9 @@ class InventoryRepository:
                 source_location_id=spec.location_id,
                 provenance_type="material_issue",
                 provenance_id=issue.id,
+                unit_cost=valuation.unit_cost if valuation else None,
+                currency=valuation.currency if valuation else None,
+                valuation_method=valuation.valuation_method if valuation else None,
             ),
         )
         issue.movement_id = movement.id

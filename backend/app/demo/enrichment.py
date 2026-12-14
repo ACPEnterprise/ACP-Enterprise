@@ -35,7 +35,15 @@ from app.estimates.models import (
 from app.estimates.models import (
     EstimateLineItem as EstimateProposalLine,
 )
-from app.inventory.models import InventoryItem
+from app.inventory.contracts import (
+    AllocateReservation,
+    CreateReservation,
+    CreateStockLocation,
+    PostMaterialIssue,
+    PostStockMovement,
+)
+from app.inventory.models import InventoryItem, StockLocation
+from app.inventory.repository import InventoryRepository
 from app.invoicing.models import Invoice
 from app.jobs.models import Job, JobAppointmentLink
 from app.platform.branch.models import Branch
@@ -753,32 +761,137 @@ class DemoEnrichmentService:
             inventory_item = await session.scalar(
                 select(InventoryItem)
                 .where(InventoryItem.company_id == company_id)
-                .order_by(InventoryItem.code)
+                .where(InventoryItem.code == "WH-ELEMENT")
             )
             if inventory_item is None:
                 raise ValueError("Synthetic Golden Workflow inventory evidence is unavailable.")
-            session.add(
-                AccountingOperation(
-                    id=_id(company_id, "golden-inventory"),
-                    company_id=company_id,
-                    kind="inventory_usage",
-                    reference=inventory_reference,
-                    status="active",
-                    effective_date=golden_job.completed_at.date(),
-                    amount=Decimal("1.00"),
-                    currency="USD",
-                    payload={
-                        "job_id": str(golden_job.id),
-                        "inventory_code": inventory_item.code,
-                        "required_quantity": "2",
-                        "available_quantity": "1",
-                        "golden_workflow_id": golden_workflow_id,
-                    },
-                    provenance={"classification": "synthetic_demo", "contract": "golden_workflow.v1"},
-                    created_by_user_id=actor_id,
+        else:
+            inventory_item = await session.scalar(
+                select(InventoryItem).where(
+                    InventoryItem.company_id == company_id,
+                    InventoryItem.code == "WH-ELEMENT",
                 )
             )
+        if inventory_item is None:
+            raise ValueError("Synthetic Golden Workflow inventory evidence is unavailable.")
+        inventory = InventoryRepository()
+        location = await session.scalar(
+            select(StockLocation).where(
+                StockLocation.company_id == company_id,
+                StockLocation.branch_id == branch.id,
+                StockLocation.code == "DEMO-WAREHOUSE",
+            )
+        )
+        if location is None:
+            location_record = await inventory.create_location(
+                session,
+                spec=CreateStockLocation(
+                    company_id=company_id,
+                    branch_id=branch.id,
+                    code="DEMO-WAREHOUSE",
+                    name="Synthetic Demo Warehouse",
+                    location_type="warehouse",
+                    actor_user_id=actor_id,
+                ),
+            )
+            location_id = location_record.id
+        else:
+            location_id = location.id
+        material_cost = Decimal(str(golden_economics.components["materials"]["amount_minor"])) / 100
+        await inventory.post_movement(
+            session,
+            spec=PostStockMovement(
+                company_id=company_id,
+                branch_id=branch.id,
+                item_id=inventory_item.id,
+                movement_type="opening",
+                quantity=Decimal(2),
+                occurred_at=golden_job.completed_at,
+                actor_user_id=actor_id,
+                idempotency_key=f"{golden_workflow_id}:opening",
+                destination_location_id=location_id,
+                provenance_type="sales_demo_golden_workflow",
+                provenance_id=golden_job.id,
+                unit_cost=material_cost,
+                currency="USD",
+                valuation_method="synthetic_standard_cost",
+            ),
+        )
+        reservation = await inventory.create_reservation(
+            session,
+            spec=CreateReservation(
+                company_id=company_id,
+                branch_id=branch.id,
+                item_id=inventory_item.id,
+                location_id=location_id,
+                quantity=Decimal(1),
+                demand_type="job",
+                demand_id=golden_job.id,
+                actor_user_id=actor_id,
+                idempotency_key=f"{golden_workflow_id}:reservation",
+            ),
+        )
+        allocation = await inventory.allocate_reservation(
+            session,
+            spec=AllocateReservation(
+                company_id=company_id,
+                branch_id=branch.id,
+                reservation_id=reservation.id,
+                item_id=inventory_item.id,
+                location_id=location_id,
+                actor_user_id=actor_id,
+                authorized_branch_ids=(branch.id,),
+                expected_version=reservation.version,
+                idempotency_key=f"{golden_workflow_id}:allocation",
+                quantity=Decimal(1),
+            ),
+        )
+        issue = await inventory.post_material_issue(
+            session,
+            spec=PostMaterialIssue(
+                company_id=company_id,
+                branch_id=branch.id,
+                reservation_id=reservation.id,
+                allocation_id=allocation.id,
+                item_id=inventory_item.id,
+                location_id=location_id,
+                occurred_at=golden_job.completed_at,
+                actor_user_id=actor_id,
+                authorized_branch_ids=(branch.id,),
+                expected_reservation_version=reservation.version + 1,
+                idempotency_key=f"{golden_workflow_id}:issue",
+                external_reference_type="job",
+                external_reference_id=golden_job.id,
+            ),
+        )
+        if inventory_operation is None:
+            inventory_operation = AccountingOperation(
+                id=_id(company_id, "golden-inventory"),
+                company_id=company_id,
+                kind="inventory_usage",
+                reference=inventory_reference,
+                status="active",
+                effective_date=golden_job.completed_at.date(),
+                currency="USD",
+                provenance={"classification": "synthetic_demo", "contract": "golden_workflow.v1"},
+                created_by_user_id=actor_id,
+            )
+            session.add(inventory_operation)
             count(created, "golden_inventory_operations")
+        inventory_operation.amount = material_cost * issue.quantity
+        inventory_operation.payload = {
+            "job_id": str(golden_job.id),
+            "inventory_code": inventory_item.code,
+            "material_issue_id": str(issue.id),
+            "stock_movement_id": str(issue.movement_id),
+            "location_id": str(location_id),
+            "consumed_quantity": str(issue.quantity),
+            "unit_cost": str(material_cost),
+            "cogs": str(material_cost * issue.quantity),
+            "required_quantity": "2",
+            "available_quantity": "1",
+            "golden_workflow_id": golden_workflow_id,
+        }
         scenarios = list(
             (
                 await session.scalars(
