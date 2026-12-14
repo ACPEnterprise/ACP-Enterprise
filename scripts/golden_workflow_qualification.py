@@ -138,7 +138,7 @@ def load_manifest(path: Path) -> Manifest:
 
 def api_command(
     *, python_executable: str, repo_root: Path, manifest: Manifest, scenario: Scenario,
-    credentials: Path, receipt: Path,
+    credentials: Path, receipt: Path, golden_receipt: Path, technician_credentials: Path,
 ) -> list[str]:
     command = [
         python_executable,
@@ -146,6 +146,9 @@ def api_command(
         "--base-url", manifest.base_url,
         "--credential-file", str(credentials),
         "--receipt", str(receipt),
+        "--golden-workflow",
+        "--golden-receipt", str(golden_receipt),
+        "--technician-credential-file", str(technician_credentials),
     ]
     if scenario.revenue_cycle:
         command.append("--revenue-cycle")
@@ -154,16 +157,16 @@ def api_command(
 
 def browser_command(
     *, node_executable: str, repo_root: Path, manifest: Manifest, credentials: Path,
-    api_receipt: Path, browser_receipt: Path,
+    technician_credentials: Path, api_receipt: Path, browser_receipt: Path,
 ) -> list[str]:
     return [
         node_executable,
-        str(repo_root / "frontend/tests/real-browser-workflow.mjs"),
+        str(repo_root / "frontend/tests/golden-workflow-browser.mjs"),
         manifest.base_url,
         str(credentials),
+        str(technician_credentials),
         str(api_receipt),
         str(browser_receipt),
-        "initial",
     ]
 
 
@@ -203,7 +206,8 @@ def validate_api_receipt(path: Path, expected_sha: str) -> dict[str, Any]:
 
 def validate_browser_receipt(path: Path, expected_sha: str, scenario: Scenario) -> dict[str, Any]:
     receipt = _read_json(path)
-    if receipt.get("schema") != BROWSER_SCHEMA:
+    schema = receipt.get("schema")
+    if schema not in {BROWSER_SCHEMA, "twelvehats.golden-workflow.browser.v1"}:
         raise QualificationFailure("browser receipt has the wrong schema")
     if receipt.get("authenticated") is not True:
         raise QualificationFailure("browser receipt is not authenticated")
@@ -213,21 +217,32 @@ def validate_browser_receipt(path: Path, expected_sha: str, scenario: Scenario) 
         raise QualificationFailure("browser receipt serving SHA does not match the manifest")
     if receipt.get("scenario_id") != scenario.manifest_id:
         raise QualificationFailure("browser receipt scenario ID does not match the manifest")
-    if receipt.get("phase") != "initial":
+    if schema == "twelvehats.golden-workflow.browser.v1":
+        if receipt.get("synthetic_only") is not True:
+            raise QualificationFailure("Golden browser receipt is not synthetic-only")
+        if receipt.get("fixture") != "SYNTHETIC_GOLDEN_WORKFLOW":
+            raise QualificationFailure("Golden browser fixture is not governed")
+    elif receipt.get("phase") != "initial":
         raise QualificationFailure("browser receipt is not an initial rendered workflow receipt")
     results = receipt.get("results")
-    if not isinstance(results, list) or not results:
-        raise QualificationFailure("browser receipt contains no rendered route results")
-    if any(not isinstance(result, dict) or result.get("status") != "PASS" for result in results):
-        raise QualificationFailure("one or more rendered browser checks did not pass")
-    expected_fixture = {
-        "default": "SYNTHETIC_DISPOSABLE",
-        "revenue_cycle": "SYNTHETIC_REVENUE_CYCLE_DISPOSABLE",
-        "qbo_historical": "ISOLATED_QBO_HISTORICAL_CUSTODY",
-        "payroll": "SYNTHETIC_DISPOSABLE_PAYROLL",
-    }[scenario.browser_profile]
-    if receipt.get("fixture") != expected_fixture:
-        raise QualificationFailure("browser fixture does not match the scenario profile")
+    if schema == "twelvehats.golden-workflow.browser.v1":
+        if not isinstance(results, dict) or not results:
+            raise QualificationFailure("Golden browser receipt contains no rendered results")
+        if any(value != "PASS" for value in results.values()):
+            raise QualificationFailure("one or more rendered Golden browser checks did not pass")
+    else:
+        if not isinstance(results, list) or not results:
+            raise QualificationFailure("browser receipt contains no rendered route results")
+        if any(not isinstance(result, dict) or result.get("status") != "PASS" for result in results):
+            raise QualificationFailure("one or more rendered browser checks did not pass")
+        expected_fixture = {
+            "default": "SYNTHETIC_DISPOSABLE",
+            "revenue_cycle": "SYNTHETIC_REVENUE_CYCLE_DISPOSABLE",
+            "qbo_historical": "ISOLATED_QBO_HISTORICAL_CUSTODY",
+            "payroll": "SYNTHETIC_DISPOSABLE_PAYROLL",
+        }[scenario.browser_profile]
+        if receipt.get("fixture") != expected_fixture:
+            raise QualificationFailure("browser fixture does not match the scenario profile")
     _validate_artifacts(receipt, path)
     return receipt
 
@@ -269,13 +284,16 @@ def run_harness(
         scenario_dir.mkdir(parents=True, exist_ok=True)
         scenario_dir.chmod(0o700)
         api_receipt = scenario_dir / "application-api-receipt.json"
+        golden_receipt = scenario_dir / "golden-api-receipt.json"
+        technician_credentials = scenario_dir / "technician-credentials.json"
         browser_receipt = scenario_dir / "rendered-browser-receipt.json"
         try:
             api_status = _run(
                 api_command(
                     python_executable=python_executable, repo_root=repo_root,
                     manifest=manifest, scenario=scenario, credentials=credentials,
-                    receipt=api_receipt,
+                    receipt=api_receipt, golden_receipt=golden_receipt,
+                    technician_credentials=technician_credentials,
                 ),
                 env=_scenario_environment(os.environ, scenario), log_path=scenario_dir / "application-api.log",
             )
@@ -296,6 +314,7 @@ def run_harness(
                 browser_command(
                     node_executable=node_executable, repo_root=repo_root,
                     manifest=manifest, credentials=credentials,
+                    technician_credentials=technician_credentials,
                     api_receipt=api_receipt, browser_receipt=browser_receipt,
                 ), env=env, log_path=scenario_dir / "rendered-browser.log",
             )
