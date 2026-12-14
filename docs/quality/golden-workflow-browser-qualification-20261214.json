@@ -1,0 +1,77 @@
+{
+  "schema": "twelvehats.golden-workflow.browser.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "30910f48ee9a74d9d99a815069d57bec23e636a1",
+  "authenticated": true,
+  "synthetic_only": true,
+  "scenario_ids": {
+    "appointment_id": "faeb9723-26a7-5387-aa06-bd24e4c2a53a",
+    "branch_id": "3e8005b8-ec8b-476e-b0c9-d8861b8567c5",
+    "company_id": "ca018837-018e-44da-9276-0926d4d23d8e",
+    "customer_id": "ef4bbe86-0b81-4b26-92b3-d2cab8c4739f",
+    "employee_id": "4f50e81f-ccee-4306-831a-6cc3f2a0dc18",
+    "job_id": "360b5332-f9fb-4954-9ea0-908d52490fd6",
+    "location_id": "34ce7379-419b-4ef6-9436-54896e791fd1"
+  },
+  "rendered_controls": {
+    "clockStart": true,
+    "clockStop": false,
+    "materialCard": true,
+    "materialIssue": true,
+    "completion": false
+  },
+  "browser": "Chromium-compatible browser",
+  "results": {
+    "technician_job_route": "PASS",
+    "job_clock_on_off": "PASS",
+    "lia_job_context": "PASS",
+    "profitability_readback": "PASS",
+    "material_issue_control": "PASS",
+    "completion_control": "PASS"
+  },
+  "screenshots": [
+    {
+      "name": "technician-job-initial",
+      "path": "docs/quality/golden-workflow-browser-qualification-20261214.json.artifacts/technician-job-initial.png",
+      "sha256": "2b99e2a5c31968c8f00a3b7d0eab498d2563dedd6be578de288ff13acd7fff1e",
+      "bytes": 965471
+    },
+    {
+      "name": "technician-job-material-issued",
+      "path": "docs/quality/golden-workflow-browser-qualification-20261214.json.artifacts/technician-job-material-issued.png",
+      "sha256": "32022d8af493d1921951a827598d9feeeb4f1c4353fb5112bedd82ef94b1dc83",
+      "bytes": 975636
+    },
+    {
+      "name": "technician-job-clocked-on",
+      "path": "docs/quality/golden-workflow-browser-qualification-20261214.json.artifacts/technician-job-clocked-on.png",
+      "sha256": "de9e24530eb7890f76088baf9b9ff28f439460a82192434d817fdfba6376aac4",
+      "bytes": 977992
+    },
+    {
+      "name": "technician-job-clocked-off",
+      "path": "docs/quality/golden-workflow-browser-qualification-20261214.json.artifacts/technician-job-clocked-off.png",
+      "sha256": "32022d8af493d1921951a827598d9feeeb4f1c4353fb5112bedd82ef94b1dc83",
+      "bytes": 975636
+    },
+    {
+      "name": "technician-job-completed",
+      "path": "docs/quality/golden-workflow-browser-qualification-20261214.json.artifacts/technician-job-completed.png",
+      "sha256": "9dc5eb8ef5cd5aa6aa3ed298f9f24c656170be179829b8812329d8e7bc6f9e25",
+      "bytes": 975986
+    },
+    {
+      "name": "technician-job-lia-context",
+      "path": "docs/quality/golden-workflow-browser-qualification-20261214.json.artifacts/technician-job-lia-context.png",
+      "sha256": "81a2863fdc53e761a1107a5363b33adefc863438827ed2e45817e89dfac2c41f",
+      "bytes": 1016916
+    },
+    {
+      "name": "profitability-readback",
+      "path": "docs/quality/golden-workflow-browser-qualification-20261214.json.artifacts/profitability-readback.png",
+      "sha256": "520184a85c4e7b31142c8e2b4fcddd3482e9e040abe042294b639b60975734f4",
+      "bytes": 1115683
+    }
+  ],
+  "initial_text_length": 1494
+}

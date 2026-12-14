@@ -1,0 +1,27 @@
+{
+  "schema": "twelvehats.browser-launch-qualification.v1",
+  "application_candidate": "30910f48ee9a74d9d99a815069d57bec23e636a1",
+  "launcher_sha256": "0f2795c19c65a83fe0e70488ca5f53125fa48e30d54d780d527dcc4677a4506d",
+  "qualification_script_sha256": "45762011d5b37cb5322a5c7a90ed785514dc0d0141c4a6c6979f3eeab2e56447",
+  "browser": {
+    "executable": "/Users/michaelfouse/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+    "profile": "unique disposable temporary profile per launch",
+    "mock_keychain": true,
+    "debugging_address": "127.0.0.1",
+    "personal_profile_or_cookies_used": false
+  },
+  "execution": {
+    "sequential_launches": 100,
+    "concurrent_launches": 4,
+    "unique_debugging_ports": 104,
+    "debugging_port_collisions": 0,
+    "status": "PASS"
+  },
+  "safeguards": {
+    "keychain_unlocked": false,
+    "personal_keychain_modified": false,
+    "application_authentication_bypassed": false,
+    "tenant_isolation_disabled": false,
+    "production_mutation": false
+  }
+}

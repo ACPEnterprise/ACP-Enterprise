@@ -8,12 +8,12 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "8ae8f19926639576f23b682463b5e0ee9d561699",
+    "sha": "30910f48ee9a74d9d99a815069d57bec23e636a1",
     "branch": "integration/p0-final-correction-recovery-20261127",
     "deployment": "not_deployed"
   },
   "acceptance_gates": {
-    "golden_workflow_001_operational": {"required": 100, "passed": 0, "status": "OPEN"},
+    "golden_workflow_001_operational": {"required": 100, "passed": 1, "status": "OPEN"},
     "golden_workflow_002_accounting": {"required": 100, "passed": 0, "status": "OPEN"},
     "daily_reconciliations": {"required": 30, "passed": 0, "status": "OPEN"},
     "payroll_cycles": {"required": 6, "passed": 0, "status": "OPEN"},
@@ -66,13 +66,24 @@
       "candidate": "bddb0b5fb644085fc0b05adc846a5b9086dbb552",
       "result": "synthetic-tests-pass",
       "details": "Persisted synthetic Beacon/Luminary/LIA evidence tests pass; authenticated browser commercial acceptance remains open"
+    },
+    {
+      "id": "browser-launch-infrastructure-20261214",
+      "candidate": "30910f48ee9a74d9d99a815069d57bec23e636a1",
+      "result": "PASS",
+      "details": "100 sequential and 4 concurrent disposable Chromium launches passed with --use-mock-keychain, unique loopback debugging ports, isolated profiles and cleanup retry; durable evidence: docs/quality/browser-launch-qualification-20261214.json"
+    },
+    {
+      "id": "golden-rendered-technician-successor-20261214",
+      "candidate": "30910f48ee9a74d9d99a815069d57bec23e636a1",
+      "result": "PASS_ONE_SCENARIO",
+      "details": "One authenticated synthetic rendered workflow passed arrival, lifecycle start, material issue, paid job time, field activity, customer disposition, completion and profitability readback; durable evidence: docs/quality/golden-workflow-browser-evidence-20261214-successor.json"
     }
   ],
   "next_actions": [
-    "Restore or start a supported disposable PostgreSQL/Redis environment and capture the protected-smoke token issuance failure with sanitized evidence",
-    "Integrate and qualify technician material issue, LIA estimate, completion costing and profitability UI",
-    "Execute the first complete authenticated rendered customer-to-cash workflow and emit a candidate-bound Golden #001 receipt",
-    "Run accounting reconciliation immediately against the first operational receipt",
+    "Capture the protected-smoke token issuance failure with sanitized evidence if it recurs in the next exact-candidate run",
+    "Extend the candidate-bound rendered workflow across the remaining 99 materially distinct scenarios",
+    "Run accounting reconciliation immediately against the first and every subsequent operational receipt",
     "Expand only after the first workflow passes to the 100-scenario campaign, 30-day reconciliation and six payroll cycles",
     "Complete authenticated intelligence and ten-company onboarding browser evidence",
     "Run independent exact-SHA review against the final immutable successor"

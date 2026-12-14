@@ -1,0 +1,30 @@
+{
+  "schema": "twelvehats.golden-workflow.browser-evidence.v1",
+  "application_candidate": "30910f48ee9a74d9d99a815069d57bec23e636a1",
+  "environment": "disposable synthetic acceptance runtime",
+  "authenticated": true,
+  "synthetic_only": true,
+  "overall_status": "PASS_ONE_SCENARIO",
+  "receipt": "docs/quality/golden-workflow-browser-qualification-20261214.json",
+  "results": {
+    "technician_job_route": "PASS",
+    "job_clock_on_off": "PASS",
+    "arrival_and_lifecycle": "PASS",
+    "material_issue_control": "PASS",
+    "lia_job_context": "PASS",
+    "job_completion": "PASS",
+    "profitability_readback": "PASS"
+  },
+  "acceptance_credit": {
+    "golden_workflow_001_operational": 1,
+    "golden_workflow_002_accounting": 0,
+    "reason": "One authenticated synthetic rendered workflow passed; the required 100-scenario and accounting campaign remains open."
+  },
+  "safeguards": {
+    "production_mutation": false,
+    "external_system_mutation": false,
+    "financial_posting": false,
+    "payroll_execution": false,
+    "frozen_review_candidate_mutated": false
+  }
+}
