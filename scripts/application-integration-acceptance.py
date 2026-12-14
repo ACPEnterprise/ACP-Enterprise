@@ -1230,6 +1230,7 @@ def initial_flow(
     # the request boundary.
     customer_type = {
         "property_manager": "property_management",
+        "builder": "commercial",
     }.get(customer_type, customer_type)
     customer_status, customer = request(
         base_url,
