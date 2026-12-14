@@ -8,8 +8,8 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "30910f48ee9a74d9d99a815069d57bec23e636a1",
-    "branch": "integration/p0-final-correction-recovery-20261127",
+    "sha": "6d4fe81c0200e4a53fa8823d5452201c2c5de230",
+    "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
   "acceptance_gates": {
@@ -78,11 +78,29 @@
       "candidate": "30910f48ee9a74d9d99a815069d57bec23e636a1",
       "result": "PASS_ONE_SCENARIO",
       "details": "One authenticated synthetic rendered workflow passed arrival, lifecycle start, material issue, paid job time, field activity, customer disposition, completion and profitability readback; durable evidence: docs/quality/golden-workflow-browser-evidence-20261214-successor.json"
+    },
+    {
+      "id": "browser-launch-linux-isolation-20261214",
+      "candidate": "f64d3b993662acd8c4fb8d21cf84e03583edb601",
+      "result": "PASS",
+      "details": "Shared disposable launcher and Playwright path use mock credential storage on macOS and basic isolated password storage on Linux; 100 sequential plus 4 concurrent macOS launches passed after the correction."
+    },
+    {
+      "id": "golden-workflow-harness-20261214",
+      "candidate": "6c596b65ff09ed92b398144b7404a55a04686cb4",
+      "result": "QUALIFIED_TOOLING",
+      "details": "Fail-closed multi-scenario harness requires unique materiality IDs, scenario-bound API and authenticated rendered-browser receipts, exact serving SHA and hashed screenshots; focused tests 4/4 pass. It supplies infrastructure, not workflow credit."
+    },
+    {
+      "id": "payroll-commission-authority-20261214",
+      "candidate": "6d4fe81c0200e4a53fa8823d5452201c2c5de230",
+      "result": "FOCUSED_PASS",
+      "details": "Commission earning authority can be drafted and remains separately approvable; backend payroll setup tests 5/5 and PayrollEmployeeSetup tests 2/2 pass. Native commission calculation and full payroll acceptance remain open."
     }
   ],
   "next_actions": [
     "Capture the protected-smoke token issuance failure with sanitized evidence if it recurs in the next exact-candidate run",
-    "Extend the candidate-bound rendered workflow across the remaining 99 materially distinct scenarios",
+    "Generate a 100-scenario manifest with real dimensions and execute the candidate-bound rendered workflow across the remaining 99 scenarios",
     "Run accounting reconciliation immediately against the first and every subsequent operational receipt",
     "Expand only after the first workflow passes to the 100-scenario campaign, 30-day reconciliation and six payroll cycles",
     "Complete authenticated intelligence and ten-company onboarding browser evidence",
