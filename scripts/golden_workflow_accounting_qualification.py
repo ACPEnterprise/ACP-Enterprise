@@ -68,11 +68,25 @@ def _read_object(path: Path) -> dict[str, Any]:
 
 
 def _mixed_radix(index: int) -> dict[str, str]:
-    values: dict[str, str] = {}
-    remainder = index
+    """Build a 100-row covering array, not a radix prefix.
+
+    A conventional mixed-radix prefix leaves later dimensions constant when
+    the campaign is shorter than the full Cartesian product (the former
+    campaign never exercised commission compensation).  Keep the first three
+    dimensions as a unique tuple for every row, then cycle every remaining
+    dimension so each permitted value is represented in the 100 scenarios.
+    """
+    if not 0 <= index < SCENARIO_COUNT:
+        raise ValueError("Golden scenario index is outside the qualification campaign")
+    values: dict[str, str] = {
+        "service_category": DIMENSIONS["service_category"][index % 10],
+        "customer_type": DIMENSIONS["customer_type"][(index // 10) % 4],
+        "technician": DIMENSIONS["technician"][(index // 20) % 5],
+    }
     for name, choices in DIMENSIONS.items():
-        remainder, offset = divmod(remainder, len(choices))
-        values[name] = choices[offset]
+        if name in values:
+            continue
+        values[name] = choices[index % len(choices)]
     return values
 
 
