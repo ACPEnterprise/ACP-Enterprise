@@ -105,9 +105,12 @@ def golden_workflow_flow(
     technician_token: str,
     company_id: str,
     branch_id: str,
+    customer_id: str,
+    location_id: str,
     employee_id: str,
     appointment_id: str,
     job_id: str,
+    source_snapshot_id: str | None = None,
 ) -> dict[str, object]:
     """Exercise the bounded synthetic Golden Workflow #001 contract."""
 
@@ -115,10 +118,213 @@ def golden_workflow_flow(
     now = datetime.now(timezone.utc)
     checks: dict[str, object] = {}
 
+    # Golden material lineage must originate in the same rendered estimate ->
+    # approval -> Job path that the browser later exercises.  The disposable
+    # runtime's revenue-cycle setup supplies a governed Price Book snapshot;
+    # schedule the converted Job through the public composite operations route
+    # instead of linking records directly in the database.
+    if source_snapshot_id is None:
+        raise AcceptanceFailure(
+            "Golden workflow requires a governed estimate snapshot before material qualification"
+        )
+    estimate = request(
+        base_url,
+        "POST",
+        "/api/v1/estimates",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "customer_id": customer_id,
+            "service_location_id": location_id,
+            "proposal_title": "Synthetic Golden Workflow approved estimate",
+            "customer_message": "Synthetic technician workflow qualification only.",
+            "terms": "Synthetic acceptance terms",
+            "expires_at": (now + timedelta(days=14)).isoformat(),
+            "lines": [{
+                "snapshot_id": source_snapshot_id,
+                "title": "Synthetic service with material",
+                "description": "Governed material lineage for the rendered workflow.",
+            }],
+        },
+        expected={201},
+    )[1]
+    estimate = request(
+        base_url,
+        "POST",
+        f"/api/v1/estimates/{estimate['id']}/send",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "expected_version": int(estimate["version"]),
+            "occurred_at": (now + timedelta(seconds=1)).isoformat(),
+        },
+        expected={200},
+    )[1]
+    estimate = request(
+        base_url,
+        "POST",
+        f"/api/v1/estimates/{estimate['id']}/view",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "expected_version": int(estimate["version"]),
+            "occurred_at": (now + timedelta(seconds=2)).isoformat(),
+        },
+        expected={200},
+    )[1]
+    estimate = request(
+        base_url,
+        "POST",
+        f"/api/v1/estimates/{estimate['id']}/approve",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "expected_version": int(estimate["version"]),
+            "occurred_at": (now + timedelta(seconds=3)).isoformat(),
+            "customer_name": "Synthetic Golden Workflow Customer",
+            "customer_email": "golden-customer@example.invalid",
+            "customer_comment": "Synthetic approval only.",
+            "evidence_reference": f"golden-estimate-{suffix}",
+            "signature_method": "typed_name",
+            "electronic_signature_consent": True,
+        },
+        expected={200},
+    )[1]
+    conversion = request(
+        base_url,
+        "POST",
+        f"/api/v1/estimates/{estimate['id']}/convert-to-job",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "expected_version": int(estimate["version"]),
+            "idempotency_key": f"golden-estimate-job-{suffix}",
+            "job_type_code": "golden_workflow_service",
+            "customer_reported_problem": "Synthetic service request requiring material.",
+        },
+        expected={200, 201},
+    )[1]
+    converted_job_id = str(conversion["job_id"])
+    # The setup flow already occupies the next technician window.  Schedule
+    # the rendered Golden job in a later, non-overlapping window so dispatch
+    # exercises the real conflict rules instead of creating an artificial
+    # self-conflict between the two acceptance fixtures.
+    next_slot_minutes = ((now.minute // 30) + 1) * 30
+    scheduled_start = now.replace(minute=0, second=0, microsecond=0) + timedelta(
+        minutes=next_slot_minutes
+    )
+    scheduled = request(
+        base_url,
+        "POST",
+        f"/api/v1/operations/jobs/{converted_job_id}/schedule",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "request_id": str(uuid4()),
+            "expected_job_version": 1,
+            "branch_id": branch_id,
+            "customer_id": customer_id,
+            "service_location_id": location_id,
+            "arrival_window_start_at": (
+                scheduled_start + timedelta(hours=2)
+            ).isoformat(),
+            "arrival_window_end_at": (
+                scheduled_start + timedelta(hours=3)
+            ).isoformat(),
+            "expected_duration_minutes": 60,
+            "capacity_units": "1.00",
+            "reserve_capacity": False,
+        },
+        expected={201},
+    )[1]
+    scheduled_job = scheduled["job"]
+    scheduled_appointment = scheduled["appointment"]
+    converted_job = request(
+        base_url,
+        "POST",
+        f"/api/v1/jobs/{converted_job_id}/activate",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={"expected_version": int(scheduled_job["concurrency_version"])},
+        expected={200},
+    )[1]
+    job_id = converted_job_id
+    appointment_id = str(scheduled_appointment["id"])
+    request(
+        base_url,
+        "PUT",
+        f"/api/v1/workforce/administration/employees/{employee_id}/field-readiness",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "window_start_at": scheduled_start.isoformat(),
+            "window_end_at": (
+                scheduled_start + timedelta(hours=3)
+            ).isoformat(),
+            "reason": "Synthetic Golden Workflow rendered qualification window",
+        },
+        expected={200},
+    )
+    _, eligible = request(
+        base_url,
+        "GET",
+        f"/api/v1/dispatch/appointments/{appointment_id}/eligible-technicians",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    if not any(
+        isinstance(item, dict) and str(item.get("employee_id")) == employee_id
+        for item in eligible
+    ):
+        raise AcceptanceFailure("Golden converted Job technician eligibility was unavailable")
+    assignment_status, assignment = request(
+        base_url,
+        "GET",
+        f"/api/v1/dispatch/appointments/{appointment_id}/assignment",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200, 404},
+    )
+    if assignment_status == 404:
+        assignment = request(
+            base_url,
+            "POST",
+            f"/api/v1/dispatch/appointments/{appointment_id}/assignment",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "employee_id": employee_id,
+                "reason": "Synthetic Golden Workflow rendered qualification",
+                "idempotency_key": f"golden-assignment-{suffix}",
+                "override_reason_code": "dispatcher_override",
+            },
+            expected={200},
+        )[1]
+    if str(assignment.get("primary_employee_id")) != employee_id:
+        raise AcceptanceFailure("Golden converted Job assignment did not preserve technician identity")
+
     _, item = request(
         base_url,
         "PUT",
-        f"/api/v1/inventory/items/GOLDEN-{suffix}",
+        "/api/v1/inventory/items/MATERIAL",
         token=owner_token,
         company_id=company_id,
         branch_id=branch_id,
@@ -199,24 +405,6 @@ def golden_workflow_flow(
         },
         expected={201},
     )
-    _, issue = request(
-        base_url,
-        "POST",
-        f"/api/v1/inventory/reservations/{reservation_id}/issues",
-        token=owner_token,
-        company_id=company_id,
-        branch_id=branch_id,
-        body={
-            "branch_id": branch_id,
-            "allocation_id": str(allocation["id"]),
-            "item_id": item_id,
-            "location_id": location_id,
-            "expected_reservation_version": int(reservation["version"]) + 1,
-            "occurred_at": now.isoformat(),
-            "idempotency_key": f"golden-issue-{suffix}",
-        },
-        expected={201},
-    )
     _, overview = request(
         base_url,
         "GET",
@@ -237,17 +425,17 @@ def golden_workflow_flow(
     if not isinstance(quantity, dict):
         raise AcceptanceFailure("Golden inventory quantity readback was unavailable")
     if (
-        str(quantity.get("on_hand")) != "8.000000"
-        or str(quantity.get("reserved")) != "0.000000"
+        str(quantity.get("on_hand")) != "10.000000"
+        or str(quantity.get("reserved")) != "2.000000"
         or str(quantity.get("available")) != "8.000000"
     ):
         raise AcceptanceFailure(f"Golden inventory reduction was incorrect: {quantity}")
     checks["material_reservation_issue_inventory_reduction"] = {
-        "status": "PASS",
+        "status": "PASS_READY_FOR_RENDERED_ISSUE",
         "item_id": item_id,
         "reservation_id": reservation_id,
-        "issue_id": str(issue["id"]),
         "on_hand": str(quantity["on_hand"]),
+        "reserved": str(quantity["reserved"]),
         "available": str(quantity["available"]),
     }
 
@@ -374,6 +562,8 @@ def golden_workflow_flow(
         "contract": "twelvehats.golden-workflow-001/v1",
         "status": "GAP",
         "synthetic_only": True,
+        "job_id": job_id,
+        "appointment_id": appointment_id,
         "checks": checks,
     }
 
@@ -1219,17 +1409,24 @@ def initial_flow(
             technician_token=tech_token,
             company_id=company_id,
             branch_id=branch_id,
+            customer_id=customer_id,
+            location_id=location_id,
             employee_id=employee_id,
             appointment_id=appointment_id,
             job_id=job_id,
+            source_snapshot_id=(
+                str(revenue["snapshot_id"])
+                if isinstance(revenue, dict) and revenue.get("snapshot_id")
+                else None
+            ),
         )
         golden["scenario_ids"] = {
             "company_id": company_id,
             "branch_id": branch_id,
             "customer_id": customer_id,
             "location_id": location_id,
-            "job_id": job_id,
-            "appointment_id": appointment_id,
+            "job_id": golden.get("job_id", job_id),
+            "appointment_id": golden.get("appointment_id", appointment_id),
             "employee_id": employee_id,
         }
         if revenue is not None:

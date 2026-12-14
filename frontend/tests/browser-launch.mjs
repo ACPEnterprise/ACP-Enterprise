@@ -1,0 +1,44 @@
+import { createServer } from "node:net";
+
+/** Reserve a loopback-only port for one disposable browser session. */
+export async function reserveDebugPort() {
+  const server = createServer();
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", resolve);
+  });
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : null;
+  await new Promise((resolve, reject) => {
+    server.close((error) => (error ? reject(error) : resolve()));
+  });
+  if (!port) throw new Error("could not reserve a loopback browser debugging port");
+  return port;
+}
+
+export function chromiumLaunchArgs({ debuggingPort, profile }) {
+  return [
+    "--headless=new",
+    "--disable-gpu",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--use-mock-keychain",
+    "--remote-debugging-address=127.0.0.1",
+    `--remote-debugging-port=${debuggingPort}`,
+    `--remote-allow-origins=http://127.0.0.1:${debuggingPort}`,
+    `--user-data-dir=${profile}`,
+    "about:blank",
+  ];
+}
+
+export function attachDiagnostics(child) {
+  let diagnostics = "";
+  const append = (chunk) => {
+    // Browser diagnostics can contain command-line paths but must never be
+    // used as a credential or application-evidence channel.
+    diagnostics = `${diagnostics}${chunk}`.slice(-8000);
+  };
+  child.stderr?.on("data", append);
+  child.stdout?.on("data", append);
+  return () => diagnostics;
+}

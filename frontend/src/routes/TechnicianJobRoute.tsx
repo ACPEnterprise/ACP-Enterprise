@@ -6,6 +6,7 @@ import { useHasPermission } from "../auth";
 import { useInventory, useInventoryMutations, useJobMaterials } from "../hooks/useInventory";
 import { useTechnicianField } from "../hooks/useTechnicianField";
 import { useOwnActiveJobClock, useOwnJobClock } from "../hooks/useWorkdayTime";
+import type { CustomerDisposition } from "../types/technicianField";
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Field, Spinner, Textarea } from "../ui";
 
 const appointmentTime = new Intl.DateTimeFormat(undefined, {
@@ -28,6 +29,9 @@ export function TechnicianJobRoute() {
   const inventory = useInventory(undefined, canReadInventory);
   const inventoryMutations = useInventoryMutations();
   const [workSummary, setWorkSummary] = useState("");
+  const [disposition, setDisposition] = useState<CustomerDisposition>("approved");
+  const [customerName, setCustomerName] = useState("");
+  const [dispositionReason, setDispositionReason] = useState("");
   const jobReservations = inventory.data?.reservations.filter(
     (reservation) => reservation.demand_type === "job" && reservation.demand_id === jobId,
   ) ?? [];
@@ -192,6 +196,17 @@ export function TechnicianJobRoute() {
               <Textarea id="technician-work-summary" rows={4} value={workSummary} onChange={(event) => setWorkSummary(event.target.value)} />
               <Button className="mt-ui-2" disabled={!workSummary.trim() || field.note.isPending} onClick={() => field.note.mutate(workSummary)}>Save work summary</Button>
             </Field> : <Alert variant="success" title="Work summary saved">The Job has authoritative work notes.</Alert>}
+            {!job.data.customer_disposition && <div className="space-y-ui-2">
+              <Field label="Customer disposition" controlId="technician-customer-disposition">
+                <select id="technician-customer-disposition" className="min-h-11 w-full rounded-md border border-border-default bg-surface-primary px-ui-3" value={disposition} onChange={(event) => setDisposition(event.target.value as CustomerDisposition)}>
+                  <option value="approved">Approved</option>
+                  <option value="unavailable">Unavailable</option>
+                  <option value="refused">Refused</option>
+                </select>
+              </Field>
+              {disposition === "approved" ? <input aria-label="Customer name" className="min-h-11 w-full rounded-md border border-border-default bg-surface-primary px-ui-3" placeholder="Customer name" value={customerName} onChange={(event) => setCustomerName(event.target.value)} /> : <Textarea aria-label="Disposition reason" placeholder="Reason" value={dispositionReason} onChange={(event) => setDispositionReason(event.target.value)} />}
+              <Button disabled={field.approval?.isPending || (disposition === "approved" ? !customerName.trim() : !dispositionReason.trim())} onClick={() => field.approval?.mutate({ disposition, customerName, reason: dispositionReason })}>Record disposition</Button>
+            </div>}
             <div className="space-y-ui-2 text-body-s">
               <p><span className="font-semibold">Estimate authorization:</span> {job.data.commercial_authorization.replaceAll("_", " ")}</p>
               <p><span className="font-semibold">Invoice:</span> {job.data.invoice_handoff_status?.replaceAll("_", " ") ?? "Not ready"}</p>
@@ -214,12 +229,15 @@ export function TechnicianJobRoute() {
             <p className="text-body-s text-content-muted">Activity classifies time on this assigned Job. It does not clock you in or out of your paid workday.</p>
             <p className="font-semibold">{job.data.visit_finished ? "Visit finished for today" : job.data.active_activity ? job.data.active_activity.replaceAll("_", " ") : "Not started"}</p>
             <div className="flex flex-wrap gap-ui-2">
-              {!job.data.active_activity && !job.data.visit_finished && <Button onClick={() => field.activity.mutate({ action: "start", activity: "working", jobVersion: job.data.job_version, appointmentVersion: job.data.appointment_version })}>Start Job</Button>}
-              {job.data.active_activity === "working" && <Button variant="outline" onClick={() => field.activity.mutate({ action: "change", activity: "parts_run", jobVersion: job.data.job_version, appointmentVersion: job.data.appointment_version })}>Parts Run</Button>}
-              {job.data.active_activity === "parts_run" && <Button onClick={() => field.activity.mutate({ action: "change", activity: "working", jobVersion: job.data.job_version, appointmentVersion: job.data.appointment_version })}>Resume Job</Button>}
-              {job.data.active_activity && <Button variant="outline" onClick={() => field.activity.mutate({ action: "finish_visit", activity: null, jobVersion: job.data.job_version, appointmentVersion: job.data.appointment_version })}>Finish for Today</Button>}
-              {job.data.visit_finished && <Button onClick={() => field.continuation.mutate()}>Continue Job</Button>}
-              {job.data.visit_finished && job.data.completion_ready && <Button variant="outline" onClick={() => field.lifecycle.mutate({ action: "complete", version: job.data.job_version })}>Complete Job</Button>}
+              {job.data.arrival_state === "pending" && <Button disabled={field.arrival.isPending} onClick={() => field.arrival.mutate({ appointmentId: job.data.appointment_id, state: "en_route", version: job.data.assignment_version })}>On my way</Button>}
+              {job.data.arrival_state === "en_route" && <Button disabled={field.arrival.isPending} onClick={() => field.arrival.mutate({ appointmentId: job.data.appointment_id, state: "arrived", version: job.data.assignment_version })}>I've arrived</Button>}
+              {job.data.arrival_state === "arrived" && job.data.job_status === "ready" && <Button disabled={field.lifecycle.isPending} onClick={() => field.lifecycle.mutate({ action: "start", version: job.data.job_version })}>Start work</Button>}
+              {!job.data.active_activity && !job.data.visit_finished && <Button disabled={field.activity.isPending || field.lifecycle.isPending} onClick={() => field.activity.mutate({ action: "start", activity: "working", jobVersion: job.data.job_version, appointmentVersion: job.data.appointment_version })}>Start Job</Button>}
+              {job.data.active_activity === "working" && <Button variant="outline" disabled={field.activity.isPending} onClick={() => field.activity.mutate({ action: "change", activity: "parts_run", jobVersion: job.data.job_version, appointmentVersion: job.data.appointment_version })}>Parts Run</Button>}
+              {job.data.active_activity === "parts_run" && <Button disabled={field.activity.isPending} onClick={() => field.activity.mutate({ action: "change", activity: "working", jobVersion: job.data.job_version, appointmentVersion: job.data.appointment_version })}>Resume Job</Button>}
+              {job.data.active_activity && <Button variant="outline" disabled={field.activity.isPending} onClick={() => field.activity.mutate({ action: "finish_visit", activity: null, jobVersion: job.data.job_version, appointmentVersion: job.data.appointment_version })}>Finish for Today</Button>}
+              {job.data.visit_finished && <Button disabled={field.continuation.isPending} onClick={() => field.continuation.mutate()}>Continue Job</Button>}
+              {job.data.visit_finished && job.data.completion_ready && <Button variant="outline" disabled={field.lifecycle.isPending} onClick={() => field.lifecycle.mutate({ action: "complete", version: job.data.job_version })}>Complete Job</Button>}
             </div>
             {(field.activity.isError || field.continuation.isError || field.lifecycle.isError) && <Alert variant="danger" title="Activity not recorded">Authoritative Job or assignment state changed. Refresh My Day and review this visit before trying again.</Alert>}
           </CardContent>

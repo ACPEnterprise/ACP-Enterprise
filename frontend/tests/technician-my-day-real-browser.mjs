@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
 
 const [baseUrl, credentialPath, receiptPath, outputPath, phase] = process.argv.slice(2);
 if (!baseUrl || !credentialPath || !receiptPath || !outputPath || !phase) {
@@ -17,22 +18,16 @@ const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 const artifactsDirectory = `${outputPath}.artifacts`;
 mkdirSync(artifactsDirectory, { recursive: true, mode: 0o700 });
 const profile = mkdtempSync(join(tmpdir(), "om1b-technician-browser-"));
-const debuggingPort = Number(process.env.OM1B_CHROME_DEBUG_PORT ?? "19331");
+const debuggingPort = process.env.OM1B_CHROME_DEBUG_PORT
+  ? Number(process.env.OM1B_CHROME_DEBUG_PORT)
+  : await reserveDebugPort();
 const chrome = spawn(
   process.env.OM1B_CHROME_EXECUTABLE
     ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  [
-    "--headless=new",
-    "--disable-gpu",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--remote-allow-origins=*",
-    `--remote-debugging-port=${debuggingPort}`,
-    `--user-data-dir=${profile}`,
-    "about:blank",
-  ],
-  { stdio: "ignore" },
+  chromiumLaunchArgs({ debuggingPort, profile }),
+  { stdio: ["ignore", "pipe", "pipe"] },
 );
+const browserDiagnostics = attachDiagnostics(chrome);
 
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 async function eventually(callback, timeout = 20_000) {

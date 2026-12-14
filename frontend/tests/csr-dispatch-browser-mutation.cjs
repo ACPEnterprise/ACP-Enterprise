@@ -42,7 +42,10 @@ async function assertTechnicianReadback(browser, state) {
 }
 
 (async () => {
-  const browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+  const browser = await chromium.launch({
+    headless: true,
+    args: ["--no-sandbox", "--use-mock-keychain", "--remote-debugging-address=127.0.0.1"],
+  });
   try {
     if (phase === "readback") {
       const state = JSON.parse(readFileSync(outputPath, "utf8"));

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
 
 const [baseUrl, credentialPath, receiptPath, outputPath, phase = "initial"] = process.argv.slice(2);
 if (!baseUrl || !credentialPath || !receiptPath || !outputPath) {
@@ -18,27 +19,19 @@ const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 const artifactDirectory = `${outputPath}.artifacts`;
 mkdirSync(artifactDirectory, { recursive: true, mode: 0o700 });
 const profile = mkdtempSync(join(tmpdir(), "om2b-chrome-"));
-const debuggingPort = Number(process.env.OM2B_CHROME_DEBUG_PORT ?? "19222");
+const debuggingPort = process.env.OM2B_CHROME_DEBUG_PORT
+  ? Number(process.env.OM2B_CHROME_DEBUG_PORT)
+  : await reserveDebugPort();
 const browserExecutable = process.env.OM2B_CHROME_EXECUTABLE
   ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const servingSha = process.env.OM2B_SERVING_SHA;
 if (!servingSha) {
   throw new Error("OM2B_SERVING_SHA is required and must identify the code served by the runtime");
 }
-const chrome = spawn(
-  browserExecutable,
-  [
-    "--headless=new",
-    "--disable-gpu",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--remote-allow-origins=*",
-    `--remote-debugging-port=${debuggingPort}`,
-    `--user-data-dir=${profile}`,
-    "about:blank",
-  ],
-  { stdio: "ignore" },
-);
+const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), {
+  stdio: ["ignore", "pipe", "pipe"],
+});
+const browserDiagnostics = attachDiagnostics(chrome);
 
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 async function eventually(callback, timeout = 20_000) {

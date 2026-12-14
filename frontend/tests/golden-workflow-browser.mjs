@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
+import { attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
 
 const [baseUrl, ownerCredentialPath, technicianCredentialPath, receiptPath, outputPath] = process.argv.slice(2);
 if (!baseUrl || !ownerCredentialPath || !technicianCredentialPath || !receiptPath || !outputPath) {
@@ -19,16 +20,17 @@ if (!jobId) throw new Error("Golden receipt does not contain scenario_ids.job_id
 const artifactDirectory = `${outputPath}.artifacts`;
 mkdirSync(artifactDirectory, { recursive: true, mode: 0o700 });
 const profile = mkdtempSync(join(tmpdir(), "twelvehats-golden-chrome-"));
-const debuggingPort = Number(process.env.OM2B_CHROME_DEBUG_PORT ?? "19223");
+const debuggingPort = process.env.OM2B_CHROME_DEBUG_PORT
+  ? Number(process.env.OM2B_CHROME_DEBUG_PORT)
+  : await reserveDebugPort();
 const browserExecutable = process.env.OM2B_CHROME_EXECUTABLE
   ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const servingSha = process.env.OM2B_SERVING_SHA;
 if (!servingSha) throw new Error("OM2B_SERVING_SHA is required");
-const chrome = spawn(browserExecutable, [
-  "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-  "--remote-allow-origins=*", `--remote-debugging-port=${debuggingPort}`,
-  `--user-data-dir=${profile}`, "about:blank",
-], { stdio: "ignore" });
+const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), {
+  stdio: ["ignore", "pipe", "pipe"],
+});
+const browserDiagnostics = attachDiagnostics(chrome);
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 async function eventually(callback, timeout = 20_000) {
@@ -79,6 +81,35 @@ async function clickButton(label) {
       return { ok: true };
     })()`);
     if (!result?.ok) throw new Error(`${label}: ${result?.reason ?? "not clickable"}`);
+    return result;
+  });
+}
+async function clickButtonContaining(text) {
+  return eventually(async () => {
+    const result = await evaluate(`(() => {
+      const button = [...document.querySelectorAll('button')].find((item) => item.innerText.includes(${JSON.stringify(text)}));
+      if (!button) return { ok: false, reason: 'button not found' };
+      if (button.disabled) return { ok: false, reason: 'button disabled' };
+      button.click();
+      return { ok: true, label: button.innerText.trim() };
+    })()`);
+    if (!result?.ok) throw new Error(`${text}: ${result?.reason ?? "not clickable"}`);
+    return result;
+  });
+}
+async function setInput(selector, value) {
+  return eventually(async () => {
+    const result = await evaluate(`(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      if (!element) return { ok: false, reason: 'input not found' };
+      const prototype = element instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(prototype, 'value').set;
+      setter.call(element, ${JSON.stringify(value)});
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+      return { ok: true };
+    })()`);
+    if (!result?.ok) throw new Error(`${selector}: ${result?.reason ?? 'not editable'}`);
     return result;
   });
 }
@@ -153,6 +184,16 @@ try {
   }))()`);
   const artifacts = [await screenshot("technician-job-initial")];
 
+  if (!controls.materialCard || !controls.materialIssue) {
+    throw new Error("rendered material issue control is unavailable");
+  }
+  await clickButtonContaining("Issue ");
+  await eventually(async () => {
+    const body = await bodyText();
+    if (!/consumed\s+2/i.test(body)) throw new Error("material issue readback is not visible");
+  });
+  artifacts.push(await screenshot("technician-job-material-issued"));
+
   if (!controls.clockStart) throw new Error("rendered Start paid Job time control is unavailable");
   await clickButton("Start paid Job time");
   await expectText("Clocked onto this Job", "job clock-on readback");
@@ -163,6 +204,27 @@ try {
   await clickButton("Stop paid Job time");
   await expectText("Not clocked onto this Job", "job clock-off readback");
   artifacts.push(await screenshot("technician-job-clocked-off"));
+
+  await clickButton("On my way");
+  await clickButton("I've arrived");
+  await clickButton("Start work");
+  await clickButton("Start Job");
+  await eventually(async () => {
+    if (!/working/i.test(await bodyText())) throw new Error("job activity did not start");
+  });
+  await setInput("#technician-work-summary", "Repaired the synthetic service issue and verified operation.");
+  await clickButton("Save work summary");
+  await expectText("Work summary saved", "work summary readback");
+  await setInput('input[aria-label="Customer name"]', "Synthetic Golden Workflow Customer");
+  await clickButton("Record disposition");
+  await expectText("Completion requirements satisfied", "customer disposition readback");
+  await clickButton("Finish for Today");
+  await expectText("Visit finished for today", "visit completion readback");
+  await clickButton("Complete Job");
+  await eventually(async () => {
+    if (!/completed/i.test(await bodyText())) throw new Error("job completion readback is not visible");
+  });
+  artifacts.push(await screenshot("technician-job-completed"));
 
   await navigate(`/lia?contextDomain=jobs&contextId=${encodeURIComponent(jobId)}`);
   await expectText("LIA", "LIA job context route");
@@ -188,8 +250,8 @@ try {
       job_clock_on_off: "PASS",
       lia_job_context: "PASS",
       profitability_readback: "PASS",
-      material_issue_control: controls.materialIssue ? "PASS" : "BLOCKED_OR_NO_ALLOCATED_RESERVATION",
-      completion_control: controls.completion ? "PASS" : "BLOCKED_BY_JOB_COMPLETION_READINESS",
+      material_issue_control: "PASS",
+      completion_control: "PASS",
     },
     screenshots: artifacts,
     initial_text_length: initial.length,

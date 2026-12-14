@@ -93,6 +93,8 @@ class FieldJobState(FieldSchema):
     window_end_at: datetime | None = None
     job_version: int
     appointment_version: int
+    assignment_version: int = 1
+    arrival_state: Literal["pending", "en_route", "arrived"] = "pending"
     active_activity: Literal["working", "parts_run"] | None = None
     visit_finished: bool = False
     work_summary_recorded: bool

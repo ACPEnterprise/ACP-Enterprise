@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/technicianField";
 import { getOwnActiveJobClock, recordOwnJobClock, type JobClockAction } from "../api/timekeeping";
 import type { CustomerDisposition } from "../types/technicianField";
+import type { FieldJobState } from "../types/technicianField";
 
 const key = (jobId: string) => ["technician-field", jobId] as const;
 
@@ -16,6 +17,14 @@ export function useFieldJobState(jobId: string, enabled = true) {
 
 export function useTechnicianField(jobId: string, jobVersion: number, assignmentVersion: number) {
   const client = useQueryClient();
+  const versions = () => {
+    const state = client.getQueryData<FieldJobState>(key(jobId));
+    return {
+      jobVersion: state?.job_version ?? jobVersion,
+      appointmentVersion: state?.appointment_version ?? 1,
+      assignmentVersion: state?.assignment_version ?? assignmentVersion,
+    };
+  };
   const update = (value: Awaited<ReturnType<typeof api.getFieldJob>>) => client.setQueryData(key(jobId), value);
   return {
     state: useFieldJobState(jobId),
@@ -32,16 +41,29 @@ export function useTechnicianField(jobId: string, jobVersion: number, assignment
         await client.invalidateQueries({ queryKey: ["technician-field", jobId, "job-clock"] });
       },
     }),
-    note: useMutation({ mutationFn: (content: string) => api.addWorkNote(jobId, content, jobVersion, assignmentVersion), onSuccess: update }),
+    note: useMutation({ mutationFn: (content: string) => { const current = versions(); return api.addWorkNote(jobId, content, current.jobVersion, current.assignmentVersion); }, onSuccess: update }),
     approval: useMutation({
-      mutationFn: (input: { disposition: CustomerDisposition; customerName: string; reason: string }) =>
-        api.recordCustomerDisposition(jobId, input.disposition, input.customerName, input.reason, jobVersion, assignmentVersion),
+      mutationFn: (input: { disposition: CustomerDisposition; customerName: string; reason: string }) => {
+        const current = versions();
+        return api.recordCustomerDisposition(jobId, input.disposition, input.customerName, input.reason, current.jobVersion, current.assignmentVersion);
+      },
       onSuccess: update,
     }),
-    handoff: useMutation({ mutationFn: () => api.refreshInvoiceHandoff(jobId, jobVersion, assignmentVersion), onSuccess: update }),
-    arrival: useMutation({ mutationFn: (input: { appointmentId: string; state: "en_route" | "arrived"; version: number }) => api.recordArrival(input.appointmentId, input.state, input.version), onSuccess: () => client.invalidateQueries({ queryKey: ["technician-itinerary"] }) }),
-    lifecycle: useMutation({ mutationFn: (input: { action: "start" | "pause" | "resume" | "complete"; version: number }) => api.transitionJob(jobId, input.action, input.version), onSuccess: () => { void client.invalidateQueries({ queryKey: ["technician-itinerary"] }); void client.invalidateQueries({ queryKey: key(jobId) }); } }),
-    activity: useMutation({ mutationFn: api.recordJobActivity.bind(null, jobId), onSuccess: () => client.invalidateQueries({ queryKey: key(jobId) }) }),
+    handoff: useMutation({ mutationFn: () => { const current = versions(); return api.refreshInvoiceHandoff(jobId, current.jobVersion, current.assignmentVersion); }, onSuccess: update }),
+    arrival: useMutation({ mutationFn: (input: { appointmentId: string; state: "en_route" | "arrived"; version: number }) => api.recordArrival(input.appointmentId, input.state, input.version), onSuccess: async () => { await client.invalidateQueries({ queryKey: ["technician-itinerary"] }); await client.invalidateQueries({ queryKey: key(jobId) }); } }),
+    lifecycle: useMutation({ mutationFn: (input: { action: "start" | "pause" | "resume" | "complete"; version: number }) => api.transitionJob(jobId, input.action, input.version), onSuccess: async () => { await client.invalidateQueries({ queryKey: ["technician-itinerary"] }); await client.invalidateQueries({ queryKey: key(jobId) }); } }),
+    activity: useMutation({
+      mutationFn: (input: { action: "start" | "change" | "finish_visit"; activity: "working" | "parts_run" | null; jobVersion: number; appointmentVersion: number }) => {
+        const current = versions();
+        return api.recordJobActivity(jobId, {
+          action: input.action,
+          activity: input.activity,
+          jobVersion: current.jobVersion,
+          appointmentVersion: current.appointmentVersion,
+        });
+      },
+      onSuccess: async () => { await client.invalidateQueries({ queryKey: key(jobId) }); },
+    }),
     continuation: useMutation({ mutationFn: () => api.continueJob(jobId), onSuccess: () => client.invalidateQueries({ queryKey: key(jobId) }) }),
   };
 }

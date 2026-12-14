@@ -17,6 +17,8 @@ export interface FieldJobState {
   readonly window_end_at: string | null;
   readonly job_version: number;
   readonly appointment_version: number;
+  readonly assignment_version: number;
+  readonly arrival_state: "pending" | "en_route" | "arrived";
   readonly active_activity: "working" | "parts_run" | null;
   readonly visit_finished: boolean;
   readonly work_summary_recorded: boolean;

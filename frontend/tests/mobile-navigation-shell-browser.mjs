@@ -4,13 +4,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
 
 const outputPath = process.argv[2];
 if (!outputPath) throw new Error("usage: node tests/mobile-navigation-shell-browser.mjs OUTPUT_JSON");
 
 const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const serverPort = Number(process.env.OM1B_MOBILE_VITE_PORT ?? "14179");
-const debuggingPort = Number(process.env.OM1B_MOBILE_CDP_PORT ?? "19351");
+const debuggingPort = process.env.OM1B_MOBILE_CDP_PORT
+  ? Number(process.env.OM1B_MOBILE_CDP_PORT)
+  : await reserveDebugPort();
 const baseUrl = `http://127.0.0.1:${serverPort}`;
 const browserCandidates = [
   process.env.OM1B_CHROME_EXECUTABLE,
@@ -34,18 +37,11 @@ const vite = spawn(process.execPath, [
   "--port", String(serverPort),
   "--strictPort",
 ], { cwd: frontendRoot, stdio: ["ignore", "pipe", "pipe"] });
-const chrome = spawn(browserExecutable, [
-  "--headless=new",
-  "--disable-gpu",
-  "--no-first-run",
-  "--no-default-browser-check",
-  "--remote-allow-origins=*",
-  `--remote-debugging-port=${debuggingPort}`,
-  `--user-data-dir=${browserProfile}`,
-  "about:blank",
-], { stdio: ["ignore", "pipe", "pipe"] });
+const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile: browserProfile }), {
+  stdio: ["ignore", "pipe", "pipe"],
+});
 let viteDiagnostics = "";
-let browserDiagnostics = "";
+const browserDiagnostics = attachDiagnostics(chrome);
 vite.stderr.on("data", (chunk) => { viteDiagnostics = `${viteDiagnostics}${chunk}`.slice(-4000); });
 chrome.stderr.on("data", (chunk) => { browserDiagnostics = `${browserDiagnostics}${chunk}`.slice(-4000); });
 

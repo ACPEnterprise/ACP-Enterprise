@@ -115,6 +115,9 @@ if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" ]]; then
   acceptance_args+=(--revenue-cycle)
 fi
 if [[ "${GOLDEN_WORKFLOW_ACCEPTANCE:-false}" == "true" ]]; then
+  # Golden material lineage is created by the same approved estimate/price-book
+  # setup used by the revenue-cycle acceptance path.
+  acceptance_args+=(--revenue-cycle)
   acceptance_args+=(--golden-workflow)
 fi
 if [[ -n "${GOLDEN_WORKFLOW_RECEIPT:-}" ]]; then
