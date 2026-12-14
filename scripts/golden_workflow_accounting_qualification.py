@@ -1,0 +1,243 @@
+"""Fail-closed accounting gate for Golden Workflow #001.
+
+This gate does not create operational or accounting records.  Golden Workflow
+#001 must first produce one authenticated, rendered-UI receipt per scenario.
+The receipt is then checked here against a deterministic scenario manifest and
+the originating transaction identities.  A synthetic ledger or a direct API
+fixture cannot satisfy this contract.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Any
+
+CONTRACT = "twelvehats.golden-workflow-002-accounting/v1"
+SOURCE_CONTRACT = "twelvehats.golden-workflow-001/v1"
+SCENARIO_COUNT = 100
+
+DIMENSIONS: dict[str, tuple[str, ...]] = {
+    "service_category": (
+        "drain_cleaning", "water_heater", "leak_detection", "sewer_repair",
+        "fixture_install", "gas_line", "slab_leak", "repiping", "sump_pump", "backflow",
+    ),
+    "customer_type": ("residential", "commercial", "property_manager", "builder"),
+    "technician": ("tech_a", "tech_b", "tech_c", "tech_d", "tech_e"),
+    "compensation": ("hourly", "salary_nonexempt", "hourly_commission", "commission_only"),
+    "schedule": ("same_day", "next_day", "after_hours", "multi_visit"),
+    "pricing": ("flat_rate", "time_material", "good_better_best", "authorized_discount"),
+    "inventory": ("on_hand", "partial_stock", "purchase_required"),
+    "labor": ("short", "standard", "extended"),
+    "customer_decision": ("approve_full", "approve_option", "approve_change_order"),
+    "payment": ("cash", "check", "sandbox_card", "partial_then_cash", "refund"),
+    "profitability": ("high_margin", "target_margin", "low_margin"),
+    "device": ("desktop", "tablet", "iphone", "technician_android"),
+    "lia_interaction": ("estimate_guidance", "inventory_warning", "margin_warning", "followup_guidance"),
+}
+
+
+class QualificationFailure(ValueError):
+    """Raised when evidence cannot support a Golden Workflow PASS."""
+
+
+def _decimal(value: Any, label: str) -> Decimal:
+    try:
+        result = Decimal(str(value))
+    except (InvalidOperation, ValueError, TypeError) as error:
+        raise QualificationFailure(f"{label} is not a decimal") from error
+    if not result.is_finite():
+        raise QualificationFailure(f"{label} is not finite")
+    return result.quantize(Decimal("0.01"))
+
+
+def _read_object(path: Path) -> dict[str, Any]:
+    if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+        raise QualificationFailure(f"unsafe evidence custody: {path}")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise QualificationFailure(f"invalid evidence JSON: {path}") from error
+    if not isinstance(data, dict):
+        raise QualificationFailure(f"evidence must be an object: {path}")
+    return data
+
+
+def _mixed_radix(index: int) -> dict[str, str]:
+    values: dict[str, str] = {}
+    remainder = index
+    for name, choices in DIMENSIONS.items():
+        remainder, offset = divmod(remainder, len(choices))
+        values[name] = choices[offset]
+    return values
+
+
+def _scenario(index: int) -> dict[str, Any]:
+    dimensions = _mixed_radix(index)
+    # These are the independently established expected inputs for comparison
+    # with the rendered operational receipt, not transactions or ledger writes.
+    labor_hours = {"short": Decimal("1.50"), "standard": Decimal("3.00"), "extended": Decimal("6.00")}[dimensions["labor"]]
+    labor_rate = {"hourly": Decimal("32.00"), "salary_nonexempt": Decimal("35.00"), "hourly_commission": Decimal("30.00"), "commission_only": Decimal("0.00")}[dimensions["compensation"]]
+    material_cost = {"on_hand": Decimal("85.00"), "partial_stock": Decimal("145.00"), "purchase_required": Decimal("260.00")}[dimensions["inventory"]]
+    base_price = {"flat_rate": Decimal("950.00"), "time_material": Decimal("720.00"), "good_better_best": Decimal("1100.00"), "authorized_discount": Decimal("875.00")}[dimensions["pricing"]]
+    commission = Decimal("0.00") if dimensions["compensation"] in {"hourly", "salary_nonexempt"} else (base_price * Decimal("0.08")).quantize(Decimal("0.01"))
+    labor_cost = (labor_hours * labor_rate).quantize(Decimal("0.01"))
+    expected_revenue = (base_price - (Decimal("35.00") if dimensions["customer_decision"] == "approve_change_order" else Decimal("0.00"))).quantize(Decimal("0.01"))
+    expected_gross_profit = (expected_revenue - material_cost - labor_cost - commission).quantize(Decimal("0.01"))
+    return {
+        "scenario_id": f"GW001-{index + 1:03d}",
+        "dimensions": dimensions,
+        "expected": {
+            "revenue": f"{expected_revenue:.2f}",
+            "material_cost": f"{material_cost:.2f}",
+            "direct_labor_cost": f"{labor_cost:.2f}",
+            "commission_obligation": f"{commission:.2f}",
+            "gross_profit": f"{expected_gross_profit:.2f}",
+        },
+    }
+
+
+def build_manifest(candidate_sha: str) -> dict[str, Any]:
+    scenarios = [_scenario(index) for index in range(SCENARIO_COUNT)]
+    signatures = {json.dumps(row["dimensions"], sort_keys=True) for row in scenarios}
+    if len(signatures) != SCENARIO_COUNT:
+        raise QualificationFailure("scenario matrix contains materially identical scenarios")
+    manifest = {
+        "contract": "twelvehats.golden-workflow-001-scenario-manifest/v1",
+        "application_candidate": candidate_sha,
+        "scenario_count": SCENARIO_COUNT,
+        "dimensions": {name: list(values) for name, values in DIMENSIONS.items()},
+        "scenarios": scenarios,
+    }
+    canonical = json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    manifest["manifest_sha256"] = hashlib.sha256(canonical).hexdigest()
+    return manifest
+
+
+def _require_string(value: Any, label: str) -> str:
+    if not isinstance(value, str) or not value:
+        raise QualificationFailure(f"{label} is missing")
+    return value
+
+
+def _validate_entries(simulation: dict[str, Any], expected: dict[str, str]) -> None:
+    accounting = simulation.get("accounting")
+    if not isinstance(accounting, dict):
+        raise QualificationFailure(f"{simulation.get('simulation_id')}: accounting receipt missing")
+    if accounting.get("status") != "PASS":
+        raise QualificationFailure(f"{simulation.get('simulation_id')}: accounting status is not PASS")
+    actual = accounting.get("actual")
+    if not isinstance(actual, dict):
+        raise QualificationFailure(f"{simulation.get('simulation_id')}: actual accounting facts missing")
+    for field, expected_value in expected.items():
+        if _decimal(actual.get(field), f"{simulation.get('simulation_id')}.{field}") != Decimal(expected_value):
+            raise QualificationFailure(f"{simulation.get('simulation_id')}: {field} does not reconcile")
+    if _decimal(accounting.get("unexplained_variance"), "unexplained_variance") != Decimal("0.00"):
+        raise QualificationFailure(f"{simulation.get('simulation_id')}: unexplained variance is non-zero")
+    entries = accounting.get("entries")
+    if not isinstance(entries, list) or not entries:
+        raise QualificationFailure(f"{simulation.get('simulation_id')}: journal entries missing")
+    debits = Decimal("0.00")
+    credits = Decimal("0.00")
+    for entry in entries:
+        if not isinstance(entry, dict):
+            raise QualificationFailure("journal entry is not an object")
+        _require_string(entry.get("entry_id"), "entry_id")
+        _require_string(entry.get("source_type"), "source_type")
+        _require_string(entry.get("source_id"), "source_id")
+        debit = _decimal(entry.get("debit"), "entry.debit")
+        credit = _decimal(entry.get("credit"), "entry.credit")
+        if debit < 0 or credit < 0 or (debit == 0 and credit == 0) or (debit > 0 and credit > 0):
+            raise QualificationFailure(f"{simulation.get('simulation_id')}: invalid journal line")
+        debits += debit
+        credits += credit
+    if debits != credits:
+        raise QualificationFailure(f"{simulation.get('simulation_id')}: journal is unbalanced")
+
+
+def validate_receipt(manifest: dict[str, Any], receipt: dict[str, Any], candidate_sha: str) -> dict[str, Any]:
+    if receipt.get("contract") != SOURCE_CONTRACT:
+        raise QualificationFailure("receipt is not the Golden Workflow #001 contract")
+    if receipt.get("application_candidate") != candidate_sha:
+        raise QualificationFailure("operational receipt is bound to a different application candidate")
+    rows = receipt.get("simulations")
+    if not isinstance(rows, list) or len(rows) != SCENARIO_COUNT:
+        raise QualificationFailure("Golden Workflow #001 does not contain exactly 100 simulations")
+    expected = {row["scenario_id"]: row for row in manifest["scenarios"]}
+    seen_source_ids: set[str] = set()
+    seen_entry_ids: set[str] = set()
+    results: list[dict[str, Any]] = []
+    for row in rows:
+        if not isinstance(row, dict):
+            raise QualificationFailure("simulation receipt is not an object")
+        scenario_id = _require_string(row.get("scenario_id"), "simulation_id")
+        if scenario_id not in expected:
+            raise QualificationFailure(f"unexpected simulation {scenario_id}")
+        if row.get("authenticated_rendered_ui") is not True:
+            raise QualificationFailure(f"{scenario_id}: rendered authenticated UI evidence missing")
+        operational = row.get("operational")
+        if not isinstance(operational, dict):
+            raise QualificationFailure(f"{scenario_id}: operational receipt missing")
+        for key in ("customer_id", "job_id", "estimate_id", "invoice_id", "payment_id", "inventory_issue_id", "timekeeping_entry_id", "lia_report_id"):
+            value = _require_string(operational.get(key), f"{scenario_id}.{key}")
+            if value in seen_source_ids:
+                raise QualificationFailure(f"duplicate originating transaction identity: {value}")
+            seen_source_ids.add(value)
+        _validate_entries(row, expected[scenario_id]["expected"])
+        for entry in row["accounting"]["entries"]:
+            entry_id = str(entry["entry_id"])
+            if entry_id in seen_entry_ids:
+                raise QualificationFailure(f"duplicate accounting entry: {entry_id}")
+            seen_entry_ids.add(entry_id)
+        results.append({"scenario_id": scenario_id, "status": "PASS"})
+    if len({item["scenario_id"] for item in results}) != SCENARIO_COUNT:
+        raise QualificationFailure("duplicate or missing scenario IDs")
+    return {
+        "contract": CONTRACT,
+        "application_candidate": candidate_sha,
+        "source_receipt_contract": SOURCE_CONTRACT,
+        "scenario_count": SCENARIO_COUNT,
+        "operational_passes": SCENARIO_COUNT,
+        "accounting_passes": SCENARIO_COUNT,
+        "unexplained_variance": "0.00",
+        "unbalanced_entries": 0,
+        "duplicate_financial_recognition": 0,
+        "status": "PASS",
+        "scenario_results": results,
+    }
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--candidate", required=True)
+    parser.add_argument("--manifest", type=Path, required=True)
+    parser.add_argument("--operational-receipt", type=Path)
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        manifest = build_manifest(args.candidate)
+        args.manifest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        args.manifest.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        args.manifest.chmod(0o600)
+        if args.operational_receipt is None:
+            raise QualificationFailure("Golden Workflow #001 receipt is required; no accounting PASS is issued")
+        source = _read_object(args.operational_receipt)
+        result = validate_receipt(manifest, source, args.candidate)
+        result["manifest_sha256"] = manifest["manifest_sha256"]
+        result["source_receipt_sha256"] = hashlib.sha256(args.operational_receipt.read_bytes()).hexdigest()
+        args.output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        args.output.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        args.output.chmod(0o600)
+        print(json.dumps(result, sort_keys=True))
+        return 0
+    except QualificationFailure as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
