@@ -5,6 +5,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+
 from app.payroll.contracts import canonical_digest
 from app.payroll.jurisdiction_tax_rules_2026 import (
     FLORIDA_PERSONAL_INCOME_SOURCE,
@@ -13,6 +14,12 @@ from app.payroll.jurisdiction_tax_rules_2026 import (
     florida_2026_withholding_applicability,
 )
 from app.payroll.permissions import PayrollPermission
+from app.payroll.tax_authority import (
+    AuthorityRequirement,
+    AuthorityResolution,
+    PayrollInputDomain,
+    TaxDeductionAdmissionState,
+)
 from app.payroll.tax_calculation import (
     PayrollTaxDeductionCalculationEngine,
     ProviderEnvironment,
@@ -21,13 +28,11 @@ from app.payroll.tax_calculation import (
     TaxResponsibility,
     TaxRuleRequest,
 )
-from app.payroll.tax_authority import (
-    AuthorityRequirement,
-    AuthorityResolution,
-    PayrollInputDomain,
-    TaxDeductionAdmissionState,
+from tests.payroll.test_tax_deduction_calculation import (
+    admission,
+    gross_evidence,
+    resolution,
 )
-from tests.payroll.test_tax_deduction_calculation import admission, gross_evidence, resolution
 
 
 def request(*, basis: str, authority_digest: str) -> TaxRuleRequest:
@@ -134,7 +139,7 @@ def test_reemployment_rate_and_effective_date_are_not_assumed() -> None:
             FloridaReemploymentTaxContext(
                 effective_on=date(2026, 6, 30),
                 employer_rate=Decimal("-0.01"),
-                taxable_wages_ytd=Decimal("0"),
+                taxable_wages_ytd=Decimal(0),
                 rate_source_reference="",
             )
         ).calculate(request(basis="100.00", authority_digest="fictional"))
