@@ -1,0 +1,44 @@
+{
+  "schema": "twelvehats.golden-workflow.browser-evidence.v1",
+  "candidate_sha": "8ae8f19926639576f23b682463b5e0ee9d561699",
+  "environment": "disposable synthetic acceptance runtime",
+  "authenticated": true,
+  "synthetic_only": true,
+  "overall_status": "PARTIAL_FAIL",
+  "scenario": {
+    "company_id": "9aed7036-d880-4f23-bdea-97b740b395a8",
+    "customer_id": "b4aac714-1c5d-47c3-bbb0-42b6b046500f",
+    "location_id": "49d0cf70-e91c-4f2e-a3a5-5fbf8672b9e3",
+    "job_id": "145b2016-8d63-4ce0-8e20-f92e50fdca8c",
+    "appointment_id": "057f5f33-2386-56a9-a0a0-6d5f57c0cfb6",
+    "employee_id": "c8f162fd-3519-4354-98e5-0b9cbf054358",
+    "branch_id": "1c249cea-c40e-4a0c-8a68-5314e3bc447d"
+  },
+  "rendered_controls": {
+    "clock_start": true,
+    "clock_stop": false,
+    "material_card": false,
+    "material_issue": false,
+    "completion": false
+  },
+  "results": {
+    "technician_job_route": "PASS",
+    "job_clock_on_off": "PASS",
+    "lia_job_context": "PASS",
+    "profitability_readback": "PASS",
+    "material_issue_control": "BLOCKED_OR_NO_ALLOCATED_RESERVATION",
+    "completion_control": "BLOCKED_BY_JOB_COMPLETION_READINESS"
+  },
+  "acceptance_credit": {
+    "golden_workflow_001": 0,
+    "golden_workflow_002": 0,
+    "reason": "Rendered technician controls did not expose material issue or completion; this is not a complete customer-to-cash workflow."
+  },
+  "safeguards": {
+    "production_mutation": false,
+    "external_system_mutation": false,
+    "financial_posting": false,
+    "payroll_execution": false,
+    "frozen_review_candidate_mutated": false
+  }
+}
