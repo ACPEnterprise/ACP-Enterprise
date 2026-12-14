@@ -1169,6 +1169,7 @@ def initial_flow(
     credentials: dict[str, object],
     receipt_path: Path,
     smoke_token_path: Path | None,
+    session_bundle_path: Path | None,
     revenue_cycle: bool = False,
     golden_workflow: bool = False,
     golden_receipt_path: Path | None = None,
@@ -1178,14 +1179,14 @@ def initial_flow(
     password = str(credentials["password"])
     reuse_owner_token = (
         os.environ.get("GOLDEN_REUSE_OWNER_TOKEN") == "true"
-        and smoke_token_path is not None
-        and smoke_token_path.is_file()
+        and session_bundle_path is not None
+        and session_bundle_path.is_file()
     )
     if reuse_owner_token:
-        if smoke_token_path.is_symlink() or smoke_token_path.stat().st_mode & 0o077:
+        if session_bundle_path.is_symlink() or session_bundle_path.stat().st_mode & 0o077:
             raise AcceptanceFailure("reusable acceptance token custody is unsafe")
         try:
-            token_bundle = json.loads(smoke_token_path.read_text(encoding="utf-8"))
+            token_bundle = json.loads(session_bundle_path.read_text(encoding="utf-8"))
         except json.JSONDecodeError as error:
             raise AcceptanceFailure("reusable acceptance token custody is invalid") from error
         if not isinstance(token_bundle, dict):
@@ -1196,10 +1197,13 @@ def initial_flow(
         token_bundle = login(base_url, email, password)
         owner_token = str(token_bundle["access_token"])
     if smoke_token_path is not None:
-        smoke_token_path.write_text(
+        smoke_token_path.write_text(owner_token + "\n", encoding="utf-8")
+        smoke_token_path.chmod(0o600)
+    if session_bundle_path is not None:
+        session_bundle_path.write_text(
             json.dumps(token_bundle, sort_keys=True) + "\n", encoding="utf-8"
         )
-        smoke_token_path.chmod(0o600)
+        session_bundle_path.chmod(0o600)
     _, companies = request(
         base_url,
         "GET",
@@ -1652,6 +1656,7 @@ def main() -> int:
     parser.add_argument("--credential-file", type=Path, required=True)
     parser.add_argument("--receipt", type=Path, required=True)
     parser.add_argument("--smoke-token-file", type=Path)
+    parser.add_argument("--session-bundle-file", type=Path)
     parser.add_argument("--readback", action="store_true")
     parser.add_argument("--revenue-cycle", action="store_true")
     parser.add_argument("--golden-workflow", action="store_true")
@@ -1668,6 +1673,7 @@ def main() -> int:
                 credentials,
                 args.receipt,
                 args.smoke_token_file,
+                args.session_bundle_file,
                 args.revenue_cycle,
                 args.golden_workflow,
                 args.golden_receipt,

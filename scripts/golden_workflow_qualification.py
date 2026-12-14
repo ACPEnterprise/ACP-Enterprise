@@ -155,6 +155,9 @@ def api_command(
     reusable_owner_token = os.environ.get("GOLDEN_OWNER_TOKEN_FILE")
     if reusable_owner_token:
         command.extend(["--smoke-token-file", reusable_owner_token])
+    session_bundle = os.environ.get("GOLDEN_OWNER_SESSION_BUNDLE_FILE")
+    if session_bundle:
+        command.extend(["--session-bundle-file", session_bundle])
     return command
 
 

@@ -20,6 +20,7 @@ ENV_FILE="$WORK_DIR/compose.env"
 CREDENTIAL_FILE="$WORK_DIR/owner-credentials.json"
 TECHNICIAN_CREDENTIAL_FILE="$WORK_DIR/technician-credentials.json"
 SMOKE_TOKEN_FILE="$WORK_DIR/smoke-token"
+OWNER_SESSION_BUNDLE_FILE="$WORK_DIR/owner-session-bundle.json"
 RECEIPT_FILE="$WORK_DIR/acceptance-receipt.json"
 SMOKE_CUSTODY_VOLUME="${PROJECT}-smoke-custody"
 PRINCIPAL_CUSTODY_VOLUME="${PROJECT}-principal-custody"
@@ -136,6 +137,7 @@ fi
   --credential-file "$CREDENTIAL_FILE" \
   --receipt "$RECEIPT_FILE" \
   --smoke-token-file "$SMOKE_TOKEN_FILE" \
+  --session-bundle-file "$OWNER_SESSION_BUNDLE_FILE" \
   --technician-credential-file "$TECHNICIAN_CREDENTIAL_FILE"
 
 if [[ -n "${QBO_HISTORICAL_ARCHIVE_HOST:-}" ]]; then
@@ -217,6 +219,7 @@ if [[ "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" == "true" ]]; then
     --output "$campaign_manifest"
   GOLDEN_REUSE_OWNER_TOKEN=true \
   GOLDEN_OWNER_TOKEN_FILE="$SMOKE_TOKEN_FILE" \
+  GOLDEN_OWNER_SESSION_BUNDLE_FILE="$OWNER_SESSION_BUNDLE_FILE" \
   "$PYTHON_BIN" "$ROOT_DIR/scripts/golden_workflow_qualification.py" \
     --manifest "$campaign_manifest" \
     --credentials "$CREDENTIAL_FILE" \
