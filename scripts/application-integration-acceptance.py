@@ -1301,39 +1301,43 @@ def initial_flow(
         },
         expected={200},
     )
-    policy_status, policy_result = request(
+    policy_status, _ = request(
         base_url,
-        "PUT",
+        "GET",
         f"/api/v1/scheduling/branches/{branch_id}/policy",
         token=owner_token,
         company_id=company_id,
         branch_id=branch_id,
-        body={
-            "timezone": "America/New_York",
-            "active": True,
-            "booking_horizon_days": 30,
-            "minimum_notice_minutes": 0,
-            "slot_interval_minutes": 30,
-            "default_capacity_units": "1.00",
-            "weekly_intervals": [
-                {
-                    "day_of_week": day,
-                    "start_minute": 0,
-                    "end_minute": 1440,
-                    "capacity_units": "1.00",
-                }
-                for day in range(7)
-            ],
-            "reason": "Isolated application integration acceptance",
-        },
-        expected={200, 409},
+        expected={200, 404},
     )
-    if policy_status == 409:
-        detail = policy_result.get("detail") if isinstance(policy_result, dict) else None
-        if not isinstance(detail, str) or "policy" not in detail.lower():
-            raise AcceptanceFailure(
-                f"existing branch policy could not be safely reused: {policy_result}"
-            )
+    if policy_status == 404:
+        request(
+            base_url,
+            "PUT",
+            f"/api/v1/scheduling/branches/{branch_id}/policy",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "timezone": "America/New_York",
+                "active": True,
+                "booking_horizon_days": 30,
+                "minimum_notice_minutes": 0,
+                "slot_interval_minutes": 30,
+                "default_capacity_units": "1.00",
+                "weekly_intervals": [
+                    {
+                        "day_of_week": day,
+                        "start_minute": 0,
+                        "end_minute": 1440,
+                        "capacity_units": "1.00",
+                    }
+                    for day in range(7)
+                ],
+                "reason": "Isolated application integration acceptance",
+            },
+            expected={200},
+        )
     _, appointment = request(
         base_url,
         "POST",
