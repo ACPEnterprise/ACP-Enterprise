@@ -268,7 +268,7 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 def _run(command: list[str], *, env: dict[str, str], log_path: Path) -> int:
     with log_path.open("w", encoding="utf-8") as log:
         completed = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=False)
-    log.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    log_path.chmod(stat.S_IRUSR | stat.S_IWUSR)
     return completed.returncode
 
 
