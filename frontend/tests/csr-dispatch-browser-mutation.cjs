@@ -51,10 +51,16 @@ async function assertTechnicianReadback(browser, state) {
     "--remote-debugging-address=127.0.0.1",
   ];
   if (platform === "linux") launchArgs.push("--password-store=basic");
-  const browser = await chromium.launch({
+  const launchOptions = {
     headless: true,
     args: launchArgs,
-  });
+  };
+  // Qualification must use the pinned disposable browser when the runner
+  // supplies one; otherwise Playwright uses its own isolated browser build.
+  if (process.env.OM2B_CHROME_EXECUTABLE) {
+    launchOptions.executablePath = process.env.OM2B_CHROME_EXECUTABLE;
+  }
+  const browser = await chromium.launch(launchOptions);
   try {
     if (phase === "readback") {
       const state = JSON.parse(readFileSync(outputPath, "utf8"));
