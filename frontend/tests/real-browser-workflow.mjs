@@ -258,6 +258,7 @@ try {
     browser: process.env.OM2B_BROWSER_LABEL ?? "Chromium-compatible browser",
     base_url: baseUrl,
     serving_sha: servingSha,
+    scenario_id: process.env.GOLDEN_SCENARIO_ID ?? null,
     fixture: process.env.PAYROLL_ACCEPTANCE === "true"
       ? "SYNTHETIC_DISPOSABLE_PAYROLL"
       : process.env.QBO_HISTORICAL_ACCEPTANCE === "true"

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import secrets
 import sys
 from time import sleep
@@ -114,6 +115,20 @@ def golden_workflow_flow(
 ) -> dict[str, object]:
     """Exercise the bounded synthetic Golden Workflow #001 contract."""
 
+    scenario_id = os.environ.get("GOLDEN_SCENARIO_ID", "")
+    dimensions = {}
+    raw_dimensions = os.environ.get("GOLDEN_SCENARIO_DIMENSIONS")
+    if raw_dimensions:
+        try:
+            parsed_dimensions = json.loads(raw_dimensions)
+        except json.JSONDecodeError as error:
+            raise AcceptanceFailure("Golden scenario dimensions are invalid JSON") from error
+        if not isinstance(parsed_dimensions, dict) or any(
+            not isinstance(key, str) or not isinstance(value, str)
+            for key, value in parsed_dimensions.items()
+        ):
+            raise AcceptanceFailure("Golden scenario dimensions must be string key/value pairs")
+        dimensions = parsed_dimensions
     suffix = uuid4().hex[:10]
     now = datetime.now(timezone.utc)
     checks: dict[str, object] = {}
@@ -209,8 +224,10 @@ def golden_workflow_flow(
             "branch_id": branch_id,
             "expected_version": int(estimate["version"]),
             "idempotency_key": f"golden-estimate-job-{suffix}",
-            "job_type_code": "golden_workflow_service",
-            "customer_reported_problem": "Synthetic service request requiring material.",
+            "job_type_code": dimensions.get("service_category", "golden_workflow_service"),
+            "customer_reported_problem": (
+                f"Synthetic {dimensions.get('service_category', 'service')} request requiring material."
+            ),
         },
         expected={200, 201},
     )[1]
@@ -485,7 +502,7 @@ def golden_workflow_flow(
         branch_id=branch_id,
         body={
             "effective_start": now.date().isoformat(),
-            "compensation_type": "hourly",
+            "compensation_type": "salaried" if dimensions.get("compensation") == "salary_nonexempt" else "hourly",
             "hourly_rate": "25.00",
             "audit_reason": "Synthetic Golden Workflow compensation qualification",
         },
@@ -564,6 +581,8 @@ def golden_workflow_flow(
         "synthetic_only": True,
         "job_id": job_id,
         "appointment_id": appointment_id,
+        "scenario_id": scenario_id or None,
+        "scenario_dimensions": dimensions,
         "checks": checks,
     }
 
@@ -1161,7 +1180,22 @@ def initial_flow(
             "tenant headers were not required by the customer route"
         )
 
+    scenario_id = os.environ.get("GOLDEN_SCENARIO_ID", "")
+    scenario_dimensions = {}
+    raw_dimensions = os.environ.get("GOLDEN_SCENARIO_DIMENSIONS")
+    if raw_dimensions:
+        try:
+            parsed_dimensions = json.loads(raw_dimensions)
+        except json.JSONDecodeError as error:
+            raise AcceptanceFailure("Golden scenario dimensions are invalid JSON") from error
+        if not isinstance(parsed_dimensions, dict) or any(
+            not isinstance(key, str) or not isinstance(value, str)
+            for key, value in parsed_dimensions.items()
+        ):
+            raise AcceptanceFailure("Golden scenario dimensions must be string key/value pairs")
+        scenario_dimensions = parsed_dimensions
     suffix = uuid4().hex[:10]
+    scenario_label = f" {scenario_id}" if scenario_id else ""
     customer_status, customer = request(
         base_url,
         "POST",
@@ -1170,8 +1204,8 @@ def initial_flow(
         company_id=company_id,
         branch_id=branch_id,
         body={
-            "customer_type": "residential",
-            "display_name": f"Integration Acceptance {suffix}",
+            "customer_type": scenario_dimensions.get("customer_type", "residential"),
+            "display_name": f"Integration Acceptance{scenario_label} {suffix}",
             "preferred_contact_method": "phone",
             "status": "active",
         },
@@ -1323,9 +1357,11 @@ def initial_flow(
         branch_id=branch_id,
         body={
             "appointment_id": appointment_id,
-            "job_type_code": "integration_acceptance",
+            "job_type_code": scenario_dimensions.get("service_category", "integration_acceptance"),
             "priority": "normal",
-            "customer_reported_problem": "Synthetic acceptance fixture",
+            "customer_reported_problem": (
+                f"Synthetic {scenario_dimensions.get('service_category', 'acceptance')} fixture"
+            ),
         },
         expected={201},
     )
@@ -1442,6 +1478,8 @@ def initial_flow(
         "appointment_id": appointment_id,
         "employee_id": employee_id,
         "technician_email": tech_email,
+        "scenario_id": scenario_id or None,
+        "scenario_dimensions": scenario_dimensions,
     }
     if revenue is not None:
         receipt["revenue_cycle"] = revenue

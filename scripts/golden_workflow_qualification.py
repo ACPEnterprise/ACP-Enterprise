@@ -43,6 +43,7 @@ class Scenario:
     description: str
     browser_profile: str
     revenue_cycle: bool
+    dimensions: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -123,9 +124,15 @@ def load_manifest(path: Path) -> Manifest:
             raise QualificationFailure(
                 f"scenario profile and revenue_cycle flag disagree: {manifest_id}"
             )
+        raw_dimensions = raw.get("dimensions", {})
+        if not isinstance(raw_dimensions, dict) or any(
+            not isinstance(key, str) or not isinstance(value, str)
+            for key, value in raw_dimensions.items()
+        ):
+            raise QualificationFailure(f"scenario dimensions must be string key/value pairs: {manifest_id}")
         ids.add(manifest_id)
         materialities.add(materiality_id)
-        scenarios.append(Scenario(manifest_id, materiality_id, description, profile, revenue_cycle))
+        scenarios.append(Scenario(manifest_id, materiality_id, description, profile, revenue_cycle, dict(raw_dimensions)))
     return Manifest(candidate_sha, base_url.rstrip("/"), tuple(scenarios))
 
 
@@ -204,6 +211,8 @@ def validate_browser_receipt(path: Path, expected_sha: str, scenario: Scenario) 
         raise QualificationFailure("synthetic browser receipt has an invalid acceptance marker")
     if receipt.get("serving_sha") != expected_sha:
         raise QualificationFailure("browser receipt serving SHA does not match the manifest")
+    if receipt.get("scenario_id") != scenario.manifest_id:
+        raise QualificationFailure("browser receipt scenario ID does not match the manifest")
     if receipt.get("phase") != "initial":
         raise QualificationFailure("browser receipt is not an initial rendered workflow receipt")
     results = receipt.get("results")
@@ -235,6 +244,14 @@ def _run(command: list[str], *, env: dict[str, str], log_path: Path) -> int:
     return completed.returncode
 
 
+def _scenario_environment(base: dict[str, str], scenario: Scenario) -> dict[str, str]:
+    env = dict(base)
+    env["GOLDEN_SCENARIO_ID"] = scenario.manifest_id
+    env["GOLDEN_SCENARIO_MATERIALITY"] = scenario.materiality_id
+    env["GOLDEN_SCENARIO_DIMENSIONS"] = json.dumps(scenario.dimensions, sort_keys=True)
+    return env
+
+
 def run_harness(
     *, manifest_path: Path, credentials: Path, output_dir: Path, repo_root: Path,
     python_executable: str = sys.executable, node_executable: str = "node",
@@ -260,12 +277,12 @@ def run_harness(
                     manifest=manifest, scenario=scenario, credentials=credentials,
                     receipt=api_receipt,
                 ),
-                env=os.environ.copy(), log_path=scenario_dir / "application-api.log",
+                env=_scenario_environment(os.environ, scenario), log_path=scenario_dir / "application-api.log",
             )
             if api_status != 0:
                 raise QualificationFailure(f"API setup failed with exit code {api_status}")
             api = validate_api_receipt(api_receipt, manifest.candidate_sha)
-            env = os.environ.copy()
+            env = _scenario_environment(os.environ, scenario)
             env["OM2B_SERVING_SHA"] = manifest.candidate_sha
             for key in ("REVENUE_CYCLE_ACCEPTANCE", "QBO_HISTORICAL_ACCEPTANCE", "PAYROLL_ACCEPTANCE"):
                 env.pop(key, None)

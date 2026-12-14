@@ -83,6 +83,7 @@ class GoldenWorkflowHarnessTests(unittest.TestCase):
                 "authenticated": True,
                 "all_county_operational_acceptance": False,
                 "serving_sha": SHA,
+                "scenario_id": "history-v1",
                 "phase": "initial",
                 "fixture": "SYNTHETIC_DISPOSABLE",
                 "results": [{"status": "PASS"}],
