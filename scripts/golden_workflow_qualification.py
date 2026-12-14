@@ -204,6 +204,19 @@ def validate_api_receipt(path: Path, expected_sha: str) -> dict[str, Any]:
     return receipt
 
 
+def validate_golden_receipt(path: Path, expected_sha: str, scenario: Scenario) -> dict[str, Any]:
+    receipt = _read_json(path)
+    if receipt.get("contract") != "twelvehats.golden-workflow-001/v1":
+        raise QualificationFailure("Golden API receipt has the wrong contract")
+    if receipt.get("status") not in {"PASS", "GAP"}:
+        raise QualificationFailure("Golden API receipt has no governed status")
+    if receipt.get("scenario_id") != scenario.manifest_id:
+        raise QualificationFailure("Golden API receipt scenario ID does not match the manifest")
+    if receipt.get("synthetic_only") is not True:
+        raise QualificationFailure("Golden API receipt is not synthetic-only")
+    return receipt
+
+
 def validate_browser_receipt(path: Path, expected_sha: str, scenario: Scenario) -> dict[str, Any]:
     receipt = _read_json(path)
     schema = receipt.get("schema")
@@ -300,6 +313,7 @@ def run_harness(
             if api_status != 0:
                 raise QualificationFailure(f"API setup failed with exit code {api_status}")
             api = validate_api_receipt(api_receipt, manifest.candidate_sha)
+            golden = validate_golden_receipt(golden_receipt, manifest.candidate_sha, scenario)
             env = _scenario_environment(os.environ, scenario)
             env["OM2B_SERVING_SHA"] = manifest.candidate_sha
             for key in ("REVENUE_CYCLE_ACCEPTANCE", "QBO_HISTORICAL_ACCEPTANCE", "PAYROLL_ACCEPTANCE"):
@@ -333,6 +347,7 @@ def run_harness(
                 "rendered_browser_receipt_sha256": _sha256(browser_receipt),
                 "rendered_route_count": len(browser["results"]),
                 "api_company_id": api["company_id"],
+                "golden_api_status": golden["status"],
                 "status": "PASS",
             }
             _write_json(scenario_dir / "qualification-receipt.json", {
