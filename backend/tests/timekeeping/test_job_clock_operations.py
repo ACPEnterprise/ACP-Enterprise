@@ -250,6 +250,39 @@ async def test_clock_start_stop_visibility_precision_and_lost_response_replay() 
 
 
 @pytest.mark.asyncio
+async def test_subsecond_stop_rejects_without_fabricating_time_or_persisting_stop() -> None:
+    employee_id, job_id = uuid4(), uuid4()
+    ctx = context(employee_id)
+    repository = FakeRepository(employee_id)
+    service = HarnessService(repository)  # type: ignore[arg-type]
+    session = FakeSession(repository)
+    await service.record_job_clock(
+        session,
+        context=ctx,  # type: ignore[arg-type]
+        command=command(
+            ctx, employee_id, JobClockKind.START, "start-rapid", NOW, job_id=job_id
+        ),
+    )
+
+    with pytest.raises(WorkdayTimeError, match="at least one second"):
+        await service.record_job_clock(
+            session,
+            context=ctx,  # type: ignore[arg-type]
+            command=command(
+                ctx,
+                employee_id,
+                JobClockKind.STOP,
+                "stop-rapid",
+                NOW + timedelta(milliseconds=999),
+                job_id=job_id,
+            ),
+        )
+
+    assert [event.kind for event in repository.events] == ["start"]
+    assert repository.intervals == []
+
+
+@pytest.mark.asyncio
 async def test_independent_employee_identity_and_overlap_fail_closed() -> None:
     employee_id, other_employee, job_id = uuid4(), uuid4(), uuid4()
     ctx = context(employee_id)

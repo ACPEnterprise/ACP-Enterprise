@@ -147,6 +147,18 @@ class WorkdayTimeService:
                     raise WorkdayConflictError(
                         "Job clock stop must follow active start"
                     )
+            duration_seconds = None
+            if latest is not None and command.kind.value == "stop":
+                # The database contract requires positive, whole-second
+                # durations. Reject a sub-second stop before adding the stop
+                # event; rounding up would fabricate paid time.
+                duration_seconds = int(
+                    (command.occurred_at - latest.occurred_at).total_seconds()
+                )
+                if duration_seconds <= 0:
+                    raise WorkdayTimeError(
+                        "Job clock stop must be at least one second after start"
+                    )
             event_id = uuid4()
             event_values = {
                 "event_id": str(event_id),
@@ -172,9 +184,7 @@ class WorkdayTimeService:
             session.add(event)
             interval = None
             if latest is not None and command.kind.value == "stop":
-                duration_seconds = int(
-                    (command.occurred_at - latest.occurred_at).total_seconds()
-                )
+                assert duration_seconds is not None
                 interval_id, revision_id = uuid4(), uuid4()
                 values = {
                     "interval_id": str(interval_id),

@@ -157,6 +157,9 @@ try {
   await clickButton("Start paid Job time");
   await expectText("Clocked onto this Job", "job clock-on readback");
   artifacts.push(await screenshot("technician-job-clocked-on"));
+  // The backend records whole elapsed seconds and rejects sub-second stops;
+  // wait for a real measurable interval rather than manufacturing duration.
+  await delay(1100);
   await clickButton("Stop paid Job time");
   await expectText("Not clocked onto this Job", "job clock-off readback");
   artifacts.push(await screenshot("technician-job-clocked-off"));
