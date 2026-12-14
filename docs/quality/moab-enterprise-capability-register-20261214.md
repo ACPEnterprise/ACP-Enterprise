@@ -5,7 +5,7 @@ from reproducible evidence. “Operational acceptance” means an authenticated
 workflow was completed through the rendered application; unit tests, API health,
 archives, and source inspection do not satisfy that field.
 
-Current checkpoint: `943fdeffbfc1460146cd378ec26bbff120929791`
+Current checkpoint: `989e89d08046083067fc345862a124b8ba5557bb`
 
 Qualified disposable migration head: `h9j1l3n5p7r9`
 
@@ -13,6 +13,33 @@ Current branch: `integration/p0-final-correction-recovery-20261127`
 
 Deployment state: **not deployed by this workstream**. The protected Beta and
 existing local environments remain unchanged.
+
+## Exact-checkpoint evidence
+
+The following evidence was executed against `989e89d08046083067fc345862a124b8ba5557bb`.
+It is the current basis for this register; earlier receipts are not silently
+reused as exact-candidate release evidence.
+
+| Evidence | Result | Receipt / identity |
+| --- | --- | --- |
+| Supported disposable PostgreSQL/Redis integration harness | PASS | Project `acp_application_acceptance_17297`; loopback PostgreSQL `15434`, frontend `18182`; cleanup verified |
+| Authenticated payroll browser workflow | PASS | Rendered browser acceptance in the disposable runtime |
+| Authenticated revenue-cycle browser workflow | PASS | Rendered Price Book → estimate → invoice/payment acceptance in the disposable runtime |
+| Protected authentication, authorization and tenant isolation | PASS | Exact-harness protected-principal and cross-tenant checks |
+| Fresh-session readback and principal lifecycle | PASS | Exact-harness fresh-session/revocation checks |
+| Backup and isolated restore | PASS | Exact-harness restore of 442 public tables |
+| Enterprise operating-day scenarios | PASS | 199 scenario tests through the supported disposable backend harness |
+| Phase-1 integrated business simulation | PASS | 16 assertions, zero unexplained variance, unauthorized actions rejected; receipt `8e0381bcf768e267901af7e790bd23128e0280ad5661e83c82ecd2ef3e0ac636` |
+| Backend qualification | PASS | `4178 passed, 19 skipped`; skips are custody-dependent HCP/QBO gates |
+| Frontend qualification | PASS | 177 files / 825 tests and production build |
+| Migration graph | PASS | Single head `h9j1l3n5p7r9`; lineage digest `8c33fb10753ecbd5c755069bf8be25154dc86e9227989b7a8989ac1ed0001aa7` |
+| Local enterprise release qualifier | NOT RELEASED | 26 PASS, 0 FAIL, 0 BLOCKED, 19 NOT YET EXECUTED; packet digest `ea26b3f5d4682ec3b9af8868282780239441153e27bd2101e694be967295997b` and seal `e89947aab29251e2d5806048afddffcc24b7314151bb74c6a8a528d22b4fed19` |
+
+The remaining release gates are explicit: independent Laptop Reviewer
+qualification, hosted/preview and post-deployment checks, custody-dependent
+HCP/QBO evidence, full enterprise authenticated browser coverage beyond the
+two exact-harness browser workflows, and owner visual acceptance. No hosted
+deployment or external-provider operation was performed by this workstream.
 
 | Department / capability | Actual capability at checkpoint | Verified deficiency or gate | Priority | Assigned owner | Implementation status | Browser qualification | Deployment | Remaining blocker |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
