@@ -37,12 +37,23 @@ export function chromiumLaunchArgs({ debuggingPort, profile }) {
 
 export function attachDiagnostics(child) {
   let diagnostics = "";
+  let lifecycleError = "";
   const append = (chunk) => {
     // Browser diagnostics can contain command-line paths but must never be
     // used as a credential or application-evidence channel.
     diagnostics = `${diagnostics}${chunk}`.slice(-8000);
   };
+  child.once("error", (error) => {
+    lifecycleError = `${error?.name ?? "Error"}: ${error?.message ?? String(error)}`;
+  });
   child.stderr?.on("data", append);
   child.stdout?.on("data", append);
-  return () => diagnostics;
+  return () => [lifecycleError, diagnostics].filter(Boolean).join("\n");
+}
+
+export function assertBrowserRunning(child, diagnostics) {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    const detail = diagnostics?.() || "no browser diagnostics captured";
+    throw new Error(`Chromium exited before qualification completed (code=${child.exitCode ?? "null"}, signal=${child.signalCode ?? "none"}): ${detail}`);
+  }
 }

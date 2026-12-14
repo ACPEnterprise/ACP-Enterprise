@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
 
 const [baseUrl, credentialPath, receiptPath, outputPath, phase] = process.argv.slice(2);
 if (!baseUrl || !credentialPath || !receiptPath || !outputPath || !phase) {
@@ -85,6 +85,7 @@ async function screenshot(name) {
 
 try {
   const target = await eventually(async () => {
+    assertBrowserRunning(chrome, browserDiagnostics);
     const response = await fetch(`http://127.0.0.1:${debuggingPort}/json/list`);
     const targets = await response.json();
     const page = targets.find((item) => item.type === "page");

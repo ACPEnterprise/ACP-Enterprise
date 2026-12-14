@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
 
 const [baseUrl, ownerCredentialPath, technicianCredentialPath, receiptPath, outputPath] = process.argv.slice(2);
 if (!baseUrl || !ownerCredentialPath || !technicianCredentialPath || !receiptPath || !outputPath) {
@@ -132,6 +132,7 @@ async function screenshot(name) {
 
 try {
   const target = await eventually(async () => {
+    assertBrowserRunning(chrome, browserDiagnostics);
     const response = await fetch(`http://127.0.0.1:${debuggingPort}/json/list`);
     const page = (await response.json()).find((item) => item.type === "page");
     if (!page?.webSocketDebuggerUrl) throw new Error("Chrome page target unavailable");

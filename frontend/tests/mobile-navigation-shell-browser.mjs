@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
 
 const outputPath = process.argv[2];
 if (!outputPath) throw new Error("usage: node tests/mobile-navigation-shell-browser.mjs OUTPUT_JSON");
@@ -43,7 +43,6 @@ const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, prof
 let viteDiagnostics = "";
 const browserDiagnostics = attachDiagnostics(chrome);
 vite.stderr.on("data", (chunk) => { viteDiagnostics = `${viteDiagnostics}${chunk}`.slice(-4000); });
-chrome.stderr.on("data", (chunk) => { browserDiagnostics = `${browserDiagnostics}${chunk}`.slice(-4000); });
 
 const delay = (milliseconds) => new Promise((resolvePromise) => setTimeout(resolvePromise, milliseconds));
 async function eventually(callback, timeout = 20_000) {
@@ -103,7 +102,7 @@ try {
     if (!response.ok) throw new Error(`Vite returned ${response.status}`);
   });
   const target = await eventually(async () => {
-    if (chrome.exitCode !== null) throw new Error(`Chromium exited with ${chrome.exitCode}: ${browserDiagnostics}`);
+    assertBrowserRunning(chrome, browserDiagnostics);
     const response = await fetch(`http://127.0.0.1:${debuggingPort}/json/list`);
     const targets = await response.json();
     const page = targets.find((item) => item.type === "page");
