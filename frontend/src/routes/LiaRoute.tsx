@@ -5,9 +5,11 @@ import { Bot, ChevronDown, ShieldCheck, Sparkles } from "lucide-react";
 import { LiaVoicePanel } from "../components/lia/LiaVoicePanel";
 import { matchingAuthorizedNavigation } from "../components/lia/voiceIntent";
 import { getOperatorApiError } from "../api/errors";
+import type { LiaFeedbackRating } from "../api/lia";
 import {
   useAskLia,
   useLiaFoundationReadiness,
+  useLiaFeedback,
   useLiaReadiness,
   useOwnerBriefing,
 } from "../hooks/useLia";
@@ -98,6 +100,11 @@ const ownerStatus = (value: string) => {
 
 function Answer({ result }: { result: LiaResponse }) {
   const navigate = useNavigate();
+  const feedback = useLiaFeedback();
+  const submitFeedback = (rating: LiaFeedbackRating) => {
+    feedback.mutate({ request_id: result.request_id, rating });
+  };
+
   return (
     <article aria-live="polite" className="space-y-4">
       <Alert
@@ -177,6 +184,46 @@ function Answer({ result }: { result: LiaResponse }) {
           ))}
         </div>
       ) : null}
+      <Card>
+        <CardHeader>
+          <CardTitle>Answer quality</CardTitle>
+          <CardDescription>
+            Feedback is quality telemetry only. It does not change ACP records,
+            source evidence, permissions, or this answer.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <div className="flex flex-wrap gap-2">
+            {([
+              ["HELPFUL", "Helpful"],
+              ["NOT_HELPFUL", "Not helpful"],
+              ["INCOMPLETE", "Incomplete"],
+              ["STALE", "Stale"],
+              ["CONFUSING", "Confusing"],
+              ["HUMAN_REVIEW", "Needs human review"],
+            ] as const).map(([rating, label]) => (
+              <Button
+                key={rating}
+                variant="secondary"
+                disabled={feedback.isPending}
+                onClick={() => submitFeedback(rating)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          {feedback.isSuccess ? (
+            <p className="text-sm text-content-muted">
+              Feedback recorded for quality review; no business evidence was changed.
+            </p>
+          ) : null}
+          {feedback.isError ? (
+            <p className="text-sm text-content-muted">
+              Feedback could not be recorded. No business evidence was changed.
+            </p>
+          ) : null}
+        </CardContent>
+      </Card>
     </article>
   );
 }

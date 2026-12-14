@@ -17,3 +17,7 @@ export function useOwnerBriefing(enabled = true) {
 export function useAskLia() {
   return useMutation({ mutationFn: liaApi.askLia });
 }
+
+export function useLiaFeedback() {
+  return useMutation({ mutationFn: liaApi.submitLiaFeedback });
+}
