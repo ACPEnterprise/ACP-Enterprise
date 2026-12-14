@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { usePayrollEmployeeSetup } from "../../hooks/usePayroll";
 import { PayrollEmployeeSetup } from "./PayrollEmployeeSetup";
@@ -37,5 +37,33 @@ describe("PayrollEmployeeSetup", () => {
     expect(screen.getAllByText(/not zero/i).length).toBeGreaterThan(0);
     expect(screen.queryByText("0.00")).not.toBeInTheDocument();
     expect(screen.getByText(/encryption keyring/i)).toBeVisible();
+  });
+
+  it("submits governed commission authority without approving the draft", async () => {
+    const mutateAsync = vi.fn().mockResolvedValue({});
+    vi.mocked(usePayrollEmployeeSetup).mockReturnValue({
+      query: { isPending: false, isError: false, data: {
+        employee_id: "employee-1", employee_name: "Synthetic Employee", employee_number: "EMP-1",
+        readiness: "BLOCKED_FOR_PAYROLL", blockers: [], protected_input_configuration_ready: true,
+        compensations: [], inputs: [],
+      } },
+      readiness: { isPending: false, isError: false, data: null },
+      draftCompensation: { mutateAsync },
+      approveCompensation: { mutate: vi.fn() }, approveInput: { mutate: vi.fn() },
+    } as never);
+
+    render(<PayrollEmployeeSetup employeeId="employee-1" payPeriodId={null} />);
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Rate or salary amount" }), { target: { value: "25.00" } });
+    fireEvent.change(screen.getAllByLabelText("Effective date")[0], { target: { value: "2026-12-14" } });
+    fireEvent.change(screen.getAllByLabelText("Reason")[0], { target: { value: "Synthetic commission authority" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /commission earning authority/i }));
+    fireEvent.submit(screen.getByRole("button", { name: "Save compensation draft" }).closest("form")!);
+
+    expect(mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+      compensation_type: "hourly",
+      additional_earning_types: ["commission"],
+      audit_reason: "Synthetic commission authority",
+    }));
+    await waitFor(() => expect(screen.getByText(/different authorized approver must approve/i)).toBeVisible());
   });
 });

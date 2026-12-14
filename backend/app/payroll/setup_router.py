@@ -98,6 +98,9 @@ class CompensationDraft(BaseModel):
     effective_start: date
     effective_end: date | None = None
     compensation_type: Literal["hourly", "salaried"]
+    additional_earning_types: list[Literal["commission"]] = Field(
+        default_factory=list, max_length=1
+    )
     hourly_rate: Decimal | None = Field(default=None, gt=0)
     salary_amount: Decimal | None = Field(default=None, gt=0)
     salary_frequency: str | None = None
@@ -215,6 +218,7 @@ def _comp(value: EmployeeCompensationAuthorityVersion) -> dict[str, object]:
         else None,
         "salary_frequency": value.salary_frequency,
         "worker_class_reference": value.worker_class_reference,
+        "additional_earning_types": value.additional_earning_types,
         "supersedes_authority_id": str(value.supersedes_authority_id)
         if value.supersedes_authority_id
         else None,
@@ -601,7 +605,7 @@ async def draft_compensation(
         salary_amount=body.salary_amount,
         salary_frequency=body.salary_frequency,
         worker_class_reference=body.worker_class_reference,
-        additional_earning_types=(),
+        additional_earning_types=tuple(body.additional_earning_types),
         recurring_components=(),
         decision_evidence_digest=canonical_digest(body.model_dump(mode="json")),
         audit_reason=body.audit_reason,

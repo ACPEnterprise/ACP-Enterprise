@@ -27,11 +27,11 @@ export function PayrollEmployeeSetup({ employeeId, payPeriodId }: { employeeId: 
   if (setup.query.isError || !setup.query.data) return <Alert variant="danger">Employee Payroll setup is unavailable. No value was changed.</Alert>;
   const value = setup.query.data;
   const submitCompensation = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault(); setMessage(""); const data = new FormData(event.currentTarget);
+    event.preventDefault(); setMessage(""); const form = event.currentTarget; const data = new FormData(form);
     const type = String(data.get("compensation_type")) as "hourly" | "salaried";
     try {
-      await setup.draftCompensation.mutateAsync({ effective_start: String(data.get("effective_start")), compensation_type: type, hourly_rate: type === "hourly" ? String(data.get("amount")) : null, salary_amount: type === "salaried" ? String(data.get("amount")) : null, salary_frequency: type === "salaried" ? String(data.get("salary_frequency")) : null, worker_class_reference: String(data.get("worker_class_reference") || "") || null, audit_reason: String(data.get("audit_reason")) });
-      setMessage("Compensation draft saved. A different authorized approver must approve it."); event.currentTarget.reset();
+      await setup.draftCompensation.mutateAsync({ effective_start: String(data.get("effective_start")), compensation_type: type, additional_earning_types: data.get("commission") === "on" ? ["commission"] : [], hourly_rate: type === "hourly" ? String(data.get("amount")) : null, salary_amount: type === "salaried" ? String(data.get("amount")) : null, salary_frequency: type === "salaried" ? String(data.get("salary_frequency")) : null, worker_class_reference: String(data.get("worker_class_reference") || "") || null, audit_reason: String(data.get("audit_reason")) });
+      setMessage("Compensation draft saved. A different authorized approver must approve it."); form.reset();
     } catch { setMessage("Compensation draft was not saved. Review the effective date, amount, permissions, and overlap history."); }
   };
   const submitInput = async (event: FormEvent<HTMLFormElement>) => {
@@ -63,6 +63,7 @@ export function PayrollEmployeeSetup({ employeeId, payPeriodId }: { employeeId: 
         <h3 className="md:col-span-2 font-semibold">Add effective-dated compensation</h3>
         <label>Pay basis<select name="compensation_type" className="block w-full" required><option value="hourly">Hourly</option><option value="salaried">Salary</option></select></label>
         <label>Rate or salary amount<input name="amount" type="number" min="0.0001" step="0.0001" className="block w-full" required /></label>
+        <label className="flex items-center gap-2"><input name="commission" type="checkbox" /> Commission earning authority <span className="text-xs text-content-muted">Uses separately approved commission evidence; it does not calculate or approve a commission.</span></label>
         <label>Effective date<input name="effective_start" type="date" className="block w-full" required /></label>
         <label>Salary frequency<select name="salary_frequency" className="block w-full"><option value="weekly">Weekly</option><option value="annual">Annual</option></select></label>
         <label>Worker classification reference<input name="worker_class_reference" className="block w-full" /></label>

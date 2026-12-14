@@ -1,8 +1,13 @@
 import base64
 import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
+import pytest
 from app.main import app
 from app.payroll import setup_router
+from pydantic import ValidationError
 
 
 def test_employee_setup_routes_are_bounded_and_separate_approval() -> None:
@@ -35,6 +40,76 @@ def test_protected_values_are_write_only() -> None:
     assert "protected_values" not in rendered
     assert "ciphertext" not in rendered
     assert "nonce" not in rendered
+
+
+def test_compensation_draft_allows_only_governed_commission_authority() -> None:
+    body = setup_router.CompensationDraft(
+        effective_start="2026-12-14",
+        compensation_type="hourly",
+        hourly_rate="25.00",
+        additional_earning_types=["commission"],
+        audit_reason="Synthetic commission authority",
+    )
+    assert body.additional_earning_types == ["commission"]
+    with pytest.raises(ValidationError):
+        setup_router.CompensationDraft(
+            effective_start="2026-12-14",
+            compensation_type="hourly",
+            hourly_rate="25.00",
+            additional_earning_types=["bonus"],
+            audit_reason="Synthetic unsupported authority",
+        )
+
+
+@pytest.mark.asyncio
+async def test_compensation_route_preserves_commission_as_unapproved_draft(monkeypatch) -> None:
+    employee_id = uuid4()
+    company_id = uuid4()
+    session = SimpleNamespace(
+        scalar=AsyncMock(side_effect=[employee_id, None])
+    )
+    context = SimpleNamespace(company=SimpleNamespace(id=company_id))
+    captured = {}
+    draft_id = uuid4()
+
+    async def draft_compensation(*args, **kwargs):
+        captured["command"] = kwargs["command"]
+        return SimpleNamespace(
+            id=draft_id,
+            authority_version=1,
+            lifecycle="draft",
+            effective_start=kwargs["command"].effective_start,
+            effective_end=None,
+            compensation_type="hourly",
+            hourly_rate=kwargs["command"].hourly_rate,
+            salary_amount=None,
+            salary_frequency=None,
+            worker_class_reference=None,
+            additional_earning_types=["commission"],
+            supersedes_authority_id=None,
+        )
+
+    monkeypatch.setattr(
+        setup_router.payroll_authority_service,
+        "draft_compensation",
+        draft_compensation,
+    )
+    result = await setup_router.draft_compensation(
+        employee_id,
+        setup_router.CompensationDraft(
+            effective_start="2026-12-14",
+            compensation_type="hourly",
+            hourly_rate="25.00",
+            additional_earning_types=["commission"],
+            audit_reason="Synthetic commission authority",
+        ),
+        context,
+        session,
+    )
+
+    assert captured["command"].additional_earning_types == ("commission",)
+    assert result["lifecycle"] == "draft"
+    assert result["additional_earning_types"] == ["commission"]
 
 
 def test_protected_input_keyring_loads_from_secret_file(tmp_path, monkeypatch) -> None:
