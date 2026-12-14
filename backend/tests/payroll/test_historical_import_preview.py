@@ -15,14 +15,25 @@ def test_csv_preview_maps_employees_periods_totals_and_holds_unmatched_rows() ->
     preview = preview_historical_payroll(
         content,
         filename="payroll.csv",
-        employees=[{"id": "employee-6", "employee_number": "EMP-0006", "display_name": "Lianne Hernandez"}],
+        employees=[
+            {
+                "id": "employee-6",
+                "employee_number": "EMP-0006",
+                "display_name": "Lianne Hernandez",
+            }
+        ],
     )
 
     assert preview.file_format == "csv"
     assert preview.counts["source_rows"] == 2
     assert preview.counts["ready"] == 1
     assert preview.counts["held"] == 1
-    assert preview.source_totals == {"gross": "1500.00", "gross_unknown_rows": 0, "net": "1200.00", "net_unknown_rows": 0}
+    assert preview.source_totals == {
+        "gross": "1500.00",
+        "gross_unknown_rows": 0,
+        "net": "1200.00",
+        "net_unknown_rows": 0,
+    }
     assert preview.rows[0].employee_id == "employee-6"
     assert preview.rows[1].status == "HELD"
     assert "employee_unmatched" in preview.rows[1].errors
@@ -39,7 +50,15 @@ def test_preview_flags_existing_and_within_import_duplicates_without_mutating() 
         content,
         filename="payroll.csv",
         employees=[{"id": "employee-6", "display_name": "Lianne Hernandez"}],
-        existing_records=[{"employee_id": "employee-6", "pay_date": "2026-12-11", "check_number": "999", "gross": "900.00", "net": "700.00"}],
+        existing_records=[
+            {
+                "employee_id": "employee-6",
+                "pay_date": "2026-12-11",
+                "check_number": "999",
+                "gross": "900.00",
+                "net": "700.00",
+            }
+        ],
     )
 
     assert preview.counts["duplicates"] == 1
@@ -47,9 +66,13 @@ def test_preview_flags_existing_and_within_import_duplicates_without_mutating() 
     assert preview.existing_overlap_count == 0
 
 
-def test_preview_requires_source_columns_and_never_treats_missing_money_as_zero() -> None:
+def test_preview_requires_source_columns_and_never_treats_missing_money_as_zero() -> (
+    None
+):
     with pytest.raises(HistoricalPayrollImportError, match="required columns"):
-        preview_historical_payroll(b"Employee,Gross\nLianne,100\n", filename="payroll.csv")
+        preview_historical_payroll(
+            b"Employee,Gross\nLianne,100\n", filename="payroll.csv"
+        )
 
     content = (
         b"Employee,Period Start,Period End,Pay Date,Gross,Net\n"
@@ -62,7 +85,9 @@ def test_preview_requires_source_columns_and_never_treats_missing_money_as_zero(
     assert preview.source_totals["gross_unknown_rows"] == 1
 
 
-def test_preview_accepts_excel_serial_dates_and_preserves_aggregate_employee_taxes() -> None:
+def test_preview_accepts_excel_serial_dates_and_preserves_aggregate_employee_taxes() -> (
+    None
+):
     assert _date("46336").isoformat() == "2026-11-10"
     content = (
         b"Employee,Period Start,Period End,Pay Date,Gross,Net,Employee Taxes\n"

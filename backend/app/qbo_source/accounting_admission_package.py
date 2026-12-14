@@ -222,7 +222,9 @@ def build_family_admission_plan(
             integrity_rule = "missing exact identity is held independently"
         elif family in TRANSACTION_CONTRACT_HOLDS:
             disposition = "HOLD_PENDING_NATIVE_TRANSACTION_CONTRACT"
-            integrity_rule = "source-backed reporting remains available; no posting inferred"
+            integrity_rule = (
+                "source-backed reporting remains available; no posting inferred"
+            )
         else:
             disposition = "HOLD_SEPARATE_AUTHORITY_OR_UNSUPPORTED"
             integrity_rule = "no cross-domain admission"

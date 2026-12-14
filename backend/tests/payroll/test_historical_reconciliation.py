@@ -8,7 +8,6 @@ from decimal import Decimal
 from pathlib import Path
 
 import pytest
-
 from app.payroll.historical_reconciliation import (
     AccountingPeriodEvidence,
     EmployeeIdentityCandidate,
@@ -22,11 +21,18 @@ from app.payroll.historical_reconciliation import (
     verify_opening_authority,
 )
 
-FIXTURE = Path(__file__).parents[1] / "fixtures" / "payroll" / "historical_reconciliation_representative.json"
+FIXTURE = (
+    Path(__file__).parents[1]
+    / "fixtures"
+    / "payroll"
+    / "historical_reconciliation_representative.json"
+)
 PERIOD = (date(2026, 11, 28), date(2026, 12, 4), date(2026, 12, 11))
 
 
-def _fixture() -> tuple[list[EmployeeIdentityCandidate], list[SourcePayrollRow], AccountingPeriodEvidence]:
+def _fixture() -> tuple[
+    list[EmployeeIdentityCandidate], list[SourcePayrollRow], AccountingPeriodEvidence
+]:
     raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
     employees = [EmployeeIdentityCandidate(**item) for item in raw["employees"]]
     rows = [
@@ -47,7 +53,9 @@ def _fixture() -> tuple[list[EmployeeIdentityCandidate], list[SourcePayrollRow],
             employee_taxes=Decimal(item["employee_taxes"]),
             deductions=Decimal(item["deductions"]),
             employer_taxes=Decimal(item["employer_taxes"]),
-            taxable_wages={key: Decimal(value) for key, value in item["taxable_wages"].items()},
+            taxable_wages={
+                key: Decimal(value) for key, value in item["taxable_wages"].items()
+            },
         )
         for item in raw["rows"]
     ]
@@ -76,10 +84,22 @@ def test_fictional_period_reconciles_source_to_accounting_without_writes() -> No
     assert [item.state for item in result.duplicate_decisions] == ["UNIQUE", "UNIQUE"]
 
 
-def test_identity_matching_requires_strong_identifier_and_preserves_exceptions() -> None:
+def test_identity_matching_requires_strong_identifier_and_preserves_exceptions() -> (
+    None
+):
     employees, rows, _ = _fixture()
-    name_only = SourcePayrollRow(**{**rows[0].__dict__, "employee_number": None, "email": None, "phone": None})
-    unmatched = SourcePayrollRow(**{**rows[0].__dict__, "employee_name": "Unknown Example", "employee_number": None, "email": None, "phone": None})
+    name_only = SourcePayrollRow(
+        **{**rows[0].__dict__, "employee_number": None, "email": None, "phone": None}
+    )
+    unmatched = SourcePayrollRow(
+        **{
+            **rows[0].__dict__,
+            "employee_name": "Unknown Example",
+            "employee_number": None,
+            "email": None,
+            "phone": None,
+        }
+    )
 
     assert match_employee_identity(name_only, employees).state == "NAME_ONLY_REVIEW"
     unresolved = match_employee_identity(unmatched, employees)
@@ -87,13 +107,20 @@ def test_identity_matching_requires_strong_identifier_and_preserves_exceptions()
     assert unresolved.exception_code == "IDENTITY_UNMATCHED"
 
 
-def test_duplicate_detection_distinguishes_replay_from_conflicting_source_reuse() -> None:
+def test_duplicate_detection_distinguishes_replay_from_conflicting_source_reuse() -> (
+    None
+):
     employees, rows, _ = _fixture()
-    matches = [match_employee_identity(row, employees, row_index=index) for index, row in enumerate(rows)]
+    matches = [
+        match_employee_identity(row, employees, row_index=index)
+        for index, row in enumerate(rows)
+    ]
     replay = SourcePayrollRow(**rows[0].__dict__)
     conflict = SourcePayrollRow(**{**rows[0].__dict__, "gross": Decimal("1250.00")})
 
-    decisions = detect_duplicates([rows[0], replay, conflict], [matches[0], matches[0], matches[0]])
+    decisions = detect_duplicates(
+        [rows[0], replay, conflict], [matches[0], matches[0], matches[0]]
+    )
     assert [item.state for item in decisions] == ["UNIQUE", "DUPLICATE", "CONFLICT"]
     assert decisions[1].exception_code == "DUPLICATE_SOURCE_ROW"
     assert decisions[2].exception_code == "DUPLICATE_KEY_CONFLICT"
@@ -122,12 +149,23 @@ def test_unknown_totals_and_accounting_values_never_become_zero() -> None:
 
 
 def test_opening_authority_requires_digest_certification_and_all_components() -> None:
-    values = {key: Decimal("100.00") for key in (
-        "gross_ytd", "federal_taxable_wages_ytd", "federal_withholding_ytd",
-        "social_security_wages_ytd", "social_security_tax_ytd", "medicare_wages_ytd",
-        "medicare_tax_ytd", "state_local_taxable_wages_ytd", "state_local_withholding_ytd",
-        "deductions_ytd", "employer_taxes_ytd", "net_ytd",
-    )}
+    values = {
+        key: Decimal("100.00")
+        for key in (
+            "gross_ytd",
+            "federal_taxable_wages_ytd",
+            "federal_withholding_ytd",
+            "social_security_wages_ytd",
+            "social_security_tax_ytd",
+            "medicare_wages_ytd",
+            "medicare_tax_ytd",
+            "state_local_taxable_wages_ytd",
+            "state_local_withholding_ytd",
+            "deductions_ytd",
+            "employer_taxes_ytd",
+            "net_ytd",
+        )
+    }
     evidence = OpeningYtdEvidence.create(
         employee_id="fictional-employee-001",
         effective_date=date(2026, 11, 27),
@@ -163,7 +201,9 @@ def test_opening_authority_requires_digest_certification_and_all_components() ->
 
 def test_period_reconciliation_holds_identity_and_accounting_exceptions() -> None:
     employees, rows, _ = _fixture()
-    held = SourcePayrollRow(**{**rows[1].__dict__, "employee_number": None, "email": None, "phone": None})
+    held = SourcePayrollRow(
+        **{**rows[1].__dict__, "employee_number": None, "email": None, "phone": None}
+    )
     mismatch = AccountingPeriodEvidence(
         accounting_record_id="fictional-journal-mismatch",
         period_key=PERIOD,
@@ -178,4 +218,3 @@ def test_period_reconciliation_holds_identity_and_accounting_exceptions() -> Non
     assert "accounting:gross:ACCOUNTING_AMOUNT_MISMATCH" in result.exceptions
     assert result.eligible_totals is not None
     assert result.eligible_totals.gross.value == Decimal("1200.00")
-

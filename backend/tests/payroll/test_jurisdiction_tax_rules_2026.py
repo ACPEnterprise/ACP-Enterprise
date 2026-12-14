@@ -5,7 +5,6 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-
 from app.payroll.contracts import canonical_digest
 from app.payroll.jurisdiction_tax_rules_2026 import (
     FLORIDA_PERSONAL_INCOME_SOURCE,
@@ -28,6 +27,7 @@ from app.payroll.tax_calculation import (
     TaxResponsibility,
     TaxRuleRequest,
 )
+
 from tests.payroll.test_tax_deduction_calculation import (
     admission,
     gross_evidence,
@@ -114,7 +114,9 @@ def test_florida_reemployment_tax_composes_through_production_tax_engine() -> No
     assert result.total_employer_contributions == Decimal("27.00")
 
 
-def test_florida_state_and_local_income_withholding_are_explicitly_not_applicable() -> None:
+def test_florida_state_and_local_income_withholding_are_explicitly_not_applicable() -> (
+    None
+):
     result = florida_2026_withholding_applicability(
         work_jurisdiction="US-FL",
         residence_jurisdiction="US-FL",

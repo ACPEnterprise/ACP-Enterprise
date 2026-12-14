@@ -181,31 +181,47 @@ class HistoricalPayrollImportBatch(Base):
             "status IN ('draft','preview_ready','committed','rejected')",
             name="ck_historical_payroll_import_batch_status",
         ),
-        UniqueConstraint("company_id", "id", name="uq_historical_payroll_import_batch_company_id"),
-        Index("ix_historical_payroll_import_batch_company_status", "company_id", "status"),
+        UniqueConstraint(
+            "company_id", "id", name="uq_historical_payroll_import_batch_company_id"
+        ),
+        Index(
+            "ix_historical_payroll_import_batch_company_status", "company_id", "status"
+        ),
     )
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
     company_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+        PGUUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
     )
     source_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     file_format: Mapped[str] = mapped_column(String(12), nullable=False)
     entry_mode: Mapped[str] = mapped_column(String(16), nullable=False, default="file")
     mapped_columns: Mapped[dict[str, str]] = mapped_column(JSONB, nullable=False)
-    status: Mapped[str] = mapped_column(String(24), nullable=False, default="preview_ready")
+    status: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="preview_ready"
+    )
     counts: Mapped[dict[str, int]] = mapped_column(JSONB, nullable=False)
     source_totals: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     preview_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     created_by_user_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
     )
     committed_by_user_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
     )
     committed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
 
 
 class HistoricalPayrollReconciliation(Base):
@@ -223,7 +239,10 @@ class HistoricalPayrollReconciliation(Base):
         ),
         ForeignKeyConstraint(
             ["company_id", "batch_id"],
-            ["historical_payroll_import_batches.company_id", "historical_payroll_import_batches.id"],
+            [
+                "historical_payroll_import_batches.company_id",
+                "historical_payroll_import_batches.id",
+            ],
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
@@ -231,27 +250,54 @@ class HistoricalPayrollReconciliation(Base):
             ["employees.company_id", "employees.id"],
             ondelete="RESTRICT",
         ),
-        UniqueConstraint("company_id", "batch_id", "employee_id", name="uq_historical_payroll_reconciliation_employee"),
+        UniqueConstraint(
+            "company_id",
+            "batch_id",
+            "employee_id",
+            name="uq_historical_payroll_reconciliation_employee",
+        ),
     )
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
     company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     batch_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     employee_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="draft")
-    accounting_action: Mapped[str] = mapped_column(String(32), nullable=False, default="hold")
+    accounting_action: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="hold"
+    )
     source_totals: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     reconciled_totals: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     taxable_wages: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
-    opening_ytd_balances: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
-    accounting_transaction_refs: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
-    unresolved_fields: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
-    mismatch_details: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    opening_ytd_balances: Mapped[dict[str, object]] = mapped_column(
+        JSONB, nullable=False
+    )
+    accounting_transaction_refs: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    unresolved_fields: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    mismatch_details: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
     evidence_digest: Mapped[str] = mapped_column(String(64), nullable=False)
-    created_by_user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False)
-    approved_by_user_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"))
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    approved_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
+    )
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
-    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
 
 
 class HistoricalPayrollImportRow(Base):
@@ -265,7 +311,10 @@ class HistoricalPayrollImportRow(Base):
         ),
         ForeignKeyConstraint(
             ["company_id", "batch_id"],
-            ["historical_payroll_import_batches.company_id", "historical_payroll_import_batches.id"],
+            [
+                "historical_payroll_import_batches.company_id",
+                "historical_payroll_import_batches.id",
+            ],
             ondelete="RESTRICT",
         ),
         ForeignKeyConstraint(
@@ -273,10 +322,18 @@ class HistoricalPayrollImportRow(Base):
             ["employees.company_id", "employees.id"],
             ondelete="RESTRICT",
         ),
-        UniqueConstraint("batch_id", "row_number", name="uq_historical_payroll_import_row_number"),
-        Index("ix_historical_payroll_import_row_company_digest", "company_id", "row_digest"),
+        UniqueConstraint(
+            "batch_id", "row_number", name="uq_historical_payroll_import_row_number"
+        ),
+        Index(
+            "ix_historical_payroll_import_row_company_digest",
+            "company_id",
+            "row_digest",
+        ),
     )
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
     company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     batch_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     row_number: Mapped[int] = mapped_column(Integer, nullable=False)
@@ -296,12 +353,18 @@ class HistoricalPayrollImportRow(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False)
     match_reason: Mapped[str] = mapped_column(String(80), nullable=False)
     duplicate_of: Mapped[str | None] = mapped_column(String(120))
-    errors: Mapped[list[str]] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
-    resolution_history: Mapped[list[dict[str, object]]] = mapped_column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
+    errors: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    resolution_history: Mapped[list[dict[str, object]]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
     source_reference: Mapped[str | None] = mapped_column(String(240))
     supporting_document: Mapped[str | None] = mapped_column(String(240))
     source_payload: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=utc_now)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
 
 
 class PayrollCompensationProrationPolicyVersion(Base):

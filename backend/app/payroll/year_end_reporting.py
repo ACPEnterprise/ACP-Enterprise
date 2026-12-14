@@ -70,7 +70,10 @@ class YearEndPayrollSource:
         )
         if any(value < 0 for value in money):
             raise YearEndReportingError("year-end payroll amounts cannot be negative")
-        if self.gross_wages - self.federal_withholding - self.employee_deductions != self.net_wages:
+        if (
+            self.gross_wages - self.federal_withholding - self.employee_deductions
+            != self.net_wages
+        ):
             raise YearEndReportingError("source wages do not reconcile to net wages")
 
 
@@ -174,7 +177,9 @@ class YearEndReportingEngine:
                 {"id": item.source_id, "digest": item.source_digest}
                 for item in relevant
             ],
-            "expected_employee_ids": sorted(str(item) for item in expected_employee_ids),
+            "expected_employee_ids": sorted(
+                str(item) for item in expected_employee_ids
+            ),
             "blockers": sorted(set(blockers)),
         }
         digest = _digest(canonical)

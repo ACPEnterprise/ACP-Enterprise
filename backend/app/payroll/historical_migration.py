@@ -48,8 +48,12 @@ def _is_synthetic_employee(employee: object) -> bool:
     """Exclude identified acceptance fixtures from real-company matching."""
     employee_number = str(getattr(employee, "employee_number", "") or "")
     display_name = str(getattr(employee, "display_name", "") or "")
-    return employee_number.startswith("DEMO-") or employee_number == "DEMO0001" or (
-        employee_number == "EMP-0005" and display_name.startswith("Disposable Beta")
+    return (
+        employee_number.startswith("DEMO-")
+        or employee_number == "DEMO0001"
+        or (
+            employee_number == "EMP-0005" and display_name.startswith("Disposable Beta")
+        )
     )
 
 
@@ -268,17 +272,19 @@ def build_plan(
         if len(candidates) > 1 and pay_dates:
             first_pay_date = min(pay_dates)
             last_pay_date = max(pay_dates)
+            def employment_overlaps(item: Employee) -> bool:
+                hire_date = cast(date | None, getattr(item, "hire_date", None))
+                termination_date = cast(
+                    date | None, getattr(item, "termination_date", None)
+                )
+                return (hire_date is None or hire_date <= last_pay_date) and (
+                    termination_date is None or termination_date >= first_pay_date
+                )
+
             employment_candidates = [
                 item
                 for item in candidates
-                if (
-                    getattr(item, "hire_date", None) is None
-                    or item.hire_date <= last_pay_date
-                )
-                and (
-                    getattr(item, "termination_date", None) is None
-                    or item.termination_date >= first_pay_date
-                )
+                if employment_overlaps(item)
             ]
             if len(employment_candidates) == 1:
                 candidates = employment_candidates
@@ -481,68 +487,75 @@ async def apply_plan(
 ) -> dict[str, object]:
     identity_ids: dict[str, UUID] = {}
     created_identities = created_paychecks = 0
-    for item in plan.identities:
-        row = await session.scalar(
+    for identity_plan in plan.identities:
+        identity_row = await session.scalar(
             select(HistoricalPayrollIdentity).where(
                 HistoricalPayrollIdentity.company_id == company_id,
                 HistoricalPayrollIdentity.source_system
                 == "QBO_MANUAL_PAYCHECK_HISTORY",
-                HistoricalPayrollIdentity.source_identity == item.source_identity,
+                HistoricalPayrollIdentity.source_identity
+                == identity_plan.source_identity,
             )
         )
-        if row is None:
-            row = HistoricalPayrollIdentity(
-                id=uuid5(NAMESPACE, f"{company_id}:identity:{item.source_identity}"),
+        if identity_row is None:
+            identity_row = HistoricalPayrollIdentity(
+                id=uuid5(
+                    NAMESPACE, f"{company_id}:identity:{identity_plan.source_identity}"
+                ),
                 company_id=company_id,
                 source_system="QBO_MANUAL_PAYCHECK_HISTORY",
-                **item.__dict__,
+                **identity_plan.__dict__,
             )
-            session.add(row)
+            session.add(identity_row)
             created_identities += 1
-        elif row.evidence_digest != item.evidence_digest:
+        elif identity_row.evidence_digest != identity_plan.evidence_digest:
             raise ValueError("historical_payroll_identity_evidence_drift")
         else:
-            row.native_employee_id = item.native_employee_id
-            row.resolution_state = item.resolution_state
-            row.resolution_reason = item.resolution_reason
-            row.paycheck_count = item.paycheck_count
-            row.aggregate_gross_wages = item.aggregate_gross_wages
-            row.aggregate_net_wages = item.aggregate_net_wages
-            row.gross_wages_2026 = item.gross_wages_2026
-            row.net_wages_2026 = item.net_wages_2026
-            row.employee_taxes = item.employee_taxes
-            row.employer_taxes = item.employer_taxes
-            row.deductions = item.deductions
-            row.ytd_totals = item.ytd_totals
-            row.reconciliation_evidence = item.reconciliation_evidence
-        identity_ids[item.source_identity] = row.id
+            identity_row.native_employee_id = identity_plan.native_employee_id
+            identity_row.resolution_state = identity_plan.resolution_state
+            identity_row.resolution_reason = identity_plan.resolution_reason
+            identity_row.paycheck_count = identity_plan.paycheck_count
+            identity_row.aggregate_gross_wages = identity_plan.aggregate_gross_wages
+            identity_row.aggregate_net_wages = identity_plan.aggregate_net_wages
+            identity_row.gross_wages_2026 = identity_plan.gross_wages_2026
+            identity_row.net_wages_2026 = identity_plan.net_wages_2026
+            identity_row.employee_taxes = identity_plan.employee_taxes
+            identity_row.employer_taxes = identity_plan.employer_taxes
+            identity_row.deductions = identity_plan.deductions
+            identity_row.ytd_totals = cast(
+                dict[str, object] | None, identity_plan.ytd_totals
+            )
+            identity_row.reconciliation_evidence = identity_plan.reconciliation_evidence
+        identity_ids[identity_plan.source_identity] = identity_row.id
 
-    for item in plan.paychecks:
-        row = await session.scalar(
+    for paycheck_plan in plan.paychecks:
+        paycheck_row = await session.scalar(
             select(HistoricalPaycheck).where(
                 HistoricalPaycheck.company_id == company_id,
-                HistoricalPaycheck.source_identity == item.source_identity,
+                HistoricalPaycheck.source_identity == paycheck_plan.source_identity,
             )
         )
-        if row is None:
-            row = HistoricalPaycheck(
-                id=uuid5(NAMESPACE, f"{company_id}:paycheck:{item.source_identity}"),
+        if paycheck_row is None:
+            paycheck_row = HistoricalPaycheck(
+                id=uuid5(
+                    NAMESPACE, f"{company_id}:paycheck:{paycheck_plan.source_identity}"
+                ),
                 company_id=company_id,
-                historical_identity_id=identity_ids[item.identity_source],
+                historical_identity_id=identity_ids[paycheck_plan.identity_source],
                 limitations=LIMITATIONS,
                 **{
                     key: value
-                    for key, value in item.__dict__.items()
+                    for key, value in paycheck_plan.__dict__.items()
                     if key != "identity_source"
                 },
             )
-            session.add(row)
+            session.add(paycheck_row)
             created_paychecks += 1
-        elif row.migration_digest != item.migration_digest:
+        elif paycheck_row.migration_digest != paycheck_plan.migration_digest:
             raise ValueError("historical_paycheck_evidence_drift")
         else:
-            row.historical_identity_id = identity_ids[item.identity_source]
-            row.native_employee_id = item.native_employee_id
+            paycheck_row.historical_identity_id = identity_ids[paycheck_plan.identity_source]
+            paycheck_row.native_employee_id = paycheck_plan.native_employee_id
     await session.flush()
     return {
         "identities": len(plan.identities),

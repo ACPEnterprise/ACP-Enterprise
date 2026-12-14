@@ -179,11 +179,10 @@ export function PayrollRoute() {
       <Alert variant={nativeReady ? "success" : "warning"} title={nativeReady ? "Native Payroll evidence available" : "NATIVE CALCULATION NOT READY"}>
         {nativeReady ? "Native Payroll results are available for the reported run state." : "Complete the approved policy, employee, time, compensation, and tax evidence before native calculation can proceed."} {canReadCutover && <><Link className="ml-1 font-semibold underline" onClick={handleSectionLinkClick} to="/payroll#manual-bridge-payroll">Record reviewed manual payroll</Link> is available for an owner-reviewed external calculation.</>}
       </Alert>
-      {!effectivePayPeriodId && (
-        <Card id="payroll-first-run-start">
+      <Card id="payroll-first-run-start">
           <CardHeader>
-            <CardTitle>First Payroll: start here</CardTitle>
-            <CardDescription>Complete these steps in order. Each step reads the Company’s current authority and updates readiness; no Payroll is calculated or paid from setup.</CardDescription>
+            <CardTitle>{effectivePayPeriodId ? "Payroll setup and readiness" : "First Payroll: start here"}</CardTitle>
+            <CardDescription>Complete or review these steps in order. Each step reads the Company’s current authority and updates readiness; no Payroll is calculated or paid from setup.</CardDescription>
           </CardHeader>
           <CardContent>
             <ol className="grid gap-3 text-sm md:grid-cols-2">
@@ -195,7 +194,6 @@ export function PayrollRoute() {
             </ol>
           </CardContent>
         </Card>
-      )}
       <section aria-label="Payroll status" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card><CardHeader><CardTitle>Status</CardTitle><CardDescription>Current governed Payroll state</CardDescription></CardHeader><CardContent className="text-xl font-bold">{workflowStatus}</CardContent></Card>
         <Card><CardHeader><CardTitle>Employees</CardTitle><CardDescription>Included and requiring attention</CardDescription></CardHeader><CardContent className="text-xl font-bold">{Object.values(value.member_dispositions).reduce((sum, count) => sum + count, 0)} <span className="text-sm font-normal text-content-muted">({value.blocker_count} attention)</span></CardContent></Card>

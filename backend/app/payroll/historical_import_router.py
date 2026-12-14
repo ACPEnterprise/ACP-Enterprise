@@ -23,6 +23,8 @@ from app.database.session import get_database_session
 from app.payroll.contracts import canonical_digest
 from app.payroll.historical_import import (
     HistoricalPayrollImportError,
+    HistoricalPayrollPreview,
+    HistoricalPayrollPreviewRow,
     preview_historical_payroll,
 )
 from app.payroll.models import (
@@ -36,14 +38,26 @@ from app.platform.employees.models import Employee
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.dependencies import require_permission
 
-router = APIRouter(prefix="/api/v1/payroll/historical-import", tags=["Historical Payroll Import"])
+router = APIRouter(
+    prefix="/api/v1/payroll/historical-import", tags=["Historical Payroll Import"]
+)
 Session = Annotated[AsyncSession, Depends(get_database_session)]
-Read = Annotated[AuthorizationContext, Depends(require_permission(PayrollPermission.CUTOVER_READ))]
-Approve = Annotated[AuthorizationContext, Depends(require_permission(PayrollPermission.CUTOVER_APPROVE))]
+Read = Annotated[
+    AuthorizationContext, Depends(require_permission(PayrollPermission.CUTOVER_READ))
+]
+Approve = Annotated[
+    AuthorizationContext, Depends(require_permission(PayrollPermission.CUTOVER_APPROVE))
+]
 
 COMMIT_CONFIRMATION = "IMPORT_AS_PREVIOUSLY_PAID"
 
-_RECONCILIATION_FIELDS = ("gross", "net", "employee_taxes", "deductions", "employer_taxes")
+_RECONCILIATION_FIELDS = (
+    "gross",
+    "net",
+    "employee_taxes",
+    "deductions",
+    "employer_taxes",
+)
 _TAXABLE_SOURCE_KEYS = {
     "federal": "federal_taxable_wages",
     "social_security": "social_security_wages",
@@ -104,7 +118,9 @@ class HistoricalPayrollReconciliationInput(BaseModel):
     employer_taxes: Decimal = Field(ge=0)
     taxable_wages: dict[str, Decimal] = Field(default_factory=dict)
     opening_ytd_balances: dict[str, Decimal] = Field(default_factory=dict)
-    accounting_action: str = Field(pattern="^(reference_existing|prepare_internal_entry|hold)$")
+    accounting_action: str = Field(
+        pattern="^(reference_existing|prepare_internal_entry|hold)$"
+    )
     accounting_transaction_refs: list[str] = Field(default_factory=list, max_length=100)
     evidence_reference: str = Field(min_length=1, max_length=240)
 
@@ -117,12 +133,14 @@ def _iso(value: object) -> object:
     return value
 
 
-def _row_json(row: object) -> dict[str, object]:
+def _row_json(row: HistoricalPayrollPreviewRow) -> dict[str, object]:
     value = asdict(row)
     return {key: _iso(item) for key, item in value.items()}
 
 
-def _preview_payload(preview: object, batch_id: UUID) -> dict[str, object]:
+def _preview_payload(
+    preview: HistoricalPayrollPreview, batch_id: UUID
+) -> dict[str, object]:
     return {
         "batch_id": str(batch_id),
         "contract_version": "historical-payroll-import/v1",
@@ -135,7 +153,8 @@ def _preview_payload(preview: object, batch_id: UUID) -> dict[str, object]:
         "existing_overlap_count": preview.existing_overlap_count,
         "preview_digest": preview.preview_digest,
         "period_totals": [
-            {key: _iso(value) for key, value in item.items()} for item in preview.period_totals
+            {key: _iso(value) for key, value in item.items()}
+            for item in preview.period_totals
         ],
         "employee_totals": [dict(item) for item in preview.employee_totals],
         "rows": [_row_json(row) for row in preview.rows],
@@ -147,18 +166,27 @@ def _money_from_payload(value: object) -> Decimal | None:
     if value is None or str(value).strip() == "":
         return None
     try:
-        return Decimal(str(value).replace(",", "").replace("$", "")).quantize(Decimal("0.01"))
+        return Decimal(str(value).replace(",", "").replace("$", "")).quantize(
+            Decimal("0.01")
+        )
     except (InvalidOperation, ValueError):
         return None
 
 
 def _known_total(values: list[Decimal | None]) -> tuple[Decimal | None, int]:
     unknown = sum(value is None for value in values)
-    return (None if unknown else sum(values, Decimal(0)).quantize(Decimal("0.01")), unknown)
+    known_values = [value for value in values if value is not None]
+    return (
+        None if unknown else sum(known_values, Decimal(0)).quantize(Decimal("0.01")),
+        unknown,
+    )
 
 
-def _decimal_json(values: dict[str, Decimal | None]) -> dict[str, str]:
-    return {key: ("UNKNOWN" if value is None else str(value)) for key, value in values.items()}
+def _decimal_json(values: dict[str, Decimal | None]) -> dict[str, object]:
+    return {
+        key: ("UNKNOWN" if value is None else str(value))
+        for key, value in values.items()
+    }
 
 
 @router.post("/preview", status_code=status.HTTP_201_CREATED)
@@ -170,35 +198,61 @@ async def preview_import(
 ) -> dict[str, object]:
     content = await file.read()
     if not content:
-        raise HTTPException(status_code=400, detail="historical payroll source is empty")
+        raise HTTPException(
+            status_code=400, detail="historical payroll source is empty"
+        )
     if len(content) > 50 * 1024 * 1024:
-        raise HTTPException(status_code=413, detail="historical payroll source exceeds 50 MiB")
+        raise HTTPException(
+            status_code=413, detail="historical payroll source exceeds 50 MiB"
+        )
     requested_mapping: dict[str, str] | None = None
     if column_mapping:
         try:
             requested_mapping = json.loads(column_mapping)
         except json.JSONDecodeError as error:
-            raise HTTPException(status_code=400, detail="column_mapping must be valid JSON") from error
-        if not isinstance(requested_mapping, dict) or not all(isinstance(key, str) and isinstance(value, str) for key, value in requested_mapping.items()):
-            raise HTTPException(status_code=400, detail="column_mapping must map canonical names to source headers")
+            raise HTTPException(
+                status_code=400, detail="column_mapping must be valid JSON"
+            ) from error
+        if not isinstance(requested_mapping, dict) or not all(
+            isinstance(key, str) and isinstance(value, str)
+            for key, value in requested_mapping.items()
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="column_mapping must map canonical names to source headers",
+            )
 
     employees = (
-        await session.execute(
-            select(Employee).where(Employee.company_id == authorization.company.id).order_by(Employee.display_name)
+        (
+            await session.execute(
+                select(Employee)
+                .where(Employee.company_id == authorization.company.id)
+                .order_by(Employee.display_name)
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     employee_rows = [
-        {"id": str(employee.id), "employee_number": employee.employee_number, "display_name": employee.display_name}
+        {
+            "id": str(employee.id),
+            "employee_number": employee.employee_number,
+            "display_name": employee.display_name,
+        }
         for employee in employees
     ]
     existing_rows = (
-        await session.execute(
-            select(HistoricalPayrollImportRow).where(
-                HistoricalPayrollImportRow.company_id == authorization.company.id,
-                HistoricalPayrollImportRow.status == "COMMITTED",
+        (
+            await session.execute(
+                select(HistoricalPayrollImportRow).where(
+                    HistoricalPayrollImportRow.company_id == authorization.company.id,
+                    HistoricalPayrollImportRow.status == "COMMITTED",
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     existing_records: list[dict[str, object]] = [
         {
             "employee_id": str(row.employee_id) if row.employee_id else None,
@@ -210,13 +264,21 @@ async def preview_import(
         for row in existing_rows
     ]
     historical_rows = (
-        await session.execute(
-            select(HistoricalPaycheck).where(HistoricalPaycheck.company_id == authorization.company.id)
+        (
+            await session.execute(
+                select(HistoricalPaycheck).where(
+                    HistoricalPaycheck.company_id == authorization.company.id
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     existing_records.extend(
         {
-            "employee_id": str(row.native_employee_id) if row.native_employee_id else row.source_identity,
+            "employee_id": str(row.native_employee_id)
+            if row.native_employee_id
+            else row.source_identity,
             "pay_date": row.pay_date.isoformat() if row.pay_date else None,
             "check_number": row.reference,
             "gross": str(row.gross_wages) if row.gross_wages is not None else None,
@@ -277,7 +339,9 @@ async def preview_import(
                 errors=list(item.errors),
                 source_reference=item.source_reference,
                 supporting_document=item.supporting_document,
-                source_payload={key: _iso(value) for key, value in item.source_payload.items()},
+                source_payload={
+                    key: _iso(value) for key, value in item.source_payload.items()
+                },
             )
         )
     await session.commit()
@@ -291,24 +355,46 @@ async def create_manual_draft(
     session: Session,
 ) -> dict[str, object]:
     """Stage a period entered directly in the UI; no file is required."""
-    if payload.period_start is None or payload.period_end is None or payload.pay_date is None:
-        raise HTTPException(status_code=422, detail="period start, period end, and pay date are required")
-    if payload.period_end < payload.period_start or payload.pay_date < payload.period_end:
-        raise HTTPException(status_code=422, detail="pay period dates are not chronological")
-    employees = (
-        await session.execute(
-            select(Employee).where(Employee.company_id == authorization.company.id)
+    if (
+        payload.period_start is None
+        or payload.period_end is None
+        or payload.pay_date is None
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="period start, period end, and pay date are required",
         )
-    ).scalars().all()
-    by_number = {employee.employee_number.casefold(): employee for employee in employees}
-    existing = (
-        await session.execute(
-            select(HistoricalPayrollImportRow).where(
-                HistoricalPayrollImportRow.company_id == authorization.company.id,
-                HistoricalPayrollImportRow.status == "COMMITTED",
+    if (
+        payload.period_end < payload.period_start
+        or payload.pay_date < payload.period_end
+    ):
+        raise HTTPException(
+            status_code=422, detail="pay period dates are not chronological"
+        )
+    employees = (
+        (
+            await session.execute(
+                select(Employee).where(Employee.company_id == authorization.company.id)
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
+    by_number = {
+        employee.employee_number.casefold(): employee for employee in employees
+    }
+    existing = (
+        (
+            await session.execute(
+                select(HistoricalPayrollImportRow).where(
+                    HistoricalPayrollImportRow.company_id == authorization.company.id,
+                    HistoricalPayrollImportRow.status == "COMMITTED",
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
     existing_keys = {
         (str(row.employee_id), row.pay_date, row.check_number, row.gross, row.net)
         for row in existing
@@ -354,7 +440,13 @@ async def create_manual_draft(
             errors.append("net_missing")
         if line.gross is not None and line.net is not None and line.net > line.gross:
             errors.append("net_exceeds_gross")
-        key = (str(employee.id) if employee else "", payload.pay_date, line.check_number, line.gross, line.net)
+        key = (
+            str(employee.id) if employee else "",
+            payload.pay_date,
+            line.check_number,
+            line.gross,
+            line.net,
+        )
         duplicate = key in existing_keys
         if duplicate:
             errors.append("duplicate_existing_payroll")
@@ -362,51 +454,107 @@ async def create_manual_draft(
         gross_values.append(line.gross)
         net_values.append(line.net)
         line_payload = line.model_dump(mode="json")
-        row_digest = canonical_digest({"source": source_sha256, "row_number": row_number, "line": line_payload})
-        tax_values = [line.federal_withholding, line.state_withholding, line.social_security, line.medicare]
-        calculated_employee_taxes = None if all(value is None for value in tax_values) else sum((value or Decimal(0) for value in tax_values), Decimal(0))
-        employee_taxes = line.employee_taxes if line.employee_taxes is not None else calculated_employee_taxes
-        if line.employee_taxes is not None and calculated_employee_taxes is not None and line.employee_taxes != calculated_employee_taxes:
+        row_digest = canonical_digest(
+            {"source": source_sha256, "row_number": row_number, "line": line_payload}
+        )
+        tax_values = [
+            line.federal_withholding,
+            line.state_withholding,
+            line.social_security,
+            line.medicare,
+        ]
+        calculated_employee_taxes = (
+            None
+            if all(value is None for value in tax_values)
+            else sum((value or Decimal(0) for value in tax_values), Decimal(0))
+        )
+        employee_taxes = (
+            line.employee_taxes
+            if line.employee_taxes is not None
+            else calculated_employee_taxes
+        )
+        if (
+            line.employee_taxes is not None
+            and calculated_employee_taxes is not None
+            and line.employee_taxes != calculated_employee_taxes
+        ):
             errors.append("employee_taxes_mismatch")
             status_value = "HELD"
         statuses.append(status_value)
-        session.add(HistoricalPayrollImportRow(
-            company_id=authorization.company.id,
-            batch_id=batch.id,
-            row_number=row_number,
-            row_digest=row_digest,
-            employee=line.employee_name or (employee.display_name if employee else line.employee_number),
-            employee_id=employee.id if employee else None,
-            period_start=payload.period_start,
-            period_end=payload.period_end,
-            pay_date=payload.pay_date,
-            check_number=line.check_number,
-            gross=line.gross,
-            net=line.net,
-            employee_taxes=employee_taxes,
-            deductions=line.deductions,
-            employer_taxes=line.employer_taxes,
-            status=status_value,
-            match_reason="employee_number_match" if employee else "unresolved_employee",
-            duplicate_of="existing-payroll" if duplicate else None,
-            errors=sorted(set(errors)),
-            source_reference=line.source_reference or payload.source_reference,
-            supporting_document=line.supporting_document,
-            source_payload={**line_payload, "period_start": payload.period_start.isoformat(), "period_end": payload.period_end.isoformat(), "pay_date": payload.pay_date.isoformat()},
-        ))
+        session.add(
+            HistoricalPayrollImportRow(
+                company_id=authorization.company.id,
+                batch_id=batch.id,
+                row_number=row_number,
+                row_digest=row_digest,
+                employee=line.employee_name
+                or (employee.display_name if employee else line.employee_number),
+                employee_id=employee.id if employee else None,
+                period_start=payload.period_start,
+                period_end=payload.period_end,
+                pay_date=payload.pay_date,
+                check_number=line.check_number,
+                gross=line.gross,
+                net=line.net,
+                employee_taxes=employee_taxes,
+                deductions=line.deductions,
+                employer_taxes=line.employer_taxes,
+                status=status_value,
+                match_reason="employee_number_match"
+                if employee
+                else "unresolved_employee",
+                duplicate_of="existing-payroll" if duplicate else None,
+                errors=sorted(set(errors)),
+                source_reference=line.source_reference or payload.source_reference,
+                supporting_document=line.supporting_document,
+                source_payload={
+                    **line_payload,
+                    "period_start": payload.period_start.isoformat(),
+                    "period_end": payload.period_end.isoformat(),
+                    "pay_date": payload.pay_date.isoformat(),
+                },
+            )
+        )
+
     def total(values: list[Decimal | None]) -> tuple[str, int]:
         unknown = sum(value is None for value in values)
-        return ("UNKNOWN" if unknown else str(sum(values, Decimal(0)).quantize(Decimal("0.01"))), unknown)
-    batch.counts = {"source_rows": len(statuses), "ready": statuses.count("READY"), "held": statuses.count("HELD"), "duplicates": statuses.count("DUPLICATE")}
+        known_values = [value for value in values if value is not None]
+        return (
+            "UNKNOWN"
+            if unknown
+            else str(sum(known_values, Decimal(0)).quantize(Decimal("0.01"))),
+            unknown,
+        )
+
+    batch.counts = {
+        "source_rows": len(statuses),
+        "ready": statuses.count("READY"),
+        "held": statuses.count("HELD"),
+        "duplicates": statuses.count("DUPLICATE"),
+    }
     gross_total, gross_unknown = total(gross_values)
     net_total, net_unknown = total(net_values)
-    batch.source_totals = {"gross": gross_total, "gross_unknown_rows": gross_unknown, "net": net_total, "net_unknown_rows": net_unknown}
+    batch.source_totals = {
+        "gross": gross_total,
+        "gross_unknown_rows": gross_unknown,
+        "net": net_total,
+        "net_unknown_rows": net_unknown,
+    }
     await session.commit()
-    return {"batch_id": str(batch.id), "status": batch.status, "entry_mode": "manual", "counts": batch.counts, "source_totals": batch.source_totals, "message": "Draft saved; no payroll or payment was created."}
+    return {
+        "batch_id": str(batch.id),
+        "status": batch.status,
+        "entry_mode": "manual",
+        "counts": batch.counts,
+        "source_totals": batch.source_totals,
+        "message": "Draft saved; no payroll or payment was created.",
+    }
 
 
 @router.get("/batches/{batch_id}")
-async def get_import_batch(batch_id: UUID, authorization: Read, session: Session) -> dict[str, object]:
+async def get_import_batch(
+    batch_id: UUID, authorization: Read, session: Session
+) -> dict[str, object]:
     batch = await session.scalar(
         select(HistoricalPayrollImportBatch).where(
             HistoricalPayrollImportBatch.id == batch_id,
@@ -414,14 +562,23 @@ async def get_import_batch(batch_id: UUID, authorization: Read, session: Session
         )
     )
     if batch is None:
-        raise HTTPException(status_code=404, detail="historical payroll import batch not found")
-    rows = (
-        await session.execute(
-            select(HistoricalPayrollImportRow)
-            .where(HistoricalPayrollImportRow.batch_id == batch.id, HistoricalPayrollImportRow.company_id == authorization.company.id)
-            .order_by(HistoricalPayrollImportRow.row_number)
+        raise HTTPException(
+            status_code=404, detail="historical payroll import batch not found"
         )
-    ).scalars().all()
+    rows = (
+        (
+            await session.execute(
+                select(HistoricalPayrollImportRow)
+                .where(
+                    HistoricalPayrollImportRow.batch_id == batch.id,
+                    HistoricalPayrollImportRow.company_id == authorization.company.id,
+                )
+                .order_by(HistoricalPayrollImportRow.row_number)
+            )
+        )
+        .scalars()
+        .all()
+    )
     return {
         "batch_id": str(batch.id),
         "status": batch.status,
@@ -436,7 +593,9 @@ async def get_import_batch(batch_id: UUID, authorization: Read, session: Session
                 "row_number": row.row_number,
                 "employee": row.employee,
                 "employee_id": str(row.employee_id) if row.employee_id else None,
-                "period_start": row.period_start.isoformat() if row.period_start else None,
+                "period_start": row.period_start.isoformat()
+                if row.period_start
+                else None,
                 "period_end": row.period_end.isoformat() if row.period_end else None,
                 "pay_date": row.pay_date.isoformat() if row.pay_date else None,
                 "check_number": row.check_number,
@@ -461,7 +620,10 @@ async def commit_import(
     session: Session,
 ) -> dict[str, object]:
     if payload.confirmation != COMMIT_CONFIRMATION:
-        raise HTTPException(status_code=400, detail=f"type {COMMIT_CONFIRMATION} to record previously-paid evidence")
+        raise HTTPException(
+            status_code=400,
+            detail=f"type {COMMIT_CONFIRMATION} to record previously-paid evidence",
+        )
     batch = await session.scalar(
         select(HistoricalPayrollImportBatch).where(
             HistoricalPayrollImportBatch.id == batch_id,
@@ -469,50 +631,86 @@ async def commit_import(
         )
     )
     if batch is None:
-        raise HTTPException(status_code=404, detail="historical payroll import batch not found")
+        raise HTTPException(
+            status_code=404, detail="historical payroll import batch not found"
+        )
     if batch.status == "committed":
-        return {"batch_id": str(batch.id), "status": batch.status, "replayed": True, "payments_created": 0}
+        return {
+            "batch_id": str(batch.id),
+            "status": batch.status,
+            "replayed": True,
+            "payments_created": 0,
+        }
     if batch.status not in {"draft", "preview_ready"}:
-        raise HTTPException(status_code=409, detail="only a draft or preview-ready batch can be committed")
+        raise HTTPException(
+            status_code=409,
+            detail="only a draft or preview-ready batch can be committed",
+        )
     await session.execute(
         text("SELECT pg_advisory_xact_lock(hashtextextended(:identity, 0))"),
         {"identity": f"historical-payroll-import:{authorization.company.id}"},
     )
     rows = (
-        await session.execute(
-            select(HistoricalPayrollImportRow).where(
-                HistoricalPayrollImportRow.batch_id == batch.id,
-                HistoricalPayrollImportRow.company_id == authorization.company.id,
+        (
+            await session.execute(
+                select(HistoricalPayrollImportRow).where(
+                    HistoricalPayrollImportRow.batch_id == batch.id,
+                    HistoricalPayrollImportRow.company_id == authorization.company.id,
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     committed_rows = (
-        await session.execute(
-            select(HistoricalPayrollImportRow).where(
-                HistoricalPayrollImportRow.company_id == authorization.company.id,
-                HistoricalPayrollImportRow.status == "COMMITTED",
-                HistoricalPayrollImportRow.batch_id != batch.id,
+        (
+            await session.execute(
+                select(HistoricalPayrollImportRow).where(
+                    HistoricalPayrollImportRow.company_id == authorization.company.id,
+                    HistoricalPayrollImportRow.status == "COMMITTED",
+                    HistoricalPayrollImportRow.batch_id != batch.id,
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     historical_rows = (
-        await session.execute(
-            select(HistoricalPaycheck).where(HistoricalPaycheck.company_id == authorization.company.id)
+        (
+            await session.execute(
+                select(HistoricalPaycheck).where(
+                    HistoricalPaycheck.company_id == authorization.company.id
+                )
+            )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     existing_keys = {
         (str(row.employee_id or ""), row.pay_date, row.check_number, row.gross, row.net)
         for row in committed_rows
     }
     existing_keys.update(
-        (str(row.native_employee_id or row.source_identity or ""), row.pay_date, row.reference, row.gross_wages, row.net_wages)
+        (
+            str(row.native_employee_id or row.source_identity or ""),
+            row.pay_date,
+            row.reference,
+            row.gross_wages,
+            row.net_wages,
+        )
         for row in historical_rows
     )
     seen_keys: set[tuple[object, ...]] = set()
     for row in rows:
         if row.status != "READY":
             continue
-        key = (str(row.employee_id or ""), row.pay_date, row.check_number, row.gross, row.net)
+        key = (
+            str(row.employee_id or ""),
+            row.pay_date,
+            row.check_number,
+            row.gross,
+            row.net,
+        )
         if key in existing_keys or key in seen_keys:
             row.status = "DUPLICATE"
             row.duplicate_of = "commit-time-existing-payroll"
@@ -520,7 +718,10 @@ async def commit_import(
             seen_keys.add(key)
     held = [row.row_number for row in rows if row.status == "HELD"]
     if held:
-        raise HTTPException(status_code=409, detail={"message": "resolve held rows before commit", "rows": held})
+        raise HTTPException(
+            status_code=409,
+            detail={"message": "resolve held rows before commit", "rows": held},
+        )
     for row in rows:
         if row.status == "READY":
             row.status = "COMMITTED"
@@ -558,19 +759,29 @@ async def reconcile_import(
         )
     )
     if batch is None:
-        raise HTTPException(status_code=409, detail="commit the previously-paid historical evidence before reconciliation")
+        raise HTTPException(
+            status_code=409,
+            detail="commit the previously-paid historical evidence before reconciliation",
+        )
     rows = (
-        await session.execute(
-            select(HistoricalPayrollImportRow).where(
-                HistoricalPayrollImportRow.batch_id == batch_id,
-                HistoricalPayrollImportRow.company_id == authorization.company.id,
-                HistoricalPayrollImportRow.employee_id == payload.employee_id,
-                HistoricalPayrollImportRow.status == "COMMITTED",
+        (
+            await session.execute(
+                select(HistoricalPayrollImportRow).where(
+                    HistoricalPayrollImportRow.batch_id == batch_id,
+                    HistoricalPayrollImportRow.company_id == authorization.company.id,
+                    HistoricalPayrollImportRow.employee_id == payload.employee_id,
+                    HistoricalPayrollImportRow.status == "COMMITTED",
+                )
             )
         )
-    ).scalars().all()
+        .scalars()
+        .all()
+    )
     if not rows:
-        raise HTTPException(status_code=404, detail="no committed historical rows exist for this employee")
+        raise HTTPException(
+            status_code=404,
+            detail="no committed historical rows exist for this employee",
+        )
 
     source_totals: dict[str, Decimal | None] = {}
     unresolved: list[str] = []
@@ -581,7 +792,9 @@ async def reconcile_import(
             unresolved.append(f"{field}_unknown_in_source:{unknown}")
     source_taxable: dict[str, Decimal | None] = {}
     for category, source_key in _TAXABLE_SOURCE_KEYS.items():
-        values = [_money_from_payload(row.source_payload.get(source_key)) for row in rows]
+        values = [
+            _money_from_payload(row.source_payload.get(source_key)) for row in rows
+        ]
         total, unknown = _known_total(values)
         source_taxable[category] = total
         if unknown or not any(value is not None for value in values):
@@ -603,28 +816,42 @@ async def reconcile_import(
         if source is None:
             unresolved.append(f"taxable_wages_{category}_unavailable")
         elif source != requested:
-            mismatches.append(f"taxable_wages_{category}: source={source} submitted={requested}")
+            mismatches.append(
+                f"taxable_wages_{category}: source={source} submitted={requested}"
+            )
     if not payload.taxable_wages:
         unresolved.append("taxable_wages_not_provided")
     if not payload.opening_ytd_balances:
         unresolved.append("opening_ytd_balances_not_provided")
-    if payload.accounting_action == "reference_existing" and not payload.accounting_transaction_refs:
+    if (
+        payload.accounting_action == "reference_existing"
+        and not payload.accounting_transaction_refs
+    ):
         unresolved.append("existing_accounting_transaction_reference_required")
     status_value = "held" if unresolved or mismatches else "reviewed"
-    source_json = {**_decimal_json(source_totals), "row_count": str(len(rows))}
+    source_json: dict[str, object] = {
+        **_decimal_json(source_totals),
+        "row_count": str(len(rows)),
+    }
     taxable_json = _decimal_json(source_taxable)
-    requested_json = {key: str(value) for key, value in requested_totals.items()}
-    opening_json = {key: str(value) for key, value in payload.opening_ytd_balances.items()}
-    evidence_digest = canonical_digest({
-        "batch_id": str(batch_id),
-        "employee_id": str(payload.employee_id),
-        "source_totals": source_json,
-        "source_taxable_wages": taxable_json,
-        "reconciled_totals": requested_json,
-        "opening_ytd_balances": opening_json,
-        "accounting_transaction_refs": payload.accounting_transaction_refs,
-        "evidence_reference": payload.evidence_reference,
-    })
+    requested_json: dict[str, object] = {
+        key: str(value) for key, value in requested_totals.items()
+    }
+    opening_json: dict[str, object] = {
+        key: str(value) for key, value in payload.opening_ytd_balances.items()
+    }
+    evidence_digest = canonical_digest(
+        {
+            "batch_id": str(batch_id),
+            "employee_id": str(payload.employee_id),
+            "source_totals": source_json,
+            "source_taxable_wages": taxable_json,
+            "reconciled_totals": requested_json,
+            "opening_ytd_balances": opening_json,
+            "accounting_transaction_refs": payload.accounting_transaction_refs,
+            "evidence_reference": payload.evidence_reference,
+        }
+    )
     reconciliation = await session.scalar(
         select(HistoricalPayrollReconciliation).where(
             HistoricalPayrollReconciliation.company_id == authorization.company.id,
@@ -679,9 +906,18 @@ async def approve_reconciliation(
         )
     )
     if reconciliation is None:
-        raise HTTPException(status_code=404, detail="historical payroll reconciliation not found")
-    if reconciliation.status != "reviewed" or reconciliation.unresolved_fields or reconciliation.mismatch_details:
-        raise HTTPException(status_code=409, detail="only a fully matched reconciliation can be approved")
+        raise HTTPException(
+            status_code=404, detail="historical payroll reconciliation not found"
+        )
+    if (
+        reconciliation.status != "reviewed"
+        or reconciliation.unresolved_fields
+        or reconciliation.mismatch_details
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="only a fully matched reconciliation can be approved",
+        )
     reconciliation.status = "reconciled"
     reconciliation.approved_by_user_id = authorization.user.id
     reconciliation.approved_at = datetime.now(timezone.utc)
@@ -691,7 +927,9 @@ async def approve_reconciliation(
         "reconciliation_id": str(reconciliation.id),
         "status": "reconciled",
         "opening_ytd_balances_ready": True,
-        "accounting_entries_prepared": 1 if reconciliation.accounting_action == "prepare_internal_entry" else 0,
+        "accounting_entries_prepared": 1
+        if reconciliation.accounting_action == "prepare_internal_entry"
+        else 0,
         "accounting_entries_posted": 0,
         "native_payroll_inputs_changed": 0,
         "payment_execution": "disabled",
@@ -729,7 +967,9 @@ async def resolve_import_row(
         )
     )
     if employee is None:
-        raise HTTPException(status_code=422, detail="employee number was not found in this Company")
+        raise HTTPException(
+            status_code=422, detail="employee number was not found in this Company"
+        )
     duplicate = await session.scalar(
         select(HistoricalPayrollImportRow.row_number).where(
             HistoricalPayrollImportRow.company_id == authorization.company.id,
@@ -742,14 +982,33 @@ async def resolve_import_row(
             HistoricalPayrollImportRow.net == row.net,
         )
     )
-    errors = [error for error in row.errors if error not in {"employee_unmatched", "employee_match_ambiguous"}]
+    errors = [
+        error
+        for error in row.errors
+        if error not in {"employee_unmatched", "employee_match_ambiguous"}
+    ]
     row.employee_id = employee.id
     row.match_reason = "authorized_employee_number_match"
     row.errors = sorted(set(errors))
     row.duplicate_of = f"row:{duplicate}" if duplicate else None
     row.status = "DUPLICATE" if duplicate else ("READY" if not row.errors else "HELD")
     history = list(row.resolution_history or [])
-    history.append({"actor_user_id": str(authorization.user.id), "at": datetime.now(timezone.utc).isoformat(), "employee_id": str(employee.id), "employee_number": employee.employee_number, "reason": payload.reason})
+    history.append(
+        {
+            "actor_user_id": str(authorization.user.id),
+            "at": datetime.now(timezone.utc).isoformat(),
+            "employee_id": str(employee.id),
+            "employee_number": employee.employee_number,
+            "reason": payload.reason,
+        }
+    )
     row.resolution_history = history
     await session.commit()
-    return {"batch_id": str(batch_id), "row_number": row_number, "employee_id": str(employee.id), "status": row.status, "errors": row.errors, "duplicate_of": row.duplicate_of}
+    return {
+        "batch_id": str(batch_id),
+        "row_number": row_number,
+        "employee_id": str(employee.id),
+        "status": row.status,
+        "errors": row.errors,
+        "duplicate_of": row.duplicate_of,
+    }

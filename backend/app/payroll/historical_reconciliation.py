@@ -57,7 +57,11 @@ class OpeningAuthorityError(HistoricalReconciliationError):
 
 
 def normalize_text(value: object) -> str:
-    text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode()
+    text = (
+        unicodedata.normalize("NFKD", str(value or ""))
+        .encode("ascii", "ignore")
+        .decode()
+    )
     return " ".join(_IDENTIFIER_RE.sub(" ", text.casefold()).split())
 
 
@@ -123,7 +127,9 @@ class SourcePayrollRow:
 
     def __post_init__(self) -> None:
         if not self.source_system.strip() or not self.source_record_id.strip():
-            raise HistoricalReconciliationError("source system and source record ID are required")
+            raise HistoricalReconciliationError(
+                "source system and source record ID are required"
+            )
         if self.period_end < self.period_start:
             raise HistoricalReconciliationError("pay period is reversed")
         if self.pay_date < self.period_end:
@@ -187,7 +193,8 @@ def match_employee_identity(
             identifier
             for identifier in row_identifiers
             if any(
-                candidate.employee_id == candidate_id and identifier in candidate.identifiers()
+                candidate.employee_id == candidate_id
+                and identifier in candidate.identifiers()
                 for candidate in candidates
             )
         )
@@ -278,7 +285,8 @@ def detect_duplicates(
     decisions: list[DuplicateDecision] = []
     existing = set(existing_keys)
     for row_index, row in enumerate(rows):
-        employee_id = matches.get(row_index).employee_id if matches.get(row_index) else None
+        identity_match = matches.get(row_index)
+        employee_id = identity_match.employee_id if identity_match else None
         key = duplicate_key(row, employee_id)
         fingerprint = digest(
             {
@@ -293,11 +301,31 @@ def detect_duplicates(
         if key in seen:
             previous_index, previous_fingerprint = seen[key]
             if previous_fingerprint == fingerprint:
-                decisions.append(DuplicateDecision(row_index, "DUPLICATE", key, previous_index, "DUPLICATE_SOURCE_ROW"))
+                decisions.append(
+                    DuplicateDecision(
+                        row_index,
+                        "DUPLICATE",
+                        key,
+                        previous_index,
+                        "DUPLICATE_SOURCE_ROW",
+                    )
+                )
             else:
-                decisions.append(DuplicateDecision(row_index, "CONFLICT", key, previous_index, "DUPLICATE_KEY_CONFLICT"))
+                decisions.append(
+                    DuplicateDecision(
+                        row_index,
+                        "CONFLICT",
+                        key,
+                        previous_index,
+                        "DUPLICATE_KEY_CONFLICT",
+                    )
+                )
         elif key in existing:
-            decisions.append(DuplicateDecision(row_index, "DUPLICATE", key, None, "DUPLICATE_EXISTING_RECORD"))
+            decisions.append(
+                DuplicateDecision(
+                    row_index, "DUPLICATE", key, None, "DUPLICATE_EXISTING_RECORD"
+                )
+            )
         else:
             decisions.append(DuplicateDecision(row_index, "UNIQUE", key))
         seen.setdefault(key, (row_index, fingerprint))
@@ -318,7 +346,8 @@ def safe_total(values: Sequence[Decimal | None]) -> SafeTotal:
     unknown_count = sum(value is None for value in values)
     if unknown_count:
         return SafeTotal(None, unknown_count)
-    return SafeTotal(sum(values, Decimal(0)).quantize(Decimal("0.01")), 0)
+    known_values = [value for value in values if value is not None]
+    return SafeTotal(sum(known_values, Decimal(0)).quantize(Decimal("0.01")), 0)
 
 
 @dataclass(frozen=True)
@@ -334,7 +363,11 @@ class PeriodTotals:
 
     def as_dict(self) -> dict[str, object]:
         def render(value: SafeTotal) -> dict[str, object]:
-            return {"value": str(value.value) if value.value is not None else None, "status": value.status, "unknown_count": value.unknown_count}
+            return {
+                "value": str(value.value) if value.value is not None else None,
+                "status": value.status,
+                "unknown_count": value.unknown_count,
+            }
 
         return {
             "period_start": self.period_key[0].isoformat(),
@@ -346,16 +379,22 @@ class PeriodTotals:
             "deductions": render(self.deductions),
             "employer_taxes": render(self.employer_taxes),
             "net": render(self.net),
-            "taxable_wages": {key: render(value) for key, value in sorted(self.taxable_wages.items())},
+            "taxable_wages": {
+                key: render(value) for key, value in sorted(self.taxable_wages.items())
+            },
         }
 
 
 def _period_totals(rows: Sequence[SourcePayrollRow]) -> PeriodTotals:
     if not rows:
-        raise HistoricalReconciliationError("at least one payroll source row is required")
+        raise HistoricalReconciliationError(
+            "at least one payroll source row is required"
+        )
     period_keys = {row.period_key for row in rows}
     if len(period_keys) != 1:
-        raise HistoricalReconciliationError("period reconciliation requires exactly one pay period")
+        raise HistoricalReconciliationError(
+            "period reconciliation requires exactly one pay period"
+        )
     categories = sorted({key for row in rows for key in row.taxable_wages})
     return PeriodTotals(
         next(iter(period_keys)),
@@ -365,7 +404,10 @@ def _period_totals(rows: Sequence[SourcePayrollRow]) -> PeriodTotals:
         safe_total([row.deductions for row in rows]),
         safe_total([row.employer_taxes for row in rows]),
         safe_total([row.net for row in rows]),
-        {category: safe_total([row.taxable_wages.get(category) for row in rows]) for category in categories},
+        {
+            category: safe_total([row.taxable_wages.get(category) for row in rows])
+            for category in categories
+        },
     )
 
 
@@ -396,7 +438,9 @@ def reconcile_source_to_accounting(
 ) -> tuple[AccountingFinding, ...]:
     """Compare one period's source totals with accounting evidence, preserving unknowns."""
     if any(item.period_key != source.period_key for item in accounting):
-        raise HistoricalReconciliationError("accounting evidence contains a different pay period")
+        raise HistoricalReconciliationError(
+            "accounting evidence contains a different pay period"
+        )
     amounts = {
         "gross": source.gross,
         "employee_taxes": source.employee_taxes,
@@ -411,16 +455,62 @@ def reconcile_source_to_accounting(
     findings: list[AccountingFinding] = []
     for category, source_total in amounts.items():
         accounting_total = accounting_values[category]
+        source_value = source_total.value
+        accounting_value = accounting_total.value
         if source_total.unknown_count or accounting_total.unknown_count:
-            findings.append(AccountingFinding(category, "UNKNOWN", source_total.value, accounting_total.value, None, "ACCOUNTING_RECONCILIATION_UNKNOWN"))
-        elif source_total.value is None and accounting_total.value is not None:
-            findings.append(AccountingFinding(category, "ACCOUNTING_ONLY", None, accounting_total.value, None, "SOURCE_AMOUNT_UNAVAILABLE"))
-        elif source_total.value is not None and accounting_total.value is None:
-            findings.append(AccountingFinding(category, "SOURCE_ONLY", source_total.value, None, None, "ACCOUNTING_AMOUNT_UNAVAILABLE"))
-        elif source_total.value != accounting_total.value:
-            findings.append(AccountingFinding(category, "AMOUNT_MISMATCH", source_total.value, accounting_total.value, accounting_total.value - source_total.value, "ACCOUNTING_AMOUNT_MISMATCH"))
+            findings.append(
+                AccountingFinding(
+                    category,
+                    "UNKNOWN",
+                    source_total.value,
+                    accounting_total.value,
+                    None,
+                    "ACCOUNTING_RECONCILIATION_UNKNOWN",
+                )
+            )
+        elif source_value is None:
+            findings.append(
+                AccountingFinding(
+                    category,
+                    "ACCOUNTING_ONLY",
+                    None,
+                    accounting_total.value,
+                    None,
+                    "SOURCE_AMOUNT_UNAVAILABLE",
+                )
+            )
+        elif accounting_value is None:
+            findings.append(
+                AccountingFinding(
+                    category,
+                    "SOURCE_ONLY",
+                    source_total.value,
+                    None,
+                    None,
+                    "ACCOUNTING_AMOUNT_UNAVAILABLE",
+                )
+            )
+        elif source_value != accounting_value:
+            findings.append(
+                AccountingFinding(
+                    category,
+                    "AMOUNT_MISMATCH",
+                    source_total.value,
+                    accounting_total.value,
+                    accounting_value - source_value,
+                    "ACCOUNTING_AMOUNT_MISMATCH",
+                )
+            )
         else:
-            findings.append(AccountingFinding(category, "MATCHED", source_total.value, accounting_total.value, Decimal("0.00")))
+            findings.append(
+                AccountingFinding(
+                    category,
+                    "MATCHED",
+                    source_total.value,
+                    accounting_total.value,
+                    Decimal("0.00"),
+                )
+            )
     return tuple(findings)
 
 
@@ -446,11 +536,21 @@ class OpeningYtdEvidence:
         payload = {
             "employee_id": employee_id,
             "effective_date": effective_date.isoformat(),
-            "values": {key: (str(value) if value is not None else None) for key, value in sorted(values.items())},
+            "values": {
+                key: (str(value) if value is not None else None)
+                for key, value in sorted(values.items())
+            },
             "source_reference": source_reference,
             "accountant_certification_reference": accountant_certification_reference,
         }
-        return cls(employee_id, effective_date, dict(values), source_reference, accountant_certification_reference, digest(payload))
+        return cls(
+            employee_id,
+            effective_date,
+            dict(values),
+            source_reference,
+            accountant_certification_reference,
+            digest(payload),
+        )
 
 
 @dataclass(frozen=True)
@@ -471,9 +571,16 @@ def verify_opening_authority(
     if not evidence.employee_id.strip():
         raise OpeningAuthorityError("opening employee identity is required")
     if evidence.effective_date > payroll_period_start:
-        raise OpeningAuthorityError("opening authority is after the payroll period start")
-    if not evidence.source_reference.strip() or not evidence.accountant_certification_reference.strip():
-        raise OpeningAuthorityError("source and accountant certification references are required")
+        raise OpeningAuthorityError(
+            "opening authority is after the payroll period start"
+        )
+    if (
+        not evidence.source_reference.strip()
+        or not evidence.accountant_certification_reference.strip()
+    ):
+        raise OpeningAuthorityError(
+            "source and accountant certification references are required"
+        )
     expected = OpeningYtdEvidence.create(
         employee_id=evidence.employee_id,
         effective_date=evidence.effective_date,
@@ -483,12 +590,22 @@ def verify_opening_authority(
     ).evidence_digest
     if expected != evidence.evidence_digest:
         raise OpeningAuthorityError("opening authority digest conflicts")
-    missing = [key for key in REQUIRED_OPENING_COMPONENTS if key not in evidence.values or evidence.values[key] is None]
+    missing = [
+        key
+        for key in REQUIRED_OPENING_COMPONENTS
+        if key not in evidence.values or evidence.values[key] is None
+    ]
     if missing:
-        raise OpeningAuthorityError(f"opening authority has unknown components: {', '.join(missing)}")
-    negative = [key for key, value in evidence.values.items() if value is not None and value < 0]
+        raise OpeningAuthorityError(
+            f"opening authority has unknown components: {', '.join(missing)}"
+        )
+    negative = [
+        key for key, value in evidence.values.items() if value is not None and value < 0
+    ]
     if negative:
-        raise OpeningAuthorityError(f"opening authority contains negative components: {', '.join(sorted(negative))}")
+        raise OpeningAuthorityError(
+            f"opening authority contains negative components: {', '.join(sorted(negative))}"
+        )
     return VerifiedOpeningAuthority(
         evidence.employee_id,
         evidence.effective_date,
@@ -511,7 +628,9 @@ class PeriodReconciliation:
 
     @property
     def ready_for_opening_authority(self) -> bool:
-        return not self.exceptions and all(item.state == "MATCHED" for item in self.accounting_findings)
+        return not self.exceptions and all(
+            item.state == "MATCHED" for item in self.accounting_findings
+        )
 
 
 def reconcile_period(
@@ -522,7 +641,10 @@ def reconcile_period(
     accounting: Sequence[AccountingPeriodEvidence] = (),
 ) -> PeriodReconciliation:
     source_totals = _period_totals(rows)
-    matches = tuple(match_employee_identity(row, candidates, row_index=index) for index, row in enumerate(rows))
+    matches = tuple(
+        match_employee_identity(row, candidates, row_index=index)
+        for index, row in enumerate(rows)
+    )
     duplicates = detect_duplicates(rows, matches, existing_keys=existing_duplicate_keys)
     exceptions: list[str] = []
     for match in matches:
@@ -537,7 +659,9 @@ def reconcile_period(
         if matches[index].state == "MATCHED" and duplicates[index].state == "UNIQUE"
     ]
     eligible_totals = _period_totals(eligible_rows) if eligible_rows else None
-    accounting_findings = reconcile_source_to_accounting(source_totals, accounting) if accounting else ()
+    accounting_findings = (
+        reconcile_source_to_accounting(source_totals, accounting) if accounting else ()
+    )
     for finding in accounting_findings:
         if finding.state != "MATCHED":
             exceptions.append(f"accounting:{finding.category}:{finding.exception_code}")

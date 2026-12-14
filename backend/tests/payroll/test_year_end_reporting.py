@@ -3,7 +3,6 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-
 from app.payroll.year_end_reporting import (
     YearEndPayrollSource,
     YearEndReportingEngine,
@@ -12,7 +11,9 @@ from app.payroll.year_end_reporting import (
 )
 
 
-def _source(company_id, employee_id, source_id="check-1", *, approved=True, active=True):
+def _source(
+    company_id, employee_id, source_id="check-1", *, approved=True, active=True
+):
     return YearEndPayrollSource(
         source_id=source_id,
         source_digest="a" * 64,

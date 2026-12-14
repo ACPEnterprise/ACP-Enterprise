@@ -43,8 +43,7 @@ def _payment(identity: str, amount: str, *, linked: bool = False) -> QboSourceEn
 
 def test_register_contains_every_unlinked_payment_and_preserves_hold() -> None:
     envelopes = [
-        (f"{index:064x}", _payment(str(index), "1000.00"))
-        for index in range(1, 73)
+        (f"{index:064x}", _payment(str(index), "1000.00")) for index in range(1, 73)
     ]
     envelopes.append((f"{73:064x}", _payment("73", "13414.91")))
     envelopes.append((f"{74:064x}", _payment("linked", "45.00", linked=True)))

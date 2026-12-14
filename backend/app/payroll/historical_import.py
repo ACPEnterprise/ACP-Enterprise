@@ -26,8 +26,17 @@ class HistoricalPayrollImportError(ValueError):
 
 _ALIASES: dict[str, tuple[str, ...]] = {
     "employee": ("employee", "employee name", "employee_name", "name"),
-    "employee_number": ("employee number", "employee_number", "employee id", "employee_id"),
-    "source_employee_reference": ("source employee", "source_employee", "source employee reference"),
+    "employee_number": (
+        "employee number",
+        "employee_number",
+        "employee id",
+        "employee_id",
+    ),
+    "source_employee_reference": (
+        "source employee",
+        "source_employee",
+        "source employee reference",
+    ),
     "period_start": ("period start", "period_start", "pay period start"),
     "period_end": ("period end", "period_end", "pay period end"),
     "pay_date": ("pay date", "pay_date", "payment date", "check date"),
@@ -39,11 +48,20 @@ _ALIASES: dict[str, tuple[str, ...]] = {
     "bonus": ("bonus", "bonuses"),
     "other_earnings": ("other earnings", "other_earnings"),
     "gross": ("gross", "gross pay", "gross wages", "gross_wages"),
-    "federal_withholding": ("federal withholding", "federal_withholding", "federal tax"),
+    "federal_withholding": (
+        "federal withholding",
+        "federal_withholding",
+        "federal tax",
+    ),
     "state_withholding": ("state withholding", "state_withholding", "state tax"),
     "social_security": ("social security", "social_security", "social security tax"),
     "medicare": ("medicare", "medicare tax"),
-    "employee_taxes": ("employee taxes", "employee_taxes", "employee tax", "employee tax total"),
+    "employee_taxes": (
+        "employee taxes",
+        "employee_taxes",
+        "employee tax",
+        "employee tax total",
+    ),
     "deductions": ("deductions", "other deductions", "deduction total"),
     "employer_taxes": ("employer taxes", "employer_taxes", "employer tax"),
     "federal_taxable_wages": ("federal taxable wages", "federal_taxable_wages"),
@@ -52,13 +70,42 @@ _ALIASES: dict[str, tuple[str, ...]] = {
     "state_taxable_wages": ("state taxable wages", "state_taxable_wages"),
     "net": ("net", "net pay", "net wages", "net_wages"),
     "payment_method": ("payment method", "payment_method", "method"),
-    "source_reference": ("source reference", "source_reference", "document reference", "reference"),
-    "supporting_document": ("supporting document", "supporting_document", "document", "source document"),
+    "source_reference": (
+        "source reference",
+        "source_reference",
+        "document reference",
+        "reference",
+    ),
+    "supporting_document": (
+        "supporting document",
+        "supporting_document",
+        "document",
+        "source document",
+    ),
 }
 
 _REQUIRED = ("employee", "period_start", "period_end", "pay_date", "gross", "net")
-_MONEY_FIELDS = ("salary", "commission", "bonus", "other_earnings", "gross", "federal_withholding", "state_withholding", "social_security", "medicare", "employee_taxes", "deductions", "employer_taxes", "net")
-_TAXABLE_FIELDS = ("federal_taxable_wages", "social_security_wages", "medicare_wages", "state_taxable_wages")
+_MONEY_FIELDS = (
+    "salary",
+    "commission",
+    "bonus",
+    "other_earnings",
+    "gross",
+    "federal_withholding",
+    "state_withholding",
+    "social_security",
+    "medicare",
+    "employee_taxes",
+    "deductions",
+    "employer_taxes",
+    "net",
+)
+_TAXABLE_FIELDS = (
+    "federal_taxable_wages",
+    "social_security_wages",
+    "medicare_wages",
+    "state_taxable_wages",
+)
 
 
 def _header(value: object) -> str:
@@ -66,7 +113,11 @@ def _header(value: object) -> str:
 
 
 def _name(value: object) -> str:
-    text = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode()
+    text = (
+        unicodedata.normalize("NFKD", str(value or ""))
+        .encode("ascii", "ignore")
+        .decode()
+    )
     return " ".join(re.sub(r"[^a-zA-Z0-9]+", " ", text).casefold().split())
 
 
@@ -74,9 +125,13 @@ def _money(value: object) -> Decimal | None:
     if value is None or str(value).strip() == "":
         return None
     try:
-        return Decimal(str(value).replace(",", "").replace("$", "")).quantize(Decimal("0.01"))
+        return Decimal(str(value).replace(",", "").replace("$", "")).quantize(
+            Decimal("0.01")
+        )
     except (InvalidOperation, ValueError) as error:
-        raise HistoricalPayrollImportError(f"invalid monetary value: {value!r}") from error
+        raise HistoricalPayrollImportError(
+            f"invalid monetary value: {value!r}"
+        ) from error
 
 
 def _date(value: object) -> date | None:
@@ -90,15 +145,22 @@ def _date(value: object) -> date | None:
         # reader as serial days. Convert the source value deterministically.
         try:
             serial = Decimal(text)
-            if serial == serial.to_integral_value() and Decimal(1) <= serial <= Decimal(2958465):
-                return (datetime(1899, 12, 30, tzinfo=timezone.utc) + timedelta(days=int(serial))).date()
+            if serial == serial.to_integral_value() and Decimal(1) <= serial <= Decimal(
+                2958465
+            ):
+                return (
+                    datetime(1899, 12, 30, tzinfo=timezone.utc)
+                    + timedelta(days=int(serial))
+                ).date()
         except (InvalidOperation, ValueError, OverflowError):
             pass
         raise HistoricalPayrollImportError(f"invalid date: {value!r}") from error
 
 
 def _digest(value: object) -> str:
-    return hashlib.sha256(json.dumps(value, sort_keys=True, default=str, separators=(",", ":")).encode()).hexdigest()
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, default=str, separators=(",", ":")).encode()
+    ).hexdigest()
 
 
 @dataclass(frozen=True)
@@ -140,7 +202,9 @@ class HistoricalPayrollPreview:
     preview_digest: str
 
 
-def _column_mapping(headers: Sequence[str], requested: Mapping[str, str] | None) -> dict[str, str]:
+def _column_mapping(
+    headers: Sequence[str], requested: Mapping[str, str] | None
+) -> dict[str, str]:
     normalized = {_header(header): header for header in headers}
     result: dict[str, str] = {}
     if requested:
@@ -178,25 +242,37 @@ def preview_historical_payroll(
     elif suffix in {"csv", "tsv"}:
         file_format, raw_rows = _csv_rows(content)
     else:
-        raise HistoricalPayrollImportError("supported historical Payroll files are CSV, TSV, XLSX, or XLSM")
+        raise HistoricalPayrollImportError(
+            "supported historical Payroll files are CSV, TSV, XLSX, or XLSM"
+        )
     headers = tuple(raw_rows[0].keys()) if raw_rows else ()
     mapping = _column_mapping(headers, column_mapping)
     missing = [key for key in _REQUIRED if key not in mapping]
     if missing:
-        raise HistoricalPayrollImportError(f"required columns need mapping: {', '.join(missing)}")
+        raise HistoricalPayrollImportError(
+            f"required columns need mapping: {', '.join(missing)}"
+        )
 
     by_number: dict[str, list[Mapping[str, object]]] = defaultdict(list)
     by_name: dict[str, list[Mapping[str, object]]] = defaultdict(list)
-    for employee in employees:
-        number = str(employee.get("employee_number") or "").strip().casefold()
-        name = _name(employee.get("display_name") or employee.get("name"))
+    for employee_record in employees:
+        number = str(employee_record.get("employee_number") or "").strip().casefold()
+        name = _name(
+            employee_record.get("display_name") or employee_record.get("name")
+        )
         if number:
-            by_number[number].append(employee)
+            by_number[number].append(employee_record)
         if name:
-            by_name[name].append(employee)
+            by_name[name].append(employee_record)
 
     existing_keys = {
-        (str(item.get("employee_key") or item.get("employee_id") or "").casefold(), str(item.get("pay_date") or ""), str(item.get("check_number") or "").casefold(), str(item.get("gross") or item.get("gross_wages") or ""), str(item.get("net") or item.get("net_wages") or ""))
+        (
+            str(item.get("employee_key") or item.get("employee_id") or "").casefold(),
+            str(item.get("pay_date") or ""),
+            str(item.get("check_number") or "").casefold(),
+            str(item.get("gross") or item.get("gross_wages") or ""),
+            str(item.get("net") or item.get("net_wages") or ""),
+        )
         for item in existing_records
     }
     seen: dict[tuple[str, str, str, str, str], int] = {}
@@ -204,9 +280,19 @@ def preview_historical_payroll(
     for index, raw in enumerate(raw_rows, start=2):
         employee = (_value(raw, mapping, "employee") or "").strip()
         employee_number = (_value(raw, mapping, "employee_number") or "").strip()
-        employee_ref = (_value(raw, mapping, "source_employee_reference") or "").strip() or None
-        matches = by_number.get(employee_number.casefold(), []) if employee_number else by_name.get(_name(employee), [])
-        matched_id = str(matches[0].get("id")) if len(matches) == 1 and matches[0].get("id") else None
+        employee_ref = (
+            _value(raw, mapping, "source_employee_reference") or ""
+        ).strip() or None
+        matches = (
+            by_number.get(employee_number.casefold(), [])
+            if employee_number
+            else by_name.get(_name(employee), [])
+        )
+        matched_id = (
+            str(matches[0].get("id"))
+            if len(matches) == 1 and matches[0].get("id")
+            else None
+        )
         errors: list[str] = []
         if not employee:
             errors.append("employee_missing")
@@ -214,29 +300,55 @@ def preview_historical_payroll(
             errors.append("employee_match_ambiguous")
         if not matches:
             errors.append("employee_unmatched")
-        parsed: dict[str, object] = {}
-        for key in ("period_start", "period_end", "pay_date"):
+        parsed_dates: dict[str, date | None] = {}
+        for field_name in ("period_start", "period_end", "pay_date"):
             try:
-                parsed[key] = _date(_value(raw, mapping, key))
+                parsed_dates[field_name] = _date(
+                    _value(raw, mapping, field_name)
+                )
             except HistoricalPayrollImportError:
-                errors.append(f"{key}_invalid")
-                parsed[key] = None
-        for key in (*_MONEY_FIELDS, *_TAXABLE_FIELDS):
+                errors.append(f"{field_name}_invalid")
+                parsed_dates[field_name] = None
+        parsed_money: dict[str, Decimal | None] = {}
+        for field_name in (*_MONEY_FIELDS, *_TAXABLE_FIELDS):
             try:
-                parsed[key] = _money(_value(raw, mapping, key))
+                parsed_money[field_name] = _money(
+                    _value(raw, mapping, field_name)
+                )
             except HistoricalPayrollImportError:
-                errors.append(f"{key}_invalid")
-                parsed[key] = None
-        if parsed["period_start"] is None: errors.append("period_start_missing")
-        if parsed["period_end"] is None: errors.append("period_end_missing")
-        if parsed["pay_date"] is None: errors.append("pay_date_missing")
-        if parsed["gross"] is None: errors.append("gross_missing")
-        if parsed["net"] is None: errors.append("net_missing")
-        if parsed["period_start"] and parsed["period_end"] and parsed["period_end"] < parsed["period_start"]: errors.append("period_reversed")
-        if parsed["pay_date"] and parsed["period_end"] and parsed["pay_date"] < parsed["period_end"]: errors.append("pay_date_before_period_end")
-        if parsed["gross"] is not None and parsed["net"] is not None and parsed["net"] > parsed["gross"]: errors.append("net_exceeds_gross")
-        employee_key = (matched_id or employee_ref or employee_number or _name(employee)).casefold()
-        key = (employee_key, str(parsed["pay_date"] or ""), (_value(raw, mapping, "check_number") or "").casefold(), str(parsed["gross"] or ""), str(parsed["net"] or ""))
+                errors.append(f"{field_name}_invalid")
+                parsed_money[field_name] = None
+        period_start = parsed_dates["period_start"]
+        period_end = parsed_dates["period_end"]
+        pay_date = parsed_dates["pay_date"]
+        gross = parsed_money["gross"]
+        net = parsed_money["net"]
+        if period_start is None:
+            errors.append("period_start_missing")
+        if period_end is None:
+            errors.append("period_end_missing")
+        if pay_date is None:
+            errors.append("pay_date_missing")
+        if gross is None:
+            errors.append("gross_missing")
+        if net is None:
+            errors.append("net_missing")
+        if period_start is not None and period_end is not None and period_end < period_start:
+            errors.append("period_reversed")
+        if pay_date is not None and period_end is not None and pay_date < period_end:
+            errors.append("pay_date_before_period_end")
+        if gross is not None and net is not None and net > gross:
+            errors.append("net_exceeds_gross")
+        employee_key = (
+            matched_id or employee_ref or employee_number or _name(employee)
+        ).casefold()
+        key = (
+            employee_key,
+            str(pay_date or ""),
+            (_value(raw, mapping, "check_number") or "").casefold(),
+            str(gross or ""),
+            str(net or ""),
+        )
         duplicate_of = None
         if key in seen:
             duplicate_of = f"row:{seen[key]}"
@@ -246,29 +358,147 @@ def preview_historical_payroll(
             duplicate_of = "existing-payroll"
         else:
             seen[key] = index
-        status = "READY" if not errors else ("DUPLICATE" if any(item.startswith("duplicate") for item in errors) else "HELD")
-        payload = {key: raw.get(source) for key, source in mapping.items()}
-        tax_values = [parsed.get(key) for key in ("federal_withholding", "state_withholding", "social_security", "medicare")]
-        component_taxes = None if all(value is None for value in tax_values) else sum((value or Decimal(0) for value in tax_values), Decimal(0)).quantize(Decimal("0.01"))
-        supplied_taxes = parsed.get("employee_taxes")
-        employee_taxes = supplied_taxes if supplied_taxes is not None else component_taxes
-        if supplied_taxes is not None and component_taxes is not None and supplied_taxes != component_taxes:
+        status = (
+            "READY"
+            if not errors
+            else (
+                "DUPLICATE"
+                if any(item.startswith("duplicate") for item in errors)
+                else "HELD"
+            )
+        )
+        payload = {
+            canonical: raw.get(source) for canonical, source in mapping.items()
+        }
+        tax_values = [
+            parsed_money.get(field_name)
+            for field_name in (
+                "federal_withholding",
+                "state_withholding",
+                "social_security",
+                "medicare",
+            )
+        ]
+        component_taxes = (
+            None
+            if all(value is None for value in tax_values)
+            else sum(
+                (value or Decimal(0) for value in tax_values), Decimal(0)
+            ).quantize(Decimal("0.01"))
+        )
+        supplied_taxes = parsed_money.get("employee_taxes")
+        employee_taxes = (
+            supplied_taxes if supplied_taxes is not None else component_taxes
+        )
+        if (
+            supplied_taxes is not None
+            and component_taxes is not None
+            and supplied_taxes != component_taxes
+        ):
             errors.append("employee_taxes_mismatch")
-        rows.append(HistoricalPayrollPreviewRow(index, employee, matched_id, employee_ref, parsed["period_start"], parsed["period_end"], parsed["pay_date"], (_value(raw, mapping, "check_number") or "").strip() or None, parsed["gross"], parsed["net"], employee_taxes, parsed["deductions"], parsed["employer_taxes"], status, "matched_employee" if matched_id else "unresolved_employee", duplicate_of, tuple(sorted(set(errors))), (_value(raw, mapping, "source_reference") or "").strip() or None, (_value(raw, mapping, "supporting_document") or "").strip() or None, payload, _digest(payload)))
+        rows.append(
+            HistoricalPayrollPreviewRow(
+                index,
+                employee,
+                matched_id,
+                employee_ref,
+                period_start,
+                period_end,
+                pay_date,
+                (_value(raw, mapping, "check_number") or "").strip() or None,
+                gross,
+                net,
+                employee_taxes,
+                parsed_money["deductions"],
+                parsed_money["employer_taxes"],
+                status,
+                "matched_employee" if matched_id else "unresolved_employee",
+                duplicate_of,
+                tuple(sorted(set(errors))),
+                (_value(raw, mapping, "source_reference") or "").strip() or None,
+                (_value(raw, mapping, "supporting_document") or "").strip() or None,
+                payload,
+                _digest(payload),
+            )
+        )
 
-    def total(rows_for_total: Sequence[HistoricalPayrollPreviewRow], field: str) -> tuple[str, int]:
+    def total(
+        rows_for_total: Sequence[HistoricalPayrollPreviewRow], field: str
+    ) -> tuple[str, int]:
         values = [getattr(row, field) for row in rows_for_total]
         unknown = sum(value is None for value in values)
-        known = sum((value or Decimal(0) for value in values), Decimal(0)).quantize(Decimal("0.01"))
+        known_values = [value for value in values if value is not None]
+        known = sum(known_values, Decimal(0)).quantize(Decimal("0.01"))
         return ("UNKNOWN" if unknown else str(known), unknown)
 
-    period_groups: dict[tuple[date | None, date | None, date | None], list[HistoricalPayrollPreviewRow]] = defaultdict(list)
+    period_groups: dict[
+        tuple[date | None, date | None, date | None], list[HistoricalPayrollPreviewRow]
+    ] = defaultdict(list)
     employee_groups: dict[str, list[HistoricalPayrollPreviewRow]] = defaultdict(list)
-    for row in rows: period_groups[(row.period_start, row.period_end, row.pay_date)].append(row); employee_groups[row.employee].append(row)
-    period_totals = tuple({"period_start": start, "period_end": end, "pay_date": pay_date, "rows": len(group), "gross": total(group, "gross")[0], "gross_unknown_rows": total(group, "gross")[1], "net": total(group, "net")[0], "net_unknown_rows": total(group, "net")[1], "held": sum(row.status == "HELD" for row in group), "duplicates": sum(row.status == "DUPLICATE" for row in group)} for (start, end, pay_date), group in sorted(period_groups.items(), key=lambda item: str(item[0])))
-    employee_totals = tuple({"employee": employee, "rows": len(group), "gross": total(group, "gross")[0], "gross_unknown_rows": total(group, "gross")[1], "net": total(group, "net")[0], "net_unknown_rows": total(group, "net")[1], "held": sum(row.status == "HELD" for row in group), "duplicates": sum(row.status == "DUPLICATE" for row in group)} for employee, group in sorted(employee_groups.items()))
+    for row in rows:
+        period_groups[(row.period_start, row.period_end, row.pay_date)].append(row)
+        employee_groups[row.employee].append(row)
+    period_totals = tuple(
+        {
+            "period_start": start,
+            "period_end": end,
+            "pay_date": pay_date,
+            "rows": len(group),
+            "gross": total(group, "gross")[0],
+            "gross_unknown_rows": total(group, "gross")[1],
+            "net": total(group, "net")[0],
+            "net_unknown_rows": total(group, "net")[1],
+            "held": sum(row.status == "HELD" for row in group),
+            "duplicates": sum(row.status == "DUPLICATE" for row in group),
+        }
+        for (start, end, pay_date), group in sorted(
+            period_groups.items(), key=lambda item: str(item[0])
+        )
+    )
+    employee_totals = tuple(
+        {
+            "employee": employee,
+            "rows": len(group),
+            "gross": total(group, "gross")[0],
+            "gross_unknown_rows": total(group, "gross")[1],
+            "net": total(group, "net")[0],
+            "net_unknown_rows": total(group, "net")[1],
+            "held": sum(row.status == "HELD" for row in group),
+            "duplicates": sum(row.status == "DUPLICATE" for row in group),
+        }
+        for employee, group in sorted(employee_groups.items())
+    )
     counts = Counter(row.status for row in rows)
-    counts.update({"source_rows": len(rows), "ready": counts.get("READY", 0), "held": counts.get("HELD", 0), "duplicates": counts.get("DUPLICATE", 0)})
+    counts.update(
+        {
+            "source_rows": len(rows),
+            "ready": counts.get("READY", 0),
+            "held": counts.get("HELD", 0),
+            "duplicates": counts.get("DUPLICATE", 0),
+        }
+    )
     return HistoricalPayrollPreview(
-        source_sha256=hashlib.sha256(content).hexdigest(), file_format=file_format, mapped_columns=mapping, rows=tuple(rows), period_totals=period_totals, employee_totals=employee_totals, counts=dict(counts), source_totals={"gross": total(rows, "gross")[0], "gross_unknown_rows": total(rows, "gross")[1], "net": total(rows, "net")[0], "net_unknown_rows": total(rows, "net")[1]}, existing_overlap_count=sum(row.status == "DUPLICATE" and row.duplicate_of == "existing-payroll" for row in rows), preview_digest=_digest({"source": hashlib.sha256(content).hexdigest(), "rows": [row.row_digest for row in rows]}),
+        source_sha256=hashlib.sha256(content).hexdigest(),
+        file_format=file_format,
+        mapped_columns=mapping,
+        rows=tuple(rows),
+        period_totals=period_totals,
+        employee_totals=employee_totals,
+        counts=dict(counts),
+        source_totals={
+            "gross": total(rows, "gross")[0],
+            "gross_unknown_rows": total(rows, "gross")[1],
+            "net": total(rows, "net")[0],
+            "net_unknown_rows": total(rows, "net")[1],
+        },
+        existing_overlap_count=sum(
+            row.status == "DUPLICATE" and row.duplicate_of == "existing-payroll"
+            for row in rows
+        ),
+        preview_digest=_digest(
+            {
+                "source": hashlib.sha256(content).hexdigest(),
+                "rows": [row.row_digest for row in rows],
+            }
+        ),
     )

@@ -351,9 +351,7 @@ class PayrollGrossCalculationEngine:
                     )
                 incremental_multiplier = qualified.double_time_multiplier - Decimal(1)
                 if incremental_multiplier < 0:
-                    raise GrossPayCalculationError(
-                        "double-time multiplier is invalid"
-                    )
+                    raise GrossPayCalculationError("double-time multiplier is invalid")
                 components.append(
                     GrossPayEarningComponent(
                         EarningsComponentType.OVERTIME_PREMIUM,

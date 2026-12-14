@@ -283,7 +283,10 @@ def qualify_overtime_minutes(
         value < 0 for value in daily_approved_minutes
     ):
         raise PayrollAuthorityError("daily approved minutes cannot be negative")
-    if daily_approved_minutes is not None and sum(daily_approved_minutes) != approved_hours_worked_minutes:
+    if (
+        daily_approved_minutes is not None
+        and sum(daily_approved_minutes) != approved_hours_worked_minutes
+    ):
         raise PayrollAuthorityError("daily approved minutes total mismatch")
     if (
         treatment.treatment is OvertimePremiumTreatment.COMPANY_STANDARD

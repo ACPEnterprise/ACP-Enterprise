@@ -113,7 +113,10 @@ class Florida2026ReemploymentTaxProvider:
             )
         taxable_basis = min(
             request.taxable_basis,
-            max(Decimal(0), FLORIDA_REEMPLOYMENT_WAGE_BASE - self.context.taxable_wages_ytd),
+            max(
+                Decimal(0),
+                FLORIDA_REEMPLOYMENT_WAGE_BASE - self.context.taxable_wages_ytd,
+            ),
         )
         amount = taxable_basis * self.context.employer_rate
         amount = amount.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)

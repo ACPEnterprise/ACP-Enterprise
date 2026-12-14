@@ -145,7 +145,9 @@ async def payroll_historical_paychecks(
         HistoricalPayrollImportRow.status == "COMMITTED",
     ]
     if year is not None:
-        imported_filters.append(func.extract("year", HistoricalPayrollImportRow.pay_date) == year)
+        imported_filters.append(
+            func.extract("year", HistoricalPayrollImportRow.pay_date) == year
+        )
     if employee_id is not None:
         imported_filters.append(HistoricalPayrollImportRow.employee_id == employee_id)
     imported_total = await session.scalar(
@@ -234,6 +236,7 @@ async def payroll_historical_paychecks(
         for imported, employee in imported_rows
     )
     record_rows.sort(key=lambda item: item["pay_date"] or "", reverse=True)
+
     def aggregate_record_amount(field: str) -> str:
         values = [item[field] for item in record_rows]
         if any(value is None for value in values):
