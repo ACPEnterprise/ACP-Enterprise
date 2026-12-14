@@ -5,7 +5,7 @@ from reproducible evidence. “Operational acceptance” means an authenticated
 workflow was completed through the rendered application; unit tests, API health,
 archives, and source inspection do not satisfy that field.
 
-Current checkpoint: `7bea6ec78e1327567dc7c85ca7ae6ab8e883c559`
+Current checkpoint: `567d0de723cfdab0749d16cb65332bfd310008ca`
 
 Current branch: `integration/p0-final-correction-recovery-20261127`
 
@@ -31,6 +31,7 @@ existing local environments remain unchanged.
 | Business reporting / dashboards | Mission Control, economics, Luminary and Beacon routes exist | Historical/native/source coverage must be distinguished; no unavailable-as-zero reporting | P0 | Gauss / Wegener | Existing, under review | Partial | Not deployed | Multi-period source-backed verification |
 | Company administration | Company, branch, access and policy administration exist | Tenant and permission negative tests must be included in exact-SHA packet | P0 | Gauss | Existing | Partial | Not deployed | Authenticated negative testing |
 | Permissions and security | Role, membership, RLS and fail-closed contracts exist | Reviewer qualification and hosted evidence remain external gates | P0 | Gauss / Laptop Reviewer | Existing | Partial | Not deployed | Independent security packet |
+| Beacon / Luminary / LIA intelligence | Beacon and Luminary evidence paths exist; LIA answer feedback now uses the governed backend feedback contract without business-record mutation | No exact-SHA authenticated browser demonstration yet for condition detection → analysis → explanation/action assistance | P0 | Laptop Master / intelligence lane | LIA corrected; Beacon/Luminary under review | Pending exact-SHA run | Not deployed | Synthetic commercial scenario and owner visual acceptance |
 | Historical migration / reconciliation | HCP, QBO and payroll source-backed paths exist | Source exceptions must remain quarantined and every family needs current application accessibility evidence | P0 | Laptop Master / all lanes | In progress | Partial | Not deployed | Record-level consolidated reconciliation |
 | Platform reliability / integrations | Reliability, idempotency, provider-gate and recovery contracts exist | Healthy Redis, infrastructure restore and external provider gates remain separate | P0 | Laptop Master / Gauss | Existing | Partial | Not deployed | Disposable restore and dependency evidence |
 
