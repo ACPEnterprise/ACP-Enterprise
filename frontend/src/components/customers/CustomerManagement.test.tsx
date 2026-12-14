@@ -127,6 +127,9 @@ describe("CustomerManagement", () => {
       "/customers/customer-1",
     );
     expect(screen.getByText("10 Main Street, Raleigh, NC 27601")).toBeInTheDocument();
+    expect(customerHooks.useCustomerSearch).toHaveBeenCalledWith(
+      expect.objectContaining({ sort_by: "display_name", sort_direction: "asc" }),
+    );
   });
 
   it("renders migrated and TwelveHats matches in one normal customer search", async () => {
