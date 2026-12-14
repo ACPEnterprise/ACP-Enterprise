@@ -56,7 +56,7 @@ export function SalesDemoRoute() {
   useEffect(() => {
     if (!demoReady || !activeCompany?.id || enrichmentAttemptedFor.current === activeCompany.id) return;
     enrichmentAttemptedFor.current = activeCompany.id;
-    void enrich.mutateAsync();
+    void enrich.mutateAsync().catch(() => undefined);
   }, [activeCompany?.id, demoReady, enrich]);
 
   useEffect(() => {

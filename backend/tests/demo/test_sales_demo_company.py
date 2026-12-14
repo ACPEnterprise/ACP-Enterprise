@@ -391,6 +391,23 @@ async def test_intelligence_reads_shared_enriched_golden_workflow_records():
                 margin_operation = operation
                 break
         assert margin_operation is not None
+        inventory_operation = None
+        for operation in (
+            await session.scalars(
+                select(AccountingOperation).where(
+                    AccountingOperation.company_id == provisioned.company_id,
+                    AccountingOperation.kind == "inventory_usage",
+                )
+            )
+        ).all():
+            if operation.payload.get("job_id") == str(job.id):
+                inventory_operation = operation
+                break
+        assert inventory_operation is not None
+        assert (
+            inventory_operation.payload["golden_workflow_id"]
+            == scenario.record_refs["golden_workflow_id"]
+        )
 
         beacon = await beacon_query_service.get_operational_attention_queue(
             session, context=context_value
