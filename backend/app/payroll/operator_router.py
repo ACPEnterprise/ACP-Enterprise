@@ -248,7 +248,7 @@ class PayrollPolicyInput(BaseModel):
     cutoff_rule: str = Field(min_length=1)
     required_time_approvals: int = Field(ge=1)
     compensation_authority_required: bool = True
-    decision_evidence_digest: str = Field(min_length=1)
+    decision_evidence_digest: str | None = None
     audit_reason: str = Field(min_length=1, max_length=500)
     supersedes_policy_id: UUID | None = None
 
@@ -386,6 +386,21 @@ async def payroll_policy(context: PolicyRead, session: Session) -> dict[str, obj
 async def draft_payroll_policy(
     payload: PayrollPolicyInput, context: PolicyManage, session: Session
 ) -> dict[str, object]:
+    definition = _policy_definition(payload)
+    decision_evidence_digest = payload.decision_evidence_digest or canonical_digest(
+        {
+            "contract_version": "payroll.policy.guided-submission.v1",
+            "company_id": str(context.company.id),
+            "submitted_by": str(context.user.id),
+            "policy_version": payload.policy_version,
+            "effective_start": payload.effective_start.isoformat(),
+            "effective_end": (
+                payload.effective_end.isoformat() if payload.effective_end else None
+            ),
+            "definition": definition.canonical_content(),
+            "audit_reason": payload.audit_reason.strip(),
+        }
+    )
     value = await PayrollAuthorityService().draft_policy(
         session,
         context=context,
@@ -393,8 +408,8 @@ async def draft_payroll_policy(
             policy_version=payload.policy_version,
             effective_start=payload.effective_start,
             effective_end=payload.effective_end,
-            definition=_policy_definition(payload),
-            decision_evidence_digest=payload.decision_evidence_digest,
+            definition=definition,
+            decision_evidence_digest=decision_evidence_digest,
             audit_reason=payload.audit_reason,
             supersedes_policy_id=payload.supersedes_policy_id,
         ),

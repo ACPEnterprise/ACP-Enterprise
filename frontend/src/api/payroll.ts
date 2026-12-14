@@ -262,6 +262,79 @@ export async function listOwnPayStatements(): Promise<OwnPayStatement[]> {
   return (await apiClient.get<OwnPayStatement[]>("/api/v1/payroll/me/pay-statements")).data;
 }
 
+export type HistoricalPayrollImportPreview = {
+  batch_id: string;
+  status: "draft" | "preview_ready" | "committed";
+  source_sha256: string;
+  file_format: string;
+  mapped_columns?: Record<string, string>;
+  counts: Record<string, number>;
+  source_totals: Record<string, string | number>;
+  existing_overlap_count?: number;
+  preview_digest?: string;
+  period_totals?: Array<Record<string, unknown>>;
+  employee_totals?: Array<Record<string, unknown>>;
+  rows: Array<Record<string, unknown>>;
+  commit_rule?: string;
+};
+
+export type ManualHistoricalPayrollLine = {
+  employee_number: string;
+  employee_name?: string | null;
+  check_number?: string | null;
+  regular_hours?: string | null;
+  overtime_hours?: string | null;
+  salary?: string | null;
+  commission?: string | null;
+  bonus?: string | null;
+  gross?: string | null;
+  federal_withholding?: string | null;
+  state_withholding?: string | null;
+  social_security?: string | null;
+  medicare?: string | null;
+  employee_taxes?: string | null;
+  federal_taxable_wages?: string | null;
+  social_security_wages?: string | null;
+  medicare_wages?: string | null;
+  state_taxable_wages?: string | null;
+  deductions?: string | null;
+  employer_taxes?: string | null;
+  net?: string | null;
+  source_reference?: string | null;
+  supporting_document?: string | null;
+};
+
+export async function createManualHistoricalPayrollDraft(body: { period_start: string; period_end: string; pay_date: string; source_reference: string; lines: ManualHistoricalPayrollLine[] }): Promise<Record<string, unknown>> {
+  return (await apiClient.post("/api/v1/payroll/historical-import/manual-draft", body)).data;
+}
+
+export async function getHistoricalPayrollImportBatch(batchId: string): Promise<HistoricalPayrollImportPreview> {
+  return (await apiClient.get<HistoricalPayrollImportPreview>(`/api/v1/payroll/historical-import/batches/${encodeURIComponent(batchId)}`)).data;
+}
+
+export async function previewHistoricalPayrollImport(file: File, columnMapping?: Record<string, string>): Promise<HistoricalPayrollImportPreview> {
+  const body = new FormData();
+  body.append("file", file);
+  if (columnMapping) body.append("column_mapping", JSON.stringify(columnMapping));
+  return (await apiClient.post<HistoricalPayrollImportPreview>("/api/v1/payroll/historical-import/preview", body)).data;
+}
+
+export async function commitHistoricalPayrollImport(batchId: string): Promise<Record<string, unknown>> {
+  return (await apiClient.post(`/api/v1/payroll/historical-import/batches/${encodeURIComponent(batchId)}/commit`, { confirmation: "IMPORT_AS_PREVIOUSLY_PAID" })).data;
+}
+
+export async function resolveHistoricalPayrollImportRow(batchId: string, rowNumber: number, employeeNumber: string, reason: string): Promise<{ row_number: number; employee_id: string; status: string; errors: string[] }> {
+  return (await apiClient.post(`/api/v1/payroll/historical-import/batches/${encodeURIComponent(batchId)}/rows/${rowNumber}/resolve`, { employee_number: employeeNumber, reason })).data;
+}
+
+export async function reconcileHistoricalPayrollImport(batchId: string, body: { employee_id: string; gross: string; net: string; employee_taxes: string; deductions: string; employer_taxes: string; taxable_wages: Record<string, string>; opening_ytd_balances: Record<string, string>; accounting_action: "reference_existing" | "prepare_internal_entry" | "hold"; accounting_transaction_refs: string[]; evidence_reference: string }): Promise<{ reconciliation_id: string; status: string; unresolved_fields: string[]; mismatch_details: string[] }> {
+  return (await apiClient.post(`/api/v1/payroll/historical-import/batches/${encodeURIComponent(batchId)}/reconcile`, body)).data;
+}
+
+export async function approveHistoricalPayrollReconciliation(reconciliationId: string): Promise<Record<string, unknown>> {
+  return (await apiClient.post(`/api/v1/payroll/historical-import/reconciliations/${encodeURIComponent(reconciliationId)}/approve`)).data;
+}
+
 export function ownPayStatementArtifactUrl(statementId: string): string {
   return `/api/v1/payroll/me/pay-statements/${encodeURIComponent(statementId)}/artifact`;
 }
