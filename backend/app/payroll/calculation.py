@@ -289,7 +289,18 @@ class PayrollGrossCalculationEngine:
                 worker_class_reference=compensation.worker_class_reference,
             )
             qualified = qualify_overtime_minutes(
-                time_input.total_approved_minutes, treatment
+                time_input.total_approved_minutes,
+                treatment,
+                daily_approved_minutes=tuple(
+                    sum(
+                        item.approved_duration_minutes
+                        for item in time_input.approved_entries
+                        if item.work_date == work_date
+                    )
+                    for work_date in sorted(
+                        {item.work_date for item in time_input.approved_entries}
+                    )
+                ),
             )
             evidence = (time_input.snapshot_digest, compensation.authority_digest)
             components.append(
@@ -333,6 +344,34 @@ class PayrollGrossCalculationEngine:
                         evidence,
                     )
                 )
+            if qualified.double_time_eligible_minutes:
+                if qualified.double_time_multiplier is None:
+                    raise GrossPayCalculationError(
+                        "double-time multiplier is unresolved"
+                    )
+                incremental_multiplier = qualified.double_time_multiplier - Decimal(1)
+                if incremental_multiplier < 0:
+                    raise GrossPayCalculationError(
+                        "double-time multiplier is invalid"
+                    )
+                components.append(
+                    GrossPayEarningComponent(
+                        EarningsComponentType.OVERTIME_PREMIUM,
+                        "approved_hours_worked_double_time_premium",
+                        qualified.double_time_eligible_minutes,
+                        compensation.hourly_rate,
+                        incremental_multiplier,
+                        _money(
+                            compensation.hourly_rate
+                            * Decimal(qualified.double_time_eligible_minutes)
+                            / Decimal(60)
+                            * incremental_multiplier,
+                            currency,
+                        ),
+                        currency,
+                        evidence,
+                    )
+                )
         else:
             assert compensation.salary_amount is not None
             if compensation.salary_frequency != policy.definition.pay_frequency:
@@ -352,13 +391,18 @@ class PayrollGrossCalculationEngine:
                 )
             )
         allowed_additional = set(compensation.additional_earning_types)
+        seen_earning_ids: set[str] = set()
         for earning in sorted(additional_earnings, key=lambda item: item.earning_id):
             if (
-                earning.category not in allowed_additional
+                not earning.earning_id
+                or earning.earning_id in seen_earning_ids
+                or not earning.category
+                or earning.category not in allowed_additional
                 or earning.amount < 0
                 or not earning.evidence_digest
             ):
                 raise GrossPayCalculationError("additional earning is not authorized")
+            seen_earning_ids.add(earning.earning_id)
             if earning.currency != currency:
                 raise GrossPayCalculationError(
                     "cross-currency calculation is prohibited"

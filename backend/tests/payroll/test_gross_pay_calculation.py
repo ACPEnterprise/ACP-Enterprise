@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -54,6 +54,7 @@ def compensation(
     worker_class: str = "hourly_labor",
     effective_start: date = PERIOD_START,
     effective_end: date | None = None,
+    additional_earning_types: tuple[str, ...] = (),
 ) -> ApprovedCompensationAuthority:
     value = ApprovedCompensationAuthority(
         authority_id=uuid4(),
@@ -67,7 +68,7 @@ def compensation(
         salary_amount=rate if kind is CompensationType.SALARIED else None,
         salary_frequency="weekly" if kind is CompensationType.SALARIED else None,
         worker_class_reference=worker_class,
-        additional_earning_types=(),
+        additional_earning_types=additional_earning_types,
         recurring_components=(),
         approved_by_user_id=uuid4(),
         approved_at=NOW,
@@ -77,36 +78,47 @@ def compensation(
     return replace(value, authority_digest=canonical_digest(value.canonical_content()))
 
 
-def time_input(company_id: UUID, employee_id: UUID, minutes: int):  # type: ignore[no-untyped-def]
-    entry = ApprovedWorkdayTimeFact(
-        entry_id=uuid4(),
-        revision_id=uuid4(),
-        revision_number=1,
-        company_id=company_id,
-        branch_id=uuid4(),
-        employee_id=employee_id,
-        work_date=PERIOD_START,
-        timezone="America/New_York",
-        provenance=TimeEntryProvenance.EMPLOYEE_PUNCH,
-        start_at=None,
-        end_at=None,
-        approved_duration_minutes=minutes,
-        punch_event_ids=(uuid4(), uuid4()),
-        correction_lineage=(),
-        entered_by_user_id=None,
-        approval_id=uuid4(),
-        approved_by_user_id=uuid4(),
-        approved_at=NOW,
-        evidence_digest="",
-    )
-    entry = replace(entry, evidence_digest=time_digest(entry.canonical_content()))
+def time_input(
+    company_id: UUID,
+    employee_id: UUID,
+    minutes: int,
+    *,
+    daily_minutes: tuple[int, ...] | None = None,
+):  # type: ignore[no-untyped-def]
+    entries = daily_minutes or (minutes,)
+    facts = []
+    for index, approved_minutes in enumerate(entries):
+        entry = ApprovedWorkdayTimeFact(
+            entry_id=uuid4(),
+            revision_id=uuid4(),
+            revision_number=1,
+            company_id=company_id,
+            branch_id=uuid4(),
+            employee_id=employee_id,
+            work_date=PERIOD_START + timedelta(days=index),
+            timezone="America/New_York",
+            provenance=TimeEntryProvenance.EMPLOYEE_PUNCH,
+            start_at=None,
+            end_at=None,
+            approved_duration_minutes=approved_minutes,
+            punch_event_ids=(uuid4(), uuid4()),
+            correction_lineage=(),
+            entered_by_user_id=None,
+            approval_id=uuid4(),
+            approved_by_user_id=uuid4(),
+            approved_at=NOW,
+            evidence_digest="",
+        )
+        facts.append(
+            replace(entry, evidence_digest=time_digest(entry.canonical_content()))
+        )
     return seal_payroll_time_input(
         company_id=company_id,
         employee_id=employee_id,
         pay_period_id=uuid4(),
         period_start=PERIOD_START,
         period_end=PERIOD_END,
-        approved_entries=(entry,),
+        approved_entries=tuple(facts),
     )
 
 
@@ -373,6 +385,118 @@ def test_only_explicitly_authorized_additional_earnings_are_included() -> None:
             snapshot,
             additional_earnings=(replace(earning, category="unauthorized_bonus"),),
         )
+
+
+def test_hourly_plus_commission_uses_authorized_fictional_earning_evidence() -> None:
+    company_id, employee_id = uuid4(), uuid4()
+    policy_value = policy(company_id)
+    authority = compensation(
+        company_id,
+        employee_id,
+        rate=Decimal("25.00"),
+        additional_earning_types=("commission",),
+    )
+    earning = ApprovedAdditionalEarning(
+        "fictional-commission-001",
+        "commission",
+        Decimal("375.00"),
+        "USD",
+        canonical_digest({"fictional_company": "Harbor Service Co", "job": "J-101"}),
+    )
+    result = calculate(
+        policy_value,
+        authority,
+        time_input(company_id, employee_id, 40 * 60),
+        additional_earnings=(earning,),
+    )
+    assert result.gross_pay_total == Decimal("1375.00")
+    assert result.components[-1].category == "commission"
+
+
+def test_salaried_plus_commission_uses_same_mixed_compensation_contract() -> None:
+    company_id, employee_id = uuid4(), uuid4()
+    policy_value = policy(company_id)
+    authority = compensation(
+        company_id,
+        employee_id,
+        kind=CompensationType.SALARIED,
+        rate=Decimal("1500.00"),
+        worker_class="fictional_sales_manager",
+        additional_earning_types=("commission",),
+    )
+    earning = ApprovedAdditionalEarning(
+        "fictional-commission-002",
+        "commission",
+        Decimal("300.00"),
+        "USD",
+        canonical_digest({"fictional_company": "Harbor Service Co", "job": "J-102"}),
+    )
+    result = calculate(
+        policy_value,
+        authority,
+        time_input(company_id, employee_id, 0),
+        additional_earnings=(earning,),
+    )
+    assert result.gross_pay_total == Decimal("1800.00")
+
+
+def test_duplicate_commission_evidence_is_rejected() -> None:
+    company_id, employee_id = uuid4(), uuid4()
+    policy_value = policy(company_id)
+    authority = compensation(
+        company_id,
+        employee_id,
+        additional_earning_types=("commission",),
+    )
+    earning = ApprovedAdditionalEarning(
+        "fictional-commission-duplicate",
+        "commission",
+        Decimal("50.00"),
+        "USD",
+        canonical_digest({"fictional_company": "Harbor Service Co"}),
+    )
+    with pytest.raises(GrossPayCalculationError, match="not authorized"):
+        calculate(
+            policy_value,
+            authority,
+            time_input(company_id, employee_id, 40 * 60),
+            additional_earnings=(earning, earning),
+        )
+
+
+def test_daily_and_double_time_are_separated_from_weekly_overtime() -> None:
+    company_id, employee_id = uuid4(), uuid4()
+    base_policy = policy(company_id)
+    overtime = replace(
+        base_policy.definition.overtime,
+        daily_threshold_minutes=8 * 60,
+        double_time_threshold_minutes=12 * 60,
+        double_time_multiplier=Decimal("2.0"),
+    )
+    definition = replace(base_policy.definition, overtime=overtime)
+    policy_value = replace(base_policy, definition=definition, authority_digest="")
+    policy_value = replace(
+        policy_value,
+        authority_digest=canonical_digest(policy_value.canonical_content()),
+    )
+    result = calculate(
+        policy_value,
+        compensation(company_id, employee_id, rate=Decimal("24.00")),
+        time_input(
+            company_id,
+            employee_id,
+            46 * 60,
+            daily_minutes=(14 * 60, 8 * 60, 8 * 60, 8 * 60, 8 * 60),
+        ),
+    )
+    assert result.components[0].amount == Decimal("1104.00")
+    assert result.components[1].category == "approved_hours_worked_overtime_premium"
+    assert result.components[1].payable_minutes == 4 * 60
+    assert result.components[1].amount == Decimal("48.00")
+    assert result.components[2].category == "approved_hours_worked_double_time_premium"
+    assert result.components[2].payable_minutes == 2 * 60
+    assert result.components[2].amount == Decimal("48.00")
+    assert result.gross_pay_total == Decimal("1200.00")
 
 
 @pytest.mark.parametrize(
