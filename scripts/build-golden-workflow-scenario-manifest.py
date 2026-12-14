@@ -47,7 +47,7 @@ def main() -> int:
         "schema": "twelvehats.golden-workflow-scenarios/v1",
         "candidate_sha": args.candidate,
         "base_url": args.base_url.rstrip("/"),
-        "scenario_count": SCENARIO_COUNT,
+        "scenario_count": args.count,
         "scenarios": scenarios,
     }
     if len({item["materiality_id"] for item in scenarios}) != args.count:

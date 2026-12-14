@@ -17,6 +17,15 @@ const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 const scenario = receipt.golden_workflow?.scenario_ids ?? receipt;
 const jobId = scenario.job_id;
 if (!jobId) throw new Error("Golden receipt does not contain scenario_ids.job_id");
+let scenarioDimensions = {};
+if (process.env.GOLDEN_SCENARIO_DIMENSIONS) {
+  scenarioDimensions = JSON.parse(process.env.GOLDEN_SCENARIO_DIMENSIONS);
+}
+const expectedMaterialQuantity = {
+  on_hand: 2,
+  partial_stock: 1,
+  purchase_required: 3,
+}[scenarioDimensions.inventory] ?? 2;
 const artifactDirectory = `${outputPath}.artifacts`;
 mkdirSync(artifactDirectory, { recursive: true, mode: 0o700 });
 const profile = mkdtempSync(join(tmpdir(), "twelvehats-golden-chrome-"));
@@ -194,7 +203,9 @@ try {
   await clickButtonContaining("Issue ");
   await eventually(async () => {
     const body = await bodyText();
-    if (!/consumed\s+2/i.test(body)) throw new Error("material issue readback is not visible");
+    if (!new RegExp(`consumed\\s+${expectedMaterialQuantity}\\b`, "i").test(body)) {
+      throw new Error(`material issue readback is not visible for quantity ${expectedMaterialQuantity}`);
+    }
   });
   artifacts.push(await screenshot("technician-job-material-issued"));
 
@@ -251,6 +262,7 @@ try {
     scenario_id: process.env.GOLDEN_SCENARIO_ID ?? null,
     scenario_ids: scenario,
     rendered_controls: controls,
+    expected_material_quantity: expectedMaterialQuantity,
     browser: process.env.OM2B_BROWSER_LABEL ?? "Chromium-compatible browser",
     results: {
       technician_job_route: "PASS",

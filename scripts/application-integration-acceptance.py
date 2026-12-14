@@ -385,6 +385,11 @@ def golden_workflow_flow(
     )
     item_id = str(item["id"])
     location_id = str(location["id"])
+    material_quantity = {
+        "on_hand": 2,
+        "partial_stock": 1,
+        "purchase_required": 3,
+    }.get(dimensions.get("inventory"), 2)
     request(
         base_url,
         "POST",
@@ -415,7 +420,7 @@ def golden_workflow_flow(
             "branch_id": branch_id,
             "item_id": item_id,
             "location_id": location_id,
-            "quantity": "2",
+            "quantity": str(material_quantity),
             "demand_type": "job",
             "demand_id": job_id,
             "idempotency_key": f"golden-reservation-{suffix}",
@@ -431,7 +436,7 @@ def golden_workflow_flow(
         company_id=company_id,
         branch_id=branch_id,
         body={
-            "quantity": "2",
+            "quantity": str(material_quantity),
             "allow_partial": False,
             "expected_version": int(reservation["version"]),
             "idempotency_key": f"golden-allocation-{suffix}",
@@ -459,8 +464,8 @@ def golden_workflow_flow(
         raise AcceptanceFailure("Golden inventory quantity readback was unavailable")
     if (
         str(quantity.get("on_hand")) != "10.000000"
-        or str(quantity.get("reserved")) != "2.000000"
-        or str(quantity.get("available")) != "8.000000"
+        or str(quantity.get("reserved")) != f"{material_quantity}.000000"
+        or str(quantity.get("available")) != f"{10 - material_quantity}.000000"
     ):
         raise AcceptanceFailure(f"Golden inventory reduction was incorrect: {quantity}")
     checks["material_reservation_issue_inventory_reduction"] = {
@@ -470,6 +475,7 @@ def golden_workflow_flow(
         "on_hand": str(quantity["on_hand"]),
         "reserved": str(quantity["reserved"]),
         "available": str(quantity["available"]),
+        "issued_quantity": str(material_quantity),
     }
 
     start = request(
@@ -514,10 +520,8 @@ def golden_workflow_flow(
         if dimensions.get("compensation") == "salary_nonexempt"
         else "hourly"
     )
-    commission_enabled = dimensions.get("compensation") in {
-        "hourly_commission",
-        "commission_only",
-    }
+    commission_only = dimensions.get("compensation") == "commission_only"
+    commission_enabled = dimensions.get("compensation") == "hourly_commission"
     compensation_body = {
         "effective_start": now.date().isoformat(),
         "compensation_type": compensation_type,
@@ -577,6 +581,14 @@ def golden_workflow_flow(
             "additional_earning_types": draft["additional_earning_types"],
             "lifecycle": draft["lifecycle"],
             "approval_required": "separate authorized approver",
+        }
+    elif commission_only:
+        checks["commission_eligibility"] = {
+            "status": "GAP",
+            "authority_id": authority_id,
+            "additional_earning_types": [],
+            "reason": "The current governed compensation authority supports hourly and salaried bases with additional commission earnings, but not commission-only compensation.",
+            "required": "A qualified commission-only compensation authority and calculation contract.",
         }
     else:
         checks["commission_eligibility"] = {
