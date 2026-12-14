@@ -48,6 +48,8 @@ vi.mock("../hooks/useWorkdayTime", () => ({
     isError: false,
   })),
   usePayPeriods: vi.fn(() => ({ data: [], isLoading: false, isError: false })),
+  useAdminTimecardOperations: vi.fn(() => ({ data: { employees: [], limitations: [] }, isPending: false, isError: false })),
+  useSealPayrollTimeInput: vi.fn(() => ({ mutateAsync: vi.fn(), isPending: false })),
 }));
 vi.mock("../components/payroll/PayrollEmployeeSetup", () => ({
   PayrollEmployeeSetup: ({ employeeId }: { employeeId: string }) => (
@@ -347,7 +349,7 @@ describe("PayrollRoute authorization", () => {
         <PayrollRoute />
       </MemoryRouter>,
     );
-    expect(screen.getAllByText("Marisol Rivera")).toHaveLength(4);
+    expect(screen.getAllByText("Marisol Rivera")).toHaveLength(5);
     expect(screen.getByText("40.00")).toBeVisible();
     expect(screen.queryByText("No time entries")).not.toBeInTheDocument();
     expect(screen.queryByText("Time Evidence Missing")).not.toBeInTheDocument();

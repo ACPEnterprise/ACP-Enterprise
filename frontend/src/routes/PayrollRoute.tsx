@@ -9,6 +9,7 @@ import { PayrollEmployeeSetup } from "../components/payroll/PayrollEmployeeSetup
 import { PayrollCutoverReview } from "../components/payroll/PayrollCutoverReview";
 import { PayrollPolicySetup } from "../components/payroll/PayrollPolicySetup";
 import { HistoricalPayrollImport } from "../components/payroll/HistoricalPayrollImport";
+import { PayrollWorkflowPanel } from "../components/payroll/PayrollWorkflowPanel";
 
 const label = (value: string | null | undefined) => (value ?? "Not available").replaceAll("_", " ").replaceAll(":", " · ");
 
@@ -509,6 +510,9 @@ export function PayrollRoute() {
           )}
         </CardContent>
       </Card>
+      {effectivePayPeriodId && periodOperations.data && (
+        <PayrollWorkflowPanel payPeriodId={effectivePayPeriodId} employees={periodOperations.data.employees} />
+      )}
       <section aria-label="Payroll readiness" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <Card>
           <CardHeader>
