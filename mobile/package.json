@@ -8,7 +8,7 @@
   "overrides": {
     "@expo/fingerprint": {
       "minimatch": "11.0.13"
-    }
+    },
   },
   "main": "index.js",
   "scripts": {

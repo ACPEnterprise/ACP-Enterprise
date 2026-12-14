@@ -272,7 +272,13 @@ def build_plan(
         if len(candidates) > 1 and pay_dates:
             first_pay_date = min(pay_dates)
             last_pay_date = max(pay_dates)
-            def employment_overlaps(item: Employee) -> bool:
+
+            def employment_overlaps(
+                item: Employee,
+                *,
+                first_pay_date: date = first_pay_date,
+                last_pay_date: date = last_pay_date,
+            ) -> bool:
                 hire_date = cast(date | None, getattr(item, "hire_date", None))
                 termination_date = cast(
                     date | None, getattr(item, "termination_date", None)
@@ -282,9 +288,7 @@ def build_plan(
                 )
 
             employment_candidates = [
-                item
-                for item in candidates
-                if employment_overlaps(item)
+                item for item in candidates if employment_overlaps(item)
             ]
             if len(employment_candidates) == 1:
                 candidates = employment_candidates
@@ -554,7 +558,9 @@ async def apply_plan(
         elif paycheck_row.migration_digest != paycheck_plan.migration_digest:
             raise ValueError("historical_paycheck_evidence_drift")
         else:
-            paycheck_row.historical_identity_id = identity_ids[paycheck_plan.identity_source]
+            paycheck_row.historical_identity_id = identity_ids[
+                paycheck_plan.identity_source
+            ]
             paycheck_row.native_employee_id = paycheck_plan.native_employee_id
     await session.flush()
     return {

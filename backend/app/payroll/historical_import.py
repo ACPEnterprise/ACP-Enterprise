@@ -257,9 +257,7 @@ def preview_historical_payroll(
     by_name: dict[str, list[Mapping[str, object]]] = defaultdict(list)
     for employee_record in employees:
         number = str(employee_record.get("employee_number") or "").strip().casefold()
-        name = _name(
-            employee_record.get("display_name") or employee_record.get("name")
-        )
+        name = _name(employee_record.get("display_name") or employee_record.get("name"))
         if number:
             by_number[number].append(employee_record)
         if name:
@@ -303,18 +301,14 @@ def preview_historical_payroll(
         parsed_dates: dict[str, date | None] = {}
         for field_name in ("period_start", "period_end", "pay_date"):
             try:
-                parsed_dates[field_name] = _date(
-                    _value(raw, mapping, field_name)
-                )
+                parsed_dates[field_name] = _date(_value(raw, mapping, field_name))
             except HistoricalPayrollImportError:
                 errors.append(f"{field_name}_invalid")
                 parsed_dates[field_name] = None
         parsed_money: dict[str, Decimal | None] = {}
         for field_name in (*_MONEY_FIELDS, *_TAXABLE_FIELDS):
             try:
-                parsed_money[field_name] = _money(
-                    _value(raw, mapping, field_name)
-                )
+                parsed_money[field_name] = _money(_value(raw, mapping, field_name))
             except HistoricalPayrollImportError:
                 errors.append(f"{field_name}_invalid")
                 parsed_money[field_name] = None
@@ -333,7 +327,11 @@ def preview_historical_payroll(
             errors.append("gross_missing")
         if net is None:
             errors.append("net_missing")
-        if period_start is not None and period_end is not None and period_end < period_start:
+        if (
+            period_start is not None
+            and period_end is not None
+            and period_end < period_start
+        ):
             errors.append("period_reversed")
         if pay_date is not None and period_end is not None and pay_date < period_end:
             errors.append("pay_date_before_period_end")
@@ -367,9 +365,7 @@ def preview_historical_payroll(
                 else "HELD"
             )
         )
-        payload = {
-            canonical: raw.get(source) for canonical, source in mapping.items()
-        }
+        payload = {canonical: raw.get(source) for canonical, source in mapping.items()}
         tax_values = [
             parsed_money.get(field_name)
             for field_name in (
