@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "bddb0b5fb644085fc0b05adc846a5b9086dbb552",
+    "sha": "299013b30995ed0b27fbe42f5f04e996480f4c45",
     "branch": "integration/p0-final-correction-recovery-20261127",
     "deployment": "not_deployed"
   },
@@ -33,9 +33,15 @@
     },
     {
       "id": "technician-paid-job-clock-successor",
-      "candidate": "bddb0b5fb644085fc0b05adc846a5b9086dbb552",
+      "candidate": "a3c34d695273ad6a1a5521ca674bfae7223ce43a",
       "result": "code-integrated",
-      "details": "Paid job clock-on/off UI and timekeeping invalidation; frontend lint/build and timekeeping tests passed"
+      "details": "Paid job clock-on/off UI, job-bound material issue controls, LIA/profitability links and rendered receipt harness; full frontend suite 177 files/826 tests passed; rendered browser receipt remains open"
+    },
+    {
+      "id": "golden-material-cogs-successor",
+      "candidate": "299013b30995ed0b27fbe42f5f04e996480f4c45",
+      "result": "focused-tests-pass-runtime-open",
+      "details": "Tenant-scoped idempotent inventory opening/reservation/allocation/issue and COGS readback integrated; focused inventory/native-evidence tests pass; DB-backed demo suite cannot run until disposable PostgreSQL runtime is available"
     },
     {
       "id": "accounting-gates",
