@@ -175,13 +175,17 @@ try {
   await expectText("Work and completion", "technician job route");
   await expectText("Ask LIA about this Job", "LIA job context");
   await expectText("Open profitability readback", "profitability readback");
-  const controls = await evaluate(`(() => ({
-    clockStart: [...document.querySelectorAll('button')].some((item) => item.innerText.trim() === 'Start paid Job time'),
-    clockStop: [...document.querySelectorAll('button')].some((item) => item.innerText.trim() === 'Stop paid Job time'),
-    materialCard: document.body.innerText.includes('Materials for this Job'),
-    materialIssue: [...document.querySelectorAll('button')].some((item) => item.innerText.includes('Issue ') && item.innerText.includes('to Job')),
-    completion: [...document.querySelectorAll('button')].some((item) => item.innerText.trim() === 'Complete Job'),
-  }))()`);
+  const controls = await eventually(async () => {
+    const value = await evaluate(`(() => ({
+      clockStart: [...document.querySelectorAll('button')].some((item) => item.innerText.trim() === 'Start paid Job time'),
+      clockStop: [...document.querySelectorAll('button')].some((item) => item.innerText.trim() === 'Stop paid Job time'),
+      materialCard: document.body.innerText.includes('Materials for this Job'),
+      materialIssue: [...document.querySelectorAll('button')].some((item) => item.innerText.includes('Issue ') && item.innerText.includes('to Job')),
+      completion: [...document.querySelectorAll('button')].some((item) => item.innerText.trim() === 'Complete Job'),
+    }))()`);
+    if (!value.materialCard || !value.materialIssue) throw new Error("rendered material issue control is unavailable");
+    return value;
+  });
   const artifacts = [await screenshot("technician-job-initial")];
 
   if (!controls.materialCard || !controls.materialIssue) {
