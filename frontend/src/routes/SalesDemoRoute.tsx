@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Alert, Button, Card, Input } from "../ui";
 import { useAuth } from "../auth";
-import { useDemoFeedback, useDemoScenarios, useResetDemo } from "../hooks/useDemo";
+import { useDemoFeedback, useDemoScenarios, useEnrichDemo, useResetDemo } from "../hooks/useDemo";
 import { askLia } from "../api/lia";
 import { createDemoEstimateDrafts, type DemoEstimateDraft } from "../api/demo";
 
@@ -41,6 +41,7 @@ export function SalesDemoRoute() {
     ? "This session cannot select the Demo company. Sign in with the supported Demo access account."
     : null);
   const scenarios = useDemoScenarios(demoReady, activeCompany?.id);
+  const enrich = useEnrichDemo();
   const reset = useResetDemo();
   const feedback = useDemoFeedback();
   const [guided, setGuided] = useState(true);
@@ -50,6 +51,13 @@ export function SalesDemoRoute() {
   const [estimateEvidence, setEstimateEvidence] = useState<string[]>([]);
   const [estimateDrafts, setEstimateDrafts] = useState<DemoEstimateDraft[]>([]);
   const [estimateLoading, setEstimateLoading] = useState(false);
+  const enrichmentAttemptedFor = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!demoReady || !activeCompany?.id || enrichmentAttemptedFor.current === activeCompany.id) return;
+    enrichmentAttemptedFor.current = activeCompany.id;
+    void enrich.mutateAsync();
+  }, [activeCompany?.id, demoReady, enrich]);
 
   useEffect(() => {
     if (!activeCompany || demoReady || contextError || switchAttempted.current || !switchCompany) return;
@@ -61,6 +69,7 @@ export function SalesDemoRoute() {
   const buildEstimate = async () => {
     setEstimateLoading(true);
     try {
+      if (!enrich.isSuccess) await enrich.mutateAsync();
       const response = await askLia({
         question: "Build a Good / Better / Best estimate for replacing a residential 50-gallon electric water heater. Use our price book, historical job costs, break-even analysis, and target profit margins.",
       });
@@ -80,6 +89,7 @@ export function SalesDemoRoute() {
   const performReset = async () => {
     if (!window.confirm("Reset this Demo Company? Your practice records will be replaced with the original synthetic scenarios.")) return;
     await reset.mutateAsync();
+    enrichmentAttemptedFor.current = null;
     await refreshAuthorization();
   };
 

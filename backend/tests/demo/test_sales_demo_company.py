@@ -6,6 +6,9 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app.accounting.models import AccountingOperation
+from app.beacon.service import beacon_query_service
+from app.business_economics.models import EconomicsProfitabilityResultRecord
 from app.core.config import settings
 from app.demo.enrichment import demo_enrichment_service
 from app.demo.estimating import build_water_heater_estimate
@@ -15,10 +18,15 @@ from app.demo.service import (
     PRESERVED_DEMO_COMPANY_ID,
     SalesDemoService,
 )
+from app.jobs.models import Job
+from app.lia.contracts import LiaRequest
+from app.lia.service import lia_service
+from app.luminary.service import LuminaryService
 from app.platform.branch.models import Branch
 from app.platform.company.membership_models import Membership
 from app.platform.company.models import Company
 from app.platform.onboarding.service import OnboardingConflictError
+from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.catalog_sync import permission_catalog_sync_service
 from app.platform.permissions.codes import (
     AccountsPayablePermission,
@@ -259,6 +267,160 @@ async def test_ten_representative_demo_tenants_are_isolated_and_seeded():
     assert all(result.counts["customers"] == 18 for result in results)
     assert all(result.counts["jobs"] == 12 for result in results)
     assert all(result.counts["invoices"] == 5 for result in results)
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_intelligence_reads_shared_enriched_golden_workflow_records():
+    engine = create_async_engine(settings.database_url)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    service = SalesDemoService(configuration=configuration())
+    actor_id = uuid4()
+    async with factory() as session:
+        await permission_catalog_sync_service.synchronize(session)
+        session.add(
+            User(
+                id=actor_id,
+                normalized_email="golden-intelligence@example.invalid",
+                first_name="Golden",
+                last_name="Reviewer",
+                display_name="Golden Reviewer",
+                status="active",
+                authorization_version=1,
+            )
+        )
+        await session.commit()
+
+    async with factory() as session:
+        provisioned = await service.provision(
+            session, context=context(actor_id)
+        )
+        await session.commit()
+
+    async with factory() as session:
+        enriched = await demo_enrichment_service.enrich(
+            session,
+            company_id=provisioned.company_id,
+            actor_id=actor_id,
+        )
+        await session.commit()
+        assert enriched.company_id == provisioned.company_id
+
+    async with factory() as session:
+        company = await session.get(Company, provisioned.company_id)
+        branch = await session.get(Branch, provisioned.branch_id)
+        user = await session.get(User, actor_id)
+        membership = await session.scalar(
+            select(Membership).where(
+                Membership.company_id == provisioned.company_id,
+                Membership.user_id == actor_id,
+            )
+        )
+        role = await session.scalar(
+            select(Role).where(
+                Role.company_id == provisioned.company_id,
+                Role.code == "SALES_DEMO",
+            )
+        )
+        permissions = tuple(
+            (
+                await session.scalars(
+                    select(Permission)
+                    .join(
+                        RolePermission,
+                        RolePermission.permission_id == Permission.id,
+                    )
+                    .where(RolePermission.role_id == role.id)
+                )
+            ).all()
+        )
+        context_value = AuthorizationContext(
+            user,
+            company,
+            membership,
+            (branch,),
+            branch,
+            (role,),
+            permissions,
+            1,
+            1,
+        )
+        scenarios = (
+            await session.scalars(
+                select(DemoScenario)
+                .where(DemoScenario.company_id == provisioned.company_id)
+                .order_by(DemoScenario.position)
+            )
+        ).all()
+        completed = None
+        for candidate in scenarios:
+            candidate_job_id = candidate.record_refs.get("job_id")
+            if candidate_job_id is None:
+                continue
+            candidate_job = await session.get(Job, candidate_job_id)
+            if candidate_job is not None and candidate_job.status == "completed":
+                completed = (candidate, candidate_job)
+                break
+        assert completed is not None
+        scenario, job = completed
+        economics = await session.scalar(
+            select(EconomicsProfitabilityResultRecord).where(
+                EconomicsProfitabilityResultRecord.company_id
+                == provisioned.company_id,
+                EconomicsProfitabilityResultRecord.subject_id == job.id,
+                EconomicsProfitabilityResultRecord.lifecycle == "admitted",
+            )
+        )
+        assert economics is not None
+        assert scenario.record_refs["job_id"] == str(job.id)
+        assert all(
+            any(item.get("record_id") == str(job.id) for item in component["evidence"])
+            for name, component in economics.components.items()
+            if name in {"revenue", "labor", "materials", "gross_profit"}
+        )
+        margin_operation = None
+        for operation in (
+            await session.scalars(
+                select(AccountingOperation).where(
+                    AccountingOperation.company_id == provisioned.company_id,
+                    AccountingOperation.kind == "job_cost",
+                )
+            )
+        ).all():
+            if operation.payload.get("job_id") == str(job.id):
+                margin_operation = operation
+                break
+        assert margin_operation is not None
+
+        beacon = await beacon_query_service.get_operational_attention_queue(
+            session, context=context_value
+        )
+        luminary = await LuminaryService().owner_economics_readonly(
+            session,
+            context=context_value,
+            period_start=economics.period_start,
+            period_end=economics.period_end,
+        )
+        estimate = await lia_service.ask(
+            session,
+            context=context_value,
+            request=LiaRequest(
+                question="Build a Good / Better / Best estimate for a water heater."
+            ),
+        )
+
+    assert beacon.company_id == provisioned.company_id
+    assert luminary["company_id"] == str(provisioned.company_id)
+    assert any(
+        item.get("job_id") == str(job.id)
+        for item in luminary["job_economics"]
+    )
+    assert estimate.company_id == provisioned.company_id
+    assert estimate.classification == "DERIVED"
+    assert {item.domain for item in estimate.evidence} >= {
+        "price_book",
+        "business-economics",
+    }
     await engine.dispose()
 
 

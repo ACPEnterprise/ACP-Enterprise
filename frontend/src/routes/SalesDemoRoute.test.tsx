@@ -16,6 +16,7 @@ vi.mock("../hooks/useDemo", () => ({
     { code: "owner_morning_review", title: "Owner Morning Review", position: 8, guided_steps: [{ order: 1, action: "Open Command Center" }], record_refs: {} },
   ] }),
   useResetDemo: () => ({ isPending: false, isSuccess: false, isError: false, mutateAsync: vi.fn() }),
+  useEnrichDemo: () => ({ isPending: false, isSuccess: true, isError: false, mutateAsync: vi.fn() }),
   useDemoFeedback: () => ({ isPending: false, isSuccess: false, mutate: vi.fn() }),
 }));
 

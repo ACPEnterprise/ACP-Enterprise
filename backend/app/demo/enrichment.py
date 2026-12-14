@@ -18,10 +18,11 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.models import AccountingOperation
 from app.business_economics.models import EconomicsProfitabilityResultRecord
 from app.customers.models import Customer, ServiceLocation
 from app.demo.guards import is_ready_demo_company
-from app.demo.models import DemoEnvironment
+from app.demo.models import DemoEnvironment, DemoScenario
 from app.dispatch.models import DispatchAssignment
 from app.estimates.models import (
     Estimate as EstimateProposal,
@@ -34,6 +35,7 @@ from app.estimates.models import (
 from app.estimates.models import (
     EstimateLineItem as EstimateProposalLine,
 )
+from app.inventory.models import InventoryItem
 from app.invoicing.models import Invoice
 from app.jobs.models import Job, JobAppointmentLink
 from app.platform.branch.models import Branch
@@ -685,6 +687,113 @@ class DemoEnrichmentService:
             session.add(record)
             count(created, "economics")
 
+        await session.flush()
+
+        golden_job = next(
+            (job for job in historical_jobs if job.status == "completed"), None
+        )
+        if golden_job is None:
+            raise ValueError("Synthetic Golden Workflow requires a completed job.")
+        golden_economics = await session.scalar(
+            select(EconomicsProfitabilityResultRecord).where(
+                EconomicsProfitabilityResultRecord.company_id == company_id,
+                EconomicsProfitabilityResultRecord.subject_id == golden_job.id,
+                EconomicsProfitabilityResultRecord.lifecycle == "admitted",
+            )
+        )
+        if golden_economics is None:
+            raise ValueError("Synthetic Golden Workflow economics evidence is unavailable.")
+        golden_workflow_id = f"{ENRICHMENT_VERSION}:{company_id}:{golden_job.id}"
+        margin_reference = f"{golden_workflow_id}:margin"
+        margin_operation = await session.scalar(
+            select(AccountingOperation).where(
+                AccountingOperation.company_id == company_id,
+                AccountingOperation.kind == "job_cost",
+                AccountingOperation.reference == margin_reference,
+            )
+        )
+        if margin_operation is None:
+            components = golden_economics.components
+            revenue = Decimal(str(components["revenue"]["amount_minor"])) / 100
+            labor = Decimal(str(components["labor"]["amount_minor"])) / 100
+            materials = Decimal(str(components["materials"]["amount_minor"])) / 100
+            gross_profit = Decimal(str(components["gross_profit"]["amount_minor"])) / 100
+            session.add(
+                AccountingOperation(
+                    id=_id(company_id, "golden-margin"),
+                    company_id=company_id,
+                    kind="job_cost",
+                    reference=margin_reference,
+                    status="posted",
+                    effective_date=golden_job.completed_at.date(),
+                    amount=max(revenue, Decimal(0)),
+                    currency="USD",
+                    payload={
+                        "job_id": str(golden_job.id),
+                        "revenue": str(revenue),
+                        "labor_cost": str(labor),
+                        "material_cost": str(materials),
+                        "margin": str(gross_profit),
+                        "golden_workflow_id": golden_workflow_id,
+                    },
+                    provenance={"classification": "synthetic_demo", "contract": "golden_workflow.v1"},
+                    created_by_user_id=actor_id,
+                )
+            )
+            count(created, "golden_margin_operations")
+        inventory_reference = f"{golden_workflow_id}:inventory"
+        inventory_operation = await session.scalar(
+            select(AccountingOperation).where(
+                AccountingOperation.company_id == company_id,
+                AccountingOperation.kind == "inventory_usage",
+                AccountingOperation.reference == inventory_reference,
+            )
+        )
+        if inventory_operation is None:
+            inventory_item = await session.scalar(
+                select(InventoryItem)
+                .where(InventoryItem.company_id == company_id)
+                .order_by(InventoryItem.code)
+            )
+            if inventory_item is None:
+                raise ValueError("Synthetic Golden Workflow inventory evidence is unavailable.")
+            session.add(
+                AccountingOperation(
+                    id=_id(company_id, "golden-inventory"),
+                    company_id=company_id,
+                    kind="inventory_usage",
+                    reference=inventory_reference,
+                    status="active",
+                    effective_date=golden_job.completed_at.date(),
+                    amount=Decimal("1.00"),
+                    currency="USD",
+                    payload={
+                        "job_id": str(golden_job.id),
+                        "inventory_code": inventory_item.code,
+                        "required_quantity": "2",
+                        "available_quantity": "1",
+                        "golden_workflow_id": golden_workflow_id,
+                    },
+                    provenance={"classification": "synthetic_demo", "contract": "golden_workflow.v1"},
+                    created_by_user_id=actor_id,
+                )
+            )
+            count(created, "golden_inventory_operations")
+        scenarios = list(
+            (
+                await session.scalars(
+                    select(DemoScenario).where(
+                        DemoScenario.company_id == company_id,
+                        DemoScenario.code.in_(("margin_problem", "inventory_shortage")),
+                    )
+                )
+            ).all()
+        )
+        for scenario in scenarios:
+            scenario.record_refs = {
+                "job_id": str(golden_job.id),
+                "golden_workflow_id": golden_workflow_id,
+            }
         await session.flush()
         await self._seed_estimate_proposals(
             session,

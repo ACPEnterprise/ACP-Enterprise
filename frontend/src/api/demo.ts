@@ -19,6 +19,7 @@ export interface DemoProvisionResult {
 }
 
 export const getDemoScenarios = async () => (await apiClient.get<DemoScenario[]>("/api/v1/demo/scenarios")).data;
+export const enrichDemo = async () => (await apiClient.post<{ company_id: string; version: string; created: Record<string, number>; existing: Record<string, number>; synthetic: boolean }>("/api/v1/demo/enrich")).data;
 export const resetDemo = async () => (await apiClient.post<DemoProvisionResult>("/api/v1/demo/reset")).data;
 export const sendDemoFeedback = async (payload: { category: string; page: string; scenario_code?: string; comment: string; app_sha: string }) => (await apiClient.post("/api/v1/demo/feedback", payload)).data;
 
