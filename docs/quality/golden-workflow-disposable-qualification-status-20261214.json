@@ -1,0 +1,66 @@
+{
+  "schema": "twelvehats.golden-workflow-disposable-qualification-status/v1",
+  "recorded_at": "2026-12-14T20:13:46Z",
+  "branch": "work/moab-golden-accounting-run-20261214",
+  "source_head_before_status_artifact": "0d8c4ee57d6e5b45e809720bcf34d8286a60b38e",
+  "frozen_review_candidate": "989e89d08046083067fc345862a124b8ba5557bb",
+  "scope": "disposable qualification only; no protected source data or external mutations",
+  "disposable_runtime": {
+    "postgres_image_digest": "sha256:cf78e76683b9ca8c5733cbbdce6c9262b45b6767934dd0a95e671f9a0fc20685",
+    "redis_image_digest": "sha256:ff02b58f971e7d7d156a1267e283fcbbeee91773b6aa36c49dac28ecfe28eadf",
+    "successful_compose_project": "acp_application_acceptance_55064",
+    "postgres_loopback_port": 35433,
+    "frontend_loopback_port": 38182,
+    "runtime_cleanup": "completed by supported harness"
+  },
+  "qualification": {
+    "application_integration": "PASS",
+    "fresh_session_readback_after_restart": "PASS",
+    "token_custody": "PASS: container-owned read-only custody, runtime-readable mode 0600",
+    "protected_smoke": {
+      "owner_token_authentication": "PASS",
+      "owner_token_authorization": "PASS",
+      "owner_token_tenant_isolation": "PASS",
+      "acceptance_reader_provision_issue_replay": "PASS",
+      "acceptance_reader_token_authentication": "PASS",
+      "acceptance_reader_authorization": "PASS",
+      "acceptance_reader_tenant_isolation": "PASS",
+      "expiration_enforcement": "PASS",
+      "revocation_and_session_invalidation": "PASS",
+      "lifecycle_result": "PASS"
+    },
+    "database_security": "PASS: identity, least privilege, and row security",
+    "backup_restore": "PASS: isolated restore reported 442 public tables",
+    "golden_workflow_001_receipt": "NOT_SUPPLIED",
+    "golden_workflow_001_accounting_evidence": "BLOCKED: no authenticated operational receipt; no receipt fabricated"
+  },
+  "browser_qualification": {
+    "existing_runner": "frontend/tests/mobile-navigation-shell-browser.mjs",
+    "result": "PASS: synthetic shell-only browser qualification",
+    "checks": 24,
+    "screenshots": 3,
+    "protected_authenticated_accounting_browser": "NOT_RUN: disposable runtime was cleaned by the supported harness and no protected browser credential was used"
+  },
+  "tests": {
+    "accounting_contract_qbo_smoke_golden": "48 passed",
+    "broader_accounting_selection": "189 passed, 4 environment errors",
+    "broader_accounting_environment_errors": "Tests requiring DATABASE_URL host 'postgres' were run outside the disposable Compose network; this is a test-environment connectivity failure, not evidence of an accounting defect"
+  },
+  "bounded_correction": {
+    "file": "scripts/application-integration-acceptance.py",
+    "change": "increased the qualification HTTP request timeout from 15 to 60 seconds to avoid misclassifying slow disposable transactions as endpoint-unavailable",
+    "runtime_behavior": "unchanged"
+  },
+  "initial_failed_attempt": {
+    "compose_project": "acp_application_acceptance_51777",
+    "failure": "employee-onboarding request exceeded the harness 15-second client timeout; proxy recorded HTTP 499",
+    "protected_smoke_started": false,
+    "receipt_written": false
+  },
+  "evidence_policy": {
+    "secrets": "excluded",
+    "protected_tokens": "not recorded",
+    "golden_receipts": "never inferred from qualification output",
+    "provider_activation_or_posting": "not performed"
+  }
+}

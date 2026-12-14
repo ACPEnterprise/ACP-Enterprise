@@ -25,6 +25,9 @@ class AcceptanceFailure(RuntimeError):
     pass
 
 
+ACCEPTANCE_REQUEST_TIMEOUT_SECONDS = 60
+
+
 def read_json(path: Path) -> dict[str, object]:
     if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
         raise AcceptanceFailure("acceptance credential or receipt custody is unsafe")
@@ -66,7 +69,9 @@ def request(
         method=method,
     )
     try:
-        with urllib.request.urlopen(request_obj, timeout=15) as response:
+        with urllib.request.urlopen(
+            request_obj, timeout=ACCEPTANCE_REQUEST_TIMEOUT_SECONDS
+        ) as response:
             status = response.status
             raw = response.read()
     except urllib.error.HTTPError as error:
