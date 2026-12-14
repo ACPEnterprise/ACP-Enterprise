@@ -74,6 +74,12 @@
       "details": "100 sequential and 4 concurrent disposable Chromium launches passed with --use-mock-keychain, unique loopback debugging ports, isolated profiles, cleanup retry and lifecycle diagnostics; durable evidence: docs/quality/browser-launch-qualification-20261214.json"
     },
     {
+      "id": "browser-launch-process-audit-20261214",
+      "candidate": "1d06b48f637868b51739c0670c008b33b3996310",
+      "result": "LIMITED_EVIDENCE",
+      "details": "No active Chrome qualification process or matching recent securityd event was available for retrospective requester attribution; source audit and non-secret process evidence are recorded in docs/quality/browser-launch-process-audit-20261214.json."
+    },
+    {
       "id": "golden-rendered-technician-successor-20261214",
       "candidate": "30910f48ee9a74d9d99a815069d57bec23e636a1",
       "result": "PASS_ONE_SCENARIO",

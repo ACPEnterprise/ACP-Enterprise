@@ -1,0 +1,39 @@
+{
+  "schema": "twelvehats.browser-launch-process-audit.v1",
+  "date": "2026-12-14",
+  "scope": "local macOS qualification host",
+  "active_browser_process_at_inspection": false,
+  "active_qualification_chrome_processes": 0,
+  "recent_matching_securityd_events": 0,
+  "historical_keychain_requester": "not attributable from available diagnostics; no active prompt or matching event was present",
+  "historical_keychain_item": "not read or exposed",
+  "codex_session_at_inspection": "Codex app-server processes were present, but no browser child was active; a responsible session cannot be assigned retrospectively",
+  "browser": {
+    "executable": "/Users/michaelfouse/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+    "version": "159.0.8154.6",
+    "qualification_profile": "disposable per launch",
+    "debugging_address": "127.0.0.1"
+  },
+  "source_audit": {
+    "direct_chrome_launches": [
+      "frontend/tests/real-browser-workflow.mjs",
+      "frontend/tests/technician-my-day-real-browser.mjs",
+      "frontend/tests/golden-workflow-browser.mjs",
+      "frontend/tests/mobile-navigation-shell-browser.mjs",
+      "scripts/qualify-browser-launch-infrastructure.mjs"
+    ],
+    "playwright_launches": ["frontend/tests/csr-dispatch-browser-mutation.cjs"],
+    "puppeteer_launches": [],
+    "selenium_launches": [],
+    "pre_correction_finding": "direct disposable Chrome launch path lacked --use-mock-keychain",
+    "current_correction": "shared loopback launcher uses --use-mock-keychain on macOS and --password-store=basic on Linux; Playwright path uses isolated contexts and the mock-keychain flag"
+  },
+  "safeguards": {
+    "personal_profile_used": false,
+    "personal_cookies_used": false,
+    "keychain_unlocked": false,
+    "personal_keychain_modified": false,
+    "authentication_bypassed": false,
+    "tenant_isolation_disabled": false
+  }
+}
