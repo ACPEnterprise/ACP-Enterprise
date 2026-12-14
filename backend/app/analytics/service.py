@@ -8,7 +8,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.analytics.historical import historical_revenue_trend, load_historical_analytics
+from app.analytics.historical import (
+    HistoricalMetric,
+    historical_revenue_trend,
+    load_historical_analytics,
+)
 from app.analytics.schemas import (
     AnalyticsDrilldownEvent,
     AnalyticsDrilldownResponse,
@@ -112,8 +116,7 @@ class AnalyticsService:
             qbo_manifest_mtime_ns=AnalyticsService._source_manifest_mtime(qbo_root),
         )
 
-        def metric(name: str, source: object) -> MetricValue:
-            historical = source
+        def metric(name: str, historical: HistoricalMetric) -> MetricValue:
             return MetricValue(
                 name=name,
                 value=historical.value,
