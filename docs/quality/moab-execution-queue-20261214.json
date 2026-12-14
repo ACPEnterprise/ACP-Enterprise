@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "bafd7d28cdc67b64da335e5fa8fb404b20d025f8",
+    "sha": "a29c5e1f93c06ef453772a0ea434fe0ece460067",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -78,6 +78,12 @@
       "candidate": "1d06b48f637868b51739c0670c008b33b3996310",
       "result": "LIMITED_EVIDENCE",
       "details": "No active Chrome qualification process or matching recent securityd event was available for retrospective requester attribution; source audit and non-secret process evidence are recorded in docs/quality/browser-launch-process-audit-20261214.json."
+    },
+    {
+      "id": "playwright-browser-launch-qualification-20261214",
+      "candidate": "a29c5e1f93c06ef453772a0ea434fe0ece460067",
+      "result": "PASS_SMOKE",
+      "details": "CSR/dispatch Playwright harness now has a declared dependency, uses the pinned browser when supplied, and four concurrent isolated sessions launched with mock keychain and loopback binding; full authenticated workflow remains dependent on a disposable application runtime."
     },
     {
       "id": "golden-rendered-technician-successor-20261214",
