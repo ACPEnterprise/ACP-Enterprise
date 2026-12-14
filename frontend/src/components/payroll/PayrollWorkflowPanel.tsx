@@ -40,7 +40,12 @@ export function PayrollWorkflowPanel({ payPeriodId, employees }: Props) {
   const timecardByEmployee = new Map(timecards.data.employees.map((item) => [item.employee_id, item]));
   const acceptedCount = employees.filter((employee) => {
     const timecard = timecardByEmployee.get(employee.employee_id);
-    return timecard?.review_state === "ACCEPTED" && timecard.accepted_minutes > 0;
+    return (
+      timecard?.review_state === "ACCEPTED" &&
+      timecard.accepted_minutes > 0 &&
+      timecard.exception_codes.length === 0 &&
+      !employee.exception_codes.some((code) => code.startsWith("TIME_"))
+    );
   }).length;
 
   return (
@@ -62,8 +67,13 @@ export function PayrollWorkflowPanel({ payPeriodId, employees }: Props) {
             <tbody>
               {employees.map((employee) => {
                 const timecard = timecardByEmployee.get(employee.employee_id);
-                const accepted = timecard?.review_state === "ACCEPTED" && timecard.accepted_minutes > 0;
-                const payrollReady = !employee.exception_codes.includes("TIME_EVIDENCE_MISSING");
+                const accepted = Boolean(
+                  timecard?.review_state === "ACCEPTED" &&
+                    timecard.accepted_minutes > 0 &&
+                    timecard.exception_codes.length === 0 &&
+                    !employee.exception_codes.some((code) => code.startsWith("TIME_")),
+                );
+                const payrollReady = accepted;
                 return (
                   <tr className="border-t border-stroke align-top" key={employee.employee_id}>
                     <td className="py-3 font-semibold">{employee.display_name}<span className="block text-xs font-normal text-content-muted">{employee.employee_number}</span></td>
