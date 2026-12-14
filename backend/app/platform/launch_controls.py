@@ -338,6 +338,8 @@ LAUNCH_ROLE_MATRIX = (
                 EmployeeOperationsPermission.OWN_DAY_READ,
                 TimekeepingPermission.OWN_READ,
                 TimekeepingPermission.OWN_PUNCH,
+                InventoryPermission.READ,
+                InventoryPermission.RESERVE,
             }
         ),
     ),

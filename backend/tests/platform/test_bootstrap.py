@@ -245,6 +245,7 @@ async def test_bootstrap_provisions_approved_employee_service_roles(
         if definition.code
         in {
             LaunchRoleCode.SERVICE_CSR,
+            LaunchRoleCode.TECHNICIAN,
             LaunchRoleCode.OWN_DATA_ROLE,
             LaunchRoleCode.ACP_EMPLOYEE_MOBILE,
         }

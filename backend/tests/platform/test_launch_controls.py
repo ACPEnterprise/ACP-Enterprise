@@ -286,6 +286,24 @@ def test_technician_role_uses_assignment_scoped_job_authority_only() -> None:
     assert role.permission_codes.isdisjoint(SchedulingPermission.ALL)
 
 
+def test_technician_can_read_and_reserve_job_materials_without_inventory_management() -> None:
+    role = next(
+        value for value in LAUNCH_ROLE_MATRIX if value.code is LaunchRoleCode.TECHNICIAN
+    )
+    assert {
+        InventoryPermission.READ,
+        InventoryPermission.RESERVE,
+    }.issubset(role.permission_codes)
+    assert role.permission_codes.isdisjoint(
+        {
+            InventoryPermission.MANAGE,
+            InventoryPermission.MOVE,
+            InventoryPermission.ADJUST,
+            InventoryPermission.COUNT,
+        }
+    )
+
+
 @pytest.mark.parametrize(
     "role_code",
     [LaunchRoleCode.TECHNICIAN, LaunchRoleCode.ACP_EMPLOYEE_MOBILE],
