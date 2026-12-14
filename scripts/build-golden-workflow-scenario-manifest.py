@@ -23,9 +23,12 @@ def main() -> int:
     parser.add_argument("--candidate", required=True)
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--count", type=int, default=SCENARIO_COUNT)
     args = parser.parse_args()
+    if args.count < 2 or args.count > SCENARIO_COUNT:
+        raise SystemExit(f"--count must be between 2 and {SCENARIO_COUNT}")
     scenarios = []
-    for index in range(SCENARIO_COUNT):
+    for index in range(args.count):
         source = _scenario(index)
         dimensions = source["dimensions"]
         materiality_id = hashlib.sha256(
@@ -47,12 +50,12 @@ def main() -> int:
         "scenario_count": SCENARIO_COUNT,
         "scenarios": scenarios,
     }
-    if len({item["materiality_id"] for item in scenarios}) != SCENARIO_COUNT:
+    if len({item["materiality_id"] for item in scenarios}) != args.count:
         raise SystemExit("scenario dimensions are not materially distinct")
     args.output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     args.output.write_text(json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     args.output.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    print(json.dumps({"status": "PASS", "scenario_count": SCENARIO_COUNT, "output": str(args.output)}))
+    print(json.dumps({"status": "PASS", "scenario_count": args.count, "output": str(args.output)}))
     return 0
 
 
