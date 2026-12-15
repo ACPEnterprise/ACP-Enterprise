@@ -64,6 +64,59 @@ deployment or external-provider operation was performed by this workstream.
 | Historical migration / reconciliation | HCP, QBO and payroll source-backed paths exist | Source exceptions must remain quarantined and every family needs current application accessibility evidence | P0 | Laptop Master / all lanes | In progress | Partial | Not deployed | Record-level consolidated reconciliation |
 | Platform reliability / integrations | Reliability, idempotency, provider-gate and recovery contracts exist | Healthy Redis, infrastructure restore and external provider gates remain separate | P0 | Laptop Master / Gauss | Existing | Disposable Redis, security, RLS and isolated restore PASS | Not deployed | Independent reviewer and infrastructure evidence |
 
+## 2026-12-15 current-branch reconciliation
+
+The historical register above remains preserved as the `989e89d0` checkpoint
+record. The active checkout has since advanced and is not a release candidate:
+
+- Current branch: `work/payroll-commission-mixed-compensation-20261214`
+- Current checkout: `1ef03f613611a5b660045e76d5e69436238ad19e`
+- Deployment: **not deployed**; no production or protected Beta mutation was performed.
+- Frozen review candidate: `989e89d08046083067fc345862a124b8ba5557bb` remains immutable.
+- Previously recorded exact-SHA receipts for `a867a0a4` and earlier candidates remain
+  historical evidence and are not silently promoted to the current SHA.
+
+The browser-launch infrastructure is the last completed qualification layer in
+the queue. Its receipts demonstrate isolated disposable-browser launch,
+mock-keychain/basic-password-store handling, unique loopback ports, diagnostics,
+and cleanup. The next incomplete acceptance matrix is **Golden Workflow #001 —
+the full rendered customer-call-to-job-profitability path**.
+
+The existing 100-scenario rendered receipts do not close that matrix for the
+current branch: they are candidate-bound to earlier SHAs and/or use the prior
+API-seeded customer/scheduling path. The composite harness is available, but no
+100-scenario composite campaign receipt is bound to `1ef03f61`. Accordingly no
+Golden #001 or #002 credit is claimed.
+
+### Exact evidence required for the next matrix
+
+For each of 100 materially distinct synthetic scenarios, the immutable packet
+must contain:
+
+1. A rendered authenticated customer call/intake, customer create or historical
+   retrieval, service-location create/readback, booking, draft-job create,
+   activation, dispatch assignment/readback, technician itinerary/job readback,
+   clock-on, estimate/LIA context, material issue, completion, invoice/payment,
+   and profitability readback.
+2. Durable identifiers for every resulting customer, location, appointment, job,
+   dispatch assignment, estimate, invoice, payment, material issue and job
+   performance record, with fresh-session readback from the UI.
+3. Scenario dimensions proving material diversity (service category, customer,
+   technician, compensation, schedule, pricing, inventory, payment method and
+   profitability outcome), plus tenant, role/session and exact serving SHA.
+4. Redacted rendered artifacts/screenshots and a manifest with hashes; any
+   API-only mutation, stale serving SHA, duplicate scenario, missing readback or
+   missing artifact hash is a failed scenario, not a skipped pass.
+5. The governing accounting contract for those same records: source-event
+   identities, admitted job-profitability and commission evidence, source-posting
+   receipts, balanced ledger readback and unexplained variance per scenario.
+
+Only after all 100 composite rendered receipts and their accounting evidence are
+complete can Golden #001 be credited and Golden #002 proceed. The next concrete
+action is therefore to run the composite campaign against `1ef03f61` in the
+supported disposable authenticated browser runtime, then reconcile each receipt
+before advancing the queue.
+
 ## Release rule
 
 No row is promoted based solely on implementation or automated tests. A

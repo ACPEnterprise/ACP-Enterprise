@@ -1,25 +1,25 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-15T11:45:53-05:00",
+  "last_updated": "2026-12-15T15:33:15-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "remote_ref": "origin/review/moab-enterprise-989e89d0-20261214",
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a",
-    "application_sha": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a",
+    "sha": "1ef03f613611a5b660045e76d5e69436238ad19e",
+    "application_sha": "1ef03f613611a5b660045e76d5e69436238ad19e",
     "qualification_tooling_sha": "c6e65dc0d0e15a7c0f340a08eb390f9a90472117",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
   "acceptance_gates": {
-    "golden_workflow_001_operational": {"required": 100, "passed": 0, "rendered_browser_passed": 100, "status": "OPEN", "note": "Rendered receipts are complete; all governing Golden API receipts remain GAP and therefore receive no operational gate credit."},
+    "golden_workflow_001_operational": {"required": 100, "passed": 0, "rendered_browser_passed": 0, "historical_rendered_browser_passed": 100, "status": "OPEN", "note": "No full composite CSR/customer/location/booking/dispatch campaign is bound to current successor 1ef03f613611a5b660045e76d5e69436238ad19e. The historical 100-rendered receipts remain no-credit evidence; governing Golden API/accounting receipts are still GAP."},
     "golden_workflow_002_accounting": {"required": 100, "passed": 0, "status": "OPEN"},
     "daily_reconciliations": {"required": 30, "passed": 0, "status": "OPEN"},
     "payroll_cycles": {"required": 6, "passed": 0, "status": "OPEN"},
-    "commercial_onboarding": {"required": 10, "passed": 10, "status": "PASS", "evidence": "docs/quality/commercial-onboarding-qualification-20261215-a867a0a4/aggregate.json", "aggregate_sha256": "9a47dbb4c7f658b57874481fd0c7d8369d26eb6675df50c2f23f059b0856695f", "candidate": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a", "note": "Exact successor rerun passed after per-tenant Compose cleanup was added to bound resources; application candidate and qualification tooling are tracked separately."},
+    "commercial_onboarding": {"required": 10, "passed": 0, "historical_passed": 10, "status": "OPEN", "evidence": "docs/quality/commercial-onboarding-qualification-20261215-a867a0a4/aggregate.json", "aggregate_sha256": "9a47dbb4c7f658b57874481fd0c7d8369d26eb6675df50c2f23f059b0856695f", "historical_candidate": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a", "note": "The 10/10 receipt remains valid only for a867a0a4. The controlled successor advanced to 1ef03f613611a5b660045e76d5e69436238ad19e; an exact-SHA rerun is required before release credit."},
     "beacon_luminary_lia": {"required": "complete", "passed": false, "status": "OPEN"},
     "desktop_mobile": {"required": "complete", "passed": false, "status": "OPEN"},
     "enterprise_browser_coverage": {"required": "exhaustive", "passed": false, "status": "OPEN"},
@@ -27,6 +27,18 @@
     "unexplained_financial_variance": {"required": "0.00", "observed": null, "status": "OPEN"}
   },
   "evidence": [
+    {
+      "id": "current-checkout-reconciliation-20261215-1ef03f61",
+      "candidate": "1ef03f613611a5b660045e76d5e69436238ad19e",
+      "result": "CURRENT_SUCCESSOR_UNQUALIFIED",
+      "details": "The active branch work/payroll-commission-mixed-compensation-20261214 advanced beyond the previously recorded controlled successor a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a. Prior receipts remain preserved and candidate-bound; no deployment or release credit is inferred for 1ef03f613611a5b660045e76d5e69436238ad19e."
+    },
+    {
+      "id": "composite-golden-harness-current-sha-20261215-1ef03f61",
+      "candidate": "1ef03f613611a5b660045e76d5e69436238ad19e",
+      "result": "HARNESS_AVAILABLE_FULL_CAMPAIGN_REQUIRED",
+      "details": "The composite rendered harness is present through the a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a ancestry and later workflow changes are present on the current branch. No 100-scenario composite campaign receipt is bound to 1ef03f613611a5b660045e76d5e69436238ad19e; no Golden #001 credit is claimed."
+    },
     {
       "id": "browser-launch-exact-successor-20261215-311dd588",
       "candidate": "311dd5887f16ad497df8ec2f2a79d38eb6277b66",
@@ -480,6 +492,10 @@
     }
   ],
   "next_actions": [
+    "NEXT INCOMPLETE MATRIX AFTER BROWSER INFRASTRUCTURE: execute the composite exact-SHA Golden Workflow #001 campaign against 1ef03f613611a5b660045e76d5e69436238ad19e; do not reuse a612c3e2, 28a2503f, or a867a0a4 receipts as current-candidate credit",
+    "For each of 100 materially distinct scenarios, capture rendered authenticated evidence for customer call/intake, customer or historical retrieval, service-location persistence, booking, draft-job creation, activation, dispatch-board assignment/readback, technician itinerary/job readback, clock-on, LIA context, material issue, completion, estimate/invoice/payment, and profitability readback",
+    "Bind every scenario receipt and screenshot/artifact manifest to serving SHA 1ef03f613611a5b660045e76d5e69436238ad19e, tenant, role/session, scenario dimensions, durable record identifiers, and fresh-session readback; fail closed on any API-only mutation, stale SHA, duplicate scenario, missing screenshot hash, or missing readback",
+    "Close the governing Golden API/accounting contract for the same 100 operational records: durable source-event identities, admitted job-profitability evidence, commission evidence, source-posting receipts, balanced accounting readback, and unexplained variance for every scenario; only then credit Golden #001 and begin Golden #002",
     "Rendered Golden Workflow #001 is complete 100/100 against exact successor 28a2503f69257c469a1f2a5c9b8c3778f2394d24; do not credit the operational or accounting gates until the declared Golden API/accounting contract is resolved",
     "Database-backed accounting persistence suites now pass in the supported disposable Compose network; preserve the evidence and do not credit Golden accounting until source-posting receipts exist",
     "Resolve the declared Golden API GAP contract and independently establish accounting evidence before crediting Golden #001 or #002; preserve the 100/100 rendered campaign as separate no-credit evidence",
