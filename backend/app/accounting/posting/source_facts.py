@@ -520,14 +520,36 @@ def job_labor_fact(
         raise AccountingValidation("Superseded job interval cannot be posted")
     if compensation.company_id != interval.company_id or compensation.employee_id != employee.id:
         raise AccountingConflict("Compensation authority is not bound to the job employee")
-    if compensation.lifecycle != "approved" or compensation.compensation_type != "hourly":
-        raise AccountingValidation("Approved hourly compensation authority is required for job labor")
+    if compensation.lifecycle != "approved":
+        raise AccountingValidation("Approved compensation authority is required for job labor")
     if compensation.effective_start > interval.start_at.date() or (
         compensation.effective_end is not None
         and interval.start_at.date() >= compensation.effective_end
     ):
         raise AccountingValidation("No effective compensation authority covers job labor")
-    hourly_rate = _decimal(compensation.hourly_rate, "hourly_rate")
+    labor_rate_basis = "hourly_rate"
+    if compensation.compensation_type == "hourly":
+        hourly_rate = _decimal(compensation.hourly_rate, "hourly_rate")
+    else:
+        labor_component = next(
+            (
+                item
+                for item in (compensation.recurring_components or [])
+                if isinstance(item, dict)
+                and item.get("kind") == "job_labor_hourly_equivalent"
+            ),
+            None,
+        )
+        if not isinstance(labor_component, dict):
+            raise AccountingValidation(
+                "Salaried job labor requires an evidence-bound hourly equivalent"
+            )
+        if not labor_component.get("evidence_digest"):
+            raise AccountingValidation(
+                "Salaried job labor equivalent must include evidence digest"
+            )
+        hourly_rate = _decimal(labor_component.get("hourly_rate"), "job_labor_hourly_equivalent")
+        labor_rate_basis = "job_labor_hourly_equivalent"
     if hourly_rate <= 0:
         raise AccountingValidation("Hourly compensation authority must be positive")
     payload = event.payload
@@ -548,7 +570,21 @@ def job_labor_fact(
         "company_id": str(interval.company_id),
         "employee_id": str(interval.employee_id),
         "event_id": str(event.id),
-        "hourly_rate": str(compensation.hourly_rate),
+        "hourly_rate": str(hourly_rate),
+        "labor_rate_basis": labor_rate_basis,
+        "labor_rate_evidence_digest": (
+            next(
+                (
+                    str(item.get("evidence_digest"))
+                    for item in (compensation.recurring_components or [])
+                    if isinstance(item, dict)
+                    and item.get("kind") == "job_labor_hourly_equivalent"
+                ),
+                None,
+            )
+            if labor_rate_basis == "job_labor_hourly_equivalent"
+            else None
+        ),
         "interval_id": str(interval.id),
         "job_id": str(interval.job_id),
         "duration_seconds": interval.duration_seconds,

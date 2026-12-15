@@ -105,6 +105,11 @@ class CompensationDraft(BaseModel):
     salary_amount: Decimal | None = Field(default=None, gt=0)
     salary_frequency: str | None = None
     worker_class_reference: str | None = None
+    # Optional, explicitly governed job-labor valuation components.  These
+    # are not payroll earnings and never replace salary calculation; they
+    # provide an evidence-bound labor-cost basis for source-backed job costing
+    # when a nonexempt salaried worker has no hourly_rate column.
+    recurring_components: list[dict[str, object]] = Field(default_factory=list)
     supersedes_authority_id: UUID | None = None
     audit_reason: str = Field(min_length=3, max_length=500)
 
@@ -606,7 +611,7 @@ async def draft_compensation(
         salary_frequency=body.salary_frequency,
         worker_class_reference=body.worker_class_reference,
         additional_earning_types=tuple(body.additional_earning_types),
-        recurring_components=(),
+        recurring_components=tuple(body.recurring_components),
         decision_evidence_digest=canonical_digest(body.model_dump(mode="json")),
         audit_reason=body.audit_reason,
         supersedes_authority_id=body.supersedes_authority_id,

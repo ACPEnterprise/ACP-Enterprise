@@ -904,6 +904,22 @@ def golden_workflow_flow(
         "hourly_rate": "25.00" if compensation_type == "hourly" else None,
         "salary_amount": "52000.00" if compensation_type == "salaried" else None,
         "salary_frequency": "annual" if compensation_type == "salaried" else None,
+        "recurring_components": (
+            [{
+                "kind": "job_labor_hourly_equivalent",
+                "hourly_rate": "35.00",
+                "basis": "synthetic-golden-nonexempt-labor-authority-v1",
+                "evidence_digest": digest({
+                    "scenario_id": suffix,
+                    "employee_id": employee_id,
+                    "salary_amount": "52000.00",
+                    "hourly_rate": "35.00",
+                    "basis": "synthetic-golden-nonexempt-labor-authority-v1",
+                }),
+            }]
+            if dimensions.get("compensation") == "salary_nonexempt"
+            else []
+        ),
         "additional_earning_types": ["commission"] if commission_enabled else [],
         "audit_reason": "Synthetic Golden Workflow compensation qualification",
     }
@@ -1779,7 +1795,21 @@ def accounting_source_posting_flow(
     if not isinstance(accounts, list):
         raise AcceptanceFailure("accounting chart account readback was invalid")
 
-    def choose_account(*terms: str) -> dict[str, object] | None:
+    def choose_exact_account(name: str, *terms: str) -> dict[str, object] | None:
+        # Prefer the harness-owned canonical account name before the legacy
+        # fuzzy matching below.  A qualification database can contain several
+        # valid labor/revenue accounts; choosing by a broad substring can make
+        # the same source rule resolve to a different account on the next
+        # scenario.  That is an accounting-integrity failure, not a reason to
+        # weaken rule verification.
+        exact_name = name.lower()
+        for item in accounts:
+            if (
+                isinstance(item, dict)
+                and item.get("status") == "active"
+                and str(item.get("name", "")).lower() == exact_name
+            ):
+                return item
         lowered = tuple(term.lower() for term in terms)
         for item in accounts:
             if not isinstance(item, dict) or item.get("status") != "active":
@@ -1822,7 +1852,7 @@ def accounting_source_posting_flow(
     )
     selected_accounts: dict[str, dict[str, object]] = {}
     for key, terms, name, classification, normal_balance in account_specs:
-        selected = choose_account(*terms)
+        selected = choose_exact_account(name, *terms)
         if selected is None:
             code = f"QA-{key.upper()}-{uuid4().hex[:8].upper()}"
             _, selected = request(
