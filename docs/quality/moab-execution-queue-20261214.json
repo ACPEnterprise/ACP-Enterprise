@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "0c8f627a4ddb013a6c2c45fa725914d98e129aa1",
+    "sha": "2da401173fd8f0d61ef5d3ef433455480e91b6ee",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -192,6 +192,12 @@
       "candidate": "0c8f627a4ddb013a6c2c45fa725914d98e129aa1",
       "result": "FOCUSED_PASS_SUCCESSOR_OPEN",
       "details": "Journal approval now requires COMPANY_ACCOUNTING_FINANCE_APPROVE in the backend and frontend; posting remains separately gated by JOURNAL_POST. AccountingRoute focused tests passed 3/3 and router compilation passed. Full exact-SHA workflow qualification remains open."
+    },
+    {
+      "id": "payroll-paper-check-persistence-20261215",
+      "candidate": "2da401173fd8f0d61ef5d3ef433455480e91b6ee",
+      "result": "FOCUSED_PASS_SUCCESSOR_OPEN",
+      "details": "Added least-privilege company-scoped retrieval of durable paper-check evidence and rendered it in Payroll Administration after reload. The UI explicitly states that evidence recording does not execute payment or claim bank settlement. Backend payroll API boundary tests passed 3/3 and PayrollRoute tests passed 14/14. Full exact-SHA workflow qualification remains open."
     }
   ],
   "next_actions": [
