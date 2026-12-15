@@ -23,6 +23,11 @@ cleanup() {
 }
 trap cleanup EXIT
 
+cleanup_project() {
+  local project="$1"
+  docker compose --project-name "$project" --file "$COMPOSE_FILE" --env-file "$WORK_DIR/$project.env" down --volumes --remove-orphans >/dev/null 2>&1 || true
+}
+
 if [[ ! "$COUNT" =~ ^[0-9]+$ ]] || (( COUNT != 10 )); then
   echo "This qualification contract requires exactly 10 scenarios" >&2
   exit 2
@@ -102,6 +107,12 @@ for number in $(seq 1 "$COUNT"); do
   OM2B_SERVING_SHA="$SERVING_SHA" node "$ROOT_DIR/frontend/tests/commercial-onboarding-browser.mjs" \
     "http://127.0.0.1:${frontend_port}" "$credentials_file" "$OUTPUT_DIR/$scenario_id.json" "$company_name" "$scenario_id"
   echo "$scenario_id: PASS"
+  # Keep the campaign sequential and bounded: completed disposable tenants do
+  # not need to remain alive while later scenarios qualify. This prevents
+  # resource pressure from turning a later browser login into an unexplained
+  # infrastructure failure, while the EXIT trap still cleans every project if
+  # a scenario fails closed.
+  cleanup_project "$project"
 done
 
 python3 - "$OUTPUT_DIR" "$SERVING_SHA" <<'PY'
