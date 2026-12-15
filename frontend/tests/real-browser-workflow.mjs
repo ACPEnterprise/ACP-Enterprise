@@ -264,7 +264,15 @@ try {
             // cannot expose controls until a period is configured. Other
             // entrypoints must expose at least one usable control.
             if (!usableControls.length && targetId !== 'payroll-period-review') {
-              return { ok: false, reason: 'destination has no usable controls', target: targetId, controls };
+              return {
+                ok: false,
+                reason: 'destination has no usable controls',
+                target: targetId,
+                controls,
+                url: location.href,
+                target_text: destinationText.slice(0, 500),
+                target_html: target.outerHTML.slice(0, 4000),
+              };
             }
             const expectedPath = ${JSON.stringify(entry.expectedPath ?? entry.path)};
             if (location.pathname !== expectedPath || location.hash !== '#' + targetId) {
@@ -272,7 +280,7 @@ try {
             }
             return { ok: true, target: targetId, path: location.pathname, hash: location.hash, controls, usable_control_count: usableControls.length, destination_text_length: destinationText.length };
           })()`);
-          if (!result?.ok) throw new Error(`${entry.label}: ${result?.reason ?? "destination unavailable"}`);
+          if (!result?.ok) throw new Error(`${entry.label}: ${result?.reason ?? "destination unavailable"} ${JSON.stringify(result)}`);
           return result;
         });
         payrollEntryPoints.push({ label: entry.label, requested_path: entry.path, ...activation, ...destination });
