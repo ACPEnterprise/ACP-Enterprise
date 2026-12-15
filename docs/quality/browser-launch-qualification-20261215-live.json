@@ -14,5 +14,14 @@
   "personal_profile_or_cookies_used": false,
   "status": "PASS",
   "observed_at": "2026-12-15T02:54:43Z",
+  "latest_rerun": {
+    "observed_at": "2026-12-15T03:04:55Z",
+    "browser_version": "Chromium 140.0.7339.16",
+    "sequential_launches": 100,
+    "concurrent_launches": 4,
+    "unique_debugging_ports": 104,
+    "debugging_port_collisions": 0,
+    "status": "PASS"
+  },
   "note": "Local qualification command completed during the current execution. No application or production runtime was mutated."
 }
