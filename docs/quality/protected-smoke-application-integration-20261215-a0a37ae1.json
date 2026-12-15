@@ -1,0 +1,26 @@
+{
+  "schema": "twelvehats.protected-runtime-qualification/v1",
+  "candidate_sha": "a0a37ae101f92ccde08ce9fa23c05d6b8ec1a228",
+  "runtime": "disposable Docker Compose acceptance runtime",
+  "ports": {
+    "postgres": 15483,
+    "frontend": 18282
+  },
+  "checks": {
+    "frontend_to_backend_network_path": "PASS",
+    "authentication": "PASS",
+    "authorization": "PASS",
+    "tenant_isolation": "PASS",
+    "session_expiration_and_revocation": "PASS",
+    "protected_principal_lifecycle": "PASS",
+    "database_identity_least_privilege_rls": "PASS",
+    "backend_security_smoke_and_import": "PASS",
+    "backup_and_isolated_restore": "PASS",
+    "restored_public_tables": 445,
+    "application_integration_acceptance": "PASS"
+  },
+  "cleanup": "VERIFIED",
+  "production_mutation": false,
+  "external_system_mutation": false,
+  "status": "PASS"
+}
