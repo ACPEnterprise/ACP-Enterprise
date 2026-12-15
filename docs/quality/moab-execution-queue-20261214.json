@@ -150,6 +150,12 @@
       "candidate": "1511c5e77d2bffaddbc0cda0740f7878657beeec",
       "result": "HARNESS_READY_RUNTIME_OPEN",
       "details": "Fail-closed rendered harness covers Demo tenant membership, foreign-tenant denial, Sales Demo/LIA, Beacon, Luminary, LIA and commercial onboarding. Syntax, diff and missing-argument checks pass; authenticated runtime evidence remains required."
+    },
+    {
+      "id": "backend-test-network-disposable-demo-20261215",
+      "candidate": "2a410d46b0c4f31ccbf5f3c7addd38e7d04ad1d5",
+      "result": "PASS",
+      "details": "The previously failing synthetic intelligence database test passed through scripts/qualify-backend-tests using disposable loopback PostgreSQL 16 and Redis 7 ACL services. Host-side Docker-only postgres resolution is not treated as a pass; cleanup was verified."
     }
   ],
   "next_actions": [
