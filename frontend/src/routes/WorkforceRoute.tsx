@@ -503,7 +503,7 @@ export function WorkforceRoute() {
               </Alert>
             </div>
           )}
-          {!timeReview.isLoading && !timeReview.data?.pay_period && (
+          {!timeReview.data?.pay_period && (
             <div className="mt-4">
               <Alert variant="warning" title="Pay period required">
                 Configure an authorized pay period before preparing payroll time evidence. <Link className="font-semibold underline" to="/payroll#pay-periods">Open pay-period setup</Link>.
@@ -702,7 +702,7 @@ export function WorkforceRoute() {
               </Alert>
             </div>
           )}
-          {!timeReview.isLoading && !timeReview.data?.pay_period && (
+          {!timeReview.data?.pay_period && (
             <div className="mt-4">
               <Alert variant="warning" title="Pay period required">
                 Configure an authorized pay period before preparing payroll time evidence. <Link className="font-semibold underline" to="/payroll#pay-periods">Open pay-period setup</Link>.
