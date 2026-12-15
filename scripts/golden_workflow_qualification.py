@@ -215,7 +215,13 @@ def validate_api_receipt(path: Path, expected_sha: str) -> dict[str, Any]:
     return receipt
 
 
-def validate_golden_receipt(path: Path, expected_sha: str, scenario: Scenario) -> dict[str, Any]:
+def validate_golden_receipt(
+    path: Path,
+    expected_sha: str,
+    scenario: Scenario,
+    *,
+    require_accounting: bool = True,
+) -> dict[str, Any]:
     receipt = _read_json(path)
     if receipt.get("contract") != "twelvehats.golden-workflow-001/v1":
         raise QualificationFailure("Golden API receipt has the wrong contract")
@@ -225,14 +231,15 @@ def validate_golden_receipt(path: Path, expected_sha: str, scenario: Scenario) -
         raise QualificationFailure("Golden API receipt scenario ID does not match the manifest")
     if receipt.get("synthetic_only") is not True:
         raise QualificationFailure("Golden API receipt is not synthetic-only")
-    accounting = receipt.get("accounting_source_posting")
-    if not isinstance(accounting, dict) or accounting.get("status") != "PASS":
-        raise QualificationFailure("Golden #002 accounting source-posting receipt is missing or not PASS")
-    for field in ("invoice_receipt_id", "payment_receipt_id", "material_receipt_id", "labor_receipt_id"):
-        if not isinstance(accounting.get(field), str) or not accounting[field]:
-            raise QualificationFailure(f"Golden #002 accounting receipt lacks {field}")
-    if accounting.get("unexplained_variance") != "0.00":
-        raise QualificationFailure("Golden #002 accounting receipt has unexplained variance")
+    if require_accounting:
+        accounting = receipt.get("accounting_source_posting")
+        if not isinstance(accounting, dict) or accounting.get("status") != "PASS":
+            raise QualificationFailure("Golden #002 accounting source-posting receipt is missing or not PASS")
+        for field in ("invoice_receipt_id", "payment_receipt_id", "material_receipt_id", "labor_receipt_id"):
+            if not isinstance(accounting.get(field), str) or not accounting[field]:
+                raise QualificationFailure(f"Golden #002 accounting receipt lacks {field}")
+        if accounting.get("unexplained_variance") != "0.00":
+            raise QualificationFailure("Golden #002 accounting receipt has unexplained variance")
     return receipt
 
 
@@ -337,7 +344,9 @@ def run_harness(
             if api_status != 0:
                 raise QualificationFailure(f"API setup failed with exit code {api_status}")
             api = validate_api_receipt(api_receipt, manifest.candidate_sha)
-            golden = validate_golden_receipt(golden_receipt, manifest.candidate_sha, scenario)
+            golden = validate_golden_receipt(
+                golden_receipt, manifest.candidate_sha, scenario, require_accounting=False
+            )
             env = _scenario_environment(os.environ, scenario)
             env["OM2B_SERVING_SHA"] = manifest.candidate_sha
             for key in ("REVENUE_CYCLE_ACCEPTANCE", "QBO_HISTORICAL_ACCEPTANCE", "PAYROLL_ACCEPTANCE"):
@@ -359,6 +368,24 @@ def run_harness(
             if browser_status != 0:
                 raise QualificationFailure(f"rendered browser workflow failed with exit code {browser_status}")
             browser = validate_browser_receipt(browser_receipt, manifest.candidate_sha, scenario)
+            post_accounting = _run(
+                [
+                    python_executable,
+                    str(repo_root / "scripts/post-golden-browser-accounting.py"),
+                    "--base-url", manifest.base_url,
+                    "--credential-file", str(credentials),
+                    "--receipt", str(api_receipt),
+                    "--browser-receipt", str(browser_receipt),
+                    "--golden-receipt", str(golden_receipt),
+                ],
+                env=env,
+                log_path=scenario_dir / "post-browser-accounting.log",
+            )
+            if post_accounting != 0:
+                raise QualificationFailure(
+                    f"post-browser accounting failed with exit code {post_accounting}"
+                )
+            golden = validate_golden_receipt(golden_receipt, manifest.candidate_sha, scenario)
             result = {
                 "manifest_id": scenario.manifest_id,
                 "materiality_id": scenario.materiality_id,

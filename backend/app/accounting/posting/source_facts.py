@@ -8,7 +8,7 @@ from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting.errors import (
@@ -29,8 +29,9 @@ from app.inventory.models import (
 from app.invoicing.models import Invoice, ManualPaymentReceipt
 from app.jobs.models import Job
 from app.payroll.commission_models import CommissionEarningAuthority
+from app.payroll.models import EmployeeCompensationAuthorityVersion
 from app.platform.employees.models import Employee
-from app.timekeeping.models import PayPeriod
+from app.timekeeping.models import JobWorkedIntervalRevision, PayPeriod
 
 INVOICE_SOURCE_TYPE = "invoice"
 MANUAL_PAYMENT_SOURCE_TYPE = "invoice_manual_payment"
@@ -44,6 +45,10 @@ INVENTORY_COMPONENT_COGS = "inventory_cogs"
 COMMISSION_SOURCE_TYPE = "payroll_commission_earning_authority"
 COMMISSION_EVENT_TYPE = "payroll.commission_earning_approved"
 COMMISSION_ENTITY_TYPE = "payroll_commission_earning_authority"
+JOB_LABOR_SOURCE_TYPE = "timekeeping_job_labor"
+JOB_LABOR_EVENT_TYPE = "timekeeping.job_work_clock_recorded"
+JOB_LABOR_COMPONENT_EXPENSE = "direct_labor_expense"
+JOB_LABOR_COMPONENT_LIABILITY = "payroll_liability"
 COMMISSION_COMPONENT = "commission"
 COMMISSION_COMPONENT_LIABILITY = "payroll_liability"
 # Descriptive aliases keep the source contract easy to consume without
@@ -484,6 +489,93 @@ def commission_earning_fact(
     )
 
 
+def job_labor_fact(
+    *,
+    interval: JobWorkedIntervalRevision,
+    job: Job,
+    employee: Employee,
+    compensation: Any,
+    event: BusinessEvent,
+) -> PostingFact:
+    """Derive direct labor from an authoritative, completed job interval.
+
+    The interval and approved hourly authority are the only valuation inputs.
+    Missing or non-hourly compensation is rejected rather than treated as zero.
+    """
+    if event.event_type != JOB_LABOR_EVENT_TYPE:
+        raise AccountingValidation("Job labor source event is not a stopped job clock")
+    if (
+        interval.company_id != job.company_id
+        or interval.company_id != employee.company_id
+        or event.company_id != interval.company_id
+        or interval.branch_id != job.branch_id
+        or event.branch_id != interval.branch_id
+        or interval.job_id != job.id
+        or interval.employee_id != employee.id
+    ):
+        raise AccountingConflict("Job labor evidence is not tenant- and job-bound")
+    if interval.validity != "valid" or interval.confidence != "authoritative":
+        raise AccountingValidation("Only authoritative valid job intervals can be posted")
+    if interval.correction_state == "superseded":
+        raise AccountingValidation("Superseded job interval cannot be posted")
+    if compensation.company_id != interval.company_id or compensation.employee_id != employee.id:
+        raise AccountingConflict("Compensation authority is not bound to the job employee")
+    if compensation.lifecycle != "approved" or compensation.compensation_type != "hourly":
+        raise AccountingValidation("Approved hourly compensation authority is required for job labor")
+    if compensation.effective_start > interval.start_at.date() or (
+        compensation.effective_end is not None
+        and interval.start_at.date() >= compensation.effective_end
+    ):
+        raise AccountingValidation("No effective compensation authority covers job labor")
+    hourly_rate = _decimal(compensation.hourly_rate, "hourly_rate")
+    if hourly_rate <= 0:
+        raise AccountingValidation("Hourly compensation authority must be positive")
+    payload = event.payload
+    _require_payload_match(payload, "employee_id", employee.id)
+    _require_payload_match(payload, "job_id", job.id)
+    if str(payload.get("kind")) != "stop":
+        raise AccountingValidation("Job labor source event must be the stop event")
+    # The immutable timekeeping event is the interval lineage identity.  The
+    # BusinessEvent used by the accounting seam is a separate envelope whose
+    # entity_id points at that timekeeping event.
+    if str(event.entity_id) not in {str(value) for value in interval.source_event_ids}:
+        raise AccountingConflict("Job labor source event is not in the interval lineage")
+    hours = (Decimal(interval.duration_seconds) / Decimal("3600")).quantize(Decimal("0.0001"))
+    amount = (hours * hourly_rate).quantize(Decimal("0.01"))
+    if amount <= 0:
+        raise AccountingValidation("Job labor valuation must be positive")
+    evidence_document = {
+        "company_id": str(interval.company_id),
+        "employee_id": str(interval.employee_id),
+        "event_id": str(event.id),
+        "hourly_rate": str(compensation.hourly_rate),
+        "interval_id": str(interval.id),
+        "job_id": str(interval.job_id),
+        "duration_seconds": interval.duration_seconds,
+        "compensation_authority_id": str(compensation.id),
+    }
+    evidence_digest = sha256(
+        json.dumps(evidence_document, separators=(",", ":"), sort_keys=True).encode()
+    ).hexdigest()
+    return PostingFact(
+        schema_version=FACT_SCHEMA_VERSION,
+        company_id=interval.company_id,
+        branch_id=interval.branch_id,
+        source_event_id=event.id,
+        source_type=JOB_LABOR_SOURCE_TYPE,
+        source_id=interval.id,
+        event_type=event.event_type,
+        effective_date=interval.stop_at.date(),
+        occurred_at=event.occurred_at,
+        currency="USD",
+        components={
+            JOB_LABOR_COMPONENT_EXPENSE: amount,
+            JOB_LABOR_COMPONENT_LIABILITY: amount,
+        },
+        evidence_digest=evidence_digest,
+    )
+
+
 # Public contract name used by source-posting callers; retain the descriptive
 # implementation name for callers that already use the commission-earning term.
 commission_fact = commission_earning_fact
@@ -668,6 +760,63 @@ async def derive_commission_earning_fact(
         job=job,
         employee=employee,
         pay_period=pay_period,
+        event=event,
+    )
+
+
+async def derive_job_labor_fact(
+    session: AsyncSession,
+    *,
+    company_id: UUID,
+    interval_id: UUID,
+    source_event_id: UUID,
+) -> PostingFact:
+    """Load the tenant-bound interval, stop event, job, employee and rate authority."""
+    interval = await session.scalar(
+        select(JobWorkedIntervalRevision).where(
+            JobWorkedIntervalRevision.company_id == company_id,
+            JobWorkedIntervalRevision.interval_id == interval_id,
+        )
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id,
+            BusinessEvent.id == source_event_id,
+        )
+    )
+    if interval is None or event is None:
+        raise AccountingNotFound("Authoritative job labor source evidence was not found")
+    job = await session.scalar(
+        select(Job).where(
+            Job.company_id == company_id,
+            Job.branch_id == interval.branch_id,
+            Job.id == interval.job_id,
+        )
+    )
+    employee = await session.scalar(
+        select(Employee).where(
+            Employee.company_id == company_id,
+            Employee.id == interval.employee_id,
+        )
+    )
+    compensation = await session.scalar(
+        select(EmployeeCompensationAuthorityVersion)
+        .where(
+            EmployeeCompensationAuthorityVersion.company_id == company_id,
+            EmployeeCompensationAuthorityVersion.employee_id == interval.employee_id,
+            EmployeeCompensationAuthorityVersion.lifecycle == "approved",
+            EmployeeCompensationAuthorityVersion.effective_start
+            <= interval.start_at.date(),
+        )
+        .order_by(desc(EmployeeCompensationAuthorityVersion.effective_start))
+    )
+    if any(value is None for value in (job, employee, compensation)):
+        raise AccountingNotFound("Job labor source chain is incomplete or outside the tenant")
+    return job_labor_fact(
+        interval=interval,
+        job=job,
+        employee=employee,
+        compensation=compensation,
         event=event,
     )
 

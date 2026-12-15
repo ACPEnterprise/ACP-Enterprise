@@ -167,6 +167,16 @@ async def create_source_posting_rule(
         and data.event_type != "inventory.material_issued"
     ):
         raise translate(AccountingValidation("Source rule event does not match source type"))
+    if (
+        data.source_type == "payroll_commission_earning_authority"
+        and data.event_type != "payroll.commission_earning_approved"
+    ):
+        raise translate(AccountingValidation("Source rule event does not match source type"))
+    if (
+        data.source_type == "timekeeping_job_labor"
+        and data.event_type != "timekeeping.job_work_clock_recorded"
+    ):
+        raise translate(AccountingValidation("Source rule event does not match source type"))
     try:
         rule = await source_posting_authority.create_rule(
             session,

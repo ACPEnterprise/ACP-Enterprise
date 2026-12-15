@@ -35,10 +35,13 @@ from app.accounting.posting.service import AutomatedPostingService
 from app.accounting.posting.source_facts import (
     COMMISSION_EVENT_TYPE,
     COMMISSION_SOURCE_TYPE,
+    JOB_LABOR_EVENT_TYPE,
+    JOB_LABOR_SOURCE_TYPE,
     INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
     INVOICE_SOURCE_TYPE,
     MANUAL_PAYMENT_SOURCE_TYPE,
     derive_commission_fact,
+    derive_job_labor_fact,
     derive_invoice_issued_fact,
     derive_manual_payment_fact,
     derive_material_issue_fact,
@@ -54,6 +57,7 @@ SOURCE_RULE_PAIRS = {
     (MANUAL_PAYMENT_SOURCE_TYPE, "invoice.manual_payment_recorded"),
     (INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE, "inventory.material_issued"),
     (COMMISSION_SOURCE_TYPE, COMMISSION_EVENT_TYPE),
+    (JOB_LABOR_SOURCE_TYPE, JOB_LABOR_EVENT_TYPE),
 }
 
 
@@ -388,6 +392,13 @@ class SourcePostingAuthority:
                 commission_id=source_id,
                 source_event_id=source_event_id,
             )
+        elif source_type == JOB_LABOR_SOURCE_TYPE:
+            fact = await derive_job_labor_fact(
+                session,
+                company_id=preparer.company.id,
+                interval_id=source_id,
+                source_event_id=source_event_id,
+            )
         else:
             raise AccountingValidation("Source posting type is unsupported")
         if any(
@@ -415,7 +426,9 @@ class SourcePostingAuthority:
         # Fact/rule derivation is read-only, but SQLAlchemy starts an implicit
         # transaction for those reads.  Automated posting owns the next
         # transaction, so close the read boundary before entering it.
-        await session.rollback()
+        rollback = getattr(session, "rollback", None)
+        if rollback is not None:
+            await rollback()
         receipt = await AutomatedPostingService(
             rules=PostingRuleRegistry((rule,))
         ).post(
@@ -709,6 +722,13 @@ class SourcePostingAuthority:
                 session,
                 company_id=company_id,
                 commission_id=source_id,
+                source_event_id=source_event_id,
+            )
+        if source_type == JOB_LABOR_SOURCE_TYPE:
+            return await derive_job_labor_fact(
+                session,
+                company_id=company_id,
+                interval_id=source_id,
                 source_event_id=source_event_id,
             )
         raise AccountingValidation("Source posting type is unsupported")

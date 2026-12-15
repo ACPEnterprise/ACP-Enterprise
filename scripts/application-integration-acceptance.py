@@ -1645,6 +1645,8 @@ def accounting_source_posting_flow(
     invoice_id: str,
     payment_id: str,
     material_issue_id: str | None = None,
+    labor_interval_id: str | None = None,
+    labor_source_event_id: str | None = None,
     commission_id: str | None = None,
     compensation_authority_id: str | None = None,
     rule_prefix: str = "acceptance",
@@ -1816,6 +1818,7 @@ def accounting_source_posting_flow(
         ("cogs", ("cost of goods", "cogs", "material cost"), "Acceptance Cost of Goods Sold", "expense", "debit"),
         ("commission_expense", ("commission expense", "commissions expense", "commission cost"), "Acceptance Commission Expense", "expense", "debit"),
         ("payroll_liability", ("payroll liability", "payroll liabilities"), "Acceptance Payroll Commission Liability", "liability", "credit"),
+        ("labor_expense", ("direct labor expense", "labor expense", "wages expense"), "Acceptance Direct Labor Expense", "expense", "debit"),
     )
     selected_accounts: dict[str, dict[str, object]] = {}
     for key, terms, name, classification, normal_balance in account_specs:
@@ -1867,17 +1870,26 @@ def accounting_source_posting_flow(
     if not isinstance(invoice, dict):
         raise AcceptanceFailure("issued invoice source evidence was unavailable")
     issued_date = date.fromisoformat(str(invoice["issue_date"]))
-    _, events = request(
-        base_url,
-        "GET",
-        "/api/v1/events?limit=200",
-        token=owner_token,
-        company_id=company_id,
-        branch_id=branch_id,
-        expected={200},
-    )
-    if not isinstance(events, list):
-        raise AcceptanceFailure("business event source evidence was unavailable")
+    # The event reader is paginated and ordered newest-first.  A rendered
+    # browser phase can add enough audit/business events to move the original
+    # clock event beyond the first page, so search the bounded tenant event
+    # stream instead of assuming the first 200 rows are complete evidence.
+    events: list[object] = []
+    for offset in range(0, 2001, 200):
+        _, page = request(
+            base_url,
+            "GET",
+            f"/api/v1/events?limit=200&offset={offset}",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+        if not isinstance(page, list):
+            raise AcceptanceFailure("business event source evidence was unavailable")
+        events.extend(page)
+        if len(page) < 200:
+            break
     invoice_event = next(
         (
             event for event in events
@@ -2168,6 +2180,50 @@ def accounting_source_posting_flow(
             material_issue_id,
             str(material_event["id"]),
         )
+    labor_posting = None
+    if labor_interval_id is not None or labor_source_event_id is not None:
+        if not labor_interval_id or not labor_source_event_id:
+            raise AcceptanceFailure(
+                "job labor source evidence must include both interval and stop-event identities"
+            )
+        labor_event = next(
+            (
+                event
+                for event in events
+                if isinstance(event, dict)
+                and event.get("event_type") == "timekeeping.job_work_clock_recorded"
+                and str(event.get("entity_id")) == labor_source_event_id
+            ),
+            None,
+        )
+        if not isinstance(labor_event, dict):
+            raise AcceptanceFailure(
+                "job labor source event was not bound to the Golden workflow"
+            )
+        labor_legs = [
+            {
+                "component": "direct_labor_expense",
+                "account_id": str(selected_accounts["labor_expense"]["id"]),
+                "posting_side": "debit",
+                "description": "Acceptance direct job labor expense",
+            },
+            {
+                "component": "payroll_liability",
+                "account_id": str(selected_accounts["payroll_liability"]["id"]),
+                "posting_side": "credit",
+                "description": "Acceptance direct job labor payroll liability",
+            },
+        ]
+        ensure_rule(
+            source_type="timekeeping_job_labor",
+            event_type="timekeeping.job_work_clock_recorded",
+            legs=labor_legs,
+        )
+        labor_posting = post_source(
+            "timekeeping_job_labor",
+            labor_interval_id,
+            str(labor_event["id"]),
+        )
     commission_posting = None
     if commission_id is not None:
         commission_payload = commission_event.get("payload") if isinstance(commission_event, dict) else None
@@ -2203,6 +2259,8 @@ def accounting_source_posting_flow(
         raise AcceptanceFailure("payment source journal was not balanced")
     if material_posting is not None and material_posting["journal"]["total_debits"] != material_posting["journal"]["total_credits"]:
         raise AcceptanceFailure("material source journal was not balanced")
+    if labor_posting is not None and labor_posting["journal"]["total_debits"] != labor_posting["journal"]["total_credits"]:
+        raise AcceptanceFailure("job labor source journal was not balanced")
     if commission_posting is not None and commission_posting["journal"]["total_debits"] != commission_posting["journal"]["total_credits"]:
         raise AcceptanceFailure("commission source journal was not balanced")
     return {
@@ -2223,6 +2281,18 @@ def accounting_source_posting_flow(
         "material_receipt_id": (
             str(material_posting["receipt"]["id"])
             if material_posting is not None
+            else None
+        ),
+        "labor_interval_id": labor_interval_id,
+        "labor_source_event_id": labor_source_event_id,
+        "labor_business_event_id": (
+            str(labor_event["id"])
+            if isinstance(labor_event, dict)
+            else None
+        ),
+        "labor_receipt_id": (
+            str(labor_posting["receipt"]["id"])
+            if labor_posting is not None
             else None
         ),
         "commission_id": commission_id,
@@ -2250,6 +2320,11 @@ def initial_flow(
     technician_credential_path: Path | None = None,
     require_golden_pass: bool = False,
 ) -> None:
+    defer_golden_accounting = (
+        accounting_source_posting
+        and golden_workflow
+        and os.environ.get("GOLDEN_BROWSER_ACCEPTANCE", "").lower() == "true"
+    )
     email = str(credentials["email"])
     password = str(credentials["password"])
     reuse_owner_token = (
@@ -2610,7 +2685,7 @@ def initial_flow(
             customer_id=customer_id,
             location_id=location_id,
         )
-        if accounting_source_posting:
+        if accounting_source_posting and not golden_workflow:
             accounting = accounting_source_posting_flow(
                 base_url,
                 owner_token=owner_token,
@@ -2652,7 +2727,7 @@ def initial_flow(
             "appointment_id": golden.get("appointment_id", appointment_id),
             "employee_id": employee_id,
         }
-        if accounting_source_posting:
+        if accounting_source_posting and not defer_golden_accounting:
             material_check = golden.get("checks", {}).get(
                 "material_reservation_issue_inventory_reduction", {}
             )
@@ -2695,6 +2770,8 @@ def initial_flow(
                 commission_check["lifecycle"] = "approved"
             if golden.get("checks", {}).get("commission_eligibility", {}).get("status") != "GAP":
                 golden["status"] = "PASS"
+        elif defer_golden_accounting:
+            golden["accounting_source_posting_pending"] = True
         if revenue is not None:
             golden["revenue_cycle"] = revenue
 

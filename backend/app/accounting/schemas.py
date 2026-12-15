@@ -72,12 +72,14 @@ class SourcePostingRuleCreate(AccountingSchema):
         "invoice_manual_payment",
         "inventory_material_issue",
         "payroll_commission_earning_authority",
+        "timekeeping_job_labor",
     ]
     event_type: Literal[
         "invoice.issued",
         "invoice.manual_payment_recorded",
         "inventory.material_issued",
         "payroll.commission_earning_approved",
+        "timekeeping.job_work_clock_recorded",
     ]
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     effective_start: date
@@ -189,6 +191,7 @@ class SourcePostingPrepareRequest(AccountingSchema):
         "invoice_manual_payment",
         "inventory_material_issue",
         "payroll_commission_earning_authority",
+        "timekeeping_job_labor",
     ]
     source_id: UUID
     source_event_id: UUID
@@ -201,6 +204,7 @@ class SourcePostingFinalizeRequest(AccountingSchema):
         "invoice_manual_payment",
         "inventory_material_issue",
         "payroll_commission_earning_authority",
+        "timekeeping_job_labor",
     ]
     source_id: UUID
     source_event_id: UUID
@@ -213,6 +217,7 @@ class SourcePostingApproveRequest(AccountingSchema):
         "invoice_manual_payment",
         "inventory_material_issue",
         "payroll_commission_earning_authority",
+        "timekeeping_job_labor",
     ]
     source_id: UUID
     source_event_id: UUID

@@ -205,6 +205,13 @@ if [[ "${GOLDEN_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
       "$browser_output"
   chmod 600 "$browser_output"
   echo "Golden Workflow authenticated browser acceptance: PASS ($browser_output)"
+  if [[ "${ACCOUNTING_SOURCE_POSTING_ACCEPTANCE:-false}" == "true" ]]; then
+    "$PYTHON_BIN" "$ROOT_DIR/scripts/post-golden-browser-accounting.py" \
+      --base-url "http://127.0.0.1:${published_frontend_port}" \
+      --credential-file "$CREDENTIAL_FILE" \
+      --receipt "$RECEIPT_FILE" \
+      --browser-receipt "$browser_output"
+  fi
 fi
 
 # Optional full Golden campaign. The campaign runs in this same disposable
