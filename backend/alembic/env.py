@@ -74,6 +74,7 @@ from app.operational_migration import (
 )
 from app.payments import models as payment_models  # noqa: F401
 from app.payroll import models as payroll_models  # noqa: F401
+from app.payroll import commission_models as payroll_commission_models  # noqa: F401
 from app.pipeline import models as pipeline_models  # noqa: F401
 from app.platform.audit import models as audit_models  # noqa: F401
 from app.platform.auth import models as auth_models  # noqa: F401
