@@ -166,7 +166,6 @@ if [[ "${PAYROLL_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
   chmod 700 "$(dirname "$browser_output")"
   OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
     PAYROLL_ACCEPTANCE=true \
-    OM2B_CHROME_EXECUTABLE="${OM2B_CHROME_EXECUTABLE:?Set OM2B_CHROME_EXECUTABLE for payroll browser acceptance}" \
     node "$ROOT_DIR/frontend/tests/real-browser-workflow.mjs" \
       "http://127.0.0.1:${published_frontend_port}" \
       "$CREDENTIAL_FILE" \
@@ -198,7 +197,6 @@ if [[ "${GOLDEN_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
   mkdir -p "$(dirname "$browser_output")"
   chmod 700 "$(dirname "$browser_output")"
   OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
-    OM2B_CHROME_EXECUTABLE="${OM2B_CHROME_EXECUTABLE:?Set OM2B_CHROME_EXECUTABLE for Golden browser acceptance}" \
     node "$ROOT_DIR/frontend/tests/golden-workflow-browser.mjs" \
       "http://127.0.0.1:${published_frontend_port}" \
       "$CREDENTIAL_FILE" \
