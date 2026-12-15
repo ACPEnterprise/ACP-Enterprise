@@ -1,0 +1,408 @@
+"""Governed source-fact rule resolution and multi-actor Accounting posting."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import date, datetime, timezone
+from hashlib import sha256
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.accounting.errors import (
+    AccountingConflict,
+    AccountingPermissionDenied,
+    AccountingValidation,
+)
+from app.accounting.models import (
+    AccountingSourcePostingReceipt,
+    AccountingSourcePostingRuleLeg,
+    AccountingSourcePostingRuleVersion,
+)
+from app.accounting.posting.contracts import (
+    PostingFact,
+    PostingLeg,
+    PostingRule,
+    PostingSide,
+)
+from app.accounting.posting.rules import PostingRuleRegistry
+from app.accounting.posting.service import AutomatedPostingService
+from app.accounting.posting.source_facts import (
+    INVOICE_SOURCE_TYPE,
+    MANUAL_PAYMENT_SOURCE_TYPE,
+    derive_invoice_issued_fact,
+    derive_manual_payment_fact,
+    record_posted_source_receipt,
+)
+from app.accounting.repository import accounting_repository
+from app.platform.permissions.authorization import AuthorizationContext
+from app.platform.permissions.codes import AccountingPermission
+
+SOURCE_RULE_PAIRS = {
+    (INVOICE_SOURCE_TYPE, "invoice.issued"),
+    (MANUAL_PAYMENT_SOURCE_TYPE, "invoice.manual_payment_recorded"),
+}
+
+
+def _digest(document: object) -> str:
+    return sha256(
+        json.dumps(document, separators=(",", ":"), sort_keys=True).encode()
+    ).hexdigest()
+
+
+@dataclass(frozen=True, slots=True)
+class SourcePostingRuleLegDraft:
+    component: str
+    account_id: UUID
+    posting_side: PostingSide
+    description: str
+
+
+@dataclass(frozen=True, slots=True)
+class SourcePostingRuleDraft:
+    rule_version: str
+    source_type: str
+    event_type: str
+    currency: str
+    effective_start: date
+    effective_end: date | None
+    decision_evidence_digest: str
+    legs: tuple[SourcePostingRuleLegDraft, ...]
+
+
+def _validate_pair(source_type: str, event_type: str) -> None:
+    if (source_type, event_type) not in SOURCE_RULE_PAIRS:
+        raise AccountingValidation("Source posting rule pair is unsupported")
+
+
+def _validate_interval(start: date, end: date | None) -> None:
+    if end is not None and end <= start:
+        raise AccountingValidation("Source posting rule interval is invalid")
+
+
+def _validate_digest(value: str, field: str) -> None:
+    if len(value) != 64 or any(
+        character not in "0123456789abcdef" for character in value
+    ):
+        raise AccountingValidation(f"{field} must be a lowercase SHA-256 digest")
+
+
+def _posting_rule(
+    rule: AccountingSourcePostingRuleVersion,
+    legs: tuple[AccountingSourcePostingRuleLeg, ...],
+    fact: PostingFact,
+) -> PostingRule:
+    if rule.lifecycle != "approved":
+        raise AccountingValidation("An approved source posting rule is required")
+    if rule.company_id != fact.company_id:
+        raise AccountingConflict("Source posting rule is outside the fact company")
+    if rule.source_type != fact.source_type or rule.event_type != fact.event_type:
+        raise AccountingConflict("Source posting rule does not match the fact")
+    if rule.currency != fact.currency or not (
+        rule.effective_start <= fact.effective_date
+        and (rule.effective_end is None or fact.effective_date < rule.effective_end)
+    ):
+        raise AccountingValidation("No effective source posting rule covers the fact")
+    if rule.approved_by_user_id is None or rule.approved_at is None:
+        raise AccountingValidation(
+            "Source posting rule approval evidence is incomplete"
+        )
+    components = {leg.component for leg in legs}
+    if components != set(fact.components) or len(legs) != len(components):
+        raise AccountingValidation(
+            "Approved source posting rule does not map the fact exactly"
+        )
+    return PostingRule(
+        company_id=rule.company_id,
+        event_type=rule.event_type,
+        version=rule.rule_version,
+        effective_from=rule.effective_start,
+        effective_to=rule.effective_end,
+        approved_at=rule.approved_at,
+        approved_by_user_id=rule.approved_by_user_id,
+        legs=tuple(
+            PostingLeg(
+                component=leg.component,
+                account_id=leg.account_id,
+                side=PostingSide(leg.posting_side),
+                description=leg.description,
+            )
+            for leg in legs
+        ),
+    )
+
+
+class SourcePostingAuthority:
+    """Persists approved source rules and executes source-derived posting only."""
+
+    async def create_rule(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        draft: SourcePostingRuleDraft,
+    ) -> AccountingSourcePostingRuleVersion:
+        if not context.has_permission(AccountingPermission.PERIOD_MANAGE):
+            raise AccountingPermissionDenied(
+                "Source posting rule management is not authorized"
+            )
+        _validate_pair(draft.source_type, draft.event_type)
+        _validate_interval(draft.effective_start, draft.effective_end)
+        _validate_digest(draft.decision_evidence_digest, "decision_evidence_digest")
+        if (
+            not draft.rule_version.strip()
+            or len(draft.currency) != 3
+            or draft.currency != draft.currency.upper()
+        ):
+            raise AccountingValidation(
+                "Source posting rule version and currency are required"
+            )
+        if len(draft.legs) < 2 or len({leg.component for leg in draft.legs}) != len(
+            draft.legs
+        ):
+            raise AccountingValidation(
+                "Source posting rule requires unique balanced components"
+            )
+        for leg in draft.legs:
+            if not leg.component.strip() or not leg.description.strip():
+                raise AccountingValidation(
+                    "Source posting rule legs require component and description"
+                )
+        content = {
+            "company_id": str(context.company.id),
+            "source_type": draft.source_type,
+            "event_type": draft.event_type,
+            "rule_version": draft.rule_version,
+            "currency": draft.currency,
+            "effective_start": draft.effective_start.isoformat(),
+            "effective_end": draft.effective_end.isoformat()
+            if draft.effective_end
+            else None,
+            "decision_evidence_digest": draft.decision_evidence_digest,
+            "legs": [
+                {
+                    "component": leg.component,
+                    "account_id": str(leg.account_id),
+                    "posting_side": leg.posting_side.value,
+                    "description": leg.description,
+                }
+                for leg in sorted(draft.legs, key=lambda item: item.component)
+            ],
+        }
+        async with session.begin():
+            chart = await accounting_repository.active_chart(
+                session, context.company.id
+            )
+            if chart is None or chart.currency != draft.currency:
+                raise AccountingValidation(
+                    "An active company chart with matching currency is required"
+                )
+            for leg in draft.legs:
+                account = await accounting_repository.account(
+                    session, context.company.id, leg.account_id
+                )
+                if account is None or account.status != "active":
+                    raise AccountingValidation(
+                        "Every source rule leg requires an active company account"
+                    )
+            rule = AccountingSourcePostingRuleVersion(
+                company_id=context.company.id,
+                source_type=draft.source_type,
+                event_type=draft.event_type,
+                rule_version=draft.rule_version.strip(),
+                currency=draft.currency,
+                effective_start=draft.effective_start,
+                effective_end=draft.effective_end,
+                lifecycle="draft",
+                decision_evidence_digest=draft.decision_evidence_digest,
+                rule_digest=_digest(content),
+                created_by_user_id=context.user.id,
+            )
+            session.add(rule)
+            await session.flush()
+            session.add_all(
+                AccountingSourcePostingRuleLeg(
+                    company_id=context.company.id,
+                    rule_id=rule.id,
+                    component=leg.component,
+                    posting_side=leg.posting_side.value,
+                    account_id=leg.account_id,
+                    description=leg.description.strip(),
+                )
+                for leg in draft.legs
+            )
+            await session.flush()
+        return rule
+
+    async def approve_rule(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        rule_id: UUID,
+    ) -> AccountingSourcePostingRuleVersion:
+        if not context.has_permission(AccountingPermission.FINANCE_APPROVE):
+            raise AccountingPermissionDenied(
+                "Source posting rule approval is not authorized"
+            )
+        async with session.begin():
+            rule = await session.scalar(
+                select(AccountingSourcePostingRuleVersion)
+                .where(
+                    AccountingSourcePostingRuleVersion.company_id == context.company.id,
+                    AccountingSourcePostingRuleVersion.id == rule_id,
+                )
+                .with_for_update()
+            )
+            if rule is None or rule.lifecycle != "draft":
+                raise AccountingConflict("Draft source posting rule is unavailable")
+            if rule.created_by_user_id == context.user.id:
+                raise AccountingConflict(
+                    "Source posting rule drafter cannot self-approve"
+                )
+            overlap = await session.scalar(
+                select(AccountingSourcePostingRuleVersion.id).where(
+                    AccountingSourcePostingRuleVersion.company_id == rule.company_id,
+                    AccountingSourcePostingRuleVersion.source_type == rule.source_type,
+                    AccountingSourcePostingRuleVersion.event_type == rule.event_type,
+                    AccountingSourcePostingRuleVersion.currency == rule.currency,
+                    AccountingSourcePostingRuleVersion.lifecycle == "approved",
+                    AccountingSourcePostingRuleVersion.effective_start
+                    < (rule.effective_end or date.max),
+                    (
+                        AccountingSourcePostingRuleVersion.effective_end.is_(None)
+                        | (
+                            AccountingSourcePostingRuleVersion.effective_end
+                            > rule.effective_start
+                        )
+                    ),
+                )
+            )
+            if overlap is not None:
+                raise AccountingConflict("Approved source posting rules overlap")
+            rule.lifecycle = "approved"
+            rule.approved_by_user_id = context.user.id
+            rule.approved_at = datetime.now(timezone.utc)
+        return rule
+
+    async def resolve_rule(
+        self, session: AsyncSession, *, fact: PostingFact
+    ) -> PostingRule:
+        rows = (
+            await session.scalars(
+                select(AccountingSourcePostingRuleVersion).where(
+                    AccountingSourcePostingRuleVersion.company_id == fact.company_id,
+                    AccountingSourcePostingRuleVersion.source_type == fact.source_type,
+                    AccountingSourcePostingRuleVersion.event_type == fact.event_type,
+                    AccountingSourcePostingRuleVersion.currency == fact.currency,
+                    AccountingSourcePostingRuleVersion.lifecycle == "approved",
+                    AccountingSourcePostingRuleVersion.effective_start
+                    <= fact.effective_date,
+                    (
+                        AccountingSourcePostingRuleVersion.effective_end.is_(None)
+                        | (
+                            AccountingSourcePostingRuleVersion.effective_end
+                            > fact.effective_date
+                        )
+                    ),
+                )
+            )
+        ).all()
+        if len(rows) != 1:
+            raise AccountingConflict(
+                "Exactly one approved effective source posting rule is required"
+            )
+        legs = tuple(
+            (
+                await session.scalars(
+                    select(AccountingSourcePostingRuleLeg).where(
+                        AccountingSourcePostingRuleLeg.company_id == fact.company_id,
+                        AccountingSourcePostingRuleLeg.rule_id == rows[0].id,
+                    )
+                )
+            ).all()
+        )
+        for leg in legs:
+            account = await accounting_repository.account(
+                session, fact.company_id, leg.account_id
+            )
+            if account is None or account.status != "active":
+                raise AccountingValidation(
+                    "Resolved source posting rule uses an inactive account"
+                )
+        return _posting_rule(rows[0], legs, fact)
+
+    async def post_source(
+        self,
+        session: AsyncSession,
+        *,
+        source_type: str,
+        source_id: UUID,
+        source_event_id: UUID,
+        period_id: UUID,
+        preparer: AuthorizationContext,
+        approver: AuthorizationContext,
+        poster: AuthorizationContext,
+    ) -> object:
+        if source_type == INVOICE_SOURCE_TYPE:
+            fact = await derive_invoice_issued_fact(
+                session,
+                company_id=preparer.company.id,
+                invoice_id=source_id,
+                source_event_id=source_event_id,
+            )
+        elif source_type == MANUAL_PAYMENT_SOURCE_TYPE:
+            fact = await derive_manual_payment_fact(
+                session,
+                company_id=preparer.company.id,
+                payment_id=source_id,
+            )
+            if fact.source_event_id != source_event_id:
+                raise AccountingConflict(
+                    "Manual payment source event does not match the request"
+                )
+        else:
+            raise AccountingValidation("Source posting type is unsupported")
+        if any(
+            context.company.id != fact.company_id
+            for context in (preparer, approver, poster)
+        ):
+            raise AccountingConflict(
+                "All posting actors must belong to the fact company"
+            )
+        if len({preparer.user.id, approver.user.id, poster.user.id}) != 3:
+            raise AccountingConflict("Source posting requires three distinct actors")
+        existing = await session.scalar(
+            select(AccountingSourcePostingReceipt).where(
+                AccountingSourcePostingReceipt.company_id == fact.company_id,
+                AccountingSourcePostingReceipt.source_identity == fact.source_identity,
+            )
+        )
+        if existing is not None:
+            if existing.fact_digest != fact.canonical_digest():
+                raise AccountingConflict(
+                    "Existing source receipt conflicts with the source fact"
+                )
+            return existing
+        rule = await self.resolve_rule(session, fact=fact)
+        receipt = await AutomatedPostingService(
+            rules=PostingRuleRegistry((rule,))
+        ).post(
+            session,
+            fact=fact,
+            period_id=period_id,
+            preparer=preparer,
+            approver=approver,
+            poster=poster,
+        )
+        return await record_posted_source_receipt(
+            session,
+            fact=fact,
+            receipt=receipt,
+            recorded_by_user_id=poster.user.id,
+        )
+
+
+source_posting_authority = SourcePostingAuthority()

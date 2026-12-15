@@ -239,6 +239,146 @@ class AccountingSourcePostingReceipt(Base):
     )
 
 
+class AccountingSourcePostingRuleVersion(Base):
+    """Company-approved, effective-dated rule authority for source facts."""
+
+    __tablename__ = "accounting_source_posting_rule_versions"
+    __table_args__ = (
+        CheckConstraint(
+            "source_type IN ('invoice','invoice_manual_payment')",
+            name="ck_accounting_source_rule_source_type",
+        ),
+        CheckConstraint(
+            "event_type IN ('invoice.issued','invoice.manual_payment_recorded')",
+            name="ck_accounting_source_rule_event_type",
+        ),
+        CheckConstraint(
+            "(source_type = 'invoice' AND event_type = 'invoice.issued') OR "
+            "(source_type = 'invoice_manual_payment' AND "
+            "event_type = 'invoice.manual_payment_recorded')",
+            name="ck_accounting_source_rule_pair",
+        ),
+        CheckConstraint(
+            "lifecycle IN ('draft','approved','superseded','retired')",
+            name="ck_accounting_source_rule_lifecycle",
+        ),
+        CheckConstraint(
+            "effective_end IS NULL OR effective_end > effective_start",
+            name="ck_accounting_source_rule_interval",
+        ),
+        CheckConstraint(
+            "currency ~ '^[A-Z]{3}$'",
+            name="ck_accounting_source_rule_currency",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "source_type",
+            "event_type",
+            "rule_version",
+            name="uq_accounting_source_rule_version",
+        ),
+        UniqueConstraint(
+            "company_id", "rule_digest", name="uq_accounting_source_rule_digest"
+        ),
+        UniqueConstraint(
+            "supersedes_rule_id", name="uq_accounting_source_rule_supersedes"
+        ),
+        Index(
+            "ix_accounting_source_rule_resolution",
+            "company_id",
+            "source_type",
+            "event_type",
+            "currency",
+            "lifecycle",
+            "effective_start",
+            "effective_end",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    source_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    rule_version: Mapped[str] = mapped_column(String(80), nullable=False)
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    effective_start: Mapped[date] = mapped_column(Date, nullable=False)
+    effective_end: Mapped[date | None] = mapped_column(Date)
+    lifecycle: Mapped[str] = mapped_column(String(16), nullable=False)
+    decision_evidence_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    rule_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    approved_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    supersedes_rule_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("accounting_source_posting_rule_versions.id", ondelete="RESTRICT"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class AccountingSourcePostingRuleLeg(Base):
+    """Immutable account leg belonging to a source posting rule version."""
+
+    __tablename__ = "accounting_source_posting_rule_legs"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "rule_id"],
+            [
+                "accounting_source_posting_rule_versions.company_id",
+                "accounting_source_posting_rule_versions.id",
+            ],
+            name="fk_accounting_source_rule_legs_rule",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "account_id"],
+            ["accounting_accounts.company_id", "accounting_accounts.id"],
+            name="fk_accounting_source_rule_legs_account",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "posting_side IN ('debit','credit')",
+            name="ck_accounting_source_rule_leg_side",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "rule_id",
+            "component",
+            name="uq_accounting_source_rule_leg_component",
+        ),
+        Index(
+            "ix_accounting_source_rule_legs_rule",
+            "company_id",
+            "rule_id",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    rule_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    component: Mapped[str] = mapped_column(String(80), nullable=False)
+    posting_side: Mapped[str] = mapped_column(String(8), nullable=False)
+    account_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    description: Mapped[str] = mapped_column(String(500), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
 class BankAccount(Base):
     """Provider-neutral bank identity mapped to one Accounting cash account."""
 
