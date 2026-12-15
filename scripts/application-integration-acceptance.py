@@ -1108,6 +1108,110 @@ def tenant_headers(
     return company_id, branch_id
 
 
+def price_book_fixture_flow(
+    base_url: str,
+    *,
+    token: str,
+    company_id: str,
+    branch_id: str,
+) -> dict[str, object]:
+    """Create only the governed Price Book snapshot required by rendered flows."""
+
+    def mutate(method: str, path: str, body: dict[str, object]) -> dict[str, object]:
+        _, result = request(
+            base_url,
+            method,
+            path,
+            token=token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=body,
+            expected={200, 201},
+        )
+        if not isinstance(result, dict):
+            raise AcceptanceFailure(f"Price Book fixture endpoint returned no object: {path}")
+        return result
+
+    suffix = uuid4().hex[:10]
+    now = datetime.now(timezone.utc)
+    category = mutate(
+        "POST",
+        "/api/v1/price-book/categories",
+        {"code": f"GOLDEN{suffix}", "name": "Synthetic qualification services"},
+    )
+    tax = mutate(
+        "POST",
+        "/api/v1/price-book/tax-classifications",
+        {
+            "code": f"GOLDENTAX{suffix}",
+            "name": "Synthetic qualification tax",
+            "taxable": True,
+        },
+    )
+    item = mutate(
+        "POST",
+        "/api/v1/price-book/service-items",
+        {
+            "branch_id": branch_id,
+            "category_id": str(category["id"]),
+            "code": f"GOLDENSERVICE{suffix}",
+            "name": "Synthetic service qualification",
+            "customer_description": "Disposable rendered workflow service.",
+        },
+    )
+    version = mutate(
+        "POST",
+        f"/api/v1/price-book/service-items/{item['id']}/versions",
+        {
+            "branch_id": branch_id,
+            "tax_classification_id": str(tax["id"]),
+            "currency": "USD",
+            "unit_price": "950.00",
+            "effective_at": now.isoformat(),
+            "components": [
+                {
+                    "component_type": "labor",
+                    "code": "GOLDEN-LABOR",
+                    "label": "Synthetic technician labor",
+                    "quantity": "1.00",
+                    "unit_cost": "300.00",
+                },
+                {
+                    "component_type": "material",
+                    "code": "GOLDEN-MATERIAL",
+                    "label": "Synthetic service material",
+                    "quantity": "1.00",
+                    "unit_cost": "120.00",
+                },
+            ],
+        },
+    )
+    mutate(
+        "POST",
+        f"/api/v1/price-book/versions/{version['id']}/activate",
+        {"expected_version": int(version["version"]), "reason": "Disposable rendered qualification"},
+    )
+    snapshot = mutate(
+        "POST",
+        f"/api/v1/price-book/service-items/{item['id']}/snapshots",
+        {
+            "branch_id": branch_id,
+            "quantity": "1.00",
+            "currency": "USD",
+            "effective_at": now.isoformat(),
+            "idempotency_key": f"golden-price-book-snapshot-{suffix}",
+            "historical": False,
+        },
+    )
+    return {
+        "category_id": str(category["id"]),
+        "tax_classification_id": str(tax["id"]),
+        "service_item_id": str(item["id"]),
+        "version_id": str(version["id"]),
+        "snapshot_id": str(snapshot["id"]),
+    }
+
+
 def revenue_cycle_flow(
     base_url: str,
     *,
@@ -2361,6 +2465,7 @@ def initial_flow(
     smoke_token_path: Path | None,
     session_bundle_path: Path | None,
     revenue_cycle: bool = False,
+    price_book_fixture: bool = False,
     accounting_source_posting: bool = False,
     golden_workflow: bool = False,
     golden_receipt_path: Path | None = None,
@@ -2722,7 +2827,15 @@ def initial_flow(
         raise AcceptanceFailure("technician My Day returned an invalid response")
 
     revenue = None
+    price_book = None
     accounting = None
+    if price_book_fixture:
+        price_book = price_book_fixture_flow(
+            base_url,
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
     if revenue_cycle:
         revenue = revenue_cycle_flow(
             base_url,
@@ -2762,7 +2875,11 @@ def initial_flow(
             source_snapshot_id=(
                 str(revenue["snapshot_id"])
                 if isinstance(revenue, dict) and revenue.get("snapshot_id")
-                else None
+                else (
+                    str(price_book["snapshot_id"])
+                    if isinstance(price_book, dict) and price_book.get("snapshot_id")
+                    else None
+                )
             ),
         )
         golden["scenario_ids"] = {
@@ -2838,6 +2955,8 @@ def initial_flow(
     }
     if revenue is not None:
         receipt["revenue_cycle"] = revenue
+    if price_book is not None:
+        receipt["price_book_fixture"] = price_book
     if accounting is not None:
         receipt["accounting_source_posting"] = accounting
     if golden is not None:
@@ -2926,6 +3045,7 @@ def main() -> int:
     parser.add_argument("--session-bundle-file", type=Path)
     parser.add_argument("--readback", action="store_true")
     parser.add_argument("--revenue-cycle", action="store_true")
+    parser.add_argument("--price-book-fixture", action="store_true")
     parser.add_argument("--accounting-source-posting", action="store_true")
     parser.add_argument("--golden-workflow", action="store_true")
     parser.add_argument("--golden-receipt", type=Path)
@@ -2948,6 +3068,7 @@ def main() -> int:
                 args.smoke_token_file,
                 args.session_bundle_file,
                 args.revenue_cycle,
+                args.price_book_fixture,
                 args.accounting_source_posting,
                 args.golden_workflow,
                 args.golden_receipt,

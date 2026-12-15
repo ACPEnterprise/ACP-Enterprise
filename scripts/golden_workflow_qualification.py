@@ -150,6 +150,11 @@ def api_command(
         "--accounting-source-posting",
         "--golden-receipt", str(golden_receipt),
         "--technician-credential-file", str(technician_credentials),
+        # The rendered estimate must consume an approved, governed Price Book
+        # snapshot. Customer, location, booking, dispatch, estimate approval,
+        # and job execution remain rendered-browser mutations; this fixture is
+        # only the disposable company catalog prerequisite.
+        "--price-book-fixture",
     ]
     if scenario.revenue_cycle:
         command.append("--revenue-cycle")
@@ -186,7 +191,9 @@ def prerequisite_api_command(
     The rendered CSR/dispatch phase creates the credited customer, location,
     appointment, job and assignment. This prerequisite phase deliberately
     omits Golden, revenue-cycle and accounting flags so API setup cannot be
-    mistaken for Golden Workflow evidence or perform financial work.
+    mistaken for Golden Workflow evidence or perform financial work. It only
+    prepares the disposable approved Price Book snapshot required to render
+    the estimate form.
     """
     command = [
         python_executable,
