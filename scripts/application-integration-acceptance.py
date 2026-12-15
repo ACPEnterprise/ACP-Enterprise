@@ -191,7 +191,11 @@ def golden_workflow_flow(
         body={
             "branch_id": branch_id,
             "expected_version": int(estimate["version"]),
-            "occurred_at": (now + timedelta(seconds=1)).isoformat(),
+            # Use a fresh timestamp after the create response.  A fixed
+            # now+1 value captured before network/database work can be older
+            # than the persisted Estimate.updated_at on a slower disposable
+            # runtime and would correctly be rejected as backwards evidence.
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
         },
         expected={200},
     )[1]
@@ -205,7 +209,7 @@ def golden_workflow_flow(
         body={
             "branch_id": branch_id,
             "expected_version": int(estimate["version"]),
-            "occurred_at": (now + timedelta(seconds=2)).isoformat(),
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
         },
         expected={200},
     )[1]
@@ -219,13 +223,13 @@ def golden_workflow_flow(
         body={
             "branch_id": branch_id,
             "expected_version": int(estimate["version"]),
-            "occurred_at": (now + timedelta(seconds=3)).isoformat(),
             "customer_name": "Synthetic Golden Workflow Customer",
             "customer_email": "golden-customer@example.invalid",
             "customer_comment": "Synthetic approval only.",
             "evidence_reference": f"golden-estimate-{suffix}",
             "signature_method": "typed_name",
             "electronic_signature_consent": True,
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
         },
         expected={200},
     )[1]
