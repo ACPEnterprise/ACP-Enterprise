@@ -556,7 +556,7 @@ echo "protected principal lifecycle: PASS (provision, issue, replay, smoke, revo
 # Prove the runtime identity, role attributes, and RLS posture from inside the
 # actual backend.  A username-only assertion is insufficient: an elevated
 # role could make the rest of the acceptance evidence meaningless.
-compose exec --no-TTY backend python - <<'PY'
+compose run --rm --no-deps --no-TTY backend python - <<'PY'
 import asyncio
 from sqlalchemy import text
 from app.database.session import AsyncSessionFactory
@@ -591,7 +591,7 @@ PY
 # runtime, and protected-smoke paths. The HTTP acceptance above exercises the
 # real routes; this check prevents a release image from silently omitting a
 # verifier or substituting a host-only checkout.
-compose exec --no-TTY backend python - <<'PY'
+compose run --rm --no-deps --no-TTY backend python - <<'PY'
 from pathlib import Path
 
 executables = (
