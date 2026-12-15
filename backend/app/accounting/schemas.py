@@ -58,6 +58,47 @@ class AccountStatusUpdate(AccountingSchema):
     status: str
 
 
+class SourcePostingRuleLegCreate(AccountingSchema):
+    component: str = Field(min_length=1, max_length=80)
+    account_id: UUID
+    posting_side: Literal["debit", "credit"]
+    description: str = Field(min_length=1, max_length=500)
+
+
+class SourcePostingRuleCreate(AccountingSchema):
+    rule_version: str = Field(min_length=1, max_length=80)
+    source_type: Literal["invoice", "invoice_manual_payment"]
+    event_type: Literal["invoice.issued", "invoice.manual_payment_recorded"]
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    effective_start: date
+    effective_end: date | None = None
+    decision_evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    legs: tuple[SourcePostingRuleLegCreate, ...] = Field(min_length=2)
+
+
+class SourcePostingRuleLegResponse(SourcePostingRuleLegCreate):
+    rule_id: UUID
+    company_id: UUID
+
+
+class SourcePostingRuleResponse(AccountingSchema):
+    id: UUID
+    company_id: UUID
+    source_type: str
+    event_type: str
+    rule_version: str
+    currency: str
+    effective_start: date
+    effective_end: date | None
+    lifecycle: str
+    decision_evidence_digest: str
+    rule_digest: str
+    created_by_user_id: UUID
+    approved_by_user_id: UUID | None
+    approved_at: datetime | None
+    legs: tuple[SourcePostingRuleLegResponse, ...]
+
+
 class ControlAssignmentCreate(AccountingSchema):
     account_id: UUID
     control_role: str

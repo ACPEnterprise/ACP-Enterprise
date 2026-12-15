@@ -24,6 +24,8 @@ from app.accounting.models import (
     Journal,
     OpeningControlException,
     OpeningControlPackage,
+    AccountingSourcePostingRuleLeg,
+    AccountingSourcePostingRuleVersion,
 )
 from app.accounting.opening_controls import (
     ControlExceptionView,
@@ -40,7 +42,12 @@ from app.accounting.opening_controls import (
 )
 from app.accounting.opening_source_adapter import SealedOpeningPackageAdapter
 from app.accounting.operations import accounting_operation_service
-from app.accounting.posting.source_posting import source_posting_authority
+from app.accounting.posting.contracts import PostingSide
+from app.accounting.posting.source_posting import (
+    SourcePostingRuleDraft,
+    SourcePostingRuleLegDraft,
+    source_posting_authority,
+)
 from app.accounting.repository import accounting_repository
 from app.accounting.schemas import (
     AccountCreate,
@@ -63,6 +70,9 @@ from app.accounting.schemas import (
     ReversalCreate,
     SourcePostingFinalizeRequest,
     SourcePostingApproveRequest,
+    SourcePostingRuleCreate,
+    SourcePostingRuleResponse,
+    SourcePostingRuleLegResponse,
     SourcePostingPrepareRequest,
     TrialBalanceResponse,
 )
@@ -110,6 +120,145 @@ OpeningApproveContext = Annotated[
     AuthorizationContext,
     Depends(require_permission(AccountingPermission.OPENING_STATE_APPROVE)),
 ]
+
+
+def source_rule_response(rule: object, legs: tuple[object, ...]) -> SourcePostingRuleResponse:
+    return SourcePostingRuleResponse(
+        id=rule.id,
+        company_id=rule.company_id,
+        source_type=rule.source_type,
+        event_type=rule.event_type,
+        rule_version=rule.rule_version,
+        currency=rule.currency,
+        effective_start=rule.effective_start,
+        effective_end=rule.effective_end,
+        lifecycle=rule.lifecycle,
+        decision_evidence_digest=rule.decision_evidence_digest,
+        rule_digest=rule.rule_digest,
+        created_by_user_id=rule.created_by_user_id,
+        approved_by_user_id=rule.approved_by_user_id,
+        approved_at=rule.approved_at,
+        legs=tuple(
+            SourcePostingRuleLegResponse.model_validate(leg) for leg in legs
+        ),
+    )
+
+
+@router.post(
+    "/source-posting-rules",
+    response_model=SourcePostingRuleResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_source_posting_rule(
+    data: SourcePostingRuleCreate,
+    context: PeriodContext,
+    session: DatabaseSession,
+) -> SourcePostingRuleResponse:
+    """Create a draft rule; a separate finance approver must approve it."""
+    if data.source_type == "invoice" and data.event_type != "invoice.issued":
+        raise translate(AccountingValidation("Source rule event does not match source type"))
+    if (
+        data.source_type == "invoice_manual_payment"
+        and data.event_type != "invoice.manual_payment_recorded"
+    ):
+        raise translate(AccountingValidation("Source rule event does not match source type"))
+    try:
+        rule = await source_posting_authority.create_rule(
+            session,
+            context=context,
+            draft=SourcePostingRuleDraft(
+                rule_version=data.rule_version,
+                source_type=data.source_type,
+                event_type=data.event_type,
+                currency=data.currency,
+                effective_start=data.effective_start,
+                effective_end=data.effective_end,
+                decision_evidence_digest=data.decision_evidence_digest,
+                legs=tuple(
+                    SourcePostingRuleLegDraft(
+                        component=leg.component,
+                        account_id=leg.account_id,
+                        posting_side=PostingSide(leg.posting_side),
+                        description=leg.description,
+                    )
+                    for leg in data.legs
+                ),
+            ),
+        )
+        legs = tuple(
+            (
+                await session.scalars(
+                    select(AccountingSourcePostingRuleLeg).where(
+                        AccountingSourcePostingRuleLeg.company_id == context.company.id,
+                        AccountingSourcePostingRuleLeg.rule_id == rule.id,
+                    )
+                )
+            ).all()
+        )
+        return source_rule_response(rule, legs)
+    except (AccountingConflict, AccountingValidation, AccountingPermissionDenied) as error:
+        raise translate(error) from error
+
+
+@router.post(
+    "/source-posting-rules/{rule_id}/approve",
+    response_model=SourcePostingRuleResponse,
+)
+async def approve_source_posting_rule(
+    rule_id: UUID,
+    context: ApproveContext,
+    session: DatabaseSession,
+) -> SourcePostingRuleResponse:
+    try:
+        rule = await source_posting_authority.approve_rule(
+            session, context=context, rule_id=rule_id
+        )
+        legs = tuple(
+            (
+                await session.scalars(
+                    select(AccountingSourcePostingRuleLeg).where(
+                        AccountingSourcePostingRuleLeg.company_id == context.company.id,
+                        AccountingSourcePostingRuleLeg.rule_id == rule.id,
+                    )
+                )
+            ).all()
+        )
+        return source_rule_response(rule, legs)
+    except (AccountingConflict, AccountingValidation, AccountingPermissionDenied) as error:
+        raise translate(error) from error
+
+
+@router.get(
+    "/source-posting-rules",
+    response_model=tuple[SourcePostingRuleResponse, ...],
+)
+async def list_source_posting_rules(
+    context: ReadContext,
+    session: DatabaseSession,
+) -> tuple[SourcePostingRuleResponse, ...]:
+    rules = tuple(
+        (
+            await session.scalars(
+                select(AccountingSourcePostingRuleVersion)
+                .where(AccountingSourcePostingRuleVersion.company_id == context.company.id)
+                .order_by(AccountingSourcePostingRuleVersion.effective_start.desc())
+            )
+        ).all()
+    )
+    result: list[SourcePostingRuleResponse] = []
+    for rule in rules:
+        legs = tuple(
+            (
+                await session.scalars(
+                    select(AccountingSourcePostingRuleLeg).where(
+                        AccountingSourcePostingRuleLeg.company_id == context.company.id,
+                        AccountingSourcePostingRuleLeg.rule_id == rule.id,
+                    )
+                )
+            ).all()
+        )
+        result.append(source_rule_response(rule, legs))
+    return tuple(result)
 
 
 def operation_response(
