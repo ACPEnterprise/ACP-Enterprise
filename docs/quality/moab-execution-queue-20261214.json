@@ -1,14 +1,14 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-15T06:20:00-05:00",
+  "last_updated": "2026-12-15T11:28:00-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "remote_ref": "origin/review/moab-enterprise-989e89d0-20261214",
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "d8a12724201807d08c2b55b9a26608937ca47c7f",
+    "sha": "28a2503f69257c469a1f2a5c9b8c3778f2394d24",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -384,10 +384,16 @@
       "candidate": "d8a12724201807d08c2b55b9a26608937ca47c7f",
       "result": "PASS_ONE_SCENARIO_NO_GATE_CREDIT",
       "details": "Root cause was an acceptance-harness defect: the API setup issued the allocated material before the technician browser phase, so the rendered page truthfully had no Issue-to-Job control. The corrected setup leaves the reservation allocated and unissued when GOLDEN_BROWSER_ACCEPTANCE is enabled; the technician browser then performs the guarded issue. Exact-SHA disposable acceptance passed protected smoke, authentication, authorization, tenant isolation, fresh-session readback, least privilege/RLS, backup/restore (445 public tables), application integration, material issue, clock-on/off, completion, invoice/payment, LIA context and profitability readback. Browser receipt: docs/quality/golden-single-browser-qualification-20261215-d8a12724.json (SHA-256 081ac20953c611b4bbf678776eb940b0a41a48323c68a6f49686d710fdedfa6f); application receipt: docs/quality/golden-single-qualification-20261215-d8a12724.json (SHA-256 33d979c66578a54da78ccf8a25a2917d5ee5dfa039e250575e5e9c963b6268f6). This is one rendered operational receipt; the governing Golden API status remains GAP, so no Golden #001/#002 gate credit is claimed."
+    },
+    {
+      "id": "golden-session-custody-race-correction-20261215-28a2503f",
+      "candidate": "28a2503f69257c469a1f2a5c9b8c3778f2394d24",
+      "result": "PASS_RENDERED_100_NO_ACCOUNTING_CREDIT",
+      "details": "The first corrected 100-scenario run passed 53 rendered scenarios, then failed closed at GW001-054 because an asynchronous browser refresh response overwrote the reusable owner session bundle with a stale rotated token. The browser harness now writes only the explicit final in-page refresh rotation, eliminating the background token-file race. Fresh exact-SHA rerun passed 100/100 materially distinct authenticated rendered scenarios with 100/100 browser receipts, 700 rendered workflow checks, exact serving SHA, protected auth/authz/tenant-isolation/fresh-session/lifecycle smoke, backup/isolated restore (445 public tables), and application integration PASS. Aggregate: docs/quality/golden-workflow-campaign-20261215-28a2503f/golden-workflow-qualification.json (SHA-256 dcd416fec8edf8ea980530d481401a5a457639feac42e3d76fa01611b039675f); manifest SHA-256 f4ca365d7addebf06143aa7339a1b7d529aa31ccdc2d594f7383ea78c0e98a7b. All 100 governing Golden API receipts remain GAP, so Golden #001 and #002 accounting/operational gate credit remains zero."
     }
   ],
   "next_actions": [
-    "Rendered Golden Workflow #001 is complete 100/100 against exact successor a612c3e2bef4722f55ede992c1c3c150edcdbeef; do not credit the operational or accounting gates until the declared Golden API/accounting contract is resolved",
+    "Rendered Golden Workflow #001 is complete 100/100 against exact successor 28a2503f69257c469a1f2a5c9b8c3778f2394d24; do not credit the operational or accounting gates until the declared Golden API/accounting contract is resolved",
     "Database-backed accounting persistence suites now pass in the supported disposable Compose network; preserve the evidence and do not credit Golden accounting until source-posting receipts exist",
     "Resolve the declared Golden API GAP contract and independently establish accounting evidence before crediting Golden #001 or #002; preserve the 100/100 rendered campaign as separate no-credit evidence",
     "Run accounting reconciliation immediately against the 100 rendered operational receipts once the governing accounting contract is available",
