@@ -11,9 +11,10 @@ if (!outputPath) throw new Error("usage: node tests/mobile-navigation-shell-brow
 
 const frontendRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const serverPort = Number(process.env.OM1B_MOBILE_VITE_PORT ?? "14179");
-const debuggingPort = process.env.OM1B_MOBILE_CDP_PORT
-  ? Number(process.env.OM1B_MOBILE_CDP_PORT)
-  : await reserveDebugPort();
+// Always reserve an owned loopback port. A caller-supplied fixed port can
+// collide with another qualification lane and attach one session to another
+// session's debugging endpoint.
+const debuggingPort = await reserveDebugPort();
 const baseUrl = `http://127.0.0.1:${serverPort}`;
 const browserExecutable = resolveBrowserExecutable();
 const browserVersionPath = resolve(dirname(browserExecutable), "../VERSION");
