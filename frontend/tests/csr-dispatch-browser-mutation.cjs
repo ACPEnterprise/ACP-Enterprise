@@ -220,7 +220,7 @@ async function assertTechnicianReadback(browser, state) {
       return select && !select.disabled && [...select.options].some((option) => option.value);
     });
     await estimateCustomer.selectOption(customerId);
-    const estimateService = page.getByLabel("Price Book service");
+    const estimateService = page.getByLabel("Price Book service", { exact: true });
     await estimateService.waitFor();
     await page.waitForFunction(() => {
       const select = document.querySelector('[aria-label="Price Book service"]');
