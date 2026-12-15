@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "5c24cd975c62700ed9c1427f8f69d2adc36fc120",
+    "sha": "62d8272935a2b7a56664eccfe07baf9a21d332dc",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -255,7 +255,7 @@
     },
     {
       "id": "accounting-staged-source-posting-20261215",
-      "candidate": "5c24cd975c62700ed9c1427f8f69d2adc36fc120",
+      "candidate": "62d8272935a2b7a56664eccfe07baf9a21d332dc",
       "result": "FOCUSED_PASS_ISOLATED_DB",
       "details": "Added identity-only prepare and source-bound finalize endpoints. Preparation derives the journal from the authoritative invoice/payment fact and approved rule; finalization requires a separately posted matching journal before recording the immutable receipt. Ruff, compilation, source-fact/source-posting tests 18/18, and isolated revenue-cycle tests 10/10 passed. No production deployment or financial mutation performed."
     },
@@ -267,7 +267,7 @@
     },
     {
       "id": "browser-launch-qualification-successor-20261215",
-      "candidate": "5c24cd975c62700ed9c1427f8f69d2adc36fc120",
+      "candidate": "62d8272935a2b7a56664eccfe07baf9a21d332dc",
       "result": "PASS_TOOLING_ONLY",
       "details": "Reran 100 sequential and 4 concurrent disposable Chromium launches on the controlled successor: 104 unique loopback debugging ports, mock keychain enabled, no personal profile/cookies, zero collisions. Post-run macOS process/securityd inspection found no active browser or matching keychain event, so historical requester attribution remains unavailable. Durable evidence: docs/quality/browser-launch-qualification-20261215-successor.json."
     }
