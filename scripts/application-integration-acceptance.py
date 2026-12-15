@@ -617,6 +617,69 @@ def golden_workflow_flow(
     }
 
     if browser_acceptance:
+        # The rendered browser owns clocking, completion, invoicing, and
+        # payment.  Compensation authority is setup evidence, however, and
+        # must exist before the browser creates the authoritative labor
+        # interval that the post-browser accounting verifier consumes.
+        compensation_type = (
+            "salaried"
+            if dimensions.get("compensation") == "salary_nonexempt"
+            else "commission_only"
+            if dimensions.get("compensation") == "commission_only"
+            else "hourly"
+        )
+        compensation_body = {
+            "effective_start": now.date().isoformat(),
+            "compensation_type": compensation_type,
+            "hourly_rate": "25.00" if compensation_type == "hourly" else None,
+            "salary_amount": "52000.00" if compensation_type == "salaried" else None,
+            "salary_frequency": "annual" if compensation_type == "salaried" else None,
+            "recurring_components": (
+                [{
+                    "kind": "job_labor_hourly_equivalent",
+                    "hourly_rate": "35.00",
+                    "basis": "synthetic-golden-nonexempt-labor-authority-v1",
+                    "evidence_digest": digest({
+                        "scenario_id": suffix,
+                        "employee_id": employee_id,
+                        "salary_amount": "52000.00",
+                        "hourly_rate": "35.00",
+                        "basis": "synthetic-golden-nonexempt-labor-authority-v1",
+                    }),
+                }]
+                if dimensions.get("compensation") == "salary_nonexempt"
+                else []
+            ),
+            "additional_earning_types": (
+                ["commission"]
+                if dimensions.get("compensation") in {"hourly_commission", "commission_only"}
+                else []
+            ),
+            "audit_reason": "Synthetic Golden Workflow compensation qualification",
+        }
+        _, compensation = request(
+            base_url,
+            "POST",
+            f"/api/v1/payroll/setup/employees/{employee_id}/compensations",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=compensation_body,
+            expected={201},
+        )
+        authority_id = str(compensation["id"])
+        checks["hourly_compensation_eligibility"] = {
+            "status": "PASS_WITH_APPROVAL_PENDING",
+            "authority_id": authority_id,
+            "lifecycle": "draft",
+            "approval_required": "separate authorized approver",
+        }
+        if dimensions.get("compensation") not in {"hourly_commission", "commission_only"}:
+            checks["commission_eligibility"] = {
+                "status": "NOT_APPLICABLE",
+                "authority_id": authority_id,
+                "additional_earning_types": [],
+            }
         # Leave the governed Job at the rendered browser handoff boundary:
         # activated, assigned, arrived, and backed by an allocated reservation.
         # The browser must perform clocking, field evidence, completion,
