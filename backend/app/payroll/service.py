@@ -785,12 +785,19 @@ class PayrollAuthorityService:
                 and command.salary_amount is None
                 and command.salary_frequency is None
             )
-        else:
+        elif command.compensation_type is CompensationType.SALARIED:
             valid = (
                 command.salary_amount is not None
                 and command.salary_amount > 0
                 and bool(command.salary_frequency)
                 and command.hourly_rate is None
+            )
+        else:
+            valid = (
+                command.hourly_rate is None
+                and command.salary_amount is None
+                and command.salary_frequency is None
+                and "commission" in command.additional_earning_types
             )
         if not valid:
             raise PayrollAuthorityError("compensation authority shape is invalid")

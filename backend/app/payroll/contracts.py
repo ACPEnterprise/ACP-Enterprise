@@ -43,6 +43,7 @@ class AuthorityLifecycle(StrEnum):
 class CompensationType(StrEnum):
     HOURLY = "hourly"
     SALARIED = "salaried"
+    COMMISSION_ONLY = "commission_only"
 
 
 class SalariedTimeRequirement(StrEnum):
@@ -497,6 +498,16 @@ class ApprovedCompensationAuthority:
             if self.hourly_rate is None or self.salary_amount is not None:
                 raise PayrollAuthorityError(
                     "hourly authority requires only hourly rate"
+                )
+        elif self.compensation_type is CompensationType.COMMISSION_ONLY:
+            if (
+                self.hourly_rate is not None
+                or self.salary_amount is not None
+                or self.salary_frequency is not None
+                or "commission" not in self.additional_earning_types
+            ):
+                raise PayrollAuthorityError(
+                    "commission-only authority requires commission earnings and no base wage"
                 )
         elif (
             self.salary_amount is None

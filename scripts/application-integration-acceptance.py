@@ -896,6 +896,8 @@ def golden_workflow_flow(
     compensation_type = (
         "salaried"
         if dimensions.get("compensation") == "salary_nonexempt"
+        else "commission_only"
+        if dimensions.get("compensation") == "commission_only"
         else "hourly"
     )
     compensation_body = {
@@ -920,7 +922,11 @@ def golden_workflow_flow(
             if dimensions.get("compensation") == "salary_nonexempt"
             else []
         ),
-        "additional_earning_types": ["commission"] if commission_enabled else [],
+        "additional_earning_types": (
+            ["commission"]
+            if commission_enabled or dimensions.get("compensation") == "commission_only"
+            else []
+        ),
         "audit_reason": "Synthetic Golden Workflow compensation qualification",
     }
     _, compensation = request(
@@ -981,11 +987,16 @@ def golden_workflow_flow(
         }
     elif commission_only:
         checks["commission_eligibility"] = {
-            "status": "GAP",
+            "status": "PASS_WITH_APPROVAL_PENDING",
             "authority_id": authority_id,
-            "additional_earning_types": [],
-            "reason": "The current governed compensation authority supports hourly and salaried bases with additional commission earnings, but not commission-only compensation.",
-            "required": "A qualified commission-only compensation authority and calculation contract.",
+            "commission_id": (
+                str(commission_authority["commission_id"])
+                if isinstance(commission_authority, dict)
+                else None
+            ),
+            "additional_earning_types": draft.get("additional_earning_types", []),
+            "lifecycle": draft["lifecycle"],
+            "approval_required": "separate authorized approver",
         }
     else:
         checks["commission_eligibility"] = {
@@ -1663,6 +1674,7 @@ def accounting_source_posting_flow(
     material_issue_id: str | None = None,
     labor_interval_id: str | None = None,
     labor_source_event_id: str | None = None,
+    labor_not_applicable: bool = False,
     commission_id: str | None = None,
     compensation_authority_id: str | None = None,
     rule_prefix: str = "acceptance",
@@ -2211,7 +2223,11 @@ def accounting_source_posting_flow(
             str(material_event["id"]),
         )
     labor_posting = None
-    if labor_interval_id is not None or labor_source_event_id is not None:
+    labor_disposition = None
+    labor_event = None
+    if labor_not_applicable:
+        labor_disposition = "NOT_APPLICABLE_COMMISSION_ONLY"
+    elif labor_interval_id is not None or labor_source_event_id is not None:
         if not labor_interval_id or not labor_source_event_id:
             raise AcceptanceFailure(
                 "job labor source evidence must include both interval and stop-event identities"
@@ -2325,6 +2341,7 @@ def accounting_source_posting_flow(
             if labor_posting is not None
             else None
         ),
+        "labor_disposition": labor_disposition,
         "commission_id": commission_id,
         "commission_event_id": str(commission_event["id"]) if isinstance(commission_event, dict) else None,
         "commission_receipt_id": (

@@ -370,7 +370,7 @@ class PayrollGrossCalculationEngine:
                         evidence,
                     )
                 )
-        else:
+        elif compensation.compensation_type is CompensationType.SALARIED:
             assert compensation.salary_amount is not None
             if compensation.salary_frequency != policy.definition.pay_frequency:
                 raise GrossPayCalculationError(
@@ -388,6 +388,11 @@ class PayrollGrossCalculationEngine:
                     (compensation.authority_digest,),
                 )
             )
+        else:
+            if not additional_earnings:
+                raise GrossPayCalculationError(
+                    "commission-only calculation requires approved commission earnings"
+                )
         allowed_additional = set(compensation.additional_earning_types)
         seen_earning_ids: set[str] = set()
         for earning in sorted(additional_earnings, key=lambda item: item.earning_id):

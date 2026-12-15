@@ -235,9 +235,19 @@ def validate_golden_receipt(
         accounting = receipt.get("accounting_source_posting")
         if not isinstance(accounting, dict) or accounting.get("status") != "PASS":
             raise QualificationFailure("Golden #002 accounting source-posting receipt is missing or not PASS")
-        for field in ("invoice_receipt_id", "payment_receipt_id", "material_receipt_id", "labor_receipt_id"):
+        for field in ("invoice_receipt_id", "payment_receipt_id", "material_receipt_id"):
             if not isinstance(accounting.get(field), str) or not accounting[field]:
                 raise QualificationFailure(f"Golden #002 accounting receipt lacks {field}")
+        labor_receipt = accounting.get("labor_receipt_id")
+        labor_disposition = accounting.get("labor_disposition")
+        if (
+            not isinstance(labor_receipt, str)
+            and labor_disposition != "NOT_APPLICABLE_COMMISSION_ONLY"
+        ):
+            raise QualificationFailure("Golden #002 accounting receipt lacks labor disposition")
+        if scenario.dimensions.get("compensation") in {"hourly_commission", "commission_only"}:
+            if not isinstance(accounting.get("commission_receipt_id"), str) or not accounting["commission_receipt_id"]:
+                raise QualificationFailure("Golden #002 commission scenario lacks commission receipt")
         if accounting.get("unexplained_variance") != "0.00":
             raise QualificationFailure("Golden #002 accounting receipt has unexplained variance")
     return receipt

@@ -75,6 +75,10 @@ def main() -> int:
         else None
     )
     labor_check = checks.get("job_specific_timekeeping")
+    commission_only = (
+        isinstance(golden.get("scenario_dimensions"), dict)
+        and golden["scenario_dimensions"].get("compensation") == "commission_only"
+    )
     labor_interval_id = (
         labor_check.get("interval_id")
         if isinstance(labor_check, dict)
@@ -85,7 +89,10 @@ def main() -> int:
         if isinstance(labor_check, dict)
         else None
     )
-    if not isinstance(labor_interval_id, str) or not isinstance(labor_source_event_id, str):
+    if (
+        not commission_only
+        and (not isinstance(labor_interval_id, str) or not isinstance(labor_source_event_id, str))
+    ):
         raise AcceptanceFailure(
             "Golden receipt lacks authoritative job labor interval and stop-event identities"
         )
@@ -101,6 +108,7 @@ def main() -> int:
         material_issue_id=material_issue_id,
         labor_interval_id=labor_interval_id,
         labor_source_event_id=labor_source_event_id,
+        labor_not_applicable=commission_only,
         commission_id=str(commission_id) if commission_id else None,
         compensation_authority_id=str(compensation_id) if compensation_id else None,
         rule_prefix="golden",

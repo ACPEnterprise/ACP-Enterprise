@@ -510,7 +510,7 @@ class EmployeeCompensationAuthorityVersion(Base):
             name="ck_payroll_comp_lifecycle",
         ),
         CheckConstraint(
-            "compensation_type IN ('hourly','salaried')",
+            "compensation_type IN ('hourly','salaried','commission_only')",
             name="ck_payroll_comp_type",
         ),
         CheckConstraint(
@@ -521,7 +521,9 @@ class EmployeeCompensationAuthorityVersion(Base):
             "(compensation_type = 'hourly' AND hourly_rate > 0 "
             "AND salary_amount IS NULL AND salary_frequency IS NULL) OR "
             "(compensation_type = 'salaried' AND salary_amount > 0 "
-            "AND salary_frequency IS NOT NULL AND hourly_rate IS NULL)",
+            "AND salary_frequency IS NOT NULL AND hourly_rate IS NULL) OR "
+            "(compensation_type = 'commission_only' AND hourly_rate IS NULL "
+            "AND salary_amount IS NULL AND salary_frequency IS NULL)",
             name="ck_payroll_comp_shape",
         ),
         CheckConstraint(

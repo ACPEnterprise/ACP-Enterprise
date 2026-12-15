@@ -97,7 +97,7 @@ InputApprove = Annotated[
 class CompensationDraft(BaseModel):
     effective_start: date
     effective_end: date | None = None
-    compensation_type: Literal["hourly", "salaried"]
+    compensation_type: Literal["hourly", "salaried", "commission_only"]
     additional_earning_types: list[Literal["commission"]] = Field(
         default_factory=list, max_length=1
     )
