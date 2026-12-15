@@ -121,6 +121,10 @@ if [[ "${GOLDEN_WORKFLOW_ACCEPTANCE:-false}" == "true" ]]; then
   acceptance_args+=(--revenue-cycle)
   acceptance_args+=(--golden-workflow)
 fi
+if [[ "${ACCOUNTING_SOURCE_POSTING_ACCEPTANCE:-false}" == "true" ]]; then
+  acceptance_args+=(--revenue-cycle)
+  acceptance_args+=(--accounting-source-posting)
+fi
 if [[ -n "${GOLDEN_WORKFLOW_RECEIPT:-}" ]]; then
   acceptance_args+=(--golden-receipt "${GOLDEN_WORKFLOW_RECEIPT}")
 fi
@@ -226,6 +230,17 @@ if [[ "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" == "true" ]]; then
     --output-dir "$campaign_output" \
     --repo-root "$ROOT_DIR"
   echo "Golden Workflow rendered campaign: PASS ($campaign_output)"
+fi
+
+# Keep a caller-requested, mode-0600 copy of the authenticated acceptance
+# receipt before the disposable Compose project is removed.  The default
+# remains ephemeral so credentials and session material are not retained.
+if [[ -n "${ACCEPTANCE_RECEIPT_OUTPUT:-}" ]]; then
+  mkdir -p "$(dirname "$ACCEPTANCE_RECEIPT_OUTPUT")"
+  chmod 700 "$(dirname "$ACCEPTANCE_RECEIPT_OUTPUT")"
+  cp "$RECEIPT_FILE" "$ACCEPTANCE_RECEIPT_OUTPUT"
+  chmod 600 "$ACCEPTANCE_RECEIPT_OUTPUT"
+  echo "Acceptance receipt preserved: $ACCEPTANCE_RECEIPT_OUTPUT"
 fi
 
 # Host-created files are owned by the host-side user.  Stage the token through

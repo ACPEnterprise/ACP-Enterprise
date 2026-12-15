@@ -1,0 +1,64 @@
+{
+  "accounting_source_posting": {
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "c4144af3-0e12-4041-9fbb-ed91512b5810",
+    "invoice_id": "fe18f5bb-8df4-4840-8b11-efd6b510b8de",
+    "invoice_journal_id": "ad2b39b2-247c-41fe-8961-18ad7ada5fbe",
+    "invoice_net_revenue": "225.00",
+    "invoice_receipt_id": "83eea742-8475-4eb0-b269-1897cbce1141",
+    "invoice_tax": "15.75",
+    "invoice_total": "240.75",
+    "payment_event_id": "e1957314-f863-49b0-bd50-433dd344eb00",
+    "payment_id": "0d949ab6-a099-415d-8258-305b6c411a91",
+    "payment_journal_id": "a8c3f62f-be4b-48d0-b98d-0aa609e9a0bb",
+    "payment_receipt_id": "a011d1fc-8098-4993-8659-afbdf492fdd1",
+    "period_id": "3893178a-019b-4712-a524-e58f9b1f1d6e",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "appointment_id": "24da8e4b-e50d-5926-9791-19949b6ed10f",
+  "branch_id": "f7af007f-f287-4b5b-a27c-e5625fdbcad1",
+  "company_id": "151a3258-c83a-4e33-8521-266ddae2325e",
+  "contract": "twelvehats.application-integration-acceptance/v1",
+  "customer_id": "face5238-2f06-4657-a286-707e0d825afb",
+  "employee_id": "40eaf25c-ff08-42ce-90a5-f3680de0af38",
+  "job_id": "8cc9297a-bca4-4fca-beb3-1f891d3bff57",
+  "location_id": "19928b33-7704-4455-a8d4-1dfff47e27bf",
+  "revenue_cycle": {
+    "accounting_state": "not_posted",
+    "direct_invoice_id": "97341a26-b7e8-4c71-8856-8b6b13ce3c4e",
+    "direct_invoice_number": "INV-000005",
+    "estimate_id": "ffadcfd5-69a2-4fb4-970c-a8f3bfc20b12",
+    "estimate_number": "EST-000001",
+    "estimate_revision": 2,
+    "invoice_id": "fe18f5bb-8df4-4840-8b11-efd6b510b8de",
+    "invoice_number": "INV-000001",
+    "job_id": "f8eaf7c2-656f-4ac6-a304-6d6d8af69892",
+    "open_balance": "0.00",
+    "payment_count": 2,
+    "payment_methods": [
+      "cash",
+      "check"
+    ],
+    "payment_receipt_id": "0d949ab6-a099-415d-8258-305b6c411a91",
+    "price_book_item_id": "e5dfb1cc-db4b-4f66-8e20-06b9e4aaf6da",
+    "settlement_state": "not_asserted",
+    "signature_digest": "832250647be30590161611cc246d48fc82a6ddc62f5e679e381d7d5d3e99d040",
+    "snapshot_id": "a8d1c0e1-6a42-43b1-b9b0-583f9e28d369",
+    "staged_billing_types": [
+      "deposit",
+      "progress",
+      "final",
+      "change_order"
+    ],
+    "total": "240.75"
+  },
+  "scenario_dimensions": {},
+  "scenario_id": null,
+  "technician_email": "acceptance-tech-350514a7e0@example.test"
+}

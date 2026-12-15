@@ -391,6 +391,10 @@ class SourcePostingAuthority:
                 )
             return existing
         rule = await self.resolve_rule(session, fact=fact)
+        # Fact/rule derivation is read-only, but SQLAlchemy starts an implicit
+        # transaction for those reads.  Automated posting owns the next
+        # transaction, so close the read boundary before entering it.
+        await session.rollback()
         receipt = await AutomatedPostingService(
             rules=PostingRuleRegistry((rule,))
         ).post(
@@ -444,13 +448,22 @@ class SourcePostingAuthority:
             if existing.source_digest != fact.canonical_digest():
                 raise AccountingConflict("Existing source journal conflicts with the source fact")
             if existing.status == "draft":
-                existing = await self._prepare_existing(
-                    session, context=context, journal=existing
+                existing_journal_id = existing.id
+                existing_version = existing.version
+                await session.rollback()
+                existing = await accounting_service.prepare_journal(
+                    session,
+                    context=context,
+                    journal_id=existing_journal_id,
+                    expected_version=existing_version,
                 )
             return existing
         rule = await self.resolve_rule(session, fact=fact)
         posting = AutomatedPostingService(rules=PostingRuleRegistry((rule,)))
         data = posting._journal_create(fact, rule, period_id)
+        # The source fact and rule queries implicitly opened a read
+        # transaction.  Journal creation starts its own governed transaction.
+        await session.rollback()
         journal = await accounting_service.create_journal(
             session, context=context, data=data
         )
@@ -521,18 +534,25 @@ class SourcePostingAuthority:
             ).all()
         )
         _posting_rule(rule, legs, fact)
+        journal_id = journal.id
+        journal_version = journal.version
+        posted_at = journal.posted_at
+        posting_rule_version = journal.posting_rule_version
+        # Validation above is read-only.  Receipt persistence owns its
+        # transaction and must not inherit SQLAlchemy's implicit read one.
+        await session.rollback()
         receipt = PostingReceipt(
             company_id=fact.company_id,
             branch_id=fact.branch_id,
             source_event_id=fact.source_event_id,
             source_type=fact.source_type,
             source_id=fact.source_id,
-            journal_id=journal.id,
-            journal_version=journal.version,
-            policy_version=journal.posting_rule_version,
+            journal_id=journal_id,
+            journal_version=journal_version,
+            policy_version=posting_rule_version,
             status=PostingOutcome.POSTED,
             effective_date=fact.effective_date,
-            posted_at=journal.posted_at,
+            posted_at=posted_at,
         )
         return await record_posted_source_receipt(
             session,
@@ -608,10 +628,12 @@ class SourcePostingAuthority:
             ).all()
         )
         _posting_rule(rule, legs, fact)
+        journal_id = journal.id
+        await session.rollback()
         return await accounting_service.approve_journal(
             session,
             context=context,
-            journal_id=journal.id,
+            journal_id=journal_id,
             expected_version=expected_version,
             evidence_digest=fact.canonical_digest(),
             reason=reason,

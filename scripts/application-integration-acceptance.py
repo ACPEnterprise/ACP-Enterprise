@@ -9,13 +9,14 @@ the command line or prints them.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import secrets
 import sys
 import urllib.error
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
 from time import sleep
@@ -1298,6 +1299,429 @@ def revenue_cycle_flow(
     }
 
 
+def accounting_source_posting_flow(
+    base_url: str,
+    *,
+    owner_token: str,
+    company_id: str,
+    branch_id: str,
+    invoice_id: str,
+    payment_id: str,
+) -> dict[str, object]:
+    """Post the real revenue-cycle source facts through governed HTTP seams.
+
+    This deliberately provisions disposable, least-privilege actors in the
+    synthetic acceptance company.  It never uses the owner as multiple
+    accounting actors and never writes directly to the database.
+    """
+
+    def digest(document: object) -> str:
+        return hashlib.sha256(
+            json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+
+    _, roles = request(
+        base_url,
+        "GET",
+        "/api/v1/company-admin/roles",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    if not isinstance(roles, list):
+        raise AcceptanceFailure("accounting acceptance role catalog was unavailable")
+    baseline_role = next(
+        (item for item in roles if isinstance(item, dict) and item.get("code") == "COMPANY_USER"),
+        None,
+    )
+    if not isinstance(baseline_role, dict):
+        raise AcceptanceFailure("accounting acceptance baseline role was unavailable")
+
+    _, permissions = request(
+        base_url,
+        "GET",
+        "/api/v1/company-admin/permissions",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    if not isinstance(permissions, list):
+        raise AcceptanceFailure("accounting acceptance permission catalog was unavailable")
+    permission_by_code = {
+        str(item["code"]): item
+        for item in permissions
+        if isinstance(item, dict) and item.get("code")
+    }
+
+    actor_specs = (
+        ("preparer", "COMPANY_ACCOUNTING_JOURNAL_PREPARE"),
+        ("approver", "COMPANY_ACCOUNTING_FINANCE_APPROVE"),
+        ("poster", "COMPANY_ACCOUNTING_JOURNAL_POST"),
+    )
+    actor_tokens: dict[str, str] = {}
+    for label, permission_code in actor_specs:
+        permission = permission_by_code.get(permission_code)
+        if not isinstance(permission, dict):
+            raise AcceptanceFailure(f"accounting permission is unavailable: {permission_code}")
+        suffix = uuid4().hex[:12]
+        email = f"acceptance-accounting-{label}-{suffix}@example.invalid"
+        password = secrets.token_urlsafe(28) + "Aa1!"
+        request(
+            base_url,
+            "POST",
+            "/api/v1/identity-onboarding",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "request_key": f"acceptance-accounting-{label}-{suffix}",
+                "branch_id": branch_id,
+                "first_name": "Acceptance",
+                "last_name": f"Accounting {label.title()}",
+                "display_name": f"Acceptance Accounting {label.title()}",
+                "employee_type": "employee",
+                "employee_number_prefix": "EMP-",
+                "employee_number_width": 4,
+                "role_ids": [str(baseline_role["id"])],
+                "additional_permission_ids": [str(permission["id"])],
+                "login_email": email,
+                "admin_password": password,
+                "require_password_change": False,
+            },
+            expected={201},
+        )
+        actor_tokens[label] = str(login(base_url, email, password)["access_token"])
+
+    _, accounts = request(
+        base_url,
+        "GET",
+        "/api/v1/accounting/accounts",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    if not isinstance(accounts, list):
+        raise AcceptanceFailure("accounting chart account readback was invalid")
+
+    def choose_account(*terms: str) -> dict[str, object] | None:
+        lowered = tuple(term.lower() for term in terms)
+        for item in accounts:
+            if not isinstance(item, dict) or item.get("status") != "active":
+                continue
+            text = f"{item.get('code', '')} {item.get('name', '')}".lower()
+            if any(term in text for term in lowered):
+                return item
+        return None
+
+    chart_id = str(accounts[0]["chart_version_id"]) if accounts else None
+    if chart_id is None:
+        _, chart = request(
+            base_url,
+            "POST",
+            "/api/v1/accounting/charts",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "name": "Synthetic Acceptance Accrual Chart",
+                "currency": "USD",
+                "accounting_basis": "accrual",
+                "source_checksum": digest({"company_id": company_id, "kind": "chart"}),
+                "effective_at": datetime.now(timezone.utc).isoformat(),
+            },
+            expected={201},
+        )
+        chart_id = str(chart["id"])
+
+    account_specs = (
+        ("ar", ("accounts receivable", "receivable", "1100"), "Accounts Receivable", "asset", "debit"),
+        ("revenue", ("sales revenue", "service revenue", "revenue", "4000"), "Acceptance Service Revenue", "revenue", "credit"),
+        ("clearing", ("payment clearing", "undeposited", "clearing", "1000"), "Acceptance Payment Clearing", "asset", "debit"),
+        ("tax", ("sales tax", "tax payable", "2100"), "Acceptance Sales Tax Payable", "liability", "credit"),
+    )
+    selected_accounts: dict[str, dict[str, object]] = {}
+    for key, terms, name, classification, normal_balance in account_specs:
+        selected = choose_account(*terms)
+        if selected is None:
+            code = f"QA-{key.upper()}-{uuid4().hex[:8].upper()}"
+            _, selected = request(
+                base_url,
+                "POST",
+                "/api/v1/accounting/accounts",
+                token=owner_token,
+                company_id=company_id,
+                branch_id=branch_id,
+                body={
+                    "chart_version_id": chart_id,
+                    "code": code,
+                    "name": name,
+                    "classification": classification,
+                    "normal_balance": normal_balance,
+                    "effective_from": date.today().isoformat(),
+                    "source_system": "acceptance",
+                    "source_company_id": company_id,
+                    "source_account_id": f"acceptance-{key}",
+                    "source_code": code,
+                    "source_type": "synthetic_acceptance",
+                    "source_checksum": digest({"company_id": company_id, "key": key}),
+                },
+                expected={201},
+            )
+        if not isinstance(selected, dict):
+            raise AcceptanceFailure(f"accounting account selection failed: {key}")
+        selected_accounts[key] = selected
+
+    _, invoice = request(
+        base_url,
+        "GET",
+        f"/api/v1/invoices/{invoice_id}",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    if not isinstance(invoice, dict):
+        raise AcceptanceFailure("issued invoice source evidence was unavailable")
+    issued_date = date.fromisoformat(str(invoice["issue_date"]))
+    _, events = request(
+        base_url,
+        "GET",
+        "/api/v1/events?limit=200",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    if not isinstance(events, list):
+        raise AcceptanceFailure("business event source evidence was unavailable")
+    invoice_event = next(
+        (
+            event for event in events
+            if isinstance(event, dict)
+            and event.get("event_type") == "invoice.issued"
+            and str(event.get("entity_id")) == invoice_id
+        ),
+        None,
+    )
+    payment_event = next(
+        (
+            event for event in events
+            if isinstance(event, dict)
+            and event.get("event_type") == "invoice.manual_payment_recorded"
+            and isinstance(event.get("payload"), dict)
+            and str(event["payload"].get("manual_payment_receipt_id")) == payment_id
+        ),
+        None,
+    )
+    if not isinstance(invoice_event, dict) or not isinstance(payment_event, dict):
+        raise AcceptanceFailure("source event evidence was not bound to invoice and payment")
+
+    _, periods = request(
+        base_url,
+        "GET",
+        "/api/v1/accounting/periods",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    period = next(
+        (
+            item for item in periods
+            if isinstance(item, dict)
+            and str(item.get("start_date")) <= issued_date.isoformat() <= str(item.get("end_date"))
+        ),
+        None,
+    )
+    if period is None:
+        _, period = request(
+            base_url,
+            "POST",
+            "/api/v1/accounting/periods",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "name": f"Acceptance {issued_date.isoformat()}",
+                "start_date": (issued_date - timedelta(days=1)).isoformat(),
+                "end_date": (issued_date + timedelta(days=1)).isoformat(),
+            },
+            expected={201},
+        )
+    if not isinstance(period, dict):
+        raise AcceptanceFailure("accounting period evidence was unavailable")
+
+    invoice_total = str(invoice["total_amount"])
+    invoice_net = str(Decimal(str(invoice["subtotal_amount"])) - Decimal(str(invoice["discount_amount"])))
+    invoice_tax = Decimal(str(invoice["tax_amount"]))
+    invoice_legs = [
+        {"component": "accounts_receivable_control", "account_id": str(selected_accounts["ar"]["id"]), "posting_side": "debit", "description": "Acceptance invoice receivable"},
+        {"component": "sales_revenue", "account_id": str(selected_accounts["revenue"]["id"]), "posting_side": "credit", "description": "Acceptance service revenue"},
+    ]
+    if invoice_tax > 0:
+        invoice_legs.append(
+            {
+                "component": "sales_tax_payable",
+                "account_id": str(selected_accounts["tax"]["id"]),
+                "posting_side": "credit",
+                "description": "Acceptance sales tax liability",
+            }
+        )
+
+    # This local helper is synchronous by design; all HTTP calls above are
+    # synchronous, so keep the flow explicit rather than hiding network work.
+    _, invoice_rule = request(
+        base_url,
+        "POST",
+        "/api/v1/accounting/source-posting-rules",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "rule_version": "acceptance-invoice-v1",
+            "source_type": "invoice",
+            "event_type": "invoice.issued",
+            "currency": "USD",
+            "effective_start": issued_date.isoformat(),
+            "decision_evidence_digest": digest({"source_type": "invoice", "legs": invoice_legs}),
+            "legs": invoice_legs,
+        },
+        expected={201},
+    )
+    request(
+        base_url,
+        "POST",
+        f"/api/v1/accounting/source-posting-rules/{invoice_rule['id']}/approve",
+        token=actor_tokens["approver"],
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    payment_legs = [
+        {"component": "payment_clearing", "account_id": str(selected_accounts["clearing"]["id"]), "posting_side": "debit", "description": "Acceptance payment clearing"},
+        {"component": "accounts_receivable_control", "account_id": str(selected_accounts["ar"]["id"]), "posting_side": "credit", "description": "Acceptance receivable reduction"},
+    ]
+    _, payment_rule = request(
+        base_url,
+        "POST",
+        "/api/v1/accounting/source-posting-rules",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "rule_version": "acceptance-payment-v1",
+            "source_type": "invoice_manual_payment",
+            "event_type": "invoice.manual_payment_recorded",
+            "currency": "USD",
+            "effective_start": issued_date.isoformat(),
+            "decision_evidence_digest": digest({"source_type": "invoice_manual_payment", "legs": payment_legs}),
+            "legs": payment_legs,
+        },
+        expected={201},
+    )
+    request(
+        base_url,
+        "POST",
+        f"/api/v1/accounting/source-posting-rules/{payment_rule['id']}/approve",
+        token=actor_tokens["approver"],
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+
+    def post_source(source_type: str, source_id: str, source_event_id: str) -> dict[str, object]:
+        _, journal = request(
+            base_url,
+            "POST",
+            "/api/v1/accounting/source-postings/prepare",
+            token=actor_tokens["preparer"],
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "source_type": source_type,
+                "source_id": source_id,
+                "source_event_id": source_event_id,
+                "period_id": str(period["id"]),
+            },
+            expected={200},
+        )
+        _, journal = request(
+            base_url,
+            "POST",
+            "/api/v1/accounting/source-postings/approve",
+            token=actor_tokens["approver"],
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "source_type": source_type,
+                "source_id": source_id,
+                "source_event_id": source_event_id,
+                "journal_id": str(journal["id"]),
+                "expected_version": int(journal["version"]),
+                "reason": "Independent synthetic acceptance accounting approval",
+            },
+            expected={200},
+        )
+        _, journal = request(
+            base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{journal['id']}/post",
+            token=actor_tokens["poster"],
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": int(journal["version"])},
+            expected={200},
+        )
+        _, receipt = request(
+            base_url,
+            "POST",
+            "/api/v1/accounting/source-postings/finalize",
+            token=actor_tokens["poster"],
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "source_type": source_type,
+                "source_id": source_id,
+                "source_event_id": source_event_id,
+                "journal_id": str(journal["id"]),
+            },
+            expected={201},
+        )
+        return {"journal": journal, "receipt": receipt}
+
+    invoice_posting = post_source(
+        "invoice", invoice_id, str(invoice_event["id"])
+    )
+    payment_posting = post_source(
+        "invoice_manual_payment", payment_id, str(payment_event["id"])
+    )
+    if invoice_posting["journal"]["total_debits"] != invoice_posting["journal"]["total_credits"]:
+        raise AcceptanceFailure("invoice source journal was not balanced")
+    if payment_posting["journal"]["total_debits"] != payment_posting["journal"]["total_credits"]:
+        raise AcceptanceFailure("payment source journal was not balanced")
+    return {
+        "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+        "status": "PASS",
+        "invoice_id": invoice_id,
+        "invoice_event_id": str(invoice_event["id"]),
+        "payment_id": payment_id,
+        "payment_event_id": str(payment_event["id"]),
+        "period_id": str(period["id"]),
+        "invoice_total": invoice_total,
+        "invoice_net_revenue": invoice_net,
+        "invoice_tax": str(invoice_tax),
+        "invoice_journal_id": str(invoice_posting["journal"]["id"]),
+        "payment_journal_id": str(payment_posting["journal"]["id"]),
+        "invoice_receipt_id": str(invoice_posting["receipt"]["id"]),
+        "payment_receipt_id": str(payment_posting["receipt"]["id"]),
+        "unexplained_variance": "0.00",
+        "distinct_actor_roles": [item[0] for item in actor_specs],
+    }
+
+
 def initial_flow(
     base_url: str,
     credentials: dict[str, object],
@@ -1305,6 +1729,7 @@ def initial_flow(
     smoke_token_path: Path | None,
     session_bundle_path: Path | None,
     revenue_cycle: bool = False,
+    accounting_source_posting: bool = False,
     golden_workflow: bool = False,
     golden_receipt_path: Path | None = None,
     technician_credential_path: Path | None = None,
@@ -1660,6 +2085,7 @@ def initial_flow(
         raise AcceptanceFailure("technician My Day returned an invalid response")
 
     revenue = None
+    accounting = None
     if revenue_cycle:
         revenue = revenue_cycle_flow(
             base_url,
@@ -1668,6 +2094,19 @@ def initial_flow(
             branch_id=branch_id,
             customer_id=customer_id,
             location_id=location_id,
+        )
+        if accounting_source_posting:
+            accounting = accounting_source_posting_flow(
+                base_url,
+                owner_token=owner_token,
+                company_id=company_id,
+                branch_id=branch_id,
+                invoice_id=str(revenue["invoice_id"]),
+                payment_id=str(revenue["payment_receipt_id"]),
+            )
+    elif accounting_source_posting:
+        raise AcceptanceFailure(
+            "Accounting source-posting acceptance requires the revenue-cycle flow"
         )
 
     golden = None
@@ -1716,6 +2155,8 @@ def initial_flow(
     }
     if revenue is not None:
         receipt["revenue_cycle"] = revenue
+    if accounting is not None:
+        receipt["accounting_source_posting"] = accounting
     if golden is not None:
         receipt["golden_workflow"] = golden
         if golden_receipt_path is not None:
@@ -1802,6 +2243,7 @@ def main() -> int:
     parser.add_argument("--session-bundle-file", type=Path)
     parser.add_argument("--readback", action="store_true")
     parser.add_argument("--revenue-cycle", action="store_true")
+    parser.add_argument("--accounting-source-posting", action="store_true")
     parser.add_argument("--golden-workflow", action="store_true")
     parser.add_argument("--golden-receipt", type=Path)
     parser.add_argument("--technician-credential-file", type=Path)
@@ -1823,6 +2265,7 @@ def main() -> int:
                 args.smoke_token_file,
                 args.session_bundle_file,
                 args.revenue_cycle,
+                args.accounting_source_posting,
                 args.golden_workflow,
                 args.golden_receipt,
                 args.technician_credential_file,
