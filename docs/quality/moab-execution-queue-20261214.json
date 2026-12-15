@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "023a00f8f51fe1bfc5c1247e431b6a4a3a1f7c39",
+    "sha": "ba86d2de52947b8fb436c616f83c12592534e2ef",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -225,9 +225,21 @@
     },
     {
       "id": "payroll-rendered-sidecar-20261215",
-      "candidate": "023a00f8f51fe1bfc5c1247e431b6a4a3a1f7c39",
+      "candidate": "18610a90",
       "result": "FAIL",
       "details": "Frontend payroll tests 17/17 and backend pure/API/import/reconciliation tests 56/56 passed. Authenticated rendered acceptance failed at the first entrypoint because Open Payroll policy setup was absent. DB-backed persistence/finalization tests were 2 passed and 10 blocked before execution by host-side inability to resolve Compose hostname postgres."
+    },
+    {
+      "id": "payroll-entrypoint-fragment-correction-20261215",
+      "candidate": "18610a90",
+      "result": "FOCUSED_PASS_BROWSER_GATE_OPEN",
+      "details": "Payroll same-route entrypoints now use router navigation instead of raw history.pushState; the rendered harness requires Payroll Administration, destination text, mounted visible targets and usable controls, with truthful empty-state handling for employee readiness. Route tests passed 14/14 and syntax/diff checks passed. Hosted/authenticated browser acceptance remains open."
+    },
+    {
+      "id": "accounting-source-posting-authority-20261215",
+      "candidate": "ba86d2de",
+      "result": "FOCUSED_PASS_RUNTIME_AND_MAPPING_INPUTS_OPEN",
+      "details": "Persisted company-scoped draft/approved source posting rules now cover invoice issuance and manual payments; rule creation requires PERIOD_MANAGE, approval requires distinct FINANCE_APPROVE, overlap is rejected, and posting accepts source IDs only before invoking the existing three-actor AutomatedPostingService and durable receipt sink. Source-fact/source-posting tests passed 18/18; Alembic head is k2l4n6p8r0t2. No HTTP route or external mutation was added."
     },
     {
       "id": "browser-launch-pinned-successor-20261215",
