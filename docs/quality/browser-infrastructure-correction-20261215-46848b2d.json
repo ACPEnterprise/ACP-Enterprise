@@ -1,0 +1,71 @@
+{
+  "schema": "twelvehats.browser-qualification-infrastructure-correction.v2",
+  "tooling_candidate_sha": "46848b2d99a65e14ae8d0e6d47e877ee1cb45048",
+  "branch": "work/payroll-commission-mixed-compensation-20261214",
+  "frozen_application_candidate": "989e89d08046083067fc345862a124b8ba5557bb",
+  "frozen_evidence_commit": "28a1abe7c5b715812d19d71538155fe6e7d237bf",
+  "browser_runtime": {
+    "executable": "pinned Playwright Chromium 140.0.7339.16",
+    "macos_credential_storage": "--use-mock-keychain",
+    "linux_credential_storage": "--password-store=basic",
+    "profile": "unique disposable temporary profile per session",
+    "debug_transport": "loopback-only CDP for direct launchers; private Playwright pipe for CSR/dispatch",
+    "diagnostics": "bounded and redacted",
+    "personal_profile_or_cookies": false
+  },
+  "process_and_keychain_observation": {
+    "requesting_process": "not attributable from available inspection; no active prompt or matching securityd event was present",
+    "browser_process": "pinned disposable Chromium child of the Node qualification runner",
+    "browser_version": "140.0.7339.16",
+    "keychain_item_identified": false,
+    "keychain_item_read": false,
+    "personal_keychain_modified": false,
+    "securityd_matching_events": 0,
+    "historical_root_cause": "the direct disposable-browser launch path lacked the test-only mock-keychain switch; no evidence supports Git, SSH, signing-certificate, or personal-profile access as the requester"
+  },
+  "launch_stress": {
+    "sequential_launches": 100,
+    "concurrent_launches": 4,
+    "unique_debugging_ports": 104,
+    "port_collisions": 0,
+    "cleanup": "PASS",
+    "status": "PASS",
+    "evidence": "docs/quality/browser-launch-qualification-20261215-3af5d113.json"
+  },
+  "protected_smoke": {
+    "status": "PASS",
+    "coverage": [
+      "frontend-to-backend path",
+      "authentication",
+      "authorization",
+      "tenant isolation",
+      "session lifecycle",
+      "forced RLS",
+      "least privilege",
+      "backup and isolated restore"
+    ],
+    "evidence": "application integration acceptance output from exact disposable runtime 98759"
+  },
+  "rendered_workflow_qualification": {
+    "status": "PASS",
+    "operational_scenarios": 100,
+    "rendered_ui_verified": 100,
+    "accounting_reconciled": 100,
+    "unexplained_variance": "0.00",
+    "campaign_evidence": "docs/quality/golden-workflow-campaign-20261215-browser-infra-correction-100-rerun/golden-workflow-qualification.json",
+    "campaign_sha256": "cc27a528b5ac30d8aafb1d854546edfea3a5e505ae60be2f863bcb6e5a506c18",
+    "acceptance_receipt": "docs/quality/application-acceptance-20261215-browser-infra-correction-100-rerun.json",
+    "accounting_posting_contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "commission_ordering_correction": "commission authority is created only after rendered job completion evidence and before governed accounting source-posting"
+  },
+  "security_and_scope": {
+    "synthetic_only": true,
+    "production_mutation": false,
+    "external_provider_activation": false,
+    "financial_execution": false,
+    "frozen_application_modified": false,
+    "owner_keychain_modified": false
+  },
+  "status": "PASS",
+  "qualified_at": "2026-12-15T15:23:21-05:00"
+}
