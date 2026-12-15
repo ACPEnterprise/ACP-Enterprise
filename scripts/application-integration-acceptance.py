@@ -115,6 +115,27 @@ def golden_workflow_flow(
 ) -> dict[str, object]:
     """Exercise the bounded synthetic Golden Workflow #001 contract."""
 
+    def next_lifecycle_timestamp(record: dict[str, object]) -> str:
+        """Keep synthetic lifecycle evidence monotonic with persisted state.
+
+        The application intentionally rejects evidence that precedes the
+        database's ``updated_at``.  Under a long campaign, database commit
+        time can be a few milliseconds ahead of the client wall clock, so a
+        plain ``datetime.now()`` can be rejected even though the transition
+        is the next legitimate step.  Derive the next timestamp from the
+        returned record without weakening the server-side validation.
+        """
+        candidate = datetime.now(timezone.utc)
+        raw_updated_at = record.get("updated_at")
+        if isinstance(raw_updated_at, str):
+            try:
+                persisted = datetime.fromisoformat(raw_updated_at.replace("Z", "+00:00"))
+                if persisted.tzinfo is not None and persisted >= candidate:
+                    candidate = persisted + timedelta(microseconds=1)
+            except ValueError:
+                pass
+        return candidate.isoformat()
+
     scenario_id = os.environ.get("GOLDEN_SCENARIO_ID", "")
     dimensions = {}
     raw_dimensions = os.environ.get("GOLDEN_SCENARIO_DIMENSIONS")
@@ -195,7 +216,7 @@ def golden_workflow_flow(
             # now+1 value captured before network/database work can be older
             # than the persisted Estimate.updated_at on a slower disposable
             # runtime and would correctly be rejected as backwards evidence.
-            "occurred_at": datetime.now(timezone.utc).isoformat(),
+            "occurred_at": next_lifecycle_timestamp(estimate),
         },
         expected={200},
     )[1]
@@ -209,7 +230,7 @@ def golden_workflow_flow(
         body={
             "branch_id": branch_id,
             "expected_version": int(estimate["version"]),
-            "occurred_at": datetime.now(timezone.utc).isoformat(),
+            "occurred_at": next_lifecycle_timestamp(estimate),
         },
         expected={200},
     )[1]
@@ -229,7 +250,7 @@ def golden_workflow_flow(
             "evidence_reference": f"golden-estimate-{suffix}",
             "signature_method": "typed_name",
             "electronic_signature_consent": True,
-            "occurred_at": datetime.now(timezone.utc).isoformat(),
+            "occurred_at": next_lifecycle_timestamp(estimate),
         },
         expected={200},
     )[1]
@@ -851,33 +872,44 @@ def revenue_cycle_flow(
         },
     )
 
-    lifecycle_at = now + timedelta(minutes=1)
+    lifecycle_at = now
+
+    def next_lifecycle_at(record: dict[str, object]) -> str:
+        nonlocal lifecycle_at
+        candidate = max(lifecycle_at + timedelta(seconds=1), datetime.now(timezone.utc))
+        raw_updated_at = record.get("updated_at")
+        if isinstance(raw_updated_at, str):
+            try:
+                persisted = datetime.fromisoformat(raw_updated_at.replace("Z", "+00:00"))
+                if persisted.tzinfo is not None:
+                    candidate = max(candidate, persisted + timedelta(microseconds=1))
+            except ValueError:
+                pass
+        lifecycle_at = candidate
+        return lifecycle_at.isoformat()
 
     def estimate_transition(
         action: str, record: dict[str, object]
     ) -> dict[str, object]:
-        nonlocal lifecycle_at
-        lifecycle_at += timedelta(seconds=1)
         return mutate(
             "POST",
             f"/api/v1/estimates/{record['id']}/{action}",
             {
                 "branch_id": branch_id,
                 "expected_version": int(record["version"]),
-                "occurred_at": lifecycle_at.isoformat(),
+                "occurred_at": next_lifecycle_at(record),
             },
         )
 
     estimate = estimate_transition("send", estimate)
     estimate = estimate_transition("view", estimate)
-    lifecycle_at += timedelta(seconds=1)
     estimate = mutate(
         "POST",
         f"/api/v1/estimates/{estimate['id']}/approve",
         {
             "branch_id": branch_id,
             "expected_version": int(estimate["version"]),
-            "occurred_at": lifecycle_at.isoformat(),
+            "occurred_at": next_lifecycle_at(estimate),
             "customer_name": "Synthetic Acceptance Customer",
             "customer_email": "acceptance-customer@example.invalid",
             "customer_comment": "Synthetic approval only.",
