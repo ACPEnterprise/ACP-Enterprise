@@ -206,6 +206,7 @@ async function assertTechnicianReadback(browser, state) {
       throw new Error(`browser dispatch assignment failed with ${assignmentResult.status()}`);
     }
     const customerId = customerHref;
+    const serviceLocationId = receipt.location_id;
 
     // The ordinary operating path creates the Job during CSR intake and adds
     // the technician's approved Price Book estimate afterward.  The estimate
@@ -220,6 +221,15 @@ async function assertTechnicianReadback(browser, state) {
       return select && !select.disabled && [...select.options].some((option) => option.value);
     });
     await estimateCustomer.selectOption(customerId);
+    const estimateLocation = page.getByLabel("Estimate Service Location", { exact: true });
+    await estimateLocation.waitFor();
+    if (serviceLocationId) {
+      await page.waitForFunction(() => {
+        const select = document.querySelector('select[aria-label="Estimate Service Location"]');
+        return select && !select.disabled && [...select.options].some((option) => option.value);
+      });
+      await estimateLocation.selectOption(serviceLocationId);
+    }
     const estimateService = page.getByLabel("Price Book service", { exact: true });
     await estimateService.waitFor();
     await page.waitForFunction(() => {
