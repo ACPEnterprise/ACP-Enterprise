@@ -55,6 +55,7 @@ const pending = new Map();
 let lastApiFailure = null;
 let lastApiRequest = null;
 const requestMetadata = new Map();
+const inventoryMaterialResponses = [];
 const networkFailures = [];
 let loginRateLimitRetryAt = 0;
 let inventoryIssueId = null;
@@ -271,6 +272,18 @@ try {
     }
     if (message.method === "Network.responseReceived") {
       const response = message.params?.response;
+      if (response?.url?.includes("/api/v1/inventory/jobs/") && response.url.includes("/materials") && message.params.requestId) {
+        void command("Network.getResponseBody", { requestId: message.params.requestId })
+          .then((body) => {
+            try {
+              const parsed = JSON.parse(body.body);
+              inventoryMaterialResponses.push({ status: response.status, url: response.url, body: parsed });
+            } catch {
+              inventoryMaterialResponses.push({ status: response.status, url: response.url, body: "unparseable" });
+            }
+          })
+          .catch(() => undefined);
+      }
       if (response?.url?.includes("/api/v1/auth/login") && response.status === 429) {
         // The disposable campaign performs many real UI logins. Honor the
         // application limiter and retry after its five-minute window.
@@ -342,7 +355,9 @@ try {
       materialIssue: [...document.querySelectorAll('button')].some((item) => item.innerText.includes('Issue ') && item.innerText.includes('to Job')),
       completion: [...document.querySelectorAll('button')].some((item) => item.innerText.trim() === 'Complete Job'),
     }))()`);
-    if (!value.materialCard || !value.materialIssue) throw new Error("rendered material issue control is unavailable");
+    if (!value.materialCard || !value.materialIssue) {
+      throw new Error(`rendered material issue control is unavailable: ${JSON.stringify({ value, body: (await bodyText()).slice(-4000), inventoryMaterialResponses })}`);
+    }
     return value;
   });
   const artifacts = [await screenshot("technician-job-initial")];
