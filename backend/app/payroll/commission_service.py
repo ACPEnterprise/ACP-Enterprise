@@ -8,6 +8,9 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.jobs.models import Job
+from app.events.schemas import BusinessEventCreate
+from app.events.service import BusinessEventService
+from app.events.types import EventType
 from app.platform.audit.service import AuditEntry, AuditService, audit_service
 from app.platform.employees.models import Employee
 from app.platform.permissions.authorization import AuthorizationContext
@@ -230,6 +233,29 @@ class CommissionEarningService:
         value.status = "approved"
         value.approved_by_user_id = context.user.id
         value.approved_at = datetime.now(timezone.utc)
+        BusinessEventService.stage(
+            session,
+            BusinessEventCreate(
+                event_type=EventType.PAYROLL_COMMISSION_EARNING_APPROVED,
+                entity_type="payroll_commission_earning_authority",
+                entity_id=value.id,
+                company_id=value.company_id,
+                branch_id=value.branch_id,
+                user_id=context.user.id,
+                payload={
+                    "commission_id": str(value.id),
+                    "job_id": str(value.job_id),
+                    "employee_id": str(value.employee_id),
+                    "pay_period_id": str(value.pay_period_id),
+                    "amount": str(value.amount),
+                    "currency": value.currency,
+                    "policy_version": value.policy_version,
+                    "evidence_digest": value.evidence_digest,
+                    "request_digest": value.request_digest,
+                    "status": value.status,
+                },
+            ),
+        )
         self._audit.stage(
             session,
             AuditEntry(

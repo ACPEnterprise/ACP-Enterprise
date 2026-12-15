@@ -798,13 +798,99 @@ def golden_workflow_flow(
         "accounting_state": payment_record.get("accounting_state"),
     }
 
+    commission_authority = None
+    commission_only = dimensions.get("compensation") == "commission_only"
+    commission_enabled = dimensions.get("compensation") == "hourly_commission"
+    if commission_enabled or commission_only:
+        _, pay_periods = request(
+            base_url,
+            "GET",
+            "/api/v1/timekeeping/pay-periods?limit=52",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+        period = next(
+            (
+                item
+                for item in pay_periods
+                if isinstance(item, dict)
+                and str(item.get("period_start", "")) <= now.date().isoformat()
+                <= str(item.get("period_end", ""))
+            ),
+            None,
+        ) if isinstance(pay_periods, list) else None
+        if period is None:
+            _, period = request(
+                base_url,
+                "POST",
+                "/api/v1/timekeeping/admin/pay-periods",
+                token=owner_token,
+                company_id=company_id,
+                branch_id=branch_id,
+                idempotency_key=f"golden-pay-period-{suffix}",
+                body={
+                    "pay_frequency": "weekly",
+                    "period_start": (now.date() - timedelta(days=6)).isoformat(),
+                    "period_end": now.date().isoformat(),
+                    "processing_date": (now.date() + timedelta(days=1)).isoformat(),
+                    "payday": (now.date() + timedelta(days=7)).isoformat(),
+                },
+                expected={201},
+            )
+        if not isinstance(period, dict) or not period.get("id"):
+            raise AcceptanceFailure("Golden commission pay-period authority was unavailable")
+        commission_amount = (
+            Decimal(str(golden_invoice["subtotal_amount"])) * Decimal("0.08")
+        ).quantize(Decimal("0.01"))
+        commission_evidence_digest = digest(
+            {
+                "job_id": job_id,
+                "invoice_id": str(golden_invoice["id"]),
+                "employee_id": employee_id,
+                "pay_period_id": str(period["id"]),
+                "policy_version": "synthetic-golden-commission-v1",
+                "amount": str(commission_amount),
+            }
+        )
+        _, commission_authority = request(
+            base_url,
+            "POST",
+            "/api/v1/payroll/commissions",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "job_id": job_id,
+                "employee_id": employee_id,
+                "pay_period_id": str(period["id"]),
+                "amount": str(commission_amount),
+                "currency": "USD",
+                "policy_version": "synthetic-golden-commission-v1",
+                "evidence_digest": commission_evidence_digest,
+                "idempotency_key": f"golden-commission-{suffix}",
+                "audit_reason": "Synthetic Golden Workflow commission evidence",
+            },
+            expected={201},
+        )
+        if not isinstance(commission_authority, dict) or not commission_authority.get("commission_id"):
+            raise AcceptanceFailure("Golden commission authority was not persisted")
+        commission_authority_id = str(commission_authority["commission_id"])
+        checks["commission_eligibility"] = {
+            "status": "PASS_WITH_APPROVAL_PENDING",
+            "commission_id": commission_authority_id,
+            "amount": str(commission_amount),
+            "pay_period_id": str(period["id"]),
+            "lifecycle": commission_authority["status"],
+            "approval_required": "separate authorized approver",
+        }
+
     compensation_type = (
         "salaried"
         if dimensions.get("compensation") == "salary_nonexempt"
         else "hourly"
     )
-    commission_only = dimensions.get("compensation") == "commission_only"
-    commission_enabled = dimensions.get("compensation") == "hourly_commission"
     compensation_body = {
         "effective_start": now.date().isoformat(),
         "compensation_type": compensation_type,
@@ -861,6 +947,11 @@ def golden_workflow_flow(
         checks["commission_eligibility"] = {
             "status": "PASS_WITH_APPROVAL_PENDING",
             "authority_id": authority_id,
+            "commission_id": (
+                str(commission_authority["commission_id"])
+                if isinstance(commission_authority, dict)
+                else None
+            ),
             "additional_earning_types": draft["additional_earning_types"],
             "lifecycle": draft["lifecycle"],
             "approval_required": "separate authorized approver",
@@ -1547,6 +1638,7 @@ def accounting_source_posting_flow(
     invoice_id: str,
     payment_id: str,
     material_issue_id: str | None = None,
+    commission_id: str | None = None,
     rule_prefix: str = "acceptance",
 ) -> dict[str, object]:
     """Post the real revenue-cycle source facts through governed HTTP seams.
@@ -1635,6 +1727,17 @@ def accounting_source_posting_flow(
         )
         actor_tokens[label] = str(login(base_url, email, password)["access_token"])
 
+    if commission_id is not None:
+        request(
+            base_url,
+            "POST",
+            f"/api/v1/payroll/commissions/{commission_id}/approve",
+            token=actor_tokens["approver"],
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+
     _, accounts = request(
         base_url,
         "GET",
@@ -1684,6 +1787,8 @@ def accounting_source_posting_flow(
         ("tax", ("sales tax", "tax payable", "2100"), "Acceptance Sales Tax Payable", "liability", "credit"),
         ("inventory", ("inventory asset", "inventory", "stock"), "Acceptance Inventory Asset", "asset", "debit"),
         ("cogs", ("cost of goods", "cogs", "material cost"), "Acceptance Cost of Goods Sold", "expense", "debit"),
+        ("commission_expense", ("commission expense", "commissions expense", "commission cost"), "Acceptance Commission Expense", "expense", "debit"),
+        ("payroll_liability", ("payroll liability", "payroll liabilities"), "Acceptance Payroll Commission Liability", "liability", "credit"),
     )
     selected_accounts: dict[str, dict[str, object]] = {}
     for key, terms, name, classification, normal_balance in account_specs:
@@ -1759,8 +1864,22 @@ def accounting_source_posting_flow(
         ),
         None,
     )
+    commission_event = None
+    if commission_id is not None:
+        commission_event = next(
+            (
+                event
+                for event in events
+                if isinstance(event, dict)
+                and event.get("event_type") == "payroll.commission_earning_approved"
+                and str(event.get("entity_id")) == commission_id
+            ),
+            None,
+        )
     if not isinstance(invoice_event, dict) or not isinstance(payment_event, dict):
         raise AcceptanceFailure("source event evidence was not bound to invoice and payment")
+    if commission_id is not None and not isinstance(commission_event, dict):
+        raise AcceptanceFailure("commission approval source event was not persisted")
 
     _, periods = request(
         base_url,
@@ -1841,6 +1960,28 @@ def accounting_source_posting_flow(
                     and candidate.get("currency") == "USD"
                     and candidate.get("lifecycle") == "approved"
                 ):
+                    candidate_legs = candidate.get("legs")
+                    expected_legs = {
+                        (
+                            str(leg["component"]),
+                            str(leg["account_id"]),
+                            str(leg["posting_side"]),
+                        )
+                        for leg in legs
+                    }
+                    actual_legs = {
+                        (
+                            str(leg.get("component")),
+                            str(leg.get("account_id")),
+                            str(leg.get("posting_side")),
+                        )
+                        for leg in candidate_legs
+                    } if isinstance(candidate_legs, list) else set()
+                    if actual_legs != expected_legs:
+                        raise AcceptanceFailure(
+                            f"approved {source_type} source rule conflicts with "
+                            "the authoritative acceptance mapping"
+                        )
                     return candidate
         _, rule = request(
             base_url,
@@ -1994,12 +2135,43 @@ def accounting_source_posting_flow(
             material_issue_id,
             str(material_event["id"]),
         )
+    commission_posting = None
+    if commission_id is not None:
+        commission_payload = commission_event.get("payload") if isinstance(commission_event, dict) else None
+        if not isinstance(commission_payload, dict):
+            raise AcceptanceFailure("commission approval event payload was unavailable")
+        commission_legs = [
+            {
+                "component": "commission",
+                "account_id": str(selected_accounts["commission_expense"]["id"]),
+                "posting_side": "debit",
+                "description": "Acceptance commission expense",
+            },
+            {
+                "component": "payroll_liability",
+                "account_id": str(selected_accounts["payroll_liability"]["id"]),
+                "posting_side": "credit",
+                "description": "Acceptance commission payroll liability",
+            },
+        ]
+        ensure_rule(
+            source_type="payroll_commission_earning_authority",
+            event_type="payroll.commission_earning_approved",
+            legs=commission_legs,
+        )
+        commission_posting = post_source(
+            "payroll_commission_earning_authority",
+            commission_id,
+            str(commission_event["id"]),
+        )
     if invoice_posting["journal"]["total_debits"] != invoice_posting["journal"]["total_credits"]:
         raise AcceptanceFailure("invoice source journal was not balanced")
     if payment_posting["journal"]["total_debits"] != payment_posting["journal"]["total_credits"]:
         raise AcceptanceFailure("payment source journal was not balanced")
     if material_posting is not None and material_posting["journal"]["total_debits"] != material_posting["journal"]["total_credits"]:
         raise AcceptanceFailure("material source journal was not balanced")
+    if commission_posting is not None and commission_posting["journal"]["total_debits"] != commission_posting["journal"]["total_credits"]:
+        raise AcceptanceFailure("commission source journal was not balanced")
     return {
         "contract": "twelvehats.golden-workflow-002-source-posting/v1",
         "status": "PASS",
@@ -2018,6 +2190,13 @@ def accounting_source_posting_flow(
         "material_receipt_id": (
             str(material_posting["receipt"]["id"])
             if material_posting is not None
+            else None
+        ),
+        "commission_id": commission_id,
+        "commission_event_id": str(commission_event["id"]) if isinstance(commission_event, dict) else None,
+        "commission_receipt_id": (
+            str(commission_posting["receipt"]["id"])
+            if commission_posting is not None
             else None
         ),
         "unexplained_variance": "0.00",
@@ -2455,6 +2634,13 @@ def initial_flow(
                     str(material_check["material_issue_id"])
                     if isinstance(material_check, dict)
                     and material_check.get("material_issue_id")
+                    else None
+                ),
+                commission_id=(
+                    str(golden["checks"]["commission_eligibility"]["commission_id"])
+                    if isinstance(golden.get("checks"), dict)
+                    and isinstance(golden["checks"].get("commission_eligibility"), dict)
+                    and golden["checks"]["commission_eligibility"].get("commission_id")
                     else None
                 ),
                 rule_prefix="golden",

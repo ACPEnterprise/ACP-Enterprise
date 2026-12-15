@@ -36,6 +36,7 @@ class EventType(str, Enum):
     PAYROLL_COMPENSATION_APPROVED = "payroll.compensation_approved"
     PAYROLL_COMPENSATION_SUPERSEDED = "payroll.compensation_superseded"
     PAYROLL_COMPENSATION_RETIRED = "payroll.compensation_retired"
+    PAYROLL_COMMISSION_EARNING_APPROVED = "payroll.commission_earning_approved"
     PAYROLL_ADMISSION_EVALUATED = "payroll.admission_evaluated"
     PAYROLL_GROSS_CALCULATION_PERSISTED = "payroll.gross_calculation_persisted"
     PAYROLL_GROSS_REVIEW_INITIATED = "payroll.gross_review_initiated"
