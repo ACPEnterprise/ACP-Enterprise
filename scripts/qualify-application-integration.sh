@@ -20,7 +20,9 @@ ENV_FILE="$WORK_DIR/compose.env"
 CREDENTIAL_FILE="$WORK_DIR/owner-credentials.json"
 TECHNICIAN_CREDENTIAL_FILE="$WORK_DIR/technician-credentials.json"
 SMOKE_TOKEN_FILE="$WORK_DIR/smoke-token"
-OWNER_SESSION_BUNDLE_FILE="$WORK_DIR/owner-session-bundle.json"
+OWNER_SESSION_BUNDLE_FILE="$WORK_DIR/api-owner-session-bundle.json"
+BROWSER_OWNER_SESSION_BUNDLE_FILE="$WORK_DIR/browser-owner-session-bundle.json"
+TECHNICIAN_SESSION_BUNDLE_FILE="$WORK_DIR/technician-session-bundle.json"
 RECEIPT_FILE="$WORK_DIR/acceptance-receipt.json"
 SMOKE_CUSTODY_VOLUME="${PROJECT}-smoke-custody"
 PRINCIPAL_CUSTODY_VOLUME="${PROJECT}-principal-custody"
@@ -36,6 +38,10 @@ on_exit() {
   status=$?
   if [[ "$status" -ne 0 ]]; then
     docker compose --project-name "$PROJECT" --file "$COMPOSE_FILE" --env-file "$ENV_FILE" logs --no-color --tail=120 backend frontend >&2 || true
+    while IFS= read -r log_path; do
+      echo "--- acceptance child log: $log_path ---" >&2
+      tail -80 "$log_path" >&2 || true
+    done < <(find "$WORK_DIR" -type f -name '*.log' -print 2>/dev/null)
   fi
   cleanup
   exit "$status"
@@ -116,9 +122,11 @@ if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" ]]; then
   acceptance_args+=(--revenue-cycle)
 fi
 if [[ "${GOLDEN_WORKFLOW_ACCEPTANCE:-false}" == "true" ]]; then
-  # Golden material lineage is created by the same approved estimate/price-book
-  # setup used by the revenue-cycle acceptance path.
+  # Golden material lineage uses its dedicated governed Price Book snapshot;
+  # keep it separate from the revenue-cycle MATERIAL fixture so the rendered
+  # inventory reservation and issue remain bound to one source identity.
   acceptance_args+=(--revenue-cycle)
+  acceptance_args+=(--price-book-fixture)
   acceptance_args+=(--golden-workflow)
 fi
 if [[ "${ACCOUNTING_SOURCE_POSTING_ACCEPTANCE:-false}" == "true" ]]; then
@@ -192,7 +200,7 @@ if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" ]]; then
   echo "Revenue-cycle authenticated browser acceptance: PASS ($browser_output)"
 fi
 
-if [[ "${GOLDEN_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
+if [[ "${GOLDEN_BROWSER_ACCEPTANCE:-false}" == "true" && "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" != "true" ]]; then
   browser_output="${GOLDEN_BROWSER_OUTPUT:-${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/golden-workflow-browser-acceptance.json}}"
   mkdir -p "$(dirname "$browser_output")"
   chmod 700 "$(dirname "$browser_output")"
@@ -252,7 +260,9 @@ if [[ "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" == "true" ]]; then
     --output "$campaign_manifest"
   GOLDEN_REUSE_OWNER_TOKEN=true \
   GOLDEN_OWNER_TOKEN_FILE="$SMOKE_TOKEN_FILE" \
-  GOLDEN_OWNER_SESSION_BUNDLE_FILE="$OWNER_SESSION_BUNDLE_FILE" \
+  GOLDEN_API_SESSION_BUNDLE_FILE="$OWNER_SESSION_BUNDLE_FILE" \
+  GOLDEN_OWNER_SESSION_BUNDLE_FILE="$BROWSER_OWNER_SESSION_BUNDLE_FILE" \
+  GOLDEN_TECHNICIAN_SESSION_BUNDLE_FILE="$TECHNICIAN_SESSION_BUNDLE_FILE" \
   "$PYTHON_BIN" "$ROOT_DIR/scripts/golden_workflow_qualification.py" \
     --manifest "$campaign_manifest" \
     --credentials "$CREDENTIAL_FILE" \

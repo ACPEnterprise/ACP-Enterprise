@@ -161,7 +161,7 @@ def api_command(
     reusable_owner_token = os.environ.get("GOLDEN_OWNER_TOKEN_FILE")
     if reusable_owner_token:
         command.extend(["--smoke-token-file", reusable_owner_token])
-    session_bundle = os.environ.get("GOLDEN_OWNER_SESSION_BUNDLE_FILE")
+    session_bundle = os.environ.get("GOLDEN_API_SESSION_BUNDLE_FILE")
     if session_bundle:
         command.extend(["--session-bundle-file", session_bundle])
     return command
@@ -207,7 +207,7 @@ def prerequisite_api_command(
     reusable_owner_token = os.environ.get("GOLDEN_OWNER_TOKEN_FILE")
     if reusable_owner_token:
         command.extend(["--smoke-token-file", reusable_owner_token])
-    session_bundle = os.environ.get("GOLDEN_OWNER_SESSION_BUNDLE_FILE")
+    session_bundle = os.environ.get("GOLDEN_API_SESSION_BUNDLE_FILE")
     if session_bundle:
         command.extend(["--session-bundle-file", session_bundle])
     return command
@@ -404,6 +404,13 @@ def _run(command: list[str], *, env: dict[str, str], log_path: Path) -> int:
     return completed.returncode
 
 
+def _log_tail(path: Path, limit: int = 24) -> str:
+    if not path.is_file():
+        return "<log unavailable>"
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    return " | ".join(lines[-limit:])[-12000:]
+
+
 def _scenario_environment(base: dict[str, str], scenario: Scenario) -> dict[str, str]:
     env = dict(base)
     env["GOLDEN_SCENARIO_ID"] = scenario.manifest_id
@@ -433,6 +440,7 @@ def run_harness(
         golden_receipt = scenario_dir / "golden-api-receipt.json"
         technician_credentials = scenario_dir / "technician-credentials.json"
         browser_receipt = scenario_dir / "rendered-browser-receipt.json"
+        technician_session_bundle = scenario_dir / "technician-session-bundle.json"
         try:
             api_env = _scenario_environment(os.environ, scenario)
             # Leave governed material issuance for the rendered technician
@@ -465,6 +473,12 @@ def run_harness(
                 composite_dir.mkdir(parents=True, exist_ok=True)
                 composite_dir.chmod(0o700)
                 composite_receipt = composite_dir / "composite-browser-receipt.json"
+                browser_env = {
+                    **_scenario_environment(os.environ, scenario),
+                    "OM2B_SERVING_SHA": manifest.candidate_sha,
+                    "GOLDEN_BROWSER_ACCEPTANCE": "true",
+                    "GOLDEN_TECHNICIAN_SESSION_BUNDLE_FILE": str(technician_session_bundle),
+                }
                 browser_status = _run(
                     composite_browser_command(
                         node_executable=node_executable, repo_root=repo_root,
@@ -472,16 +486,13 @@ def run_harness(
                         technician_credentials=technician_credentials,
                         api_receipt=api_receipt, output_directory=composite_dir,
                     ),
-                    env={
-                        **_scenario_environment(os.environ, scenario),
-                        "OM2B_SERVING_SHA": manifest.candidate_sha,
-                        "GOLDEN_BROWSER_ACCEPTANCE": "true",
-                    },
+                    env=browser_env,
                     log_path=scenario_dir / "composite-browser.log",
                 )
                 if browser_status != 0:
                     raise QualificationFailure(
-                        f"composite rendered browser workflow failed with exit code {browser_status}"
+                        f"composite rendered browser workflow failed with exit code {browser_status}; "
+                        f"log tail: {_log_tail(scenario_dir / 'composite-browser.log')}"
                     )
                 composite = validate_composite_receipt(composite_receipt, manifest.candidate_sha, scenario)
                 result = {
@@ -513,6 +524,7 @@ def run_harness(
             )
             env = _scenario_environment(os.environ, scenario)
             env["OM2B_SERVING_SHA"] = manifest.candidate_sha
+            env["GOLDEN_TECHNICIAN_SESSION_BUNDLE_FILE"] = str(technician_session_bundle)
             for key in ("REVENUE_CYCLE_ACCEPTANCE", "QBO_HISTORICAL_ACCEPTANCE", "PAYROLL_ACCEPTANCE"):
                 env.pop(key, None)
             if scenario.browser_profile == "revenue_cycle":
@@ -530,7 +542,10 @@ def run_harness(
                 ), env=env, log_path=scenario_dir / "rendered-browser.log",
             )
             if browser_status != 0:
-                raise QualificationFailure(f"rendered browser workflow failed with exit code {browser_status}")
+                raise QualificationFailure(
+                    f"rendered browser workflow failed with exit code {browser_status}; "
+                    f"log tail: {_log_tail(scenario_dir / 'rendered-browser.log')}"
+                )
             browser = validate_browser_receipt(browser_receipt, manifest.candidate_sha, scenario)
             post_accounting = _run(
                 [

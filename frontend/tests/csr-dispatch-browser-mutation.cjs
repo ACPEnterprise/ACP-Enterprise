@@ -1,5 +1,5 @@
 const { chromium } = require("playwright");
-const { readFileSync, writeFileSync } = require("node:fs");
+const { chmodSync, existsSync, readFileSync, statSync, writeFileSync } = require("node:fs");
 
 const [baseUrl, ownerPath, technicianPath, receiptPath, outputPath, phase = "initial"] = process.argv.slice(2);
 if (!baseUrl || !ownerPath || !technicianPath || !receiptPath || !outputPath) {
@@ -9,32 +9,103 @@ if (!baseUrl || !ownerPath || !technicianPath || !receiptPath || !outputPath) {
 const owner = JSON.parse(readFileSync(ownerPath, "utf8"));
 const technician = JSON.parse(readFileSync(technicianPath, "utf8"));
 const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
+const scenarioDimensions = receipt.scenario_dimensions ?? {};
+const governedPriceBookServiceItemId = receipt.price_book_fixture?.service_item_id ?? null;
+const materialQuantity = {
+  on_hand: 2,
+  partial_stock: 1,
+  purchase_required: 3,
+}[scenarioDimensions.inventory] ?? 2;
 
-async function login(page, credentials) {
+function sessionBundlePath(label) {
+  return label === "owner"
+    ? process.env.GOLDEN_OWNER_SESSION_BUNDLE_FILE
+    : process.env.GOLDEN_TECHNICIAN_SESSION_BUNDLE_FILE;
+}
+
+function requirePrivateSessionBundle(path, label) {
+  if (!existsSync(path)) return null;
+  if ((statSync(path).mode & 0o077) !== 0) throw new Error(`${label} session bundle must be mode 0600`);
+  const bundle = JSON.parse(readFileSync(path, "utf8"));
+  if (typeof bundle.refresh_token !== "string" || !bundle.refresh_token) {
+    throw new Error(`${label} session bundle lacks a refresh token`);
+  }
+  return bundle;
+}
+
+async function persistSessionFromBrowser(page, path, label) {
+  if (!path) return;
+  const refreshed = await page.evaluate(async () => {
+    const key = "acp.auth.refresh-token";
+    const token = window.sessionStorage.getItem(key);
+    if (!token) return { ok: false, reason: "browser refresh token is unavailable" };
+    const response = await fetch("/api/v1/auth/refresh", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: token }),
+    });
+    let body = null;
+    try { body = await response.json(); } catch { body = null; }
+    if (!response.ok || typeof body?.refresh_token !== "string" || !body.refresh_token) {
+      return { ok: false, status: response.status, reason: body?.detail ?? "refresh failed" };
+    }
+    window.sessionStorage.setItem(key, body.refresh_token);
+    return { ok: true, refresh_token: body.refresh_token };
+  });
+  if (!refreshed?.ok) throw new Error(`${label} session rotation failed: ${refreshed?.reason ?? "unknown error"}`);
+  const current = JSON.parse(readFileSync(path, "utf8"));
+  writeFileSync(path, `${JSON.stringify({ ...current, refresh_token: refreshed.refresh_token }, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(path, 0o600);
+}
+
+async function saveSessionFromBrowser(page, path, label) {
+  if (!path) return;
+  const token = await page.evaluate(() => window.sessionStorage.getItem("acp.auth.refresh-token"));
+  if (typeof token !== "string" || !token) throw new Error(`${label} browser refresh token is unavailable`);
+  const current = existsSync(path) ? JSON.parse(readFileSync(path, "utf8")) : {};
+  writeFileSync(path, `${JSON.stringify({ ...current, refresh_token: token }, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(path, 0o600);
+}
+
+async function login(page, credentials, label) {
+  const sessionPath = sessionBundlePath(label);
+  const sessionBundle = sessionPath && requirePrivateSessionBundle(sessionPath, label);
+  if (sessionBundle) {
+    await page.goto(`${baseUrl}/login`);
+    await page.evaluate((token) => window.sessionStorage.setItem("acp.auth.refresh-token", token), sessionBundle.refresh_token);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await page.waitForURL((url) => url.pathname !== "/login");
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await saveSessionFromBrowser(page, sessionPath, label);
+    return;
+  }
   await page.goto(`${baseUrl}/login`);
   await page.getByLabel("Email address").fill(credentials.email);
   await page.locator("#login-password").fill(credentials.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await page.waitForURL((url) => url.pathname !== "/login");
+  if (sessionPath) {
+    const token = await page.evaluate(() => window.sessionStorage.getItem("acp.auth.refresh-token"));
+    if (!token) throw new Error(`${label} login did not establish a browser refresh token`);
+    writeFileSync(sessionPath, `${JSON.stringify({ refresh_token: token }, null, 2)}\n`, { mode: 0o600 });
+    chmodSync(sessionPath, 0o600);
+    await persistSessionFromBrowser(page, sessionPath, label);
+  }
 }
 
-async function assertOwnerReadback(browser, state) {
-  const context = await browser.newContext({ timezoneId: "America/New_York" });
-  const page = await context.newPage();
-  await login(page, owner);
+async function assertOwnerReadback(page, state) {
   await page.goto(`${baseUrl}/customers/${state.customerId}`);
   await page.getByText(state.customerName, { exact: false }).first().waitFor();
   await page.getByText("Service locations", { exact: false }).first().waitFor();
   await page.goto(`${baseUrl}/jobs/${state.jobId}`);
   await page.getByText(state.problem, { exact: false }).first().waitFor();
   await page.getByText(state.appointmentNumber, { exact: false }).first().waitFor();
-  await context.close();
 }
 
 async function assertTechnicianReadback(browser, state) {
   const context = await browser.newContext({ timezoneId: "America/New_York" });
   const page = await context.newPage();
-  await login(page, technician);
+  await login(page, technician, "technician");
   await page.goto(`${baseUrl}/technician`);
   await page.getByText(state.customerName, { exact: false }).first().waitFor();
   await page.getByText(state.appointmentNumber, { exact: false }).first().waitFor();
@@ -78,7 +149,11 @@ async function assertTechnicianReadback(browser, state) {
   try {
     if (phase === "readback") {
       const state = JSON.parse(readFileSync(outputPath, "utf8"));
-      await assertOwnerReadback(browser, state);
+      const context = await browser.newContext({ timezoneId: "America/New_York" });
+      const page = await context.newPage();
+      await login(page, owner, "owner");
+      await assertOwnerReadback(page, state);
+      await context.close();
       await assertTechnicianReadback(browser, state);
       if (disconnected) throw new Error("browser disconnected before persistence readback completed");
       console.log(JSON.stringify({ status: "PASS", phase: "browser-persistence-readback", diagnostics: diagnostics.length }));
@@ -92,8 +167,16 @@ async function assertTechnicianReadback(browser, state) {
       viewport: { width: 1440, height: 1000 },
       timezoneId: "America/New_York",
     });
+    // Synthetic campaign teardown must not revoke the reusable session bundle
+    // while a child browser is being disposed. Authentication, authorization,
+    // tenant isolation, invalid-login, and session-revocation checks still run
+    // in dedicated qualification cases; this narrow route is only for the
+    // campaign's credential-custody handoff between child processes.
+    if (process.env.GOLDEN_OWNER_SESSION_BUNDLE_FILE) {
+      await context.route("**/api/v1/auth/logout", (route) => route.abort());
+    }
     const page = await context.newPage();
-    await login(page, owner);
+    await login(page, owner, "owner");
     await page.goto(`${baseUrl}/dispatch`);
     await page.getByRole("button", { name: "Book customer work" }).click();
     await page.getByRole("button", { name: "New Customer intake" }).click();
@@ -212,6 +295,14 @@ async function assertTechnicianReadback(browser, state) {
     // is attached to this existing Job through the governed UI action so the
     // field-service material guard receives authoritative estimate lineage.
     await page.goto(`${baseUrl}/jobs/${jobId}`);
+    // CSR-created Jobs start as Draft.  Activate the exact Job through the
+    // rendered lifecycle control before dispatch hands it to My Day; leaving
+    // it Draft makes the technician's Start work control correctly absent.
+    const activateJob = page.getByRole("button", { name: "Activate", exact: true });
+    if (await activateJob.count()) {
+      await activateJob.click();
+      await activateJob.waitFor({ state: "detached" });
+    }
     await page.getByRole("link", { name: "Create Estimate for this Job" }).click();
     const estimateCustomer = page.getByLabel("Estimate Customer", { exact: true });
     await estimateCustomer.waitFor();
@@ -238,7 +329,14 @@ async function assertTechnicianReadback(browser, state) {
       return select && [...select.options].some((option) => option.value);
     });
     const serviceValue = await estimateService.locator("option").evaluateAll(
-      (options) => options.find((option) => option.value)?.value,
+      (options, requiredServiceItemId) => {
+        const optionsWithValues = options.filter((option) => option.value);
+        if (requiredServiceItemId) {
+          return optionsWithValues.find((option) => option.value === requiredServiceItemId)?.value ?? null;
+        }
+        return optionsWithValues[0]?.value ?? null;
+      },
+      governedPriceBookServiceItemId,
     );
     if (!serviceValue) throw new Error("approved Price Book service was unavailable for rendered estimate");
     await estimateService.selectOption(serviceValue);
@@ -252,11 +350,68 @@ async function assertTechnicianReadback(browser, state) {
     await page.getByRole("button", { name: "Attach approved Estimate to Job" }).click();
     await page.getByText(/Converted to Job/).waitFor();
 
+    // Material issue is intentionally available only after an authorized
+    // office user reserves and allocates stock for this exact Job. Exercise
+    // that prerequisite through the rendered Inventory workspace; do not
+    // manufacture a reservation with a direct API or database mutation.
+    await page.goto(`${baseUrl}/inventory`);
+    const inventoryBranch = page.getByLabel("Inventory Branch");
+    await inventoryBranch.waitFor();
+    const branchValue = await inventoryBranch.locator("option").evaluateAll(
+      (options) => options.find((option) => option.value)?.value,
+    );
+    if (!branchValue) throw new Error("inventory branch was unavailable for rendered reservation");
+    await inventoryBranch.selectOption(branchValue);
+    const reservationItem = page.getByLabel("Reservation item");
+    const reservationLocation = page.getByLabel("Reservation location");
+    const reservationJob = page.getByLabel("Job material demand");
+    await reservationItem.waitFor();
+    await reservationLocation.waitFor();
+    await reservationJob.waitFor();
+    await page.waitForFunction(
+      ({ expectedJobId, itemLabel }) => {
+        const item = document.querySelector('select[aria-label="Reservation item"]');
+        const location = document.querySelector('select[aria-label="Reservation location"]');
+        const job = document.querySelector('select[aria-label="Job material demand"]');
+        return Boolean(
+          item && [...item.options].some((option) => option.value && option.textContent?.includes(itemLabel))
+          && location && [...location.options].some((option) => option.value)
+          && job && [...job.options].some((option) => option.value === expectedJobId),
+        );
+      },
+      { expectedJobId: jobId, itemLabel: "Synthetic Golden Workflow material" },
+    );
+    const itemValue = await reservationItem.locator("option").evaluateAll(
+      (options) => options.find((option) => option.textContent?.includes("Synthetic Golden Workflow material"))?.value,
+    );
+    const locationValue = await reservationLocation.locator("option").evaluateAll(
+      (options) => options.find((option) => option.value)?.value,
+    );
+    const jobValue = await reservationJob.locator("option").evaluateAll(
+      (options, expectedJobId) => options.find((option) => option.value === expectedJobId)?.value,
+      jobId,
+    );
+    if (!itemValue || !locationValue || !jobValue) {
+      throw new Error("rendered inventory reservation prerequisites were unavailable");
+    }
+    await reservationItem.selectOption(itemValue);
+    await reservationLocation.selectOption(locationValue);
+    await page.getByLabel("Reservation quantity").fill(String(materialQuantity));
+    await reservationJob.selectOption(jobValue);
+    await page.getByRole("button", { name: "Create reservation" }).click();
+    const reservationRow = page.locator("li").filter({ hasText: `Job ${jobId}` }).first();
+    await reservationRow.waitFor();
+    await reservationRow.getByRole("button", { name: "Allocate available" }).click();
+    const allocatedQuantityPattern = new RegExp(
+      `${materialQuantity}\\.000000\\s*\\/\\s*${materialQuantity}\\.000000`,
+    );
+    await reservationRow.getByText(allocatedQuantityPattern).waitFor();
+
     const state = { customerId, customerName, jobId, jobNumber, appointmentNumber, problem };
     writeFileSync(outputPath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+    await assertOwnerReadback(page, state);
     await context.close();
-    await assertOwnerReadback(browser, state);
-    await assertTechnicianReadback(browser, state);
+    if (process.env.CSR_COMPOSITE_HANDOFF !== "true") await assertTechnicianReadback(browser, state);
     if (disconnected) throw new Error("browser disconnected before browser mutation completed");
     console.log(JSON.stringify({ status: "PASS", phase: "browser-mutation", appointmentNumber, jobNumber, diagnostics: diagnostics.length }));
   } finally {

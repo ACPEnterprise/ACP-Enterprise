@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -61,7 +61,7 @@ let loginRateLimitRetryAt = 0;
 let inventoryIssueId = null;
 let paymentId = null;
 let ownerSessionRestored = false;
-let ownerSessionPath = null;
+let technicianSessionRestored = false;
 function command(method, params = {}) {
   const id = ++sequence;
   socket.send(JSON.stringify({ id, method, params }));
@@ -147,15 +147,16 @@ async function setSelect(selector, value) {
   });
 }
 async function login(credentials, label) {
-  if (label === "owner" && process.env.GOLDEN_OWNER_SESSION_BUNDLE_FILE) {
-    const sessionPath = process.env.GOLDEN_OWNER_SESSION_BUNDLE_FILE;
+  const sessionPath = label === "owner"
+    ? process.env.GOLDEN_OWNER_SESSION_BUNDLE_FILE
+    : process.env.GOLDEN_TECHNICIAN_SESSION_BUNDLE_FILE;
+  if (sessionPath && existsSync(sessionPath)) {
     const sessionStat = statSync(sessionPath);
-    if (sessionStat.mode & 0o077) throw new Error("owner session bundle must be mode 0600");
+    if (sessionStat.mode & 0o077) throw new Error(`${label} session bundle must be mode 0600`);
     const sessionBundle = JSON.parse(readFileSync(sessionPath, "utf8"));
-    ownerSessionPath = sessionPath;
     try {
       if (typeof sessionBundle.refresh_token !== "string" || !sessionBundle.refresh_token) {
-        throw new Error("owner session bundle lacks a refresh token");
+        throw new Error(`${label} session bundle lacks a refresh token`);
       }
       await navigate("/login");
       await evaluate(`sessionStorage.setItem("acp.auth.refresh-token", ${JSON.stringify(sessionBundle.refresh_token)})`);
@@ -165,8 +166,10 @@ async function login(credentials, label) {
           throw new Error("protected owner session bundle did not authenticate");
         }
       });
-      await persistOwnerSessionFromBrowser();
-      ownerSessionRestored = true;
+      await delay(500);
+      await saveSessionFromBrowser(sessionPath, label);
+      if (label === "owner") ownerSessionRestored = true;
+      else technicianSessionRestored = true;
       return;
     } catch {
       // A disposable campaign may outlive the application's absolute session
@@ -190,9 +193,14 @@ async function login(credentials, label) {
     })()`);
     try {
       await eventually(async () => { if (await evaluate("location.pathname") === "/login") throw new Error(`${label} login has not completed`); });
-      if (label === "owner" && ownerSessionPath) {
-        await persistOwnerSessionFromBrowser();
-        ownerSessionRestored = true;
+      if (sessionPath) {
+        const token = await evaluate("window.sessionStorage.getItem('acp.auth.refresh-token')");
+        if (typeof token !== "string" || !token) throw new Error(`${label} login did not establish a browser refresh token`);
+        writeFileSync(sessionPath, `${JSON.stringify({ refresh_token: token }, null, 2)}\n`, { mode: 0o600 });
+        chmodSync(sessionPath, 0o600);
+        await persistSessionFromBrowser(sessionPath, label);
+        if (label === "owner") ownerSessionRestored = true;
+        else technicianSessionRestored = true;
       }
       return;
     } catch (error) {
@@ -202,8 +210,8 @@ async function login(credentials, label) {
   throw new Error(`${label} login remained rate limited after bounded retry`);
 }
 
-async function persistOwnerSessionFromBrowser() {
-  if (!ownerSessionPath) return;
+async function persistSessionFromBrowser(sessionPath, label) {
+  if (!sessionPath) return;
   const refreshed = await eventually(async () => {
     const result = await evaluate(`(async () => {
       const key = "acp.auth.refresh-token";
@@ -222,11 +230,20 @@ async function persistOwnerSessionFromBrowser() {
       window.sessionStorage.setItem(key, body.refresh_token);
       return { ok: true, refresh_token: body.refresh_token };
     })()`);
-    if (!result?.ok) throw new Error(`final owner session rotation failed: ${result?.reason ?? "unknown error"}`);
+    if (!result?.ok) throw new Error(`final ${label} session rotation failed: ${result?.reason ?? "unknown error"}`);
     return result;
   });
-  const current = JSON.parse(readFileSync(ownerSessionPath, "utf8"));
-  writeFileSync(ownerSessionPath, `${JSON.stringify({ ...current, refresh_token: refreshed.refresh_token }, null, 2)}\n`, { mode: 0o600 });
+  const current = JSON.parse(readFileSync(sessionPath, "utf8"));
+  writeFileSync(sessionPath, `${JSON.stringify({ ...current, refresh_token: refreshed.refresh_token }, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(sessionPath, 0o600);
+}
+async function saveSessionFromBrowser(sessionPath, label) {
+  if (!sessionPath) return;
+  const token = await evaluate("window.sessionStorage.getItem('acp.auth.refresh-token')");
+  if (typeof token !== "string" || !token) throw new Error(`${label} browser refresh token is unavailable`);
+  const current = existsSync(sessionPath) ? JSON.parse(readFileSync(sessionPath, "utf8")) : {};
+  writeFileSync(sessionPath, `${JSON.stringify({ ...current, refresh_token: token }, null, 2)}\n`, { mode: 0o600 });
+  chmodSync(sessionPath, 0o600);
 }
 async function screenshot(name) {
   const capture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
@@ -319,6 +336,21 @@ try {
           .then((body) => { lastApiFailure.body = body.body; })
           .catch(() => undefined);
       }
+      if (response?.url?.match(/\/api\/v1\/jobs\/[^/]+\/complete(?:\?|$)/) && response.status >= 400 && message.params.requestId) {
+        lastApiFailure = { status: response.status, url: response.url };
+        void command("Network.getResponseBody", { requestId: message.params.requestId })
+          .then((body) => { lastApiFailure.body = body.body; })
+          .catch(() => undefined);
+      }
+    }
+    if (message.method === "Fetch.requestPaused") {
+      const requestUrl = message.params.request?.url ?? "";
+      if (requestUrl.includes("/api/v1/auth/logout")) {
+        void command("Fetch.failRequest", { requestId: message.params.requestId, errorReason: "BlockedByClient" });
+      } else {
+        void command("Fetch.continueRequest", { requestId: message.params.requestId });
+      }
+      return;
     }
     if (!message.id || !pending.has(message.id)) return;
     const waiter = pending.get(message.id);
@@ -328,6 +360,9 @@ try {
   await command("Page.enable");
   await command("Runtime.enable");
   await command("Network.enable");
+  if (process.env.GOLDEN_OWNER_SESSION_BUNDLE_FILE || process.env.GOLDEN_TECHNICIAN_SESSION_BUNDLE_FILE) {
+    await command("Fetch.enable", { patterns: [{ urlPattern: "*/api/v1/auth/logout*", requestStage: "Request" }] });
+  }
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
 
   await login(credentials, "technician");
@@ -382,15 +417,33 @@ try {
   // evidence.  Continue from the rendered current state instead of requiring
   // a transition button that is no longer mounted; every click below still
   // goes through the visible application control.
+  await eventually(async () => {
+    const available = await evaluate(`(() => [...document.querySelectorAll('button')]
+      .map((item) => item.innerText.trim())
+      .filter((label) => ['On my way', "I've arrived", 'Start work', 'Start Job'].includes(label)))()`);
+    if (!available.length) throw new Error("technician activity controls have not rendered");
+    return available;
+  });
   if (await hasButton("On my way")) {
     await clickButton("On my way");
+    await eventually(async () => {
+      if (!await hasButton("I've arrived")) throw new Error("arrival control did not refresh after On my way");
+    });
   }
   if (await hasButton("I've arrived")) {
     await clickButton("I've arrived");
+    await eventually(async () => {
+      if (!await hasButton("Start work")) throw new Error("lifecycle control did not refresh after arrival");
+    });
   }
-  if (await hasButton("Start work")) {
-    await clickButton("Start work");
-  }
+  // The lifecycle transition and the visit activity are separate governed
+  // actions.  Require the rendered lifecycle control to finish and refresh
+  // before starting the visit activity; otherwise a fast browser can send
+  // Complete Job while the authoritative Job is still `ready`.
+  await clickButton("Start work");
+  await eventually(async () => {
+    if (await hasButton("Start work")) throw new Error("Job lifecycle start has not refreshed");
+  });
   await clickButton("Start Job");
   await eventually(async () => {
     if (!/working/i.test(await bodyText())) throw new Error("job activity did not start");
@@ -409,14 +462,23 @@ try {
     await clickButton("Finish for Today");
   }
   await expectText("Visit finished for today", "visit completion readback");
+  // Completion is a separate optimistic-concurrency transition.  Re-read the
+  // rendered field state after the visit transition so the Complete action
+  // carries the server's current job version rather than a pre-refresh value.
+  await navigate(`/technician/jobs/${encodeURIComponent(jobId)}`);
+  await expectText("Visit finished for today", "refreshed visit completion readback");
   if (await hasButton("Complete Job")) {
     await clickButton("Complete Job");
   }
   await eventually(async () => {
-    if (!/completed/i.test(await bodyText())) throw new Error("job completion readback is not visible");
+    if (!/completed/i.test(await bodyText())) throw new Error(`job completion readback is not visible${lastApiFailure ? `; last API failure=${JSON.stringify(lastApiFailure)}` : ""}`);
   });
   artifacts.push(await screenshot("technician-job-completed"));
 
+  // Preserve the technician session before the rendered sign-out swaps the
+  // same browser page to the owner identity. Never overwrite technician
+  // custody with the owner's refresh token.
+  await saveSessionFromBrowser(process.env.GOLDEN_TECHNICIAN_SESSION_BUNDLE_FILE, "technician");
   await clickButton("Sign out");
   await eventually(async () => { if (await evaluate("location.pathname") !== "/login") throw new Error("technician sign-out did not return to login"); });
   await login(ownerCredentials, "owner");
@@ -527,7 +589,7 @@ try {
     screenshots: artifacts,
     initial_text_length: initial.length,
   };
-  await persistOwnerSessionFromBrowser();
+  await saveSessionFromBrowser(process.env.GOLDEN_OWNER_SESSION_BUNDLE_FILE, "owner");
   writeFileSync(outputPath, `${JSON.stringify(output, null, 2)}\n`, { mode: 0o600 });
   console.log(JSON.stringify({ status: "PASS", phase: "golden-workflow", output: outputPath, screenshots: artifacts.length }));
 } finally {

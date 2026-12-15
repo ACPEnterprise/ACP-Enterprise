@@ -426,10 +426,14 @@ def golden_workflow_flow(
         "arrived_version": int(arrived_assignment["version"]),
     }
 
-    _, item = request(
+    item_status, item = request(
         base_url,
         "PUT",
-        "/api/v1/inventory/items/MATERIAL",
+        # Keep the disposable inventory item deterministically bound to the
+        # governed Price Book component declared by price_book_fixture_flow.
+        # The material-readiness guard intentionally fails closed when these
+        # source identities do not match.
+        "/api/v1/inventory/items/GOLDEN-MATERIAL",
         token=owner_token,
         company_id=company_id,
         branch_id=branch_id,
@@ -438,8 +442,29 @@ def golden_workflow_flow(
             "stocking_unit": "each",
             "allow_fractional": False,
         },
-        expected={200},
+        expected={200, 409},
     )
+    if item_status == 409:
+        _, overview = request(
+            base_url,
+            "GET",
+            f"/api/v1/inventory/overview?branch_id={branch_id}",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+        item = next(
+            (
+                candidate
+                for candidate in overview.get("items", [])
+                if isinstance(candidate, dict)
+                and str(candidate.get("code", "")).upper() == "GOLDEN-MATERIAL"
+            ),
+            None,
+        )
+    if not isinstance(item, dict) or not item.get("id"):
+        raise AcceptanceFailure("Golden inventory item was not available after refresh")
     _, location = request(
         base_url,
         "POST",
@@ -590,6 +615,25 @@ def golden_workflow_flow(
         "available": str(quantity["available"]),
         "issued_quantity": str(material_quantity) if material_issue else "0",
     }
+
+    if browser_acceptance:
+        # Leave the governed Job at the rendered browser handoff boundary:
+        # activated, assigned, arrived, and backed by an allocated reservation.
+        # The browser must perform clocking, field evidence, completion,
+        # invoicing, and payment itself; completing this Job here would make
+        # the rendered Start work control correctly disappear.
+        return {
+            "contract": "twelvehats.golden-workflow-001/v1",
+            "status": "GAP",
+            "synthetic_only": True,
+            "job_id": job_id,
+            "appointment_id": appointment_id,
+            "invoice_id": None,
+            "payment_id": None,
+            "scenario_id": scenario_id or None,
+            "scenario_dimensions": dimensions,
+            "checks": checks,
+        }
 
     start = request(
         base_url,
@@ -1209,6 +1253,111 @@ def price_book_fixture_flow(
         "service_item_id": str(item["id"]),
         "version_id": str(version["id"]),
         "snapshot_id": str(snapshot["id"]),
+    }
+
+
+def inventory_fixture_flow(
+    base_url: str,
+    *,
+    token: str,
+    company_id: str,
+    branch_id: str,
+) -> dict[str, object]:
+    """Seed synthetic stock for a rendered Golden material lineage.
+
+    The browser path creates the customer, estimate, approval, and job.  It
+    still needs an authoritative inventory item and stock location before the
+    technician can see the normal material-issue control.  This fixture uses
+    the public inventory mutations and the exact component code declared by
+    ``price_book_fixture_flow``; it does not create a reservation or issue
+    material on behalf of the browser.
+    """
+    suffix = uuid4().hex[:10]
+    item_status, item = request(
+        base_url,
+        "PUT",
+        "/api/v1/inventory/items/GOLDEN-MATERIAL",
+        token=token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "name": "Synthetic Golden Workflow material",
+            "stocking_unit": "each",
+            "allow_fractional": False,
+        },
+        expected={200, 409},
+    )
+    if item_status == 409:
+        # A seeded Golden browser run may already have created this governed
+        # item. Reuse that exact source identity rather than creating a
+        # duplicate; the new stock location below remains isolated for the
+        # rendered CSR/dispatch reservation path.
+        _, overview = request(
+            base_url,
+            "GET",
+            f"/api/v1/inventory/overview?branch_id={branch_id}",
+            token=token,
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+        item = next(
+            (
+                candidate
+                for candidate in overview.get("items", [])
+                if isinstance(candidate, dict)
+                and str(candidate.get("code", "")).upper() == "GOLDEN-MATERIAL"
+            ),
+            None,
+        )
+    if not isinstance(item, dict) or not item.get("id"):
+        raise AcceptanceFailure("Golden inventory fixture item was not available")
+    location_status, location = request(
+        base_url,
+        "POST",
+        "/api/v1/inventory/locations",
+        token=token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "code": f"GOLDEN-{suffix}",
+            "name": "Synthetic Golden Workflow stockroom",
+            "location_type": "warehouse",
+        },
+        expected={201},
+    )
+    if location_status != 201 or not isinstance(location, dict) or not location.get("id"):
+        raise AcceptanceFailure("Golden inventory fixture location was not created")
+    adjustment_status, adjustment = request(
+        base_url,
+        "POST",
+        "/api/v1/inventory/adjustments",
+        token=token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "item_id": str(item["id"]),
+            "location_id": str(location["id"]),
+            "reason": "found",
+            "quantity_delta": "10",
+            "note": "Synthetic Golden Workflow opening quantity",
+            "occurred_at": datetime.now(timezone.utc).isoformat(),
+            "idempotency_key": f"golden-fixture-adjustment-{suffix}",
+            "unit_cost": "120.0000",
+            "currency": "USD",
+            "valuation_method": "specific_identification",
+        },
+        expected={201},
+    )
+    if adjustment_status != 201 or not isinstance(adjustment, dict) or not adjustment.get("id"):
+        raise AcceptanceFailure("Golden inventory fixture stock adjustment was not created")
+    return {
+        "item_id": str(item["id"]),
+        "item_code": "GOLDEN-MATERIAL",
+        "location_id": str(location["id"]),
+        "adjustment_id": str(adjustment["id"]),
     }
 
 
@@ -2828,6 +2977,7 @@ def initial_flow(
 
     revenue = None
     price_book = None
+    inventory = None
     accounting = None
     if price_book_fixture:
         price_book = price_book_fixture_flow(
@@ -2836,6 +2986,13 @@ def initial_flow(
             company_id=company_id,
             branch_id=branch_id,
         )
+        if os.environ.get("GOLDEN_BROWSER_ACCEPTANCE", "").lower() == "true":
+            inventory = inventory_fixture_flow(
+                base_url,
+                token=owner_token,
+                company_id=company_id,
+                branch_id=branch_id,
+            )
     if revenue_cycle:
         revenue = revenue_cycle_flow(
             base_url,
@@ -2873,11 +3030,15 @@ def initial_flow(
             appointment_id=appointment_id,
             job_id=job_id,
             source_snapshot_id=(
-                str(revenue["snapshot_id"])
-                if isinstance(revenue, dict) and revenue.get("snapshot_id")
+                # Golden material qualification must use the dedicated
+                # Golden Price Book snapshot.  The revenue-cycle fixture is
+                # intentionally a separate MATERIAL lineage and must not be
+                # mixed with the GOLDEN-MATERIAL reservation contract.
+                str(price_book["snapshot_id"])
+                if isinstance(price_book, dict) and price_book.get("snapshot_id")
                 else (
-                    str(price_book["snapshot_id"])
-                    if isinstance(price_book, dict) and price_book.get("snapshot_id")
+                    str(revenue["snapshot_id"])
+                    if isinstance(revenue, dict) and revenue.get("snapshot_id")
                     else None
                 )
             ),
@@ -2957,6 +3118,8 @@ def initial_flow(
         receipt["revenue_cycle"] = revenue
     if price_book is not None:
         receipt["price_book_fixture"] = price_book
+    if inventory is not None:
+        receipt["inventory_fixture"] = inventory
     if accounting is not None:
         receipt["accounting_source_posting"] = accounting
     if golden is not None:

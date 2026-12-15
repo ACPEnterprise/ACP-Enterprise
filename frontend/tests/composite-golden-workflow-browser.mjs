@@ -96,7 +96,10 @@ const csrInputPath = join(outputDirectory, `${scenarioId}-csr-input.json`);
 const csrStatePath = join(outputDirectory, `${scenarioId}-csr-state.json`);
 const goldenInputPath = join(outputDirectory, `${scenarioId}-golden-input.json`);
 const goldenOutputPath = join(outputDirectory, `${scenarioId}-golden-browser-receipt.json`);
-const compositeOutputPath = join(outputDirectory, `${scenarioId}-composite-browser-receipt.json`);
+// The coordinator binds this exact custody path; child receipts remain
+// scenario-prefixed so multiple rendered artifacts can coexist in the same
+// scenario directory.
+const compositeOutputPath = join(outputDirectory, "composite-browser-receipt.json");
 
 const csrInput = {
   ...source,
@@ -117,7 +120,7 @@ const commonEnv = {
 const csrRun = await runNode(
   csrScript,
   [baseUrl, ownerPath, technicianPath, csrInputPath, csrStatePath],
-  commonEnv,
+  { ...commonEnv, CSR_COMPOSITE_HANDOFF: "true" },
 );
 if (csrRun.code !== 0) {
   writeReceipt(compositeOutputPath, {
@@ -130,6 +133,7 @@ if (csrRun.code !== 0) {
     failed_phase: "csr_dispatch",
     diagnostics: { exit_code: csrRun.code, signal: csrRun.signal ?? null, stdout: redact(csrRun.stdout), stderr: redact(csrRun.stderr) },
   });
+  console.error(`CSR rendered workflow failed: ${redact(csrRun.stderr || csrRun.stdout)}`);
   process.exitCode = 1;
 } else {
   const csrState = readJson(csrStatePath);
@@ -183,6 +187,7 @@ if (csrRun.code !== 0) {
       csr_dispatch: { status: "PASS", state_sha256: sha256File(csrStatePath) },
       diagnostics: { exit_code: goldenRun.code, signal: goldenRun.signal ?? null, stdout: redact(goldenRun.stdout), stderr: redact(goldenRun.stderr) },
     });
+    console.error(`Golden rendered workflow failed: ${redact(goldenRun.stderr || goldenRun.stdout)}`);
     process.exitCode = 1;
   } else {
     const goldenReceipt = readJson(goldenOutputPath);
