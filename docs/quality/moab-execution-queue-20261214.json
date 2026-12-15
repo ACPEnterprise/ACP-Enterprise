@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "a29c5e1f93c06ef453772a0ea434fe0ece460067",
+    "sha": "2fb3b763a190fc3363139218239dd1a9273b0d3c",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -126,6 +126,12 @@
       "candidate": "2e354a131bfa9f3c466e506ef310ef790550aadd",
       "result": "RENDERED_PASS_NO_GATE_CREDIT",
       "details": "100/100 materially distinct authenticated rendered Golden scenarios passed with exact-SHA browser receipts, synthetic-only fixture markers and hashed artifacts. All 100 Golden API receipts remain declared GAP, so no Golden #001 operational or Golden #002 accounting acceptance credit is issued. Aggregate: docs/quality/golden-workflow-campaign-20261214-full7/golden-workflow-qualification.json."
+    },
+    {
+      "id": "golden-workflow-rendered-invoice-payment-20261214",
+      "candidate": "2fb3b763a190fc3363139218239dd1a9273b0d3c",
+      "result": "PASS_ONE_SCENARIO_NO_GATE_CREDIT",
+      "details": "Exact-SHA authenticated rendered scenario GW001-003 completed technician arrival/lifecycle, material issue, paid time, completion, LIA/profitability, invoice draft/issue and manual payment through the UI. Authoritative inventory issue, invoice and payment IDs were captured from browser responses; 8 hashed screenshots retained at docs/quality/golden-workflow-browser-qualified-20261214. Governing API receipt remains GAP, so enterprise gate credit remains zero."
     }
   ],
   "next_actions": [
