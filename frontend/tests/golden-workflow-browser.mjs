@@ -440,7 +440,11 @@ try {
     all_county_operational_acceptance: false,
     scenario_id: process.env.GOLDEN_SCENARIO_ID ?? null,
     scenario_ids: scenario,
-    rendered_controls: controls,
+    // These controls describe the initial technician page before the
+    // workflow supplies work evidence.  Keep them separate from the final
+    // readback so a missing completion button at the start is not mistaken
+    // for a failed completed-work assertion.
+    initial_rendered_controls: controls,
     expected_material_quantity: expectedMaterialQuantity,
     browser: process.env.OM2B_BROWSER_LABEL ?? "Chromium-compatible browser",
     results: {
