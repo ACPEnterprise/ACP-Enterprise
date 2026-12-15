@@ -1,0 +1,27 @@
+{
+  "schema": "twelvehats.accounting-persistence-qualification/v1",
+  "candidate_sha": "a0a37ae101f92ccde08ce9fa23c05d6b8ec1a228",
+  "runner": "scripts/qualify-backend-tests",
+  "python": "/Users/michaelfouse/Development/ACP-Enterprise-Master/backend/.venv/bin/python",
+  "database": "disposable PostgreSQL 16 on loopback",
+  "redis": "disposable Redis 7 ACL on loopback",
+  "migration_head": "k2l4n6p8r0t2",
+  "suites": [
+    "backend/tests/accounting/test_operations.py",
+    "backend/tests/accounting/test_service_persistence.py"
+  ],
+  "result": {
+    "passed": 4,
+    "failed": 0,
+    "errors": 0,
+    "status": "PASS"
+  },
+  "cleanup": "VERIFIED",
+  "production_mutation": false,
+  "external_provider_mutation": false,
+  "notes": [
+    "Alembic upgraded from an empty database and reported one head.",
+    "The original host-side postgres-name failure was avoided by the supported disposable runner; it was not converted into a pass.",
+    "Source-posting separation-of-duties and Golden Workflow accounting GAP gates remain open."
+  ]
+}

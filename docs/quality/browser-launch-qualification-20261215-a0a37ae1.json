@@ -1,0 +1,19 @@
+{
+  "schema": "twelvehats.browser-launch-qualification.v1",
+  "candidate_sha": "a0a37ae101f92ccde08ce9fa23c05d6b8ec1a228",
+  "launcher": "frontend/tests/browser-launch.mjs",
+  "browser_selection": "pinned disposable Chromium only",
+  "mock_keychain": true,
+  "linux_password_store": "basic",
+  "loopback_only": true,
+  "isolated_profiles": true,
+  "personal_profile_or_cookies": false,
+  "sequential_launches": 100,
+  "concurrent_launches": 4,
+  "unique_debugging_ports": 104,
+  "debugging_port_collisions": 0,
+  "diagnostics_captured": true,
+  "status": "PASS",
+  "production_mutation": false,
+  "note": "No active browser/securityd event was present for historical Keychain requester attribution; no Keychain item was read or modified."
+}

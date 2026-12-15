@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "ddca77d2941a527c8a926bc76cddf9258d77a3b1",
+    "sha": "a0a37ae101f92ccde08ce9fa23c05d6b8ec1a228",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -330,11 +330,23 @@
       "candidate": "b29da586b31f8c4a6fbe2904b6272e1a51a81e5d",
       "result": "FOCUSED_PASS_DATABASE_RUNTIME_OPEN",
       "details": "Source-posting table-boundary contract was corrected. Accounting contract, source-posting, API-boundary, and posting suites passed 46/46. Database-backed accounting tests remain uncredited because host execution cannot resolve the disposable Compose hostname postgres; they must run inside the supported disposable network."
+    },
+    {
+      "id": "accounting-persistence-disposable-runtime-20261215-a0a37ae1",
+      "candidate": "a0a37ae101f92ccde08ce9fa23c05d6b8ec1a228",
+      "result": "PASS_DISPOSABLE_RUNTIME",
+      "details": "The supported disposable backend runner upgraded an empty PostgreSQL 16 database to the single Alembic head k2l4n6p8r0t2 and ran test_operations.py plus test_service_persistence.py: 4 passed, 0 failed, 0 errors. Owned PostgreSQL/Redis cleanup was verified. Durable evidence: docs/quality/accounting-persistence-qualification-20261215-a0a37ae1.json."
+    },
+    {
+      "id": "browser-launch-infrastructure-current-successor-20261215-a0a37ae1",
+      "candidate": "a0a37ae101f92ccde08ce9fa23c05d6b8ec1a228",
+      "result": "PASS",
+      "details": "Current exact successor passed 100 sequential and 4 concurrent disposable Chromium launches with mock keychain, isolated profiles, loopback-only debugging, diagnostics capture and 104 unique ports. Durable evidence: docs/quality/browser-launch-qualification-20261215-a0a37ae1.json."
     }
   ],
   "next_actions": [
     "Rendered Golden Workflow #001 is complete 100/100 against exact successor a612c3e2bef4722f55ede992c1c3c150edcdbeef; do not credit the operational or accounting gates until the declared Golden API/accounting contract is resolved",
-    "Run the focused database-backed manual-payment evidence test inside the disposable Compose network; the host-side postgres hostname failure is infrastructure-only and must not be converted to a pass",
+    "Database-backed accounting persistence suites now pass in the supported disposable Compose network; preserve the evidence and do not credit Golden accounting until source-posting receipts exist",
     "Resolve the declared Golden API GAP contract and independently establish accounting evidence before crediting Golden #001 or #002; preserve the 100/100 rendered campaign as separate no-credit evidence",
     "Run accounting reconciliation immediately against the 100 rendered operational receipts once the governing accounting contract is available",
     "Preserve the 100/100 rendered campaign as no-credit evidence while resolving the Golden API/accounting contract, then run accounting reconciliation against the same 100 operational receipts",
