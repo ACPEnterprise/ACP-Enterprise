@@ -119,12 +119,16 @@ export function WorkforceRoute() {
   const [permissionError, setPermissionError] = useState<string | null>(null);
   const [permissionPresetPending, setPermissionPresetPending] = useState(false);
   const [pendingPermissionNavigation, setPendingPermissionNavigation] = useState<(() => void) | null>(null);
-  const nativeSelected = selected?.startsWith("historical:") ? null : selected;
-  const selectedHistorical = historicalDirectory.data?.items.find((item) => `historical:${item.id}` === selected);
+  const timecardDefaultSelection = !selected && !linkedEmployeeId && location.hash === "#timecard-operations"
+    ? directory.data?.[0]?.employee_id ?? null
+    : null;
+  const activeSelected = selected ?? timecardDefaultSelection;
+  const nativeSelected = activeSelected?.startsWith("historical:") ? null : activeSelected;
+  const selectedHistorical = historicalDirectory.data?.items.find((item) => `historical:${item.id}` === activeSelected);
   const detail = useWorkforceEmployee(nativeSelected);
   const timeline = useEmployeeTimeline(nativeSelected);
   const administration = useEmployeeAdministration(nativeSelected, canAdministerEmployees);
-  const permissionUpdate = useEmployeePermissionUpdate(selected);
+  const permissionUpdate = useEmployeePermissionUpdate(activeSelected);
   const canAdministerIdentity = permissionCodes.includes("COMPANY_ADMINISTER");
   const functionalAccess = useEmployeeFunctionalAccess(nativeSelected, canAdministerIdentity);
   const [functionalArea, setFunctionalArea] = useState("FIELD_OPERATIONS");
@@ -180,11 +184,6 @@ export function WorkforceRoute() {
   const [capabilities, setCapabilities] = useState("");
   const [languages, setLanguages] = useState("");
 
-  useEffect(() => {
-    if (selected || linkedEmployeeId || location.hash !== "#timecard-operations") return;
-    const firstAuthorizedEmployee = directory.data?.[0]?.employee_id;
-    if (firstAuthorizedEmployee) setSelected(firstAuthorizedEmployee);
-  }, [directory.data, linkedEmployeeId, location.hash, selected]);
   const administrationPermissions = administration.data?.permissions;
   const permissionAreas = useMemo(() => {
     const groups: Record<string, EmployeePermissionExplanation[]> = {};
@@ -262,10 +261,10 @@ export function WorkforceRoute() {
     () => new Set((administration.data?.permissions ?? []).filter((permission) => permission.authority !== "DENIED").map((permission) => permission.code)),
     [administration.data?.permissions],
   );
-  const draftPermissionCodes = selected && permissionDrafts[selected]
-    ? new Set(permissionDrafts[selected])
+  const draftPermissionCodes = activeSelected && permissionDrafts[activeSelected]
+    ? new Set(permissionDrafts[activeSelected])
     : savedPermissionCodes;
-  const permissionDraftDirty = Boolean(selected && permissionDrafts[selected]
+  const permissionDraftDirty = Boolean(activeSelected && permissionDrafts[activeSelected]
     && [...draftPermissionCodes].sort().join("|") !== [...savedPermissionCodes].sort().join("|"));
   useEffect(() => {
     if (!permissionDraftDirty) return undefined;
@@ -277,8 +276,8 @@ export function WorkforceRoute() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [permissionDraftDirty]);
   const setPermissionDraft = (codes: Set<string>) => {
-    if (!selected) return;
-    setPermissionDrafts((current) => ({ ...current, [selected]: [...codes].sort() }));
+    if (!activeSelected) return;
+    setPermissionDrafts((current) => ({ ...current, [activeSelected]: [...codes].sort() }));
     setPermissionMessage(null);
     setPermissionError(null);
   };
@@ -299,7 +298,7 @@ export function WorkforceRoute() {
     }
   };
   const savePermissionDraft = () => {
-    if (!selected || !administration.data?.authorization_version || !activeProfile) return;
+    if (!activeSelected || !administration.data?.authorization_version || !activeProfile) return;
     setPermissionMessage(null);
     setPermissionError(null);
     permissionUpdate.mutate(
@@ -312,7 +311,7 @@ export function WorkforceRoute() {
         onSuccess: () => {
           setPermissionDrafts((current) => {
             const next = { ...current };
-            delete next[selected];
+            delete next[activeSelected];
             return next;
           });
           setPermissionMessage("Permissions updated");
@@ -325,10 +324,10 @@ export function WorkforceRoute() {
     );
   };
   const cancelPermissionDraft = () => {
-    if (!selected) return;
+    if (!activeSelected) return;
     setPermissionDrafts((current) => {
       const next = { ...current };
-      delete next[selected];
+      delete next[activeSelected];
       return next;
     });
     setSelectedProfile(null);
@@ -355,7 +354,7 @@ export function WorkforceRoute() {
         {canReviewTime && <a className="rounded-lg px-4 py-2 font-semibold text-action-primary hover:bg-surface-subtle" href="#timecard-operations">Time &amp; Attendance</a>}
         {permissionCodes.includes("COMPANY_PAYROLL_REPORTING_READ") && <Link className="rounded-lg px-4 py-2 font-semibold text-action-primary hover:bg-surface-subtle" to="/payroll">Payroll</Link>}
       </nav>
-      {selected ? <details open={Boolean(linkedEmployeeId || selected)} className="rounded-xl border border-stroke bg-surface-subtle p-4">
+      {activeSelected ? <details open={Boolean(linkedEmployeeId || activeSelected)} className="rounded-xl border border-stroke bg-surface-subtle p-4">
       <summary className="cursor-pointer font-semibold">Advanced workforce operations</summary>
       <div className="mt-4 space-y-6">
       <RealRosterActivationConsole />
@@ -860,7 +859,7 @@ export function WorkforceRoute() {
       )}
       </div>
       </details> : null}
-      <div id="employee-roster" className={`scroll-mt-4 gap-6 ${selected ? "grid xl:grid-cols-[minmax(20rem,0.85fr)_minmax(0,1.4fr)]" : "block"}`}>
+      <div id="employee-roster" className={`scroll-mt-4 gap-6 ${activeSelected ? "grid xl:grid-cols-[minmax(20rem,0.85fr)_minmax(0,1.4fr)]" : "block"}`}>
         <Card className="min-w-0 overflow-hidden">
           <div className="space-y-3 border-b border-stroke p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -973,7 +972,7 @@ export function WorkforceRoute() {
           )}
           {directory.isSuccess && filtered.length === 0 && filteredHistorical.length === 0 && <p className="p-5 text-sm text-content-muted">No authorized Employee or retained historical identity matches this search.</p>}
         </Card>
-        {!selected ? (
+        {!activeSelected ? (
           <Card className="flex min-h-72 items-center justify-center p-8 text-center">
             <div>
               <UsersRound className="mx-auto text-action-primary" />
