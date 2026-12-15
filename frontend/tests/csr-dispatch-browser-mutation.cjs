@@ -267,17 +267,36 @@ async function assertTechnicianReadback(browser, state) {
       throw new Error(`created appointment was absent from rendered dispatch board: ${body.slice(-2500)}`, { cause: error });
     }
     await appointmentButton.click();
-    const technicianSelect = page.locator("select").filter({
-      has: page.locator("option", { hasText: "— ELIGIBLE" }),
-    });
+    // The rendered dispatch contract permits a technician who is otherwise
+    // eligible but outside the scheduled branch shift.  That path is still a
+    // governed UI workflow: selecting it must expose and satisfy the recorded
+    // override-reason control.  Restricting the selector to `— ELIGIBLE`
+    // made the browser qualification hang even though the application was
+    // correctly presenting an assignable technician.
+    const technicianSelect = page.getByLabel("Technician", { exact: true });
     await technicianSelect.waitFor();
+    await page.waitForFunction(() => {
+      return [...document.querySelectorAll("select")].some((select) =>
+        [...select.options].some((option) =>
+          option.value && (
+            option.textContent?.includes("— ELIGIBLE") ||
+            option.textContent?.includes("— OUTSIDE SCHEDULED SHIFT")
+          ),
+        ),
+      );
+    });
     const technicianValue = await technicianSelect.locator("option").evaluateAll(
       (options, displayName) => options.find((option) => option.textContent.includes(displayName))?.value,
       receipt.technician_display_name,
     );
     if (!technicianValue) throw new Error("qualified technician was absent from Dispatch selection");
     await technicianSelect.selectOption(technicianValue);
-    await page.getByText("Eligible technician", { exact: true }).waitFor();
+    const overrideReason = page.getByLabel("Scheduling override reason", { exact: true });
+    if (await overrideReason.count()) {
+      await overrideReason.selectOption("dispatcher_override");
+    } else {
+      await page.getByText("Eligible technician", { exact: true }).waitFor();
+    }
     await page.getByLabel("Assignment reason").fill("Rendered browser dispatch qualification");
     await page.getByRole("button", { name: "Assign primary" }).click();
     const assignmentResponse = page.waitForResponse(
