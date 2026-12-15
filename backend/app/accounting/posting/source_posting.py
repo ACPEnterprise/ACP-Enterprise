@@ -20,10 +20,13 @@ from app.accounting.models import (
     AccountingSourcePostingReceipt,
     AccountingSourcePostingRuleLeg,
     AccountingSourcePostingRuleVersion,
+    Journal,
 )
 from app.accounting.posting.contracts import (
     PostingFact,
     PostingLeg,
+    PostingOutcome,
+    PostingReceipt,
     PostingRule,
     PostingSide,
 )
@@ -37,6 +40,7 @@ from app.accounting.posting.source_facts import (
     record_posted_source_receipt,
 )
 from app.accounting.repository import accounting_repository
+from app.accounting.service import accounting_service
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import AccountingPermission
 
@@ -403,6 +407,149 @@ class SourcePostingAuthority:
             receipt=receipt,
             recorded_by_user_id=poster.user.id,
         )
+
+    async def prepare_source(
+        self,
+        session: AsyncSession,
+        *,
+        source_type: str,
+        source_id: UUID,
+        source_event_id: UUID,
+        period_id: UUID,
+        context: AuthorizationContext,
+    ) -> Journal:
+        """Derive and prepare a source journal for the separate approval step.
+
+        The request contains identities only. Amounts, components, evidence
+        digests and account legs are derived from the owning source record and
+        the approved company rule. Approval and posting remain separate
+        authenticated transitions on the existing Journal endpoints.
+        """
+        fact = await self._fact(
+            session,
+            company_id=context.company.id,
+            source_type=source_type,
+            source_id=source_id,
+            source_event_id=source_event_id,
+        )
+        if fact.branch_id is not None and not context.can_access_branch(fact.branch_id):
+            raise AccountingConflict("Source branch is outside the authenticated scope")
+        existing = await session.scalar(
+            select(Journal).where(
+                Journal.company_id == fact.company_id,
+                Journal.source_identity == fact.source_identity,
+            )
+        )
+        if existing is not None:
+            if existing.source_digest != fact.canonical_digest():
+                raise AccountingConflict("Existing source journal conflicts with the source fact")
+            if existing.status == "draft":
+                existing = await self._prepare_existing(
+                    session, context=context, journal=existing
+                )
+            return existing
+        rule = await self.resolve_rule(session, fact=fact)
+        posting = AutomatedPostingService(rules=PostingRuleRegistry((rule,)))
+        data = posting._journal_create(fact, rule, period_id)
+        journal = await accounting_service.create_journal(
+            session, context=context, data=data
+        )
+        if journal.status == "draft":
+            journal = await accounting_service.prepare_journal(
+                session,
+                context=context,
+                journal_id=journal.id,
+                expected_version=journal.version,
+            )
+        return journal
+
+    async def finalize_source(
+        self,
+        session: AsyncSession,
+        *,
+        source_type: str,
+        source_id: UUID,
+        source_event_id: UUID,
+        journal_id: UUID,
+        context: AuthorizationContext,
+    ) -> AccountingSourcePostingReceipt:
+        """Bind a posted existing journal to its source fact exactly once."""
+        fact = await self._fact(
+            session,
+            company_id=context.company.id,
+            source_type=source_type,
+            source_id=source_id,
+            source_event_id=source_event_id,
+        )
+        journal = await accounting_repository.journal(
+            session, context.company.id, journal_id
+        )
+        if journal is None or journal.status != "posted" or journal.posted_at is None:
+            raise AccountingConflict("Source journal must be posted before finalization")
+        if (
+            journal.source_type != fact.source_type
+            or journal.source_identity != fact.source_identity
+            or journal.source_digest != fact.canonical_digest()
+        ):
+            raise AccountingConflict("Posted journal is not bound to the source fact")
+        receipt = PostingReceipt(
+            company_id=fact.company_id,
+            branch_id=fact.branch_id,
+            source_event_id=fact.source_event_id,
+            source_type=fact.source_type,
+            source_id=fact.source_id,
+            journal_id=journal.id,
+            journal_version=journal.version,
+            policy_version=journal.posting_rule_version,
+            status=PostingOutcome.POSTED,
+            effective_date=fact.effective_date,
+            posted_at=journal.posted_at,
+        )
+        return await record_posted_source_receipt(
+            session,
+            fact=fact,
+            receipt=receipt,
+            recorded_by_user_id=context.user.id,
+        )
+
+    @staticmethod
+    async def _prepare_existing(
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        journal: Journal,
+    ) -> Journal:
+        return await accounting_service.prepare_journal(
+            session,
+            context=context,
+            journal_id=journal.id,
+            expected_version=journal.version,
+        )
+
+    @staticmethod
+    async def _fact(
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        source_type: str,
+        source_id: UUID,
+        source_event_id: UUID,
+    ) -> PostingFact:
+        if source_type == INVOICE_SOURCE_TYPE:
+            return await derive_invoice_issued_fact(
+                session,
+                company_id=company_id,
+                invoice_id=source_id,
+                source_event_id=source_event_id,
+            )
+        if source_type == MANUAL_PAYMENT_SOURCE_TYPE:
+            fact = await derive_manual_payment_fact(
+                session, company_id=company_id, payment_id=source_id
+            )
+            if fact.source_event_id != source_event_id:
+                raise AccountingConflict("Manual payment source event does not match the request")
+            return fact
+        raise AccountingValidation("Source posting type is unsupported")
 
 
 source_posting_authority = SourcePostingAuthority()

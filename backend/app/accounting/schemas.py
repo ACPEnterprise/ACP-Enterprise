@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -129,6 +130,20 @@ class JournalApprove(AccountingSchema):
 
 class JournalTransition(AccountingSchema):
     expected_version: int = Field(ge=1)
+
+
+class SourcePostingPrepareRequest(AccountingSchema):
+    source_type: Literal["invoice", "invoice_manual_payment"]
+    source_id: UUID
+    source_event_id: UUID
+    period_id: UUID
+
+
+class SourcePostingFinalizeRequest(AccountingSchema):
+    source_type: Literal["invoice", "invoice_manual_payment"]
+    source_id: UUID
+    source_event_id: UUID
+    journal_id: UUID
 
 
 class ReversalCreate(AccountingSchema):

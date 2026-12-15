@@ -40,6 +40,7 @@ from app.accounting.opening_controls import (
 )
 from app.accounting.opening_source_adapter import SealedOpeningPackageAdapter
 from app.accounting.operations import accounting_operation_service
+from app.accounting.posting.source_posting import source_posting_authority
 from app.accounting.repository import accounting_repository
 from app.accounting.schemas import (
     AccountCreate,
@@ -60,6 +61,8 @@ from app.accounting.schemas import (
     PeriodResponse,
     PeriodTransitionRequest,
     ReversalCreate,
+    SourcePostingFinalizeRequest,
+    SourcePostingPrepareRequest,
     TrialBalanceResponse,
 )
 from app.accounting.service import accounting_service
@@ -488,6 +491,58 @@ async def create_journal(
             journal,
             await accounting_repository.lines(session, context.company.id, journal.id),
         )
+    except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
+        raise translate(error) from error
+
+
+@router.post("/source-postings/prepare", response_model=JournalResponse)
+async def prepare_source_posting(
+    data: SourcePostingPrepareRequest,
+    context: PrepareContext,
+    session: DatabaseSession,
+) -> JournalResponse:
+    """Prepare a journal from authoritative source identities only."""
+    try:
+        journal = await source_posting_authority.prepare_source(
+            session,
+            source_type=data.source_type,
+            source_id=data.source_id,
+            source_event_id=data.source_event_id,
+            period_id=data.period_id,
+            context=context,
+        )
+        return response(
+            journal,
+            await accounting_repository.lines(session, context.company.id, journal.id),
+        )
+    except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
+        raise translate(error) from error
+
+
+@router.post("/source-postings/finalize", status_code=status.HTTP_201_CREATED)
+async def finalize_source_posting(
+    data: SourcePostingFinalizeRequest,
+    context: PostContext,
+    session: DatabaseSession,
+) -> dict[str, str | int]:
+    """Record the immutable source receipt after separate journal posting."""
+    try:
+        receipt = await source_posting_authority.finalize_source(
+            session,
+            source_type=data.source_type,
+            source_id=data.source_id,
+            source_event_id=data.source_event_id,
+            journal_id=data.journal_id,
+            context=context,
+        )
+        return {
+            "id": str(receipt.id),
+            "company_id": str(receipt.company_id),
+            "source_identity": receipt.source_identity,
+            "journal_id": str(receipt.journal_id),
+            "journal_version": receipt.journal_version,
+            "status": receipt.status,
+        }
     except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
         raise translate(error) from error
 
