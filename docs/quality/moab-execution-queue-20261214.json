@@ -248,6 +248,12 @@
       "details": "Persisted company-scoped draft/approved source posting rules now cover invoice issuance and manual payments; rule creation requires PERIOD_MANAGE, approval requires distinct FINANCE_APPROVE, overlap is rejected, and posting accepts source IDs only before invoking the existing three-actor AutomatedPostingService and durable receipt sink. Source-fact/source-posting tests passed 18/18; Alembic head is k2l4n6p8r0t2. No HTTP route or external mutation was added."
     },
     {
+      "id": "accounting-invoice-payment-db-rerun-20261215",
+      "candidate": "ba86d2de52947b8fb436c616f83c12592534e2ef",
+      "result": "PASS_ISOLATED_DB",
+      "details": "Against the available isolated acceptance PostgreSQL runtime on loopback port 15433, source-fact/source-posting tests passed 18/18 and invoicing revenue-cycle tests passed 10/10. Credentials remained process-local and were not printed or persisted; fixture transactions rolled back. Five SQLAlchemy transaction-deassociation warnings remain non-fatal."
+    },
+    {
       "id": "browser-launch-pinned-successor-20261215",
       "candidate": "ba9483bb79388eb24b8aa9ed047558464ee22e17",
       "result": "PASS_TOOLING_ONLY",
