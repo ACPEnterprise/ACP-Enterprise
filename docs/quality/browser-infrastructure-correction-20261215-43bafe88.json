@@ -1,0 +1,46 @@
+{
+  "schema": "twelvehats.browser-qualification-infrastructure-correction.v1",
+  "tooling_candidate_sha": "43bafe88908c7921807d6bdea19d1c398b2099e9",
+  "branch": "work/payroll-commission-mixed-compensation-20261214",
+  "frozen_application_candidate": "989e89d08046083067fc345862a124b8ba5557bb",
+  "frozen_evidence_commit": "28a1abe7c5b715812d19d71538155fe6e7d237bf",
+  "browser_runtime": {
+    "executable": "pinned Playwright Chromium 140.0.7339.16",
+    "macos_credential_storage": "--use-mock-keychain",
+    "linux_credential_storage": "--password-store=basic",
+    "profile": "unique disposable temporary profile per session",
+    "debug_transport": "loopback-only CDP for direct launchers; private Playwright pipe for CSR/dispatch",
+    "diagnostics": "bounded and redacted",
+    "personal_profile_or_cookies": false
+  },
+  "process_and_keychain_observation": {
+    "requesting_process": "not attributable from the available inspection; no active prompt or matching securityd event was present",
+    "browser_process": "pinned disposable Chromium child of the Node qualification runner",
+    "keychain_item_identified": false,
+    "keychain_item_read": false,
+    "personal_keychain_modified": false,
+    "securityd_matching_events": 0
+  },
+  "launch_stress": {
+    "sequential_launches": 100,
+    "concurrent_launches": 4,
+    "unique_debugging_ports": 104,
+    "port_collisions": 0,
+    "cleanup": "PASS",
+    "status": "PASS",
+    "evidence": "docs/quality/browser-launch-qualification-20261215-3af5d113.json"
+  },
+  "protected_smoke": {
+    "status": "PASS",
+    "coverage": ["frontend-to-backend path", "authentication", "authorization", "tenant isolation", "session lifecycle", "forced RLS", "least privilege", "backup and isolated restore"],
+    "evidence": "docs/quality/golden-workflow-campaign-20261215-browser-infra-correction-rerun13-smoke/acceptance-receipt.json"
+  },
+  "rendered_workflow_qualification": {
+    "two_scenario_smoke": "PASS on exact predecessor tooling SHA 407ac5e0fb40e865b70eeb6729bb7e4e5d8c9f15",
+    "current_two_scenario_requery_smoke": "FAIL: CSR/dispatch technician selector did not expose an eligible option within the browser wait window",
+    "100_scenario_campaign": "FAIL: runs reached rendered invoice handoff and failed when the completed-job selector contained only its placeholder option; no 100/100 PASS claimed",
+    "application_or_database_mutation": "none outside disposable acceptance stacks"
+  },
+  "status": "LAUNCH_INFRASTRUCTURE_PASS_RENDERED_CAMPAIGN_REMAINS_OPEN",
+  "qualified_at": "2026-12-15T14:15:50-05:00"
+}
