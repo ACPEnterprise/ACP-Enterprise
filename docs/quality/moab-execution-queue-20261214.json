@@ -1,14 +1,14 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-15T12:04:00-05:00",
+  "last_updated": "2026-12-15T12:39:00-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "remote_ref": "origin/review/moab-enterprise-989e89d0-20261214",
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "28a2503f69257c469a1f2a5c9b8c3778f2394d24",
+    "sha": "0cf82d00",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -396,6 +396,12 @@
       "candidate": "28a2503f69257c469a1f2a5c9b8c3778f2394d24",
       "result": "PASS_RENDERED_100_NO_ACCOUNTING_CREDIT",
       "details": "The first corrected 100-scenario run passed 53 rendered scenarios, then failed closed at GW001-054 because an asynchronous browser refresh response overwrote the reusable owner session bundle with a stale rotated token. The browser harness now writes only the explicit final in-page refresh rotation, eliminating the background token-file race. Fresh exact-SHA rerun passed 100/100 materially distinct authenticated rendered scenarios with 100/100 browser receipts, 700 rendered workflow checks, exact serving SHA, protected auth/authz/tenant-isolation/fresh-session/lifecycle smoke, backup/isolated restore (445 public tables), and application integration PASS. Aggregate: docs/quality/golden-workflow-campaign-20261215-28a2503f/golden-workflow-qualification.json (SHA-256 dcd416fec8edf8ea980530d481401a5a457639feac42e3d76fa01611b039675f); manifest SHA-256 f4ca365d7addebf06143aa7339a1b7d529aa31ccdc2d594f7383ea78c0e98a7b. All 100 governing Golden API receipts remain GAP, so Golden #001 and #002 accounting/operational gate credit remains zero."
+    },
+    {
+      "id": "golden-single-material-accounting-20261215-0cf82d00",
+      "candidate": "0cf82d00",
+      "result": "PASS_ONE_SCENARIO_ACCOUNTING_PARTIAL",
+      "details": "The exact successor completed one authenticated rendered customer-to-job workflow through technician arrival, clock-on/off, valued material issue, job completion, invoice, cash payment, and three-actor invoice/payment/material source posting. Accounting source receipts finalized with unexplained_variance 0.00; material COGS/asset posting required the new k3m5p7r9t1v3 migration and inclusion of adjustment_in valuation sources. Evidence: docs/quality/golden-single-qualification-20261215-material-accounting-final.json (SHA-256 0401357d8ea8c7bc42f62862dd9ddfde2edd7153a1345be71f1465c15fbb11c9). Golden status remains GAP because commission evidence and an admitted job-profitability result are still absent; no formal gate credit claimed."
     }
   ],
   "next_actions": [
