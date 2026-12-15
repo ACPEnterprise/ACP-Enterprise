@@ -1058,7 +1058,13 @@ class InventoryRepository:
                 StockMovement.currency.is_not(None),
                 StockMovement.valuation_method.is_not(None),
                 StockMovement.movement_type.in_(
-                    ("opening", "increase", "purchase_receipt", "material_issue_reversal")
+                    (
+                        "opening",
+                        "increase",
+                        "adjustment_in",
+                        "purchase_receipt",
+                        "material_issue_reversal",
+                    )
                 ),
             )
             .order_by(StockMovement.occurred_at.desc(), StockMovement.id.desc())

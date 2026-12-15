@@ -1546,6 +1546,8 @@ def accounting_source_posting_flow(
     branch_id: str,
     invoice_id: str,
     payment_id: str,
+    material_issue_id: str | None = None,
+    rule_prefix: str = "acceptance",
 ) -> dict[str, object]:
     """Post the real revenue-cycle source facts through governed HTTP seams.
 
@@ -1680,6 +1682,8 @@ def accounting_source_posting_flow(
         ("revenue", ("sales revenue", "service revenue", "revenue", "4000"), "Acceptance Service Revenue", "revenue", "credit"),
         ("clearing", ("payment clearing", "undeposited", "clearing", "1000"), "Acceptance Payment Clearing", "asset", "debit"),
         ("tax", ("sales tax", "tax payable", "2100"), "Acceptance Sales Tax Payable", "liability", "credit"),
+        ("inventory", ("inventory asset", "inventory", "stock"), "Acceptance Inventory Asset", "asset", "debit"),
+        ("cogs", ("cost of goods", "cogs", "material cost"), "Acceptance Cost of Goods Sold", "expense", "debit"),
     )
     selected_accounts: dict[str, dict[str, object]] = {}
     for key, terms, name, classification, normal_balance in account_specs:
@@ -1812,63 +1816,76 @@ def accounting_source_posting_flow(
 
     # This local helper is synchronous by design; all HTTP calls above are
     # synchronous, so keep the flow explicit rather than hiding network work.
-    _, invoice_rule = request(
+    _, existing_rules = request(
         base_url,
-        "POST",
+        "GET",
         "/api/v1/accounting/source-posting-rules",
         token=owner_token,
         company_id=company_id,
         branch_id=branch_id,
-        body={
-            "rule_version": "acceptance-invoice-v1",
-            "source_type": "invoice",
-            "event_type": "invoice.issued",
-            "currency": "USD",
-            "effective_start": issued_date.isoformat(),
-            "decision_evidence_digest": digest({"source_type": "invoice", "legs": invoice_legs}),
-            "legs": invoice_legs,
-        },
-        expected={201},
-    )
-    request(
-        base_url,
-        "POST",
-        f"/api/v1/accounting/source-posting-rules/{invoice_rule['id']}/approve",
-        token=actor_tokens["approver"],
-        company_id=company_id,
-        branch_id=branch_id,
         expected={200},
+    )
+
+    def ensure_rule(
+        *,
+        source_type: str,
+        event_type: str,
+        legs: list[dict[str, object]],
+    ) -> dict[str, object]:
+        if isinstance(existing_rules, list):
+            for candidate in existing_rules:
+                if (
+                    isinstance(candidate, dict)
+                    and candidate.get("source_type") == source_type
+                    and candidate.get("event_type") == event_type
+                    and candidate.get("currency") == "USD"
+                    and candidate.get("lifecycle") == "approved"
+                ):
+                    return candidate
+        _, rule = request(
+            base_url,
+            "POST",
+            "/api/v1/accounting/source-posting-rules",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "rule_version": f"{rule_prefix}-{source_type.replace('_', '-')}-v1",
+                "source_type": source_type,
+                "event_type": event_type,
+                "currency": "USD",
+                "effective_start": issued_date.isoformat(),
+                "decision_evidence_digest": digest(
+                    {"source_type": source_type, "legs": legs}
+                ),
+                "legs": legs,
+            },
+            expected={201},
+        )
+        request(
+            base_url,
+            "POST",
+            f"/api/v1/accounting/source-posting-rules/{rule['id']}/approve",
+            token=actor_tokens["approver"],
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+        return rule
+
+    invoice_rule = ensure_rule(
+        source_type="invoice",
+        event_type="invoice.issued",
+        legs=invoice_legs,
     )
     payment_legs = [
         {"component": "payment_clearing", "account_id": str(selected_accounts["clearing"]["id"]), "posting_side": "debit", "description": "Acceptance payment clearing"},
         {"component": "accounts_receivable_control", "account_id": str(selected_accounts["ar"]["id"]), "posting_side": "credit", "description": "Acceptance receivable reduction"},
     ]
-    _, payment_rule = request(
-        base_url,
-        "POST",
-        "/api/v1/accounting/source-posting-rules",
-        token=owner_token,
-        company_id=company_id,
-        branch_id=branch_id,
-        body={
-            "rule_version": "acceptance-payment-v1",
-            "source_type": "invoice_manual_payment",
-            "event_type": "invoice.manual_payment_recorded",
-            "currency": "USD",
-            "effective_start": issued_date.isoformat(),
-            "decision_evidence_digest": digest({"source_type": "invoice_manual_payment", "legs": payment_legs}),
-            "legs": payment_legs,
-        },
-        expected={201},
-    )
-    request(
-        base_url,
-        "POST",
-        f"/api/v1/accounting/source-posting-rules/{payment_rule['id']}/approve",
-        token=actor_tokens["approver"],
-        company_id=company_id,
-        branch_id=branch_id,
-        expected={200},
+    payment_rule = ensure_rule(
+        source_type="invoice_manual_payment",
+        event_type="invoice.manual_payment_recorded",
+        legs=payment_legs,
     )
 
     def post_source(source_type: str, source_id: str, source_event_id: str) -> dict[str, object]:
@@ -1937,10 +1954,52 @@ def accounting_source_posting_flow(
     payment_posting = post_source(
         "invoice_manual_payment", payment_id, str(payment_event["id"])
     )
+    material_posting = None
+    if material_issue_id is not None:
+        material_event = next(
+            (
+                event
+                for event in events
+                if isinstance(event, dict)
+                and event.get("event_type") == "inventory.material_issued"
+                and str(event.get("entity_id")) == material_issue_id
+            ),
+            None,
+        )
+        if not isinstance(material_event, dict):
+            raise AcceptanceFailure(
+                "material issue source event was not bound to the Golden workflow"
+            )
+        material_legs = [
+            {
+                "component": "inventory_cogs",
+                "account_id": str(selected_accounts["cogs"]["id"]),
+                "posting_side": "debit",
+                "description": "Acceptance material cost of goods sold",
+            },
+            {
+                "component": "inventory_asset",
+                "account_id": str(selected_accounts["inventory"]["id"]),
+                "posting_side": "credit",
+                "description": "Acceptance inventory asset reduction",
+            },
+        ]
+        ensure_rule(
+            source_type="inventory_material_issue",
+            event_type="inventory.material_issued",
+            legs=material_legs,
+        )
+        material_posting = post_source(
+            "inventory_material_issue",
+            material_issue_id,
+            str(material_event["id"]),
+        )
     if invoice_posting["journal"]["total_debits"] != invoice_posting["journal"]["total_credits"]:
         raise AcceptanceFailure("invoice source journal was not balanced")
     if payment_posting["journal"]["total_debits"] != payment_posting["journal"]["total_credits"]:
         raise AcceptanceFailure("payment source journal was not balanced")
+    if material_posting is not None and material_posting["journal"]["total_debits"] != material_posting["journal"]["total_credits"]:
+        raise AcceptanceFailure("material source journal was not balanced")
     return {
         "contract": "twelvehats.golden-workflow-002-source-posting/v1",
         "status": "PASS",
@@ -1956,6 +2015,11 @@ def accounting_source_posting_flow(
         "payment_journal_id": str(payment_posting["journal"]["id"]),
         "invoice_receipt_id": str(invoice_posting["receipt"]["id"]),
         "payment_receipt_id": str(payment_posting["receipt"]["id"]),
+        "material_receipt_id": (
+            str(material_posting["receipt"]["id"])
+            if material_posting is not None
+            else None
+        ),
         "unexplained_variance": "0.00",
         "distinct_actor_roles": [item[0] for item in actor_specs],
     }
@@ -2376,6 +2440,25 @@ def initial_flow(
             "appointment_id": golden.get("appointment_id", appointment_id),
             "employee_id": employee_id,
         }
+        if accounting_source_posting:
+            material_check = golden.get("checks", {}).get(
+                "material_reservation_issue_inventory_reduction", {}
+            )
+            golden["accounting_source_posting"] = accounting_source_posting_flow(
+                base_url,
+                owner_token=owner_token,
+                company_id=company_id,
+                branch_id=branch_id,
+                invoice_id=str(golden["invoice_id"]),
+                payment_id=str(golden["payment_id"]),
+                material_issue_id=(
+                    str(material_check["material_issue_id"])
+                    if isinstance(material_check, dict)
+                    and material_check.get("material_issue_id")
+                    else None
+                ),
+                rule_prefix="golden",
+            )
         if revenue is not None:
             golden["revenue_cycle"] = revenue
 
