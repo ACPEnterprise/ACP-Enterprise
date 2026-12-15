@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "3381df75e7f0470bc3221dd395701377d11b00bd",
+    "sha": "3381df7544367ca2d6a917362b49865697110b85",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -201,7 +201,7 @@
     },
     {
       "id": "payroll-administrative-statement-persistence-20261215",
-      "candidate": "3381df75e7f0470bc3221dd395701377d11b00bd",
+      "candidate": "3381df7544367ca2d6a917362b49865697110b85",
       "result": "FOCUSED_PASS_SUCCESSOR_OPEN",
       "details": "Added company-scoped read-only listing of issued pay statements with employee, period, gross/net and protected artifact access, so Payroll Administration no longer depends on in-memory state. Backend payroll API boundary tests passed 4/4 and PayrollRoute tests passed 14/14. Full exact-SHA workflow qualification remains open."
     }
