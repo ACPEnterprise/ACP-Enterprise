@@ -13,12 +13,12 @@ import json
 import os
 import secrets
 import sys
-from time import sleep
 import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
+from time import sleep
 from uuid import uuid4
 
 
@@ -1253,6 +1253,7 @@ def initial_flow(
     golden_workflow: bool = False,
     golden_receipt_path: Path | None = None,
     technician_credential_path: Path | None = None,
+    require_golden_pass: bool = False,
 ) -> None:
     email = str(credentials["email"])
     password = str(credentials["password"])
@@ -1668,6 +1669,14 @@ def initial_flow(
                 encoding="utf-8",
             )
             golden_receipt_path.chmod(0o600)
+        if require_golden_pass and golden["status"] != "PASS":
+            raise AcceptanceFailure(
+                "Golden Workflow remains GAP; final qualification requires status PASS"
+            )
+    elif require_golden_pass:
+        raise AcceptanceFailure(
+            "--require-golden-pass requires a Golden Workflow execution and receipt"
+        )
     receipt_path.write_text(json.dumps(receipt, indent=2, sort_keys=True) + "\n")
     receipt_path.chmod(0o600)
     summary: dict[str, object] = {
@@ -1741,6 +1750,11 @@ def main() -> int:
     parser.add_argument("--golden-workflow", action="store_true")
     parser.add_argument("--golden-receipt", type=Path)
     parser.add_argument("--technician-credential-file", type=Path)
+    parser.add_argument(
+        "--require-golden-pass",
+        action="store_true",
+        help="Fail instead of returning setup success when Golden Workflow status is GAP",
+    )
     args = parser.parse_args()
     try:
         credentials = read_json(args.credential_file)
@@ -1757,6 +1771,7 @@ def main() -> int:
                 args.golden_workflow,
                 args.golden_receipt,
                 args.technician_credential_file,
+                args.require_golden_pass,
             )
     except AcceptanceFailure as error:
         print(f"FAIL: {error}", file=sys.stderr)

@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any
 
 SOURCE_CONTRACT = "twelvehats.golden-workflow-001/v1"
-RECONCILIATION_CONTRACT = "twelvehats.golden-workflow-002-accounting-reconciliation/v1"
+RECONCILIATION_CONTRACT = "twelvehats.golden-workflow-002-accounting-reconciliation/v2"
 DAILY_RECEIPT_CONTRACT = "twelvehats.golden-workflow-002-daily-receipt/v1"
 FIRST_SCENARIO_ID = "GW001-001"
 
@@ -37,6 +37,14 @@ OPERATIONAL_ID_FIELDS = (
 )
 COMPONENTS = ("revenue", "ar_payment", "inventory_cogs", "labor", "commission")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+try:
+    import golden_workflow_accounting_qualification as _accounting_qualification
+except ImportError as error:  # pragma: no cover - direct execution still fails closed
+    raise RuntimeError("accounting posting receipt validator is unavailable") from error
+
+AccountingQualificationFailure = _accounting_qualification.QualificationFailure
+_validate_posting_receipts = _accounting_qualification._validate_posting_receipts
 
 
 class ReconciliationFailure(ValueError):
@@ -107,9 +115,13 @@ def _component_amount(
             f"accounting.components.{name}.amount does not reconcile"
         )
     source_ids = value.get("source_ids")
-    if not isinstance(source_ids, list) or not source_ids:
+    if not isinstance(source_ids, list):
         raise ReconciliationFailure(
             f"accounting.components.{name}.source_ids is missing"
+        )
+    if amount != Decimal("0.00") and not source_ids:
+        raise ReconciliationFailure(
+            f"accounting.components.{name}.source_ids is missing for a non-zero component"
         )
     ids = [
         _required_string(item, f"accounting.components.{name}.source_ids")
@@ -123,7 +135,9 @@ def _component_amount(
 
 
 def _validate_journal(
-    entries: Any, operational_ids: set[str]
+    entries: Any,
+    operational_ids: set[str],
+    posting_receipts: dict[str, dict[str, Any]],
 ) -> tuple[Decimal, Decimal, list[str]]:
     if not isinstance(entries, list) or not entries:
         raise ReconciliationFailure("accounting.entries is missing")
@@ -146,6 +160,22 @@ def _validate_journal(
             raise ReconciliationFailure(
                 f"accounting.entries[{index}] is not traced to an operational identity"
             )
+        journal_id = _required_string(
+            raw.get("journal_id"), f"accounting.entries[{index}].journal_id"
+        )
+        source_event_id = _required_string(
+            raw.get("source_event_id"),
+            f"accounting.entries[{index}].source_event_id",
+        )
+        posting = posting_receipts.get(journal_id)
+        if posting is None or (
+            posting.get("source_type") != raw.get("source_type")
+            or posting.get("source_id") != source_id
+            or posting.get("source_event_id") != source_event_id
+        ):
+            raise ReconciliationFailure(
+                f"accounting.entries[{index}] is not bound to a posted source receipt"
+            )
         debit = _money(raw.get("debit"), f"accounting.entries[{index}].debit")
         credit = _money(raw.get("credit"), f"accounting.entries[{index}].credit")
         if debit < 0 or credit < 0 or (debit and credit):
@@ -157,6 +187,10 @@ def _validate_journal(
         credit_total += credit
     if len(set(entry_ids)) != len(entry_ids):
         raise ReconciliationFailure("accounting.entries contain duplicate entry IDs")
+    if {str(raw.get("journal_id")) for raw in entries} != set(posting_receipts):
+        raise ReconciliationFailure(
+            "accounting journal lines do not cover exactly the posted journal receipts"
+        )
     return debit_total, credit_total, entry_ids
 
 
@@ -264,8 +298,18 @@ def reconcile_scenario(
         raise ReconciliationFailure(
             "component source identity is not an operational ID"
         )
+    try:
+        posting_receipts, posting_source_ids = _validate_posting_receipts(
+            accounting, source_ids, company_id, branch_id
+        )
+    except AccountingQualificationFailure as error:
+        raise ReconciliationFailure(str(error)) from error
+    if not component_sources.issubset(posting_source_ids):
+        raise ReconciliationFailure(
+            "accounting components lack source-linked posted receipts"
+        )
     debit_total, credit_total, entry_ids = _validate_journal(
-        accounting.get("entries"), source_ids
+        accounting.get("entries"), source_ids, posting_receipts
     )
     balance = accounting.get("balance")
     if not isinstance(balance, dict):

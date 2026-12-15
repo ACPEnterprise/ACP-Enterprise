@@ -17,9 +17,10 @@ from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
-CONTRACT = "twelvehats.golden-workflow-002-accounting/v1"
+CONTRACT = "twelvehats.golden-workflow-002-accounting/v2"
 SOURCE_CONTRACT = "twelvehats.golden-workflow-001/v1"
 SCENARIO_COUNT = 100
+POSTED_STATUS = "posted"
 
 DIMENSIONS: dict[str, tuple[str, ...]] = {
     "service_category": (
@@ -138,7 +139,78 @@ def _require_string(value: Any, label: str) -> str:
     return value
 
 
-def _validate_entries(simulation: dict[str, Any], expected: dict[str, str]) -> None:
+def _validate_posting_receipts(
+    accounting: dict[str, Any],
+    operational_ids: set[str],
+    company_id: str,
+    branch_id: str,
+) -> tuple[dict[str, dict[str, Any]], set[str]]:
+    """Validate actual source-domain PostingReceipt evidence.
+
+    Journal lines without a posted source receipt are not sufficient evidence:
+    they can be assembled independently of the operational transaction that
+    supposedly caused them.  This validator consumes the receipt fields
+    emitted by the governed posting service and never creates replacements.
+    """
+
+    raw_receipts = accounting.get("posting_receipts")
+    if not isinstance(raw_receipts, list) or not raw_receipts:
+        raise QualificationFailure(
+            "accounting.posting_receipts must contain real source-linked receipts"
+        )
+    by_journal: dict[str, dict[str, Any]] = {}
+    source_pairs: set[tuple[str, str]] = set()
+    event_ids: set[str] = set()
+    source_ids: set[str] = set()
+    for index, raw in enumerate(raw_receipts):
+        if not isinstance(raw, dict):
+            raise QualificationFailure(f"posting_receipts[{index}] is not an object")
+        prefix = f"posting_receipts[{index}]"
+        receipt_company = _require_string(raw.get("company_id"), f"{prefix}.company_id")
+        receipt_branch = _require_string(raw.get("branch_id"), f"{prefix}.branch_id")
+        if receipt_company != company_id or receipt_branch != branch_id:
+            raise QualificationFailure(f"{prefix} is bound to a different tenant or branch")
+        if _require_string(raw.get("status"), f"{prefix}.status") != POSTED_STATUS:
+            raise QualificationFailure(
+                f"{prefix}.status must be {POSTED_STATUS!r}; pending or unresolved evidence cannot pass"
+            )
+        source_event_id = _require_string(
+            raw.get("source_event_id"), f"{prefix}.source_event_id"
+        )
+        source_type = _require_string(raw.get("source_type"), f"{prefix}.source_type")
+        source_id = _require_string(raw.get("source_id"), f"{prefix}.source_id")
+        journal_id = _require_string(raw.get("journal_id"), f"{prefix}.journal_id")
+        _require_string(raw.get("policy_version"), f"{prefix}.policy_version")
+        journal_version = raw.get("journal_version")
+        if not isinstance(journal_version, int) or journal_version < 1:
+            raise QualificationFailure(f"{prefix}.journal_version must be a positive integer")
+        _require_string(raw.get("effective_date"), f"{prefix}.effective_date")
+        _require_string(raw.get("posted_at"), f"{prefix}.posted_at")
+        if source_id not in operational_ids:
+            raise QualificationFailure(f"{prefix}.source_id is not an operational identity")
+        if source_event_id in event_ids:
+            raise QualificationFailure(f"duplicate source event receipt: {source_event_id}")
+        if journal_id in by_journal:
+            raise QualificationFailure(f"duplicate posted journal receipt: {journal_id}")
+        source_pair = (source_type, source_id)
+        if source_pair in source_pairs:
+            raise QualificationFailure(
+                f"duplicate financial recognition receipt: {source_type}/{source_id}"
+            )
+        event_ids.add(source_event_id)
+        source_pairs.add(source_pair)
+        source_ids.add(source_id)
+        by_journal[journal_id] = raw
+    return by_journal, source_ids
+
+
+def _validate_entries(
+    simulation: dict[str, Any],
+    expected: dict[str, str],
+    operational_ids: set[str],
+    company_id: str,
+    branch_id: str,
+) -> None:
     accounting = simulation.get("accounting")
     if not isinstance(accounting, dict):
         raise QualificationFailure(f"{simulation.get('simulation_id')}: accounting receipt missing")
@@ -152,6 +224,47 @@ def _validate_entries(simulation: dict[str, Any], expected: dict[str, str]) -> N
             raise QualificationFailure(f"{simulation.get('simulation_id')}: {field} does not reconcile")
     if _decimal(accounting.get("unexplained_variance"), "unexplained_variance") != Decimal("0.00"):
         raise QualificationFailure(f"{simulation.get('simulation_id')}: unexplained variance is non-zero")
+    component_sources: set[str] = set()
+    components = accounting.get("components")
+    if not isinstance(components, dict):
+        raise QualificationFailure("accounting.components is missing")
+    for name in ("revenue", "inventory_cogs", "labor", "commission"):
+        component = components.get(name)
+        if not isinstance(component, dict):
+            raise QualificationFailure(f"accounting.components.{name} is missing")
+        amount = _decimal(component.get("amount"), f"accounting.components.{name}.amount")
+        source_ids = component.get("source_ids")
+        if not isinstance(source_ids, list):
+            raise QualificationFailure(f"accounting.components.{name}.source_ids is missing")
+        if amount != Decimal("0.00") and not source_ids:
+            raise QualificationFailure(
+                f"accounting.components.{name}.source_ids is missing for a non-zero component"
+            )
+        component_sources.update(
+            _require_string(value, f"accounting.components.{name}.source_ids")
+            for value in source_ids
+        )
+    ar_payment = components.get("ar_payment")
+    if not isinstance(ar_payment, dict):
+        raise QualificationFailure("accounting.components.ar_payment is missing")
+    ar_source_ids = ar_payment.get("source_ids")
+    if not isinstance(ar_source_ids, list) or not ar_source_ids:
+        raise QualificationFailure("accounting.components.ar_payment.source_ids is missing")
+    component_sources.update(
+        _require_string(value, "accounting.components.ar_payment.source_ids")
+        for value in ar_source_ids
+    )
+    if not component_sources.issubset(operational_ids):
+        raise QualificationFailure("accounting component source is not an operational identity")
+    posting_receipts, posting_source_ids = _validate_posting_receipts(
+        accounting, operational_ids, company_id, branch_id
+    )
+    if not component_sources.issubset(posting_source_ids):
+        missing = sorted(component_sources - posting_source_ids)
+        raise QualificationFailure(
+            "accounting components lack source-linked posted receipts: "
+            + ", ".join(missing)
+        )
     entries = accounting.get("entries")
     if not isinstance(entries, list) or not entries:
         raise QualificationFailure(f"{simulation.get('simulation_id')}: journal entries missing")
@@ -161,8 +274,21 @@ def _validate_entries(simulation: dict[str, Any], expected: dict[str, str]) -> N
         if not isinstance(entry, dict):
             raise QualificationFailure("journal entry is not an object")
         _require_string(entry.get("entry_id"), "entry_id")
-        _require_string(entry.get("source_type"), "source_type")
-        _require_string(entry.get("source_id"), "source_id")
+        source_type = _require_string(entry.get("source_type"), "source_type")
+        source_id = _require_string(entry.get("source_id"), "source_id")
+        if source_id not in operational_ids:
+            raise QualificationFailure("journal entry is not traced to an operational identity")
+        journal_id = _require_string(entry.get("journal_id"), "journal_id")
+        source_event_id = _require_string(entry.get("source_event_id"), "source_event_id")
+        posting = posting_receipts.get(journal_id)
+        if posting is None:
+            raise QualificationFailure("journal entry has no matching posted journal receipt")
+        if (
+            posting.get("source_type") != source_type
+            or posting.get("source_id") != source_id
+            or posting.get("source_event_id") != source_event_id
+        ):
+            raise QualificationFailure("journal entry is not bound to its posted source receipt")
         debit = _decimal(entry.get("debit"), "entry.debit")
         credit = _decimal(entry.get("credit"), "entry.credit")
         if debit < 0 or credit < 0 or (debit == 0 and credit == 0) or (debit > 0 and credit > 0):
@@ -171,6 +297,10 @@ def _validate_entries(simulation: dict[str, Any], expected: dict[str, str]) -> N
         credits += credit
     if debits != credits:
         raise QualificationFailure(f"{simulation.get('simulation_id')}: journal is unbalanced")
+    if {str(entry.get("journal_id")) for entry in entries} != set(posting_receipts):
+        raise QualificationFailure(
+            "journal entries do not cover exactly the posted journal receipts"
+        )
 
 
 def validate_receipt(manifest: dict[str, Any], receipt: dict[str, Any], candidate_sha: str) -> dict[str, Any]:
@@ -193,6 +323,13 @@ def validate_receipt(manifest: dict[str, Any], receipt: dict[str, Any], candidat
             raise QualificationFailure(f"unexpected simulation {scenario_id}")
         if row.get("authenticated_rendered_ui") is not True:
             raise QualificationFailure(f"{scenario_id}: rendered authenticated UI evidence missing")
+        golden = row.get("golden_workflow")
+        if not isinstance(golden, dict) or golden.get("status") != "PASS":
+            raise QualificationFailure(
+                f"{scenario_id}: Golden Workflow status is not PASS; GAP evidence cannot be promoted"
+            )
+        company_id = _require_string(row.get("company_id"), f"{scenario_id}.company_id")
+        branch_id = _require_string(row.get("branch_id"), f"{scenario_id}.branch_id")
         operational = row.get("operational")
         if not isinstance(operational, dict):
             raise QualificationFailure(f"{scenario_id}: operational receipt missing")
@@ -201,7 +338,13 @@ def validate_receipt(manifest: dict[str, Any], receipt: dict[str, Any], candidat
             if value in seen_source_ids:
                 raise QualificationFailure(f"duplicate originating transaction identity: {value}")
             seen_source_ids.add(value)
-        _validate_entries(row, expected[scenario_id]["expected"])
+        _validate_entries(
+            row,
+            expected[scenario_id]["expected"],
+            set(operational.values()),
+            company_id,
+            branch_id,
+        )
         for entry in row["accounting"]["entries"]:
             entry_id = str(entry["entry_id"])
             if entry_id in seen_entry_ids:
