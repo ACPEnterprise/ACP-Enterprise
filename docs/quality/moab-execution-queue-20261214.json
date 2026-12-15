@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "3a60f903b2d14f490361f20cb8749e1921ec1cb0",
+    "sha": "023a00f8f51fe1bfc5c1247e431b6a4a3a1f7c39",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -210,6 +210,24 @@
       "candidate": "3a60f903b2d14f490361f20cb8749e1921ec1cb0",
       "result": "CODE_PASS_DB_RUNTIME_OPEN",
       "details": "Manual invoice-payment events now carry the exact receipt ID, evidence digest, amount and method while retaining the invoice event entity for compatibility. This provides deterministic source evidence for governed accounting posting and replay. Python compilation passed; the database-backed invoicing suite could not start because the host-side run cannot resolve the disposable Compose hostname postgres. No PASS was credited."
+    },
+    {
+      "id": "accounting-source-facts-and-receipts-20261215",
+      "candidate": "6fdf79b1",
+      "result": "FOCUSED_PASS_RUNTIME_OPEN",
+      "details": "Accounting-owned source facts derive invoice-issued and manual-payment posting facts only from authoritative records/events, with tenant, branch, amount, currency and digest checks. Append-only company-scoped source-posting receipts enforce unique source/event/journal identities. Five focused tests, Ruff and compilation passed. Approved revenue/payment mappings and three distinct actors remain required; no Golden PASS was claimed."
+    },
+    {
+      "id": "golden-accounting-validator-v2-20261215",
+      "candidate": "023a00f8f51fe1bfc5c1247e431b6a4a3a1f7c39",
+      "result": "FAIL_CLOSED_TOOLING_PASS",
+      "details": "Golden accounting qualification now requires status PASS, tenant-bound posted source receipts, unique source/event/journal identities, exact operational source linkage and journal coverage. GAP receipts cannot be promoted. Scripts compile and diff-check clean; no workflow credit was issued."
+    },
+    {
+      "id": "payroll-rendered-sidecar-20261215",
+      "candidate": "023a00f8f51fe1bfc5c1247e431b6a4a3a1f7c39",
+      "result": "FAIL",
+      "details": "Frontend payroll tests 17/17 and backend pure/API/import/reconciliation tests 56/56 passed. Authenticated rendered acceptance failed at the first entrypoint because Open Payroll policy setup was absent. DB-backed persistence/finalization tests were 2 passed and 10 blocked before execution by host-side inability to resolve Compose hostname postgres."
     },
     {
       "id": "browser-launch-pinned-successor-20261215",
