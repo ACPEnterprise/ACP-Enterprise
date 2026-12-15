@@ -468,6 +468,27 @@ def golden_workflow_flow(
         },
         expected={201},
     )
+    _, material_issue = request(
+        base_url,
+        "POST",
+        f"/api/v1/inventory/reservations/{reservation_id}/issues",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "allocation_id": allocation["id"],
+            "item_id": item_id,
+            "location_id": location_id,
+            # Allocation evidence records the reservation version before the
+            # allocation transition.  Material issue must use the current
+            # post-allocation version, preserving optimistic concurrency.
+            "expected_reservation_version": int(allocation["reservation_version"]) + 1,
+            "occurred_at": now.isoformat(),
+            "idempotency_key": f"golden-material-issue-{suffix}",
+        },
+        expected={201},
+    )
     _, overview = request(
         base_url,
         "GET",
@@ -488,15 +509,17 @@ def golden_workflow_flow(
     if not isinstance(quantity, dict):
         raise AcceptanceFailure("Golden inventory quantity readback was unavailable")
     if (
-        str(quantity.get("on_hand")) != "10.000000"
-        or str(quantity.get("reserved")) != f"{material_quantity}.000000"
+        str(quantity.get("on_hand")) != f"{10 - material_quantity}.000000"
+        or str(quantity.get("reserved")) != "0.000000"
         or str(quantity.get("available")) != f"{10 - material_quantity}.000000"
     ):
         raise AcceptanceFailure(f"Golden inventory reduction was incorrect: {quantity}")
     checks["material_reservation_issue_inventory_reduction"] = {
-        "status": "PASS_READY_FOR_RENDERED_ISSUE",
+        "status": "PASS",
         "item_id": item_id,
         "reservation_id": reservation_id,
+        "allocation_id": str(allocation["id"]),
+        "material_issue_id": str(material_issue["id"]),
         "on_hand": str(quantity["on_hand"]),
         "reserved": str(quantity["reserved"]),
         "available": str(quantity["available"]),
