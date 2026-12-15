@@ -294,6 +294,12 @@
       "candidate": "4f5960c99d0e6142cc51f37e0d9814000baa4c73",
       "result": "PASS_DISPOSABLE_RUNTIME",
       "details": "Fresh disposable Compose runtime upgraded from zero to k2l4n6p8r0t2 after correcting the missing tenant-scoped unique key in k2l4n6p8r0t2. Initial application acceptance, auth/authz, tenant isolation, session revocation, least-privilege/RLS, backup/isolated restore of 445 public tables, and application integration acceptance all passed. No hosted or production state changed. Durable evidence: docs/quality/application-integration-qualification-20261215.json."
+    },
+    {
+      "id": "payroll-disposable-browser-successor-20261215",
+      "candidate": "9611e68b7fc8bd1ca21be0ed8483ab48d587d1c4",
+      "result": "FOCUSED_PASS_BROWSER_GATE_OPEN",
+      "details": "Disposable PostgreSQL/Redis runtime and full migration/bootstrap passed. Authenticated payroll browser navigation passed all five entry points; pure backend payroll tests passed 59 and frontend tests passed 3. Employee readiness exposed zero controls because no pay period was configured, and the evidence does not cover calculation, approval, checks, pay statements or accounting reconciliation. Evidence: docs/quality/payroll-browser-qualification-20261215-successor-91e1bd6.json."
     }
   ],
   "next_actions": [
