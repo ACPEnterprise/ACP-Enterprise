@@ -18,6 +18,7 @@ from app.accounting.posting.contracts import (
     PostingRule,
     PostingSide,
 )
+from app.accounting.posting.source_facts import COMMISSION_SOURCE_TYPE
 from app.accounting.posting.source_posting import (
     SourcePostingAuthority,
     SourcePostingRuleDraft,
@@ -479,3 +480,46 @@ async def test_post_source_requires_three_distinct_authenticated_contexts(
             approver=actor,
             poster=actor,
         )
+
+
+@pytest.mark.asyncio
+async def test_fact_dispatch_supports_commission_source_type(monkeypatch) -> None:
+    from app.accounting.posting import source_posting
+
+    expected = _fact()
+    expected = PostingFact(
+        schema_version=expected.schema_version,
+        company_id=expected.company_id,
+        branch_id=expected.branch_id,
+        source_event_id=expected.source_event_id,
+        source_type=COMMISSION_SOURCE_TYPE,
+        source_id=expected.source_id,
+        event_type="payroll.commission_earning_approved",
+        effective_date=expected.effective_date,
+        occurred_at=expected.occurred_at,
+        currency=expected.currency,
+        components={
+            "commission": Decimal("10.00"),
+            "payroll_liability": Decimal("10.00"),
+        },
+        evidence_digest=expected.evidence_digest,
+    )
+    derive = AsyncMock(return_value=expected)
+    monkeypatch.setattr(source_posting, "derive_commission_fact", derive)
+    session = object()
+
+    fact = await SourcePostingAuthority()._fact(
+        session,
+        company_id=expected.company_id,
+        source_type=COMMISSION_SOURCE_TYPE,
+        source_id=expected.source_id,
+        source_event_id=expected.source_event_id,
+    )
+
+    assert fact is expected
+    derive.assert_awaited_once_with(
+        session,
+        company_id=expected.company_id,
+        commission_id=expected.source_id,
+        source_event_id=expected.source_event_id,
+    )

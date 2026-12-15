@@ -28,6 +28,9 @@ from app.inventory.models import (
 )
 from app.invoicing.models import Invoice, ManualPaymentReceipt
 from app.jobs.models import Job
+from app.payroll.commission_models import CommissionEarningAuthority
+from app.platform.employees.models import Employee
+from app.timekeeping.models import PayPeriod
 
 INVOICE_SOURCE_TYPE = "invoice"
 MANUAL_PAYMENT_SOURCE_TYPE = "invoice_manual_payment"
@@ -38,6 +41,15 @@ PAYMENT_COMPONENT_CLEARING = "payment_clearing"
 INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE = "inventory_material_issue"
 INVENTORY_COMPONENT_ASSET = "inventory_asset"
 INVENTORY_COMPONENT_COGS = "inventory_cogs"
+COMMISSION_SOURCE_TYPE = "payroll_commission_earning_authority"
+COMMISSION_EVENT_TYPE = "payroll.commission_earning_approved"
+COMMISSION_ENTITY_TYPE = "payroll_commission_earning_authority"
+COMMISSION_COMPONENT = "commission"
+COMMISSION_COMPONENT_LIABILITY = "payroll_liability"
+# Descriptive aliases keep the source contract easy to consume without
+# duplicating the canonical wire values.
+COMMISSION_EARNING_SOURCE_TYPE = COMMISSION_SOURCE_TYPE
+COMMISSION_EARNING_APPROVED_EVENT = COMMISSION_EVENT_TYPE
 FACT_SCHEMA_VERSION = "1.0"
 
 
@@ -363,6 +375,120 @@ def material_issue_fact(
     )
 
 
+def commission_earning_fact(
+    *,
+    commission: CommissionEarningAuthority,
+    job: Job,
+    employee: Employee,
+    pay_period: PayPeriod,
+    event: BusinessEvent,
+) -> PostingFact:
+    """Derive a commission posting fact from approved, tenant-bound evidence.
+
+    Commission amounts are authoritative only after the earning authority is
+    approved and its approval event binds the job, employee, and pay period.
+    No caller-supplied amount or missing valuation is substituted here.
+    """
+    if event.event_type != COMMISSION_EVENT_TYPE:
+        raise AccountingValidation(
+            "Commission source event is not payroll.commission_earning_approved"
+        )
+    if commission.status != "approved":
+        raise AccountingValidation(
+            "Only an approved commission earning can produce a posting fact"
+        )
+    company_id = commission.company_id
+    branch_id = commission.branch_id
+    if (
+        event.company_id != company_id
+        or job.company_id != company_id
+        or employee.company_id != company_id
+        or pay_period.company_id != company_id
+    ):
+        raise AccountingConflict("Commission source evidence crosses company boundaries")
+    if (
+        event.branch_id != branch_id
+        or job.branch_id != branch_id
+        or (
+            employee.home_branch_id is not None
+            and employee.home_branch_id != branch_id
+        )
+    ):
+        raise AccountingConflict("Commission source evidence crosses branch boundaries")
+    if event.entity_type != COMMISSION_ENTITY_TYPE or event.entity_id != commission.id:
+        raise AccountingConflict("Commission source event is not bound to the earning")
+    if job.id != commission.job_id:
+        raise AccountingConflict("Commission earning is not bound to the source Job")
+    if employee.id != commission.employee_id:
+        raise AccountingConflict(
+            "Commission earning is not bound to the source Employee"
+        )
+    if pay_period.id != commission.pay_period_id:
+        raise AccountingConflict(
+            "Commission earning is not bound to the source pay period"
+        )
+    if job.status != "completed":
+        raise AccountingValidation(
+            "Only a completed Job can produce a commission posting fact"
+        )
+    if pay_period.period_end < pay_period.period_start:
+        raise AccountingValidation("Commission pay period dates are invalid")
+    if (
+        pay_period.processing_date < pay_period.period_end
+        or pay_period.payday < pay_period.processing_date
+    ):
+        raise AccountingValidation("Commission pay period processing dates are invalid")
+
+    amount = _decimal(commission.amount, "commission_amount")
+    if amount <= 0:
+        raise AccountingValidation("Commission amount must be positive")
+    if (
+        not commission.currency
+        or commission.currency != commission.currency.upper()
+        or len(commission.currency) != 3
+    ):
+        raise AccountingValidation("Commission currency is invalid")
+    if not commission.policy_version.strip():
+        raise AccountingValidation("Commission policy version is missing")
+    evidence_digest = _digest(commission.evidence_digest, "evidence_digest")
+    _digest(commission.request_digest, "request_digest")
+
+    payload = event.payload
+    _require_payload_match(payload, "commission_id", commission.id)
+    _require_payload_match(payload, "job_id", job.id)
+    _require_payload_match(payload, "employee_id", employee.id)
+    _require_payload_match(payload, "pay_period_id", pay_period.id)
+    _require_payload_match(payload, "amount", commission.amount)
+    _require_payload_match(payload, "currency", commission.currency)
+    _require_payload_match(payload, "policy_version", commission.policy_version)
+    _require_payload_match(payload, "evidence_digest", commission.evidence_digest)
+    _require_payload_match(payload, "request_digest", commission.request_digest)
+    _require_payload_match(payload, "status", commission.status)
+
+    return PostingFact(
+        schema_version=FACT_SCHEMA_VERSION,
+        company_id=company_id,
+        branch_id=branch_id,
+        source_event_id=event.id,
+        source_type=COMMISSION_SOURCE_TYPE,
+        source_id=commission.id,
+        event_type=event.event_type,
+        effective_date=pay_period.period_end,
+        occurred_at=event.occurred_at,
+        currency=commission.currency,
+        components={
+            COMMISSION_COMPONENT: amount,
+            COMMISSION_COMPONENT_LIABILITY: amount,
+        },
+        evidence_digest=evidence_digest,
+    )
+
+
+# Public contract name used by source-posting callers; retain the descriptive
+# implementation name for callers that already use the commission-earning term.
+commission_fact = commission_earning_fact
+
+
 async def derive_invoice_issued_fact(
     session: AsyncSession, *, company_id: UUID, invoice_id: UUID, source_event_id: UUID
 ) -> PostingFact:
@@ -488,6 +614,67 @@ async def derive_material_issue_fact(
         job=job,
         event=event,
     )
+
+
+async def derive_commission_earning_fact(
+    session: AsyncSession,
+    *,
+    company_id: UUID,
+    commission_id: UUID,
+    source_event_id: UUID,
+) -> PostingFact:
+    """Load and validate the complete authoritative commission evidence chain."""
+    commission = await session.scalar(
+        select(CommissionEarningAuthority).where(
+            CommissionEarningAuthority.company_id == company_id,
+            CommissionEarningAuthority.id == commission_id,
+        )
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id,
+            BusinessEvent.id == source_event_id,
+        )
+    )
+    if commission is None or event is None:
+        raise AccountingNotFound(
+            "Authoritative commission source evidence was not found"
+        )
+    job = await session.scalar(
+        select(Job).where(
+            Job.company_id == company_id,
+            Job.branch_id == commission.branch_id,
+            Job.id == commission.job_id,
+        )
+    )
+    employee = await session.scalar(
+        select(Employee).where(
+            Employee.company_id == company_id,
+            Employee.id == commission.employee_id,
+        )
+    )
+    pay_period = await session.scalar(
+        select(PayPeriod).where(
+            PayPeriod.company_id == company_id,
+            PayPeriod.id == commission.pay_period_id,
+        )
+    )
+    if any(value is None for value in (job, employee, pay_period)):
+        raise AccountingNotFound(
+            "Commission source chain is incomplete or outside the tenant"
+        )
+    return commission_earning_fact(
+        commission=commission,
+        job=job,
+        employee=employee,
+        pay_period=pay_period,
+        event=event,
+    )
+
+
+# Keep the bounded source-posting contract concise while retaining the
+# implementation-specific alias for compatibility with existing callers.
+derive_commission_fact = derive_commission_earning_fact
 
 
 async def record_posted_source_receipt(

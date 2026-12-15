@@ -33,9 +33,12 @@ from app.accounting.posting.contracts import (
 from app.accounting.posting.rules import PostingRuleRegistry
 from app.accounting.posting.service import AutomatedPostingService
 from app.accounting.posting.source_facts import (
+    COMMISSION_EVENT_TYPE,
+    COMMISSION_SOURCE_TYPE,
     INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
     INVOICE_SOURCE_TYPE,
     MANUAL_PAYMENT_SOURCE_TYPE,
+    derive_commission_fact,
     derive_invoice_issued_fact,
     derive_manual_payment_fact,
     derive_material_issue_fact,
@@ -50,6 +53,7 @@ SOURCE_RULE_PAIRS = {
     (INVOICE_SOURCE_TYPE, "invoice.issued"),
     (MANUAL_PAYMENT_SOURCE_TYPE, "invoice.manual_payment_recorded"),
     (INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE, "inventory.material_issued"),
+    (COMMISSION_SOURCE_TYPE, COMMISSION_EVENT_TYPE),
 }
 
 
@@ -377,6 +381,13 @@ class SourcePostingAuthority:
                 issue_id=source_id,
                 source_event_id=source_event_id,
             )
+        elif source_type == COMMISSION_SOURCE_TYPE:
+            fact = await derive_commission_fact(
+                session,
+                company_id=preparer.company.id,
+                commission_id=source_id,
+                source_event_id=source_event_id,
+            )
         else:
             raise AccountingValidation("Source posting type is unsupported")
         if any(
@@ -691,6 +702,13 @@ class SourcePostingAuthority:
                 session,
                 company_id=company_id,
                 issue_id=source_id,
+                source_event_id=source_event_id,
+            )
+        if source_type == COMMISSION_SOURCE_TYPE:
+            return await derive_commission_fact(
+                session,
+                company_id=company_id,
+                commission_id=source_id,
                 source_event_id=source_event_id,
             )
         raise AccountingValidation("Source posting type is unsupported")

@@ -246,12 +246,12 @@ class AccountingSourcePostingRuleVersion(Base):
     __table_args__ = (
         CheckConstraint(
             "source_type IN ('invoice','invoice_manual_payment',"
-            "'inventory_material_issue')",
+            "'inventory_material_issue','payroll_commission_earning_authority')",
             name="ck_accounting_source_rule_source_type",
         ),
         CheckConstraint(
             "event_type IN ('invoice.issued','invoice.manual_payment_recorded',"
-            "'inventory.material_issued')",
+            "'inventory.material_issued','payroll.commission_earning_approved')",
             name="ck_accounting_source_rule_event_type",
         ),
         CheckConstraint(
@@ -259,7 +259,9 @@ class AccountingSourcePostingRuleVersion(Base):
             "(source_type = 'invoice_manual_payment' AND "
             "event_type = 'invoice.manual_payment_recorded') OR "
             "(source_type = 'inventory_material_issue' AND "
-            "event_type = 'inventory.material_issued')",
+            "event_type = 'inventory.material_issued') OR "
+            "(source_type = 'payroll_commission_earning_authority' AND "
+            "event_type = 'payroll.commission_earning_approved')",
             name="ck_accounting_source_rule_pair",
         ),
         CheckConstraint(

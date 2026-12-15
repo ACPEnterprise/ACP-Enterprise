@@ -6,9 +6,14 @@ from uuid import uuid4
 import pytest
 from app.accounting.errors import AccountingConflict, AccountingValidation
 from app.accounting.posting.source_facts import (
+    COMMISSION_COMPONENT,
+    COMMISSION_COMPONENT_LIABILITY,
+    COMMISSION_EVENT_TYPE,
+    COMMISSION_SOURCE_TYPE,
     INVENTORY_COMPONENT_ASSET,
     INVENTORY_COMPONENT_COGS,
     INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
+    commission_earning_fact,
     invoice_issued_fact,
     manual_payment_fact,
     material_issue_fact,
@@ -323,5 +328,147 @@ def test_material_issue_fact_rejects_missing_valuation_instead_of_zero() -> None
             allocation=allocation,
             movement=movement,
             job=job,
+            event=event,
+        )
+
+
+def commission_and_evidence():
+    company_id, branch_id = uuid4(), uuid4()
+    commission_id, job_id, employee_id, pay_period_id, event_id = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
+    commission = SimpleNamespace(
+        id=commission_id,
+        company_id=company_id,
+        branch_id=branch_id,
+        job_id=job_id,
+        employee_id=employee_id,
+        pay_period_id=pay_period_id,
+        amount=Decimal("125.50"),
+        currency="USD",
+        policy_version="commission-policy.v1",
+        evidence_digest="a" * 64,
+        request_digest="b" * 64,
+        status="approved",
+    )
+    job = SimpleNamespace(
+        id=job_id,
+        company_id=company_id,
+        branch_id=branch_id,
+        status="completed",
+    )
+    employee = SimpleNamespace(
+        id=employee_id,
+        company_id=company_id,
+        home_branch_id=branch_id,
+    )
+    pay_period = SimpleNamespace(
+        id=pay_period_id,
+        company_id=company_id,
+        period_start=date(2026, 12, 5),
+        period_end=date(2026, 12, 11),
+        processing_date=date(2026, 12, 11),
+        payday=date(2026, 12, 12),
+    )
+    event = SimpleNamespace(
+        id=event_id,
+        event_type=COMMISSION_EVENT_TYPE,
+        company_id=company_id,
+        branch_id=branch_id,
+        entity_type="payroll_commission_earning_authority",
+        entity_id=commission_id,
+        occurred_at=NOW,
+        payload={
+            "commission_id": str(commission_id),
+            "job_id": str(job_id),
+            "employee_id": str(employee_id),
+            "pay_period_id": str(pay_period_id),
+            "amount": "125.50",
+            "currency": "USD",
+            "policy_version": "commission-policy.v1",
+            "evidence_digest": "a" * 64,
+            "request_digest": "b" * 64,
+            "status": "approved",
+        },
+    )
+    return commission, job, employee, pay_period, event
+
+
+def test_commission_fact_uses_approved_tenant_bound_evidence() -> None:
+    commission, job, employee, pay_period, event = commission_and_evidence()
+
+    fact = commission_earning_fact(
+        commission=commission,
+        job=job,
+        employee=employee,
+        pay_period=pay_period,
+        event=event,
+    )
+
+    assert fact.source_type == COMMISSION_SOURCE_TYPE
+    assert fact.event_type == COMMISSION_EVENT_TYPE
+    assert fact.source_id == commission.id
+    assert fact.source_event_id == event.id
+    assert fact.effective_date == pay_period.period_end
+    assert fact.components == {
+        COMMISSION_COMPONENT: Decimal("125.50"),
+        COMMISSION_COMPONENT_LIABILITY: Decimal("125.50"),
+    }
+    assert fact.evidence_digest == commission.evidence_digest
+
+
+@pytest.mark.parametrize(
+    ("change", "expected_error"),
+    (
+        (lambda commission, job, employee, period, event: setattr(
+            commission, "status", "draft"
+        ), "approved commission"),
+        (lambda commission, job, employee, period, event: setattr(
+            job, "company_id", uuid4()
+        ), "company boundaries"),
+        (lambda commission, job, employee, period, event: setattr(
+            employee, "home_branch_id", uuid4()
+        ), "branch boundaries"),
+        (lambda commission, job, employee, period, event: setattr(
+            period, "id", uuid4()
+        ), "pay period"),
+        (lambda commission, job, employee, period, event: event.payload.__setitem__(
+            "evidence_digest", "c" * 64
+        ), "does not match"),
+        (lambda commission, job, employee, period, event: setattr(
+            job, "status", "in_progress"
+        ), "completed Job"),
+    ),
+)
+def test_commission_fact_rejects_unapproved_or_unbound_evidence(
+    change, expected_error
+) -> None:
+    commission, job, employee, period, event = commission_and_evidence()
+    change(commission, job, employee, period, event)
+
+    with pytest.raises((AccountingConflict, AccountingValidation), match=expected_error):
+        commission_earning_fact(
+            commission=commission,
+            job=job,
+            employee=employee,
+            pay_period=period,
+            event=event,
+        )
+
+
+def test_commission_fact_rejects_missing_or_zero_evidence_value() -> None:
+    commission, job, employee, period, event = commission_and_evidence()
+    commission.amount = Decimal(0)
+
+    with pytest.raises(AccountingValidation, match="must be positive"):
+        commission_earning_fact(
+            commission=commission,
+            job=job,
+            employee=employee,
+            pay_period=period,
             event=event,
         )
