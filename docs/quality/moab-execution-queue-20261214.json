@@ -1,14 +1,16 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-15T12:39:00-05:00",
+  "last_updated": "2026-12-15T11:45:53-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "remote_ref": "origin/review/moab-enterprise-989e89d0-20261214",
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "7865b6b01189681569b804c2e134f2e334f2e4a9",
+    "sha": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a",
+    "application_sha": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a",
+    "qualification_tooling_sha": "c6e65dc0d0e15a7c0f340a08eb390f9a90472117",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -17,7 +19,7 @@
     "golden_workflow_002_accounting": {"required": 100, "passed": 0, "status": "OPEN"},
     "daily_reconciliations": {"required": 30, "passed": 0, "status": "OPEN"},
     "payroll_cycles": {"required": 6, "passed": 0, "status": "OPEN"},
-    "commercial_onboarding": {"required": 10, "passed": 0, "status": "OPEN"},
+    "commercial_onboarding": {"required": 10, "passed": 10, "status": "PASS", "evidence": "docs/quality/commercial-onboarding-qualification-20261215-a867a0a4/aggregate.json", "aggregate_sha256": "9a47dbb4c7f658b57874481fd0c7d8369d26eb6675df50c2f23f059b0856695f", "candidate": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a", "note": "Exact successor rerun passed after per-tenant Compose cleanup was added to bound resources; application candidate and qualification tooling are tracked separately."},
     "beacon_luminary_lia": {"required": "complete", "passed": false, "status": "OPEN"},
     "desktop_mobile": {"required": "complete", "passed": false, "status": "OPEN"},
     "enterprise_browser_coverage": {"required": "exhaustive", "passed": false, "status": "OPEN"},
@@ -25,6 +27,73 @@
     "unexplained_financial_variance": {"required": "0.00", "observed": null, "status": "OPEN"}
   },
   "evidence": [
+    {
+      "id": "browser-launch-exact-successor-20261215-311dd588",
+      "candidate": "311dd5887f16ad497df8ec2f2a79d38eb6277b66",
+      "result": "PASS_100_PLUS_4_BROWSER_LAUNCHES",
+      "details": "Exact successor rerun passed 100 sequential and 4 concurrent disposable Chromium launches, 104 unique loopback ports, zero collisions, mock keychain isolation, no personal profile/cookies, and zero active qualification browsers after cleanup. Evidence: docs/quality/browser-launch-qualification-20261215-311dd588.json."
+    },
+    {
+      "id": "browser-launch-exact-successor-20261215-a867a0a4",
+      "candidate": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a",
+      "result": "PASS_100_PLUS_4_BROWSER_LAUNCHES",
+      "details": "Exact current successor rerun passed 100 sequential and 4 concurrent disposable Chromium launches, 104 unique loopback ports, zero collisions, mock-keychain/basic-password-store isolation, no personal profile/cookies, and cleanup. Evidence: docs/quality/browser-launch-qualification-20261215-a867a0a4.json."
+    },
+    {
+      "id": "commercial-onboarding-10-tenants-20261215-311dd588",
+      "candidate": "311dd5887f16ad497df8ec2f2a79d38eb6277b66",
+      "result": "PASS_10_OF_10_AUTHENTICATED_BROWSER_ONBOARDINGS",
+      "details": "Ten separate disposable synthetic Compose tenants completed the rendered authenticated onboarding workflow, including company setup, systems selection, import-progress review, exception review, readiness, and persisted draft readback. Aggregate receipt: docs/quality/commercial-onboarding-qualification-20261215/aggregate.json; aggregate SHA-256 03b5d370b4d7c0d8878a78af8b614ce69a819a4bf6c8907b1a7e59fa5706663a. All ten receipts are PASS and bound to the exact candidate SHA."
+    },
+    {
+      "id": "commercial-onboarding-10-tenants-20261215-a867a0a4",
+      "candidate": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a",
+      "result": "PASS_10_OF_10_AUTHENTICATED_BROWSER_ONBOARDINGS",
+      "details": "Ten separate disposable synthetic Compose tenants completed the rendered authenticated onboarding workflow, including company setup, systems selection, import-progress review, exception review, readiness, and persisted draft readback. Per-tenant Compose cleanup was applied after each scenario to prevent resource exhaustion. Aggregate receipt: docs/quality/commercial-onboarding-qualification-20261215-a867a0a4/aggregate.json; aggregate SHA-256 9a47dbb4c7f658b57874481fd0c7d8369d26eb6675df50c2f23f059b0856695f. All ten receipts are PASS."
+    },
+    {
+      "id": "commercial-onboarding-runner-cleanup-20261215",
+      "application_candidate": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a",
+      "tooling_candidate": "c6e65dc0d0e15a7c0f340a08eb390f9a90472117",
+      "result": "PASS_TOOLING_CORRECTION",
+      "details": "The qualification runner now removes each completed disposable Compose tenant immediately after its PASS receipt, bounding resources across the ten-scenario campaign. The exact application candidate remains unchanged; tooling is tracked separately."
+    },
+    {
+      "id": "protected-smoke-application-integration-20261215-a867a0a4",
+      "candidate": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a",
+      "result": "PASS_DISPOSABLE_RUNTIME",
+      "details": "A disposable Compose runtime on isolated host ports 15482/18191 passed the actual frontend-to-backend path using http://frontend, authentication, authorization, tenant isolation, session lifecycle, acceptance-reader revoke, runtime least privilege/forced RLS, backend smoke/import, backup and isolated restore of 446 public tables, and application integration. The first attempt hit an already-allocated host port before startup and was not treated as a qualification result. Evidence: docs/quality/protected-smoke-application-integration-20261215-a867a0a4.json."
+    },
+    {
+      "id": "composite-golden-harness-20261215-a867a0a4",
+      "candidate": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a",
+      "result": "QUALIFIED_TOOLING_NO_GATE_CREDIT",
+      "details": "Composite harness binds rendered CSR/customer/location/booking/dispatch mutations to the existing technician/revenue browser flow, preserves scenario dimensions and exact serving SHA, and fails closed without gate credit. Contract tests 5/5, frontend customer/dispatch/estimate/invoice tests 57/57, syntax/compile/diff checks pass. Changed in commit a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a."
+    },
+    {
+      "id": "browser-launch-shared-isolation-20261215-2d760bdc",
+      "candidate": "2d760bdc8f3fc4c8fabb997710843a3ff7779825",
+      "result": "PASS_100_PLUS_4_BROWSER_LAUNCHES",
+      "details": "The shared credential-isolation helper now supplies --use-mock-keychain on macOS and --password-store=basic on Linux to the Playwright CSR/dispatch path as well as direct Chromium launchers. Exact-SHA rerun passed 100 sequential and 4 concurrent launches, 104 unique loopback ports, zero collisions, no personal profile/cookies, and zero active qualification browsers after cleanup. Evidence: docs/quality/browser-launch-qualification-20261215-2d760bdc.json."
+    },
+    {
+      "id": "browser-process-audit-20261215-2d760bdc",
+      "candidate": "2d760bdc8f3fc4c8fabb997710843a3ff7779825",
+      "result": "PINNED_CHROMIUM_NO_LIVE_KEYCHAIN_REQUEST",
+      "details": "Controlled process-tree audit identified the pinned Playwright Chromium child launched by the Node qualification runner, not the owner's Chrome profile. The executable, parent relationship, loopback debugging policy and disposable profile are recorded. No securityd matching event or keychain item access occurred, so no secret item was identified or exposed. Evidence: docs/quality/browser-process-audit-20261215-2d760bdc.json."
+    },
+    {
+      "id": "csr-dispatch-rendered-qualification-20261215-f441d606",
+      "candidate": "f441d6064269465fe606d2837301cd5df0c9874f",
+      "result": "PASS_RENDERED_CSR_DISPATCH",
+      "details": "The disposable authenticated browser runner completed new customer and service-location intake, appointment booking, draft job creation, job activation, dispatch-board readback, technician assignment, owner customer/job readback, and technician itinerary readback. Receipt: docs/quality/csr-dispatch-browser-qualification-20261215-f441d606.json. This closes the previously missing rendered CSR/booking/dispatch evidence for one scenario; the 100-scenario Golden campaign still requires the same UI path per scenario before its gate can be credited."
+    },
+    {
+      "id": "browser-infrastructure-and-golden-campaign-20261215-96a26577",
+      "candidate": "96a2657794a7abc3af3deb82c085a4dbf99984cf",
+      "result": "PASS_TOOLING_AND_SYNTHETIC_CAMPAIGN",
+      "details": "Shared disposable Chromium launch qualification passed 100 sequential and 4 concurrent launches with 104 unique loopback debugging ports and zero collisions. The exact successor candidate then produced 100/100 rendered Golden Workflow receipts and 100/100 post-browser accounting logs with PASS status. This is synthetic engineering qualification evidence; enterprise acceptance gates remain open pending independent exact-SHA review and the remaining MOAB matrices."
+    },
     {
       "id": "browser-launch-infrastructure-live-rerun-20261215-e5cf723a",
       "candidate": "e5cf723a7f42d216780984100a8dcb6b880df680",
