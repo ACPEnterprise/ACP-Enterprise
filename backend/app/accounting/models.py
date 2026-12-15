@@ -159,6 +159,86 @@ class AccountSourceIdentity(Base):
     )
 
 
+class AccountingSourcePostingReceipt(Base):
+    """Append-only receipt binding a governed source fact to a posted journal."""
+
+    __tablename__ = "accounting_source_posting_receipts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "branch_id"],
+            ["branches.company_id", "branches.id"],
+            name="fk_accounting_source_receipts_branch",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "status IN ('posted','reversed','reconciliation_required')",
+            name="ck_accounting_source_receipts_status",
+        ),
+        CheckConstraint(
+            "source_digest ~ '^[0-9a-f]{64}$'",
+            name="ck_accounting_source_receipts_source_digest",
+        ),
+        CheckConstraint(
+            "fact_digest ~ '^[0-9a-f]{64}$'",
+            name="ck_accounting_source_receipts_fact_digest",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "source_identity",
+            name="uq_accounting_source_receipts_identity",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "source_type",
+            "source_id",
+            "source_event_id",
+            name="uq_accounting_source_receipts_source",
+        ),
+        UniqueConstraint(
+            "company_id", "journal_id", name="uq_accounting_source_receipts_journal"
+        ),
+        Index(
+            "ix_accounting_source_receipts_source",
+            "company_id",
+            "source_type",
+            "source_id",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    branch_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    source_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    source_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    source_event_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    source_identity: Mapped[str] = mapped_column(String(256), nullable=False)
+    source_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    fact_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    posting_rule_version: Mapped[str] = mapped_column(String(80), nullable=False)
+    journal_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("accounting_journals.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    journal_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    effective_date: Mapped[date] = mapped_column(Date, nullable=False)
+    posted_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    recorded_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
 class BankAccount(Base):
     """Provider-neutral bank identity mapped to one Accounting cash account."""
 
