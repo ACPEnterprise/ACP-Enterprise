@@ -1827,7 +1827,13 @@ def accounting_source_posting_flow(
                     "effective_from": date.today().isoformat(),
                     "source_system": "acceptance",
                     "source_company_id": company_id,
-                    "source_account_id": f"acceptance-{key}",
+                    # A disposable qualification run may reuse a database whose
+                    # synthetic source identities were restored from an earlier
+                    # attempt.  Scope the harness identity to this account's
+                    # generated code so a retry cannot collide with a prior
+                    # synthetic source identity.  Production/provider source
+                    # identities remain deterministic and are not changed here.
+                    "source_account_id": f"acceptance-{key}-{code}",
                     "source_code": code,
                     "source_type": "synthetic_acceptance",
                     "source_checksum": digest({"company_id": company_id, "key": key}),
