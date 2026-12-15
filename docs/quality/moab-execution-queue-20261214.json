@@ -170,6 +170,12 @@
       "details": "Browser qualification now performs an explicit final in-page refresh rotation and writes only that successor token to protected custody, preventing stale asynchronous response handlers from handing the API runner a replayed token. Frozen review candidate remains unchanged."
     },
     {
+      "id": "golden-workflow-rendered-campaign-20261215",
+      "candidate": "c808fa245d623d8a07ccb64577ec7e5a0e610584",
+      "result": "PASS_NO_GATE_CREDIT",
+      "details": "Exact-SHA rendered browser campaign completed 100/100 with 100 PASS receipts and rendered UI verification. All 100 governing Golden API receipts remain GAP (setup-only accounting contract), so Golden #001 and #002 acceptance gates remain open. Aggregate: docs/quality/golden-workflow-campaign-20261214-session-custody-successor-3/golden-workflow-qualification.json; manifest SHA-256 62d5a35fa8a02cde5b43406c2ed854b620a2f74f5fb8434ae57c1673fc623a70."
+    },
+    {
       "id": "browser-launch-infrastructure-successor-20261214",
       "candidate": "f13e03d36d3cc2464710c5f23890f066cd70355f",
       "result": "PASS",
@@ -178,7 +184,7 @@
   ],
   "next_actions": [
     "Complete the running exact-SHA 100-scenario rendered campaign against successor c808fa245d623d8a07ccb64577ec7e5a0e610584; preserve any failed scenario as no-credit evidence",
-    "Resolve the declared Golden API GAP contract and independently establish accounting evidence before crediting Golden #001 or #002",
+    "Resolve the declared Golden API GAP contract and independently establish accounting evidence before crediting Golden #001 or #002; preserve the 100/100 rendered campaign as separate no-credit evidence",
     "Run accounting reconciliation immediately against the 100 rendered operational receipts once the governing accounting contract is available",
     "Expand only after the first workflow passes to the 100-scenario campaign, 30-day reconciliation and six payroll cycles",
     "Complete authenticated intelligence and ten-company onboarding browser evidence",
