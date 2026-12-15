@@ -225,6 +225,14 @@ def validate_golden_receipt(path: Path, expected_sha: str, scenario: Scenario) -
         raise QualificationFailure("Golden API receipt scenario ID does not match the manifest")
     if receipt.get("synthetic_only") is not True:
         raise QualificationFailure("Golden API receipt is not synthetic-only")
+    accounting = receipt.get("accounting_source_posting")
+    if not isinstance(accounting, dict) or accounting.get("status") != "PASS":
+        raise QualificationFailure("Golden #002 accounting source-posting receipt is missing or not PASS")
+    for field in ("invoice_receipt_id", "payment_receipt_id", "material_receipt_id", "labor_receipt_id"):
+        if not isinstance(accounting.get(field), str) or not accounting[field]:
+            raise QualificationFailure(f"Golden #002 accounting receipt lacks {field}")
+    if accounting.get("unexplained_variance") != "0.00":
+        raise QualificationFailure("Golden #002 accounting receipt has unexplained variance")
     return receipt
 
 
