@@ -54,6 +54,8 @@ let sequence = 0;
 const pending = new Map();
 let lastApiFailure = null;
 let lastApiRequest = null;
+const requestMetadata = new Map();
+const networkFailures = [];
 let loginRateLimitRetryAt = 0;
 let inventoryIssueId = null;
 let paymentId = null;
@@ -243,9 +245,29 @@ try {
     const message = JSON.parse(event.data);
     if (message.method === "Network.requestWillBeSent") {
       const request = message.params?.request;
+      if (message.params?.requestId && request?.url) {
+        requestMetadata.set(message.params.requestId, {
+          method: request.method,
+          url: request.url,
+        });
+      }
       if (request?.url?.includes("/api/v1/timekeeping/me/job-clock") && request.method === "POST") {
         lastApiRequest = { url: request.url, postData: request.postData ?? null };
       }
+    }
+    if (message.method === "Network.loadingFailed") {
+      const requestId = message.params?.requestId;
+      const metadata = requestMetadata.get(requestId) ?? {};
+      networkFailures.push({
+        request_id: requestId ?? null,
+        method: metadata.method ?? null,
+        url: metadata.url ?? null,
+        error_text: message.params?.errorText ?? null,
+        canceled: message.params?.canceled === true,
+        blocked_reason: message.params?.blockedReason ?? null,
+        type: message.params?.type ?? null,
+      });
+      if (networkFailures.length > 100) networkFailures.shift();
     }
     if (message.method === "Network.responseReceived") {
       const response = message.params?.response;
@@ -460,6 +482,7 @@ try {
     invoice_id: invoiceId,
     payment_id: paymentId,
     inventory_issue_id: inventoryIssueId,
+    network_failures: networkFailures,
     screenshots: artifacts,
     initial_text_length: initial.length,
   };
