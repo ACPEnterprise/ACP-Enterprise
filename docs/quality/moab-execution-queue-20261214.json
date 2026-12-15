@@ -1,7 +1,7 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-15T11:28:00-05:00",
+  "last_updated": "2026-12-15T12:04:00-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "remote_ref": "origin/review/moab-enterprise-989e89d0-20261214",
@@ -25,6 +25,12 @@
     "unexplained_financial_variance": {"required": "0.00", "observed": null, "status": "OPEN"}
   },
   "evidence": [
+    {
+      "id": "browser-launch-infrastructure-live-rerun-20261215-e5cf723a",
+      "candidate": "e5cf723a7f42d216780984100a8dcb6b880df680",
+      "result": "PASS_TOOLING_AND_PROTECTED_SMOKE",
+      "details": "Live rerun passed 100 sequential and 4 concurrent disposable Chromium launches with --use-mock-keychain on macOS, Linux basic password-store configuration, isolated profiles, loopback-only debugging, private Playwright pipe, bounded redacted diagnostics, 104 unique ports and zero collisions. The same disposable Compose runtime passed frontend-to-backend protected smoke, authentication, authorization, tenant isolation, session lifecycle, least-privilege/RLS, backup/isolated restore of 445 public tables, and application integration. Evidence: docs/quality/browser-launch-qualification-20261215-e5cf723a.json. No production or frozen-candidate mutation occurred."
+    },
     {
       "id": "controlled-successor-local-qualification",
       "candidate": "989e89d08046083067fc345862a124b8ba5557bb",
