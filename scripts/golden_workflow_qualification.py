@@ -312,6 +312,11 @@ def run_harness(
         technician_credentials = scenario_dir / "technician-credentials.json"
         browser_receipt = scenario_dir / "rendered-browser-receipt.json"
         try:
+            api_env = _scenario_environment(os.environ, scenario)
+            # Leave governed material issuance for the rendered technician
+            # workflow; the API phase must only create the reservation and
+            # allocation that the UI is expected to issue.
+            api_env["GOLDEN_BROWSER_ACCEPTANCE"] = "true"
             api_status = _run(
                 api_command(
                     python_executable=python_executable, repo_root=repo_root,
@@ -319,7 +324,7 @@ def run_harness(
                     receipt=api_receipt, golden_receipt=golden_receipt,
                     technician_credentials=technician_credentials,
                 ),
-                env=_scenario_environment(os.environ, scenario), log_path=scenario_dir / "application-api.log",
+                env=api_env, log_path=scenario_dir / "application-api.log",
             )
             if api_status != 0:
                 raise QualificationFailure(f"API setup failed with exit code {api_status}")
