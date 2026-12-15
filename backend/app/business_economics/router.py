@@ -45,6 +45,13 @@ from app.platform.reliability.failures import ClientRecovery, FailureCode, SafeF
 from .break_even_readiness import break_even_input_contract
 from .capability_readiness import capability_readiness_matrix
 from .cash_operational_service import CashOperationalEconomicsService
+from .job_profitability_admission import (
+    JobProfitabilityAdmissionError,
+    JobProfitabilityAdmissionPayload,
+    JobProfitabilityAdmissionRejected,
+    JobProfitabilityAdmissionService,
+    JobProfitabilityJobNotFound,
+)
 from .job_profitability_report import (
     JobProfitabilityEvidenceConflict,
     JobProfitabilityEvidenceUnavailable,
@@ -59,6 +66,8 @@ from .owner_intelligence import (
     OwnerQuestion,
 )
 from .policy_administration import EconomicsPolicyAdministrationService
+from .profitability_admission import ProfitabilityAdmissionError
+from .profitability_persistence import ProfitabilityPersistenceError
 from .result_history import EconomicsResultHistoryError, EconomicsResultHistoryService
 from .source_completeness import source_completeness_matrix
 from .workspace import EconomicsWorkspaceService
@@ -96,6 +105,10 @@ OperationalSourceReader = Annotated[
             AccountingPermission.REPORT_READ,
         )
     ),
+]
+Executor = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(EconomicsPolicyPermission.MEASUREMENT_EXECUTE)),
 ]
 
 
@@ -337,6 +350,61 @@ async def job_profitability_report(
         )
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_ENTITY, failure.detail()
+        ) from error
+
+
+@router.post(
+    "/jobs/{job_id}/profitability/admit",
+    response_model=dict[str, object],
+    status_code=status.HTTP_201_CREATED,
+)
+async def admit_job_profitability(
+    job_id: UUID,
+    payload: JobProfitabilityAdmissionPayload,
+    session: Session,
+    context: Executor,
+) -> dict[str, object]:
+    """Admit and persist one sealed, tenant-bound job profitability result."""
+    try:
+        return await JobProfitabilityAdmissionService().admit_and_persist(
+            session,
+            context=context,
+            job_id=job_id,
+            payload=payload,
+        )
+    except JobProfitabilityJobNotFound as error:
+        raise HTTPException(
+            status.HTTP_404_NOT_FOUND,
+            "The requested job was not found in the authorized company scope.",
+        ) from error
+    except JobProfitabilityAdmissionRejected as error:
+        admission = error.admission
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            {
+                "message": "Job profitability evidence was not admitted.",
+                "admission_state": admission.state.value,
+                "rejection_reasons": admission.rejection_reasons,
+                "blocking_components": [
+                    item.value for item in admission.blocking_components
+                ],
+                "authority_limitations": admission.authority_limitations,
+            },
+        ) from error
+    except JobProfitabilityAdmissionError as error:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Job profitability admission requires correction.",
+        ) from error
+    except (ProfitabilityAdmissionError, ProfitabilityPersistenceError) as error:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Job profitability evidence cannot become an admitted result.",
+        ) from error
+    except ValueError as error:
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY,
+            "Job profitability calculation requires correction.",
         ) from error
 
 

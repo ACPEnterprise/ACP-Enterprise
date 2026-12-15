@@ -130,6 +130,8 @@ class CommissionEarningService:
         )
         if job is None:
             raise CommissionNotFound("job evidence was not found")
+        if not context.can_access_branch(job.branch_id):
+            raise CommissionNotFound("job evidence was not found")
         if job.status != "completed":
             raise CommissionError("completed job evidence is required")
         employee = await session.scalar(
@@ -217,6 +219,8 @@ class CommissionEarningService:
         )
         if value is None:
             raise CommissionNotFound("commission earning was not found")
+        if not context.can_access_branch(value.branch_id):
+            raise CommissionNotFound("commission earning was not found")
         if value.status == "approved":
             return value
         if value.created_by_user_id == context.user.id:
@@ -254,6 +258,8 @@ class CommissionEarningService:
             )
         )
         if value is None:
+            raise CommissionNotFound("commission earning was not found")
+        if not context.can_access_branch(value.branch_id):
             raise CommissionNotFound("commission earning was not found")
         return value
 

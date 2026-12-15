@@ -161,10 +161,16 @@ async def approve_commission(
 async def list_commissions(
     context: Read, session: Session
 ) -> tuple[CommissionEarningView, ...]:
+    branch_ids = tuple(context.authorized_branch_ids)
+    if not branch_ids:
+        return ()
     values = (
         await session.scalars(
             select(CommissionEarningAuthority)
-            .where(CommissionEarningAuthority.company_id == context.company.id)
+            .where(
+                CommissionEarningAuthority.company_id == context.company.id,
+                CommissionEarningAuthority.branch_id.in_(branch_ids),
+            )
             .order_by(
                 CommissionEarningAuthority.created_at, CommissionEarningAuthority.id
             )

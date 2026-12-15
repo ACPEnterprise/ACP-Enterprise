@@ -16,7 +16,9 @@ from app.payroll.contracts import PayrollConflictError
 
 def _context(company_id, user_id):
     return SimpleNamespace(
-        company=SimpleNamespace(id=company_id), user=SimpleNamespace(id=user_id)
+        company=SimpleNamespace(id=company_id),
+        user=SimpleNamespace(id=user_id),
+        can_access_branch=lambda _branch_id: True,
     )
 
 
@@ -93,6 +95,7 @@ async def test_approval_requires_a_different_authorized_actor() -> None:
     commission = SimpleNamespace(
         id=uuid4(),
         company_id=company_id,
+        branch_id=uuid4(),
         status="draft",
         created_by_user_id=creator_id,
         request_digest="b" * 64,
