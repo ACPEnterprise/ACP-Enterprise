@@ -126,7 +126,7 @@ def golden_workflow_flow(
         is the next legitimate step.  Derive the next timestamp from the
         returned record without weakening the server-side validation.
         """
-        candidate = datetime.now(timezone.utc)
+        candidate = datetime.now(timezone.utc) + timedelta(seconds=1)
         raw_updated_at = record.get("updated_at")
         if isinstance(raw_updated_at, str):
             try:
@@ -380,6 +380,45 @@ def golden_workflow_flow(
     if str(assignment.get("primary_employee_id")) != employee_id:
         raise AcceptanceFailure("Golden converted Job assignment did not preserve technician identity")
 
+    # The field workflow requires technician arrival evidence before work may
+    # start. Exercise the same two authenticated mobile actions as the
+    # rendered technician UI instead of bypassing the execution guard.
+    _, en_route_assignment = request(
+        base_url,
+        "POST",
+        f"/api/v1/dispatch/appointments/{appointment_id}/assignment/arrival",
+        token=technician_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "state": "en_route",
+            "expected_version": int(assignment["version"]),
+            "idempotency_key": f"golden-arrival-en-route-{suffix}",
+        },
+        expected={200},
+    )
+    _, arrived_assignment = request(
+        base_url,
+        "POST",
+        f"/api/v1/dispatch/appointments/{appointment_id}/assignment/arrival",
+        token=technician_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "state": "arrived",
+            "expected_version": int(en_route_assignment["version"]),
+            "idempotency_key": f"golden-arrival-arrived-{suffix}",
+        },
+        expected={200},
+    )
+    if arrived_assignment.get("arrival_state") != "arrived":
+        raise AcceptanceFailure("Golden technician arrival evidence was not persisted")
+    checks["technician_arrival_evidence"] = {
+        "status": "PASS",
+        "en_route_version": int(en_route_assignment["version"]),
+        "arrived_version": int(arrived_assignment["version"]),
+    }
+
     _, item = request(
         base_url,
         "PUT",
@@ -582,6 +621,183 @@ def golden_workflow_flow(
         "job_id": job_id,
     }
 
+    # Complete the same governed Job before creating the source-backed invoice.
+    # This keeps the Golden workflow on the normal customer-to-cash lifecycle;
+    # no invoice or payment identifier is synthesized for reconciliation.
+    _, current_job = request(
+        base_url,
+        "GET",
+        f"/api/v1/jobs/{job_id}",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    if not isinstance(current_job, dict):
+        raise AcceptanceFailure("Golden Job readback before completion was unavailable")
+    persisted_status = str(current_job.get("status", ""))
+    if persisted_status == "ready":
+        _, started_job = request(
+            base_url,
+            "POST",
+            f"/api/v1/jobs/{job_id}/start",
+            token=technician_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": int(current_job["concurrency_version"])},
+            expected={200},
+        )
+    elif persisted_status == "in_progress":
+        started_job = current_job
+    elif persisted_status == "completed":
+        started_job = current_job
+    else:
+        raise AcceptanceFailure(
+            f"Golden Job cannot enter completion from persisted status {persisted_status!r}"
+        )
+    if str(started_job.get("status", "")) == "completed":
+        completed_job = started_job
+    else:
+        _, field_state = request(
+            base_url,
+            "GET",
+            f"/api/v1/technician/jobs/{job_id}",
+            token=technician_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+        if not isinstance(field_state, dict):
+            raise AcceptanceFailure("Golden field state was unavailable before completion")
+        _, noted_state = request(
+            base_url,
+            "POST",
+            f"/api/v1/technician/jobs/{job_id}/notes",
+            token=technician_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "note_type": "work_performed",
+                "content": "Synthetic Golden Workflow work completed; material installed and tested.",
+                "idempotency_key": f"golden-work-summary-{suffix}",
+                "expected_job_version": int(field_state["job_version"]),
+                "expected_assignment_version": int(field_state["assignment_version"]),
+            },
+            expected={200},
+        )
+        _, approved_state = request(
+            base_url,
+            "POST",
+            f"/api/v1/technician/jobs/{job_id}/customer-approval",
+            token=technician_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "disposition": "approved",
+                "customer_name": "Synthetic Golden Workflow Customer",
+                "reason": None,
+                "idempotency_key": f"golden-customer-disposition-{suffix}",
+                "expected_job_version": int(noted_state["job_version"]),
+                "expected_assignment_version": int(noted_state["assignment_version"]),
+            },
+            expected={200},
+        )
+        if not approved_state.get("completion_ready"):
+            raise AcceptanceFailure(
+                "Golden field completion remained blocked after technician evidence"
+            )
+        _, completed_job = request(
+            base_url,
+            "POST",
+            f"/api/v1/jobs/{job_id}/complete",
+            token=technician_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": int(approved_state["job_version"])},
+            expected={200},
+        )
+    if not isinstance(completed_job, dict) or completed_job.get("status") != "completed":
+        raise AcceptanceFailure("Golden Job did not complete before invoicing")
+
+    _, golden_invoice = request(
+        base_url,
+        "POST",
+        "/api/v1/invoices",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "estimate_id": str(estimate["id"]),
+            "job_id": job_id,
+            "due_date": (now.date() + timedelta(days=30)).isoformat(),
+            "terms": "Net 30 — synthetic Golden Workflow terms",
+            "idempotency_key": f"golden-invoice-{suffix}",
+        },
+        expected={201},
+    )
+    _, golden_invoice = request(
+        base_url,
+        "POST",
+        f"/api/v1/invoices/{golden_invoice['id']}/issue",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "expected_version": int(golden_invoice["version"]),
+            "idempotency_key": f"golden-invoice-issue-{suffix}",
+            "occurred_at": now.isoformat(),
+        },
+        expected={200},
+    )
+    if not isinstance(golden_invoice, dict) or golden_invoice.get("status") not in {
+        "issued", "partially_paid", "paid"
+    }:
+        raise AcceptanceFailure("Golden Invoice did not issue with an authoritative status")
+    _, golden_invoice = request(
+        base_url,
+        "GET",
+        f"/api/v1/invoices/{golden_invoice['id']}",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        expected={200},
+    )
+    golden_total = Decimal(str(golden_invoice["total_amount"]))
+    _, golden_payment = request(
+        base_url,
+        "POST",
+        f"/api/v1/invoices/{golden_invoice['id']}/manual-payments",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "branch_id": branch_id,
+            "expected_version": int(golden_invoice["version"]),
+            "idempotency_key": f"golden-payment-{suffix}",
+            "occurred_at": now.isoformat(),
+            "amount": str(golden_total),
+            "payment_method": "cash",
+            "reference": f"GOLDEN CASH {suffix[-6:]}",
+        },
+        expected={201},
+    )
+    payment_record = golden_payment.get("payment") if isinstance(golden_payment, dict) else None
+    if not isinstance(payment_record, dict):
+        payment_record = golden_payment
+    if not isinstance(payment_record, dict) or not payment_record.get("id"):
+        raise AcceptanceFailure("Golden payment receipt was not persisted")
+    checks["source_backed_invoice_payment"] = {
+        "status": "PASS",
+        "invoice_id": str(golden_invoice["id"]),
+        "payment_id": str(payment_record["id"]),
+        "invoice_total": str(golden_total),
+        "payment_amount": str(golden_total),
+        "settlement_state": payment_record.get("settlement_state"),
+        "accounting_state": payment_record.get("accounting_state"),
+    }
+
     compensation_type = (
         "salaried"
         if dimensions.get("compensation") == "salary_nonexempt"
@@ -701,6 +917,8 @@ def golden_workflow_flow(
         "synthetic_only": True,
         "job_id": job_id,
         "appointment_id": appointment_id,
+        "invoice_id": str(golden_invoice["id"]),
+        "payment_id": str(payment_record["id"]),
         "scenario_id": scenario_id or None,
         "scenario_dimensions": dimensions,
         "checks": checks,
@@ -918,7 +1136,10 @@ def revenue_cycle_flow(
 
     def next_lifecycle_at(record: dict[str, object]) -> str:
         nonlocal lifecycle_at
-        candidate = max(lifecycle_at + timedelta(seconds=1), datetime.now(timezone.utc))
+        candidate = max(
+            lifecycle_at + timedelta(seconds=1),
+            datetime.now(timezone.utc) + timedelta(seconds=1),
+        )
         raw_updated_at = record.get("updated_at")
         if isinstance(raw_updated_at, str):
             try:
