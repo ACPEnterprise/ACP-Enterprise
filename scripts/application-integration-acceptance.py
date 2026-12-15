@@ -100,6 +100,13 @@ def request(
     return status, value
 
 
+def digest(document: object) -> str:
+    """Return a stable SHA-256 digest for sealed synthetic evidence."""
+    return hashlib.sha256(
+        json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
 def golden_workflow_flow(
     base_url: str,
     *,
