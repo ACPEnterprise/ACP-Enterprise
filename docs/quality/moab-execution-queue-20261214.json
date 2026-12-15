@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "c808fa245d623d8a07ccb64577ec7e5a0e610584",
+    "sha": "0c8f627a6fe9ca2f54ba9aa157a338e93e015e4a",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -186,6 +186,12 @@
       "candidate": "384a4f10",
       "result": "CORRECTED_FOCUSED_PASS",
       "details": "Protected runtime smoke now receives SMOKE_BASE_URL=http://frontend inside the backend container, exercising the frontend-to-backend network path instead of backend loopback. Focused release tests passed 18/18. No production runtime was changed. Durable live launcher evidence: docs/quality/browser-launch-qualification-20261215-live.json."
+    },
+    {
+      "id": "accounting-finance-approval-separation-20261215",
+      "candidate": "0c8f627a6fe9ca2f54ba9aa157a338e93e015e4a",
+      "result": "FOCUSED_PASS_SUCCESSOR_OPEN",
+      "details": "Journal approval now requires COMPANY_ACCOUNTING_FINANCE_APPROVE in the backend and frontend; posting remains separately gated by JOURNAL_POST. AccountingRoute focused tests passed 3/3 and router compilation passed. Full exact-SHA workflow qualification remains open."
     }
   ],
   "next_actions": [
