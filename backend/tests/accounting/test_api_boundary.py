@@ -79,6 +79,8 @@ def test_accounting_api_is_company_authenticated_and_bounded() -> None:
         "/api/v1/accounting/periods/{period_id}/reopen-request",
         "/api/v1/accounting/periods/{period_id}/reopen-approval",
         "/api/v1/accounting/journals",
+        "/api/v1/accounting/source-postings/prepare",
+        "/api/v1/accounting/source-postings/finalize",
         "/api/v1/accounting/journals/{journal_id}/prepare",
         "/api/v1/accounting/journals/{journal_id}",
         "/api/v1/accounting/journals/{journal_id}/approve",

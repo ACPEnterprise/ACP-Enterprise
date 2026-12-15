@@ -538,9 +538,16 @@ async def finalize_source_posting(
         return {
             "id": str(receipt.id),
             "company_id": str(receipt.company_id),
+            "branch_id": str(receipt.branch_id),
+            "source_event_id": str(receipt.source_event_id),
+            "source_type": receipt.source_type,
+            "source_id": str(receipt.source_id),
             "source_identity": receipt.source_identity,
             "journal_id": str(receipt.journal_id),
             "journal_version": receipt.journal_version,
+            "policy_version": receipt.policy_version,
+            "effective_date": receipt.effective_date.isoformat(),
+            "posted_at": receipt.posted_at.isoformat(),
             "status": receipt.status,
         }
     except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:

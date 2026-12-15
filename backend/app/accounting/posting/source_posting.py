@@ -481,6 +481,8 @@ class SourcePostingAuthority:
             source_id=source_id,
             source_event_id=source_event_id,
         )
+        if fact.branch_id is not None and not context.can_access_branch(fact.branch_id):
+            raise AccountingConflict("Source branch is outside the authenticated scope")
         journal = await accounting_repository.journal(
             session, context.company.id, journal_id
         )
