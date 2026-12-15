@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "a612c3e2bef4722f55ede992c1c3c150edcdbeef",
+    "sha": "187bfed04d0c93dc1282cdd26df20aabcfddea26",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -312,6 +312,12 @@
       "candidate": "a612c3e2bef4722f55ede992c1c3c150edcdbeef",
       "result": "PASS",
       "details": "Exact-successor rerun passed 100 sequential and 4 concurrent disposable Chromium launches with mock keychain, Linux basic password-store configuration, loopback-only debugging, 104 unique debugging ports, zero collisions, isolated synthetic profiles, and no personal profile/cookie use. Evidence: docs/quality/browser-launch-qualification-20261215-a612c3e2.json. Historical Keychain requester attribution remains unavailable because no matching active browser/securityd event was present; no Keychain item was read or modified."
+    },
+    {
+      "id": "accounting-source-rule-authority-20261215-187bfed0",
+      "candidate": "187bfed04d0c93dc1282cdd26df20aabcfddea26",
+      "result": "IMPLEMENTED_FOCUSED_PASS",
+      "details": "Added company-scoped source-posting rule create/list endpoints and a separately authorized approval endpoint. Rules remain draft until an independent finance approver approves them; source posting remains fail-closed and no financial or external mutation was performed. Focused accounting boundary and source-posting suites passed 22/22."
     }
   ],
   "next_actions": [
