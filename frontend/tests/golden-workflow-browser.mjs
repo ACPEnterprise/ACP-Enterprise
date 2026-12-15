@@ -58,6 +58,9 @@ let lastApiRequest = null;
 let loginRateLimitRetryAt = 0;
 let inventoryIssueId = null;
 let paymentId = null;
+let ownerSessionRestored = false;
+let ownerSessionPath = null;
+let ownerRefreshObserved = false;
 function command(method, params = {}) {
   const id = ++sequence;
   socket.send(JSON.stringify({ id, method, params }));
@@ -140,6 +143,29 @@ async function setSelect(selector, value) {
   });
 }
 async function login(credentials, label) {
+  if (label === "owner" && process.env.GOLDEN_OWNER_SESSION_BUNDLE_FILE) {
+    const sessionPath = process.env.GOLDEN_OWNER_SESSION_BUNDLE_FILE;
+    const sessionStat = statSync(sessionPath);
+    if (sessionStat.mode & 0o077) throw new Error("owner session bundle must be mode 0600");
+    const sessionBundle = JSON.parse(readFileSync(sessionPath, "utf8"));
+    if (typeof sessionBundle.refresh_token !== "string" || !sessionBundle.refresh_token) {
+      throw new Error("owner session bundle lacks a refresh token");
+    }
+    ownerSessionPath = sessionPath;
+    await navigate("/login");
+    await evaluate(`sessionStorage.setItem("acp.auth.refresh-token", ${JSON.stringify(sessionBundle.refresh_token)})`);
+    await command("Page.reload", { ignoreCache: true });
+    await eventually(async () => {
+      if (await evaluate("location.pathname") === "/login") {
+        throw new Error("protected owner session bundle did not authenticate");
+      }
+    });
+    await eventually(async () => {
+      if (!ownerRefreshObserved) throw new Error("owner refresh rotation was not captured into protected custody");
+    });
+    ownerSessionRestored = true;
+    return;
+  }
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const remaining = loginRateLimitRetryAt - Date.now();
     if (remaining > 0) await delay(remaining + 1000);
@@ -196,6 +222,22 @@ try {
         // The disposable campaign performs many real UI logins. Honor the
         // application limiter and retry after its five-minute window.
         loginRateLimitRetryAt = Date.now() + 300_000;
+      }
+      if (response?.url?.includes("/api/v1/auth/refresh") && response.status === 200 && message.params.requestId) {
+        void command("Network.getResponseBody", { requestId: message.params.requestId })
+          .then((body) => {
+            try {
+              const refreshed = JSON.parse(body.body);
+              if (!ownerSessionPath || typeof refreshed?.refresh_token !== "string" || !refreshed.refresh_token) return;
+              const current = JSON.parse(readFileSync(ownerSessionPath, "utf8"));
+              writeFileSync(ownerSessionPath, `${JSON.stringify({ ...current, ...refreshed }, null, 2)}\n`, { mode: 0o600 });
+              ownerRefreshObserved = true;
+            } catch {
+              // The owner session remains fail-closed if rotation cannot be
+              // captured into protected custody.
+            }
+          })
+          .catch(() => undefined);
       }
       if (response?.url?.includes("/api/v1/inventory/reservations/") && response.url.includes("/issues") && response.status < 400 && message.params.requestId) {
         void command("Network.getResponseBody", { requestId: message.params.requestId })
@@ -378,6 +420,7 @@ try {
       completion_control: "PASS",
       invoice_creation_issue_payment: "PASS",
     },
+    owner_session_restored: ownerSessionRestored,
     invoice_id: invoiceId,
     payment_id: paymentId,
     inventory_issue_id: inventoryIssueId,
