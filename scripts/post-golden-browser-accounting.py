@@ -11,6 +11,8 @@ import argparse
 import importlib.util
 import json
 import os
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 import sys
 
@@ -27,8 +29,10 @@ _RUNNER_SPEC.loader.exec_module(_RUNNER)
 from twelvehats_application_integration_acceptance import (  # noqa: E402
     AcceptanceFailure,
     accounting_source_posting_flow,
+    digest,
     login,
     read_json,
+    request,
     rotate_acceptance_session,
 )
 
@@ -129,6 +133,113 @@ def main() -> int:
         raise AcceptanceFailure("Golden rendered receipt lacks the recorded payment identity")
     credentials = read_json(args.credential_file)
     owner_token = owner_access_token(args.base_url, credentials)
+    dimensions = golden.get("scenario_dimensions")
+    if not isinstance(dimensions, dict):
+        raise AcceptanceFailure("Golden receipt lacks scenario dimensions")
+    if dimensions.get("compensation") in {"hourly_commission", "commission_only"} and not commission_id:
+        # The commission authority is intentionally created after the rendered
+        # browser has completed the Job.  The provider contract requires
+        # completed-job evidence; creating it during API setup would either
+        # fail legitimately or force the harness to bypass the rendered
+        # lifecycle.  This remains the same authenticated, governed HTTP
+        # surface and is bound to the browser-created Job and invoice.
+        _, invoice = request(
+            args.base_url,
+            "GET",
+            f"/api/v1/invoices/{invoice_id}",
+            token=owner_token,
+            company_id=str(golden["scenario_ids"]["company_id"]),
+            branch_id=str(golden["scenario_ids"]["branch_id"]),
+            expected={200},
+        )
+        if not isinstance(invoice, dict):
+            raise AcceptanceFailure("rendered commission invoice readback was unavailable")
+        _, pay_periods = request(
+            args.base_url,
+            "GET",
+            "/api/v1/timekeeping/pay-periods?limit=52",
+            token=owner_token,
+            company_id=str(golden["scenario_ids"]["company_id"]),
+            branch_id=str(golden["scenario_ids"]["branch_id"]),
+            expected={200},
+        )
+        now = datetime.now(timezone.utc)
+        period = next(
+            (
+                item
+                for item in pay_periods
+                if isinstance(item, dict)
+                and str(item.get("period_start", "")) <= now.date().isoformat()
+                <= str(item.get("period_end", ""))
+            ),
+            None,
+        ) if isinstance(pay_periods, list) else None
+        if period is None:
+            _, period = request(
+                args.base_url,
+                "POST",
+                "/api/v1/timekeeping/admin/pay-periods",
+                token=owner_token,
+                company_id=str(golden["scenario_ids"]["company_id"]),
+                branch_id=str(golden["scenario_ids"]["branch_id"]),
+                idempotency_key=f"golden-pay-period-post-{golden['scenario_id']}",
+                body={
+                    "pay_frequency": "weekly",
+                    "period_start": (now.date() - timedelta(days=6)).isoformat(),
+                    "period_end": now.date().isoformat(),
+                    "processing_date": (now.date() + timedelta(days=1)).isoformat(),
+                    "payday": (now.date() + timedelta(days=7)).isoformat(),
+                },
+                expected={201},
+            )
+        if not isinstance(period, dict) or not period.get("id"):
+            raise AcceptanceFailure("Golden commission pay-period authority was unavailable")
+        commission_amount = (
+            Decimal(str(invoice.get("subtotal_amount", invoice.get("total_amount"))))
+            * Decimal("0.08")
+        ).quantize(Decimal("0.01"))
+        commission_evidence_digest = digest(
+            {
+                "scenario_id": golden["scenario_id"],
+                "job_id": str(golden["scenario_ids"]["job_id"]),
+                "invoice_id": invoice_id,
+                "employee_id": str(golden["scenario_ids"]["employee_id"]),
+                "pay_period_id": str(period["id"]),
+                "policy_version": "synthetic-golden-commission-v1",
+                "amount": str(commission_amount),
+            }
+        )
+        _, commission = request(
+            args.base_url,
+            "POST",
+            "/api/v1/payroll/commissions",
+            token=owner_token,
+            company_id=str(golden["scenario_ids"]["company_id"]),
+            branch_id=str(golden["scenario_ids"]["branch_id"]),
+            body={
+                "job_id": str(golden["scenario_ids"]["job_id"]),
+                "employee_id": str(golden["scenario_ids"]["employee_id"]),
+                "pay_period_id": str(period["id"]),
+                "amount": str(commission_amount),
+                "currency": "USD",
+                "policy_version": "synthetic-golden-commission-v1",
+                "evidence_digest": commission_evidence_digest,
+                "idempotency_key": f"golden-commission-post-{golden['scenario_id']}",
+                "audit_reason": "Synthetic Golden Workflow commission evidence",
+            },
+            expected={201},
+        )
+        if not isinstance(commission, dict) or not commission.get("commission_id"):
+            raise AcceptanceFailure("Golden commission authority was not persisted")
+        commission_id = str(commission["commission_id"])
+        checks["commission_eligibility"] = {
+            "status": "PASS_WITH_APPROVAL_PENDING",
+            "commission_id": commission_id,
+            "amount": str(commission_amount),
+            "pay_period_id": str(period["id"]),
+            "lifecycle": commission.get("status"),
+            "approval_required": "separate authorized approver",
+        }
     accounting = accounting_source_posting_flow(
         args.base_url,
         owner_token=owner_token,
