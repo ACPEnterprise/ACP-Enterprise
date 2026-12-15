@@ -21,6 +21,9 @@ const credentials = JSON.parse(readFileSync(credentialsPath, "utf8"));
 if (!credentials.email || !credentials.password) throw new Error("credential file lacks email/password");
 const servingSha = process.env.OM2B_SERVING_SHA;
 if (!/^[0-9a-f]{40}$/.test(servingSha ?? "")) throw new Error("OM2B_SERVING_SHA must be an exact lowercase Git SHA");
+const liaQuestion = process.env.SYNTHETIC_LIA_QUESTION
+  ?? "Explain this Beacon finding using the current evidence and identify the safe next action.";
+if (!liaQuestion.trim()) throw new Error("SYNTHETIC_LIA_QUESTION must not be empty");
 
 const artifactDirectory = `${outputPath}.artifacts`;
 mkdirSync(artifactDirectory, { recursive: true, mode: 0o700 });
@@ -232,7 +235,7 @@ try {
   await clickLinkContaining(beaconSignal.id);
   await eventually(async () => { if (await evaluate("location.pathname") !== "/lia") throw new Error("Beacon LIA drilldown did not open LIA"); });
   await eventually(async () => { if (!(await bodyText()).includes("Ask LIA a question")) throw new Error("LIA drilldown did not render the question control"); });
-  await setInput('input[aria-label="Ask LIA a question"]', "Explain this Beacon finding using the current evidence and identify the safe next action.");
+  await setInput('input[aria-label="Ask LIA a question"]', liaQuestion);
   await clickButton("Ask");
   await eventually(async () => {
     if (liaAskStatus !== 200 || !liaAskResponse || !(await bodyText()).includes("Why LIA said this")) throw new Error("LIA did not render a successful evidence-backed answer");
@@ -265,6 +268,7 @@ try {
       beacon: { signal_id: beaconSignal.id, condition_key: beaconSignal.condition_key, title: beaconSignal.title, evidence_digest: beaconSignal.evidence_digest, drilldown_path: beaconDrilldown },
       luminary: { briefing_id: luminaryBriefing.id, briefing_digest: luminaryBriefing.briefing_digest, finding_id: luminaryFinding.id, finding_digest: luminaryFinding.finding_digest, evidence: luminaryEvidence },
       lia: { request_id: liaAskResponse.request_id, conversation_id: liaAskResponse.conversation_id, evidence_digest: liaAskResponse.evidence_digest, navigation: liaAskResponse.navigation },
+      question: liaQuestion,
       status: "PASS",
     },
     routes,

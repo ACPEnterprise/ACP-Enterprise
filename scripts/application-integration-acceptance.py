@@ -2832,6 +2832,7 @@ def initial_flow(
         "appointment_id": appointment_id,
         "employee_id": employee_id,
         "technician_email": tech_email,
+        "technician_display_name": f"Integration Technician {suffix}",
         "scenario_id": scenario_id or None,
         "scenario_dimensions": scenario_dimensions,
     }

@@ -214,6 +214,26 @@ if [[ "${GOLDEN_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
   fi
 fi
 
+# Optional complete rendered CSR -> booking -> dispatch qualification.  The
+# existing Golden runner intentionally starts from a governed seeded job; this
+# sidecar exercises the missing customer/location/booking/dispatch mutations
+# through the rendered application before its own persistence readback.  It is
+# opt-in so the normal integration smoke remains fast.
+if [[ "${CSR_DISPATCH_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
+  browser_output="${CSR_DISPATCH_BROWSER_OUTPUT:-$WORK_DIR/csr-dispatch-browser-acceptance.json}"
+  mkdir -p "$(dirname "$browser_output")"
+  chmod 700 "$(dirname "$browser_output")"
+  OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+    node "$ROOT_DIR/frontend/tests/csr-dispatch-browser-mutation.cjs" \
+      "http://127.0.0.1:${published_frontend_port}" \
+      "$CREDENTIAL_FILE" \
+      "$TECHNICIAN_CREDENTIAL_FILE" \
+      "$RECEIPT_FILE" \
+      "$browser_output"
+  chmod 600 "$browser_output"
+  echo "CSR/dispatch authenticated browser acceptance: PASS ($browser_output)"
+fi
+
 # Optional full Golden campaign. The campaign runs in this same disposable
 # runtime, but each scenario gets its own API setup, technician credential
 # custody, rendered browser session, and hashed artifacts. It is intentionally
