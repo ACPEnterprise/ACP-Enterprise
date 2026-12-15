@@ -21,11 +21,11 @@ from app.accounting.errors import (
 from app.accounting.models import (
     AccountingOperation,
     AccountingPeriod,
+    AccountingSourcePostingRuleLeg,
+    AccountingSourcePostingRuleVersion,
     Journal,
     OpeningControlException,
     OpeningControlPackage,
-    AccountingSourcePostingRuleLeg,
-    AccountingSourcePostingRuleVersion,
 )
 from app.accounting.opening_controls import (
     ControlExceptionView,
@@ -68,12 +68,12 @@ from app.accounting.schemas import (
     PeriodResponse,
     PeriodTransitionRequest,
     ReversalCreate,
-    SourcePostingFinalizeRequest,
     SourcePostingApproveRequest,
-    SourcePostingRuleCreate,
-    SourcePostingRuleResponse,
-    SourcePostingRuleLegResponse,
+    SourcePostingFinalizeRequest,
     SourcePostingPrepareRequest,
+    SourcePostingRuleCreate,
+    SourcePostingRuleLegResponse,
+    SourcePostingRuleResponse,
     TrialBalanceResponse,
 )
 from app.accounting.service import accounting_service
