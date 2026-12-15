@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 
@@ -36,6 +37,30 @@ def write_json(path: Path, value: dict[str, object]) -> None:
         raise AcceptanceFailure(f"unsafe receipt custody: {path}")
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     path.chmod(0o600)
+
+
+def owner_access_token(base_url: str, credentials: dict[str, object]) -> str:
+    """Use the campaign's protected session bundle when available.
+
+    The API phase already authenticates the owner and rotates this bundle for
+    each scenario. Re-authenticating once per post-browser step would consume
+    the application's real login rate limit and make a long qualification
+    campaign appear to be an application failure.
+    """
+    bundle_path_value = os.environ.get("GOLDEN_OWNER_SESSION_BUNDLE_FILE")
+    if bundle_path_value:
+        bundle_path = Path(bundle_path_value)
+        if bundle_path.is_symlink() or not bundle_path.is_file() or bundle_path.stat().st_mode & 0o077:
+            raise AcceptanceFailure("reusable owner session custody is unsafe")
+        try:
+            bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            raise AcceptanceFailure("reusable owner session custody is unavailable") from error
+        if not isinstance(bundle, dict) or not isinstance(bundle.get("access_token"), str):
+            raise AcceptanceFailure("reusable owner session custody is invalid")
+        return str(bundle["access_token"])
+    owner = login(base_url, str(credentials["email"]), str(credentials["password"]))
+    return str(owner["access_token"])
 
 
 def main() -> int:
@@ -97,10 +122,10 @@ def main() -> int:
             "Golden receipt lacks authoritative job labor interval and stop-event identities"
         )
     credentials = read_json(args.credential_file)
-    owner = login(args.base_url, str(credentials["email"]), str(credentials["password"]))
+    owner_token = owner_access_token(args.base_url, credentials)
     accounting = accounting_source_posting_flow(
         args.base_url,
-        owner_token=str(owner["access_token"]),
+        owner_token=owner_token,
         company_id=str(golden["scenario_ids"]["company_id"]),
         branch_id=str(golden["scenario_ids"]["branch_id"]),
         invoice_id=str(golden["invoice_id"]),
