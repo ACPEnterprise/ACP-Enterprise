@@ -1,7 +1,7 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-15T05:16:24-05:00",
+  "last_updated": "2026-12-15T05:52:00-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "remote_ref": "origin/review/moab-enterprise-989e89d0-20261214",
@@ -372,6 +372,12 @@
       "candidate": "c0d296f5",
       "result": "PASS_DISPOSABLE_RUNTIME",
       "details": "The governed invoice-issued and manual-payment source-posting flow completed in a disposable authenticated Compose runtime after correcting implicit-read transaction boundaries and the receipt response mapping. Prepare, finance approval, journal post, and immutable receipt finalization succeeded with three distinct actors; invoice and payment receipts/journals are preserved with unexplained_variance 0.00. The same run passed protected smoke, session lifecycle, tenant isolation, 445-table backup/restore, and application integration. Evidence: docs/quality/accounting-source-posting-acceptance-20261215.json (mode 0600, SHA-256 e07762e7463e145e566e33561e6b3529aaa19902335e066aff0eff2c38fd5c13). This is one source-posting integration receipt, not Golden #001/#002 gate credit."
+    },
+    {
+      "id": "payroll-rendered-entrypoints-current-20261215-168a6f23",
+      "candidate": "168a6f230086aebce857d923e663fba9f5f64a62",
+      "result": "PASS_ENTRYPOINTS_ONLY",
+      "details": "The exact current disposable runtime authenticated with the pinned isolated browser and physically activated all five Payroll Administration entry points. Policy setup, pay-period setup, Time & Attendance, and manual-payroll review exposed usable destinations; Employee readiness truthfully rendered an empty-state explanation because no pay period existed, so it exposed no controls. Protected smoke, auth/authz, tenant isolation, session lifecycle, database identity/least privilege/RLS, backend smoke/import, 445-table backup/restore, and application integration all passed. Browser evidence: docs/quality/payroll-browser-qualification-20261215-current.json (SHA-256 2a8c110093fac69b55fc66e8950b2f4163590bc84408b0d26cb73d6c0c19d68c). Acceptance receipt: docs/quality/payroll-acceptance-receipt-20261215-current.json (SHA-256 2592ad5a4705142a89ef6ccc5b3bcd720154139353c2cde8a190faaec35ec87a). This does not credit a payroll cycle or full departmental acceptance."
     }
   ],
   "next_actions": [
