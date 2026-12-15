@@ -188,6 +188,12 @@
       "details": "Protected runtime smoke now receives SMOKE_BASE_URL=http://frontend inside the backend container, exercising the frontend-to-backend network path instead of backend loopback. Focused release tests passed 18/18. No production runtime was changed. Durable live launcher evidence: docs/quality/browser-launch-qualification-20261215-live.json."
     },
     {
+      "id": "browser-protected-smoke-sidecar-20261215",
+      "candidate": "bfe66a00",
+      "result": "PASS",
+      "details": "Disposable rerun passed pinned Chromium launch, frontend-to-Nginx-to-backend authentication, authorization, tenant isolation, session expiry/revocation, database least privilege/RLS, 442-table backup/restore and application integration acceptance. The first occupied-port attempt was isolated and rerun on private disposable ports; no production or frozen-candidate state changed."
+    },
+    {
       "id": "accounting-finance-approval-separation-20261215",
       "candidate": "0c8f627a4ddb013a6c2c45fa725914d98e129aa1",
       "result": "FOCUSED_PASS_SUCCESSOR_OPEN",
