@@ -383,7 +383,7 @@ try {
   await eventually(async () => {
     if (!/working/i.test(await bodyText())) throw new Error("job activity did not start");
   });
-  await setInput("#technician-work-summary", "Repaired the synthetic service issue and verified operation.");
+  await setInput('textarea[id^="work-summary-"]', "Repaired the synthetic service issue and verified operation.");
   await clickButton("Save work summary");
   await expectText("Work summary saved", "work summary readback");
   await setInput('input[aria-label="Customer name"]', "Synthetic Golden Workflow Customer");
