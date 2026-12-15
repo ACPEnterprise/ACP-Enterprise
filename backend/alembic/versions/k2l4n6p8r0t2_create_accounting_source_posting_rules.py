@@ -79,6 +79,9 @@ def upgrade() -> None:
             name="uq_accounting_source_rule_version",
         ),
         sa.UniqueConstraint(
+            "company_id", "id", name="uq_accounting_source_rule_company_id"
+        ),
+        sa.UniqueConstraint(
             "company_id", "rule_digest", name="uq_accounting_source_rule_digest"
         ),
         sa.UniqueConstraint(

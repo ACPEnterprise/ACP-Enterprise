@@ -278,6 +278,9 @@ class AccountingSourcePostingRuleVersion(Base):
             name="uq_accounting_source_rule_version",
         ),
         UniqueConstraint(
+            "company_id", "id", name="uq_accounting_source_rule_company_id"
+        ),
+        UniqueConstraint(
             "company_id", "rule_digest", name="uq_accounting_source_rule_digest"
         ),
         UniqueConstraint(
