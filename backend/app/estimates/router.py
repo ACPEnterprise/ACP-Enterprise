@@ -344,6 +344,7 @@ async def convert_estimate_to_job(
                     expected_version=payload.expected_version,
                     actor_user_id=context.user.id,
                     idempotency_key=payload.idempotency_key,
+                    target_job_id=payload.target_job_id,
                     job_type_code=payload.job_type_code,
                     customer_reported_problem=payload.customer_reported_problem,
                     internal_description=payload.internal_description,

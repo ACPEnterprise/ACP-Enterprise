@@ -131,6 +131,7 @@ class ConvertEstimateToJobSpec:
     expected_version: int
     actor_user_id: UUID
     idempotency_key: str
+    target_job_id: UUID | None = None
     job_type_code: str | None = None
     customer_reported_problem: str | None = None
     internal_description: str | None = None

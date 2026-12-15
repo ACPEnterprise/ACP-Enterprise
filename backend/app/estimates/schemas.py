@@ -52,6 +52,7 @@ class ConversionInput(EstimateSchema):
     branch_id: UUID
     expected_version: int = Field(ge=1)
     idempotency_key: str = Field(pattern=r"^[A-Za-z0-9._:-]{8,128}$")
+    target_job_id: UUID | None = None
     job_type_code: str | None = Field(default=None, max_length=80)
     customer_reported_problem: str | None = Field(default=None, max_length=4000)
     internal_description: str | None = Field(default=None, max_length=4000)

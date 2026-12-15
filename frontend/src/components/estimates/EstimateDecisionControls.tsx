@@ -27,10 +27,12 @@ function decisionRecoveryMessage(error: unknown) {
 export function EstimateDecisionControls({
   estimate,
   defaultCustomerName = "",
+  targetJobId,
   mutations,
 }: {
   readonly estimate: Estimate;
   readonly defaultCustomerName?: string;
+  readonly targetJobId?: string;
   readonly mutations: Mutations;
 }) {
   const [customerName, setCustomerName] = useState(defaultCustomerName);
@@ -93,6 +95,7 @@ export function EstimateDecisionControls({
         branch_id: estimate.branch_id,
         expected_version: estimate.version,
         idempotency_key: `estimate-job-${estimate.id}`,
+        target_job_id: targetJobId,
         job_type_code: jobTypeCode || undefined,
         customer_reported_problem: reportedProblem || undefined,
       },
@@ -343,7 +346,7 @@ export function EstimateDecisionControls({
                 disabled={!estimate.service_location_id}
                 onClick={convert}
               >
-                Convert approved Estimate to Job
+                {targetJobId ? "Attach approved Estimate to Job" : "Convert approved Estimate to Job"}
               </Button>
             </div>
           </div>

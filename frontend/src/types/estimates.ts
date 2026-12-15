@@ -92,6 +92,7 @@ export interface EstimateConversionInput {
   branch_id: string;
   expected_version: number;
   idempotency_key: string;
+  target_job_id?: string;
   job_type_code?: string;
   customer_reported_problem?: string;
   internal_description?: string;

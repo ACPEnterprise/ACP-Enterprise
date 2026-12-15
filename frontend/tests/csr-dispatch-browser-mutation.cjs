@@ -205,8 +205,37 @@ async function assertTechnicianReadback(browser, state) {
     if (!assignmentResult.ok()) {
       throw new Error(`browser dispatch assignment failed with ${assignmentResult.status()}`);
     }
-
     const customerId = customerHref;
+
+    // The ordinary operating path creates the Job during CSR intake and adds
+    // the technician's approved Price Book estimate afterward.  The estimate
+    // is attached to this existing Job through the governed UI action so the
+    // field-service material guard receives authoritative estimate lineage.
+    await page.goto(`${baseUrl}/jobs/${jobId}`);
+    await page.getByRole("link", { name: "Create Estimate for this Job" }).click();
+    await page.getByLabel("Estimate Customer").waitFor();
+    await page.getByLabel("Estimate Customer").selectOption(customerId);
+    const estimateService = page.getByLabel("Price Book service");
+    await estimateService.waitFor();
+    await page.waitForFunction(() => {
+      const select = document.querySelector('[aria-label="Price Book service"]');
+      return select && [...select.options].some((option) => option.value);
+    });
+    const serviceValue = await estimateService.locator("option").evaluateAll(
+      (options) => options.find((option) => option.value)?.value,
+    );
+    if (!serviceValue) throw new Error("approved Price Book service was unavailable for rendered estimate");
+    await estimateService.selectOption(serviceValue);
+    await page.getByLabel("Proposal title").fill(problem);
+    await page.getByRole("button", { name: "Save estimate" }).click();
+    await page.getByText(/Immutable revision/).waitFor();
+    await page.getByRole("button", { name: "Record as presented" }).click();
+    await page.getByRole("button", { name: "Record customer view" }).click();
+    await page.getByRole("button", { name: "Record acceptance" }).click();
+    await page.getByRole("button", { name: "Confirm acceptance" }).click();
+    await page.getByRole("button", { name: "Attach approved Estimate to Job" }).click();
+    await page.getByText(/Converted to Job/).waitFor();
+
     const state = { customerId, customerName, jobId, jobNumber, appointmentNumber, problem };
     writeFileSync(outputPath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
     await context.close();

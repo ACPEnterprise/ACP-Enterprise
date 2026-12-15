@@ -60,6 +60,7 @@ export function EstimatesRoute() {
   const id = params.get("id") ?? "";
   const initialCustomerId = params.get("customerId") ?? "";
   const initialLocationId = params.get("locationId") ?? "";
+  const targetJobId = params.get("jobId") ?? undefined;
   const returnTo = customerReturnPath(params.get("returnTo"));
   const estimate = useEstimate(id, canRead && Boolean(id));
   const estimateCustomer = useCustomerDetail(
@@ -527,6 +528,7 @@ export function EstimatesRoute() {
                       estimateCustomer.data?.business_name ??
                       ""
                     }
+                    targetJobId={targetJobId}
                     mutations={mutations}
                   />
                 )}

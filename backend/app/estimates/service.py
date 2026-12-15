@@ -39,6 +39,7 @@ from app.events.service import BusinessEventService
 from app.events.types import EventType
 from app.jobs.repository import job_repository
 from app.jobs.service import JobService
+from app.jobs.types import JobStatus
 from app.price_book.models import PriceBookCommercialSnapshot
 from app.tax_policy.models import OperationalTaxPolicy
 
@@ -115,18 +116,44 @@ class EstimateService:
             lineage_digest = hashlib.sha256(
                 json.dumps(lineage, separators=(",", ":"), sort_keys=True).encode()
             ).hexdigest()
-            job = await JobService().stage_estimate_conversion_job(
-                session,
-                company_id=estimate.company_id,
-                branch_id=estimate.branch_id,
-                customer_id=estimate.customer_id,
-                service_location_id=estimate.service_location_id,
-                actor_user_id=spec.actor_user_id,
-                job_type_code=spec.job_type_code,
-                customer_reported_problem=spec.customer_reported_problem,
-                internal_description=spec.internal_description,
-                occurred_at=now,
-            )
+            if spec.target_job_id is not None:
+                job = await job_repository.get_job(
+                    session,
+                    company_id=estimate.company_id,
+                    job_id=spec.target_job_id,
+                )
+                if job is None:
+                    raise EstimateValidationError("The target Job is not available in this Company.")
+                if (
+                    job.branch_id != estimate.branch_id
+                    or job.customer_id != estimate.customer_id
+                    or job.service_location_id != estimate.service_location_id
+                ):
+                    raise EstimateValidationError(
+                        "The approved Estimate must match the target Job Company, Branch, Customer, and Service Location."
+                    )
+                if job.status not in {
+                    JobStatus.DRAFT.value,
+                    JobStatus.READY.value,
+                    JobStatus.IN_PROGRESS.value,
+                    JobStatus.PAUSED.value,
+                }:
+                    raise EstimateValidationError(
+                        "Only an active or prepared Job can receive an approved Estimate."
+                    )
+            else:
+                job = await JobService().stage_estimate_conversion_job(
+                    session,
+                    company_id=estimate.company_id,
+                    branch_id=estimate.branch_id,
+                    customer_id=estimate.customer_id,
+                    service_location_id=estimate.service_location_id,
+                    actor_user_id=spec.actor_user_id,
+                    job_type_code=spec.job_type_code,
+                    customer_reported_problem=spec.customer_reported_problem,
+                    internal_description=spec.internal_description,
+                    occurred_at=now,
+                )
             conversion = EstimateJobConversion(
                 id=uuid4(),
                 company_id=estimate.company_id,
