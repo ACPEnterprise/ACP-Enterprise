@@ -485,6 +485,9 @@ export function WorkforceRoute() {
               <h3 className="text-lg font-semibold">Current timecard review</h3>
               <p className="mt-1 text-sm text-content-muted">Read-only current-period evidence. Exceptions require human review; no Payroll execution occurs here.</p>
             </div>
+            {!timeReview.data?.pay_period && (
+              <Link className="font-semibold text-action-primary underline" to="/payroll#pay-periods">Open pay-period setup</Link>
+            )}
             {timeReview.data?.pay_period && (
               <Badge variant="neutral">
                 {timeReview.data.pay_period.period_start} – {timeReview.data.pay_period.period_end}
