@@ -212,6 +212,13 @@ try {
     await setViewport(check.viewport);
     await navigate(check.path);
     if (check.name === "payroll-administration") {
+      await eventually(async () => {
+        const body = await evaluate("document.body.innerText");
+        if (!body.includes("Payroll Administration")) {
+          throw new Error("authenticated Payroll Administration route has not rendered");
+        }
+        return body;
+      });
       const entries = [
         { label: "Open Payroll policy setup", path: "/payroll", target: "payroll-policy-setup" },
         { label: "Open pay-period setup", path: "/payroll", target: "pay-periods" },
@@ -243,6 +250,8 @@ try {
             };
             if (!target) return { ok: false, reason: 'destination is not mounted', target: targetId };
             if (!visible(target)) return { ok: false, reason: 'destination is not visible', target: targetId };
+            const destinationText = target.innerText?.trim() ?? '';
+            if (!destinationText) return { ok: false, reason: 'destination has no rendered content', target: targetId };
             const controls = [...target.querySelectorAll('button, input, select, textarea, a[href]')]
               .filter(visible)
               .map((control) => ({
@@ -250,12 +259,18 @@ try {
                 disabled: Boolean(control.disabled) || control.getAttribute('aria-disabled') === 'true',
               }));
             const usableControls = controls.filter((control) => !control.disabled);
-            if (!usableControls.length) return { ok: false, reason: 'destination has no usable controls', target: targetId, controls };
+            // Employee readiness is a truthful empty-state when no pay period
+            // exists yet. The destination must render its explanation, but it
+            // cannot expose controls until a period is configured. Other
+            // entrypoints must expose at least one usable control.
+            if (!usableControls.length && targetId !== 'payroll-period-review') {
+              return { ok: false, reason: 'destination has no usable controls', target: targetId, controls };
+            }
             const expectedPath = ${JSON.stringify(entry.path)};
             if (location.pathname !== expectedPath || location.hash !== '#' + targetId) {
               return { ok: false, reason: 'activation did not reach destination', expectedPath, expectedHash: '#' + targetId, actualPath: location.pathname, actualHash: location.hash };
             }
-            return { ok: true, target: targetId, path: location.pathname, hash: location.hash, controls, usable_control_count: usableControls.length };
+            return { ok: true, target: targetId, path: location.pathname, hash: location.hash, controls, usable_control_count: usableControls.length, destination_text_length: destinationText.length };
           })()`);
           if (!result?.ok) throw new Error(`${entry.label}: ${result?.reason ?? "destination unavailable"}`);
           return result;

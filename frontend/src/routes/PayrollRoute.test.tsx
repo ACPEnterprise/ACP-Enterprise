@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -497,11 +497,16 @@ describe("PayrollRoute authorization", () => {
     const scrollIntoView = vi.fn();
     const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
     Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: scrollIntoView });
+    function LocationProbe() {
+      const location = useLocation();
+      return <output data-testid="route-location">{location.pathname}{location.hash}</output>;
+    }
 
     try {
-      render(<MemoryRouter initialEntries={["/payroll"]}><PayrollRoute /></MemoryRouter>);
+      render(<MemoryRouter initialEntries={["/payroll"]}><LocationProbe /><PayrollRoute /></MemoryRouter>);
       fireEvent.click(screen.getByRole("link", { name: "Open Payroll policy setup" }));
       expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
+      expect(screen.getByTestId("route-location")).toHaveTextContent("/payroll#payroll-policy-setup");
     } finally {
       if (originalScrollIntoView) Object.defineProperty(HTMLElement.prototype, "scrollIntoView", { configurable: true, value: originalScrollIntoView });
       else delete (HTMLElement.prototype as { scrollIntoView?: unknown }).scrollIntoView;

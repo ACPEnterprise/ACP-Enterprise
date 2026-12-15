@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import { useHasPermission } from "../auth";
-import { Link, useLocation, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { useAdministrativePayStatements, useComplianceSchemas, useHistoricalPayroll, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPaperChecks, usePayrollPeriodOperations, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
 import { useCreatePayPeriod, useCurrentPayPeriod, usePayPeriods } from "../hooks/useWorkdayTime";
@@ -62,6 +62,7 @@ function StateList({ values, empty }: { values: Record<string, number>; empty: s
 export function PayrollRoute() {
   const [historyOffset, setHistoryOffset] = useState(0);
   const location = useLocation();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const setupEmployeeId = searchParams.get("employee");
   const canReadReporting = useHasPermission("COMPANY_PAYROLL_REPORTING_READ");
@@ -100,7 +101,7 @@ export function PayrollRoute() {
     const target = document.getElementById(decodeURIComponent(href.slice("/payroll#".length)));
     if (!target) return;
     event.preventDefault();
-    window.history.pushState(null, "", href);
+    navigate(href);
     target.scrollIntoView({ behavior: "smooth", block: "start" });
   };
   useEffect(() => {
