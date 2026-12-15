@@ -202,6 +202,7 @@ def prerequisite_api_command(
         "--credential-file", str(credentials),
         "--receipt", str(receipt),
         "--technician-credential-file", str(technician_credentials),
+        "--price-book-fixture",
     ]
     reusable_owner_token = os.environ.get("GOLDEN_OWNER_TOKEN_FILE")
     if reusable_owner_token:
