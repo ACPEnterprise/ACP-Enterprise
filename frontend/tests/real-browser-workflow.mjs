@@ -223,7 +223,7 @@ try {
         { label: "Open Payroll policy setup", path: "/payroll", target: "payroll-policy-setup" },
         { label: "Open pay-period setup", path: "/payroll", target: "pay-periods" },
         { label: "Open Employee readiness", path: "/payroll", target: "payroll-period-review" },
-        { label: "Open Time & Attendance", path: "/employees", target: "timecard-operations" },
+        { label: "Open Time & Attendance", path: "/payroll", target: "timecard-operations" },
         { label: "Record reviewed manual payroll", path: "/payroll", target: "manual-bridge-payroll" },
       ];
       for (const entry of entries) {

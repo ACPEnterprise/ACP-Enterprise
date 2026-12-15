@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Award, Languages, Search, ShieldCheck, UserRoundCheck, UsersRound } from "lucide-react";
-import { Link, useSearchParams } from "react-router";
+import { Link, useLocation, useSearchParams } from "react-router";
 
 import { getOperatorApiError } from "../api/errors";
 import type { AdminEmployeeTimecard } from "../api/timekeeping";
@@ -87,6 +87,7 @@ function weeklyTimecardSummaries(employee: AdminEmployeeTimecard, periodStart: s
 }
 
 export function WorkforceRoute() {
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const linkedEmployeeId = searchParams.get("employee");
   const { activeCompany, permissionCodes = [] } = useAuth();
@@ -178,6 +179,12 @@ export function WorkforceRoute() {
   };
   const [capabilities, setCapabilities] = useState("");
   const [languages, setLanguages] = useState("");
+
+  useEffect(() => {
+    if (selected || linkedEmployeeId || location.hash !== "#timecard-operations") return;
+    const firstAuthorizedEmployee = directory.data?.[0]?.employee_id;
+    if (firstAuthorizedEmployee) setSelected(firstAuthorizedEmployee);
+  }, [directory.data, linkedEmployeeId, location.hash, selected]);
   const administrationPermissions = administration.data?.permissions;
   const permissionAreas = useMemo(() => {
     const groups: Record<string, EmployeePermissionExplanation[]> = {};
@@ -348,7 +355,7 @@ export function WorkforceRoute() {
         {canReviewTime && <a className="rounded-lg px-4 py-2 font-semibold text-action-primary hover:bg-surface-subtle" href="#timecard-operations">Time &amp; Attendance</a>}
         {permissionCodes.includes("COMPANY_PAYROLL_REPORTING_READ") && <Link className="rounded-lg px-4 py-2 font-semibold text-action-primary hover:bg-surface-subtle" to="/payroll">Payroll</Link>}
       </nav>
-      {selected ? <details open={Boolean(linkedEmployeeId && effectivePayPeriodId)} className="rounded-xl border border-stroke bg-surface-subtle p-4">
+      {selected ? <details open={Boolean(linkedEmployeeId || selected)} className="rounded-xl border border-stroke bg-surface-subtle p-4">
       <summary className="cursor-pointer font-semibold">Advanced workforce operations</summary>
       <div className="mt-4 space-y-6">
       <RealRosterActivationConsole />
@@ -496,10 +503,10 @@ export function WorkforceRoute() {
               </Alert>
             </div>
           )}
-          {timeReview.data && !timeReview.data.pay_period && !effectivePayPeriodId && (
+          {!effectivePayPeriodId && (
             <div className="mt-4">
               <Alert variant="warning" title="Pay period required">
-                Configure an authorized pay period before preparing payroll time evidence.
+                Configure an authorized pay period before preparing payroll time evidence. <Link className="font-semibold underline" to="/payroll#pay-periods">Open pay-period setup</Link>.
               </Alert>
             </div>
           )}
@@ -695,10 +702,10 @@ export function WorkforceRoute() {
               </Alert>
             </div>
           )}
-          {timeReview.data && !timeReview.data.pay_period && !effectivePayPeriodId && (
+          {!effectivePayPeriodId && (
             <div className="mt-4">
               <Alert variant="warning" title="Pay period required">
-                Configure an authorized pay period before preparing payroll time evidence.
+                Configure an authorized pay period before preparing payroll time evidence. <Link className="font-semibold underline" to="/payroll#pay-periods">Open pay-period setup</Link>.
               </Alert>
             </div>
           )}
