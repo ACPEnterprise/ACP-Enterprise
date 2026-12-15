@@ -48,6 +48,26 @@ on_exit() {
 }
 trap on_exit EXIT
 
+# Disposable qualification runs may overlap with protected preview stacks or
+# another QA session.  Never assume the historical 15432/18181 defaults are
+# free; select loopback-only ports when callers do not provide explicit ones.
+reserve_loopback_port() {
+  python3 - <<'PY'
+import socket
+
+with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+    sock.bind(("127.0.0.1", 0))
+    print(sock.getsockname()[1])
+PY
+}
+
+if [[ -z "${ACCEPTANCE_POSTGRES_PORT:-}" ]]; then
+  export ACCEPTANCE_POSTGRES_PORT="$(reserve_loopback_port)"
+fi
+if [[ -z "${ACCEPTANCE_FRONTEND_PORT:-}" ]]; then
+  ACCEPTANCE_FRONTEND_PORT="$(reserve_loopback_port)"
+fi
+
 docker volume create --label "com.twelvehats.acceptance.project=$PROJECT" \
   "$SMOKE_CUSTODY_VOLUME" >/dev/null
 docker volume create --label "com.twelvehats.acceptance.project=$PROJECT" \
@@ -72,7 +92,8 @@ printf '%s\n' \
   "ACCEPTANCE_COMPANY_NAME=${ACCEPTANCE_COMPANY_NAME:-TwelveHats Isolated Acceptance}" \
   "ACCEPTANCE_COMPANY_CODE=${ACCEPTANCE_COMPANY_CODE:-ACCEPTANCE}" \
   "QBO_HISTORICAL_ARCHIVE_HOST=${QBO_HISTORICAL_ARCHIVE_HOST:-}" \
-  "ACCEPTANCE_FRONTEND_PORT=$frontend_port" >"$ENV_FILE"
+  "ACCEPTANCE_FRONTEND_PORT=$frontend_port" \
+  "ACCEPTANCE_POSTGRES_PORT=$ACCEPTANCE_POSTGRES_PORT" >"$ENV_FILE"
 
 printf '%s\n' '{"email":"'"$owner_email"'","password":"'"$owner_password"'"}' >"$CREDENTIAL_FILE"
 chmod 600 "$ENV_FILE" "$CREDENTIAL_FILE"
