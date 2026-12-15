@@ -121,6 +121,12 @@ def main() -> int:
         raise AcceptanceFailure(
             "Golden receipt lacks authoritative job labor interval and stop-event identities"
         )
+    invoice_id = golden.get("invoice_id") or browser_receipt.get("invoice_id")
+    payment_id = golden.get("payment_id") or browser_receipt.get("payment_id")
+    if not isinstance(invoice_id, str) or not invoice_id:
+        raise AcceptanceFailure("Golden rendered receipt lacks the created Invoice identity")
+    if not isinstance(payment_id, str) or not payment_id:
+        raise AcceptanceFailure("Golden rendered receipt lacks the recorded payment identity")
     credentials = read_json(args.credential_file)
     owner_token = owner_access_token(args.base_url, credentials)
     accounting = accounting_source_posting_flow(
@@ -128,8 +134,8 @@ def main() -> int:
         owner_token=owner_token,
         company_id=str(golden["scenario_ids"]["company_id"]),
         branch_id=str(golden["scenario_ids"]["branch_id"]),
-        invoice_id=str(golden["invoice_id"]),
-        payment_id=str(golden["payment_id"]),
+        invoice_id=invoice_id,
+        payment_id=payment_id,
         material_issue_id=material_issue_id,
         labor_interval_id=labor_interval_id,
         labor_source_event_id=labor_source_event_id,
