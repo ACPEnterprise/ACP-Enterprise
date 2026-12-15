@@ -376,7 +376,9 @@ try {
   if (await hasButton("I've arrived")) {
     await clickButton("I've arrived");
   }
-  await clickButton("Start work");
+  if (await hasButton("Start work")) {
+    await clickButton("Start work");
+  }
   await clickButton("Start Job");
   await eventually(async () => {
     if (!/working/i.test(await bodyText())) throw new Error("job activity did not start");
