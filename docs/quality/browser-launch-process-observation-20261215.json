@@ -1,0 +1,52 @@
+{
+  "schema": "twelvehats.browser-launch-process-observation.v1",
+  "observed_at": "2026-12-15T02:38:26Z",
+  "application_candidate": "c808fa245d623d8a07ccb64577ec7e5a0e610584",
+  "worktree": "/Users/michaelfouse/Development/ACP-Enterprise-Master",
+  "branch": "work/payroll-commission-mixed-compensation-20261214",
+  "process_chain": [
+    {
+      "role": "codex_app_server",
+      "pid": 87151,
+      "parent_pid": 68463,
+      "executable": "codex app-server",
+      "responsibility": "Codex-managed execution session"
+    },
+    {
+      "role": "qualification_launcher",
+      "pid": 45290,
+      "parent_pid": 87151,
+      "executable": "bash scripts/qualify-application-integration.sh",
+      "responsibility": "protected disposable application qualification"
+    },
+    {
+      "role": "golden_workflow_runner",
+      "pid": 45895,
+      "parent_pid": 45290,
+      "executable": "scripts/golden_workflow_qualification.py",
+      "responsibility": "100-scenario rendered Golden Workflow campaign"
+    },
+    {
+      "role": "browser",
+      "pid": 47356,
+      "executable": "Google Chrome for Testing 159.0.8154.6",
+      "profile": "unique disposable temporary profile",
+      "debugging_address": "127.0.0.1",
+      "debugging_port": 49519,
+      "credential_storage_flag": "--use-mock-keychain"
+    }
+  ],
+  "security_observation": {
+    "active_keychain_prompt": false,
+    "requesting_process_for_historical_prompt": "not attributable; no active prompt or matching securityd event was present during inspection",
+    "keychain_item_read": false,
+    "personal_keychain_modified": false,
+    "personal_browser_profile_used": false,
+    "application_authentication_bypassed": false,
+    "debugging_exposed_beyond_loopback": false
+  },
+  "qualification_command": "bash scripts/qualify-application-integration.sh",
+  "concurrent_browser_sessions": true,
+  "diagnostics": "captured by frontend/tests/browser-launch.mjs",
+  "redaction": "No secrets, Keychain item identifiers, tokens, cookies, or credentials are recorded."
+}
