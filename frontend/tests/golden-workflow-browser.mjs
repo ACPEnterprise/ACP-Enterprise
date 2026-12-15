@@ -12,6 +12,7 @@ if (!baseUrl || !ownerCredentialPath || !technicianCredentialPath || !receiptPat
 for (const path of [ownerCredentialPath, technicianCredentialPath]) {
   if ((statSync(path).mode & 0o077) !== 0) throw new Error(`credential file must be mode 0600: ${path}`);
 }
+const ownerCredentials = JSON.parse(readFileSync(ownerCredentialPath, "utf8"));
 const credentials = JSON.parse(readFileSync(technicianCredentialPath, "utf8"));
 const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 const scenario = receipt.golden_workflow?.scenario_ids ?? receipt;
@@ -56,6 +57,8 @@ let sequence = 0;
 const pending = new Map();
 let lastApiFailure = null;
 let lastApiRequest = null;
+let inventoryIssueId = null;
+let paymentId = null;
 function command(method, params = {}) {
   const id = ++sequence;
   socket.send(JSON.stringify({ id, method, params }));
@@ -83,7 +86,7 @@ async function expectText(text, label) {
 async function clickButton(label) {
   return eventually(async () => {
     const result = await evaluate(`(() => {
-      const button = [...document.querySelectorAll('button')].find((item) => item.innerText.trim() === ${JSON.stringify(label)});
+      const button = [...document.querySelectorAll('button')].find((item) => item.innerText.trim() === ${JSON.stringify(label)} || item.getAttribute('aria-label') === ${JSON.stringify(label)} || item.getAttribute('title') === ${JSON.stringify(label)});
       if (!button) return { ok: false, reason: 'button not found' };
       if (button.disabled) return { ok: false, reason: 'button disabled' };
       button.click();
@@ -122,6 +125,32 @@ async function setInput(selector, value) {
     return result;
   });
 }
+async function setSelect(selector, value) {
+  return eventually(async () => {
+    const result = await evaluate(`(() => {
+      const element = document.querySelector(${JSON.stringify(selector)});
+      if (!element || !(element instanceof HTMLSelectElement)) return { ok: false, reason: 'select not found' };
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+      setter.call(element, ${JSON.stringify(value)});
+      element.dispatchEvent(new Event('input', { bubbles: true }));
+      element.dispatchEvent(new Event('change', { bubbles: true }));
+      return { ok: true };
+    })()`);
+    if (!result?.ok) throw new Error(`${selector}: ${result?.reason ?? 'not selectable'}`);
+    return result;
+  });
+}
+async function login(credentials, label) {
+  await navigate("/login");
+  await eventually(async () => {
+    if (!await evaluate("Boolean(document.querySelector('#login-email') && document.querySelector('#login-password'))")) throw new Error(`${label} login form unavailable`);
+  });
+  await evaluate(`(() => {
+    const set = (selector, value) => { const element = document.querySelector(selector); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; setter.call(element, value); element.dispatchEvent(new Event('input', { bubbles: true })); };
+    set('#login-email', ${JSON.stringify(credentials.email)}); set('#login-password', ${JSON.stringify(credentials.password)}); document.querySelector('form').requestSubmit();
+  })()`);
+  await eventually(async () => { if (await evaluate("location.pathname") === "/login") throw new Error(`${label} login has not completed`); });
+}
 async function screenshot(name) {
   const capture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
   const bytes = Buffer.from(capture.data, "base64");
@@ -153,6 +182,23 @@ try {
     }
     if (message.method === "Network.responseReceived") {
       const response = message.params?.response;
+      if (response?.url?.includes("/api/v1/inventory/reservations/") && response.url.includes("/issues") && response.status < 400 && message.params.requestId) {
+        void command("Network.getResponseBody", { requestId: message.params.requestId })
+          .then((body) => {
+            try { inventoryIssueId = JSON.parse(body.body)?.id ?? null; } catch { inventoryIssueId = null; }
+          })
+          .catch(() => undefined);
+      }
+      if (response?.url?.includes("/api/v1/invoices/") && response.url.includes("/manual-payments") && message.params.requestId && response.status === 201) {
+        void command("Network.getResponseBody", { requestId: message.params.requestId })
+          .then((body) => {
+            try {
+              const result = JSON.parse(body.body);
+              paymentId = result?.payment?.id ?? result?.id ?? null;
+            } catch { paymentId = null; }
+          })
+          .catch(() => undefined);
+      }
       if (response?.url?.includes("/api/v1/timekeeping/me/job-clock") && response.status >= 400) {
         lastApiFailure = { status: response.status, url: response.url, request: lastApiRequest };
         void command("Network.getResponseBody", { requestId: message.params.requestId })
@@ -170,15 +216,7 @@ try {
   await command("Network.enable");
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
 
-  await navigate("/login");
-  await eventually(async () => {
-    if (!await evaluate("Boolean(document.querySelector('#login-email') && document.querySelector('#login-password'))")) throw new Error("login form unavailable");
-  });
-  await evaluate(`(() => {
-    const set = (selector, value) => { const element = document.querySelector(selector); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; setter.call(element, value); element.dispatchEvent(new Event('input', { bubbles: true })); };
-    set('#login-email', ${JSON.stringify(credentials.email)}); set('#login-password', ${JSON.stringify(credentials.password)}); document.querySelector('form').requestSubmit();
-  })()`);
-  await eventually(async () => { if (await evaluate("location.pathname") === "/login") throw new Error("technician login has not completed"); });
+  await login(credentials, "technician");
 
   await navigate(`/technician/jobs/${encodeURIComponent(jobId)}`);
   const initial = await expectText("Paid time on this Job", "technician job route");
@@ -207,6 +245,9 @@ try {
     if (!new RegExp(`consumed\\s+${expectedMaterialQuantity}\\b`, "i").test(body)) {
       throw new Error(`material issue readback is not visible for quantity ${expectedMaterialQuantity}`);
     }
+  });
+  await eventually(async () => {
+    if (!inventoryIssueId) throw new Error("rendered material issue response is not available");
   });
   artifacts.push(await screenshot("technician-job-material-issued"));
 
@@ -242,6 +283,54 @@ try {
   });
   artifacts.push(await screenshot("technician-job-completed"));
 
+  await clickButton("Sign out");
+  await eventually(async () => { if (await evaluate("location.pathname") !== "/login") throw new Error("technician sign-out did not return to login"); });
+  await login(ownerCredentials, "owner");
+  await navigate("/invoices");
+  await expectText("Invoices and receivables", "invoice workspace");
+  await eventually(async () => {
+    const result = await evaluate(`(() => {
+      const select = document.querySelector('select[aria-label="Completed accepted work"]');
+      if (!select) return { ok: false, reason: 'completed-work selector unavailable' };
+      const option = [...select.options].find((item) => item.value === ${JSON.stringify(jobId)});
+      if (!option) return { ok: false, reason: 'completed Golden Job is not available for invoicing' };
+      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+      setter.call(select, option.value);
+      select.dispatchEvent(new Event('input', { bubbles: true }));
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+      return { ok: true };
+    })()`);
+    if (!result?.ok) throw new Error(result?.reason ?? "completed-work selector unavailable");
+    return result;
+  });
+  await clickButton("Create draft Invoice");
+  await expectText("Draft Invoice created", "draft invoice creation");
+  await eventually(async () => {
+    const opened = await evaluate(`(() => {
+      const link = [...document.querySelectorAll('a')].find((item) => item.innerText.includes('Open INV-'));
+      if (!link) return false;
+      link.click();
+      return true;
+    })()`);
+    if (!opened) throw new Error("created Invoice link unavailable");
+  });
+  await eventually(async () => { if (!(await evaluate("location.pathname.startsWith('/invoices/')"))) throw new Error("Invoice detail did not open"); });
+  const invoiceId = await evaluate("location.pathname.split('/').filter(Boolean).at(-1)");
+  await expectText("Issue Invoice", "invoice issue control");
+  await clickButton("Issue Invoice");
+  await expectText("Record manual payment", "manual payment form");
+  const paymentAmount = await evaluate("document.querySelector('input[aria-label=\"Manual payment amount\"]')?.getAttribute('max')");
+  if (!paymentAmount || Number(paymentAmount) <= 0) throw new Error("issued Invoice did not expose a positive payment amount");
+  await setInput('input[aria-label="Manual payment amount"]', paymentAmount);
+  await setSelect('select[aria-label="Manual payment method"]', "cash");
+  await setInput('input[aria-label="Payment reference"]', `Golden-${process.env.GOLDEN_SCENARIO_ID ?? "scenario"}`);
+  await clickButton("Record and apply payment");
+  await eventually(async () => { if (!/paid/i.test(await bodyText())) throw new Error("manual payment status did not read back as paid"); });
+  await eventually(async () => {
+    if (!paymentId) throw new Error("manual payment response is not available");
+  });
+  artifacts.push(await screenshot("owner-invoice-paid"));
+
   await navigate(`/lia?contextDomain=jobs&contextId=${encodeURIComponent(jobId)}`);
   await expectText("LIA", "LIA job context route");
   artifacts.push(await screenshot("technician-job-lia-context"));
@@ -272,7 +361,11 @@ try {
       profitability_readback: "PASS",
       material_issue_control: "PASS",
       completion_control: "PASS",
+      invoice_creation_issue_payment: "PASS",
     },
+    invoice_id: invoiceId,
+    payment_id: paymentId,
+    inventory_issue_id: inventoryIssueId,
     screenshots: artifacts,
     initial_text_length: initial.length,
   };
