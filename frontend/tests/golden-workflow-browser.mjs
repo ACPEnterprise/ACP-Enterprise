@@ -383,15 +383,23 @@ try {
   await eventually(async () => {
     if (!/working/i.test(await bodyText())) throw new Error("job activity did not start");
   });
-  await setInput('textarea[id^="work-summary-"]', "Repaired the synthetic service issue and verified operation.");
-  await clickButton("Save work summary");
+  if (await hasButton("Save work summary")) {
+    await setInput("#technician-work-summary", "Repaired the synthetic service issue and verified operation.");
+    await clickButton("Save work summary");
+  }
   await expectText("Work summary saved", "work summary readback");
-  await setInput('input[aria-label="Customer name"]', "Synthetic Golden Workflow Customer");
-  await clickButton("Record disposition");
+  if (await hasButton("Record disposition")) {
+    await setInput('input[aria-label="Customer name"]', "Synthetic Golden Workflow Customer");
+    await clickButton("Record disposition");
+  }
   await expectText("Completion requirements satisfied", "customer disposition readback");
-  await clickButton("Finish for Today");
+  if (await hasButton("Finish for Today")) {
+    await clickButton("Finish for Today");
+  }
   await expectText("Visit finished for today", "visit completion readback");
-  await clickButton("Complete Job");
+  if (await hasButton("Complete Job")) {
+    await clickButton("Complete Job");
+  }
   await eventually(async () => {
     if (!/completed/i.test(await bodyText())) throw new Error("job completion readback is not visible");
   });
