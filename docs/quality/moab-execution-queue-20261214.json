@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "2da401173fd8f0d61ef5d3ef433455480e91b6ee",
+    "sha": "3381df75e7f0470bc3221dd395701377d11b00bd",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -198,6 +198,12 @@
       "candidate": "2da401173fd8f0d61ef5d3ef433455480e91b6ee",
       "result": "FOCUSED_PASS_SUCCESSOR_OPEN",
       "details": "Added least-privilege company-scoped retrieval of durable paper-check evidence and rendered it in Payroll Administration after reload. The UI explicitly states that evidence recording does not execute payment or claim bank settlement. Backend payroll API boundary tests passed 3/3 and PayrollRoute tests passed 14/14. Full exact-SHA workflow qualification remains open."
+    },
+    {
+      "id": "payroll-administrative-statement-persistence-20261215",
+      "candidate": "3381df75e7f0470bc3221dd395701377d11b00bd",
+      "result": "FOCUSED_PASS_SUCCESSOR_OPEN",
+      "details": "Added company-scoped read-only listing of issued pay statements with employee, period, gross/net and protected artifact access, so Payroll Administration no longer depends on in-memory state. Backend payroll API boundary tests passed 4/4 and PayrollRoute tests passed 14/14. Full exact-SHA workflow qualification remains open."
     }
   ],
   "next_actions": [
