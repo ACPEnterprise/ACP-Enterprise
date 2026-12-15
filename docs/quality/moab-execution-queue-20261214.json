@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "0cf82d00882a36d364b49050cfa5bfc3ba57a90d",
+    "sha": "7865b6b01189681569b804c2e134f2e334f2e4a9",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -402,6 +402,12 @@
       "candidate": "0cf82d00",
       "result": "PASS_ONE_SCENARIO_ACCOUNTING_PARTIAL",
       "details": "The exact successor completed one authenticated rendered customer-to-job workflow through technician arrival, clock-on/off, valued material issue, job completion, invoice, cash payment, and three-actor invoice/payment/material source posting. Accounting source receipts finalized with unexplained_variance 0.00; material COGS/asset posting required the new k3m5p7r9t1v3 migration and inclusion of adjustment_in valuation sources. Evidence: docs/quality/golden-single-qualification-20261215-material-accounting-final.json (SHA-256 0401357d8ea8c7bc42f62862dd9ddfde2edd7153a1345be71f1465c15fbb11c9). Golden status remains GAP because commission evidence and an admitted job-profitability result are still absent; no formal gate credit claimed."
+    },
+    {
+      "id": "golden-single-material-accounting-exact-20261215-7865b6b0",
+      "candidate": "7865b6b01189681569b804c2e134f2e334f2e4a9",
+      "result": "PASS_ONE_SCENARIO_ACCOUNTING_PARTIAL",
+      "details": "Exact candidate rerun passed the protected disposable runtime, authentication/authorization, tenant isolation, session lifecycle, least privilege/RLS, backup/restore of 445 public tables, application integration, technician arrival and clock-on/off, valued material issue, completion, invoice, payment, and three-actor invoice/payment/material source posting. Source posting variance is $0.00 and trial balance/income statement readbacks were available. Evidence: docs/quality/golden-single-qualification-20261215-exact-7865b6b0.json (SHA-256 c5bc8bdbcecbcfa74ad8a74ee2b9146dd9e79663c259e2314b1689feca94dd13). Formal Golden status remains GAP because durable commission evidence and admitted job-profitability evidence are not yet present; no gate credit claimed."
     }
   ],
   "next_actions": [
