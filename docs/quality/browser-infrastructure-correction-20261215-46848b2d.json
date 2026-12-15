@@ -30,7 +30,7 @@
     "port_collisions": 0,
     "cleanup": "PASS",
     "status": "PASS",
-    "evidence": "docs/quality/browser-launch-qualification-20261215-3af5d113.json"
+    "evidence": "fresh command run at exact tooling SHA; prior durable receipt: docs/quality/browser-launch-qualification-20261215-3af5d113.json"
   },
   "protected_smoke": {
     "status": "PASS",
@@ -67,5 +67,5 @@
     "owner_keychain_modified": false
   },
   "status": "PASS",
-  "qualified_at": "2026-12-15T15:23:21-05:00"
+  "qualified_at": "2026-12-15T15:24:00-05:00"
 }
