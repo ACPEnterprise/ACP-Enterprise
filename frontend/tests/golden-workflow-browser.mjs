@@ -30,9 +30,7 @@ const expectedMaterialQuantity = {
 const artifactDirectory = `${outputPath}.artifacts`;
 mkdirSync(artifactDirectory, { recursive: true, mode: 0o700 });
 const profile = mkdtempSync(join(tmpdir(), "twelvehats-golden-chrome-"));
-const debuggingPort = process.env.OM2B_CHROME_DEBUG_PORT
-  ? Number(process.env.OM2B_CHROME_DEBUG_PORT)
-  : await reserveDebugPort();
+const debuggingPort = await reserveDebugPort();
 const browserExecutable = process.env.OM2B_CHROME_EXECUTABLE
   ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
 const servingSha = process.env.OM2B_SERVING_SHA;
