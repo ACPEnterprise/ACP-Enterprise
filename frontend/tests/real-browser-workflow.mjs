@@ -149,6 +149,7 @@ try {
         "Open Payroll policy setup",
         "Open pay-period setup",
         "Open Employee readiness",
+        "Open Time & Attendance",
         "Record reviewed manual payroll",
       ],
     }]
@@ -209,26 +210,61 @@ try {
     ];
   const results = [];
   const artifacts = [];
+  const payrollEntryPoints = [];
   for (const check of checks) {
     await setViewport(check.viewport);
     await navigate(check.path);
     if (check.name === "payroll-administration") {
-      await eventually(async () => {
-        const result = await evaluate(`(() => {
-          const links = [...document.querySelectorAll('a[href^="/payroll#"]')];
-          const targets = links.map((link) => decodeURIComponent(link.getAttribute('href').slice('/payroll#'.length)));
-          if (targets.length < 4) return { ok: false, reason: 'expected payroll section links were not rendered', targets };
-          for (const target of targets) {
-            const element = document.getElementById(target);
-            if (!element) return { ok: false, reason: 'target element is not mounted: ' + target, target, targets };
-            element.scrollIntoView({ block: 'start' });
-            if (element.getBoundingClientRect().height <= 0) return { ok: false, reason: 'target is not visible', target };
-          }
-          return { ok: true, targets };
-        })()`);
-        if (!result?.ok) throw new Error(result?.reason ?? "payroll destinations unavailable");
-        return result;
-      });
+      const entries = [
+        { label: "Open Payroll policy setup", path: "/payroll", target: "payroll-policy-setup" },
+        { label: "Open pay-period setup", path: "/payroll", target: "pay-periods" },
+        { label: "Open Employee readiness", path: "/payroll", target: "payroll-period-review" },
+        { label: "Open Time & Attendance", path: "/employees", target: "timecard-operations" },
+        { label: "Record reviewed manual payroll", path: "/payroll", target: "manual-bridge-payroll" },
+      ];
+      for (const entry of entries) {
+        await navigate(entry.path);
+        const activation = await eventually(async () => {
+          const result = await evaluate(`(() => {
+            const label = ${JSON.stringify(entry.label)};
+            const link = [...document.querySelectorAll('a')].find((candidate) => candidate.textContent?.trim() === label);
+            if (!link) return { ok: false, reason: 'rendered entry point is unavailable', label };
+            link.click();
+            return { ok: true, href: link.getAttribute('href') };
+          })()`);
+          if (!result?.ok) throw new Error(`${entry.label}: ${result?.reason ?? "link unavailable"}`);
+          return result;
+        });
+        const destination = await eventually(async () => {
+          const result = await evaluate(`(() => {
+            const targetId = ${JSON.stringify(entry.target)};
+            const target = document.getElementById(targetId);
+            const visible = (element) => {
+              const style = getComputedStyle(element);
+              const rect = element.getBoundingClientRect();
+              return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+            };
+            if (!target) return { ok: false, reason: 'destination is not mounted', target: targetId };
+            if (!visible(target)) return { ok: false, reason: 'destination is not visible', target: targetId };
+            const controls = [...target.querySelectorAll('button, input, select, textarea, a[href]')]
+              .filter(visible)
+              .map((control) => ({
+                label: control.textContent?.trim() || control.getAttribute('aria-label') || control.getAttribute('name') || control.tagName.toLowerCase(),
+                disabled: Boolean(control.disabled) || control.getAttribute('aria-disabled') === 'true',
+              }));
+            const usableControls = controls.filter((control) => !control.disabled);
+            if (!usableControls.length) return { ok: false, reason: 'destination has no usable controls', target: targetId, controls };
+            const expectedPath = ${JSON.stringify(entry.path)};
+            if (location.pathname !== expectedPath || location.hash !== '#' + targetId) {
+              return { ok: false, reason: 'activation did not reach destination', expectedPath, expectedHash: '#' + targetId, actualPath: location.pathname, actualHash: location.hash };
+            }
+            return { ok: true, target: targetId, path: location.pathname, hash: location.hash, controls, usable_control_count: usableControls.length };
+          })()`);
+          if (!result?.ok) throw new Error(`${entry.label}: ${result?.reason ?? "destination unavailable"}`);
+          return result;
+        });
+        payrollEntryPoints.push({ label: entry.label, requested_path: entry.path, ...activation, ...destination });
+      }
     }
     if (check.name === "qbo-historical-accounting") {
       await eventually(async () => {
@@ -269,6 +305,7 @@ try {
         : "SYNTHETIC_DISPOSABLE",
     authenticated: true,
     results,
+    payroll_entry_points: payrollEntryPoints,
     artifacts,
     all_county_operational_acceptance: false,
   };
