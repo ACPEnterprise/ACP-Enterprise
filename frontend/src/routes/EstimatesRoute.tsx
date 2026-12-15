@@ -234,7 +234,13 @@ export function EstimatesRoute() {
         discount_value: form.discountValue || undefined,
       });
       setProposalLines([]);
-      setParams({ id: created.id });
+      // Preserve the governed existing-Job target through the create ->
+      // lifecycle transition. Dropping `jobId` here silently changed the
+      // approved-estimate action back to "Convert to a new Job".
+      setParams({
+        id: created.id,
+        ...(targetJobId ? { jobId: targetJobId } : {}),
+      });
     } catch {
       // React Query retains the governed error; proposal evidence remains editable.
     }
