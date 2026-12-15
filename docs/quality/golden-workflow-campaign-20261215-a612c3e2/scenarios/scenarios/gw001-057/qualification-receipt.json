@@ -1,0 +1,19 @@
+{
+  "api_company_id": "730ecc28-df70-4349-845a-787c81eb9633",
+  "api_setup_only": true,
+  "application_api_receipt": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-057/application-api-receipt.json",
+  "application_api_receipt_sha256": "086c16a37bb856c0d119c0ae8921bc637d01075183c40e7f48189f22b46a071b",
+  "candidate_sha": "a612c3e2bef4722f55ede992c1c3c150edcdbeef",
+  "created_at": "2026-12-15T07:58:58.138593+00:00",
+  "description": "Synthetic rendered customer-to-job workflow: compensation=hourly, customer_decision=approve_change_order, customer_type=commercial, device=desktop, inventory=purchase_required, labor=extended, lia_interaction=estimate_guidance, payment=check, pricing=flat_rate, profitability=low_margin, schedule=same_day, service_category=slab_leak, technician=tech_c",
+  "golden_api_status": "GAP",
+  "manifest_id": "gw001-057",
+  "materiality_id": "49069060f15b39e0f474d411",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-057/rendered-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "8f5fcd3b97e7c87077cfa0f75ca8652bfefd61e3e32c60ecd5e02d7eb2de6ff8",
+  "rendered_route_count": 7,
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

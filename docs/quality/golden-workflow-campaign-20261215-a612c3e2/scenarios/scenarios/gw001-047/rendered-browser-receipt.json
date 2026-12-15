@@ -1,0 +1,157 @@
+{
+  "schema": "twelvehats.golden-workflow.browser.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "a612c3e2bef4722f55ede992c1c3c150edcdbeef",
+  "authenticated": true,
+  "synthetic_only": true,
+  "fixture": "SYNTHETIC_GOLDEN_WORKFLOW",
+  "all_county_operational_acceptance": false,
+  "scenario_id": "gw001-047",
+  "scenario_ids": {
+    "appointment_id": "1af56e28-7edf-5a08-a2fd-54d8356ef51c",
+    "branch_id": "f1233d54-40c0-415a-9fff-20f232e53754",
+    "company_id": "730ecc28-df70-4349-845a-787c81eb9633",
+    "customer_id": "d008548c-7365-4734-b26d-789b31cdced8",
+    "employee_id": "081ad329-a05d-4b25-854e-daa83d27a036",
+    "job_id": "f5d987f3-bd6f-453c-a091-7134fcc19362",
+    "location_id": "8ccedb2c-716b-4213-9945-058954e66c50"
+  },
+  "initial_rendered_controls": {
+    "clockStart": true,
+    "clockStop": false,
+    "materialCard": true,
+    "materialIssue": true,
+    "completion": false
+  },
+  "expected_material_quantity": 1,
+  "browser": "Chromium-compatible browser",
+  "results": {
+    "technician_job_route": "PASS",
+    "job_clock_on_off": "PASS",
+    "lia_job_context": "PASS",
+    "profitability_readback": "PASS",
+    "material_issue_control": "PASS",
+    "completion_control": "PASS",
+    "invoice_creation_issue_payment": "PASS"
+  },
+  "owner_session_restored": true,
+  "invoice_id": "4a90598d-8e41-4c54-8a2b-d0afc93dedd6",
+  "payment_id": "cd5c238d-5db2-4c4b-aa52-4ee55095ee53",
+  "inventory_issue_id": "2b9ead3a-6ba1-495b-bcf5-32920e02e9bd",
+  "network_failures": [
+    {
+      "request_id": "59953.25",
+      "method": "GET",
+      "url": "http://127.0.0.1:50312/api/v1/access-agreements/current",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "XHR"
+    },
+    {
+      "request_id": "59953.24",
+      "method": "GET",
+      "url": "http://127.0.0.1:50312/api/v1/company-admin/permissions",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "XHR"
+    },
+    {
+      "request_id": "59953.27",
+      "method": "GET",
+      "url": "http://127.0.0.1:50312/api/v1/technician/itinerary?service_date=2026-12-15",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "XHR"
+    },
+    {
+      "request_id": "59953.26",
+      "method": "GET",
+      "url": "http://127.0.0.1:50312/theme/twelvehats-premium-flag-dark.png",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "Image"
+    },
+    {
+      "request_id": "59953.132",
+      "method": "GET",
+      "url": "http://127.0.0.1:50312/api/v1/timekeeping/me/job-clock",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "XHR"
+    },
+    {
+      "request_id": "59953.134",
+      "method": "GET",
+      "url": "http://127.0.0.1:50312/api/v1/inventory/overview",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "XHR"
+    },
+    {
+      "request_id": "59953.202",
+      "method": "GET",
+      "url": "http://127.0.0.1:50312/api/v1/invoices/customers/d008548c-7365-4734-b26d-789b31cdced8/balance?as_of=2026-12-15",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "XHR"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "technician-job-initial",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-047/rendered-browser-receipt.json.artifacts/technician-job-initial.png",
+      "sha256": "1724121a0ffcdc3f3ff6c95e0b0e3dcb1a8311733812c4969a5ae2f38d97514f",
+      "bytes": 985274
+    },
+    {
+      "name": "technician-job-material-issued",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-047/rendered-browser-receipt.json.artifacts/technician-job-material-issued.png",
+      "sha256": "fbca924d81a8b98943148b80d791a8509a863f2581f4dd58c6db6f871e7d8a36",
+      "bytes": 997973
+    },
+    {
+      "name": "technician-job-clocked-on",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-047/rendered-browser-receipt.json.artifacts/technician-job-clocked-on.png",
+      "sha256": "4f22f68dd56cf8ef04dda9938174e758d54ce7ef6eee2887e55e6f82abc61b20",
+      "bytes": 1000376
+    },
+    {
+      "name": "technician-job-clocked-off",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-047/rendered-browser-receipt.json.artifacts/technician-job-clocked-off.png",
+      "sha256": "fbca924d81a8b98943148b80d791a8509a863f2581f4dd58c6db6f871e7d8a36",
+      "bytes": 997973
+    },
+    {
+      "name": "technician-job-completed",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-047/rendered-browser-receipt.json.artifacts/technician-job-completed.png",
+      "sha256": "64a3da077547f578a7a4b0960945d240f03e84c7abf0231cc5a10d8cd03e47e1",
+      "bytes": 998338
+    },
+    {
+      "name": "owner-invoice-paid",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-047/rendered-browser-receipt.json.artifacts/owner-invoice-paid.png",
+      "sha256": "9bd4b04492070885b58dae9ae917029b5b134eaf58036c0ba36da217cdbfb73d",
+      "bytes": 1059081
+    },
+    {
+      "name": "technician-job-lia-context",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-047/rendered-browser-receipt.json.artifacts/technician-job-lia-context.png",
+      "sha256": "fee291ce047cdbb59f1ad538b445f46703d97c7a7c113eb2445663c87259628e",
+      "bytes": 1056362
+    },
+    {
+      "name": "profitability-readback",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-047/rendered-browser-receipt.json.artifacts/profitability-readback.png",
+      "sha256": "c035b1958f8798d0e2e48ce599bc512201dbc86ef423ad09e30feecc1dc3e2d5",
+      "bytes": 1156176
+    }
+  ],
+  "initial_text_length": 1492
+}

@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "91e1bd6cf9b9603e7f99838aa34e3df0e780844d",
+    "sha": "a612c3e2bef4722f55ede992c1c3c150edcdbeef",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -300,14 +300,26 @@
       "candidate": "9611e68b7fc8bd1ca21be0ed8483ab48d587d1c4",
       "result": "FOCUSED_PASS_BROWSER_GATE_OPEN",
       "details": "Disposable PostgreSQL/Redis runtime and full migration/bootstrap passed. Authenticated payroll browser navigation passed all five entry points; pure backend payroll tests passed 59 and frontend tests passed 3. Employee readiness exposed zero controls because no pay period was configured, and the evidence does not cover calculation, approval, checks, pay statements or accounting reconciliation. Evidence: docs/quality/payroll-browser-qualification-20261215-successor-91e1bd6.json."
+    },
+    {
+      "id": "golden-rendered-campaign-100-20261215-a612c3e2",
+      "candidate": "a612c3e2bef4722f55ede992c1c3c150edcdbeef",
+      "result": "PASS_RENDERED_100_NO_ACCOUNTING_CREDIT",
+      "details": "Exact candidate rendered 100/100 materially distinct authenticated Golden Workflow #001 scenarios. Independent receipt validation found 100 unique scenario IDs, all serving_sha values bound to the candidate, all seven rendered workflow result checks PASS for every scenario, and zero screenshot hash errors. Protected post-checks passed authentication, authorization, tenant isolation, fresh-session readback, lifecycle, backup/isolated restore (445 public tables), and application integration acceptance. Golden API receipts remain GAP because source-backed accounting evidence is not yet available; no Golden #001 or #002 accounting credit is claimed. Evidence: docs/quality/golden-workflow-campaign-20261215-a612c3e2/manifest.json and docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/golden-workflow-qualification.json."
+    },
+    {
+      "id": "browser-launch-infrastructure-20261215-a612c3e2",
+      "candidate": "a612c3e2bef4722f55ede992c1c3c150edcdbeef",
+      "result": "PASS",
+      "details": "Exact-successor rerun passed 100 sequential and 4 concurrent disposable Chromium launches with mock keychain, Linux basic password-store configuration, loopback-only debugging, 104 unique debugging ports, zero collisions, isolated synthetic profiles, and no personal profile/cookie use. Evidence: docs/quality/browser-launch-qualification-20261215-a612c3e2.json. Historical Keychain requester attribution remains unavailable because no matching active browser/securityd event was present; no Keychain item was read or modified."
     }
   ],
   "next_actions": [
-    "Rendered Golden Workflow #001 is complete 100/100 against successor c808fa245d623d8a07ccb64577ec7e5a0e610584; do not credit the gate until the declared Golden API/accounting contract is resolved",
+    "Rendered Golden Workflow #001 is complete 100/100 against exact successor a612c3e2bef4722f55ede992c1c3c150edcdbeef; do not credit the operational or accounting gates until the declared Golden API/accounting contract is resolved",
     "Run the focused database-backed manual-payment evidence test inside the disposable Compose network; the host-side postgres hostname failure is infrastructure-only and must not be converted to a pass",
     "Resolve the declared Golden API GAP contract and independently establish accounting evidence before crediting Golden #001 or #002; preserve the 100/100 rendered campaign as separate no-credit evidence",
     "Run accounting reconciliation immediately against the 100 rendered operational receipts once the governing accounting contract is available",
-    "Expand only after the first workflow passes to the 100-scenario campaign, 30-day reconciliation and six payroll cycles",
+    "Preserve the 100/100 rendered campaign as no-credit evidence while resolving the Golden API/accounting contract, then run accounting reconciliation against the same 100 operational receipts",
     "Complete authenticated intelligence and ten-company onboarding browser evidence",
     "Run protected runtime smoke through the corrected frontend network path against a disposable runtime",
     "Run independent exact-SHA review against the final immutable successor"

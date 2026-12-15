@@ -1,0 +1,140 @@
+{
+  "appointment_id": "1481c4fc-4870-5c5a-a981-3160e2dfa468",
+  "checks": {
+    "accounting_profitability_intelligence_readback": {
+      "hardcoded_answers": false,
+      "readbacks": {
+        "beacon_evaluation_readiness": {
+          "available": true,
+          "status_code": 200
+        },
+        "beacon_system_readiness": {
+          "available": true,
+          "status_code": 200
+        },
+        "income_statement": {
+          "available": false,
+          "detail": {
+            "code": "not_found",
+            "correlation_id": "31f6dd0b-f0ae-b59b-b305-edd8016490c4",
+            "message": "Financial report evidence was not found.",
+            "recovery": "TERMINAL_FAILURE"
+          },
+          "status_code": 404
+        },
+        "lia_briefing": {
+          "available": true,
+          "status_code": 200
+        },
+        "lia_readiness": {
+          "available": true,
+          "status_code": 200
+        },
+        "luminary_owner_economics": {
+          "available": true,
+          "status_code": 200
+        },
+        "luminary_source_readiness": {
+          "available": true,
+          "status_code": 200
+        },
+        "trial_balance": {
+          "available": false,
+          "detail": {
+            "code": "not_found",
+            "correlation_id": "e86206aa-0dc5-f3af-00f3-8a79326760b0",
+            "message": "Financial report evidence was not found.",
+            "recovery": "TERMINAL_FAILURE"
+          },
+          "status_code": 404
+        }
+      },
+      "status": "PASS_WITH_AVAILABILITY_MATRIX"
+    },
+    "commission_eligibility": {
+      "additional_earning_types": [],
+      "authority_id": "51b8e8fb-5639-4654-813f-42af6334b182",
+      "status": "NOT_APPLICABLE"
+    },
+    "hourly_compensation_eligibility": {
+      "approval_required": "separate authorized approver",
+      "authority_id": "51b8e8fb-5639-4654-813f-42af6334b182",
+      "lifecycle": "draft",
+      "status": "PASS_WITH_APPROVAL_PENDING"
+    },
+    "job_specific_timekeeping": {
+      "interval_id": "a3c9660f-f4bf-4bd4-af16-b4ed14108e3d",
+      "job_id": "4ee275bf-5d7e-4add-9742-d4e9313b73b1",
+      "start_event_id": "e5b04c16-51b0-4980-8e60-ca96761340f8",
+      "status": "PASS",
+      "stop_event_id": "47c2acfe-41b2-40e5-b3e1-acc99c110aa0"
+    },
+    "material_reservation_issue_inventory_reduction": {
+      "available": "9.000000",
+      "issued_quantity": "1",
+      "item_id": "04f471fb-a829-494d-9a53-e8ec9bbc18b8",
+      "on_hand": "10.000000",
+      "reservation_id": "bb4bd47b-3986-4e01-871c-47069a7f70a1",
+      "reserved": "1.000000",
+      "status": "PASS_READY_FOR_RENDERED_ISSUE"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "job_id": "4ee275bf-5d7e-4add-9742-d4e9313b73b1",
+  "revenue_cycle": {
+    "accounting_state": "not_posted",
+    "direct_invoice_id": "2aaaa554-9156-4587-9455-621c6b844aae",
+    "direct_invoice_number": "INV-000466",
+    "estimate_id": "db89b281-88dd-4b22-b3a2-f6ac4008f7d0",
+    "estimate_number": "EST-000155",
+    "estimate_revision": 2,
+    "invoice_id": "273855ae-ac76-4685-915e-67e9b20d0992",
+    "invoice_number": "INV-000462",
+    "job_id": "2289ec7f-dcfc-4d75-b71b-864b39d45c2a",
+    "open_balance": "0.00",
+    "payment_count": 2,
+    "payment_methods": [
+      "cash",
+      "check"
+    ],
+    "payment_receipt_id": "8b94ad0b-d7e2-4ad1-ab99-6d997df69df2",
+    "price_book_item_id": "19303553-b310-47df-972f-742ec71585c2",
+    "settlement_state": "not_asserted",
+    "signature_digest": "b01d5099bb0df8d3ddbe17ca20756c2e9a2ebed6d6d93cd9fe2657e3a97235d6",
+    "snapshot_id": "5a4ed5a9-972e-416a-b191-d174b14e4404",
+    "staged_billing_types": [
+      "deposit",
+      "progress",
+      "final",
+      "change_order"
+    ],
+    "total": "240.75"
+  },
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_option",
+    "customer_type": "builder",
+    "device": "desktop",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "estimate_guidance",
+    "payment": "check",
+    "pricing": "flat_rate",
+    "profitability": "target_margin",
+    "schedule": "same_day",
+    "service_category": "slab_leak",
+    "technician": "tech_d"
+  },
+  "scenario_id": "gw001-077",
+  "scenario_ids": {
+    "appointment_id": "1481c4fc-4870-5c5a-a981-3160e2dfa468",
+    "branch_id": "f1233d54-40c0-415a-9fff-20f232e53754",
+    "company_id": "730ecc28-df70-4349-845a-787c81eb9633",
+    "customer_id": "5231b88d-7d75-4d7b-bbfd-c247f07ff5c8",
+    "employee_id": "3af86b60-6dd0-4848-936e-6167cff7708f",
+    "job_id": "4ee275bf-5d7e-4add-9742-d4e9313b73b1",
+    "location_id": "cd8f7080-bb0c-4db5-a04a-896def430a30"
+  },
+  "status": "GAP",
+  "synthetic_only": true
+}

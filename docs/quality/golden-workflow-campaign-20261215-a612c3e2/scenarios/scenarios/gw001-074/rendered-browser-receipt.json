@@ -1,0 +1,139 @@
+{
+  "schema": "twelvehats.golden-workflow.browser.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "a612c3e2bef4722f55ede992c1c3c150edcdbeef",
+  "authenticated": true,
+  "synthetic_only": true,
+  "fixture": "SYNTHETIC_GOLDEN_WORKFLOW",
+  "all_county_operational_acceptance": false,
+  "scenario_id": "gw001-074",
+  "scenario_ids": {
+    "appointment_id": "7fc484a6-7d63-55ac-ab30-010a886bc544",
+    "branch_id": "f1233d54-40c0-415a-9fff-20f232e53754",
+    "company_id": "730ecc28-df70-4349-845a-787c81eb9633",
+    "customer_id": "1baf7075-c222-4941-9734-abaffc10c91b",
+    "employee_id": "bc0f6125-2976-48e1-b7a8-24a5f0c639e2",
+    "job_id": "17d19a58-dfa0-4c38-a230-3cd50d07b0f7",
+    "location_id": "7edccc78-cc58-4996-9871-7bc6f5af8626"
+  },
+  "initial_rendered_controls": {
+    "clockStart": true,
+    "clockStop": false,
+    "materialCard": true,
+    "materialIssue": true,
+    "completion": false
+  },
+  "expected_material_quantity": 1,
+  "browser": "Chromium-compatible browser",
+  "results": {
+    "technician_job_route": "PASS",
+    "job_clock_on_off": "PASS",
+    "lia_job_context": "PASS",
+    "profitability_readback": "PASS",
+    "material_issue_control": "PASS",
+    "completion_control": "PASS",
+    "invoice_creation_issue_payment": "PASS"
+  },
+  "owner_session_restored": true,
+  "invoice_id": "f41765e2-b5ab-4754-9fb8-05edf9ffbc26",
+  "payment_id": "be61d13c-394e-460c-9fe6-ea00593143cb",
+  "inventory_issue_id": "8fff7f08-f62b-45e5-b0cd-b9c77751f07c",
+  "network_failures": [
+    {
+      "request_id": "62983.29",
+      "method": "GET",
+      "url": "http://127.0.0.1:50312/api/v1/technician/jobs/17d19a58-dfa0-4c38-a230-3cd50d07b0f7",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "XHR"
+    },
+    {
+      "request_id": "62983.134",
+      "method": "GET",
+      "url": "http://127.0.0.1:50312/api/v1/timekeeping/me/job-clock",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "XHR"
+    },
+    {
+      "request_id": "62983.135",
+      "method": "GET",
+      "url": "http://127.0.0.1:50312/api/v1/inventory/jobs/17d19a58-dfa0-4c38-a230-3cd50d07b0f7/materials",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "XHR"
+    },
+    {
+      "request_id": "62983.223",
+      "method": "GET",
+      "url": "http://127.0.0.1:50312/api/v1/company-admin/permissions",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "XHR"
+    },
+    {
+      "request_id": "62983.226",
+      "method": "GET",
+      "url": "http://127.0.0.1:50312/api/v1/lia/briefing",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "XHR"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "technician-job-initial",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-074/rendered-browser-receipt.json.artifacts/technician-job-initial.png",
+      "sha256": "015aa672d57817c66ff8be20e3911432b2944adc0242c76e5e9f588cbf90f387",
+      "bytes": 985525
+    },
+    {
+      "name": "technician-job-material-issued",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-074/rendered-browser-receipt.json.artifacts/technician-job-material-issued.png",
+      "sha256": "64542c6d47c2d1eb09224395abb4817433db12d6cbc1a8ccc1020ed46207ea6c",
+      "bytes": 998218
+    },
+    {
+      "name": "technician-job-clocked-on",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-074/rendered-browser-receipt.json.artifacts/technician-job-clocked-on.png",
+      "sha256": "cf3b625e8566ac691abaf78dacb96ed346781a940c08e90dc536fc94b6fb290c",
+      "bytes": 1000618
+    },
+    {
+      "name": "technician-job-clocked-off",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-074/rendered-browser-receipt.json.artifacts/technician-job-clocked-off.png",
+      "sha256": "64542c6d47c2d1eb09224395abb4817433db12d6cbc1a8ccc1020ed46207ea6c",
+      "bytes": 998218
+    },
+    {
+      "name": "technician-job-completed",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-074/rendered-browser-receipt.json.artifacts/technician-job-completed.png",
+      "sha256": "ca576fa931dd31cabdd1bcccc2b23de58fe9b969f4521e801233e678c5bdc7d2",
+      "bytes": 998581
+    },
+    {
+      "name": "owner-invoice-paid",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-074/rendered-browser-receipt.json.artifacts/owner-invoice-paid.png",
+      "sha256": "b5bc7d3846c424d7b2a7ab88b74efbcff47af6505142069552ff2b6025544004",
+      "bytes": 1059121
+    },
+    {
+      "name": "technician-job-lia-context",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-074/rendered-browser-receipt.json.artifacts/technician-job-lia-context.png",
+      "sha256": "d4ecf3a92f67e65c3ecc758d826327959ec7c29d6324e63025037ff6ac77012a",
+      "bytes": 1027775
+    },
+    {
+      "name": "profitability-readback",
+      "path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-074/rendered-browser-receipt.json.artifacts/profitability-readback.png",
+      "sha256": "fd4c6157969f52bc865a55044354d07e0c9cc90a119a02c29f8daa84991c5798",
+      "bytes": 1156151
+    }
+  ],
+  "initial_text_length": 1498
+}

@@ -1,0 +1,19 @@
+{
+  "api_company_id": "730ecc28-df70-4349-845a-787c81eb9633",
+  "api_setup_only": true,
+  "application_api_receipt": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-007/application-api-receipt.json",
+  "application_api_receipt_sha256": "753f982ae318ed2fe23e97f3e02eff49e7144daa64840ed7f206577de99e4c0d",
+  "candidate_sha": "a612c3e2bef4722f55ede992c1c3c150edcdbeef",
+  "created_at": "2026-12-15T07:39:50.485926+00:00",
+  "description": "Synthetic rendered customer-to-job workflow: compensation=hourly_commission, customer_decision=approve_full, customer_type=residential, device=iphone, inventory=on_hand, labor=short, lia_interaction=margin_warning, payment=check, pricing=good_better_best, profitability=high_margin, schedule=after_hours, service_category=slab_leak, technician=tech_a",
+  "golden_api_status": "GAP",
+  "manifest_id": "gw001-007",
+  "materiality_id": "d2baf88af40ec6757cb74255",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-007/rendered-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "c0aea928bf6204a5a4dd69b57d9ff3eb1c459e681fb1e645f6237eaf81569bf2",
+  "rendered_route_count": 7,
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

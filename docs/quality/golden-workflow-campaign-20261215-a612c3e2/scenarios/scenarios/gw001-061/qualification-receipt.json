@@ -1,0 +1,19 @@
+{
+  "api_company_id": "730ecc28-df70-4349-845a-787c81eb9633",
+  "api_setup_only": true,
+  "application_api_receipt": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-061/application-api-receipt.json",
+  "application_api_receipt_sha256": "5f3254a5c58014ebe9b996986f7329e8970335dc17d048a804abe009a39e27f7",
+  "candidate_sha": "a612c3e2bef4722f55ede992c1c3c150edcdbeef",
+  "created_at": "2026-12-15T08:00:39.738342+00:00",
+  "description": "Synthetic rendered customer-to-job workflow: compensation=hourly, customer_decision=approve_full, customer_type=property_manager, device=desktop, inventory=on_hand, labor=short, lia_interaction=estimate_guidance, payment=cash, pricing=flat_rate, profitability=high_margin, schedule=same_day, service_category=drain_cleaning, technician=tech_d",
+  "golden_api_status": "GAP",
+  "manifest_id": "gw001-061",
+  "materiality_id": "3c7b8239d2e57e5f26623184",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/golden-workflow-campaign-20261215-a612c3e2/scenarios/scenarios/gw001-061/rendered-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "bd5e8b0b5545796423c7e6fc48b027bb5991fd967f1caf0aed8ffe895faff8d4",
+  "rendered_route_count": 7,
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

@@ -1,0 +1,198 @@
+{
+  "appointment_id": "df80c014-4905-54d5-a2a5-932fe9179bec",
+  "branch_id": "f1233d54-40c0-415a-9fff-20f232e53754",
+  "company_id": "730ecc28-df70-4349-845a-787c81eb9633",
+  "contract": "twelvehats.application-integration-acceptance/v1",
+  "customer_id": "a1207ec8-b4bb-4e88-ab70-5ed152b9a6e5",
+  "employee_id": "e65ba56e-0577-44f4-aab7-3c20de2c0e0b",
+  "golden_workflow": {
+    "appointment_id": "0d0a2b16-9bbc-5e33-86b8-b51c27e21de6",
+    "checks": {
+      "accounting_profitability_intelligence_readback": {
+        "hardcoded_answers": false,
+        "readbacks": {
+          "beacon_evaluation_readiness": {
+            "available": true,
+            "status_code": 200
+          },
+          "beacon_system_readiness": {
+            "available": true,
+            "status_code": 200
+          },
+          "income_statement": {
+            "available": false,
+            "detail": {
+              "code": "not_found",
+              "correlation_id": "8b65eb82-0dd1-234b-3e1c-c5bb3c1bf723",
+              "message": "Financial report evidence was not found.",
+              "recovery": "TERMINAL_FAILURE"
+            },
+            "status_code": 404
+          },
+          "lia_briefing": {
+            "available": true,
+            "status_code": 200
+          },
+          "lia_readiness": {
+            "available": true,
+            "status_code": 200
+          },
+          "luminary_owner_economics": {
+            "available": true,
+            "status_code": 200
+          },
+          "luminary_source_readiness": {
+            "available": true,
+            "status_code": 200
+          },
+          "trial_balance": {
+            "available": false,
+            "detail": {
+              "code": "not_found",
+              "correlation_id": "c1820163-8a3e-f156-a6a0-f0f349aad15a",
+              "message": "Financial report evidence was not found.",
+              "recovery": "TERMINAL_FAILURE"
+            },
+            "status_code": 404
+          }
+        },
+        "status": "PASS_WITH_AVAILABILITY_MATRIX"
+      },
+      "commission_eligibility": {
+        "additional_earning_types": [],
+        "authority_id": "d0f968d4-6cd1-43cb-9a47-757c8a052f76",
+        "reason": "The current governed compensation authority supports hourly and salaried bases with additional commission earnings, but not commission-only compensation.",
+        "required": "A qualified commission-only compensation authority and calculation contract.",
+        "status": "GAP"
+      },
+      "hourly_compensation_eligibility": {
+        "approval_required": "separate authorized approver",
+        "authority_id": "d0f968d4-6cd1-43cb-9a47-757c8a052f76",
+        "lifecycle": "draft",
+        "status": "PASS_WITH_APPROVAL_PENDING"
+      },
+      "job_specific_timekeeping": {
+        "interval_id": "c1f9abda-d2dd-435d-a323-e85d24a8bd8d",
+        "job_id": "b738349b-41a6-4753-9738-768162375e62",
+        "start_event_id": "9b39dc77-cdc2-4b56-b650-924e899d4015",
+        "status": "PASS",
+        "stop_event_id": "0cd545e1-f534-4cdb-a05f-7bfb5bb39b55"
+      },
+      "material_reservation_issue_inventory_reduction": {
+        "available": "7.000000",
+        "issued_quantity": "3",
+        "item_id": "04f471fb-a829-494d-9a53-e8ec9bbc18b8",
+        "on_hand": "10.000000",
+        "reservation_id": "ba02c86b-99b1-4e9e-8015-14896ca0efa0",
+        "reserved": "3.000000",
+        "status": "PASS_READY_FOR_RENDERED_ISSUE"
+      }
+    },
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "job_id": "b738349b-41a6-4753-9738-768162375e62",
+    "revenue_cycle": {
+      "accounting_state": "not_posted",
+      "direct_invoice_id": "c6da7630-f062-4ab4-94eb-d13fc21bd384",
+      "direct_invoice_number": "INV-000580",
+      "estimate_id": "7ad915c4-bc24-4b59-b360-a0530e47a2ff",
+      "estimate_number": "EST-000193",
+      "estimate_revision": 2,
+      "invoice_id": "f27ca5f6-e23c-4805-a2ba-b0e1d6d75219",
+      "invoice_number": "INV-000576",
+      "job_id": "19b50edf-3e9c-4242-b792-121548d178bf",
+      "open_balance": "0.00",
+      "payment_count": 2,
+      "payment_methods": [
+        "cash",
+        "check"
+      ],
+      "payment_receipt_id": "c77d9cae-5ddc-4bb2-bb61-e74398b92a90",
+      "price_book_item_id": "fe5dacc9-02ff-4b09-8435-776803db15f5",
+      "settlement_state": "not_asserted",
+      "signature_digest": "f21baf71a82402614009b401836c6b4d8fa0a5e4a22e2f28d4d99007911077ed",
+      "snapshot_id": "93787c0d-8710-4c2b-9a32-5be9164bba98",
+      "staged_billing_types": [
+        "deposit",
+        "progress",
+        "final",
+        "change_order"
+      ],
+      "total": "240.75"
+    },
+    "scenario_dimensions": {
+      "compensation": "commission_only",
+      "customer_decision": "approve_change_order",
+      "customer_type": "commercial",
+      "device": "technician_android",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "followup_guidance",
+      "payment": "cash",
+      "pricing": "authorized_discount",
+      "profitability": "low_margin",
+      "schedule": "multi_visit",
+      "service_category": "gas_line",
+      "technician": "tech_e"
+    },
+    "scenario_id": "gw001-096",
+    "scenario_ids": {
+      "appointment_id": "0d0a2b16-9bbc-5e33-86b8-b51c27e21de6",
+      "branch_id": "f1233d54-40c0-415a-9fff-20f232e53754",
+      "company_id": "730ecc28-df70-4349-845a-787c81eb9633",
+      "customer_id": "a1207ec8-b4bb-4e88-ab70-5ed152b9a6e5",
+      "employee_id": "e65ba56e-0577-44f4-aab7-3c20de2c0e0b",
+      "job_id": "b738349b-41a6-4753-9738-768162375e62",
+      "location_id": "55de31b0-b65d-44b0-8980-e70a73fbd959"
+    },
+    "status": "GAP",
+    "synthetic_only": true
+  },
+  "job_id": "f645e81e-ec3b-4242-b1ea-72d406437de3",
+  "location_id": "55de31b0-b65d-44b0-8980-e70a73fbd959",
+  "revenue_cycle": {
+    "accounting_state": "not_posted",
+    "direct_invoice_id": "c6da7630-f062-4ab4-94eb-d13fc21bd384",
+    "direct_invoice_number": "INV-000580",
+    "estimate_id": "7ad915c4-bc24-4b59-b360-a0530e47a2ff",
+    "estimate_number": "EST-000193",
+    "estimate_revision": 2,
+    "invoice_id": "f27ca5f6-e23c-4805-a2ba-b0e1d6d75219",
+    "invoice_number": "INV-000576",
+    "job_id": "19b50edf-3e9c-4242-b792-121548d178bf",
+    "open_balance": "0.00",
+    "payment_count": 2,
+    "payment_methods": [
+      "cash",
+      "check"
+    ],
+    "payment_receipt_id": "c77d9cae-5ddc-4bb2-bb61-e74398b92a90",
+    "price_book_item_id": "fe5dacc9-02ff-4b09-8435-776803db15f5",
+    "settlement_state": "not_asserted",
+    "signature_digest": "f21baf71a82402614009b401836c6b4d8fa0a5e4a22e2f28d4d99007911077ed",
+    "snapshot_id": "93787c0d-8710-4c2b-9a32-5be9164bba98",
+    "staged_billing_types": [
+      "deposit",
+      "progress",
+      "final",
+      "change_order"
+    ],
+    "total": "240.75"
+  },
+  "scenario_dimensions": {
+    "compensation": "commission_only",
+    "customer_decision": "approve_change_order",
+    "customer_type": "commercial",
+    "device": "technician_android",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "followup_guidance",
+    "payment": "cash",
+    "pricing": "authorized_discount",
+    "profitability": "low_margin",
+    "schedule": "multi_visit",
+    "service_category": "gas_line",
+    "technician": "tech_e"
+  },
+  "scenario_id": "gw001-096",
+  "technician_email": "acceptance-tech-34f056bb9b@example.test"
+}

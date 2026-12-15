@@ -1,0 +1,29 @@
+{
+  "schema": "twelvehats.browser-launch-qualification.v1",
+  "application_candidate_sha": "a612c3e2bef4722f55ede992c1c3c150edcdbeef",
+  "browser_executable": "/Users/michaelfouse/Library/Caches/ms-playwright/chromium_headless_shell-1187/chrome-mac/headless_shell",
+  "browser_version": "Chromium 140.0.7339.16",
+  "synthetic_profile_only": true,
+  "mock_keychain": true,
+  "linux_password_store_basic": true,
+  "loopback_only": true,
+  "sequential_launches": 100,
+  "concurrent_launches": 4,
+  "unique_debugging_ports": 104,
+  "debugging_port_collisions": 0,
+  "personal_profile_or_cookies_used": false,
+  "status": "PASS",
+  "process_audit": {
+    "active_browser_processes_after_run": 0,
+    "keychain_item_read": false,
+    "personal_keychain_modified": false,
+    "historical_keychain_requester_attribution": "not retrospectively attributable"
+  },
+  "application_security": {
+    "real_application_authentication_preserved": true,
+    "tenant_isolation_tests_preserved": true,
+    "protected_smoke_network_path": "separately qualified",
+    "production_mutation": false
+  },
+  "note": "Exact-successor rerun of the disposable browser-launch infrastructure qualification."
+}

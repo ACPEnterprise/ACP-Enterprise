@@ -1,0 +1,144 @@
+{
+  "appointment_id": "6e9168b3-4c8e-591a-99ef-31be62de90bf",
+  "checks": {
+    "accounting_profitability_intelligence_readback": {
+      "hardcoded_answers": false,
+      "readbacks": {
+        "beacon_evaluation_readiness": {
+          "available": true,
+          "status_code": 200
+        },
+        "beacon_system_readiness": {
+          "available": true,
+          "status_code": 200
+        },
+        "income_statement": {
+          "available": false,
+          "detail": {
+            "code": "not_found",
+            "correlation_id": "fc933b4d-3c07-8899-f479-d092071b3b05",
+            "message": "Financial report evidence was not found.",
+            "recovery": "TERMINAL_FAILURE"
+          },
+          "status_code": 404
+        },
+        "lia_briefing": {
+          "available": true,
+          "status_code": 200
+        },
+        "lia_readiness": {
+          "available": true,
+          "status_code": 200
+        },
+        "luminary_owner_economics": {
+          "available": true,
+          "status_code": 200
+        },
+        "luminary_source_readiness": {
+          "available": true,
+          "status_code": 200
+        },
+        "trial_balance": {
+          "available": false,
+          "detail": {
+            "code": "not_found",
+            "correlation_id": "bf15d40f-b41c-d312-ec11-8d3ce72a1a0b",
+            "message": "Financial report evidence was not found.",
+            "recovery": "TERMINAL_FAILURE"
+          },
+          "status_code": 404
+        }
+      },
+      "status": "PASS_WITH_AVAILABILITY_MATRIX"
+    },
+    "commission_eligibility": {
+      "additional_earning_types": [
+        "commission"
+      ],
+      "approval_required": "separate authorized approver",
+      "authority_id": "d9110297-6ca6-4a12-9052-aaab4825fe2e",
+      "lifecycle": "draft",
+      "status": "PASS_WITH_APPROVAL_PENDING"
+    },
+    "hourly_compensation_eligibility": {
+      "approval_required": "separate authorized approver",
+      "authority_id": "d9110297-6ca6-4a12-9052-aaab4825fe2e",
+      "lifecycle": "draft",
+      "status": "PASS_WITH_APPROVAL_PENDING"
+    },
+    "job_specific_timekeeping": {
+      "interval_id": "3b60b2ad-caec-45ae-9b72-16c58c376e1d",
+      "job_id": "da4457e7-5662-48b4-b4b4-6d5a4a3780e8",
+      "start_event_id": "a4f7b47e-fbeb-45fa-82dc-c298c6c756b4",
+      "status": "PASS",
+      "stop_event_id": "00cb7096-53db-4c0b-8c89-0a9b52f9f80f"
+    },
+    "material_reservation_issue_inventory_reduction": {
+      "available": "9.000000",
+      "issued_quantity": "1",
+      "item_id": "04f471fb-a829-494d-9a53-e8ec9bbc18b8",
+      "on_hand": "10.000000",
+      "reservation_id": "a7b6fc1d-3c42-41e5-9eb6-b6f4fa90107b",
+      "reserved": "1.000000",
+      "status": "PASS_READY_FOR_RENDERED_ISSUE"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "job_id": "da4457e7-5662-48b4-b4b4-6d5a4a3780e8",
+  "revenue_cycle": {
+    "accounting_state": "not_posted",
+    "direct_invoice_id": "2ceff201-ab08-4900-b211-1a86a5d94a4e",
+    "direct_invoice_number": "INV-000142",
+    "estimate_id": "eb927658-5ba2-459d-bc55-fac14fdfa9ea",
+    "estimate_number": "EST-000047",
+    "estimate_revision": 2,
+    "invoice_id": "9b828d53-985f-4682-a710-1f5b06371309",
+    "invoice_number": "INV-000138",
+    "job_id": "f3cb5fed-2947-4065-b97b-067f8e03891a",
+    "open_balance": "0.00",
+    "payment_count": 2,
+    "payment_methods": [
+      "cash",
+      "check"
+    ],
+    "payment_receipt_id": "4ad98d81-b1a8-4970-9d1a-6b3cded6b486",
+    "price_book_item_id": "e90b7bfe-1afb-436d-89ee-dfdd442dc247",
+    "settlement_state": "not_asserted",
+    "signature_digest": "1adedcb4ec075ed7015c201f1b328902ff5b1d0a68775aac7a244e80aa007931",
+    "snapshot_id": "3d8dd4c9-c136-44ca-ae12-189bb46590f7",
+    "staged_billing_types": [
+      "deposit",
+      "progress",
+      "final",
+      "change_order"
+    ],
+    "total": "240.75"
+  },
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_option",
+    "customer_type": "property_manager",
+    "device": "iphone",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "margin_warning",
+    "payment": "sandbox_card",
+    "pricing": "good_better_best",
+    "profitability": "target_margin",
+    "schedule": "after_hours",
+    "service_category": "leak_detection",
+    "technician": "tech_b"
+  },
+  "scenario_id": "gw001-023",
+  "scenario_ids": {
+    "appointment_id": "6e9168b3-4c8e-591a-99ef-31be62de90bf",
+    "branch_id": "f1233d54-40c0-415a-9fff-20f232e53754",
+    "company_id": "730ecc28-df70-4349-845a-787c81eb9633",
+    "customer_id": "28d4ad36-8ef9-43a7-9414-a0f3fb925d30",
+    "employee_id": "25506122-c287-46f2-940c-487e3542ba0c",
+    "job_id": "da4457e7-5662-48b4-b4b4-6d5a4a3780e8",
+    "location_id": "b47cf517-dedf-46d1-a698-fec57e4c547d"
+  },
+  "status": "GAP",
+  "synthetic_only": true
+}

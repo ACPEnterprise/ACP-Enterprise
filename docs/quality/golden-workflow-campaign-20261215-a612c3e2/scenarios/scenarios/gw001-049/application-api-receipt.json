@@ -1,0 +1,196 @@
+{
+  "appointment_id": "dae62bca-8ff3-5278-adec-2ce2b6dce0f0",
+  "branch_id": "f1233d54-40c0-415a-9fff-20f232e53754",
+  "company_id": "730ecc28-df70-4349-845a-787c81eb9633",
+  "contract": "twelvehats.application-integration-acceptance/v1",
+  "customer_id": "97e8a397-8995-4deb-a48b-097d05e23e87",
+  "employee_id": "4b744f13-aca2-460e-b872-2a16b96ef7b8",
+  "golden_workflow": {
+    "appointment_id": "2bc9991e-226d-5d2d-880b-295cd2e0f630",
+    "checks": {
+      "accounting_profitability_intelligence_readback": {
+        "hardcoded_answers": false,
+        "readbacks": {
+          "beacon_evaluation_readiness": {
+            "available": true,
+            "status_code": 200
+          },
+          "beacon_system_readiness": {
+            "available": true,
+            "status_code": 200
+          },
+          "income_statement": {
+            "available": false,
+            "detail": {
+              "code": "not_found",
+              "correlation_id": "1f57818b-7d31-6e7f-0ca8-0f64fb70f99a",
+              "message": "Financial report evidence was not found.",
+              "recovery": "TERMINAL_FAILURE"
+            },
+            "status_code": 404
+          },
+          "lia_briefing": {
+            "available": true,
+            "status_code": 200
+          },
+          "lia_readiness": {
+            "available": true,
+            "status_code": 200
+          },
+          "luminary_owner_economics": {
+            "available": true,
+            "status_code": 200
+          },
+          "luminary_source_readiness": {
+            "available": true,
+            "status_code": 200
+          },
+          "trial_balance": {
+            "available": false,
+            "detail": {
+              "code": "not_found",
+              "correlation_id": "98f80121-99e8-9f88-70f0-c90f9f347599",
+              "message": "Financial report evidence was not found.",
+              "recovery": "TERMINAL_FAILURE"
+            },
+            "status_code": 404
+          }
+        },
+        "status": "PASS_WITH_AVAILABILITY_MATRIX"
+      },
+      "commission_eligibility": {
+        "additional_earning_types": [],
+        "authority_id": "1866a75d-ece9-4b79-b220-6793bef9f55b",
+        "status": "NOT_APPLICABLE"
+      },
+      "hourly_compensation_eligibility": {
+        "approval_required": "separate authorized approver",
+        "authority_id": "1866a75d-ece9-4b79-b220-6793bef9f55b",
+        "lifecycle": "draft",
+        "status": "PASS_WITH_APPROVAL_PENDING"
+      },
+      "job_specific_timekeeping": {
+        "interval_id": "ed6f03f1-2f79-4ff8-8c37-b11ea610a169",
+        "job_id": "027c0eb2-1b2a-4f90-a216-05a44423a499",
+        "start_event_id": "597302e4-6e75-4a21-85ee-89314c013943",
+        "status": "PASS",
+        "stop_event_id": "7dc1c61d-9dbf-4045-ac10-7e4fd755b127"
+      },
+      "material_reservation_issue_inventory_reduction": {
+        "available": "8.000000",
+        "issued_quantity": "2",
+        "item_id": "04f471fb-a829-494d-9a53-e8ec9bbc18b8",
+        "on_hand": "10.000000",
+        "reservation_id": "fee7437c-a911-43f2-9f32-878ad78306ac",
+        "reserved": "2.000000",
+        "status": "PASS_READY_FOR_RENDERED_ISSUE"
+      }
+    },
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "job_id": "027c0eb2-1b2a-4f90-a216-05a44423a499",
+    "revenue_cycle": {
+      "accounting_state": "not_posted",
+      "direct_invoice_id": "cf24ad9a-c765-47da-b2dc-f46967ef4717",
+      "direct_invoice_number": "INV-000298",
+      "estimate_id": "e16f7c41-fa41-4709-ad8d-5045a15f49ab",
+      "estimate_number": "EST-000099",
+      "estimate_revision": 2,
+      "invoice_id": "bd2e7df6-186f-42b0-9aef-e5f25f0fca36",
+      "invoice_number": "INV-000294",
+      "job_id": "dedbc368-8909-44a4-97c5-43fb834f71ed",
+      "open_balance": "0.00",
+      "payment_count": 2,
+      "payment_methods": [
+        "cash",
+        "check"
+      ],
+      "payment_receipt_id": "062fa28f-51a2-4dcc-9f97-ca77524f8bf5",
+      "price_book_item_id": "5967d59e-21b5-4fed-b38a-06841576c29f",
+      "settlement_state": "not_asserted",
+      "signature_digest": "0e5c3bca2fb28387e0ac180d59bd0e41fab88974fcb6d0ace688b7580da1a0fe",
+      "snapshot_id": "1aef4b30-9e14-4388-b655-7a7620d22f75",
+      "staged_billing_types": [
+        "deposit",
+        "progress",
+        "final",
+        "change_order"
+      ],
+      "total": "240.75"
+    },
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_full",
+      "customer_type": "residential",
+      "device": "desktop",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "estimate_guidance",
+      "payment": "partial_then_cash",
+      "pricing": "flat_rate",
+      "profitability": "high_margin",
+      "schedule": "same_day",
+      "service_category": "sump_pump",
+      "technician": "tech_c"
+    },
+    "scenario_id": "gw001-049",
+    "scenario_ids": {
+      "appointment_id": "2bc9991e-226d-5d2d-880b-295cd2e0f630",
+      "branch_id": "f1233d54-40c0-415a-9fff-20f232e53754",
+      "company_id": "730ecc28-df70-4349-845a-787c81eb9633",
+      "customer_id": "97e8a397-8995-4deb-a48b-097d05e23e87",
+      "employee_id": "4b744f13-aca2-460e-b872-2a16b96ef7b8",
+      "job_id": "027c0eb2-1b2a-4f90-a216-05a44423a499",
+      "location_id": "f6432eed-5637-43fc-8389-25f47b66dee2"
+    },
+    "status": "GAP",
+    "synthetic_only": true
+  },
+  "job_id": "bd0c6923-8fb4-4bdd-901c-83559b65c289",
+  "location_id": "f6432eed-5637-43fc-8389-25f47b66dee2",
+  "revenue_cycle": {
+    "accounting_state": "not_posted",
+    "direct_invoice_id": "cf24ad9a-c765-47da-b2dc-f46967ef4717",
+    "direct_invoice_number": "INV-000298",
+    "estimate_id": "e16f7c41-fa41-4709-ad8d-5045a15f49ab",
+    "estimate_number": "EST-000099",
+    "estimate_revision": 2,
+    "invoice_id": "bd2e7df6-186f-42b0-9aef-e5f25f0fca36",
+    "invoice_number": "INV-000294",
+    "job_id": "dedbc368-8909-44a4-97c5-43fb834f71ed",
+    "open_balance": "0.00",
+    "payment_count": 2,
+    "payment_methods": [
+      "cash",
+      "check"
+    ],
+    "payment_receipt_id": "062fa28f-51a2-4dcc-9f97-ca77524f8bf5",
+    "price_book_item_id": "5967d59e-21b5-4fed-b38a-06841576c29f",
+    "settlement_state": "not_asserted",
+    "signature_digest": "0e5c3bca2fb28387e0ac180d59bd0e41fab88974fcb6d0ace688b7580da1a0fe",
+    "snapshot_id": "1aef4b30-9e14-4388-b655-7a7620d22f75",
+    "staged_billing_types": [
+      "deposit",
+      "progress",
+      "final",
+      "change_order"
+    ],
+    "total": "240.75"
+  },
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_full",
+    "customer_type": "residential",
+    "device": "desktop",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "estimate_guidance",
+    "payment": "partial_then_cash",
+    "pricing": "flat_rate",
+    "profitability": "high_margin",
+    "schedule": "same_day",
+    "service_category": "sump_pump",
+    "technician": "tech_c"
+  },
+  "scenario_id": "gw001-049",
+  "technician_email": "acceptance-tech-47a2a9abea@example.test"
+}
