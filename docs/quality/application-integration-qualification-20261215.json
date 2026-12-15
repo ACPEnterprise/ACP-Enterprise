@@ -1,0 +1,22 @@
+{
+  "schema": "twelvehats.application-integration-qualification.v1",
+  "application_candidate_sha": "9ea4e947285aca0249172e8aac5abab739fd1e75",
+  "runtime": "disposable docker compose application acceptance",
+  "database_migration_head": "k2l4n6p8r0t2",
+  "migration_zero_to_head": "PASS",
+  "initial_application_acceptance": "PASS",
+  "authentication": "PASS",
+  "authorization": "PASS",
+  "tenant_isolation": "PASS",
+  "session_revocation": "PASS",
+  "database_least_privilege_and_rls": "PASS",
+  "backup_restore": {
+    "status": "PASS",
+    "restored_public_tables": 445
+  },
+  "application_integration_acceptance": "PASS",
+  "production_mutation": false,
+  "hosted_deployment": false,
+  "golden_workflow_credit": 0,
+  "note": "This qualification is disposable-runtime infrastructure and application-integrity evidence. It does not claim authenticated Golden Workflow, payroll, intelligence, commercial onboarding, or exact-SHA independent release acceptance."
+}

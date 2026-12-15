@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "568c45c41e85d3a277be011cd875cdc35bd88491",
+    "sha": "9ea4e947285aca0249172e8aac5abab739fd1e75",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -282,6 +282,12 @@
       "candidate": "568c45c41e85d3a277be011cd875cdc35bd88491",
       "result": "FOCUSED_PASS_ISOLATED_DB",
       "details": "Exact successor rerun against isolated PostgreSQL loopback port 15433 passed source facts/source posting and revenue-cycle persistence 28/28. Frontend PayrollRoute tests 14/14 and production build passed; Alembic head remains k2l4n6p8r0t2. Five SQLAlchemy transaction-deassociation warnings are non-fatal. No production mutation or provider action occurred."
+    },
+    {
+      "id": "application-integration-zero-to-head-20261215",
+      "candidate": "9ea4e947285aca0249172e8aac5abab739fd1e75",
+      "result": "PASS_DISPOSABLE_RUNTIME",
+      "details": "Fresh disposable Compose runtime upgraded from zero to k2l4n6p8r0t2 after correcting the missing tenant-scoped unique key in k2l4n6p8r0t2. Initial application acceptance, auth/authz, tenant isolation, session revocation, least-privilege/RLS, backup/isolated restore of 445 public tables, and application integration acceptance all passed. No hosted or production state changed. Durable evidence: docs/quality/application-integration-qualification-20261215.json."
     }
   ],
   "next_actions": [
