@@ -486,24 +486,41 @@ try {
   await expectText("Invoices and receivables", "invoice workspace");
   const existingInvoiceId = receipt.golden_workflow?.accounting_source_posting?.invoice_id ?? receipt.golden_workflow?.invoice_id;
   let invoiceAlreadyIssued = false;
-  const selectedCompletedWork = await eventually(async () => {
-    const result = await evaluate(`(() => {
-      const select = document.querySelector('select[aria-label="Completed accepted work"]');
-      if (!select) return { ok: false, reason: 'completed-work selector unavailable' };
-      const option = [...select.options].find((item) => item.value === ${JSON.stringify(jobId)});
-      if (!option) return {
-        ok: false,
-        reason: 'completed Golden Job is not available for invoicing',
-        rendered_options: [...select.options].map((item) => ({ value: item.value, label: item.innerText })).slice(0, 20),
-      };
-      const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-      setter.call(select, option.value);
-      select.dispatchEvent(new Event('input', { bubbles: true }));
-      select.dispatchEvent(new Event('change', { bubbles: true }));
-      return { ok: true };
-    })()`);
-    return result;
-  });
+  let selectedCompletedWork = null;
+  for (let attempt = 0; attempt < 2 && !selectedCompletedWork?.ok; attempt += 1) {
+    try {
+      selectedCompletedWork = await eventually(async () => {
+        const result = await evaluate(`(() => {
+          const select = document.querySelector('select[aria-label="Completed accepted work"]');
+          if (!select) return { ok: false, reason: 'completed-work selector unavailable' };
+          const option = [...select.options].find((item) => item.value === ${JSON.stringify(jobId)});
+          if (!option) return {
+            ok: false,
+            reason: 'completed Golden Job is not available for invoicing',
+            rendered_options: [...select.options].map((item) => ({ value: item.value, label: item.innerText })).slice(0, 20),
+          };
+          const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
+          setter.call(select, option.value);
+          select.dispatchEvent(new Event('input', { bubbles: true }));
+          select.dispatchEvent(new Event('change', { bubbles: true }));
+          return { ok: true };
+        })()`);
+        if (!result?.ok) throw new Error(`${result?.reason ?? 'completed-work selector unavailable'}; rendered_options=${JSON.stringify(result?.rendered_options ?? [])}`);
+        return result;
+      });
+    } catch (error) {
+      if (attempt === 1) {
+        selectedCompletedWork = { ok: false, reason: error instanceof Error ? error.message : String(error) };
+        break;
+      }
+      // A completion transition and the invoice-candidate projection are
+      // separate reads. Re-mount the real invoice workspace once so the
+      // qualification does not fail on a transient stale query result.
+      await navigate('/invoices');
+      await expectText('Invoices and receivables', 'invoice workspace after candidate refresh');
+      await delay(750);
+    }
+  }
   if (!selectedCompletedWork?.ok && existingInvoiceId) {
     // API setup may have already issued and paid the same governed invoice.
     // Read that exact invoice through the rendered application rather than
@@ -511,7 +528,7 @@ try {
     invoiceAlreadyIssued = true;
     await navigate(`/invoices/${encodeURIComponent(existingInvoiceId)}`);
   } else {
-    if (!selectedCompletedWork?.ok) throw new Error(selectedCompletedWork?.reason ?? "completed-work selector unavailable");
+    if (!selectedCompletedWork?.ok) throw new Error(`${selectedCompletedWork?.reason ?? "completed-work selector unavailable"}; rendered_options=${JSON.stringify(selectedCompletedWork?.rendered_options ?? [])}`);
     await clickButton("Create draft Invoice");
     await expectText("Draft Invoice created", "draft invoice creation");
     await eventually(async () => {
