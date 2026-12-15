@@ -57,6 +57,7 @@ let sequence = 0;
 const pending = new Map();
 let lastApiFailure = null;
 let lastApiRequest = null;
+let loginRateLimitRetryAt = 0;
 let inventoryIssueId = null;
 let paymentId = null;
 function command(method, params = {}) {
@@ -141,15 +142,26 @@ async function setSelect(selector, value) {
   });
 }
 async function login(credentials, label) {
-  await navigate("/login");
-  await eventually(async () => {
-    if (!await evaluate("Boolean(document.querySelector('#login-email') && document.querySelector('#login-password'))")) throw new Error(`${label} login form unavailable`);
-  });
-  await evaluate(`(() => {
-    const set = (selector, value) => { const element = document.querySelector(selector); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; setter.call(element, value); element.dispatchEvent(new Event('input', { bubbles: true })); };
-    set('#login-email', ${JSON.stringify(credentials.email)}); set('#login-password', ${JSON.stringify(credentials.password)}); document.querySelector('form').requestSubmit();
-  })()`);
-  await eventually(async () => { if (await evaluate("location.pathname") === "/login") throw new Error(`${label} login has not completed`); });
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const remaining = loginRateLimitRetryAt - Date.now();
+    if (remaining > 0) await delay(remaining + 1000);
+    loginRateLimitRetryAt = 0;
+    await navigate("/login");
+    await eventually(async () => {
+      if (!await evaluate("Boolean(document.querySelector('#login-email') && document.querySelector('#login-password'))")) throw new Error(`${label} login form unavailable`);
+    });
+    await evaluate(`(() => {
+      const set = (selector, value) => { const element = document.querySelector(selector); const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; setter.call(element, value); element.dispatchEvent(new Event('input', { bubbles: true })); };
+      set('#login-email', ${JSON.stringify(credentials.email)}); set('#login-password', ${JSON.stringify(credentials.password)}); document.querySelector('form').requestSubmit();
+    })()`);
+    try {
+      await eventually(async () => { if (await evaluate("location.pathname") === "/login") throw new Error(`${label} login has not completed`); });
+      return;
+    } catch (error) {
+      if (loginRateLimitRetryAt <= Date.now()) throw error;
+    }
+  }
+  throw new Error(`${label} login remained rate limited after bounded retry`);
 }
 async function screenshot(name) {
   const capture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
@@ -182,6 +194,11 @@ try {
     }
     if (message.method === "Network.responseReceived") {
       const response = message.params?.response;
+      if (response?.url?.includes("/api/v1/auth/login") && response.status === 429) {
+        // The disposable campaign performs many real UI logins. Honor the
+        // application limiter and retry after its five-minute window.
+        loginRateLimitRetryAt = Date.now() + 300_000;
+      }
       if (response?.url?.includes("/api/v1/inventory/reservations/") && response.url.includes("/issues") && response.status < 400 && message.params.requestId) {
         void command("Network.getResponseBody", { requestId: message.params.requestId })
           .then((body) => {

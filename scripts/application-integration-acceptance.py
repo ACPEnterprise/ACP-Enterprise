@@ -641,20 +641,28 @@ def golden_workflow_flow(
 
 
 def login(base_url: str, email: str, password: str) -> dict[str, object]:
-    _, result = request(
-        base_url,
-        "POST",
-        "/api/v1/auth/login",
-        body={
-            "email": email,
-            "password": password,
-            "device_label": "isolated-acceptance",
-        },
-        expected={200},
-    )
-    if not isinstance(result.get("access_token"), str):
-        raise AcceptanceFailure("login response did not contain an access token")
-    return result
+    for attempt in range(2):
+        status, result = request(
+            base_url,
+            "POST",
+            "/api/v1/auth/login",
+            body={
+                "email": email,
+                "password": password,
+                "device_label": "isolated-acceptance",
+            },
+            expected={200, 429},
+        )
+        if status == 429:
+            # Honor the application's five-minute login window in the
+            # disposable qualification runtime. This is deliberately a wait,
+            # not a rate-limit bypass or production configuration change.
+            sleep(301)
+            continue
+        if not isinstance(result, dict) or not isinstance(result.get("access_token"), str):
+            raise AcceptanceFailure("login response did not contain an access token")
+        return result
+    raise AcceptanceFailure("login remained rate limited after bounded retry")
 
 
 def rotate_acceptance_session(base_url: str, token_bundle: dict[str, object]) -> dict[str, object]:
