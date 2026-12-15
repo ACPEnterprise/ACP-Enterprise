@@ -1,14 +1,14 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-14",
+  "last_updated": "2026-12-15",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "remote_ref": "origin/review/moab-enterprise-989e89d0-20261214",
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "2fb3b763a190fc3363139218239dd1a9273b0d3c",
+    "sha": "10193e9790c986a4d8243c4bd2d3883d03defd46",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -132,9 +132,28 @@
       "candidate": "2fb3b763a190fc3363139218239dd1a9273b0d3c",
       "result": "PASS_ONE_SCENARIO_NO_GATE_CREDIT",
       "details": "Exact-SHA authenticated rendered scenario GW001-003 completed technician arrival/lifecycle, material issue, paid time, completion, LIA/profitability, invoice draft/issue and manual payment through the UI. Authoritative inventory issue, invoice and payment IDs were captured from browser responses; 8 hashed screenshots retained at docs/quality/golden-workflow-browser-qualified-20261214. Governing API receipt remains GAP, so enterprise gate credit remains zero."
+    },
+    {
+      "id": "browser-qualification-rate-limit-honor-20261215",
+      "candidate": "55d4dc7b",
+      "result": "SMOKE_PASS",
+      "details": "Disposable browser and API qualification harnesses now honor the application's five-minute authentication rate limiter with bounded waits; no limiter or production authentication behavior was weakened. Two-scenario rendered smoke passed after the prior run failed closed at scenario 10 on HTTP 429."
+    },
+    {
+      "id": "payroll-browser-entrypoint-harness-20261215",
+      "candidate": "acb53cc8",
+      "result": "FOCUSED_PASS",
+      "details": "Payroll browser qualification now physically activates all five entry points and checks destination route/hash, visibility, and enabled controls. Focused Payroll/Workday tests passed 27/27; actual hosted acceptance remains open."
+    },
+    {
+      "id": "synthetic-intelligence-onboarding-browser-harness-20261215",
+      "candidate": "1511c5e77d2bffaddbc0cda0740f7878657beeec",
+      "result": "HARNESS_READY_RUNTIME_OPEN",
+      "details": "Fail-closed rendered harness covers Demo tenant membership, foreign-tenant denial, Sales Demo/LIA, Beacon, Luminary, LIA and commercial onboarding. Syntax, diff and missing-argument checks pass; authenticated runtime evidence remains required."
     }
   ],
   "next_actions": [
+    "Complete the running exact-SHA 100-scenario rendered campaign; preserve any failed scenario as no-credit evidence",
     "Resolve the declared Golden API GAP contract and independently establish accounting evidence before crediting Golden #001 or #002",
     "Run accounting reconciliation immediately against the 100 rendered operational receipts once the governing accounting contract is available",
     "Expand only after the first workflow passes to the 100-scenario campaign, 30-day reconciliation and six payroll cycles",
