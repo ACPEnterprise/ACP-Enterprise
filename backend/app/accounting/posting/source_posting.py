@@ -494,6 +494,33 @@ class SourcePostingAuthority:
             or journal.source_digest != fact.canonical_digest()
         ):
             raise AccountingConflict("Posted journal is not bound to the source fact")
+        # Finalization must validate the exact approved rule that created the
+        # posted journal.  Resolving only the currently effective rule would
+        # allow a later rule revision to be silently bound to an older journal;
+        # accepting any matching journal version would allow an unapproved or
+        # mismatched rule to receive a source receipt.
+        rule = await session.scalar(
+            select(AccountingSourcePostingRuleVersion).where(
+                AccountingSourcePostingRuleVersion.company_id == fact.company_id,
+                AccountingSourcePostingRuleVersion.source_type == fact.source_type,
+                AccountingSourcePostingRuleVersion.event_type == fact.event_type,
+                AccountingSourcePostingRuleVersion.rule_version
+                == journal.posting_rule_version,
+            )
+        )
+        if rule is None:
+            raise AccountingConflict("Posted journal rule version was not found")
+        legs = tuple(
+            (
+                await session.scalars(
+                    select(AccountingSourcePostingRuleLeg).where(
+                        AccountingSourcePostingRuleLeg.company_id == fact.company_id,
+                        AccountingSourcePostingRuleLeg.rule_id == rule.id,
+                    )
+                )
+            ).all()
+        )
+        _posting_rule(rule, legs, fact)
         receipt = PostingReceipt(
             company_id=fact.company_id,
             branch_id=fact.branch_id,
