@@ -1,0 +1,74 @@
+{
+  "schema": "twelvehats.browser-launch-qualification.v2",
+  "date": "2026-12-14",
+  "tooling_commit": "8d6f04a1d24f62adbfd384b5ce2b7eb8e6b251b4",
+  "frozen_application_candidate": "989e89d08046083067fc345862a124b8ba5557bb",
+  "browser": {
+    "executable": "/Users/michaelfouse/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+    "version": "159.0.8154.6",
+    "profile": "unique disposable temporary profile per launch",
+    "macos_credential_storage": "--use-mock-keychain",
+    "linux_credential_storage": "--password-store=basic",
+    "debugging_address": "127.0.0.1",
+    "debugging_port": "unique loopback port reserved per session",
+    "personal_profile_or_cookies_used": false
+  },
+  "correction": {
+    "root_cause": "The synthetic intelligence browser harness bypassed the shared launcher. It used a fixed debug port, remote-allow-origins=*, no macOS mock-keychain switch, and discarded browser diagnostics.",
+    "implementation": "The harness now imports browser-launch.mjs, reserves a unique loopback port, uses the shared isolated-profile launch arguments, captures lifecycle diagnostics, and fails closed if Chromium exits before the DevTools target is available.",
+    "security_effect": "Synthetic credential storage is mocked only inside the disposable browser profile. Application authentication, authorization, tenant isolation, and protected-smoke checks remain real and are not bypassed."
+  },
+  "source_audit": {
+    "direct_chrome_launches": [
+      "frontend/tests/real-browser-workflow.mjs",
+      "frontend/tests/technician-my-day-real-browser.mjs",
+      "frontend/tests/golden-workflow-browser.mjs",
+      "frontend/tests/mobile-navigation-shell-browser.mjs",
+      "frontend/tests/synthetic-intelligence-onboarding-browser.mjs",
+      "scripts/qualify-browser-launch-infrastructure.mjs"
+    ],
+    "playwright_launches": [
+      "frontend/tests/csr-dispatch-browser-mutation.cjs"
+    ],
+    "puppeteer_launches": [],
+    "selenium_launches": [],
+    "playwright_isolation": "Playwright uses isolated browser contexts and the pinned executable when supplied; no fixed remote-debugging listener is created."
+  },
+  "execution": {
+    "sequential_launches": 100,
+    "concurrent_launches": 4,
+    "unique_debugging_ports": 104,
+    "debugging_port_collisions": 0,
+    "browser_startup_diagnostics": "captured",
+    "profile_cleanup": "verified",
+    "status": "PASS"
+  },
+  "process_and_keychain_observation": {
+    "keychain_requester": "not attributable; no active prompt or matching securityd event was present during inspection",
+    "keychain_item": "not read or exposed",
+    "active_browser_process": "qualification-owned Chromium only during the launch run; personal Chrome profile was not used",
+    "responsible_codex_session": "not retrospectively assigned for the historical prompt because no active prompt/event existed",
+    "browser_version": "159.0.8154.6"
+  },
+  "unattended_application_qualification": {
+    "synthetic_real_login": "OPEN: requires protected synthetic Demo credentials and an authorized disposable runtime",
+    "invalid_login": "OPEN: requires protected synthetic Demo runtime",
+    "session_expiration_and_revocation": "OPEN: requires protected synthetic Demo runtime",
+    "role_permission_and_cross_tenant_denial": "OPEN: fail-closed harness is ready; authenticated evidence requires protected synthetic Demo runtime",
+    "payroll_revenue_cycle_golden_workflows": "OPEN: infrastructure correction is qualified; application workflow gates remain governed by their own receipts"
+  },
+  "protected_smoke": {
+    "status": "INDEPENDENT_OPEN_FINDING",
+    "finding": "Host-side Docker-only execution cannot resolve the Compose service hostname postgres outside the supported network.",
+    "handling": "This browser credential-storage correction does not claim to fix the container-to-frontend path. The supported disposable Compose/loopback harness remains the qualification path; protected authentication and tenant-isolation guards remain enabled."
+  },
+  "safeguards": {
+    "keychain_unlocked": false,
+    "personal_keychain_modified": false,
+    "personal_profile_or_cookies_used": false,
+    "application_authentication_bypassed": false,
+    "tenant_isolation_disabled": false,
+    "production_deployment": false,
+    "production_mutation": false
+  }
+}

@@ -156,6 +156,12 @@
       "candidate": "2a410d46b0c4f31ccbf5f3c7addd38e7d04ad1d5",
       "result": "PASS",
       "details": "The previously failing synthetic intelligence database test passed through scripts/qualify-backend-tests using disposable loopback PostgreSQL 16 and Redis 7 ACL services. Host-side Docker-only postgres resolution is not treated as a pass; cleanup was verified."
+    },
+    {
+      "id": "browser-launch-infrastructure-successor-20261214",
+      "candidate": "8d6f04a1d24f62adbfd384b5ce2b7eb8e6b251b4",
+      "result": "PASS",
+      "details": "Corrected the synthetic intelligence launcher to use the shared mock-keychain, isolated-profile, loopback-only, dynamic-port launcher with diagnostics. 100 sequential and 4 concurrent launches passed with 104 unique ports. Durable evidence: docs/quality/browser-launch-qualification-20261214-successor.json."
     }
   ],
   "next_actions": [
