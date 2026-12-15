@@ -18,9 +18,10 @@ const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 const artifactsDirectory = `${outputPath}.artifacts`;
 mkdirSync(artifactsDirectory, { recursive: true, mode: 0o700 });
 const profile = mkdtempSync(join(tmpdir(), "om1b-technician-browser-"));
-const debuggingPort = process.env.OM1B_CHROME_DEBUG_PORT
-  ? Number(process.env.OM1B_CHROME_DEBUG_PORT)
-  : await reserveDebugPort();
+// Every disposable qualification session gets its own loopback port.  A
+// caller-supplied fixed port made concurrent technician/browser runs collide
+// and could attach one session to another session's debugging endpoint.
+const debuggingPort = await reserveDebugPort();
 const chrome = spawn(
   resolveBrowserExecutable(),
   chromiumLaunchArgs({ debuggingPort, profile }),
