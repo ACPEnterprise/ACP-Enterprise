@@ -29,6 +29,7 @@ from twelvehats_application_integration_acceptance import (  # noqa: E402
     accounting_source_posting_flow,
     login,
     read_json,
+    rotate_acceptance_session,
 )
 
 
@@ -56,9 +57,12 @@ def owner_access_token(base_url: str, credentials: dict[str, object]) -> str:
             bundle = json.loads(bundle_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as error:
             raise AcceptanceFailure("reusable owner session custody is unavailable") from error
-        if not isinstance(bundle, dict) or not isinstance(bundle.get("access_token"), str):
+        if not isinstance(bundle, dict) or not isinstance(bundle.get("refresh_token"), str):
             raise AcceptanceFailure("reusable owner session custody is invalid")
-        return str(bundle["access_token"])
+        rotated = rotate_acceptance_session(base_url, bundle)
+        bundle_path.write_text(json.dumps(rotated, sort_keys=True) + "\n", encoding="utf-8")
+        bundle_path.chmod(0o600)
+        return str(rotated["access_token"])
     owner = login(base_url, str(credentials["email"]), str(credentials["password"]))
     return str(owner["access_token"])
 

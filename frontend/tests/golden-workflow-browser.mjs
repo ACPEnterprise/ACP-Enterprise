@@ -152,21 +152,29 @@ async function login(credentials, label) {
     const sessionStat = statSync(sessionPath);
     if (sessionStat.mode & 0o077) throw new Error("owner session bundle must be mode 0600");
     const sessionBundle = JSON.parse(readFileSync(sessionPath, "utf8"));
-    if (typeof sessionBundle.refresh_token !== "string" || !sessionBundle.refresh_token) {
-      throw new Error("owner session bundle lacks a refresh token");
-    }
     ownerSessionPath = sessionPath;
-    await navigate("/login");
-    await evaluate(`sessionStorage.setItem("acp.auth.refresh-token", ${JSON.stringify(sessionBundle.refresh_token)})`);
-    await command("Page.reload", { ignoreCache: true });
-    await eventually(async () => {
-      if (await evaluate("location.pathname") === "/login") {
-        throw new Error("protected owner session bundle did not authenticate");
+    try {
+      if (typeof sessionBundle.refresh_token !== "string" || !sessionBundle.refresh_token) {
+        throw new Error("owner session bundle lacks a refresh token");
       }
-    });
-    await persistOwnerSessionFromBrowser();
-    ownerSessionRestored = true;
-    return;
+      await navigate("/login");
+      await evaluate(`sessionStorage.setItem("acp.auth.refresh-token", ${JSON.stringify(sessionBundle.refresh_token)})`);
+      await command("Page.reload", { ignoreCache: true });
+      await eventually(async () => {
+        if (await evaluate("location.pathname") === "/login") {
+          throw new Error("protected owner session bundle did not authenticate");
+        }
+      });
+      await persistOwnerSessionFromBrowser();
+      ownerSessionRestored = true;
+      return;
+    } catch {
+      // A disposable campaign may outlive the application's absolute session
+      // lifetime. Fall through to the normal password login below; this is a
+      // real authenticated re-login subject to the application's rate limit,
+      // not a token or authorization bypass.
+      await navigate("/login");
+    }
   }
   for (let attempt = 0; attempt < 2; attempt += 1) {
     const remaining = loginRateLimitRetryAt - Date.now();
@@ -182,6 +190,10 @@ async function login(credentials, label) {
     })()`);
     try {
       await eventually(async () => { if (await evaluate("location.pathname") === "/login") throw new Error(`${label} login has not completed`); });
+      if (label === "owner" && ownerSessionPath) {
+        await persistOwnerSessionFromBrowser();
+        ownerSessionRestored = true;
+      }
       return;
     } catch (error) {
       if (loginRateLimitRetryAt <= Date.now()) throw error;
