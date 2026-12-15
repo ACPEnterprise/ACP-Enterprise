@@ -147,6 +147,7 @@ def api_command(
         "--credential-file", str(credentials),
         "--receipt", str(receipt),
         "--golden-workflow",
+        "--accounting-source-posting",
         "--golden-receipt", str(golden_receipt),
         "--technician-credential-file", str(technician_credentials),
     ]

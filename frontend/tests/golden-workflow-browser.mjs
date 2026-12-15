@@ -462,7 +462,11 @@ try {
       if (!paymentId) throw new Error("manual payment response is not available");
     });
   } else {
-    await expectText("paid", "existing invoice payment readback");
+    await eventually(async () => {
+      if (!/\bpaid\b/i.test(await bodyText())) {
+        throw new Error(`existing invoice payment readback missing rendered paid status${lastApiFailure ? `; last API failure=${JSON.stringify(lastApiFailure)}` : ""}`);
+      }
+    });
     paymentId = receipt.golden_workflow?.accounting_source_posting?.payment_id ?? receipt.golden_workflow?.payment_id ?? null;
   }
   artifacts.push(await screenshot("owner-invoice-paid"));
