@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   useComplianceSchemas,
+  useAdministrativePayStatements,
   useHistoricalPayroll,
   usePayrollOperationsSummary,
   usePayrollPeriodOperations,
@@ -25,6 +26,7 @@ vi.mock("../hooks/usePayroll", () => ({
   usePayrollOperationsSummary: vi.fn(),
   usePayrollOperatingRegisters: vi.fn(),
   usePayrollPaperChecks: vi.fn(),
+  useAdministrativePayStatements: vi.fn(),
   usePayrollReports: vi.fn(),
   useComplianceSchemas: vi.fn(),
   usePayrollPeriodOperations: vi.fn(),
@@ -74,6 +76,7 @@ describe("PayrollRoute authorization", () => {
     vi.mocked(usePayrollReports).mockReturnValue(query([]) as never);
     vi.mocked(usePayrollOperatingRegisters).mockReturnValue(query([]) as never);
     vi.mocked(usePayrollPaperChecks).mockReturnValue(query([]) as never);
+    vi.mocked(useAdministrativePayStatements).mockReturnValue(query([]) as never);
     vi.mocked(useComplianceSchemas).mockReturnValue(query([]) as never);
     vi.mocked(usePayrollPeriodOperations).mockReturnValue(
       query(undefined) as never,

@@ -295,6 +295,13 @@ export type HistoricalPayrollImportPreview = {
   commit_rule?: string;
 };
 
+export interface AdministrativePayStatement extends OwnPayStatement {
+  employee_id: string;
+  employee_number: string | null;
+  employee_name: string;
+  content: Record<string, unknown>;
+}
+
 export type ManualHistoricalPayrollLine = {
   employee_number: string;
   employee_name?: string | null;
@@ -385,6 +392,10 @@ export async function reissuePayrollPaperCheck(runId: string, body: { original_c
 
 export async function listPayrollPaperChecks(limit = 100, offset = 0): Promise<PaperCheckMetadata[]> {
   return (await apiClient.get<PaperCheckMetadata[]>('/api/v1/payroll/operator/paper-checks', { params: { limit, offset } })).data;
+}
+
+export async function listAdministrativePayStatements(limit = 100, offset = 0): Promise<AdministrativePayStatement[]> {
+  return (await apiClient.get<AdministrativePayStatement[]>('/api/v1/payroll/pay-statements', { params: { limit, offset } })).data;
 }
 
 export async function getPayrollEmployeeSetup(employeeId: string): Promise<PayrollEmployeeSetup> {

@@ -59,3 +59,10 @@ def test_paper_check_list_is_company_scoped_and_bounded() -> None:
     parameters = {item["name"]: item for item in operation["parameters"]}
     assert parameters["limit"]["schema"]["maximum"] == 200
     assert parameters["offset"]["schema"]["minimum"] == 0
+
+
+def test_administrative_pay_statement_list_is_bounded() -> None:
+    operation = app.openapi()["paths"]["/api/v1/payroll/pay-statements"]["get"]
+    parameters = {item["name"]: item for item in operation["parameters"]}
+    assert parameters["limit"]["schema"]["maximum"] == 200
+    assert parameters["offset"]["schema"]["minimum"] == 0

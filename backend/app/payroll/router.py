@@ -33,6 +33,7 @@ from .models import (
     HistoricalPayrollImportRow,
     PayrollComplianceSchemaRecord,
     PayrollFilingPackageRecord,
+    PayrollPayStatementRecord,
     PayrollReportingSnapshotRecord,
 )
 from .operations import PayrollOperationsService
@@ -80,6 +81,13 @@ class StatementMetadata(BaseModel):
     lifecycle: str
     digest: str
     corrected: bool
+
+
+class AdministrativeStatementMetadata(StatementMetadata):
+    employee_id: UUID
+    employee_number: str | None
+    employee_name: str
+    content: dict[str, object]
 
 
 class PayrollReportingMetadata(BaseModel):
@@ -803,6 +811,55 @@ async def list_own_pay_statements(
         ]
     except (PayrollAuthorizationError, PayrollConflictError) as error:
         raise _error(error) from error
+
+
+@router.get(
+    "/pay-statements", response_model=list[AdministrativeStatementMetadata]
+)
+async def list_administrative_pay_statements(
+    context: AdminRead,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[AdministrativeStatementMetadata]:
+    rows = (
+        await session.execute(
+            select(PayrollPayStatementRecord, Employee)
+            .join(
+                Employee,
+                (Employee.company_id == PayrollPayStatementRecord.company_id)
+                & (Employee.id == PayrollPayStatementRecord.employee_id),
+            )
+            .where(
+                PayrollPayStatementRecord.company_id == context.company.id,
+                PayrollPayStatementRecord.lifecycle == "issued",
+            )
+            .order_by(
+                PayrollPayStatementRecord.created_at.desc(),
+                PayrollPayStatementRecord.id.desc(),
+            )
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+    return [
+        AdministrativeStatementMetadata(
+            id=statement.id,
+            pay_period_id=statement.pay_period_id,
+            version=statement.statement_version,
+            currency=statement.currency,
+            payment_status=statement.payment_status,
+            ytd_status=statement.ytd_status,
+            lifecycle=statement.lifecycle,
+            digest=statement.statement_digest,
+            corrected=statement.statement_version > 1,
+            employee_id=statement.employee_id,
+            employee_number=employee.employee_number,
+            employee_name=employee.display_name,
+            content=statement.content,
+        )
+        for statement, employee in rows
+    ]
 
 
 @router.get("/me/payroll-status", response_model=dict[str, object])

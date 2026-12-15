@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import { useHasPermission } from "../auth";
 import { Link, useLocation, useSearchParams } from "react-router";
 
-import { useComplianceSchemas, useHistoricalPayroll, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPaperChecks, usePayrollPeriodOperations, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
+import { useAdministrativePayStatements, useComplianceSchemas, useHistoricalPayroll, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPaperChecks, usePayrollPeriodOperations, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
 import { useCreatePayPeriod, useCurrentPayPeriod, usePayPeriods } from "../hooks/useWorkdayTime";
 import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Spinner } from "../ui";
 import { PayrollEmployeeSetup } from "../components/payroll/PayrollEmployeeSetup";
@@ -80,6 +80,7 @@ export function PayrollRoute() {
   const canCloseRuns = useHasPermission("COMPANY_PAYROLL_RUN_APPROVE");
   const canManagePaperChecks = useHasPermission("COMPANY_PAYROLL_PAYMENT_INSTRUCTION_MANAGE");
   const canReadPaperChecks = useHasPermission("COMPANY_PAYROLL_PAYMENT_INSTRUCTION_READ");
+  const canReadStatements = useHasPermission("COMPANY_PAYROLL_STATEMENT_READ");
   const createPeriod = useCreatePayPeriod();
   const [periodMessage, setPeriodMessage] = useState("");
   const [paperChecks, setPaperChecks] = useState<Record<string, { checkId: string; employeeId: string; lifecycle: string }>>({});
@@ -91,6 +92,7 @@ export function PayrollRoute() {
   const periodOperations = usePayrollPeriodOperations(effectivePayPeriodId, canRead && canReadTime);
   const registers = usePayrollOperatingRegisters(canRead);
   const persistedPaperChecks = usePayrollPaperChecks(canReadPaperChecks);
+  const administrativeStatements = useAdministrativePayStatements(canReadStatements);
   const runActions = usePayrollRunActions();
   const handleSectionLinkClick = (event: MouseEvent<HTMLAnchorElement>) => {
     const href = event.currentTarget.getAttribute("href");
@@ -738,6 +740,39 @@ export function PayrollRoute() {
                 </table>
               </div>
             ) : <p className="text-content-muted">No durable paper-check evidence has been recorded for this company.</p>}
+          </CardContent>
+        </Card>
+      )}
+      {canReadStatements && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Issued pay statements</CardTitle>
+            <CardDescription>Company-scoped issued statements with protected artifact access. Statement retrieval is read-only.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {administrativeStatements.isPending && <Spinner label="Loading issued pay statements" />}
+            {administrativeStatements.isError && <Alert variant="danger">Issued pay statements could not be loaded. No payroll value was inferred.</Alert>}
+            {administrativeStatements.data?.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead><tr className="border-b border-stroke"><th className="py-2">Employee</th><th>Period</th><th>Gross</th><th>Net</th><th>Payment</th><th>Artifact</th></tr></thead>
+                  <tbody>{administrativeStatements.data.map((statement) => {
+                    const content = statement.content;
+                    const period = `${String(content.period_start ?? "Unavailable")} – ${String(content.period_end ?? "Unavailable")}`;
+                    return (
+                      <tr className="border-b border-stroke" key={statement.id}>
+                        <td className="py-2">{statement.employee_name}<span className="block text-content-muted">{statement.employee_number ?? "Employee number unavailable"}</span></td>
+                        <td>{period}</td>
+                        <td>{content.gross_pay == null ? "Unavailable" : `${statement.currency} ${String(content.gross_pay)}`}</td>
+                        <td>{content.net_pay == null ? "Unavailable" : `${statement.currency} ${String(content.net_pay)}`}</td>
+                        <td className="capitalize">{label(statement.payment_status)}</td>
+                        <td><a className="font-semibold text-action-primary underline" href={`/api/v1/payroll/pay-statements/${encodeURIComponent(statement.id)}/artifact`} target="_blank" rel="noreferrer">Open statement</a></td>
+                      </tr>
+                    );
+                  })}</tbody>
+                </table>
+              </div>
+            ) : <p className="text-content-muted">No issued pay statements have been recorded for this company.</p>}
           </CardContent>
         </Card>
       )}
