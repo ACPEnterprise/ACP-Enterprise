@@ -4,9 +4,15 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 const pinnedBrowserCandidates = process.platform === "darwin"
-  ? [join(homedir(), "Library/Caches/ms-playwright/chromium_headless_shell-1187/chrome-mac/headless_shell")]
+  ? [
+      join(homedir(), "Library/Caches/ms-playwright/chromium-1187/chrome-mac/Chromium.app/Contents/MacOS/Chromium"),
+      join(homedir(), "Library/Caches/ms-playwright/chromium_headless_shell-1187/chrome-mac/headless_shell"),
+    ]
   : process.platform === "linux"
-    ? [join(homedir(), ".cache/ms-playwright/chromium_headless_shell-1187/chrome-linux/headless_shell")]
+    ? [
+        join(homedir(), ".cache/ms-playwright/chromium-1187/chrome-linux/chrome"),
+        join(homedir(), ".cache/ms-playwright/chromium_headless_shell-1187/chrome-linux/headless_shell"),
+      ]
     : [];
 
 /** Resolve only the pinned disposable qualification browser; never use a personal browser install. */
