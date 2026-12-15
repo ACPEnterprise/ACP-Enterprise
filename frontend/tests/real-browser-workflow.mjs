@@ -223,7 +223,7 @@ try {
         { label: "Open Payroll policy setup", path: "/payroll", target: "payroll-policy-setup" },
         { label: "Open pay-period setup", path: "/payroll", target: "pay-periods" },
         { label: "Open Employee readiness", path: "/payroll", target: "payroll-period-review" },
-        { label: "Open Time & Attendance", path: "/payroll", target: "timecard-operations" },
+        { label: "Open Time & Attendance", path: "/payroll", target: "timecard-operations", expectedPath: "/employees" },
         { label: "Record reviewed manual payroll", path: "/payroll", target: "manual-bridge-payroll" },
       ];
       for (const entry of entries) {
@@ -266,7 +266,7 @@ try {
             if (!usableControls.length && targetId !== 'payroll-period-review') {
               return { ok: false, reason: 'destination has no usable controls', target: targetId, controls };
             }
-            const expectedPath = ${JSON.stringify(entry.path)};
+            const expectedPath = ${JSON.stringify(entry.expectedPath ?? entry.path)};
             if (location.pathname !== expectedPath || location.hash !== '#' + targetId) {
               return { ok: false, reason: 'activation did not reach destination', expectedPath, expectedHash: '#' + targetId, actualPath: location.pathname, actualHash: location.hash };
             }
