@@ -213,8 +213,13 @@ async function assertTechnicianReadback(browser, state) {
     // field-service material guard receives authoritative estimate lineage.
     await page.goto(`${baseUrl}/jobs/${jobId}`);
     await page.getByRole("link", { name: "Create Estimate for this Job" }).click();
-    await page.getByLabel("Estimate Customer").waitFor();
-    await page.getByLabel("Estimate Customer").selectOption(customerId);
+    const estimateCustomer = page.getByLabel("Estimate Customer", { exact: true });
+    await estimateCustomer.waitFor();
+    await page.waitForFunction(() => {
+      const select = document.querySelector('select[aria-label="Estimate Customer"]');
+      return select && !select.disabled && [...select.options].some((option) => option.value);
+    });
+    await estimateCustomer.selectOption(customerId);
     const estimateService = page.getByLabel("Price Book service");
     await estimateService.waitFor();
     await page.waitForFunction(() => {
