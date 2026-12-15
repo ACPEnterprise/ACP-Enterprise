@@ -7,8 +7,14 @@ from pathlib import Path
 
 import pytest
 
-_MODULE_PATH = Path(__file__).resolve().parents[3] / "scripts" / "golden_workflow_accounting_qualification.py"
-_SPEC = importlib.util.spec_from_file_location("golden_workflow_accounting_qualification", _MODULE_PATH)
+_MODULE_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "scripts"
+    / "golden_workflow_accounting_qualification.py"
+)
+_SPEC = importlib.util.spec_from_file_location(
+    "golden_workflow_accounting_qualification", _MODULE_PATH
+)
 assert _SPEC and _SPEC.loader
 _MODULE = importlib.util.module_from_spec(_SPEC)
 sys.modules[_SPEC.name] = _MODULE
@@ -26,15 +32,16 @@ def test_manifest_contains_100_materially_distinct_scenarios() -> None:
     manifest = build_manifest("a" * 40)
     assert manifest["scenario_count"] == SCENARIO_COUNT == 100
     signatures = {
-        json.dumps(row["dimensions"], sort_keys=True)
-        for row in manifest["scenarios"]
+        json.dumps(row["dimensions"], sort_keys=True) for row in manifest["scenarios"]
     }
     assert len(signatures) == 100
 
 
 def test_accounting_gate_fails_without_workflow_001_receipt() -> None:
     manifest = build_manifest("b" * 40)
-    with pytest.raises(QualificationFailure, match="receipt is not the Golden Workflow"):
+    with pytest.raises(
+        QualificationFailure, match="receipt is not the Golden Workflow"
+    ):
         validate_receipt(manifest, {"contract": "synthetic-only"}, "b" * 40)
 
 

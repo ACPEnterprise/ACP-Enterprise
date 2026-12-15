@@ -813,9 +813,7 @@ async def list_own_pay_statements(
         raise _error(error) from error
 
 
-@router.get(
-    "/pay-statements", response_model=list[AdministrativeStatementMetadata]
-)
+@router.get("/pay-statements", response_model=list[AdministrativeStatementMetadata])
 async def list_administrative_pay_statements(
     context: AdminRead,
     session: Session,

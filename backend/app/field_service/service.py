@@ -286,7 +286,10 @@ class FieldService:
             job_version=job.concurrency_version,
             appointment_version=appointment.concurrency_version,
             assignment_version=assignment.version,
-            arrival_state=await self._arrival(session, context.company.id, assignment.id),
+            arrival_state=cast(
+                Literal["pending", "en_route", "arrived"],
+                await self._arrival(session, context.company.id, assignment.id),
+            ),
             active_activity=(
                 cast(Literal["working", "parts_run"], latest_activity.activity)
                 if latest_activity

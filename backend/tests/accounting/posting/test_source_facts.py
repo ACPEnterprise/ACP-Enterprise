@@ -424,24 +424,42 @@ def test_commission_fact_uses_approved_tenant_bound_evidence() -> None:
 @pytest.mark.parametrize(
     ("change", "expected_error"),
     (
-        (lambda commission, job, employee, period, event: setattr(
-            commission, "status", "draft"
-        ), "approved commission"),
-        (lambda commission, job, employee, period, event: setattr(
-            job, "company_id", uuid4()
-        ), "company boundaries"),
-        (lambda commission, job, employee, period, event: setattr(
-            employee, "home_branch_id", uuid4()
-        ), "branch boundaries"),
-        (lambda commission, job, employee, period, event: setattr(
-            period, "id", uuid4()
-        ), "pay period"),
-        (lambda commission, job, employee, period, event: event.payload.__setitem__(
-            "evidence_digest", "c" * 64
-        ), "does not match"),
-        (lambda commission, job, employee, period, event: setattr(
-            job, "status", "in_progress"
-        ), "completed Job"),
+        (
+            lambda commission, job, employee, period, event: setattr(
+                commission, "status", "draft"
+            ),
+            "approved commission",
+        ),
+        (
+            lambda commission, job, employee, period, event: setattr(
+                job, "company_id", uuid4()
+            ),
+            "company boundaries",
+        ),
+        (
+            lambda commission, job, employee, period, event: setattr(
+                employee, "home_branch_id", uuid4()
+            ),
+            "branch boundaries",
+        ),
+        (
+            lambda commission, job, employee, period, event: setattr(
+                period, "id", uuid4()
+            ),
+            "pay period",
+        ),
+        (
+            lambda commission, job, employee, period, event: event.payload.__setitem__(
+                "evidence_digest", "c" * 64
+            ),
+            "does not match",
+        ),
+        (
+            lambda commission, job, employee, period, event: setattr(
+                job, "status", "in_progress"
+            ),
+            "completed Job",
+        ),
     ),
 )
 def test_commission_fact_rejects_unapproved_or_unbound_evidence(
@@ -450,7 +468,9 @@ def test_commission_fact_rejects_unapproved_or_unbound_evidence(
     commission, job, employee, period, event = commission_and_evidence()
     change(commission, job, employee, period, event)
 
-    with pytest.raises((AccountingConflict, AccountingValidation), match=expected_error):
+    with pytest.raises(
+        (AccountingConflict, AccountingValidation), match=expected_error
+    ):
         commission_earning_fact(
             commission=commission,
             job=job,

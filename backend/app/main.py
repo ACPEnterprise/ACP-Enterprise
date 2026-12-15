@@ -70,8 +70,8 @@ from app.operational_assets.router import router as operational_assets_router
 from app.operational_migration.product_router import router as migration_product_router
 from app.operations.router import router as operations_router
 from app.payments.router import router as payments_router
-from app.payroll.cutover_router import router as payroll_cutover_router
 from app.payroll.commission_router import router as payroll_commission_router
+from app.payroll.cutover_router import router as payroll_cutover_router
 from app.payroll.historical_import_router import (
     router as payroll_historical_import_router,
 )

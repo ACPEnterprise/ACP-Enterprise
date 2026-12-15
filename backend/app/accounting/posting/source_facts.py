@@ -410,13 +410,14 @@ def commission_earning_fact(
         or employee.company_id != company_id
         or pay_period.company_id != company_id
     ):
-        raise AccountingConflict("Commission source evidence crosses company boundaries")
+        raise AccountingConflict(
+            "Commission source evidence crosses company boundaries"
+        )
     if (
         event.branch_id != branch_id
         or job.branch_id != branch_id
         or (
-            employee.home_branch_id is not None
-            and employee.home_branch_id != branch_id
+            employee.home_branch_id is not None and employee.home_branch_id != branch_id
         )
     ):
         raise AccountingConflict("Commission source evidence crosses branch boundaries")
@@ -515,18 +516,29 @@ def job_labor_fact(
     ):
         raise AccountingConflict("Job labor evidence is not tenant- and job-bound")
     if interval.validity != "valid" or interval.confidence != "authoritative":
-        raise AccountingValidation("Only authoritative valid job intervals can be posted")
+        raise AccountingValidation(
+            "Only authoritative valid job intervals can be posted"
+        )
     if interval.correction_state == "superseded":
         raise AccountingValidation("Superseded job interval cannot be posted")
-    if compensation.company_id != interval.company_id or compensation.employee_id != employee.id:
-        raise AccountingConflict("Compensation authority is not bound to the job employee")
+    if (
+        compensation.company_id != interval.company_id
+        or compensation.employee_id != employee.id
+    ):
+        raise AccountingConflict(
+            "Compensation authority is not bound to the job employee"
+        )
     if compensation.lifecycle != "approved":
-        raise AccountingValidation("Approved compensation authority is required for job labor")
+        raise AccountingValidation(
+            "Approved compensation authority is required for job labor"
+        )
     if compensation.effective_start > interval.start_at.date() or (
         compensation.effective_end is not None
         and interval.start_at.date() >= compensation.effective_end
     ):
-        raise AccountingValidation("No effective compensation authority covers job labor")
+        raise AccountingValidation(
+            "No effective compensation authority covers job labor"
+        )
     labor_rate_basis = "hourly_rate"
     if compensation.compensation_type == "hourly":
         hourly_rate = _decimal(compensation.hourly_rate, "hourly_rate")
@@ -548,7 +560,9 @@ def job_labor_fact(
             raise AccountingValidation(
                 "Salaried job labor equivalent must include evidence digest"
             )
-        hourly_rate = _decimal(labor_component.get("hourly_rate"), "job_labor_hourly_equivalent")
+        hourly_rate = _decimal(
+            labor_component.get("hourly_rate"), "job_labor_hourly_equivalent"
+        )
         labor_rate_basis = "job_labor_hourly_equivalent"
     if hourly_rate <= 0:
         raise AccountingValidation("Hourly compensation authority must be positive")
@@ -561,8 +575,12 @@ def job_labor_fact(
     # BusinessEvent used by the accounting seam is a separate envelope whose
     # entity_id points at that timekeeping event.
     if str(event.entity_id) not in {str(value) for value in interval.source_event_ids}:
-        raise AccountingConflict("Job labor source event is not in the interval lineage")
-    hours = (Decimal(interval.duration_seconds) / Decimal("3600")).quantize(Decimal("0.0001"))
+        raise AccountingConflict(
+            "Job labor source event is not in the interval lineage"
+        )
+    hours = (Decimal(interval.duration_seconds) / Decimal(3600)).quantize(
+        Decimal("0.0001")
+    )
     amount = (hours * hourly_rate).quantize(Decimal("0.01"))
     if amount <= 0:
         raise AccountingValidation("Job labor valuation must be positive")
@@ -734,6 +752,10 @@ async def derive_material_issue_fact(
         raise AccountingNotFound(
             "Material issue source chain is incomplete or outside the tenant"
         )
+    assert reservation is not None
+    assert allocation is not None
+    assert movement is not None
+    assert job is not None
     return material_issue_fact(
         issue=issue,
         reservation=reservation,
@@ -791,6 +813,9 @@ async def derive_commission_earning_fact(
         raise AccountingNotFound(
             "Commission source chain is incomplete or outside the tenant"
         )
+    assert job is not None
+    assert employee is not None
+    assert pay_period is not None
     return commission_earning_fact(
         commission=commission,
         job=job,
@@ -821,7 +846,9 @@ async def derive_job_labor_fact(
         )
     )
     if interval is None or event is None:
-        raise AccountingNotFound("Authoritative job labor source evidence was not found")
+        raise AccountingNotFound(
+            "Authoritative job labor source evidence was not found"
+        )
     job = await session.scalar(
         select(Job).where(
             Job.company_id == company_id,
@@ -847,7 +874,12 @@ async def derive_job_labor_fact(
         .order_by(desc(EmployeeCompensationAuthorityVersion.effective_start))
     )
     if any(value is None for value in (job, employee, compensation)):
-        raise AccountingNotFound("Job labor source chain is incomplete or outside the tenant")
+        raise AccountingNotFound(
+            "Job labor source chain is incomplete or outside the tenant"
+        )
+    assert job is not None
+    assert employee is not None
+    assert compensation is not None
     return job_labor_fact(
         interval=interval,
         job=job,

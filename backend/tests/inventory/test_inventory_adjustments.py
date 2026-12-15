@@ -125,7 +125,11 @@ async def test_inbound_adjustment_preserves_authoritative_valuation_evidence(
         with pytest.raises(InventoryValidation, match="complete"):
             await repository.post_adjustment(
                 session,
-                spec=replace(spec, idempotency_key=f"{spec.idempotency_key}-partial", currency=None),
+                spec=replace(
+                    spec,
+                    idempotency_key=f"{spec.idempotency_key}-partial",
+                    currency=None,
+                ),
             )
 
         with pytest.raises(InventoryValidation, match="only for inbound"):
@@ -135,7 +139,7 @@ async def test_inbound_adjustment_preserves_authoritative_valuation_evidence(
                     spec,
                     idempotency_key=f"{spec.idempotency_key}-outbound",
                     reason="loss",
-                    quantity_delta=Decimal("-2"),
+                    quantity_delta=Decimal(-2),
                 ),
             )
 

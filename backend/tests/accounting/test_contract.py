@@ -163,9 +163,9 @@ def test_exact_accounting_table_boundary_and_posting_constraints() -> None:
         "accounting_bank_provider_webhook_receipts",
         "accounting_bank_provider_balance_snapshots",
         "accounting_bank_provider_account_bindings",
-            "accounting_source_posting_receipts",
-            "accounting_source_posting_rule_versions",
-            "accounting_source_posting_rule_legs",
+        "accounting_source_posting_receipts",
+        "accounting_source_posting_rule_versions",
+        "accounting_source_posting_rule_legs",
     }
     journal_constraints = {item.name for item in Journal.__table__.constraints}
     line_constraints = {item.name for item in JournalLine.__table__.constraints}

@@ -13,6 +13,7 @@ import json
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import cast
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from sqlalchemy import select
@@ -710,7 +711,21 @@ class DemoEnrichmentService:
             )
         )
         if golden_economics is None:
-            raise ValueError("Synthetic Golden Workflow economics evidence is unavailable.")
+            raise ValueError(
+                "Synthetic Golden Workflow economics evidence is unavailable."
+            )
+        if golden_economics.components is None:
+            raise ValueError(
+                "Synthetic Golden Workflow economics components are unavailable."
+            )
+        golden_components = cast(
+            dict[str, dict[str, object]], golden_economics.components
+        )
+        completed_at = golden_job.completed_at
+        if completed_at is None:
+            raise ValueError(
+                "Synthetic Golden Workflow completed job has no completion timestamp."
+            )
         golden_workflow_id = f"{ENRICHMENT_VERSION}:{company_id}:{golden_job.id}"
         margin_reference = f"{golden_workflow_id}:margin"
         margin_operation = await session.scalar(
@@ -721,11 +736,14 @@ class DemoEnrichmentService:
             )
         )
         if margin_operation is None:
-            components = golden_economics.components
-            revenue = Decimal(str(components["revenue"]["amount_minor"])) / 100
-            labor = Decimal(str(components["labor"]["amount_minor"])) / 100
-            materials = Decimal(str(components["materials"]["amount_minor"])) / 100
-            gross_profit = Decimal(str(components["gross_profit"]["amount_minor"])) / 100
+            revenue = Decimal(str(golden_components["revenue"]["amount_minor"])) / 100
+            labor = Decimal(str(golden_components["labor"]["amount_minor"])) / 100
+            materials = (
+                Decimal(str(golden_components["materials"]["amount_minor"])) / 100
+            )
+            gross_profit = (
+                Decimal(str(golden_components["gross_profit"]["amount_minor"])) / 100
+            )
             session.add(
                 AccountingOperation(
                     id=_id(company_id, "golden-margin"),
@@ -733,7 +751,7 @@ class DemoEnrichmentService:
                     kind="job_cost",
                     reference=margin_reference,
                     status="posted",
-                    effective_date=golden_job.completed_at.date(),
+                    effective_date=completed_at.date(),
                     amount=max(revenue, Decimal(0)),
                     currency="USD",
                     payload={
@@ -744,7 +762,10 @@ class DemoEnrichmentService:
                         "margin": str(gross_profit),
                         "golden_workflow_id": golden_workflow_id,
                     },
-                    provenance={"classification": "synthetic_demo", "contract": "golden_workflow.v1"},
+                    provenance={
+                        "classification": "synthetic_demo",
+                        "contract": "golden_workflow.v1",
+                    },
                     created_by_user_id=actor_id,
                 )
             )
@@ -764,7 +785,9 @@ class DemoEnrichmentService:
                 .where(InventoryItem.code == "WH-ELEMENT")
             )
             if inventory_item is None:
-                raise ValueError("Synthetic Golden Workflow inventory evidence is unavailable.")
+                raise ValueError(
+                    "Synthetic Golden Workflow inventory evidence is unavailable."
+                )
         else:
             inventory_item = await session.scalar(
                 select(InventoryItem).where(
@@ -773,7 +796,9 @@ class DemoEnrichmentService:
                 )
             )
         if inventory_item is None:
-            raise ValueError("Synthetic Golden Workflow inventory evidence is unavailable.")
+            raise ValueError(
+                "Synthetic Golden Workflow inventory evidence is unavailable."
+            )
         inventory = InventoryRepository()
         location = await session.scalar(
             select(StockLocation).where(
@@ -797,7 +822,9 @@ class DemoEnrichmentService:
             location_id = location_record.id
         else:
             location_id = location.id
-        material_cost = Decimal(str(golden_economics.components["materials"]["amount_minor"])) / 100
+        material_cost = (
+            Decimal(str(golden_components["materials"]["amount_minor"])) / 100
+        )
         await inventory.post_movement(
             session,
             spec=PostStockMovement(
@@ -806,7 +833,7 @@ class DemoEnrichmentService:
                 item_id=inventory_item.id,
                 movement_type="opening",
                 quantity=Decimal(2),
-                occurred_at=golden_job.completed_at,
+                occurred_at=completed_at,
                 actor_user_id=actor_id,
                 idempotency_key=f"{golden_workflow_id}:opening",
                 destination_location_id=location_id,
@@ -855,7 +882,7 @@ class DemoEnrichmentService:
                 allocation_id=allocation.id,
                 item_id=inventory_item.id,
                 location_id=location_id,
-                occurred_at=golden_job.completed_at,
+                occurred_at=completed_at,
                 actor_user_id=actor_id,
                 authorized_branch_ids=(branch.id,),
                 expected_reservation_version=reservation.version + 1,
@@ -871,9 +898,12 @@ class DemoEnrichmentService:
                 kind="inventory_usage",
                 reference=inventory_reference,
                 status="active",
-                effective_date=golden_job.completed_at.date(),
+                effective_date=completed_at.date(),
                 currency="USD",
-                provenance={"classification": "synthetic_demo", "contract": "golden_workflow.v1"},
+                provenance={
+                    "classification": "synthetic_demo",
+                    "contract": "golden_workflow.v1",
+                },
                 created_by_user_id=actor_id,
             )
             session.add(inventory_operation)

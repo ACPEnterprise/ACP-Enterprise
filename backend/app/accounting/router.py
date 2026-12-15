@@ -122,7 +122,10 @@ OpeningApproveContext = Annotated[
 ]
 
 
-def source_rule_response(rule: object, legs: tuple[object, ...]) -> SourcePostingRuleResponse:
+def source_rule_response(
+    rule: AccountingSourcePostingRuleVersion,
+    legs: tuple[AccountingSourcePostingRuleLeg, ...],
+) -> SourcePostingRuleResponse:
     return SourcePostingRuleResponse(
         id=rule.id,
         company_id=rule.company_id,
@@ -138,9 +141,7 @@ def source_rule_response(rule: object, legs: tuple[object, ...]) -> SourcePostin
         created_by_user_id=rule.created_by_user_id,
         approved_by_user_id=rule.approved_by_user_id,
         approved_at=rule.approved_at,
-        legs=tuple(
-            SourcePostingRuleLegResponse.model_validate(leg) for leg in legs
-        ),
+        legs=tuple(SourcePostingRuleLegResponse.model_validate(leg) for leg in legs),
     )
 
 
@@ -156,27 +157,37 @@ async def create_source_posting_rule(
 ) -> SourcePostingRuleResponse:
     """Create a draft rule; a separate finance approver must approve it."""
     if data.source_type == "invoice" and data.event_type != "invoice.issued":
-        raise translate(AccountingValidation("Source rule event does not match source type"))
+        raise translate(
+            AccountingValidation("Source rule event does not match source type")
+        )
     if (
         data.source_type == "invoice_manual_payment"
         and data.event_type != "invoice.manual_payment_recorded"
     ):
-        raise translate(AccountingValidation("Source rule event does not match source type"))
+        raise translate(
+            AccountingValidation("Source rule event does not match source type")
+        )
     if (
         data.source_type == "inventory_material_issue"
         and data.event_type != "inventory.material_issued"
     ):
-        raise translate(AccountingValidation("Source rule event does not match source type"))
+        raise translate(
+            AccountingValidation("Source rule event does not match source type")
+        )
     if (
         data.source_type == "payroll_commission_earning_authority"
         and data.event_type != "payroll.commission_earning_approved"
     ):
-        raise translate(AccountingValidation("Source rule event does not match source type"))
+        raise translate(
+            AccountingValidation("Source rule event does not match source type")
+        )
     if (
         data.source_type == "timekeeping_job_labor"
         and data.event_type != "timekeeping.job_work_clock_recorded"
     ):
-        raise translate(AccountingValidation("Source rule event does not match source type"))
+        raise translate(
+            AccountingValidation("Source rule event does not match source type")
+        )
     try:
         rule = await source_posting_authority.create_rule(
             session,
@@ -211,7 +222,11 @@ async def create_source_posting_rule(
             ).all()
         )
         return source_rule_response(rule, legs)
-    except (AccountingConflict, AccountingValidation, AccountingPermissionDenied) as error:
+    except (
+        AccountingConflict,
+        AccountingValidation,
+        AccountingPermissionDenied,
+    ) as error:
         raise translate(error) from error
 
 
@@ -239,7 +254,11 @@ async def approve_source_posting_rule(
             ).all()
         )
         return source_rule_response(rule, legs)
-    except (AccountingConflict, AccountingValidation, AccountingPermissionDenied) as error:
+    except (
+        AccountingConflict,
+        AccountingValidation,
+        AccountingPermissionDenied,
+    ) as error:
         raise translate(error) from error
 
 
@@ -255,7 +274,9 @@ async def list_source_posting_rules(
         (
             await session.scalars(
                 select(AccountingSourcePostingRuleVersion)
-                .where(AccountingSourcePostingRuleVersion.company_id == context.company.id)
+                .where(
+                    AccountingSourcePostingRuleVersion.company_id == context.company.id
+                )
                 .order_by(AccountingSourcePostingRuleVersion.effective_start.desc())
             )
         ).all()
@@ -741,7 +762,12 @@ async def approve_source_posting(
             journal,
             await accounting_repository.lines(session, context.company.id, journal.id),
         )
-    except (AccountingNotFound, AccountingConflict, AccountingValidation, AccountingPermissionDenied) as error:
+    except (
+        AccountingNotFound,
+        AccountingConflict,
+        AccountingValidation,
+        AccountingPermissionDenied,
+    ) as error:
         raise translate(error) from error
 
 

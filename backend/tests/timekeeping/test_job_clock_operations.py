@@ -250,7 +250,9 @@ async def test_clock_start_stop_visibility_precision_and_lost_response_replay() 
 
 
 @pytest.mark.asyncio
-async def test_subsecond_stop_rejects_without_fabricating_time_or_persisting_stop() -> None:
+async def test_subsecond_stop_rejects_without_fabricating_time_or_persisting_stop() -> (
+    None
+):
     employee_id, job_id = uuid4(), uuid4()
     ctx = context(employee_id)
     repository = FakeRepository(employee_id)

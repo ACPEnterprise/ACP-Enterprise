@@ -110,7 +110,7 @@ class JobProfitabilityReportService:
                 EconomicsProfitabilityResultSupersessionRecord.company_id
                 == EconomicsProfitabilityResultRecord.company_id,
                 EconomicsProfitabilityResultSupersessionRecord.predecessor_result_id
-                == EconomicsProfitabilityResultRecord.id
+                == EconomicsProfitabilityResultRecord.id,
             ),
         )
 

@@ -62,12 +62,12 @@ def test_compensation_draft_allows_only_governed_commission_authority() -> None:
 
 
 @pytest.mark.asyncio
-async def test_compensation_route_preserves_commission_as_unapproved_draft(monkeypatch) -> None:
+async def test_compensation_route_preserves_commission_as_unapproved_draft(
+    monkeypatch,
+) -> None:
     employee_id = uuid4()
     company_id = uuid4()
-    session = SimpleNamespace(
-        scalar=AsyncMock(side_effect=[employee_id, None])
-    )
+    session = SimpleNamespace(scalar=AsyncMock(side_effect=[employee_id, None]))
     context = SimpleNamespace(company=SimpleNamespace(id=company_id))
     captured = {}
     draft_id = uuid4()

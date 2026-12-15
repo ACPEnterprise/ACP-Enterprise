@@ -7,10 +7,10 @@ from uuid import NAMESPACE_URL, UUID, uuid5
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.jobs.models import Job
 from app.events.schemas import BusinessEventCreate
 from app.events.service import BusinessEventService
 from app.events.types import EventType
+from app.jobs.models import Job
 from app.platform.audit.service import AuditEntry, AuditService, audit_service
 from app.platform.employees.models import Employee
 from app.platform.permissions.authorization import AuthorizationContext

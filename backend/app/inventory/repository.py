@@ -322,7 +322,9 @@ class InventoryRepository:
         ):
             raise InventoryValidation("Valuation evidence must be complete")
         if not inbound and any(value is not None for value in valuation):
-            raise InventoryValidation("Valuation evidence is allowed only for inbound adjustments")
+            raise InventoryValidation(
+                "Valuation evidence is allowed only for inbound adjustments"
+            )
         item = await self._active_item(
             session, company_id=spec.company_id, item_id=spec.item_id
         )

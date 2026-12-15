@@ -123,7 +123,9 @@ class EstimateService:
                     job_id=spec.target_job_id,
                 )
                 if job is None:
-                    raise EstimateValidationError("The target Job is not available in this Company.")
+                    raise EstimateValidationError(
+                        "The target Job is not available in this Company."
+                    )
                 if (
                     job.branch_id != estimate.branch_id
                     or job.customer_id != estimate.customer_id

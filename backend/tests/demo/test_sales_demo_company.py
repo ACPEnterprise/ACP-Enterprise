@@ -4,9 +4,6 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
 from app.accounting.models import AccountingOperation
 from app.beacon.service import beacon_query_service
 from app.business_economics.models import EconomicsProfitabilityResultRecord
@@ -37,6 +34,8 @@ from app.platform.permissions.codes import (
 )
 from app.platform.permissions.models import Permission, Role, RolePermission
 from app.platform.users.models import User, UserCredential
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
 def configuration(**changes: object):
@@ -203,9 +202,7 @@ async def test_per_rep_tenant_seed_reset_isolation_and_scenarios():
             ),
         )
     assert estimate is not None
-    assert estimate.packages and all(
-        item[1] is not None for item in estimate.packages
-    )
+    assert estimate.packages and all(item[1] is not None for item in estimate.packages)
 
     burst_user_id = uuid4()
     async with factory() as session:
@@ -294,9 +291,7 @@ async def test_intelligence_reads_shared_enriched_golden_workflow_records():
         await session.commit()
 
     async with factory() as session:
-        provisioned = await service.provision(
-            session, context=context(actor_id)
-        )
+        provisioned = await service.provision(session, context=context(actor_id))
         await session.commit()
 
     async with factory() as session:
@@ -367,8 +362,7 @@ async def test_intelligence_reads_shared_enriched_golden_workflow_records():
         scenario, job = completed
         economics = await session.scalar(
             select(EconomicsProfitabilityResultRecord).where(
-                EconomicsProfitabilityResultRecord.company_id
-                == provisioned.company_id,
+                EconomicsProfitabilityResultRecord.company_id == provisioned.company_id,
                 EconomicsProfitabilityResultRecord.subject_id == job.id,
                 EconomicsProfitabilityResultRecord.lifecycle == "admitted",
             )
@@ -423,8 +417,12 @@ async def test_intelligence_reads_shared_enriched_golden_workflow_records():
         assert issue_movement.unit_cost == Decimal("120.00")
         assert issue_movement.currency == "USD"
         assert issue_movement.valuation_method == "synthetic_standard_cost"
-        assert inventory_operation.payload["material_issue_id"] == str(material_issue.id)
-        assert inventory_operation.payload["stock_movement_id"] == str(issue_movement.id)
+        assert inventory_operation.payload["material_issue_id"] == str(
+            material_issue.id
+        )
+        assert inventory_operation.payload["stock_movement_id"] == str(
+            issue_movement.id
+        )
 
         beacon = await beacon_query_service.get_operational_attention_queue(
             session, context=context_value
@@ -445,10 +443,7 @@ async def test_intelligence_reads_shared_enriched_golden_workflow_records():
 
     assert beacon.company_id == provisioned.company_id
     assert luminary["company_id"] == str(provisioned.company_id)
-    assert any(
-        item.get("job_id") == str(job.id)
-        for item in luminary["job_economics"]
-    )
+    assert any(item.get("job_id") == str(job.id) for item in luminary["job_economics"])
     golden_luminary_job = next(
         item for item in luminary["job_economics"] if item.get("job_id") == str(job.id)
     )

@@ -102,8 +102,7 @@ class JobProfitabilityAdmissionRejected(JobProfitabilityAdmissionError):
     def __init__(self, admission: CalculationAdmissionResult) -> None:
         self.admission = admission
         super().__init__(
-            "job profitability evidence was not admitted: "
-            f"{admission.state.value}"
+            f"job profitability evidence was not admitted: {admission.state.value}"
         )
 
 
@@ -189,9 +188,7 @@ class PolicyPrerequisiteModel(BaseModel):
     state: PrerequisiteState
     authority: str
     policy_version: str | None = None
-    evidence_digest: str | None = Field(
-        default=None, pattern=r"^[a-f0-9]{64}$"
-    )
+    evidence_digest: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
     def to_domain(self) -> PolicyPrerequisite:
         return PolicyPrerequisite(**self.model_dump())
@@ -515,8 +512,7 @@ class JobProfitabilityAdmissionService:
                     branch_id=branch_id,
                     gate=gate,
                     findings=tuple(
-                        item.to_domain()
-                        for item in payload.evidence_payload.findings
+                        item.to_domain() for item in payload.evidence_payload.findings
                     ),
                 )
             except ValueError as error:

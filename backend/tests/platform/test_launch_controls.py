@@ -286,7 +286,9 @@ def test_technician_role_uses_assignment_scoped_job_authority_only() -> None:
     assert role.permission_codes.isdisjoint(SchedulingPermission.ALL)
 
 
-def test_technician_can_read_and_reserve_job_materials_without_inventory_management() -> None:
+def test_technician_can_read_and_reserve_job_materials_without_inventory_management() -> (
+    None
+):
     role = next(
         value for value in LAUNCH_ROLE_MATRIX if value.code is LaunchRoleCode.TECHNICIAN
     )

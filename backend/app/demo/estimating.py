@@ -176,7 +176,7 @@ async def build_water_heater_estimate(
             count=historical_count,
             state="ADMITTED",
             source_contract_version="sales-demo-economics.v2",
-        company_id=company_id,
+            company_id=company_id,
             branch_ids=(context.active_branch.id,) if context.active_branch else (),
             limitations=(
                 "Historical averages support comparison; they are not guaranteed future costs.",

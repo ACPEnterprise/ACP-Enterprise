@@ -35,14 +35,14 @@ from app.accounting.posting.service import AutomatedPostingService
 from app.accounting.posting.source_facts import (
     COMMISSION_EVENT_TYPE,
     COMMISSION_SOURCE_TYPE,
-    JOB_LABOR_EVENT_TYPE,
-    JOB_LABOR_SOURCE_TYPE,
     INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
     INVOICE_SOURCE_TYPE,
+    JOB_LABOR_EVENT_TYPE,
+    JOB_LABOR_SOURCE_TYPE,
     MANUAL_PAYMENT_SOURCE_TYPE,
     derive_commission_fact,
-    derive_job_labor_fact,
     derive_invoice_issued_fact,
+    derive_job_labor_fact,
     derive_manual_payment_fact,
     derive_material_issue_fact,
     record_posted_source_receipt,
@@ -480,7 +480,9 @@ class SourcePostingAuthority:
         )
         if existing is not None:
             if existing.source_digest != fact.canonical_digest():
-                raise AccountingConflict("Existing source journal conflicts with the source fact")
+                raise AccountingConflict(
+                    "Existing source journal conflicts with the source fact"
+                )
             if existing.status == "draft":
                 existing_journal_id = existing.id
                 existing_version = existing.version
@@ -534,7 +536,9 @@ class SourcePostingAuthority:
             session, context.company.id, journal_id
         )
         if journal is None or journal.status != "posted" or journal.posted_at is None:
-            raise AccountingConflict("Source journal must be posted before finalization")
+            raise AccountingConflict(
+                "Source journal must be posted before finalization"
+            )
         if (
             journal.source_type != fact.source_type
             or journal.source_identity != fact.source_identity
@@ -708,7 +712,9 @@ class SourcePostingAuthority:
                 session, company_id=company_id, payment_id=source_id
             )
             if fact.source_event_id != source_event_id:
-                raise AccountingConflict("Manual payment source event does not match the request")
+                raise AccountingConflict(
+                    "Manual payment source event does not match the request"
+                )
             return fact
         if source_type == INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE:
             return await derive_material_issue_fact(
