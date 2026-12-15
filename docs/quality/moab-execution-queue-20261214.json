@@ -1,14 +1,14 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-15",
+  "last_updated": "2026-12-15T04:18:26-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "remote_ref": "origin/review/moab-enterprise-989e89d0-20261214",
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "a0a37ae101f92ccde08ce9fa23c05d6b8ec1a228",
+    "sha": "6900b375b52bad53b828d15599a52d0d5c722b58",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -348,6 +348,12 @@
       "candidate": "a0a37ae101f92ccde08ce9fa23c05d6b8ec1a228",
       "result": "PASS_DISPOSABLE_RUNTIME",
       "details": "Disposable Compose runtime on private loopback ports passed frontend-to-backend protected smoke, authentication, authorization, tenant isolation, session lifecycle, database identity/least privilege/RLS, backend smoke/import, backup and isolated restore of 445 public tables, and application integration acceptance. Durable evidence: docs/quality/protected-smoke-application-integration-20261215-a0a37ae1.json."
+    },
+    {
+      "id": "browser-launch-infrastructure-current-tooling-successor-20261215-6900b375",
+      "candidate": "6900b375b52bad53b828d15599a52d0d5c722b58",
+      "result": "PASS_TOOLING_ONLY",
+      "details": "Exact tooling successor passed 100 sequential and 4 concurrent disposable Chromium launches with mock keychain, isolated profiles, loopback-only debugging, diagnostics capture, 104 unique ports and no collisions. The mobile harness now always reserves an owned dynamic port. No active qualification browser or matching securityd event remained after the run, so the historical Keychain requester cannot be attributed. Evidence: docs/quality/browser-launch-qualification-20261215-6900b375.json."
     }
   ],
   "next_actions": [

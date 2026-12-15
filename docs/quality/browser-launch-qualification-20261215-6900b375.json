@@ -1,0 +1,32 @@
+{
+  "schema": "twelvehats.browser-launch-qualification.v1",
+  "tooling_candidate_sha": "6900b375b52bad53b828d15599a52d0d5c722b58",
+  "application_runtime_candidate_sha": "a0a37ae101f92ccde08ce9fa23c05d6b8ec1a228",
+  "browser_executable": "/Users/michaelfouse/Library/Caches/ms-playwright/chromium_headless_shell-1187/chrome-mac/headless_shell",
+  "browser_version": "Chromium 140.0.7339.16",
+  "synthetic_profile_only": true,
+  "mock_keychain": true,
+  "linux_password_store_basic": true,
+  "loopback_only": true,
+  "sequential_launches": 100,
+  "concurrent_launches": 4,
+  "unique_debugging_ports": 104,
+  "debugging_port_collisions": 0,
+  "personal_profile_or_cookies_used": false,
+  "fixed_mobile_debugging_port": false,
+  "status": "PASS",
+  "process_audit": {
+    "active_qualification_browser_processes_after_run": 0,
+    "securityd_matching_events_available": false,
+    "historical_keychain_requester_attribution": "not retrospectively attributable",
+    "keychain_item_read": false,
+    "personal_keychain_modified": false
+  },
+  "application_security": {
+    "real_application_authentication_preserved": true,
+    "tenant_isolation_tests_preserved": true,
+    "protected_smoke_runtime_evidence": "docs/quality/protected-smoke-application-integration-20261215-a0a37ae1.json",
+    "production_mutation": false
+  },
+  "qualified_at": "2026-12-15T04:18:26-05:00"
+}
