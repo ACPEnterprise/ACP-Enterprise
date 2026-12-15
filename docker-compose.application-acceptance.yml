@@ -66,7 +66,7 @@ services:
       ACCESS_TOKEN_KEYS: '{"acceptance":"acceptance-disposable-signing-key-32-bytes-long"}'
       ACCESS_TOKEN_ACTIVE_KID: acceptance
       SECURITY_TOKEN_HMAC_KEY: acceptance-disposable-security-hmac-key-32-bytes
-      PLATFORM_CONTRACT_EXPECTED_FINGERPRINT: 57a1212d693bfcc60c6397218039f30ad4a38a222d8314387ed7f6f80ec0825b
+      PLATFORM_CONTRACT_EXPECTED_FINGERPRINT: 60b9141079bbbb1334ccbf07b3391f5e1a37041ebe4fa6fd06f38352526a7631
       CORS_ALLOWED_ORIGINS: '["https://acceptance.local"]'
       SECURITY_HEADERS_ENABLED: "true"
       HSTS_ENABLED: "true"
