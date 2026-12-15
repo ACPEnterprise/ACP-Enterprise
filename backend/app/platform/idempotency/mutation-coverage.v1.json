@@ -4002,8 +4002,98 @@
       "path": "/api/v1/accounting/banking/provider/webhooks/plaid",
       "reason": "Signed provider webhook replay is absorbed by the unique Company/item/code/body digest receipt; invalid or contradictory evidence fails closed.",
       "tenant_scope": "PLATFORM_GLOBAL"
+    },
+    {
+      "classification": "EXPLICIT_EXEMPTION",
+      "domain": "accounting",
+      "mechanism": "Governed source-posting rule lifecycle with finance-period and approval controls; no client replay response contract",
+      "method": "POST",
+      "operation_id": "create_source_posting_rule_api_v1_accounting_source_posting_rules_post",
+      "path": "/api/v1/accounting/source-posting-rules",
+      "reason": "Rule creation is an explicit finance configuration action and must remain subject to the separate approval workflow rather than being silently replayed.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "EXPLICIT_EXEMPTION",
+      "domain": "accounting",
+      "mechanism": "Governed finance approval transition bound to the selected rule and current authorization",
+      "method": "POST",
+      "operation_id": "approve_source_posting_rule_api_v1_accounting_source_posting_rules__rule_id__approve_post",
+      "path": "/api/v1/accounting/source-posting-rules/{rule_id}/approve",
+      "reason": "Approval is an intentional actor-controlled state transition and is not a client-replay operation.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "EXPLICIT_EXEMPTION",
+      "domain": "accounting",
+      "mechanism": "Governed source-posting approval transition with journal and finance authorization controls",
+      "method": "POST",
+      "operation_id": "approve_source_posting_api_v1_accounting_source_postings_approve_post",
+      "path": "/api/v1/accounting/source-postings/approve",
+      "reason": "Posting approval is an intentional finance state transition and is not silently replayed.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "EXPLICIT_EXEMPTION",
+      "domain": "accounting",
+      "mechanism": "Governed source-posting finalization transition bound to the prepared journal and accounting period",
+      "method": "POST",
+      "operation_id": "finalize_source_posting_api_v1_accounting_source_postings_finalize_post",
+      "path": "/api/v1/accounting/source-postings/finalize",
+      "reason": "Finalization is an explicit finance transition and cannot be treated as a replay-safe request without the required approval evidence.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "EXPLICIT_EXEMPTION",
+      "domain": "accounting",
+      "mechanism": "Governed source-posting preparation creates reviewable evidence before approval and finalization",
+      "method": "POST",
+      "operation_id": "prepare_source_posting_api_v1_accounting_source_postings_prepare_post",
+      "path": "/api/v1/accounting/source-postings/prepare",
+      "reason": "Preparation is an explicit review-stage action; its evidence must not be silently reused as a committed financial posting.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "EXPLICIT_EXEMPTION",
+      "domain": "business_economics",
+      "mechanism": "Tenant-scoped read request for the currently admitted profitability result",
+      "method": "POST",
+      "operation_id": "job_profitability_report_api_v1_business_economics_jobs__job_id__profitability_report_post",
+      "path": "/api/v1/business-economics/jobs/{job_id}/profitability-report",
+      "reason": "The POST carries a protected report request and does not create or mutate a financial result.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "EXPLICIT_EXEMPTION",
+      "domain": "business_economics",
+      "mechanism": "Governed admission of sealed actual-profitability evidence with tenant and approval controls",
+      "method": "POST",
+      "operation_id": "admit_job_profitability_api_v1_business_economics_jobs__job_id__profitability_admit_post",
+      "path": "/api/v1/business-economics/jobs/{job_id}/profitability/admit",
+      "reason": "Admission is an explicit evidence decision and must not be replayed as a generic client mutation.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "EXPLICIT_EXEMPTION",
+      "domain": "payroll",
+      "mechanism": "Company-scoped commission earning authority creation requires explicit source evidence and approval",
+      "method": "POST",
+      "operation_id": "create_commission_api_v1_payroll_commissions_post",
+      "path": "/api/v1/payroll/commissions",
+      "reason": "Commission creation is a governed earning-authority action; duplicate prevention is enforced by source evidence and database uniqueness, not a replay response contract.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
+    },
+    {
+      "classification": "EXPLICIT_EXEMPTION",
+      "domain": "payroll",
+      "mechanism": "Commission earning approval requires a distinct authorized actor and immutable approval evidence",
+      "method": "POST",
+      "operation_id": "approve_commission_api_v1_payroll_commissions__commission_id__approve_post",
+      "path": "/api/v1/payroll/commissions/{commission_id}/approve",
+      "reason": "Approval is an intentional payroll state transition and is not silently replayed.",
+      "tenant_scope": "COMPANY_WITH_BRANCH_CONTEXT"
     }
   ],
-  "fingerprint": "94d3feb9842d140ff55a8bf5973f607a724a465ef8f23405299d073bc12d1091",
+  "fingerprint": "3a42858ee9825f310023b7962ee855c612a8b148d66b1d22f84ba3c492f39050",
   "schema_version": "1"
 }
