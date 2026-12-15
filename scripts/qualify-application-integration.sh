@@ -241,6 +241,10 @@ fi
 if [[ "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" == "true" ]]; then
   campaign_manifest="${GOLDEN_WORKFLOW_MANIFEST:-$WORK_DIR/golden-workflow-manifest.json}"
   campaign_output="${GOLDEN_WORKFLOW_OUTPUT:-$WORK_DIR/golden-workflow-campaign}"
+  composite_args=()
+  if [[ "${GOLDEN_WORKFLOW_COMPOSITE_CUSTOMER_PATH:-false}" == "true" ]]; then
+    composite_args+=(--composite-customer-path)
+  fi
   "$PYTHON_BIN" "$ROOT_DIR/scripts/build-golden-workflow-scenario-manifest.py" \
     --candidate "$(git -C "$ROOT_DIR" rev-parse HEAD)" \
     --base-url "http://127.0.0.1:${published_frontend_port}" \
@@ -253,7 +257,8 @@ if [[ "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" == "true" ]]; then
     --manifest "$campaign_manifest" \
     --credentials "$CREDENTIAL_FILE" \
     --output-dir "$campaign_output" \
-    --repo-root "$ROOT_DIR"
+    --repo-root "$ROOT_DIR" \
+    "${composite_args[@]}"
   echo "Golden Workflow rendered campaign: PASS ($campaign_output)"
 fi
 
