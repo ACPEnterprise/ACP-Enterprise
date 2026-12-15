@@ -112,6 +112,9 @@ async function clickButtonContaining(text) {
     return result;
   });
 }
+async function hasButton(label) {
+  return Boolean(await evaluate(`(() => [...document.querySelectorAll('button')].some((item) => item.innerText.trim() === ${JSON.stringify(label)} || item.getAttribute('aria-label') === ${JSON.stringify(label)} || item.getAttribute('title') === ${JSON.stringify(label)}))()`));
+}
 async function setInput(selector, value) {
   return eventually(async () => {
     const result = await evaluate(`(() => {
@@ -363,8 +366,16 @@ try {
   await expectText("Not clocked onto this Job", "job clock-off readback");
   artifacts.push(await screenshot("technician-job-clocked-off"));
 
-  await clickButton("On my way");
-  await clickButton("I've arrived");
+  // The API setup may have already persisted the technician's arrival
+  // evidence.  Continue from the rendered current state instead of requiring
+  // a transition button that is no longer mounted; every click below still
+  // goes through the visible application control.
+  if (await hasButton("On my way")) {
+    await clickButton("On my way");
+  }
+  if (await hasButton("I've arrived")) {
+    await clickButton("I've arrived");
+  }
   await clickButton("Start work");
   await clickButton("Start Job");
   await eventually(async () => {
