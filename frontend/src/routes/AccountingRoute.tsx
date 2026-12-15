@@ -144,6 +144,7 @@ function fieldLabels(kind: string): [string, string, string] {
 export function AccountingRoute() {
   const canRead = useHasPermission("COMPANY_ACCOUNTING_READ"),
     canPrepare = useHasPermission("COMPANY_ACCOUNTING_JOURNAL_PREPARE"),
+    canApprove = useHasPermission("COMPANY_ACCOUNTING_FINANCE_APPROVE"),
     canPost = useHasPermission("COMPANY_ACCOUNTING_JOURNAL_POST"),
     canManage = useHasPermission("COMPANY_ACCOUNTING_PERIOD_MANAGE");
   const dashboard = useAccountingDashboard(),
@@ -722,7 +723,7 @@ export function AccountingRoute() {
                     Prepare
                   </Button>
                 )}
-                {canPost && row.status === "prepared" && (
+                {canApprove && row.status === "prepared" && (
                   <Button onClick={() => void transition(row, "approve")}>
                     Approve
                   </Button>
