@@ -360,6 +360,12 @@
       "candidate": "5c79f0ab5545787d4ff31ad84209a4da8c5e38e6",
       "result": "PASS_TOOLING_ONLY",
       "details": "The CSR/dispatch Playwright path now uses the pinned disposable Chromium executable, mock keychain/basic password-store flags, private-pipe transport and bounded redacted diagnostics. Exact rerun passed 100 sequential and 4 concurrent disposable Chromium launches with 104 unique ports and no collisions. Evidence: docs/quality/browser-launch-qualification-20261215-5c79f0ab.json."
+    },
+    {
+      "id": "golden-api-material-issue-successor-20261215-98ede952",
+      "candidate": "98ede9525b903a25d8c6cb8568fbe55685b967c2",
+      "result": "PASS_WITH_GOLDEN_ACCOUNTING_GAP",
+      "details": "The disposable Golden API workflow now issues allocated material through the guarded material-issue endpoint using the post-allocation reservation version and verifies on-hand, reserved, and available projections. Supported Compose acceptance completed with authentication, tenant isolation, backup/restore and application integration PASS. Golden API/accounting remains uncredited because source-posting receipts, commission-only authority, and admitted LIA profitability evidence are still absent."
     }
   ],
   "next_actions": [
