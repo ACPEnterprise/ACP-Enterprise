@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "62d8272935a2b7a56664eccfe07baf9a21d332dc",
+    "sha": "568c45c41e85d3a277be011cd875cdc35bd88491",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -267,9 +267,15 @@
     },
     {
       "id": "browser-launch-qualification-successor-20261215",
-      "candidate": "62d8272935a2b7a56664eccfe07baf9a21d332dc",
+      "candidate": "568c45c41e85d3a277be011cd875cdc35bd88491",
       "result": "PASS_TOOLING_ONLY",
       "details": "Reran 100 sequential and 4 concurrent disposable Chromium launches on the controlled successor: 104 unique loopback debugging ports, mock keychain enabled, no personal profile/cookies, zero collisions. Post-run macOS process/securityd inspection found no active browser or matching keychain event, so historical requester attribution remains unavailable. Durable evidence: docs/quality/browser-launch-qualification-20261215-successor.json."
+    },
+    {
+      "id": "payroll-hash-navigation-successor-20261215",
+      "candidate": "568c45c41e85d3a277be011cd875cdc35bd88491",
+      "result": "FOCUSED_PASS_BROWSER_GATE_OPEN",
+      "details": "Same-route Payroll Administration links now navigate even when async policy/cutover sections are still loading, then retry target scrolling for up to 120 animation frames. PayrollRoute tests 14/14 and production frontend build passed. Actual authenticated hosted browser acceptance remains required."
     }
   ],
   "next_actions": [

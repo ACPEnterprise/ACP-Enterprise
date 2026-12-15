@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.browser-launch-qualification.v1",
-  "application_candidate_sha": "62d8272935a2b7a56664eccfe07baf9a21d332dc",
+  "application_candidate_sha": "568c45c41e85d3a277be011cd875cdc35bd88491",
   "tooling_base_sha": "ba9483bb79388eb24b8aa9ed047558464ee22e17",
   "browser_executable": "/Users/michaelfouse/Library/Caches/ms-playwright/chromium_headless_shell-1187/chrome-mac/headless_shell",
   "browser_version": "Chromium 140.0.7339.16",
@@ -14,7 +14,7 @@
   "debugging_port_collisions": 0,
   "personal_profile_or_cookies_used": false,
   "status": "PASS",
-  "observed_at": "2026-12-15T03:51:00Z",
+  "observed_at": "2026-12-15T03:53:00Z",
   "process_audit": {
     "active_browser_processes_during_post_run_inspection": 0,
     "codex_processes_present": true,
