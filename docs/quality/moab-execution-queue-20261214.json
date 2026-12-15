@@ -276,6 +276,12 @@
       "candidate": "568c45c41e85d3a277be011cd875cdc35bd88491",
       "result": "FOCUSED_PASS_BROWSER_GATE_OPEN",
       "details": "Same-route Payroll Administration links now navigate even when async policy/cutover sections are still loading, then retry target scrolling for up to 120 animation frames. PayrollRoute tests 14/14 and production frontend build passed. Actual authenticated hosted browser acceptance remains required."
+    },
+    {
+      "id": "accounting-payroll-successor-regression-20261215",
+      "candidate": "568c45c41e85d3a277be011cd875cdc35bd88491",
+      "result": "FOCUSED_PASS_ISOLATED_DB",
+      "details": "Exact successor rerun against isolated PostgreSQL loopback port 15433 passed source facts/source posting and revenue-cycle persistence 28/28. Frontend PayrollRoute tests 14/14 and production build passed; Alembic head remains k2l4n6p8r0t2. Five SQLAlchemy transaction-deassociation warnings are non-fatal. No production mutation or provider action occurred."
     }
   ],
   "next_actions": [
