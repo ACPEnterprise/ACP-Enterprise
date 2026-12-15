@@ -76,6 +76,30 @@ def test_backend_check_is_not_dispatched_to_redis(
     assert all("redis" not in item for command in calls for item in command)
 
 
+def test_smoke_check_uses_frontend_network_path(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    checked = module()
+    root = runtime(tmp_path)
+    calls: list[list[str]] = []
+
+    def fake(command: list[str]) -> str:
+        calls.append(command)
+        if "alembic" in command:
+            return "s1a3g5k7m9q2 (head)"
+        return json.dumps({"check": "authentication", "status": "PASS"})
+
+    monkeypatch.setattr(checked, "run_read_only", fake)
+    result = checked.check_smoke(
+        root, "acp-enterprise-preview", "a" * 40, "s1a3g5k7m9q2", "authentication"
+    )
+
+    assert result["status"] == "PASS"
+    smoke_command = " ".join(calls[-1])
+    assert "--env SMOKE_BASE_URL=http://frontend" in smoke_command
+    assert " backend python -m scripts.protected_smoke_check" in smoke_command
+
+
 def test_database_security_rejects_privileged_role(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

@@ -225,6 +225,8 @@ def check_smoke(
     command = base + [
         "exec",
         "-T",
+        "--env",
+        "SMOKE_BASE_URL=http://frontend",
         "backend",
         "python",
         "-m",
