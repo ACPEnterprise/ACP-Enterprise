@@ -132,6 +132,9 @@ class PostInventoryAdjustment:
     actor_user_id: UUID
     idempotency_key: str
     cycle_count_entry_id: UUID | None = None
+    unit_cost: Decimal | None = None
+    currency: str | None = None
+    valuation_method: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

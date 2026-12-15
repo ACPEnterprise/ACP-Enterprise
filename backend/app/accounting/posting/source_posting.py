@@ -33,10 +33,12 @@ from app.accounting.posting.contracts import (
 from app.accounting.posting.rules import PostingRuleRegistry
 from app.accounting.posting.service import AutomatedPostingService
 from app.accounting.posting.source_facts import (
+    INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
     INVOICE_SOURCE_TYPE,
     MANUAL_PAYMENT_SOURCE_TYPE,
     derive_invoice_issued_fact,
     derive_manual_payment_fact,
+    derive_material_issue_fact,
     record_posted_source_receipt,
 )
 from app.accounting.repository import accounting_repository
@@ -47,6 +49,7 @@ from app.platform.permissions.codes import AccountingPermission
 SOURCE_RULE_PAIRS = {
     (INVOICE_SOURCE_TYPE, "invoice.issued"),
     (MANUAL_PAYMENT_SOURCE_TYPE, "invoice.manual_payment_recorded"),
+    (INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE, "inventory.material_issued"),
 }
 
 
@@ -367,6 +370,13 @@ class SourcePostingAuthority:
                 raise AccountingConflict(
                     "Manual payment source event does not match the request"
                 )
+        elif source_type == INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE:
+            fact = await derive_material_issue_fact(
+                session,
+                company_id=preparer.company.id,
+                issue_id=source_id,
+                source_event_id=source_event_id,
+            )
         else:
             raise AccountingValidation("Source posting type is unsupported")
         if any(
@@ -676,6 +686,13 @@ class SourcePostingAuthority:
             if fact.source_event_id != source_event_id:
                 raise AccountingConflict("Manual payment source event does not match the request")
             return fact
+        if source_type == INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE:
+            return await derive_material_issue_fact(
+                session,
+                company_id=company_id,
+                issue_id=source_id,
+                source_event_id=source_event_id,
+            )
         raise AccountingValidation("Source posting type is unsupported")
 
 

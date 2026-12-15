@@ -67,8 +67,8 @@ class SourcePostingRuleLegCreate(AccountingSchema):
 
 class SourcePostingRuleCreate(AccountingSchema):
     rule_version: str = Field(min_length=1, max_length=80)
-    source_type: Literal["invoice", "invoice_manual_payment"]
-    event_type: Literal["invoice.issued", "invoice.manual_payment_recorded"]
+    source_type: Literal["invoice", "invoice_manual_payment", "inventory_material_issue"]
+    event_type: Literal["invoice.issued", "invoice.manual_payment_recorded", "inventory.material_issued"]
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     effective_start: date
     effective_end: date | None = None
@@ -174,21 +174,21 @@ class JournalTransition(AccountingSchema):
 
 
 class SourcePostingPrepareRequest(AccountingSchema):
-    source_type: Literal["invoice", "invoice_manual_payment"]
+    source_type: Literal["invoice", "invoice_manual_payment", "inventory_material_issue"]
     source_id: UUID
     source_event_id: UUID
     period_id: UUID
 
 
 class SourcePostingFinalizeRequest(AccountingSchema):
-    source_type: Literal["invoice", "invoice_manual_payment"]
+    source_type: Literal["invoice", "invoice_manual_payment", "inventory_material_issue"]
     source_id: UUID
     source_event_id: UUID
     journal_id: UUID
 
 
 class SourcePostingApproveRequest(AccountingSchema):
-    source_type: Literal["invoice", "invoice_manual_payment"]
+    source_type: Literal["invoice", "invoice_manual_payment", "inventory_material_issue"]
     source_id: UUID
     source_event_id: UUID
     journal_id: UUID

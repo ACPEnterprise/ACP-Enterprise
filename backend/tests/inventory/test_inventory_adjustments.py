@@ -100,6 +100,47 @@ async def test_adjustments_are_attributed_append_only_and_idempotent(
 
 
 @pytest.mark.asyncio
+async def test_inbound_adjustment_preserves_authoritative_valuation_evidence(
+    inventory_fixture,  # noqa: F811
+) -> None:
+    factory, company, branch, _, actor = inventory_fixture
+    repository, item, warehouse, _ = await seed_foundation(
+        factory, company, branch, actor
+    )
+    spec = adjustment_spec(company, branch, actor, item, warehouse, "found", "2")
+    spec = replace(
+        spec,
+        unit_cost=Decimal("42.5000"),
+        currency="USD",
+        valuation_method="specific_identification",
+    )
+    async with factory() as session, session.begin():
+        record = await repository.post_adjustment(session, spec=spec)
+        movement = await session.get(StockMovement, record.movement_id)
+        assert movement is not None
+        assert movement.unit_cost == Decimal("42.5000")
+        assert movement.currency == "USD"
+        assert movement.valuation_method == "specific_identification"
+
+        with pytest.raises(InventoryValidation, match="complete"):
+            await repository.post_adjustment(
+                session,
+                spec=replace(spec, idempotency_key=f"{spec.idempotency_key}-partial", currency=None),
+            )
+
+        with pytest.raises(InventoryValidation, match="only for inbound"):
+            await repository.post_adjustment(
+                session,
+                spec=replace(
+                    spec,
+                    idempotency_key=f"{spec.idempotency_key}-outbound",
+                    reason="loss",
+                    quantity_delta=Decimal("-2"),
+                ),
+            )
+
+
+@pytest.mark.asyncio
 async def test_concurrent_exact_adjustment_replay_has_one_authoritative_winner(
     inventory_fixture,  # noqa: F811
 ) -> None:

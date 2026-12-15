@@ -45,6 +45,13 @@ from app.platform.reliability.failures import ClientRecovery, FailureCode, SafeF
 from .break_even_readiness import break_even_input_contract
 from .capability_readiness import capability_readiness_matrix
 from .cash_operational_service import CashOperationalEconomicsService
+from .job_profitability_report import (
+    JobProfitabilityEvidenceConflict,
+    JobProfitabilityEvidenceUnavailable,
+    JobProfitabilityReportNotFound,
+    JobProfitabilityReportRequest,
+    JobProfitabilityReportService,
+)
 from .operational_sources import OperationalSourceEconomicsService
 from .owner_intelligence import (
     OwnerIntelligenceQuery,
@@ -270,6 +277,61 @@ async def operational_source_economics(
         failure = SafeFailure(
             FailureCode.VALIDATION,
             "Operational source Economics request requires correction.",
+            ClientRecovery.USER_CORRECTION_REQUIRED,
+            current_correlation_id(),
+        )
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_ENTITY, failure.detail()
+        ) from error
+
+
+@router.post(
+    "/jobs/{job_id}/profitability-report",
+    response_model=dict[str, object],
+)
+async def job_profitability_report(
+    job_id: UUID,
+    payload: JobProfitabilityReportRequest,
+    session: Session,
+    context: Reader,
+) -> dict[str, object]:
+    """Return one tenant-scoped, admitted profitability report for a Job.
+
+    This is intentionally a POST-shaped read operation so a caller must submit
+    an explicit reporting period.  It has no mutation authority: the service
+    reads native source evidence and an immutable admitted result only.
+    """
+    try:
+        return await JobProfitabilityReportService().report(
+            session,
+            context=context,
+            job_id=job_id,
+            period_start=payload.period_start,
+            period_end=payload.period_end,
+        )
+    except JobProfitabilityReportNotFound as error:
+        failure = SafeFailure(
+            FailureCode.NOT_FOUND,
+            "The requested job profitability report was not found.",
+            ClientRecovery.TERMINAL_FAILURE,
+            current_correlation_id(),
+        )
+        raise HTTPException(status.HTTP_404_NOT_FOUND, failure.detail()) from error
+    except (
+        JobProfitabilityEvidenceUnavailable,
+        JobProfitabilityEvidenceConflict,
+    ) as error:
+        failure = SafeFailure(
+            FailureCode.RECONCILIATION_REQUIRED,
+            "Authoritative job profitability evidence is not available.",
+            ClientRecovery.RECONCILIATION_REQUIRED,
+            current_correlation_id(),
+        )
+        raise HTTPException(status.HTTP_409_CONFLICT, failure.detail()) from error
+    except ValueError as error:
+        failure = SafeFailure(
+            FailureCode.VALIDATION,
+            "Job profitability report request requires correction.",
             ClientRecovery.USER_CORRECTION_REQUIRED,
             current_correlation_id(),
         )

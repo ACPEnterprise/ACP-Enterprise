@@ -6,8 +6,12 @@ from uuid import uuid4
 import pytest
 from app.accounting.errors import AccountingConflict, AccountingValidation
 from app.accounting.posting.source_facts import (
+    INVENTORY_COMPONENT_ASSET,
+    INVENTORY_COMPONENT_COGS,
+    INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
     invoice_issued_fact,
     manual_payment_fact,
+    material_issue_fact,
 )
 from app.events.types import EventType
 
@@ -171,3 +175,153 @@ def test_invoice_fact_rejects_non_issued_event() -> None:
 
     with pytest.raises(AccountingValidation, match="invoice.issued"):
         invoice_issued_fact(invoice=invoice, event=event)
+
+
+def material_issue_and_evidence():
+    company_id, branch_id, job_id = uuid4(), uuid4(), uuid4()
+    issue_id, reservation_id, allocation_id, movement_id, event_id = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
+    quantity = Decimal(2)
+    issue = SimpleNamespace(
+        id=issue_id,
+        company_id=company_id,
+        branch_id=branch_id,
+        reservation_id=reservation_id,
+        allocation_id=allocation_id,
+        issue_type="issue",
+        item_id=uuid4(),
+        location_id=uuid4(),
+        quantity=quantity,
+        stocking_unit="each",
+        occurred_at=NOW,
+        movement_id=movement_id,
+        external_reference_type="job",
+        external_reference_id=job_id,
+    )
+    reservation = SimpleNamespace(
+        id=reservation_id,
+        company_id=company_id,
+        branch_id=branch_id,
+        item_id=issue.item_id,
+        location_id=issue.location_id,
+        demand_type="job",
+        demand_id=job_id,
+        issued_quantity=quantity,
+    )
+    allocation = SimpleNamespace(
+        id=allocation_id,
+        company_id=company_id,
+        branch_id=branch_id,
+        reservation_id=reservation_id,
+        item_id=issue.item_id,
+        location_id=issue.location_id,
+        quantity=quantity,
+    )
+    movement = SimpleNamespace(
+        id=movement_id,
+        company_id=company_id,
+        branch_id=branch_id,
+        item_id=issue.item_id,
+        movement_type="material_issue",
+        source_location_id=issue.location_id,
+        destination_location_id=None,
+        quantity=quantity,
+        stocking_unit="each",
+        provenance_type="material_issue",
+        provenance_id=issue_id,
+        unit_cost=Decimal("42.50"),
+        currency="USD",
+        valuation_method="specific_identification",
+    )
+    job = SimpleNamespace(id=job_id, company_id=company_id, branch_id=branch_id)
+    event = SimpleNamespace(
+        id=event_id,
+        event_type=EventType.INVENTORY_MATERIAL_ISSUED.value,
+        company_id=company_id,
+        branch_id=branch_id,
+        entity_type="inventory_material_issue",
+        entity_id=issue_id,
+        occurred_at=NOW,
+        payload={
+            "job_id": str(job_id),
+            "item_id": str(issue.item_id),
+            "location_id": str(issue.location_id),
+            "quantity": "2",
+            "unit": "each",
+            "movement_id": str(movement_id),
+        },
+    )
+    return issue, reservation, allocation, movement, job, event
+
+
+def test_material_issue_fact_uses_only_validated_movement_valuation() -> None:
+    issue, reservation, allocation, movement, job, event = material_issue_and_evidence()
+
+    fact = material_issue_fact(
+        issue=issue,
+        reservation=reservation,
+        allocation=allocation,
+        movement=movement,
+        job=job,
+        event=event,
+    )
+
+    assert fact.source_type == INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE
+    assert fact.source_id == issue.id
+    assert fact.source_event_id == event.id
+    assert fact.effective_date == NOW.date()
+    assert fact.currency == "USD"
+    assert fact.components == {
+        INVENTORY_COMPONENT_COGS: Decimal("85.00"),
+        INVENTORY_COMPONENT_ASSET: Decimal("85.00"),
+    }
+    assert len(fact.evidence_digest) == 64
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    (
+        ("company_id", uuid4(), "company boundaries"),
+        ("branch_id", uuid4(), "branch boundaries"),
+        ("external_reference_id", uuid4(), "source Job"),
+        ("movement.unit_cost", None, "valuation is incomplete"),
+    ),
+)
+def test_material_issue_fact_rejects_unbound_or_unvalued_evidence(
+    field, value, message
+) -> None:
+    issue, reservation, allocation, movement, job, event = material_issue_and_evidence()
+    target, attribute = (
+        (movement, "unit_cost") if field.startswith("movement.") else (issue, field)
+    )
+    setattr(target, attribute, value)
+
+    with pytest.raises((AccountingConflict, AccountingValidation), match=message):
+        material_issue_fact(
+            issue=issue,
+            reservation=reservation,
+            allocation=allocation,
+            movement=movement,
+            job=job,
+            event=event,
+        )
+
+
+def test_material_issue_fact_rejects_missing_valuation_instead_of_zero() -> None:
+    issue, reservation, allocation, movement, job, event = material_issue_and_evidence()
+    movement.unit_cost = Decimal(0)
+
+    with pytest.raises(AccountingValidation, match="unit cost must be positive"):
+        material_issue_fact(
+            issue=issue,
+            reservation=reservation,
+            allocation=allocation,
+            movement=movement,
+            job=job,
+            event=event,
+        )

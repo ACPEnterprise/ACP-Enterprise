@@ -85,6 +85,12 @@ class AdjustmentCreate(InventorySchema):
     note: str = Field(min_length=1, max_length=1000)
     occurred_at: AwareDatetime
     idempotency_key: str = Field(min_length=1, max_length=128)
+    # Optional authoritative opening-cost evidence.  It is accepted only for
+    # inbound adjustments; the repository validates the complete triplet and
+    # never invents a cost for outbound movements.
+    unit_cost: Decimal | None = Field(default=None, ge=0, max_digits=18, decimal_places=4)
+    currency: str | None = Field(default=None, min_length=3, max_length=3, pattern=r"^[A-Z]{3}$")
+    valuation_method: str | None = Field(default=None, min_length=1, max_length=40)
 
 
 class CycleCountStart(InventorySchema):

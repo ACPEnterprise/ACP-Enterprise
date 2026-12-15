@@ -472,6 +472,9 @@ class InventoryService:
                     occurred_at=data.occurred_at,
                     actor_user_id=context.user.id,
                     idempotency_key=data.idempotency_key,
+                    unit_cost=data.unit_cost,
+                    currency=data.currency,
+                    valuation_method=data.valuation_method,
                 ),
             )
             await self._event(

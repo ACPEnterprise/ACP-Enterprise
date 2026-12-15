@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import json
 from decimal import Decimal, InvalidOperation
+from hashlib import sha256
 from typing import Any
 from uuid import UUID
 
@@ -18,7 +20,14 @@ from app.accounting.models import AccountingSourcePostingReceipt
 from app.accounting.posting.contracts import PostingFact, PostingOutcome, PostingReceipt
 from app.events.models import BusinessEvent
 from app.events.types import EventType
+from app.inventory.models import (
+    InventoryReservation,
+    MaterialIssue,
+    ReservationAllocation,
+    StockMovement,
+)
 from app.invoicing.models import Invoice, ManualPaymentReceipt
+from app.jobs.models import Job
 
 INVOICE_SOURCE_TYPE = "invoice"
 MANUAL_PAYMENT_SOURCE_TYPE = "invoice_manual_payment"
@@ -26,6 +35,9 @@ INVOICE_COMPONENT_AR = "accounts_receivable_control"
 INVOICE_COMPONENT_REVENUE = "sales_revenue"
 INVOICE_COMPONENT_TAX = "sales_tax_payable"
 PAYMENT_COMPONENT_CLEARING = "payment_clearing"
+INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE = "inventory_material_issue"
+INVENTORY_COMPONENT_ASSET = "inventory_asset"
+INVENTORY_COMPONENT_COGS = "inventory_cogs"
 FACT_SCHEMA_VERSION = "1.0"
 
 
@@ -57,6 +69,47 @@ def _require_payload_match(payload: dict[str, Any], field: str, expected: Any) -
         raise AccountingConflict(
             f"Source event {field} does not match the source record"
         )
+
+
+def _inventory_evidence_digest(
+    *,
+    issue: MaterialIssue,
+    reservation: InventoryReservation,
+    allocation: ReservationAllocation,
+    movement: StockMovement,
+    job: Job,
+    event: BusinessEvent,
+) -> str:
+    """Digest the complete validated inventory-to-job evidence chain.
+
+    Inventory issues do not carry a caller-supplied evidence digest.  The digest
+    is therefore derived only after all authoritative records have been checked,
+    so a posting cannot be based on a caller-provided amount or an unbound
+    inventory movement.
+    """
+    evidence = {
+        "allocation_id": str(allocation.id),
+        "allocation_quantity": str(allocation.quantity),
+        "branch_id": str(issue.branch_id),
+        "company_id": str(issue.company_id),
+        "event_id": str(event.id),
+        "event_type": event.event_type,
+        "issue_id": str(issue.id),
+        "issue_quantity": str(issue.quantity),
+        "item_id": str(issue.item_id),
+        "job_id": str(job.id),
+        "location_id": str(issue.location_id),
+        "movement_id": str(movement.id),
+        "movement_quantity": str(movement.quantity),
+        "stocking_unit": issue.stocking_unit,
+        "unit_cost": str(movement.unit_cost),
+        "currency": movement.currency,
+        "valuation_method": movement.valuation_method,
+        "reservation_id": str(reservation.id),
+    }
+    return sha256(
+        json.dumps(evidence, separators=(",", ":"), sort_keys=True).encode()
+    ).hexdigest()
 
 
 def invoice_issued_fact(*, invoice: Invoice, event: BusinessEvent) -> PostingFact:
@@ -178,6 +231,138 @@ def manual_payment_fact(
     )
 
 
+def material_issue_fact(
+    *,
+    issue: MaterialIssue,
+    reservation: InventoryReservation,
+    allocation: ReservationAllocation,
+    movement: StockMovement,
+    job: Job,
+    event: BusinessEvent,
+) -> PostingFact:
+    """Derive COGS from a tenant-bound, job-bound material issue.
+
+    The amount is calculated exclusively from the authoritative stock movement
+    valuation and issued quantity.  Every related record must agree on company,
+    branch, item, location, job, quantity, and source event; absent valuation is
+    a hard failure and is never replaced with zero.
+    """
+    if event.event_type != EventType.INVENTORY_MATERIAL_ISSUED.value:
+        raise AccountingValidation(
+            "Inventory source event is not inventory.material_issued"
+        )
+    if issue.issue_type != "issue":
+        raise AccountingValidation("Only an original material issue can produce COGS")
+    if issue.external_reference_type != "job" or issue.external_reference_id is None:
+        raise AccountingValidation("Material issue is not bound to a Job")
+    if issue.quantity <= 0 or allocation.quantity <= 0 or movement.quantity <= 0:
+        raise AccountingValidation("Material issue quantities must be positive")
+
+    company_id = issue.company_id
+    branch_id = issue.branch_id
+    if (
+        event.company_id != company_id
+        or reservation.company_id != company_id
+        or allocation.company_id != company_id
+        or movement.company_id != company_id
+        or job.company_id != company_id
+    ):
+        raise AccountingConflict("Inventory source evidence crosses company boundaries")
+    if (
+        event.branch_id != branch_id
+        or reservation.branch_id != branch_id
+        or allocation.branch_id != branch_id
+        or movement.branch_id != branch_id
+        or job.branch_id != branch_id
+    ):
+        raise AccountingConflict("Inventory source evidence crosses branch boundaries")
+    if event.entity_type != "inventory_material_issue" or event.entity_id != issue.id:
+        raise AccountingConflict("Inventory source event is not bound to the issue")
+    if issue.external_reference_id != job.id:
+        raise AccountingConflict("Material issue is not bound to the source Job")
+    if reservation.id != issue.reservation_id:
+        raise AccountingConflict("Material issue reservation does not match the issue")
+    if (
+        reservation.demand_type != "job"
+        or reservation.demand_id != job.id
+        or reservation.item_id != issue.item_id
+        or reservation.location_id != issue.location_id
+    ):
+        raise AccountingConflict("Reservation is not bound to the source Job and item")
+    if (
+        allocation.id != issue.allocation_id
+        or allocation.reservation_id != reservation.id
+        or allocation.item_id != issue.item_id
+        or allocation.location_id != issue.location_id
+        or allocation.quantity != issue.quantity
+    ):
+        raise AccountingConflict("Material allocation is not bound to the issue")
+    if reservation.issued_quantity < issue.quantity:
+        raise AccountingConflict("Reservation issued quantity is below the issue")
+    if (
+        movement.id != issue.movement_id
+        or movement.movement_type != "material_issue"
+        or movement.item_id != issue.item_id
+        or movement.source_location_id != issue.location_id
+        or movement.destination_location_id is not None
+        or movement.quantity != issue.quantity
+        or movement.stocking_unit != issue.stocking_unit
+        or movement.provenance_type != "material_issue"
+        or movement.provenance_id != issue.id
+    ):
+        raise AccountingConflict("Stock movement is not bound to the material issue")
+
+    if movement.unit_cost is None or movement.currency is None:
+        raise AccountingValidation("Material issue valuation is incomplete")
+    if movement.valuation_method is None or not movement.valuation_method.strip():
+        raise AccountingValidation("Material issue valuation method is missing")
+    if movement.currency != movement.currency.upper() or len(movement.currency) != 3:
+        raise AccountingValidation("Material issue currency is invalid")
+    unit_cost = _decimal(movement.unit_cost, "unit_cost")
+    quantity = _decimal(issue.quantity, "quantity")
+    if unit_cost <= 0:
+        raise AccountingValidation("Material issue unit cost must be positive")
+    amount = (unit_cost * quantity).quantize(Decimal("0.01"))
+    if amount <= 0:
+        raise AccountingValidation("Material issue valuation must be positive")
+
+    payload = event.payload
+    _require_payload_match(payload, "job_id", job.id)
+    _require_payload_match(payload, "item_id", issue.item_id)
+    _require_payload_match(payload, "location_id", issue.location_id)
+    _require_payload_match(payload, "quantity", issue.quantity)
+    _require_payload_match(payload, "unit", issue.stocking_unit)
+    _require_payload_match(payload, "movement_id", movement.id)
+    if event.occurred_at < issue.occurred_at:
+        raise AccountingConflict("Inventory source event predates the material issue")
+
+    evidence_digest = _inventory_evidence_digest(
+        issue=issue,
+        reservation=reservation,
+        allocation=allocation,
+        movement=movement,
+        job=job,
+        event=event,
+    )
+    return PostingFact(
+        schema_version=FACT_SCHEMA_VERSION,
+        company_id=company_id,
+        branch_id=branch_id,
+        source_event_id=event.id,
+        source_type=INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
+        source_id=issue.id,
+        event_type=event.event_type,
+        effective_date=issue.occurred_at.date(),
+        occurred_at=event.occurred_at,
+        currency=movement.currency,
+        components={
+            INVENTORY_COMPONENT_COGS: amount,
+            INVENTORY_COMPONENT_ASSET: amount,
+        },
+        evidence_digest=evidence_digest,
+    )
+
+
 async def derive_invoice_issued_fact(
     session: AsyncSession, *, company_id: UUID, invoice_id: UUID, source_event_id: UUID
 ) -> PostingFact:
@@ -239,6 +424,70 @@ async def derive_manual_payment_fact(
             "Manual payment requires exactly one authoritative source event"
         )
     return manual_payment_fact(invoice=invoice, payment=payment, event=matches[0])
+
+
+async def derive_material_issue_fact(
+    session: AsyncSession, *, company_id: UUID, issue_id: UUID, source_event_id: UUID
+) -> PostingFact:
+    """Load and validate the complete authoritative material-issue chain."""
+    issue = await session.scalar(
+        select(MaterialIssue).where(
+            MaterialIssue.company_id == company_id,
+            MaterialIssue.id == issue_id,
+        )
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id,
+            BusinessEvent.id == source_event_id,
+        )
+    )
+    if issue is None or event is None:
+        raise AccountingNotFound(
+            "Authoritative material issue source evidence was not found"
+        )
+    if issue.external_reference_id is None:
+        raise AccountingValidation("Material issue has no authoritative Job binding")
+    reservation = await session.scalar(
+        select(InventoryReservation).where(
+            InventoryReservation.company_id == company_id,
+            InventoryReservation.branch_id == issue.branch_id,
+            InventoryReservation.id == issue.reservation_id,
+        )
+    )
+    allocation = await session.scalar(
+        select(ReservationAllocation).where(
+            ReservationAllocation.company_id == company_id,
+            ReservationAllocation.branch_id == issue.branch_id,
+            ReservationAllocation.id == issue.allocation_id,
+        )
+    )
+    movement = await session.scalar(
+        select(StockMovement).where(
+            StockMovement.company_id == company_id,
+            StockMovement.branch_id == issue.branch_id,
+            StockMovement.id == issue.movement_id,
+        )
+    )
+    job = await session.scalar(
+        select(Job).where(
+            Job.company_id == company_id,
+            Job.branch_id == issue.branch_id,
+            Job.id == issue.external_reference_id,
+        )
+    )
+    if any(value is None for value in (reservation, allocation, movement, job)):
+        raise AccountingNotFound(
+            "Material issue source chain is incomplete or outside the tenant"
+        )
+    return material_issue_fact(
+        issue=issue,
+        reservation=reservation,
+        allocation=allocation,
+        movement=movement,
+        job=job,
+        event=event,
+    )
 
 
 async def record_posted_source_receipt(

@@ -416,6 +416,11 @@ def golden_workflow_flow(
         "partial_stock": 1,
         "purchase_required": 3,
     }.get(dimensions.get("inventory"), 2)
+    material_unit_cost = {
+        "on_hand": "42.5000",       # 2 × 42.50 = 85.00
+        "partial_stock": "145.0000",  # 1 × 145.00 = 145.00
+        "purchase_required": "86.6667",  # 3 × 86.6667 → 260.00 at cents
+    }.get(dimensions.get("inventory"), "42.5000")
     request(
         base_url,
         "POST",
@@ -432,6 +437,9 @@ def golden_workflow_flow(
             "note": "Synthetic Golden Workflow opening quantity",
             "occurred_at": now.isoformat(),
             "idempotency_key": f"golden-adjustment-{suffix}",
+            "unit_cost": material_unit_cost,
+            "currency": "USD",
+            "valuation_method": "specific_identification",
         },
         expected={201},
     )

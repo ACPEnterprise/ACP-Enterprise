@@ -316,6 +316,13 @@ class InventoryRepository:
             raise InventoryValidation(
                 "Adjustment reason and quantity direction conflict"
             )
+        valuation = (spec.unit_cost, spec.currency, spec.valuation_method)
+        if any(value is not None for value in valuation) and any(
+            value is None for value in valuation
+        ):
+            raise InventoryValidation("Valuation evidence must be complete")
+        if not inbound and any(value is not None for value in valuation):
+            raise InventoryValidation("Valuation evidence is allowed only for inbound adjustments")
         item = await self._active_item(
             session, company_id=spec.company_id, item_id=spec.item_id
         )
@@ -351,6 +358,9 @@ class InventoryRepository:
                 destination_location_id=spec.location_id if inbound else None,
                 provenance_type="inventory_adjustment",
                 provenance_id=adjustment.id,
+                unit_cost=spec.unit_cost,
+                currency=spec.currency,
+                valuation_method=spec.valuation_method,
             ),
         )
         adjustment.movement_id = movement.id
