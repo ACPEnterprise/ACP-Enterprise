@@ -1,7 +1,7 @@
 {
   "schema": "twelvehats.browser-launch-qualification.v2",
   "date": "2026-12-14",
-  "tooling_commit": "8d6f04a1d24f62adbfd384b5ce2b7eb8e6b251b4",
+  "tooling_commit": "f13e03d36d3cc2464710c5f23890f066cd70355f",
   "frozen_application_candidate": "989e89d08046083067fc345862a124b8ba5557bb",
   "browser": {
     "executable": "/Users/michaelfouse/Library/Caches/ms-playwright/chromium-1255/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
@@ -14,8 +14,8 @@
     "personal_profile_or_cookies_used": false
   },
   "correction": {
-    "root_cause": "The synthetic intelligence browser harness bypassed the shared launcher. It used a fixed debug port, remote-allow-origins=*, no macOS mock-keychain switch, and discarded browser diagnostics.",
-    "implementation": "The harness now imports browser-launch.mjs, reserves a unique loopback port, uses the shared isolated-profile launch arguments, captures lifecycle diagnostics, and fails closed if Chromium exits before the DevTools target is available.",
+    "root_cause": "The synthetic intelligence browser harness bypassed the shared launcher. It used a fixed debug port, remote-allow-origins=*, no macOS mock-keychain switch, and discarded browser diagnostics. Two older harnesses also allowed a fixed OM2B_CHROME_DEBUG_PORT override.",
+    "implementation": "The synthetic harness now imports browser-launch.mjs, reserves a unique loopback port, uses the shared isolated-profile launch arguments, captures lifecycle diagnostics, and fails closed if Chromium exits before the DevTools target is available. The real-browser and Golden Workflow harnesses now always reserve unique ports and no longer accept a fixed debug-port override.",
     "security_effect": "Synthetic credential storage is mocked only inside the disposable browser profile. Application authentication, authorization, tenant isolation, and protected-smoke checks remain real and are not bypassed."
   },
   "source_audit": {

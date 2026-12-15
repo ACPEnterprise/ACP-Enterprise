@@ -159,7 +159,7 @@
     },
     {
       "id": "browser-launch-infrastructure-successor-20261214",
-      "candidate": "8d6f04a1d24f62adbfd384b5ce2b7eb8e6b251b4",
+      "candidate": "f13e03d36d3cc2464710c5f23890f066cd70355f",
       "result": "PASS",
       "details": "Corrected the synthetic intelligence launcher to use the shared mock-keychain, isolated-profile, loopback-only, dynamic-port launcher with diagnostics. 100 sequential and 4 concurrent launches passed with 104 unique ports. Durable evidence: docs/quality/browser-launch-qualification-20261214-successor.json."
     }
