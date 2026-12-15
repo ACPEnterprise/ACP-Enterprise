@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "ba86d2de52947b8fb436c616f83c12592534e2ef",
+    "sha": "5c24cd975c62700ed9c1427f8f69d2adc36fc120",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -252,6 +252,12 @@
       "candidate": "ba86d2de52947b8fb436c616f83c12592534e2ef",
       "result": "PASS_ISOLATED_DB",
       "details": "Against the available isolated acceptance PostgreSQL runtime on loopback port 15433, source-fact/source-posting tests passed 18/18 and invoicing revenue-cycle tests passed 10/10. Credentials remained process-local and were not printed or persisted; fixture transactions rolled back. Five SQLAlchemy transaction-deassociation warnings remain non-fatal."
+    },
+    {
+      "id": "accounting-staged-source-posting-20261215",
+      "candidate": "5c24cd975c62700ed9c1427f8f69d2adc36fc120",
+      "result": "FOCUSED_PASS_ISOLATED_DB",
+      "details": "Added identity-only prepare and source-bound finalize endpoints. Preparation derives the journal from the authoritative invoice/payment fact and approved rule; finalization requires a separately posted matching journal before recording the immutable receipt. Ruff, compilation, source-fact/source-posting tests 18/18, and isolated revenue-cycle tests 10/10 passed. No production deployment or financial mutation performed."
     },
     {
       "id": "browser-launch-pinned-successor-20261215",
