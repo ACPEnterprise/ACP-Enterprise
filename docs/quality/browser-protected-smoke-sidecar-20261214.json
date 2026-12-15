@@ -1,0 +1,55 @@
+{
+  "schema": "twelvehats.browser-protected-smoke-sidecar.v1",
+  "run_date": "2026-12-14",
+  "frozen_review_candidate": "989e89d08046083067fc345862a124b8ba5557bb",
+  "qualification_checkout_sha_at_launch": "8bc567c22ffd09593ad178815f17f338908fe1c7",
+  "checkout_sha_observed_after_run": "023a00f8f51fe1bfc5c1247e431b6a4a3a1f7c39",
+  "application_behavior_changed": false,
+  "production_mutation": false,
+  "pinned_browser": {
+    "executable": "$HOME/Library/Caches/ms-playwright/chromium_headless_shell-1187/chrome-mac/headless_shell",
+    "version": "Chromium 140.0.7339.16",
+    "mock_keychain": true,
+    "loopback_only": true,
+    "sequential_launches": 100,
+    "concurrent_launches": 4,
+    "unique_debugging_ports": 104,
+    "status": "PASS"
+  },
+  "protected_frontend_backend_smoke": {
+    "compose_project": "acp_application_acceptance_74294",
+    "frontend_host_port": 61285,
+    "postgres_host_port": 61284,
+    "target": "http://frontend",
+    "frontend_proxy_path": "frontend -> Nginx -> backend",
+    "smoke_token_custody": "PASS",
+    "authentication": "PASS",
+    "authorization": "PASS",
+    "tenant_isolation": "PASS",
+    "fresh_session_readback": "PASS",
+    "acceptance_reader_expiration": "PASS",
+    "acceptance_reader_token_authentication": "PASS",
+    "acceptance_reader_authentication": "PASS",
+    "acceptance_reader_authorization": "PASS",
+    "acceptance_reader_tenant_isolation": "PASS",
+    "principal_provision_issue_replay_smoke_revoke_cleanup": "PASS",
+    "runtime_database_identity_least_privilege_rls": "PASS",
+    "backend_security_executables_and_import": "PASS",
+    "backup_and_isolated_restore": {
+      "status": "PASS",
+      "restored_public_tables": 442
+    },
+    "application_integration_acceptance": "PASS",
+    "status": "PASS"
+  },
+  "preflight_event": {
+    "status": "NOT_A_QUALIFICATION_FAILURE",
+    "cause": "default disposable PostgreSQL host port 15432 was already allocated",
+    "remediation": "reran with isolated loopback ports 61284 and 61285"
+  },
+  "cleanup": {
+    "sidecar_compose_project_removed": true,
+    "preexisting_projects_modified": false,
+    "frozen_candidate_modified": false
+  }
+}
