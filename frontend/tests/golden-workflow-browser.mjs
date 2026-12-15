@@ -491,7 +491,11 @@ try {
       const select = document.querySelector('select[aria-label="Completed accepted work"]');
       if (!select) return { ok: false, reason: 'completed-work selector unavailable' };
       const option = [...select.options].find((item) => item.value === ${JSON.stringify(jobId)});
-      if (!option) return { ok: false, reason: 'completed Golden Job is not available for invoicing' };
+      if (!option) return {
+        ok: false,
+        reason: 'completed Golden Job is not available for invoicing',
+        rendered_options: [...select.options].map((item) => ({ value: item.value, label: item.innerText })).slice(0, 20),
+      };
       const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
       setter.call(select, option.value);
       select.dispatchEvent(new Event('input', { bubbles: true }));
