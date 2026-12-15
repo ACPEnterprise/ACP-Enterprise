@@ -45,22 +45,34 @@ export async function reserveDebugPort() {
   return port;
 }
 
+/**
+ * Credential-storage isolation flags shared by every disposable browser
+ * transport. These flags affect only the synthetic profile; application
+ * authentication and authorization remain real.
+ */
+export function chromiumCredentialIsolationArgs() {
+  const args = [
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--use-mock-keychain",
+  ];
+  // Linux Chromium otherwise probes the host keyring. This is only for the
+  // disposable synthetic profile.
+  if (process.platform === "linux") args.push("--password-store=basic");
+  return args;
+}
+
 export function chromiumLaunchArgs({ debuggingPort, profile }) {
   const args = [
     "--headless=new",
     "--disable-gpu",
-    "--no-first-run",
-    "--no-default-browser-check",
-    "--use-mock-keychain",
+    ...chromiumCredentialIsolationArgs(),
     "--remote-debugging-address=127.0.0.1",
     `--remote-debugging-port=${debuggingPort}`,
     `--remote-allow-origins=http://127.0.0.1:${debuggingPort}`,
     `--user-data-dir=${profile}`,
     "about:blank",
   ];
-  // Linux Chromium otherwise probes the host keyring.  This is only for the
-  // disposable synthetic profile; application authentication remains real.
-  if (process.platform === "linux") args.splice(4, 0, "--password-store=basic");
   return args;
 }
 

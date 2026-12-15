@@ -1,6 +1,5 @@
 const { chromium } = require("playwright");
 const { readFileSync, writeFileSync } = require("node:fs");
-const { platform } = require("node:process");
 
 const [baseUrl, ownerPath, technicianPath, receiptPath, outputPath, phase = "initial"] = process.argv.slice(2);
 if (!baseUrl || !ownerPath || !technicianPath || !receiptPath || !outputPath) {
@@ -43,14 +42,8 @@ async function assertTechnicianReadback(browser, state) {
 }
 
 (async () => {
-  const { resolveBrowserExecutable } = await import("./browser-launch.mjs");
-  const launchArgs = [
-    "--no-sandbox",
-    "--use-mock-keychain",
-    "--no-first-run",
-    "--no-default-browser-check",
-  ];
-  if (platform === "linux") launchArgs.push("--password-store=basic");
+  const { chromiumCredentialIsolationArgs, resolveBrowserExecutable } = await import("./browser-launch.mjs");
+  const launchArgs = ["--no-sandbox", ...chromiumCredentialIsolationArgs()];
   const diagnostics = [];
   const redactDiagnostic = (value) => String(value)
     .replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]")
