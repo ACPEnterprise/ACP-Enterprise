@@ -43,6 +43,7 @@ async function assertTechnicianReadback(browser, state) {
 }
 
 (async () => {
+  const { resolveBrowserExecutable } = await import("./browser-launch.mjs");
   const launchArgs = [
     "--no-sandbox",
     "--use-mock-keychain",
@@ -50,24 +51,44 @@ async function assertTechnicianReadback(browser, state) {
     "--no-default-browser-check",
   ];
   if (platform === "linux") launchArgs.push("--password-store=basic");
+  const diagnostics = [];
+  const redactDiagnostic = (value) => String(value)
+    .replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]")
+    .replace(/([?&](?:password|token|secret|authorization)=)[^&\s]+/gi, "$1[REDACTED]");
+  const logger = {
+    isEnabled: () => true,
+    log: (_name, severity, message) => {
+      const text = message instanceof Error ? message.message : message;
+      diagnostics.push(`${severity}: ${redactDiagnostic(text)}`.slice(0, 1000));
+      if (diagnostics.length > 20) diagnostics.shift();
+    },
+  };
   const launchOptions = {
     headless: true,
     args: launchArgs,
+    executablePath: resolveBrowserExecutable(),
+    logger,
   };
-  // Qualification must use the pinned disposable browser when the runner
-  // supplies one; otherwise Playwright uses its own isolated browser build.
-  if (process.env.OM2B_CHROME_EXECUTABLE) {
-    launchOptions.executablePath = process.env.OM2B_CHROME_EXECUTABLE;
-  }
   // Playwright owns this browser through its private pipe transport; do not
   // open a TCP DevTools listener for the disposable session.
-  const browser = await chromium.launch(launchOptions);
+  let browser;
+  try {
+    browser = await chromium.launch(launchOptions);
+  } catch (error) {
+    throw new Error(`disposable Chromium launch failed: ${redactDiagnostic(error?.message ?? error)}${diagnostics.length ? `; diagnostics: ${diagnostics.join(" | ")}` : ""}`, { cause: error });
+  }
+  let disconnected = false;
+  browser.on("disconnected", () => {
+    disconnected = true;
+    diagnostics.push("browser disconnected before qualification completed");
+  });
   try {
     if (phase === "readback") {
       const state = JSON.parse(readFileSync(outputPath, "utf8"));
       await assertOwnerReadback(browser, state);
       await assertTechnicianReadback(browser, state);
-      console.log(JSON.stringify({ status: "PASS", phase: "browser-persistence-readback" }));
+      if (disconnected) throw new Error("browser disconnected before persistence readback completed");
+      console.log(JSON.stringify({ status: "PASS", phase: "browser-persistence-readback", diagnostics: diagnostics.length }));
       return;
     }
 
@@ -198,7 +219,8 @@ async function assertTechnicianReadback(browser, state) {
     await context.close();
     await assertOwnerReadback(browser, state);
     await assertTechnicianReadback(browser, state);
-    console.log(JSON.stringify({ status: "PASS", phase: "browser-mutation", appointmentNumber, jobNumber }));
+    if (disconnected) throw new Error("browser disconnected before browser mutation completed");
+    console.log(JSON.stringify({ status: "PASS", phase: "browser-mutation", appointmentNumber, jobNumber, diagnostics: diagnostics.length }));
   } finally {
     await browser.close();
   }
