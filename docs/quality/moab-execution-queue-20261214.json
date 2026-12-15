@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "187bfed04d0c93dc1282cdd26df20aabcfddea26",
+    "sha": "80dae49856b2840882cb4d639b5f317d73e49e10",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
