@@ -1051,6 +1051,15 @@ class InvoiceService:
                 invoice,
                 EventType.INVOICE_MANUAL_PAYMENT_RECORDED,
                 spec.actor_user_id,
+                extra_payload={
+                    # Keep the invoice as the event entity for backward
+                    # compatibility, but bind the payment evidence explicitly
+                    # so governed accounting can trace the exact receipt.
+                    "manual_payment_receipt_id": str(receipt.id),
+                    "manual_payment_evidence_digest": receipt.evidence_digest,
+                    "manual_payment_amount": str(receipt.amount),
+                    "manual_payment_method": receipt.payment_method,
+                },
             )
             return invoice, receipt
 
@@ -1995,7 +2004,22 @@ class InvoiceService:
         )
 
     @staticmethod
-    def _event(session, invoice, event, actor):
+    def _event(session, invoice, event, actor, *, extra_payload=None):
+        payload = {
+            "schema_version": 1,
+            "invoice_id": str(invoice.id),
+            "customer_id": str(invoice.customer_id),
+            "currency": invoice.currency,
+            "subtotal": str(invoice.subtotal_amount),
+            "discount": str(invoice.discount_amount),
+            "tax": str(invoice.tax_amount),
+            "total": str(invoice.total_amount),
+            "open_amount": str(invoice.open_amount),
+            "source_version": invoice.version,
+            "calculation_digest": invoice.calculation_digest,
+        }
+        if extra_payload:
+            payload.update(extra_payload)
         BusinessEventService.stage(
             session,
             BusinessEventCreate(
@@ -2005,19 +2029,7 @@ class InvoiceService:
                 company_id=invoice.company_id,
                 branch_id=invoice.branch_id,
                 user_id=actor,
-                payload={
-                    "schema_version": 1,
-                    "invoice_id": str(invoice.id),
-                    "customer_id": str(invoice.customer_id),
-                    "currency": invoice.currency,
-                    "subtotal": str(invoice.subtotal_amount),
-                    "discount": str(invoice.discount_amount),
-                    "tax": str(invoice.tax_amount),
-                    "total": str(invoice.total_amount),
-                    "open_amount": str(invoice.open_amount),
-                    "source_version": invoice.version,
-                    "calculation_digest": invoice.calculation_digest,
-                },
+                payload=payload,
             ),
         )
 

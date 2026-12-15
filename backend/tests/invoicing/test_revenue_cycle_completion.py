@@ -4,6 +4,7 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
+from app.events.models import BusinessEvent
 from app.invoicing.contracts import (
     CreateDirectInvoice,
     DirectInvoiceLine,
@@ -130,6 +131,24 @@ async def test_direct_invoice_documents_partial_payment_and_posting_preview(
     assert partial.open_amount == Decimal("300.00")
     assert receipt.settlement_state == "not_asserted"
     assert receipt.accounting_state == "not_posted"
+
+    async with factory() as session:
+        payment_event = await session.scalar(
+            select(BusinessEvent)
+            .where(
+                BusinessEvent.company_id == company.id,
+                BusinessEvent.entity_type == "invoice",
+                BusinessEvent.entity_id == invoice.id,
+                BusinessEvent.event_type == "invoice.manual_payment_recorded",
+            )
+            .order_by(BusinessEvent.occurred_at.desc())
+        )
+    assert payment_event is not None
+    assert payment_event.payload["manual_payment_receipt_id"] == str(receipt.id)
+    assert (
+        payment_event.payload["manual_payment_evidence_digest"]
+        == receipt.evidence_digest
+    )
 
     async with factory() as session:
         document = await service.customer_document(
