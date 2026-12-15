@@ -177,6 +177,49 @@ def browser_command(
     ]
 
 
+def prerequisite_api_command(
+    *, python_executable: str, repo_root: Path, manifest: Manifest, credentials: Path,
+    receipt: Path, technician_credentials: Path,
+) -> list[str]:
+    """Provision only disposable identities/eligibility for the rendered path.
+
+    The rendered CSR/dispatch phase creates the credited customer, location,
+    appointment, job and assignment. This prerequisite phase deliberately
+    omits Golden, revenue-cycle and accounting flags so API setup cannot be
+    mistaken for Golden Workflow evidence or perform financial work.
+    """
+    command = [
+        python_executable,
+        str(repo_root / "scripts/application-integration-acceptance.py"),
+        "--base-url", manifest.base_url,
+        "--credential-file", str(credentials),
+        "--receipt", str(receipt),
+        "--technician-credential-file", str(technician_credentials),
+    ]
+    reusable_owner_token = os.environ.get("GOLDEN_OWNER_TOKEN_FILE")
+    if reusable_owner_token:
+        command.extend(["--smoke-token-file", reusable_owner_token])
+    session_bundle = os.environ.get("GOLDEN_OWNER_SESSION_BUNDLE_FILE")
+    if session_bundle:
+        command.extend(["--session-bundle-file", session_bundle])
+    return command
+
+
+def composite_browser_command(
+    *, node_executable: str, repo_root: Path, manifest: Manifest, credentials: Path,
+    technician_credentials: Path, api_receipt: Path, output_directory: Path,
+) -> list[str]:
+    return [
+        node_executable,
+        str(repo_root / "frontend/tests/composite-golden-workflow-browser.mjs"),
+        manifest.base_url,
+        str(credentials),
+        str(technician_credentials),
+        str(api_receipt),
+        str(output_directory),
+    ]
+
+
 def _validate_artifacts(receipt: dict[str, Any], browser_receipt: Path) -> None:
     # Golden browser receipts name the same immutable screenshot inventory
     # `screenshots`; older route receipts use `artifacts`.
@@ -296,6 +339,51 @@ def validate_browser_receipt(path: Path, expected_sha: str, scenario: Scenario) 
     return receipt
 
 
+def validate_composite_receipt(path: Path, expected_sha: str, scenario: Scenario) -> dict[str, Any]:
+    receipt = _read_json(path)
+    if receipt.get("schema") != "twelvehats.golden-workflow.composite-browser.v1":
+        raise QualificationFailure("composite browser receipt has the wrong schema")
+    if receipt.get("status") != "PASS" or receipt.get("gate_credit") is not False:
+        raise QualificationFailure("composite browser receipt is not a no-credit PASS")
+    if receipt.get("serving_sha") != expected_sha:
+        raise QualificationFailure("composite browser receipt serving SHA does not match the manifest")
+    if receipt.get("scenario_id") != scenario.manifest_id:
+        raise QualificationFailure("composite browser receipt scenario ID does not match the manifest")
+    if receipt.get("scenario_dimensions") != scenario.dimensions:
+        raise QualificationFailure("composite browser receipt scenario dimensions do not match the manifest")
+    if receipt.get("rendered_mutation_order") != [
+        "customer_and_location",
+        "booking_and_draft_job",
+        "dispatch_assignment",
+        "technician_job_flow",
+        "invoice_and_payment",
+    ]:
+        raise QualificationFailure("composite browser receipt does not declare the complete rendered mutation order")
+    csr = receipt.get("csr_dispatch")
+    revenue = receipt.get("golden_technician_revenue")
+    files = receipt.get("files")
+    if not isinstance(csr, dict) or csr.get("status") != "PASS":
+        raise QualificationFailure("composite receipt lacks a passing rendered CSR/dispatch phase")
+    if not isinstance(revenue, dict) or revenue.get("status") != "PASS":
+        raise QualificationFailure("composite receipt lacks a passing rendered technician/revenue phase")
+    if not isinstance(files, dict):
+        raise QualificationFailure("composite receipt lacks child receipt paths")
+    state_path = path.parent / str(files.get("csr_state", ""))
+    golden_path = path.parent / str(files.get("golden_browser_receipt", ""))
+    state = _read_json(state_path)
+    for field in ("customerId", "jobId", "appointmentNumber", "jobNumber", "customerName", "problem"):
+        if not isinstance(state.get(field), str) or not state[field]:
+            raise QualificationFailure(f"CSR state lacks {field}")
+    if csr.get("state_sha256") != _sha256(state_path):
+        raise QualificationFailure("composite CSR state digest does not match persisted state")
+    golden = validate_browser_receipt(golden_path, expected_sha, scenario)
+    if golden.get("scenario_ids", {}).get("job_id") != state["jobId"]:
+        raise QualificationFailure("Golden browser receipt is not bound to the CSR-created job")
+    if revenue.get("receipt_sha256") != _sha256(golden_path):
+        raise QualificationFailure("composite Golden receipt digest does not match persisted receipt")
+    return receipt
+
+
 def _write_json(path: Path, payload: dict[str, Any]) -> None:
     path.write_text(f"{json.dumps(payload, indent=2, sort_keys=True)}\n", encoding="utf-8")
     path.chmod(stat.S_IRUSR | stat.S_IWUSR)
@@ -319,6 +407,7 @@ def _scenario_environment(base: dict[str, str], scenario: Scenario) -> dict[str,
 def run_harness(
     *, manifest_path: Path, credentials: Path, output_dir: Path, repo_root: Path,
     python_executable: str = sys.executable, node_executable: str = "node",
+    composite_customer_path: bool = False,
 ) -> int:
     manifest = load_manifest(manifest_path)
     _read_json(credentials)
@@ -342,18 +431,75 @@ def run_harness(
             # workflow; the API phase must only create the reservation and
             # allocation that the UI is expected to issue.
             api_env["GOLDEN_BROWSER_ACCEPTANCE"] = "true"
-            api_status = _run(
-                api_command(
+            api_command_for_scenario = (
+                prerequisite_api_command(
+                    python_executable=python_executable, repo_root=repo_root,
+                    manifest=manifest, credentials=credentials, receipt=api_receipt,
+                    technician_credentials=technician_credentials,
+                )
+                if composite_customer_path
+                else api_command(
                     python_executable=python_executable, repo_root=repo_root,
                     manifest=manifest, scenario=scenario, credentials=credentials,
                     receipt=api_receipt, golden_receipt=golden_receipt,
                     technician_credentials=technician_credentials,
-                ),
+                )
+            )
+            api_status = _run(
+                api_command_for_scenario,
                 env=api_env, log_path=scenario_dir / "application-api.log",
             )
             if api_status != 0:
                 raise QualificationFailure(f"API setup failed with exit code {api_status}")
             api = validate_api_receipt(api_receipt, manifest.candidate_sha)
+            if composite_customer_path:
+                composite_dir = scenario_dir / "composite-browser"
+                composite_dir.mkdir(parents=True, exist_ok=True)
+                composite_dir.chmod(0o700)
+                composite_receipt = composite_dir / "composite-browser-receipt.json"
+                browser_status = _run(
+                    composite_browser_command(
+                        node_executable=node_executable, repo_root=repo_root,
+                        manifest=manifest, credentials=credentials,
+                        technician_credentials=technician_credentials,
+                        api_receipt=api_receipt, output_directory=composite_dir,
+                    ),
+                    env={
+                        **_scenario_environment(os.environ, scenario),
+                        "OM2B_SERVING_SHA": manifest.candidate_sha,
+                        "GOLDEN_BROWSER_ACCEPTANCE": "true",
+                    },
+                    log_path=scenario_dir / "composite-browser.log",
+                )
+                if browser_status != 0:
+                    raise QualificationFailure(
+                        f"composite rendered browser workflow failed with exit code {browser_status}"
+                    )
+                composite = validate_composite_receipt(composite_receipt, manifest.candidate_sha, scenario)
+                result = {
+                    "manifest_id": scenario.manifest_id,
+                    "materiality_id": scenario.materiality_id,
+                    "description": scenario.description,
+                    "api_setup_only": False,
+                    "rendered_ui_verified": True,
+                    "csr_dispatch_rendered": True,
+                    "application_api_receipt": str(api_receipt),
+                    "application_api_receipt_sha256": _sha256(api_receipt),
+                    "rendered_browser_receipt": str(composite_receipt),
+                    "rendered_browser_receipt_sha256": _sha256(composite_receipt),
+                    "rendered_mutation_order": composite["rendered_mutation_order"],
+                    "golden_api_status": "NOT_RUN",
+                    "status": "PASS",
+                }
+                _write_json(scenario_dir / "qualification-receipt.json", {
+                    "schema": HARNESS_SCHEMA,
+                    "receipt_type": "scenario",
+                    "created_at": _now(),
+                    "candidate_sha": manifest.candidate_sha,
+                    **result,
+                })
+                scenario_results.append(result)
+                continue
             golden = validate_golden_receipt(
                 golden_receipt, manifest.candidate_sha, scenario, require_accounting=False
             )
@@ -456,12 +602,18 @@ def main() -> int:
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--python", dest="python_executable", default=sys.executable)
     parser.add_argument("--node", dest="node_executable", default="node")
+    parser.add_argument(
+        "--composite-customer-path",
+        action="store_true",
+        help="Run rendered CSR/customer/location/booking/dispatch before the existing technician/revenue browser flow",
+    )
     args = parser.parse_args()
     try:
         return run_harness(
             manifest_path=args.manifest, credentials=args.credentials,
             output_dir=args.output_dir, repo_root=args.repo_root,
             python_executable=args.python_executable, node_executable=args.node_executable,
+            composite_customer_path=args.composite_customer_path,
         )
     except QualificationFailure as error:
         print(f"golden workflow qualification failed closed: {error}", file=sys.stderr)

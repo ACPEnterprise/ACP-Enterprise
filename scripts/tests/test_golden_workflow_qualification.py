@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 import os
 import tempfile
 import unittest
@@ -13,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from golden_workflow_qualification import (  # noqa: E402
     QualificationFailure,
     load_manifest,
+    validate_composite_receipt,
     validate_browser_receipt,
 )
 
@@ -35,6 +37,75 @@ def manifest(*scenarios: dict[str, object]) -> dict[str, object]:
 
 
 class GoldenWorkflowHarnessTests(unittest.TestCase):
+    def test_composite_receipt_binds_csr_state_to_rendered_revenue_receipt(self) -> None:
+        scenario = load_manifest_from_object({
+            "manifest_id": "history-v1", "materiality_id": "history",
+            "description": "history", "browser_profile": "default",
+        })
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            state_path = root / "history-v1-csr-state.json"
+            state = {
+                "customerId": "customer-1", "jobId": "job-1",
+                "appointmentNumber": "APT-000001", "jobNumber": "JOB-000001",
+                "customerName": "Synthetic Customer", "problem": "Synthetic call",
+            }
+            write_private(state_path, state)
+            golden_path = root / "history-v1-golden-browser-receipt.json"
+            artifact_dir = Path(f"{golden_path}.artifacts")
+            artifact_dir.mkdir(mode=0o700)
+            screenshot = artifact_dir / "workflow.png"
+            screenshot.write_bytes(b"synthetic-rendered-artifact")
+            screenshot.chmod(0o600)
+            screenshot_digest = hashlib.sha256(screenshot.read_bytes()).hexdigest()
+            golden = {
+                "schema": "twelvehats.golden-workflow.browser.v1",
+                "authenticated": True,
+                "all_county_operational_acceptance": False,
+                "synthetic_only": True,
+                "fixture": "SYNTHETIC_GOLDEN_WORKFLOW",
+                "serving_sha": SHA,
+                "scenario_id": "history-v1",
+                "scenario_ids": {"job_id": "job-1"},
+                "results": {
+                    "technician_job_route": "PASS",
+                    "job_clock_on_off": "PASS",
+                    "material_issue_control": "PASS",
+                    "completion_control": "PASS",
+                    "invoice_creation_issue_payment": "PASS",
+                },
+                "screenshots": [{
+                    "name": "workflow", "sha256": screenshot_digest,
+                    "bytes": screenshot.stat().st_size,
+                }],
+            }
+            write_private(golden_path, golden)
+            composite_path = root / "composite-browser-receipt.json"
+            mutation_order = [
+                "customer_and_location", "booking_and_draft_job", "dispatch_assignment",
+                "technician_job_flow", "invoice_and_payment",
+            ]
+            write_private(composite_path, {
+                "schema": "twelvehats.golden-workflow.composite-browser.v1",
+                "status": "PASS", "gate_credit": False, "serving_sha": SHA,
+                "scenario_id": "history-v1", "scenario_dimensions": {},
+                "rendered_mutation_order": mutation_order,
+                "csr_dispatch": {
+                    "status": "PASS",
+                    "state_sha256": hashlib.sha256(state_path.read_bytes()).hexdigest(),
+                },
+                "golden_technician_revenue": {
+                    "status": "PASS",
+                    "receipt_sha256": hashlib.sha256(golden_path.read_bytes()).hexdigest(),
+                },
+                "files": {
+                    "csr_state": state_path.name,
+                    "golden_browser_receipt": golden_path.name,
+                },
+            })
+            result = validate_composite_receipt(composite_path, SHA, scenario)
+            self.assertEqual(result["status"], "PASS")
+
     def test_requires_materially_distinct_scenarios(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "manifest.json"
