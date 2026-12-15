@@ -249,9 +249,15 @@ fi
 if [[ "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" == "true" ]]; then
   campaign_manifest="${GOLDEN_WORKFLOW_MANIFEST:-$WORK_DIR/golden-workflow-manifest.json}"
   campaign_output="${GOLDEN_WORKFLOW_OUTPUT:-$WORK_DIR/golden-workflow-campaign}"
-  composite_args=()
+  campaign_command=(
+    "$PYTHON_BIN" "$ROOT_DIR/scripts/golden_workflow_qualification.py"
+    --manifest "$campaign_manifest"
+    --credentials "$CREDENTIAL_FILE"
+    --output-dir "$campaign_output"
+    --repo-root "$ROOT_DIR"
+  )
   if [[ "${GOLDEN_WORKFLOW_COMPOSITE_CUSTOMER_PATH:-false}" == "true" ]]; then
-    composite_args+=(--composite-customer-path)
+    campaign_command+=(--composite-customer-path)
   fi
   "$PYTHON_BIN" "$ROOT_DIR/scripts/build-golden-workflow-scenario-manifest.py" \
     --candidate "$(git -C "$ROOT_DIR" rev-parse HEAD)" \
@@ -263,12 +269,7 @@ if [[ "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" == "true" ]]; then
   GOLDEN_API_SESSION_BUNDLE_FILE="$OWNER_SESSION_BUNDLE_FILE" \
   GOLDEN_OWNER_SESSION_BUNDLE_FILE="$BROWSER_OWNER_SESSION_BUNDLE_FILE" \
   GOLDEN_TECHNICIAN_SESSION_BUNDLE_FILE="$TECHNICIAN_SESSION_BUNDLE_FILE" \
-  "$PYTHON_BIN" "$ROOT_DIR/scripts/golden_workflow_qualification.py" \
-    --manifest "$campaign_manifest" \
-    --credentials "$CREDENTIAL_FILE" \
-    --output-dir "$campaign_output" \
-    --repo-root "$ROOT_DIR" \
-    "${composite_args[@]}"
+  "${campaign_command[@]}"
   echo "Golden Workflow rendered campaign: PASS ($campaign_output)"
 fi
 
