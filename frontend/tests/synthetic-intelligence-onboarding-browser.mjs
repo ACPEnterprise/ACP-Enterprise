@@ -50,6 +50,7 @@ const apiObservations = [];
 let bearer;
 let companiesResponse;
 let liaAskStatus;
+let liaAskResponse;
 function command(method, params = {}) {
   const id = ++sequence;
   socket.send(JSON.stringify({ id, method, params }));
@@ -107,6 +108,21 @@ async function authenticatedFetch(path, companyId) {
   if (!bearer) throw new Error("browser Authorization header was not observed");
   return evaluate(`fetch(${JSON.stringify(path)}, { headers: { Authorization: ${JSON.stringify(bearer)}, 'X-Company-ID': ${JSON.stringify(companyId)}, Accept: 'application/json' } }).then(async (response) => ({ status: response.status, body: await response.text() }))`);
 }
+function parseJsonResponse(response, label) {
+  if (![200, 201].includes(response.status)) throw new Error(`${label} returned HTTP ${response.status}`);
+  try { return JSON.parse(response.body); } catch { throw new Error(`${label} returned invalid JSON`); }
+}
+async function clickLinkContaining(fragment) {
+  return eventually(async () => {
+    const result = await evaluate(`(() => {
+      const link = [...document.querySelectorAll('a[href]')].find((item) => item.getAttribute('href')?.includes(${JSON.stringify(fragment)}));
+      if (!link) return { ok: false, reason: 'link not found' };
+      link.click(); return { ok: true, href: link.getAttribute('href') };
+    })()`);
+    if (!result?.ok) throw new Error(`${fragment}: ${result?.reason ?? "not clickable"}`);
+    return result.href;
+  });
+}
 
 try {
   const target = await eventually(async () => {
@@ -140,7 +156,12 @@ try {
           try { companiesResponse = JSON.parse(value.body); } catch { companiesResponse = null; }
         }).catch(() => undefined);
       }
-      if (response.url.includes("/api/v1/lia/ask")) liaAskStatus = response.status;
+      if (response.url.includes("/api/v1/lia/ask")) {
+        liaAskStatus = response.status;
+        void command("Network.getResponseBody", { requestId: message.params.requestId }).then((value) => {
+          try { liaAskResponse = JSON.parse(value.body); } catch { liaAskResponse = null; }
+        }).catch(() => undefined);
+      }
     }
     if (!message.id || !pending.has(message.id)) return;
     const waiter = pending.get(message.id); pending.delete(message.id);
@@ -173,11 +194,52 @@ try {
   });
   routes.push({ name: "sales-demo-estimate", renderedPath: await evaluate("location.pathname"), textLength: (await bodyText()).length, screenshot: await screenshot("sales-demo-estimate") });
   routes.push(await navigate("/command-center", ["Command Center", "Beacon"], "command-center"));
+  const beaconPage = parseJsonResponse(
+    await authenticatedFetch("/api/v1/beacon/signals", demoCompanyId),
+    "Beacon signals",
+  );
+  const beaconSignal = beaconPage.items?.find((item) =>
+    item?.id && /^[a-f0-9]{64}$/.test(item.evidence_digest ?? "") && item.supporting_facts?.length,
+  );
+  if (!beaconSignal) throw new Error("Beacon did not expose a nonempty evidence-backed finding");
+  const beaconDrilldown = await eventually(async () => {
+    const href = await evaluate(`(() => [...document.querySelectorAll('a[href]')]
+      .map((item) => item.getAttribute('href'))
+      .find((href) => href?.includes('/lia?contextDomain=beacon') && href?.includes(${JSON.stringify(beaconSignal.id)})))()`);
+    if (!href) throw new Error("Beacon finding did not expose an LIA drilldown");
+    return href;
+  });
+  const today = new Date().toISOString().slice(0, 10);
+  const monthStart = `${today.slice(0, 7)}-01`;
   routes.push(await navigate("/luminary", ["Luminary", "Where the business stands"], "luminary"));
-  routes.push(await navigate("/lia", ["Ask LIA", "Deterministic authorized retrieval is ready", "Ask LIA a question"], "lia"));
-  await setInput('input[aria-label="Ask LIA a question"]', "What synthetic evidence supports the current business?");
+  if ((await bodyText()).includes("Analyze accepted evidence")) await clickButton("Analyze accepted evidence");
+  await eventually(async () => {
+    const text = await bodyText();
+    if (!text.includes("Evidence ") && !text.includes("No accepted briefing for this period")) throw new Error("Luminary analysis did not settle");
+  });
+  const luminaryBriefing = parseJsonResponse(
+    await authenticatedFetch(`/api/v1/luminary/briefing?start=${monthStart}&end=${today}`, demoCompanyId),
+    "Luminary briefing",
+  );
+  const luminaryFinding = luminaryBriefing.findings?.find((finding) =>
+    finding?.id && finding.evidence?.some((item) =>
+      item.record_id === beaconSignal.id && item.digest === beaconSignal.evidence_digest,
+    ),
+  );
+  if (!luminaryFinding) throw new Error("Luminary did not analyze the Beacon finding with the same evidence identity and digest");
+  const luminaryEvidence = luminaryFinding.evidence.find((item) => item.record_id === beaconSignal.id);
+  routes.push(await navigate("/command-center", ["Command Center", "Beacon"], "command-center-chain"));
+  await clickLinkContaining(beaconSignal.id);
+  await eventually(async () => { if (await evaluate("location.pathname") !== "/lia") throw new Error("Beacon LIA drilldown did not open LIA"); });
+  await eventually(async () => { if (!(await bodyText()).includes("Ask LIA a question")) throw new Error("LIA drilldown did not render the question control"); });
+  await setInput('input[aria-label="Ask LIA a question"]', "Explain this Beacon finding using the current evidence and identify the safe next action.");
   await clickButton("Ask");
-  await eventually(async () => { if (liaAskStatus !== 200 || !(await bodyText()).includes("Why LIA said this")) throw new Error("LIA did not render a successful evidence-backed answer"); });
+  await eventually(async () => {
+    if (liaAskStatus !== 200 || !liaAskResponse || !(await bodyText()).includes("Why LIA said this")) throw new Error("LIA did not render a successful evidence-backed answer");
+    if (liaAskResponse.evidence_digest !== beaconSignal.evidence_digest) throw new Error("LIA response evidence digest does not match Beacon");
+    if (!liaAskResponse.evidence?.some((item) => item.evidence_digest === beaconSignal.evidence_digest)) throw new Error("LIA response omitted the shared Beacon evidence reference");
+    if (!liaAskResponse.navigation?.some((item) => item.internal_path)) throw new Error("LIA response omitted a safe drilldown");
+  });
   routes.push({ name: "lia-answer", renderedPath: await evaluate("location.pathname"), textLength: (await bodyText()).length, screenshot: await screenshot("lia-answer") });
   routes.push(await navigate("/onboarding?manage=1", ["Set up your company", "Tell us about your company"], "commercial-onboarding-company"));
   await setInput("input", "TwelveHats Demo Services");
@@ -199,6 +261,12 @@ try {
     company_id: demoCompanyId,
     company_name: expectedCompanyName,
     tenant_isolation: { expected_foreign_company_id: foreignCompanyId, demo_context_status: demoContext.status, foreign_context_status: foreignContext.status, status: "PASS" },
+    intelligence_chain: {
+      beacon: { signal_id: beaconSignal.id, condition_key: beaconSignal.condition_key, title: beaconSignal.title, evidence_digest: beaconSignal.evidence_digest, drilldown_path: beaconDrilldown },
+      luminary: { briefing_id: luminaryBriefing.id, briefing_digest: luminaryBriefing.briefing_digest, finding_id: luminaryFinding.id, finding_digest: luminaryFinding.finding_digest, evidence: luminaryEvidence },
+      lia: { request_id: liaAskResponse.request_id, conversation_id: liaAskResponse.conversation_id, evidence_digest: liaAskResponse.evidence_digest, navigation: liaAskResponse.navigation },
+      status: "PASS",
+    },
     routes,
     api_observations: apiObservations,
     all_county_operational_acceptance: false,
