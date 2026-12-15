@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "3381df7544367ca2d6a917362b49865697110b85",
+    "sha": "3a60f903b2d14f490361f20cb8749e1921ec1cb0",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -206,6 +206,12 @@
       "details": "Added company-scoped read-only listing of issued pay statements with employee, period, gross/net and protected artifact access, so Payroll Administration no longer depends on in-memory state. Backend payroll API boundary tests passed 4/4 and PayrollRoute tests passed 14/14. Full exact-SHA workflow qualification remains open."
     },
     {
+      "id": "manual-payment-event-binding-20261215",
+      "candidate": "3a60f903b2d14f490361f20cb8749e1921ec1cb0",
+      "result": "CODE_PASS_DB_RUNTIME_OPEN",
+      "details": "Manual invoice-payment events now carry the exact receipt ID, evidence digest, amount and method while retaining the invoice event entity for compatibility. This provides deterministic source evidence for governed accounting posting and replay. Python compilation passed; the database-backed invoicing suite could not start because the host-side run cannot resolve the disposable Compose hostname postgres. No PASS was credited."
+    },
+    {
       "id": "browser-launch-pinned-successor-20261215",
       "candidate": "ba9483bb79388eb24b8aa9ed047558464ee22e17",
       "result": "PASS_TOOLING_ONLY",
@@ -214,6 +220,7 @@
   ],
   "next_actions": [
     "Rendered Golden Workflow #001 is complete 100/100 against successor c808fa245d623d8a07ccb64577ec7e5a0e610584; do not credit the gate until the declared Golden API/accounting contract is resolved",
+    "Run the focused database-backed manual-payment evidence test inside the disposable Compose network; the host-side postgres hostname failure is infrastructure-only and must not be converted to a pass",
     "Resolve the declared Golden API GAP contract and independently establish accounting evidence before crediting Golden #001 or #002; preserve the 100/100 rendered campaign as separate no-credit evidence",
     "Run accounting reconciliation immediately against the 100 rendered operational receipts once the governing accounting contract is available",
     "Expand only after the first workflow passes to the 100-scenario campaign, 30-day reconciliation and six payroll cycles",
