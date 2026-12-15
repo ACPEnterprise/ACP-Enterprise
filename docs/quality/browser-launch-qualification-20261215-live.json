@@ -1,6 +1,7 @@
 {
   "schema": "twelvehats.browser-launch-qualification.v1",
   "qualification_commit": "0762f0ee2613976128c5f8d60ab3369f854b1453",
+  "tooling_successor_sha": "ba9483bb79388eb24b8aa9ed047558464ee22e17",
   "browser_executable": "/Users/michaelfouse/Library/Caches/ms-playwright/chromium_headless_shell-1187/chrome-mac/headless_shell",
   "browser_version": "Chromium 140.0.7339.16",
   "synthetic_profile_only": true,
@@ -16,6 +17,7 @@
   "observed_at": "2026-12-15T02:54:43Z",
   "latest_rerun": {
     "observed_at": "2026-12-15T03:04:55Z",
+    "tooling_successor_sha": "ba9483bb79388eb24b8aa9ed047558464ee22e17",
     "browser_version": "Chromium 140.0.7339.16",
     "sequential_launches": 100,
     "concurrent_launches": 4,

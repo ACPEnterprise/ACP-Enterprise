@@ -204,6 +204,12 @@
       "candidate": "3381df7544367ca2d6a917362b49865697110b85",
       "result": "FOCUSED_PASS_SUCCESSOR_OPEN",
       "details": "Added company-scoped read-only listing of issued pay statements with employee, period, gross/net and protected artifact access, so Payroll Administration no longer depends on in-memory state. Backend payroll API boundary tests passed 4/4 and PayrollRoute tests passed 14/14. Full exact-SHA workflow qualification remains open."
+    },
+    {
+      "id": "browser-launch-pinned-successor-20261215",
+      "candidate": "ba9483bb79388eb24b8aa9ed047558464ee22e17",
+      "result": "PASS_TOOLING_ONLY",
+      "details": "All direct Chromium qualification launchers now resolve only the approved pinned Playwright browser or an explicit approved executable and fail closed instead of falling back to personal Google Chrome. Playwright uses private pipe transport without a TCP DevTools listener. Syntax checks passed and the live 100 sequential + 4 concurrent run passed with 104 unique loopback ports; durable evidence: docs/quality/browser-launch-qualification-20261215-live.json."
     }
   ],
   "next_actions": [
