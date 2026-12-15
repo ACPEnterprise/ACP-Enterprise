@@ -8,6 +8,7 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sta
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
 
 const [baseUrl, credentialsPath, outputPath, demoCompanyId, foreignCompanyId, expectedCompanyName] = process.argv.slice(2);
 if (!baseUrl || !credentialsPath || !outputPath || !demoCompanyId || !foreignCompanyId || !expectedCompanyName) {
@@ -25,14 +26,13 @@ const artifactDirectory = `${outputPath}.artifacts`;
 mkdirSync(artifactDirectory, { recursive: true, mode: 0o700 });
 chmodSync(artifactDirectory, 0o700);
 const profile = mkdtempSync(join(tmpdir(), "twelvehats-demo-browser-"));
-const debuggingPort = Number(process.env.OM2B_CHROME_DEBUG_PORT ?? "19224");
+const debuggingPort = await reserveDebugPort();
 const browserExecutable = process.env.OM2B_CHROME_EXECUTABLE
   ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
-const chrome = spawn(browserExecutable, [
-  "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-  "--remote-allow-origins=*", `--remote-debugging-port=${debuggingPort}`,
-  `--user-data-dir=${profile}`, "about:blank",
-], { stdio: "ignore" });
+const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), {
+  stdio: ["ignore", "pipe", "pipe"],
+});
+const browserDiagnostics = attachDiagnostics(chrome);
 
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
 async function eventually(callback, timeout = 20_000) {
@@ -111,6 +111,7 @@ async function authenticatedFetch(path, companyId) {
 
 try {
   const target = await eventually(async () => {
+    assertBrowserRunning(chrome, browserDiagnostics);
     const response = await fetch(`http://127.0.0.1:${debuggingPort}/json/list`);
     const page = (await response.json()).find((item) => item.type === "page");
     if (!page?.webSocketDebuggerUrl) throw new Error("Chrome page target unavailable");
@@ -207,7 +208,14 @@ try {
   chmodSync(outputPath, 0o600);
   console.log(JSON.stringify({ status: "PASS", output: outputPath, routes: routes.length }));
 } catch (error) {
-  const failure = { schema: "twelvehats.synthetic-demo-intelligence-browser.v1", status: "FAIL", authenticated: false, synthetic_only: true, failure: String(error?.message ?? error) };
+  const failure = {
+    schema: "twelvehats.synthetic-demo-intelligence-browser.v1",
+    status: "FAIL",
+    authenticated: false,
+    synthetic_only: true,
+    failure: String(error?.message ?? error),
+    browser_diagnostics: browserDiagnostics(),
+  };
   writeFileSync(outputPath, `${JSON.stringify(failure, null, 2)}\n`, { mode: 0o600 });
   chmodSync(outputPath, 0o600);
   throw error;
