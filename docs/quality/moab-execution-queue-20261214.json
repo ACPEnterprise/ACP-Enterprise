@@ -318,6 +318,12 @@
       "candidate": "187bfed04d0c93dc1282cdd26df20aabcfddea26",
       "result": "IMPLEMENTED_FOCUSED_PASS",
       "details": "Added company-scoped source-posting rule create/list endpoints and a separately authorized approval endpoint. Rules remain draft until an independent finance approver approves them; source posting remains fail-closed and no financial or external mutation was performed. Focused accounting boundary and source-posting suites passed 22/22."
+    },
+    {
+      "id": "application-integration-successor-20261215-82fed7c2",
+      "candidate": "82fed7c2a3c4c2249525a40f2115bd1ebaba0834",
+      "result": "PASS_WITH_GOLDEN_GAP",
+      "details": "Disposable Compose acceptance rerun on unique ports completed with authentication, authorization, tenant isolation, fresh-session readback, principal lifecycle, least-privilege/RLS, backup and isolated restore (445 public tables), and application integration PASS. Golden API status remained GAP; no Golden accounting credit issued. Evidence digest: 2c2da2d59b6e80eb41a70995d6628d7081c42a3e72ffdb03f80ff06b0cf31f5b."
     }
   ],
   "next_actions": [

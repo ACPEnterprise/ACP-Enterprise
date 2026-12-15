@@ -1,0 +1,23 @@
+{
+  "schema": "twelvehats.application-integration-qualification-evidence/v1",
+  "candidate_sha": "82fed7c2a3c4c2249525a40f2115bd1ebaba0834",
+  "command": "GOLDEN_WORKFLOW_ACCEPTANCE=true ACCEPTANCE_POSTGRES_PORT=15482 ACCEPTANCE_FRONTEND_PORT=18281 ./scripts/qualify-application-integration.sh",
+  "runtime": "disposable Compose acceptance project",
+  "production_mutation": false,
+  "initial_acceptance": "PASS_WITH_DECLARED_GAPS",
+  "golden_workflow_status": "GAP",
+  "protected_checks": {
+    "authentication": "PASS",
+    "authorization": "PASS",
+    "tenant_isolation": "PASS",
+    "fresh_session_readback": "PASS",
+    "acceptance_principal_lifecycle": "PASS",
+    "database_identity_least_privilege_row_security": "PASS",
+    "backend_security_and_smoke_import": "PASS",
+    "backup_and_isolated_restore": "PASS",
+    "backup_restore_public_table_count": 445,
+    "application_integration": "PASS"
+  },
+  "accounting_credit": false,
+  "disposition": "The source-posting authority correction introduced no disposable-runtime regression. The declared Golden accounting gap remains open and is not converted to a pass."
+}
