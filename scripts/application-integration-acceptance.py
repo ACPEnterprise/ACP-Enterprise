@@ -1696,15 +1696,24 @@ def accounting_source_posting_flow(
     }
 
     actor_specs = (
-        ("preparer", "COMPANY_ACCOUNTING_JOURNAL_PREPARE"),
-        ("approver", "COMPANY_ACCOUNTING_FINANCE_APPROVE"),
-        ("poster", "COMPANY_ACCOUNTING_JOURNAL_POST"),
+        ("preparer", ("COMPANY_ACCOUNTING_JOURNAL_PREPARE",)),
+        (
+            "approver",
+            (
+                "COMPANY_ACCOUNTING_FINANCE_APPROVE",
+                "COMPANY_PAYROLL_COMPENSATION_APPROVE",
+            ),
+        ),
+        ("poster", ("COMPANY_ACCOUNTING_JOURNAL_POST",)),
     )
     actor_tokens: dict[str, str] = {}
-    for label, permission_code in actor_specs:
-        permission = permission_by_code.get(permission_code)
-        if not isinstance(permission, dict):
-            raise AcceptanceFailure(f"accounting permission is unavailable: {permission_code}")
+    for label, permission_codes in actor_specs:
+        permission_ids = []
+        for permission_code in permission_codes:
+            permission = permission_by_code.get(permission_code)
+            if not isinstance(permission, dict):
+                raise AcceptanceFailure(f"accounting permission is unavailable: {permission_code}")
+            permission_ids.append(str(permission["id"]))
         suffix = uuid4().hex[:12]
         email = f"acceptance-accounting-{label}-{suffix}@example.invalid"
         password = secrets.token_urlsafe(28) + "Aa1!"
@@ -1725,7 +1734,7 @@ def accounting_source_posting_flow(
                 "employee_number_prefix": "EMP-",
                 "employee_number_width": 4,
                 "role_ids": [str(baseline_role["id"])],
-                "additional_permission_ids": [str(permission["id"])],
+                "additional_permission_ids": permission_ids,
                 "login_email": email,
                 "admin_password": password,
                 "require_password_change": False,
