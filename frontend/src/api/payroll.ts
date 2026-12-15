@@ -163,6 +163,22 @@ export interface PayrollOperatingRegister {
   run_digest: string;
 }
 
+export interface PaperCheckMetadata {
+  id: string;
+  run_id: string;
+  employee_id: string;
+  employee_number: string | null;
+  employee_name: string;
+  amount: string;
+  currency: string;
+  check_number: string;
+  issue_date: string;
+  lifecycle: string;
+  supersedes_id: string | null;
+  evidence_digest: string;
+  created_at: string;
+}
+
 export interface PayrollEmployeeSetup {
   employee_id: string;
   employee_name: string;
@@ -365,6 +381,10 @@ export async function voidPayrollPaperCheck(checkId: string, reason: string, ide
 }
 export async function reissuePayrollPaperCheck(runId: string, body: { original_check_id: string; employee_id: string; check_number: string; issue_date: string; idempotency_key: string }): Promise<Record<string, unknown>> {
   return (await apiClient.post(`/api/v1/payroll/operator/runs/${runId}/paper-checks/reissue`, body)).data;
+}
+
+export async function listPayrollPaperChecks(limit = 100, offset = 0): Promise<PaperCheckMetadata[]> {
+  return (await apiClient.get<PaperCheckMetadata[]>('/api/v1/payroll/operator/paper-checks', { params: { limit, offset } })).data;
 }
 
 export async function getPayrollEmployeeSetup(employeeId: string): Promise<PayrollEmployeeSetup> {

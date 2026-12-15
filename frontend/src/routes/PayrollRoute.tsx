@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent, type MouseEvent } from "react";
 import { useHasPermission } from "../auth";
 import { Link, useLocation, useSearchParams } from "react-router";
 
-import { useComplianceSchemas, useHistoricalPayroll, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPeriodOperations, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
+import { useComplianceSchemas, useHistoricalPayroll, usePayrollOperatingRegisters, usePayrollOperationsSummary, usePayrollPaperChecks, usePayrollPeriodOperations, usePayrollReports, usePayrollRunActions } from "../hooks/usePayroll";
 import { useCreatePayPeriod, useCurrentPayPeriod, usePayPeriods } from "../hooks/useWorkdayTime";
 import { Alert, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Spinner } from "../ui";
 import { PayrollEmployeeSetup } from "../components/payroll/PayrollEmployeeSetup";
@@ -79,6 +79,7 @@ export function PayrollRoute() {
   const canApproveRuns = useHasPermission("COMPANY_PAYROLL_RUN_APPROVE");
   const canCloseRuns = useHasPermission("COMPANY_PAYROLL_RUN_APPROVE");
   const canManagePaperChecks = useHasPermission("COMPANY_PAYROLL_PAYMENT_INSTRUCTION_MANAGE");
+  const canReadPaperChecks = useHasPermission("COMPANY_PAYROLL_PAYMENT_INSTRUCTION_READ");
   const createPeriod = useCreatePayPeriod();
   const [periodMessage, setPeriodMessage] = useState("");
   const [paperChecks, setPaperChecks] = useState<Record<string, { checkId: string; employeeId: string; lifecycle: string }>>({});
@@ -89,6 +90,7 @@ export function PayrollRoute() {
   const effectivePayPeriodId = selectedPayPeriodId || currentPeriod.data?.id || payPeriods.data?.[0]?.id || null;
   const periodOperations = usePayrollPeriodOperations(effectivePayPeriodId, canRead && canReadTime);
   const registers = usePayrollOperatingRegisters(canRead);
+  const persistedPaperChecks = usePayrollPaperChecks(canReadPaperChecks);
   const runActions = usePayrollRunActions();
   const handleSectionLinkClick = (event: MouseEvent<HTMLAnchorElement>) => {
     const href = event.currentTarget.getAttribute("href");
@@ -710,6 +712,35 @@ export function PayrollRoute() {
           )}
         </CardContent>
       </Card>
+      {canReadPaperChecks && (
+        <Card>
+          <CardHeader>
+            <CardTitle>Issued paper-check evidence</CardTitle>
+            <CardDescription>Durable check evidence for this company. Recording evidence does not issue funds or claim bank settlement.</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {persistedPaperChecks.isPending && <Spinner label="Loading paper-check evidence" />}
+            {persistedPaperChecks.isError && <Alert variant="danger">Paper-check evidence could not be loaded. No payment status was inferred.</Alert>}
+            {persistedPaperChecks.data?.length ? (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead><tr className="border-b border-stroke"><th className="py-2">Issue date</th><th>Employee</th><th>Check</th><th>Amount</th><th>Lifecycle</th><th>Evidence</th></tr></thead>
+                  <tbody>{persistedPaperChecks.data.map((check) => (
+                    <tr className="border-b border-stroke" key={check.id}>
+                      <td className="py-2">{check.issue_date}</td>
+                      <td>{check.employee_name}<span className="block text-content-muted">{check.employee_number ?? "Employee number unavailable"}</span></td>
+                      <td>{check.check_number}</td>
+                      <td>{check.currency} {check.amount}</td>
+                      <td className="capitalize">{label(check.lifecycle)}</td>
+                      <td><code className="text-xs">{check.evidence_digest.slice(0, 12)}…</code></td>
+                    </tr>
+                  ))}</tbody>
+                </table>
+              </div>
+            ) : <p className="text-content-muted">No durable paper-check evidence has been recorded for this company.</p>}
+          </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Reporting history</CardTitle>

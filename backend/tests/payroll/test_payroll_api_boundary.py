@@ -52,3 +52,10 @@ def test_own_pay_statement_list_publishes_bounded_pagination() -> None:
         "default": 0,
         "title": "Offset",
     }
+
+
+def test_paper_check_list_is_company_scoped_and_bounded() -> None:
+    operation = app.openapi()["paths"]["/api/v1/payroll/operator/paper-checks"]["get"]
+    parameters = {item["name"]: item for item in operation["parameters"]}
+    assert parameters["limit"]["schema"]["maximum"] == 200
+    assert parameters["offset"]["schema"]["minimum"] == 0

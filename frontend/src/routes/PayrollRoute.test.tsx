@@ -8,6 +8,7 @@ import {
   usePayrollOperationsSummary,
   usePayrollPeriodOperations,
   usePayrollOperatingRegisters,
+  usePayrollPaperChecks,
   usePayrollReports,
   usePayrollRunActions,
 } from "../hooks/usePayroll";
@@ -23,6 +24,7 @@ vi.mock("../hooks/usePayroll", () => ({
   useHistoricalPayroll: vi.fn(() => ({ data: undefined, isPending: false, isError: false })),
   usePayrollOperationsSummary: vi.fn(),
   usePayrollOperatingRegisters: vi.fn(),
+  usePayrollPaperChecks: vi.fn(),
   usePayrollReports: vi.fn(),
   useComplianceSchemas: vi.fn(),
   usePayrollPeriodOperations: vi.fn(),
@@ -71,6 +73,7 @@ describe("PayrollRoute authorization", () => {
     );
     vi.mocked(usePayrollReports).mockReturnValue(query([]) as never);
     vi.mocked(usePayrollOperatingRegisters).mockReturnValue(query([]) as never);
+    vi.mocked(usePayrollPaperChecks).mockReturnValue(query([]) as never);
     vi.mocked(useComplianceSchemas).mockReturnValue(query([]) as never);
     vi.mocked(usePayrollPeriodOperations).mockReturnValue(
       query(undefined) as never,

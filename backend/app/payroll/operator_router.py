@@ -9,7 +9,7 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -167,6 +167,22 @@ class PaperCheckIssueInput(BaseModel):
     check_number: str = Field(min_length=1, max_length=80)
     issue_date: date
     idempotency_key: str = Field(min_length=1, max_length=255)
+
+
+class PaperCheckMetadata(BaseModel):
+    id: UUID
+    run_id: UUID
+    employee_id: UUID
+    employee_number: str | None
+    employee_name: str
+    amount: str
+    currency: str
+    check_number: str
+    issue_date: date
+    lifecycle: str
+    supersedes_id: UUID | None
+    evidence_digest: str
+    created_at: datetime
 
 
 @router.get(
@@ -1483,6 +1499,54 @@ async def issue_paper_check(
         "amount": str(value.amount),
         "execution": "not_performed",
     }
+
+
+@router.get("/paper-checks", response_model=list[PaperCheckMetadata])
+async def list_paper_checks(
+    context: Annotated[
+        AuthorizationContext,
+        Depends(require_permission(PayrollPermission.PAYMENT_INSTRUCTION_READ)),
+    ],
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[PaperCheckMetadata]:
+    rows = (
+        await session.execute(
+            select(PayrollPaperCheckEvidenceRecord, Employee)
+            .join(
+                Employee,
+                (Employee.company_id == PayrollPaperCheckEvidenceRecord.company_id)
+                & (Employee.id == PayrollPaperCheckEvidenceRecord.employee_id),
+            )
+            .where(PayrollPaperCheckEvidenceRecord.company_id == context.company.id)
+            .order_by(
+                PayrollPaperCheckEvidenceRecord.issue_date.desc(),
+                PayrollPaperCheckEvidenceRecord.created_at.desc(),
+                PayrollPaperCheckEvidenceRecord.id.desc(),
+            )
+            .offset(offset)
+            .limit(limit)
+        )
+    ).all()
+    return [
+        PaperCheckMetadata(
+            id=check.id,
+            run_id=check.run_id,
+            employee_id=check.employee_id,
+            employee_number=employee.employee_number,
+            employee_name=employee.display_name,
+            amount=str(check.amount),
+            currency=check.currency,
+            check_number=check.check_number,
+            issue_date=check.issue_date,
+            lifecycle=check.lifecycle,
+            supersedes_id=check.supersedes_id,
+            evidence_digest=check.evidence_digest,
+            created_at=check.created_at,
+        )
+        for check, employee in rows
+    ]
 
 
 @router.post("/paper-checks/{check_id}/void")
