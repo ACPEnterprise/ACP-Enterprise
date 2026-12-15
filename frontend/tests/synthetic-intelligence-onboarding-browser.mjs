@@ -8,7 +8,7 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, sta
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
 
 const [baseUrl, credentialsPath, outputPath, demoCompanyId, foreignCompanyId, expectedCompanyName] = process.argv.slice(2);
 if (!baseUrl || !credentialsPath || !outputPath || !demoCompanyId || !foreignCompanyId || !expectedCompanyName) {
@@ -27,8 +27,7 @@ mkdirSync(artifactDirectory, { recursive: true, mode: 0o700 });
 chmodSync(artifactDirectory, 0o700);
 const profile = mkdtempSync(join(tmpdir(), "twelvehats-demo-browser-"));
 const debuggingPort = await reserveDebugPort();
-const browserExecutable = process.env.OM2B_CHROME_EXECUTABLE
-  ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const browserExecutable = resolveBrowserExecutable();
 const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), {
   stdio: ["ignore", "pipe", "pipe"],
 });

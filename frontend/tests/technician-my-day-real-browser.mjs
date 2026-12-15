@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
 
 const [baseUrl, credentialPath, receiptPath, outputPath, phase] = process.argv.slice(2);
 if (!baseUrl || !credentialPath || !receiptPath || !outputPath || !phase) {
@@ -22,8 +22,7 @@ const debuggingPort = process.env.OM1B_CHROME_DEBUG_PORT
   ? Number(process.env.OM1B_CHROME_DEBUG_PORT)
   : await reserveDebugPort();
 const chrome = spawn(
-  process.env.OM1B_CHROME_EXECUTABLE
-    ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  resolveBrowserExecutable(),
   chromiumLaunchArgs({ debuggingPort, profile }),
   { stdio: ["ignore", "pipe", "pipe"] },
 );

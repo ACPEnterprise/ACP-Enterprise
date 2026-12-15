@@ -48,7 +48,6 @@ async function assertTechnicianReadback(browser, state) {
     "--use-mock-keychain",
     "--no-first-run",
     "--no-default-browser-check",
-    "--remote-debugging-address=127.0.0.1",
   ];
   if (platform === "linux") launchArgs.push("--password-store=basic");
   const launchOptions = {
@@ -60,6 +59,8 @@ async function assertTechnicianReadback(browser, state) {
   if (process.env.OM2B_CHROME_EXECUTABLE) {
     launchOptions.executablePath = process.env.OM2B_CHROME_EXECUTABLE;
   }
+  // Playwright owns this browser through its private pipe transport; do not
+  // open a TCP DevTools listener for the disposable session.
   const browser = await chromium.launch(launchOptions);
   try {
     if (phase === "readback") {

@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
 
 const outputPath = process.argv[2];
 if (!outputPath) throw new Error("usage: node tests/mobile-navigation-shell-browser.mjs OUTPUT_JSON");
@@ -15,13 +15,7 @@ const debuggingPort = process.env.OM1B_MOBILE_CDP_PORT
   ? Number(process.env.OM1B_MOBILE_CDP_PORT)
   : await reserveDebugPort();
 const baseUrl = `http://127.0.0.1:${serverPort}`;
-const browserCandidates = [
-  process.env.OM1B_CHROME_EXECUTABLE,
-  join(homedir(), "Library/Caches/ms-playwright/chromium_headless_shell-1187/chrome-mac/headless_shell"),
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-].filter(Boolean);
-const browserExecutable = browserCandidates.find((candidate) => existsSync(candidate));
-if (!browserExecutable) throw new Error("No supported Chromium executable is available");
+const browserExecutable = resolveBrowserExecutable();
 const browserVersionPath = resolve(dirname(browserExecutable), "../VERSION");
 const browserVersion = existsSync(browserVersionPath)
   ? readFileSync(browserVersionPath, "utf8").trim()

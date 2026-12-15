@@ -2,10 +2,9 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { reserveDebugPort, chromiumLaunchArgs, attachDiagnostics } from "../frontend/tests/browser-launch.mjs";
+import { reserveDebugPort, chromiumLaunchArgs, attachDiagnostics, resolveBrowserExecutable } from "../frontend/tests/browser-launch.mjs";
 
-const executable = process.env.OM2B_CHROME_EXECUTABLE
-  ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const executable = resolveBrowserExecutable();
 const launches = Number(process.env.BROWSER_LAUNCH_COUNT ?? "100");
 if (!existsSync(executable)) throw new Error(`browser executable is unavailable: ${executable}`);
 

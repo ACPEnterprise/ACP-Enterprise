@@ -1,4 +1,27 @@
 import { createServer } from "node:net";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+
+const pinnedBrowserCandidates = process.platform === "darwin"
+  ? [join(homedir(), "Library/Caches/ms-playwright/chromium_headless_shell-1187/chrome-mac/headless_shell")]
+  : process.platform === "linux"
+    ? [join(homedir(), ".cache/ms-playwright/chromium_headless_shell-1187/chrome-linux/headless_shell")]
+    : [];
+
+/** Resolve only the pinned disposable qualification browser; never use a personal browser install. */
+export function resolveBrowserExecutable() {
+  const configuredExecutable = process.env.OM2B_CHROME_EXECUTABLE
+    ?? process.env.OM1B_CHROME_EXECUTABLE;
+  const candidates = configuredExecutable
+    ? [configuredExecutable]
+    : pinnedBrowserCandidates;
+  const executable = candidates.find((candidate) => candidate && existsSync(candidate));
+  if (!executable) {
+    throw new Error("Pinned disposable Chromium is unavailable; set OM2B_CHROME_EXECUTABLE to an approved test browser");
+  }
+  return executable;
+}
 
 /** Reserve a loopback-only port for one disposable browser session. */
 export async function reserveDebugPort() {

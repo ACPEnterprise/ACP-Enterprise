@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
 
 const [baseUrl, ownerCredentialPath, technicianCredentialPath, receiptPath, outputPath] = process.argv.slice(2);
 if (!baseUrl || !ownerCredentialPath || !technicianCredentialPath || !receiptPath || !outputPath) {
@@ -31,8 +31,7 @@ const artifactDirectory = `${outputPath}.artifacts`;
 mkdirSync(artifactDirectory, { recursive: true, mode: 0o700 });
 const profile = mkdtempSync(join(tmpdir(), "twelvehats-golden-chrome-"));
 const debuggingPort = await reserveDebugPort();
-const browserExecutable = process.env.OM2B_CHROME_EXECUTABLE
-  ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const browserExecutable = resolveBrowserExecutable();
 const servingSha = process.env.OM2B_SERVING_SHA;
 if (!servingSha) throw new Error("OM2B_SERVING_SHA is required");
 const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), {

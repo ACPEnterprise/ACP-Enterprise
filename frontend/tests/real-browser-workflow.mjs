@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
 
 const [baseUrl, credentialPath, receiptPath, outputPath, phase = "initial"] = process.argv.slice(2);
 if (!baseUrl || !credentialPath || !receiptPath || !outputPath) {
@@ -20,8 +20,7 @@ const artifactDirectory = `${outputPath}.artifacts`;
 mkdirSync(artifactDirectory, { recursive: true, mode: 0o700 });
 const profile = mkdtempSync(join(tmpdir(), "om2b-chrome-"));
 const debuggingPort = await reserveDebugPort();
-const browserExecutable = process.env.OM2B_CHROME_EXECUTABLE
-  ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
+const browserExecutable = resolveBrowserExecutable();
 const servingSha = process.env.OM2B_SERVING_SHA;
 if (!servingSha) {
   throw new Error("OM2B_SERVING_SHA is required and must identify the code served by the runtime");
