@@ -61,6 +61,7 @@ let paymentId = null;
 let ownerSessionRestored = false;
 let ownerSessionPath = null;
 let ownerRefreshObserved = false;
+let ownerSessionCaptureSuspended = false;
 function command(method, params = {}) {
   const id = ++sequence;
   socket.send(JSON.stringify({ id, method, params }));
@@ -160,9 +161,7 @@ async function login(credentials, label) {
         throw new Error("protected owner session bundle did not authenticate");
       }
     });
-    await eventually(async () => {
-      if (!ownerRefreshObserved) throw new Error("owner refresh rotation was not captured into protected custody");
-    });
+    await persistOwnerSessionFromBrowser();
     ownerSessionRestored = true;
     return;
   }
@@ -186,6 +185,39 @@ async function login(credentials, label) {
     }
   }
   throw new Error(`${label} login remained rate limited after bounded retry`);
+}
+
+async function persistOwnerSessionFromBrowser() {
+  if (!ownerSessionPath) return;
+  ownerSessionCaptureSuspended = true;
+  try {
+    const refreshed = await eventually(async () => {
+      const result = await evaluate(`(async () => {
+        const key = "acp.auth.refresh-token";
+        const token = window.sessionStorage.getItem(key);
+        if (!token) return { ok: false, reason: "browser refresh token is unavailable" };
+        const response = await fetch("/api/v1/auth/refresh", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ refresh_token: token }),
+        });
+        let body = null;
+        try { body = await response.json(); } catch { body = null; }
+        if (!response.ok || typeof body?.refresh_token !== "string" || !body.refresh_token) {
+          return { ok: false, status: response.status, reason: body?.detail ?? "refresh failed" };
+        }
+        window.sessionStorage.setItem(key, body.refresh_token);
+        return { ok: true, refresh_token: body.refresh_token };
+      })()`);
+      if (!result?.ok) throw new Error(`final owner session rotation failed: ${result?.reason ?? "unknown error"}`);
+      return result;
+    });
+    const current = JSON.parse(readFileSync(ownerSessionPath, "utf8"));
+    writeFileSync(ownerSessionPath, `${JSON.stringify({ ...current, refresh_token: refreshed.refresh_token }, null, 2)}\n`, { mode: 0o600 });
+    ownerRefreshObserved = true;
+  } finally {
+    ownerSessionCaptureSuspended = false;
+  }
 }
 async function screenshot(name) {
   const capture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
@@ -223,10 +255,11 @@ try {
         // application limiter and retry after its five-minute window.
         loginRateLimitRetryAt = Date.now() + 300_000;
       }
-      if (response?.url?.includes("/api/v1/auth/refresh") && response.status === 200 && message.params.requestId) {
+      if (!ownerSessionCaptureSuspended && response?.url?.includes("/api/v1/auth/refresh") && response.status === 200 && message.params.requestId) {
         void command("Network.getResponseBody", { requestId: message.params.requestId })
           .then((body) => {
             try {
+              if (ownerSessionCaptureSuspended) return;
               const refreshed = JSON.parse(body.body);
               if (!ownerSessionPath || typeof refreshed?.refresh_token !== "string" || !refreshed.refresh_token) return;
               const current = JSON.parse(readFileSync(ownerSessionPath, "utf8"));
@@ -427,6 +460,7 @@ try {
     screenshots: artifacts,
     initial_text_length: initial.length,
   };
+  await persistOwnerSessionFromBrowser();
   writeFileSync(outputPath, `${JSON.stringify(output, null, 2)}\n`, { mode: 0o600 });
   console.log(JSON.stringify({ status: "PASS", phase: "golden-workflow", output: outputPath, screenshots: artifacts.length }));
 } finally {
