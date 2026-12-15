@@ -34,6 +34,28 @@ const PRECALCULATION_STATES = new Set([
 
 const blocksPayrollAssembly = (code: string) => !PRECALCULATION_STATES.has(code);
 
+const scheduleHashScroll = (targetId: string) => {
+  let frame: number | null = null;
+  let attempts = 0;
+  const attempt = () => {
+    const target = document.getElementById(targetId);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      frame = null;
+      return;
+    }
+    if (attempts++ >= 120) {
+      frame = null;
+      return;
+    }
+    frame = window.requestAnimationFrame(attempt);
+  };
+  frame = window.requestAnimationFrame(attempt);
+  return () => {
+    if (frame !== null) window.cancelAnimationFrame(frame);
+  };
+};
+
 const employeeRequirement = (code: string) => {
   if (code === "TIME_EVIDENCE_MISSING") return { requirement: "Accepted time", owner: "OWNER", blocks: "ASSEMBLE · CALCULATE · APPROVE · CLOSE", next: "Open the linked Timecard, resolve the period exception, and accept the time." };
   if (code.includes("COMPENSATION") || code.includes("PAY_RATE") || code.includes("SALARY")) return { requirement: "Compensation", owner: "OWNER", blocks: "CALCULATE · APPROVE · CLOSE", next: "Open Payroll setup and enter or approve the effective pay rate." };
@@ -98,22 +120,19 @@ export function PayrollRoute() {
   const handleSectionLinkClick = (event: MouseEvent<HTMLAnchorElement>) => {
     const href = event.currentTarget.getAttribute("href");
     if (!href?.startsWith("/payroll#") || location.pathname !== "/payroll") return;
-    const target = document.getElementById(decodeURIComponent(href.slice("/payroll#".length)));
-    if (!target) return;
     event.preventDefault();
+    const target = document.getElementById(decodeURIComponent(href.slice("/payroll#".length)));
     navigate(href);
-    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+    } else {
+      scheduleHashScroll(decodeURIComponent(href.slice("/payroll#".length)));
+    }
   };
   useEffect(() => {
     const targetId = location.hash.slice(1);
     if (!targetId) return;
-    const frame = window.requestAnimationFrame(() => {
-      document.getElementById(decodeURIComponent(targetId))?.scrollIntoView({
-        behavior: "smooth",
-        block: "start",
-      });
-    });
-    return () => window.cancelAnimationFrame(frame);
+    return scheduleHashScroll(decodeURIComponent(targetId));
   }, [location.hash]);
   if (!canRead) return <Alert variant="danger">You are not authorized to view Payroll Administration.</Alert>;
   if (operations.isPending || reports.isPending || schemas.isPending || registers.isPending) return <Spinner label="Loading Payroll Administration" />;
