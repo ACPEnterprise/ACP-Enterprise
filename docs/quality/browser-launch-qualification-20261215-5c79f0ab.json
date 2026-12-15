@@ -1,0 +1,31 @@
+{
+  "schema": "twelvehats.browser-launch-qualification.v1",
+  "tooling_candidate_sha": "5c79f0ab5545787d4ff31ad84209a4da8c5e38e6",
+  "application_runtime_candidate_sha": "a0a37ae101f92ccde08ce9fa23c05d6b8ec1a228",
+  "frozen_review_candidate_sha": "989e89d08046083067fc345862a124b8ba5557bb",
+  "launcher": "frontend/tests/browser-launch.mjs",
+  "playwright_launcher": "frontend/tests/csr-dispatch-browser-mutation.cjs",
+  "browser_selection": "pinned disposable Chromium only",
+  "browser_version": "Chromium 140.0.7339.16",
+  "mock_keychain": true,
+  "linux_password_store": "basic",
+  "loopback_only": true,
+  "isolated_profiles": true,
+  "private_pipe_for_playwright": true,
+  "personal_profile_or_cookies": false,
+  "sequential_launches": 100,
+  "concurrent_launches": 4,
+  "unique_debugging_ports": 104,
+  "debugging_port_collisions": 0,
+  "diagnostics_captured": true,
+  "diagnostics_redacted": true,
+  "fixed_mobile_debugging_port": false,
+  "status": "PASS",
+  "production_mutation": false,
+  "notes": [
+    "The Playwright CSR/dispatch path now resolves the pinned disposable executable instead of silently using a bundled fallback.",
+    "The Playwright path retains private-pipe transport and records bounded redacted launch diagnostics.",
+    "No active browser or matching securityd event remained after qualification; historical Keychain requester attribution is unavailable.",
+    "No Keychain item was read, unlocked, modified or granted blanket access."
+  ]
+}
