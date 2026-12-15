@@ -1,14 +1,14 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-15T05:52:00-05:00",
+  "last_updated": "2026-12-15T06:20:00-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "remote_ref": "origin/review/moab-enterprise-989e89d0-20261214",
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "168a6f230086aebce857d923e663fba9f5f64a62",
+    "sha": "d8a12724201807d08c2b55b9a26608937ca47c7f",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -378,6 +378,12 @@
       "candidate": "168a6f230086aebce857d923e663fba9f5f64a62",
       "result": "PASS_ENTRYPOINTS_ONLY",
       "details": "The exact current disposable runtime authenticated with the pinned isolated browser and physically activated all five Payroll Administration entry points. Policy setup, pay-period setup, Time & Attendance, and manual-payroll review exposed usable destinations; Employee readiness truthfully rendered an empty-state explanation because no pay period existed, so it exposed no controls. Protected smoke, auth/authz, tenant isolation, session lifecycle, database identity/least privilege/RLS, backend smoke/import, 445-table backup/restore, and application integration all passed. Browser evidence: docs/quality/payroll-browser-qualification-20261215-current.json (SHA-256 2a8c110093fac69b55fc66e8950b2f4163590bc84408b0d26cb73d6c0c19d68c). Acceptance receipt: docs/quality/payroll-acceptance-receipt-20261215-current.json (SHA-256 2592ad5a4705142a89ef6ccc5b3bcd720154139353c2cde8a190faaec35ec87a). This does not credit a payroll cycle or full departmental acceptance."
+    },
+    {
+      "id": "golden-rendered-material-issue-correction-20261215-d8a12724",
+      "candidate": "d8a12724201807d08c2b55b9a26608937ca47c7f",
+      "result": "PASS_ONE_SCENARIO_NO_GATE_CREDIT",
+      "details": "Root cause was an acceptance-harness defect: the API setup issued the allocated material before the technician browser phase, so the rendered page truthfully had no Issue-to-Job control. The corrected setup leaves the reservation allocated and unissued when GOLDEN_BROWSER_ACCEPTANCE is enabled; the technician browser then performs the guarded issue. Exact-SHA disposable acceptance passed protected smoke, authentication, authorization, tenant isolation, fresh-session readback, least privilege/RLS, backup/restore (445 public tables), application integration, material issue, clock-on/off, completion, invoice/payment, LIA context and profitability readback. Browser receipt: docs/quality/golden-single-browser-qualification-20261215-d8a12724.json (SHA-256 081ac20953c611b4bbf678776eb940b0a41a48323c68a6f49686d710fdedfa6f); application receipt: docs/quality/golden-single-qualification-20261215-d8a12724.json (SHA-256 33d979c66578a54da78ccf8a25a2917d5ee5dfa039e250575e5e9c963b6268f6). This is one rendered operational receipt; the governing Golden API status remains GAP, so no Golden #001/#002 gate credit is claimed."
     }
   ],
   "next_actions": [
