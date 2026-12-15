@@ -264,6 +264,12 @@
       "candidate": "ba9483bb79388eb24b8aa9ed047558464ee22e17",
       "result": "PASS_TOOLING_ONLY",
       "details": "All direct Chromium qualification launchers now resolve only the approved pinned Playwright browser or an explicit approved executable and fail closed instead of falling back to personal Google Chrome. Playwright uses private pipe transport without a TCP DevTools listener. Syntax checks passed and the live 100 sequential + 4 concurrent run passed with 104 unique loopback ports; durable evidence: docs/quality/browser-launch-qualification-20261215-live.json."
+    },
+    {
+      "id": "browser-launch-qualification-successor-20261215",
+      "candidate": "5c24cd975c62700ed9c1427f8f69d2adc36fc120",
+      "result": "PASS_TOOLING_ONLY",
+      "details": "Reran 100 sequential and 4 concurrent disposable Chromium launches on the controlled successor: 104 unique loopback debugging ports, mock keychain enabled, no personal profile/cookies, zero collisions. Post-run macOS process/securityd inspection found no active browser or matching keychain event, so historical requester attribution remains unavailable. Durable evidence: docs/quality/browser-launch-qualification-20261215-successor.json."
     }
   ],
   "next_actions": [
