@@ -62,8 +62,6 @@ let inventoryIssueId = null;
 let paymentId = null;
 let ownerSessionRestored = false;
 let ownerSessionPath = null;
-let ownerRefreshObserved = false;
-let ownerSessionCaptureSuspended = false;
 function command(method, params = {}) {
   const id = ++sequence;
   socket.send(JSON.stringify({ id, method, params }));
@@ -191,35 +189,29 @@ async function login(credentials, label) {
 
 async function persistOwnerSessionFromBrowser() {
   if (!ownerSessionPath) return;
-  ownerSessionCaptureSuspended = true;
-  try {
-    const refreshed = await eventually(async () => {
-      const result = await evaluate(`(async () => {
-        const key = "acp.auth.refresh-token";
-        const token = window.sessionStorage.getItem(key);
-        if (!token) return { ok: false, reason: "browser refresh token is unavailable" };
-        const response = await fetch("/api/v1/auth/refresh", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refresh_token: token }),
-        });
-        let body = null;
-        try { body = await response.json(); } catch { body = null; }
-        if (!response.ok || typeof body?.refresh_token !== "string" || !body.refresh_token) {
-          return { ok: false, status: response.status, reason: body?.detail ?? "refresh failed" };
-        }
-        window.sessionStorage.setItem(key, body.refresh_token);
-        return { ok: true, refresh_token: body.refresh_token };
-      })()`);
-      if (!result?.ok) throw new Error(`final owner session rotation failed: ${result?.reason ?? "unknown error"}`);
-      return result;
-    });
-    const current = JSON.parse(readFileSync(ownerSessionPath, "utf8"));
-    writeFileSync(ownerSessionPath, `${JSON.stringify({ ...current, refresh_token: refreshed.refresh_token }, null, 2)}\n`, { mode: 0o600 });
-    ownerRefreshObserved = true;
-  } finally {
-    ownerSessionCaptureSuspended = false;
-  }
+  const refreshed = await eventually(async () => {
+    const result = await evaluate(`(async () => {
+      const key = "acp.auth.refresh-token";
+      const token = window.sessionStorage.getItem(key);
+      if (!token) return { ok: false, reason: "browser refresh token is unavailable" };
+      const response = await fetch("/api/v1/auth/refresh", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: token }),
+      });
+      let body = null;
+      try { body = await response.json(); } catch { body = null; }
+      if (!response.ok || typeof body?.refresh_token !== "string" || !body.refresh_token) {
+        return { ok: false, status: response.status, reason: body?.detail ?? "refresh failed" };
+      }
+      window.sessionStorage.setItem(key, body.refresh_token);
+      return { ok: true, refresh_token: body.refresh_token };
+    })()`);
+    if (!result?.ok) throw new Error(`final owner session rotation failed: ${result?.reason ?? "unknown error"}`);
+    return result;
+  });
+  const current = JSON.parse(readFileSync(ownerSessionPath, "utf8"));
+  writeFileSync(ownerSessionPath, `${JSON.stringify({ ...current, refresh_token: refreshed.refresh_token }, null, 2)}\n`, { mode: 0o600 });
 }
 async function screenshot(name) {
   const capture = await command("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
@@ -288,23 +280,6 @@ try {
         // The disposable campaign performs many real UI logins. Honor the
         // application limiter and retry after its five-minute window.
         loginRateLimitRetryAt = Date.now() + 300_000;
-      }
-      if (!ownerSessionCaptureSuspended && response?.url?.includes("/api/v1/auth/refresh") && response.status === 200 && message.params.requestId) {
-        void command("Network.getResponseBody", { requestId: message.params.requestId })
-          .then((body) => {
-            try {
-              if (ownerSessionCaptureSuspended) return;
-              const refreshed = JSON.parse(body.body);
-              if (!ownerSessionPath || typeof refreshed?.refresh_token !== "string" || !refreshed.refresh_token) return;
-              const current = JSON.parse(readFileSync(ownerSessionPath, "utf8"));
-              writeFileSync(ownerSessionPath, `${JSON.stringify({ ...current, ...refreshed }, null, 2)}\n`, { mode: 0o600 });
-              ownerRefreshObserved = true;
-            } catch {
-              // The owner session remains fail-closed if rotation cannot be
-              // captured into protected custody.
-            }
-          })
-          .catch(() => undefined);
       }
       if (response?.url?.includes("/api/v1/inventory/reservations/") && response.url.includes("/issues") && response.status < 400 && message.params.requestId) {
         void command("Network.getResponseBody", { requestId: message.params.requestId })
