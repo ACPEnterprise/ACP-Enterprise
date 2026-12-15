@@ -56,6 +56,7 @@ let lastApiFailure = null;
 let lastApiRequest = null;
 const requestMetadata = new Map();
 const inventoryMaterialResponses = [];
+const jobClockResponses = [];
 const networkFailures = [];
 let loginRateLimitRetryAt = 0;
 let inventoryIssueId = null;
@@ -336,6 +337,23 @@ try {
           .then((body) => { lastApiFailure.body = body.body; })
           .catch(() => undefined);
       }
+      if (response?.url?.includes("/api/v1/timekeeping/me/job-clock") && response.status < 400 && message.params.requestId) {
+        void command("Network.getResponseBody", { requestId: message.params.requestId })
+          .then((body) => {
+            try {
+              const parsed = JSON.parse(body.body);
+              jobClockResponses.push({
+                status: response.status,
+                action: parsed?.action ?? null,
+                event_id: parsed?.event_id ?? null,
+                completed_interval: parsed?.completed_interval ?? null,
+              });
+            } catch {
+              jobClockResponses.push({ status: response.status, action: null, event_id: null, completed_interval: null });
+            }
+          })
+          .catch(() => undefined);
+      }
       if (response?.url?.match(/\/api\/v1\/jobs\/[^/]+\/complete(?:\?|$)/) && response.status >= 400 && message.params.requestId) {
         lastApiFailure = { status: response.status, url: response.url };
         void command("Network.getResponseBody", { requestId: message.params.requestId })
@@ -411,6 +429,12 @@ try {
   await delay(1100);
   await clickButton("Stop paid Job time");
   await expectText("Not clocked onto this Job", "job clock-off readback");
+  await eventually(async () => {
+    if (!jobClockResponses.some((item) =>
+      typeof item.completed_interval?.interval_id === "string" &&
+      typeof item.event_id === "string",
+    )) throw new Error("rendered job clock response did not expose authoritative interval evidence");
+  });
   artifacts.push(await screenshot("technician-job-clocked-off"));
 
   // The API setup may have already persisted the technician's arrival
@@ -566,6 +590,11 @@ try {
   }
   artifacts.push(await screenshot("owner-invoice-paid"));
 
+  const completedClock = [...jobClockResponses].reverse().find((item) =>
+    typeof item.completed_interval?.interval_id === "string" &&
+    typeof item.event_id === "string",
+  );
+
   await navigate(`/lia?contextDomain=jobs&contextId=${encodeURIComponent(jobId)}`);
   await expectText("LIA", "LIA job context route");
   artifacts.push(await screenshot("technician-job-lia-context"));
@@ -606,6 +635,9 @@ try {
     invoice_id: invoiceId,
     payment_id: paymentId,
     inventory_issue_id: inventoryIssueId,
+    job_labor_interval_id: completedClock?.completed_interval?.interval_id ?? null,
+    job_labor_stop_event_id: completedClock?.event_id ?? null,
+    job_clock_responses: jobClockResponses,
     network_failures: networkFailures,
     screenshots: artifacts,
     initial_text_length: initial.length,

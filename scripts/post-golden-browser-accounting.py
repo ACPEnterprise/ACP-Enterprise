@@ -109,15 +109,11 @@ def main() -> int:
         and golden["scenario_dimensions"].get("compensation") == "commission_only"
     )
     labor_interval_id = (
-        labor_check.get("interval_id")
-        if isinstance(labor_check, dict)
-        else None
-    )
+        labor_check.get("interval_id") if isinstance(labor_check, dict) else None
+    ) or browser_receipt.get("job_labor_interval_id")
     labor_source_event_id = (
-        labor_check.get("stop_event_id")
-        if isinstance(labor_check, dict)
-        else None
-    )
+        labor_check.get("stop_event_id") if isinstance(labor_check, dict) else None
+    ) or browser_receipt.get("job_labor_stop_event_id")
     if (
         not commission_only
         and (not isinstance(labor_interval_id, str) or not isinstance(labor_source_event_id, str))
