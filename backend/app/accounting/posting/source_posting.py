@@ -541,6 +541,82 @@ class SourcePostingAuthority:
             recorded_by_user_id=context.user.id,
         )
 
+    async def approve_source(
+        self,
+        session: AsyncSession,
+        *,
+        source_type: str,
+        source_id: UUID,
+        source_event_id: UUID,
+        journal_id: UUID,
+        expected_version: int,
+        context: AuthorizationContext,
+        reason: str,
+    ) -> Journal:
+        """Approve a prepared journal only after re-deriving its source fact.
+
+        The ordinary journal approval endpoint accepts an evidence digest from
+        its caller because it supports several accounting workflows.  Source
+        postings have stronger evidence available, so this seam derives the
+        digest from the owning record and event and refuses caller-supplied
+        substitutions.
+        """
+        if not context.has_permission(AccountingPermission.FINANCE_APPROVE):
+            raise AccountingPermissionDenied(
+                "Source posting approval is not authorized"
+            )
+        fact = await self._fact(
+            session,
+            company_id=context.company.id,
+            source_type=source_type,
+            source_id=source_id,
+            source_event_id=source_event_id,
+        )
+        if fact.branch_id is not None and not context.can_access_branch(fact.branch_id):
+            raise AccountingConflict("Source branch is outside the authenticated scope")
+        journal = await accounting_repository.journal(
+            session, context.company.id, journal_id
+        )
+        if journal is None or journal.status != "prepared":
+            raise AccountingConflict("Source journal must be prepared before approval")
+        if (
+            journal.source_type != fact.source_type
+            or journal.source_identity != fact.source_identity
+            or journal.source_digest != fact.canonical_digest()
+            or journal.posting_rule_version == ""
+        ):
+            raise AccountingConflict("Prepared journal is not bound to the source fact")
+        rule = await session.scalar(
+            select(AccountingSourcePostingRuleVersion).where(
+                AccountingSourcePostingRuleVersion.company_id == fact.company_id,
+                AccountingSourcePostingRuleVersion.source_type == fact.source_type,
+                AccountingSourcePostingRuleVersion.event_type == fact.event_type,
+                AccountingSourcePostingRuleVersion.rule_version
+                == journal.posting_rule_version,
+            )
+        )
+        if rule is None:
+            raise AccountingConflict("Prepared journal rule version was not found")
+        legs = tuple(
+            (
+                await session.scalars(
+                    select(AccountingSourcePostingRuleLeg).where(
+                        AccountingSourcePostingRuleLeg.company_id == fact.company_id,
+                        AccountingSourcePostingRuleLeg.rule_id == rule.id,
+                    )
+                )
+            ).all()
+        )
+        _posting_rule(rule, legs, fact)
+        return await accounting_service.approve_journal(
+            session,
+            context=context,
+            journal_id=journal.id,
+            expected_version=expected_version,
+            evidence_digest=fact.canonical_digest(),
+            reason=reason,
+        )
+
     @staticmethod
     async def _prepare_existing(
         session: AsyncSession,

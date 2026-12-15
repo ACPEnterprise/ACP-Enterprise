@@ -62,6 +62,7 @@ from app.accounting.schemas import (
     PeriodTransitionRequest,
     ReversalCreate,
     SourcePostingFinalizeRequest,
+    SourcePostingApproveRequest,
     SourcePostingPrepareRequest,
     TrialBalanceResponse,
 )
@@ -551,6 +552,32 @@ async def finalize_source_posting(
             "status": receipt.status,
         }
     except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
+        raise translate(error) from error
+
+
+@router.post("/source-postings/approve", response_model=JournalResponse)
+async def approve_source_posting(
+    data: SourcePostingApproveRequest,
+    context: ApproveContext,
+    session: DatabaseSession,
+) -> JournalResponse:
+    """Approve a prepared source journal using server-derived evidence."""
+    try:
+        journal = await source_posting_authority.approve_source(
+            session,
+            source_type=data.source_type,
+            source_id=data.source_id,
+            source_event_id=data.source_event_id,
+            journal_id=data.journal_id,
+            expected_version=data.expected_version,
+            context=context,
+            reason=data.reason,
+        )
+        return response(
+            journal,
+            await accounting_repository.lines(session, context.company.id, journal.id),
+        )
+    except (AccountingNotFound, AccountingConflict, AccountingValidation, AccountingPermissionDenied) as error:
         raise translate(error) from error
 
 

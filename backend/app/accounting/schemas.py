@@ -146,6 +146,15 @@ class SourcePostingFinalizeRequest(AccountingSchema):
     journal_id: UUID
 
 
+class SourcePostingApproveRequest(AccountingSchema):
+    source_type: Literal["invoice", "invoice_manual_payment"]
+    source_id: UUID
+    source_event_id: UUID
+    journal_id: UUID
+    expected_version: int = Field(ge=1)
+    reason: str = Field(min_length=1, max_length=1000)
+
+
 class ReversalCreate(AccountingSchema):
     effective_date: date
     period_id: UUID
