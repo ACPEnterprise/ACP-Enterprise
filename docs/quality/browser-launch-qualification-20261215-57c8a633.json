@@ -1,0 +1,15 @@
+{
+  "schema": "twelvehats.browser-launch-qualification.v1",
+  "candidate_sha": "57c8a633a792aa81a8d3c01386dea6436dc8f9c5",
+  "tooling_change": "frontend/tests/technician-my-day-real-browser.mjs",
+  "fixed_port_override_removed": true,
+  "mock_keychain": true,
+  "loopback_only": true,
+  "isolated_profiles": true,
+  "sequential_launches": 100,
+  "concurrent_launches": 4,
+  "unique_debugging_ports": 104,
+  "syntax_check": "PASS",
+  "status": "PASS",
+  "production_mutation": false
+}

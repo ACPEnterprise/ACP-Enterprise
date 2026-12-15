@@ -8,7 +8,7 @@
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "9ea4e947285aca0249172e8aac5abab739fd1e75",
+    "sha": "57c8a633a792aa81a8d3c01386dea6436dc8f9c5",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -272,6 +272,12 @@
       "details": "Reran 100 sequential and 4 concurrent disposable Chromium launches on the controlled successor: 104 unique loopback debugging ports, mock keychain enabled, no personal profile/cookies, zero collisions. Post-run macOS process/securityd inspection found no active browser or matching keychain event, so historical requester attribution remains unavailable. Durable evidence: docs/quality/browser-launch-qualification-20261215-successor.json."
     },
     {
+      "id": "browser-launch-technician-port-correction-20261215",
+      "candidate": "57c8a633a792aa81a8d3c01386dea6436dc8f9c5",
+      "result": "PASS_TOOLING_ONLY",
+      "details": "Removed the technician harness's fixed OM1B_CHROME_DEBUG_PORT override so concurrent disposable sessions always reserve unique loopback ports through the shared launcher. Syntax check and a fresh 100 sequential + 4 concurrent run passed with 104 unique ports, mock keychain enabled, isolated profiles and no production mutation. Evidence: docs/quality/browser-launch-qualification-20261215-57c8a633.json."
+    },
+    {
       "id": "payroll-hash-navigation-successor-20261215",
       "candidate": "568c45c41e85d3a277be011cd875cdc35bd88491",
       "result": "FOCUSED_PASS_BROWSER_GATE_OPEN",
@@ -285,7 +291,7 @@
     },
     {
       "id": "application-integration-zero-to-head-20261215",
-      "candidate": "9ea4e947285aca0249172e8aac5abab739fd1e75",
+      "candidate": "4f5960c99d0e6142cc51f37e0d9814000baa4c73",
       "result": "PASS_DISPOSABLE_RUNTIME",
       "details": "Fresh disposable Compose runtime upgraded from zero to k2l4n6p8r0t2 after correcting the missing tenant-scoped unique key in k2l4n6p8r0t2. Initial application acceptance, auth/authz, tenant isolation, session revocation, least-privilege/RLS, backup/isolated restore of 445 public tables, and application integration acceptance all passed. No hosted or production state changed. Durable evidence: docs/quality/application-integration-qualification-20261215.json."
     }
