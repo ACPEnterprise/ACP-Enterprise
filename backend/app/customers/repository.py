@@ -12,12 +12,84 @@ from app.customers.models import (
     CustomerNumberSequence,
     ServiceLocation,
 )
+from app.customers.normalization import normalize_search_text
 from app.customers.schemas import (
     CustomerRecordState,
     CustomerSearchQuery,
     CustomerSortField,
     SortDirection,
 )
+
+
+def _directory_match(query: str):
+    """Match native and migrated identities without interpreting address digits as phones."""
+    raw = query.strip()
+
+    def contains(column):
+        return column.icontains(raw, autoescape=True)
+
+    customer = [
+        contains(column)
+        for column in (
+            Customer.customer_number,
+            Customer.display_name,
+            Customer.legal_name,
+            Customer.business_name,
+            Customer.email,
+            Customer.normalized_email,
+            func.concat_ws(" ", Customer.first_name, Customer.last_name),
+        )
+    ]
+    contacts = [
+        contains(
+            func.concat_ws(" ", CustomerContact.first_name, CustomerContact.last_name)
+        ),
+        contains(CustomerContact.normalized_email),
+        contains(CustomerContact.email),
+    ]
+    locations = [
+        contains(column)
+        for column in (
+            ServiceLocation.address,
+            ServiceLocation.address_line_2,
+            ServiceLocation.city,
+            ServiceLocation.postal_code,
+        )
+    ]
+    normalized = normalize_search_text(raw)
+    if normalized and not any(char in raw for char in "%_@"):
+        customer.append(Customer.normalized_name.contains(normalized, autoescape=True))
+        locations.append(
+            ServiceLocation.normalized_address.contains(normalized, autoescape=True)
+        )
+    if all(char.isdecimal() or char in " +().-" for char in raw):
+        digits = "".join(char for char in raw if char.isdecimal())
+        if len(digits) == 11 and digits.startswith("1"):
+            digits = digits[1:]
+        if len(digits) >= 3:
+            customer.extend(
+                column.contains(digits)
+                for column in (
+                    Customer.normalized_primary_phone,
+                    Customer.normalized_secondary_phone,
+                )
+            )
+            contacts.extend(
+                column.contains(digits)
+                for column in (
+                    CustomerContact.normalized_mobile_phone,
+                    CustomerContact.normalized_office_phone,
+                )
+            )
+    return or_(
+        *customer,
+        exists(
+            select(1).where(CustomerContact.customer_id == Customer.id, or_(*contacts))
+        ),
+        exists(
+            select(1).where(ServiceLocation.customer_id == Customer.id, or_(*locations))
+        ),
+    )
 
 
 class CustomerRepository:
@@ -179,15 +251,8 @@ class CustomerRepository:
             Customer.company_id == company_id,
             Customer.archived_at.is_(None),
         ]
-        if search:
-            query = f"%{search.strip()}%"
-            filters.append(
-                or_(
-                    Customer.customer_number.ilike(query),
-                    Customer.display_name.ilike(query),
-                    Customer.legal_name.ilike(query),
-                )
-            )
+        if search and search.strip():
+            filters.append(_directory_match(search))
         total = await session.scalar(
             select(func.count()).select_from(Customer).where(*filters)
         )
@@ -232,49 +297,8 @@ class CustomerRepository:
             )
         )
 
-        if criteria.query:
-            raw = criteria.query.strip()
-            text_pattern = f"%{raw}%"
-            lowered_pattern = f"%{raw.lower()}%"
-            digits = "".join(character for character in raw if character.isdigit())
-            contact_matches = [
-                func.concat_ws(
-                    " ", CustomerContact.first_name, CustomerContact.last_name
-                ).ilike(text_pattern),
-                CustomerContact.normalized_email.ilike(lowered_pattern),
-            ]
-            if digits:
-                phone_pattern = f"%{digits}%"
-                contact_matches.extend(
-                    [
-                        CustomerContact.normalized_mobile_phone.ilike(phone_pattern),
-                        CustomerContact.normalized_office_phone.ilike(phone_pattern),
-                    ]
-                )
-            filters.append(
-                or_(
-                    Customer.customer_number.ilike(text_pattern),
-                    Customer.display_name.ilike(text_pattern),
-                    Customer.legal_name.ilike(text_pattern),
-                    exists(
-                        select(1).where(
-                            CustomerContact.customer_id == Customer.id,
-                            or_(*contact_matches),
-                        )
-                    ),
-                    exists(
-                        select(1).where(
-                            ServiceLocation.customer_id == Customer.id,
-                            or_(
-                                ServiceLocation.address.ilike(text_pattern),
-                                ServiceLocation.address_line_2.ilike(text_pattern),
-                                ServiceLocation.city.ilike(text_pattern),
-                                ServiceLocation.postal_code.ilike(text_pattern),
-                            ),
-                        )
-                    ),
-                )
-            )
+        if criteria.query and criteria.query.strip():
+            filters.append(_directory_match(criteria.query))
         if criteria.status is not None:
             filters.append(Customer.status == criteria.status.value)
         if criteria.customer_type is not None:
