@@ -585,6 +585,12 @@
       "candidate": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
       "result": "PASS_10_OF_10_RENDERED_SYNTHETIC_TENANTS",
       "details": "Exact current candidate completed 10/10 authenticated rendered commercial onboarding workflows in separate synthetic tenants. Aggregate status PASS, 10 passed, 0 failed; each tenant was cleaned up. Aggregate: docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/aggregate.json; SHA-256 81cba84ca76f91d4565731b6ca1d077d6bde3cb3edb10e3bb18a3fb89911206d. Independent exact-SHA release review remains open."
+    },
+    {
+      "id": "payroll-browser-entrypoints-exact-20261216-6b0b8b47",
+      "candidate": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+      "result": "PASS_AUTHENTICATED_PAYROLL_ENTRYPOINTS_ONLY",
+      "details": "Exact current disposable runtime authenticated through the pinned isolated browser, rendered /payroll, and physically activated all five Payroll Administration entry points. The five destination states were accessible; no payroll cycle, calculation, approval, payment, or accounting-close credit is claimed. Evidence: docs/quality/payroll-browser-qualification-20261216-6b0b8b47.json; SHA-256 5a5736c0623d0789434723f6bc28c87e4d745deb9dea3cc0845bbc08249efdc9."
     }
   ],
   "next_actions": [

@@ -1,0 +1,262 @@
+{
+  "schema": "twelvehats.om2b.real-browser-workflow.v1",
+  "phase": "payroll",
+  "browser": "Chromium-compatible browser",
+  "base_url": "http://127.0.0.1:60504",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": null,
+  "fixture": "SYNTHETIC_DISPOSABLE_PAYROLL",
+  "authenticated": true,
+  "results": [
+    {
+      "name": "payroll-administration",
+      "requested_path": "/payroll",
+      "rendered_path": "/payroll",
+      "expected_text": [
+        "Payroll Administration",
+        "Historical Payroll",
+        "Open Payroll policy setup",
+        "Open pay-period setup",
+        "Open Employee readiness",
+        "Open Time & Attendance",
+        "Record reviewed manual payroll"
+      ],
+      "text_length": 8280,
+      "status": "PASS"
+    }
+  ],
+  "payroll_entry_points": [
+    {
+      "label": "Open Payroll policy setup",
+      "requested_path": "/payroll",
+      "ok": true,
+      "href": "/payroll#payroll-policy-setup",
+      "target": "payroll-policy-setup",
+      "path": "/payroll",
+      "hash": "#payroll-policy-setup",
+      "controls": [
+        {
+          "label": "WeeklyBiweeklySemimonthlyMonthly",
+          "disabled": false
+        },
+        {
+          "label": "effective_start",
+          "disabled": false
+        },
+        {
+          "label": "effective_end",
+          "disabled": false
+        },
+        {
+          "label": "SundayMondayTuesdayWednesdayThursdayFridaySaturday",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "One manager approvalTwo approvals",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "overtime_threshold_hours",
+          "disabled": false
+        },
+        {
+          "label": "1.5×2×",
+          "disabled": false
+        },
+        {
+          "label": "Track time for salaried employeesTime not required for salaried employeesReview per employee",
+          "disabled": false
+        },
+        {
+          "label": "Use recorded breaks only; never auto-deductPaid rest breaks and recorded unpaid mealsPaid meal periods",
+          "disabled": false
+        },
+        {
+          "label": "Not configured yetCompany paid-holiday calendarCompany unpaid-holiday calendar",
+          "disabled": false
+        },
+        {
+          "label": "No company-sponsored PTO planAnnual allocationAccrual by hours workedAccrual by pay period",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "input",
+          "disabled": false
+        },
+        {
+          "label": "All time must be approved before calculationBlock only employees with unapproved time",
+          "disabled": false
+        },
+        {
+          "label": "Correct, re-review and re-approveReopen with audit reason",
+          "disabled": false
+        },
+        {
+          "label": "Append an authorized adjustmentRequire owner review",
+          "disabled": false
+        },
+        {
+          "label": "Append a post-payment adjustmentRequire void-and-replacement review",
+          "disabled": false
+        },
+        {
+          "label": "audit_reason",
+          "disabled": false
+        },
+        {
+          "label": "Save payroll setup draft",
+          "disabled": false
+        }
+      ],
+      "usable_control_count": 32,
+      "destination_text_length": 2101
+    },
+    {
+      "label": "Open pay-period setup",
+      "requested_path": "/payroll",
+      "ok": true,
+      "href": "/payroll#pay-periods",
+      "target": "pay-periods",
+      "path": "/payroll",
+      "hash": "#pay-periods",
+      "controls": [
+        {
+          "label": "WeeklyBiweeklySemimonthlyMonthly",
+          "disabled": false
+        },
+        {
+          "label": "period_start",
+          "disabled": false
+        },
+        {
+          "label": "period_end",
+          "disabled": false
+        },
+        {
+          "label": "processing_date",
+          "disabled": false
+        },
+        {
+          "label": "payday",
+          "disabled": false
+        },
+        {
+          "label": "Create Pay Period",
+          "disabled": false
+        }
+      ],
+      "usable_control_count": 6,
+      "destination_text_length": 304
+    },
+    {
+      "label": "Open Employee readiness",
+      "requested_path": "/payroll",
+      "ok": true,
+      "href": "/payroll#payroll-period-review",
+      "target": "payroll-period-review",
+      "path": "/payroll",
+      "hash": "#payroll-period-review",
+      "controls": [],
+      "usable_control_count": 0,
+      "destination_text_length": 237
+    },
+    {
+      "label": "Open Time & Attendance",
+      "requested_path": "/payroll",
+      "ok": true,
+      "href": "/employees#timecard-operations",
+      "target": "timecard-operations",
+      "path": "/employees",
+      "hash": "#timecard-operations",
+      "controls": [
+        {
+          "label": "Open pay-period setup",
+          "disabled": false
+        }
+      ],
+      "usable_control_count": 1,
+      "destination_text_length": 149
+    },
+    {
+      "label": "Record reviewed manual payroll",
+      "requested_path": "/payroll",
+      "ok": true,
+      "href": "/payroll#manual-bridge-payroll",
+      "target": "manual-bridge-payroll",
+      "path": "/payroll",
+      "hash": "#manual-bridge-payroll",
+      "controls": [
+        {
+          "label": "Start protected review",
+          "disabled": false
+        }
+      ],
+      "usable_control_count": 1,
+      "destination_text_length": 199
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "payroll-payroll-administration",
+      "sha256": "89e8c179edbfbc15f86056c13724a4c0562a497c2c588219b52f7e40e339b6e4",
+      "bytes": 914322
+    }
+  ],
+  "all_county_operational_acceptance": false
+}
