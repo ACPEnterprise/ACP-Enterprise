@@ -63,6 +63,10 @@ Passed:
   contextual/customer-composition files: `251 passed`;
 - Beacon and Luminary test directories excluding the PostgreSQL-backed
   evaluation-history file: `197 passed`;
+- Business Economics suite: `251 passed`;
+- Dispatch suite: `28 passed`; 12 PostgreSQL-backed setup cases were not
+  executable because the admitted environment has no `postgres` hostname;
+  no assertion failure occurred in those cases;
 - complete configured frontend suite: `177 files / 830 tests passed`;
 - changed-file ESLint for LIA route and voice-intent files;
 - TypeScript project build (`tsc -b`);
