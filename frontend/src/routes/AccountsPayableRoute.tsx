@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { useAuth, useHasPermission } from "../auth";
 import { ProcurementMatchWorkbench } from "../components/purchasing/ProcurementMatchWorkbench";
+import { useMemberships } from "../features/administration/hooks";
 import {
   useAccountingAccounts,
 } from "../hooks/useAccountingOperations";
@@ -37,13 +38,16 @@ async function sha256(value: string): Promise<string> {
 }
 
 export function AccountsPayableRoute() {
-  const { activeCompany } = useAuth();
+  const { activeCompany, user } = useAuth();
   const canReadAP = useHasPermission("COMPANY_ACCOUNTS_PAYABLE_READ");
   const canReadReports = useHasPermission("COMPANY_ACCOUNTS_PAYABLE_REPORT_READ");
   const canManageVendors = useHasPermission("COMPANY_ACCOUNTS_PAYABLE_VENDOR_MANAGE");
   const canPrepare = useHasPermission("COMPANY_ACCOUNTS_PAYABLE_BILL_PREPARE");
   const canApprove = useHasPermission("COMPANY_ACCOUNTS_PAYABLE_BILL_APPROVE");
   const canReviewMatches = useHasPermission("COMPANY_ACCOUNTS_PAYABLE_MATCH_REVIEW");
+  const canManageCredits = useHasPermission("COMPANY_ACCOUNTS_PAYABLE_CREDIT_MANAGE");
+  const canRecordDisbursements = useHasPermission("COMPANY_ACCOUNTS_PAYABLE_DISBURSEMENT_RECORD");
+  const canReadMemberships = useHasPermission("COMPANY_MEMBERSHIP_READ");
   const canRead = canReadAP || canReadReports;
   const [asOf, setAsOf] = useState(today());
   const [notice, setNotice] = useState("");
@@ -75,11 +79,14 @@ export function AccountsPayableRoute() {
     amount: "",
     evidence_reference: "",
   });
+  const [credit, setCredit] = useState({ bill_id: "", mapping_id: "", credit_number: "", credit_date: today(), amount: "", reason: "" });
+  const [settlement, setSettlement] = useState({ bill_id: "", approver_user_id: "", amount: "", effective_date: today(), method_category: "check_evidence", external_reference: "" });
   const aging = useAPAging(asOf, canReadReports);
   const vendors = useAPVendors(canReadAP);
   const mappings = useAPMappings(canReadAP);
   const bills = useAPBills(canReadAP);
   const accounts = useAccountingAccounts();
+  const memberships = useMemberships(canRecordDisbursements && canReadMemberships);
   const mutations = useAPMutations();
 
   if (!activeCompany) {
@@ -166,6 +173,43 @@ export function AccountsPayableRoute() {
     );
   };
 
+  const submitCredit = async (event: FormEvent) => {
+    event.preventDefault();
+    const selectedBill = bills.data?.find((item) => item.id === credit.bill_id);
+    if (!selectedBill) return;
+    const sourceIdentity = `operator-credit:${crypto.randomUUID()}`;
+    await run(async () => {
+      const created = await mutations.createCredit.mutateAsync({
+        vendor_id: selectedBill.vendor_id, credit_number: credit.credit_number,
+        credit_date: credit.credit_date, currency: selectedBill.currency,
+        amount: credit.amount, reason: credit.reason, mapping_id: credit.mapping_id,
+        source_system: "operator_entry", source_identity: sourceIdentity,
+        source_digest: await sha256(JSON.stringify({ sourceIdentity, bill_id: selectedBill.id, amount: credit.amount })),
+      });
+      await mutations.applyCredit.mutateAsync({ creditId: created.id, bill_id: selectedBill.id, amount: credit.amount, idempotency_key: `${sourceIdentity}:application` });
+      setCredit({ ...credit, bill_id: "", credit_number: "", amount: "", reason: "" });
+    }, "Vendor credit recorded and applied. No payment or money movement occurred.");
+  };
+
+  const submitSettlementEvidence = async (event: FormEvent) => {
+    event.preventDefault();
+    const selectedBill = bills.data?.find((item) => item.id === settlement.bill_id);
+    if (!selectedBill) return;
+    const sourceIdentity = `operator-settlement-evidence:${crypto.randomUUID()}`;
+    await run(async () => {
+      const created = await mutations.recordDisbursement.mutateAsync({
+        branch_id: selectedBill.branch_id, vendor_id: selectedBill.vendor_id,
+        approver_user_id: settlement.approver_user_id, amount: settlement.amount,
+        currency: selectedBill.currency, effective_date: settlement.effective_date,
+        method_category: settlement.method_category, external_reference: settlement.external_reference,
+        source_system: "operator_evidence", source_identity: sourceIdentity,
+        evidence_digest: await sha256(JSON.stringify({ sourceIdentity, bill_id: selectedBill.id, amount: settlement.amount, reference: settlement.external_reference })),
+      });
+      await mutations.applyDisbursement.mutateAsync({ disbursementId: created.id, bill_id: selectedBill.id, amount: settlement.amount, idempotency_key: `${sourceIdentity}:application` });
+      setSettlement({ ...settlement, bill_id: "", amount: "", external_reference: "" });
+    }, "Settlement evidence recorded and applied. TwelveHats did not send money or contact a provider.");
+  };
+
   return (
     <div className="mx-auto max-w-6xl space-y-6 pb-12">
       <header>
@@ -228,6 +272,11 @@ export function AccountsPayableRoute() {
       {canReadReports && (
         <Card><CardHeader><CardTitle>Open-item aging inputs</CardTitle><CardDescription>Rows preserve bill and due-date evidence; missing evidence is not zero.</CardDescription></CardHeader><CardContent><label className="mb-3 block text-sm">As of <Input aria-label="Aging as of" type="date" value={asOf} onChange={(event) => setAsOf(event.target.value)} /></label>{aging.isPending ? <Spinner label="Loading AP aging" /> : aging.isError ? <Alert variant="danger">AP aging could not be loaded.</Alert> : aging.data?.length ? <ul className="space-y-2">{aging.data.map((row) => <li className="flex flex-wrap justify-between gap-2 rounded-lg border border-stroke p-3" key={row.bill_id}><span>{row.bill_number}</span><span>{row.open_amount} {row.currency} · {row.days_past_due} days past due · {row.status}</span></li>)}</ul> : <p className="text-content-muted">No conventional AP open items are recorded for this date. Missing evidence is never reported as zero.</p>}</CardContent></Card>
       )}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        {canManageCredits && <Card><CardHeader><CardTitle>Apply vendor credit</CardTitle><CardDescription>Reduce an approved open bill using retained vendor-credit evidence. This does not send money.</CardDescription></CardHeader><CardContent><form className="grid gap-3" onSubmit={(event) => void submitCredit(event)}><label>Open bill<Select aria-label="Credit bill" required value={credit.bill_id} onChange={(event) => setCredit({ ...credit, bill_id: event.target.value })}><option value="">Select bill</option>{bills.data?.filter((item) => Number(item.open_amount) > 0).map((item) => <option key={item.id} value={item.id}>{item.bill_number} · {item.open_amount} {item.currency}</option>)}</Select></label><label>Account mapping<Select aria-label="Credit account mapping" required value={credit.mapping_id} onChange={(event) => setCredit({ ...credit, mapping_id: event.target.value })}><option value="">Select approved mapping</option>{mappings.data?.map((item) => <option key={item.id} value={item.id}>{item.mapping_key} · {item.classification}</option>)}</Select></label><Input aria-label="Vendor credit number" required placeholder="Vendor credit memo number" value={credit.credit_number} onChange={(event) => setCredit({ ...credit, credit_number: event.target.value })}/><Input aria-label="Vendor credit date" required type="date" value={credit.credit_date} onChange={(event) => setCredit({ ...credit, credit_date: event.target.value })}/><Input aria-label="Vendor credit amount" required min="0.01" step="0.01" type="number" value={credit.amount} onChange={(event) => setCredit({ ...credit, amount: event.target.value })}/><Input aria-label="Vendor credit reason" required placeholder="Reason shown on retained credit" value={credit.reason} onChange={(event) => setCredit({ ...credit, reason: event.target.value })}/><Button type="submit" loading={mutations.createCredit.isPending || mutations.applyCredit.isPending}>Record and apply credit</Button></form></CardContent></Card>}
+        {canRecordDisbursements && <Card><CardHeader><CardTitle>Record settlement evidence</CardTitle><CardDescription>Apply evidence of a payment authorized outside TwelveHats. This screen cannot release payment or move money.</CardDescription></CardHeader><CardContent>{!canReadMemberships ? <Alert variant="warning">Membership-read permission is required to select the separate approver named on the retained evidence.</Alert> : <form className="grid gap-3" onSubmit={(event) => void submitSettlementEvidence(event)}><label>Open bill<Select aria-label="Settlement bill" required value={settlement.bill_id} onChange={(event) => setSettlement({ ...settlement, bill_id: event.target.value })}><option value="">Select bill</option>{bills.data?.filter((item) => Number(item.open_amount) > 0).map((item) => <option key={item.id} value={item.id}>{item.bill_number} · {item.open_amount} {item.currency}</option>)}</Select></label><label>Separate approver<Select aria-label="Settlement approver" required value={settlement.approver_user_id} onChange={(event) => setSettlement({ ...settlement, approver_user_id: event.target.value })}><option value="">Select person named on evidence</option>{memberships.data?.filter((item) => item.status === "active" && item.user_id !== user?.id).map((item) => <option key={item.id} value={item.user_id}>{item.display_name ?? item.email ?? "Authorized user"}</option>)}</Select></label><Input aria-label="Settlement amount" required min="0.01" step="0.01" type="number" value={settlement.amount} onChange={(event) => setSettlement({ ...settlement, amount: event.target.value })}/><Input aria-label="Settlement date" required type="date" value={settlement.effective_date} onChange={(event) => setSettlement({ ...settlement, effective_date: event.target.value })}/><label>Evidence type<Select aria-label="Settlement evidence type" value={settlement.method_category} onChange={(event) => setSettlement({ ...settlement, method_category: event.target.value })}><option value="check_evidence">Check evidence</option><option value="ach_evidence">ACH evidence</option><option value="card_evidence">Card evidence</option><option value="other_evidence">Other evidence</option></Select></label><Input aria-label="Settlement reference" required placeholder="Check or provider reference" value={settlement.external_reference} onChange={(event) => setSettlement({ ...settlement, external_reference: event.target.value })}/><Button type="submit" loading={mutations.recordDisbursement.isPending || mutations.applyDisbursement.isPending}>Record and apply evidence</Button><p className="text-xs text-content-muted">The recorder and named approver must be different authenticated users. No banking credentials are collected.</p></form>}</CardContent></Card>}
+      </div>
 
       {canReadAP && <ProcurementMatchWorkbench canReview={canReviewMatches} />}
 
