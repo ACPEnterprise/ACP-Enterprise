@@ -1142,6 +1142,17 @@ class DisposablePayrollActorProvisioner:
             )
             if not isinstance(job, dict) or not job.get("id"):
                 raise ExecutionFailure("synthetic job provisioning omitted identity")
+            for transition in ("activate", "start", "complete"):
+                version = job.get("concurrency_version")
+                if not isinstance(version, int):
+                    raise ExecutionFailure("synthetic job omitted concurrency authority")
+                job = await self._owner_json(
+                    "POST",
+                    f"/api/v1/jobs/{job['id']}/{transition}",
+                    json={"expected_version": version},
+                )
+                if not isinstance(job, dict):
+                    raise ExecutionFailure("synthetic job transition omitted authority")
             plans: list[CyclePlan] = []
             for offset in range(6):
                 start = period_start + timedelta(days=offset * 7)

@@ -680,7 +680,19 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
         if request.url.path.endswith("/locations"):
             return httpx.Response(201, json={"id": uid("synthetic-location")})
         if request.url.path == "/api/v1/jobs":
-            return httpx.Response(201, json={"id": uid("synthetic-job")})
+            return httpx.Response(
+                201,
+                json={"id": uid("synthetic-job"), "concurrency_version": 1},
+            )
+        if request.url.path.startswith("/api/v1/jobs/"):
+            payload = json.loads(request.content)
+            return httpx.Response(
+                200,
+                json={
+                    "id": uid("synthetic-job"),
+                    "concurrency_version": payload["expected_version"] + 1,
+                },
+            )
         if request.url.path == "/api/v1/timekeeping/entries/manual":
             payload = json.loads(request.content)
             return httpx.Response(
