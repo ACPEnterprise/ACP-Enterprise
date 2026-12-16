@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T20:34:54Z",
+  "generated_at": "2026-12-16T20:43:18Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "c74a94e3792e7b96aa29c6c985d5407c7ccea202752d4ef607e798cf35790e1f",
@@ -94,7 +94,7 @@
       "later_acquisition": "a8d7c94592e52470a288b9b30c865b2b2c112090a40b489930e937654a15d8cd"
     },
     "laptop_verification_handoff": {
-      "candidate": "f14a1b749b5941dcac3cdeea955474d25b4ec89e",
+      "candidate": "2898b11af40be3d412f3579ea2f22a65ea83b989",
       "archive_name": "All-County-Laptop-Verification-f14a1b74.zip",
       "archive_sha256": "90b599c170b8f060c7de6cdf6a7bc03eb50e88b904e90e41b39a57f2745299c6",
       "entrypoint": "README455.md",
@@ -232,7 +232,7 @@
       "owner": "OM2A",
       "weight": "LIGHT",
       "status": "PUBLISHED_CUMULATIVE_HISTORY_AND_CUSTODY_SUCCESSOR_AWAITING_PROTECTED_SCOPE_BINDING_AND_REVIEW",
-      "candidate": "f14a1b749b5941dcac3cdeea955474d25b4ec89e",
+      "candidate": "2898b11af40be3d412f3579ea2f22a65ea83b989",
       "qualification": "The cumulative HCP successor binds company-scoped sealed pages, customer/job/location/appointment/payment/refund relationships, exact financial-readiness evidence, tenant/session query isolation and one validated media display/serve custody index. Focused backend and shared-view tests pass. Protected scope binding, runtime successor evidence, actual media bodies and authenticated review remain pending.",
       "dependencies": [
         "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
