@@ -1135,6 +1135,7 @@ def _authorize_navigation(
         )
         available = (
             item.available
+            and bool(item.internal_path.strip())
             and required_permission is not None
             and known_action
             and context.has_permission(required_permission)
