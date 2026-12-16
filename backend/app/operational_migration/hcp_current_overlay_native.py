@@ -947,6 +947,35 @@ class HcpCurrentOverlayNativeServices(CurrentOverlayDomainServices):
             identity.external_metadata = metadata
 
     async def _target(self, session: AsyncSession, key: OverlayKey):
+        target = await self._lookup_target(session, key)
+        if target is None or key.domain == "employee":
+            return target
+        identity, native = target
+        if (
+            native is None
+            or identity.company_id != self.context.company.id
+            or identity.branch_id != self.branch.id
+        ):
+            raise ValueError("overlay source identity scope or target mismatch")
+        if key.domain == "service_location":
+            owner = await session.get(Customer, native.customer_id)
+            if owner is None or owner.company_id != self.context.company.id:
+                raise ValueError("overlay Location owner scope mismatch")
+        elif native.company_id != self.context.company.id or (
+            key.domain != "customer" and native.branch_id != self.branch.id
+        ):
+            raise ValueError("overlay native target scope mismatch")
+        if key.domain != "customer" and identity.customer_id != native.customer_id:
+            raise ValueError("overlay Customer parent mismatch")
+        if key.domain in {"job", "appointment", "estimate", "invoice"} and (
+            identity.service_location_id != native.service_location_id
+        ):
+            raise ValueError("overlay Location parent mismatch")
+        if key.domain in {"appointment", "estimate", "invoice"} and identity.job_id != native.job_id:
+            raise ValueError("overlay Job parent mismatch")
+        return target
+
+    async def _lookup_target(self, session: AsyncSession, key: OverlayKey):
         company_id = self.context.company.id
         if key.domain == "customer":
             customer_identity = await self.repository.get_customer_identity(
@@ -1083,7 +1112,11 @@ class HcpCurrentOverlayNativeServices(CurrentOverlayDomainServices):
             source_system=SOURCE_SYSTEM,
             source_location_id=key.source_id,
         )
-        if location is None:
+        if (
+            location is None
+            or location.branch_id != self.branch.id
+            or location.customer_id != customer.customer_id
+        ):
             raise ValueError("Job Location parent is unresolved")
         return customer, location
 
@@ -1104,7 +1137,14 @@ class HcpCurrentOverlayNativeServices(CurrentOverlayDomainServices):
             if identity
             else None
         )
-        if identity is None or job is None:
+        if (
+            identity is None or job is None
+            or identity.branch_id != self.branch.id
+            or job.branch_id != self.branch.id
+            or job.company_id != self.context.company.id
+            or job.customer_id != identity.customer_id
+            or job.service_location_id != identity.service_location_id
+        ):
             raise ValueError("Appointment Job parent is unresolved")
         return identity, job
 

@@ -301,3 +301,34 @@ def test_v3_execution_authority_does_not_accept_v2_contract(tmp_path: Path) -> N
 
     with pytest.raises(ValueError, match="contract mismatch"):
         V4ExecutionAuthority.load(path)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("domain", ["customer", "service_location", "job", "appointment", "estimate", "invoice"])
+async def test_existing_overlay_target_keeps_branch_and_parent_scope(domain: str) -> None:
+    service = object.__new__(HcpCurrentOverlayNativeServices)
+    company, branch, customer, location, job = (uuid4() for _ in range(5))
+    service.context = SimpleNamespace(company=SimpleNamespace(id=company))
+    service.branch = SimpleNamespace(id=branch)
+    identity = SimpleNamespace(
+        company_id=company, branch_id=branch, customer_id=customer,
+        service_location_id=location, job_id=job,
+    )
+    native = SimpleNamespace(**vars(identity))
+    key = OverlayKey(domain, "source")
+    session = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(company_id=company)))
+    service._lookup_target = AsyncMock(return_value=(identity, native))
+    assert await service._target(session, key) == (identity, native)
+    identity.branch_id = uuid4()
+    with pytest.raises(ValueError, match="identity scope"):
+        await service._target(session, key)
+    identity.branch_id = branch
+    if domain != "customer":
+        identity.customer_id = uuid4()
+        with pytest.raises(ValueError, match="Customer parent"):
+            await service._target(session, key)
+        identity.customer_id = customer
+    if domain in {"appointment", "estimate", "invoice"}:
+        native.job_id = uuid4()
+        with pytest.raises(ValueError, match="Job parent"):
+            await service._target(session, key)

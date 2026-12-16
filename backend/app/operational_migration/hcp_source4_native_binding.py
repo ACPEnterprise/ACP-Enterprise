@@ -98,11 +98,13 @@ class HcpSource4NativeBindingBootstrap:
     async def inventory(
         self, session: AsyncSession, records: tuple[OverlayRecord, ...]
     ) -> dict[str, dict[str, int]]:
-        updates = tuple(
-            record for record in records if record.assertion.value == "update"
-        )
-        candidates = [await self._classify(session, record) for record in updates]
-        self._candidates = {candidate.key: candidate for candidate in candidates}
+        self._candidates.clear()
+        candidates = await self.classify_inventory(session, records)
+        if len({row.key for row in candidates}) != len(candidates):
+            raise ValueError("duplicate overlay UPDATE source identity")
+        targets = [(row.key.domain, row.native_id) for row in candidates if row.native_id is not None]
+        if len(set(targets)) != len(targets):
+            raise ValueError("multiple overlay UPDATEs claim one native target")
         blocked = [
             candidate
             for candidate in candidates
@@ -118,6 +120,7 @@ class HcpSource4NativeBindingBootstrap:
                 f"overlay UPDATE binding is not mechanically provable: "
                 f"{first.key.domain}:{first.key.source_id}:{first.disposition}"
             )
+        self._candidates = {candidate.key: candidate for candidate in candidates}
         result: dict[str, dict[str, int]] = {}
         for domain in sorted({candidate.key.domain for candidate in candidates}):
             counts = Counter(
@@ -143,6 +146,8 @@ class HcpSource4NativeBindingBootstrap:
         candidate = self._candidates.get(record.key)
         if candidate is None:
             raise ValueError("overlay UPDATE was not included in binding inventory")
+        if record.assertion.value != "update" or candidate != await self._classify(session, record):
+            raise ValueError("overlay UPDATE successor binding changed after inventory")
         if candidate.disposition is BindingDisposition.BINDING_ALREADY_PRESENT:
             return
         if (
@@ -460,10 +465,15 @@ class HcpSource4NativeBindingBootstrap:
             "appointment": Appointment,
         }[domain]
         native: Any = await session.get(model, native_id)
-        return (
-            native is not None
-            and native.company_id == self.company_id
-            and (domain == "customer" or native.branch_id == self.branch_id)
+        if native is None:
+            return False
+        if domain == "service_location":
+            # Locations inherit company through Customer. The source identity
+            # supplies the branch, which ServiceLocation itself does not store.
+            owner = await session.get(Customer, native.customer_id)
+            return owner is not None and owner.company_id == self.company_id
+        return native.company_id == self.company_id and (
+            domain == "customer" or native.branch_id == self.branch_id
         )
 
     async def _graph_matches(
@@ -502,7 +512,11 @@ class HcpSource4NativeBindingBootstrap:
         candidate: NativeBindingCandidate,
     ) -> Any:
         legacy = await self._identity(session, record.key, LEGACY_SOURCE)
-        if legacy is None or legacy.id != candidate.legacy_identity_id:
+        if (
+            legacy is None
+            or legacy.id != candidate.legacy_identity_id
+            or _native_id(legacy, record.domain) != candidate.native_id
+        ):
             raise ValueError("legacy successor identity changed after preflight")
         if record.domain == "customer":
             identity: Any = CustomerSourceIdentity(
@@ -587,12 +601,26 @@ class HcpSource4NativeBindingBootstrap:
         await session.flush()
         return identity
 
+    async def _supporting_identity(
+        self, session: AsyncSession, domain: str, source: str, target: UUID
+    ) -> Any:
+        # Target collisions must remain visible company-wide to _classify.
+        # A supporting parent may only come from the authorized branch.
+        identity = await self._target_identity(session, domain, source, target)
+        if identity is not None and (
+            identity.branch_id != self.branch_id
+            or not await self._native_exists(session, domain, target)
+            or not await self._graph_matches(session, domain, identity)
+        ):
+            raise ValueError("supporting identity scope or parent graph mismatch")
+        return identity
+
     async def _source4_customer_for_target(
         self, session: AsyncSession, target: UUID
     ) -> CustomerSourceIdentity:
-        value = await self._target_identity(session, "customer", SOURCE4_SOURCE, target)
+        value = await self._supporting_identity(session, "customer", SOURCE4_SOURCE, target)
         if value is None:
-            legacy = await self._target_identity(
+            legacy = await self._supporting_identity(
                 session, "customer", LEGACY_SOURCE, target
             )
             if legacy is None:
@@ -630,11 +658,11 @@ class HcpSource4NativeBindingBootstrap:
     async def _source4_location_for_target(
         self, session: AsyncSession, target: UUID
     ) -> ServiceLocationSourceIdentity:
-        value = await self._target_identity(
+        value = await self._supporting_identity(
             session, "service_location", SOURCE4_SOURCE, target
         )
         if value is None:
-            legacy = await self._target_identity(
+            legacy = await self._supporting_identity(
                 session, "service_location", LEGACY_SOURCE, target
             )
             if legacy is None:
@@ -686,9 +714,9 @@ class HcpSource4NativeBindingBootstrap:
     async def _source4_job_for_target(
         self, session: AsyncSession, target: UUID
     ) -> JobSourceIdentity:
-        value = await self._target_identity(session, "job", SOURCE4_SOURCE, target)
+        value = await self._supporting_identity(session, "job", SOURCE4_SOURCE, target)
         if value is None:
-            legacy = await self._target_identity(session, "job", LEGACY_SOURCE, target)
+            legacy = await self._supporting_identity(session, "job", LEGACY_SOURCE, target)
             if legacy is None:
                 raise ValueError("exact legacy Job parent binding is missing")
             customer = await self._source4_customer_for_target(

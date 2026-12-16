@@ -486,3 +486,83 @@ async def test_read_only_inventory_classifies_all_updates_without_short_circuit(
         BindingDisposition.NATIVE_SUCCESSOR_MISSING,
         BindingDisposition.CONFLICTING_SOURCE4_BINDING,
     ]
+
+
+@pytest.mark.asyncio
+async def test_location_inventory_inherits_company_and_checks_exact_customer_parent() -> None:
+    from app.customers.models import ServiceLocation
+
+    company, branch, customer, location = (uuid4() for _ in range(4))
+    service = HcpSource4NativeBindingBootstrap(
+        company_id=company, branch_id=branch, master_run_id=uuid4(),
+        customer_run_id=uuid4(), operational_run_id=uuid4(), package_digest="a" * 64,
+    )
+    parent = SimpleNamespace(id=uuid4(), customer_id=customer, branch_id=branch)
+    identity = SimpleNamespace(
+        id=uuid4(), service_location_id=location, customer_id=customer, branch_id=branch,
+    )
+    owner = SimpleNamespace(company_id=company, id=customer)
+    rows = {
+        (Customer, customer): owner,
+        (ServiceLocation, location): SimpleNamespace(id=location, customer_id=customer),
+    }
+    session = SimpleNamespace(get=AsyncMock(side_effect=lambda model, key: rows.get((model, key))))
+    service._identity = AsyncMock(side_effect=lambda _, key, source: (  # type: ignore[method-assign]
+        (parent if key.domain == "customer" else identity)
+        if source == "housecall_pro_source4" else None
+    ))
+    record = OverlayRecord(
+        "service_location", "location", OverlayAssertion.UPDATE, "a" * 64,
+        "2026-09-12T17:00:00+00:00", {}, prior_source_digest="b" * 64,
+        parent_keys=(OverlayKey("customer", "parent"),),
+    )
+    assert not hasattr(ServiceLocation, "company_id") and not hasattr(ServiceLocation, "branch_id")
+    candidate, = await service.classify_inventory(session, (record,))  # type: ignore[arg-type]
+    assert candidate.disposition is BindingDisposition.BINDING_ALREADY_PRESENT
+    assert candidate.parent_native_ids == (("customer", customer),)
+    await service.inventory(session, (record,))  # type: ignore[arg-type]
+    owner.company_id = uuid4()
+    with pytest.raises(ValueError, match="changed after inventory"):
+        await service.bind_for_update(session, record)  # type: ignore[arg-type]
+    del rows[Customer, customer]
+    assert not await service._native_exists(session, "service_location", location)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("domain", ["customer", "service_location", "job"])
+async def test_supporting_parent_never_reuses_foreign_branch(domain: str) -> None:
+    service = HcpSource4NativeBindingBootstrap(
+        company_id=uuid4(), branch_id=uuid4(), master_run_id=uuid4(),
+        customer_run_id=uuid4(), operational_run_id=uuid4(), package_digest="a" * 64,
+    )
+    service._target_identity = AsyncMock(  # type: ignore[method-assign]
+        return_value=SimpleNamespace(branch_id=uuid4())
+    )
+    with pytest.raises(ValueError, match="scope or parent graph"):
+        await service._supporting_identity(
+            SimpleNamespace(), domain, "housecall_pro", uuid4(),  # type: ignore[arg-type]
+        )
+
+
+@pytest.mark.asyncio
+async def test_duplicate_inventory_revokes_previous_eligibility_before_binding() -> None:
+    service = HcpSource4NativeBindingBootstrap(
+        company_id=uuid4(), branch_id=uuid4(), master_run_id=uuid4(),
+        customer_run_id=uuid4(), operational_run_id=uuid4(), package_digest="a" * 64,
+    )
+    target = uuid4()
+    records = tuple(
+        OverlayRecord("customer", key, OverlayAssertion.UPDATE, "a" * 64, "2026-09-12T17:00:00+00:00", {})
+        for key in ("cust-1", "cust-2")
+    )
+    session = AsyncMock(spec=AsyncSession)
+    service._classify = AsyncMock(side_effect=lambda _, record: NativeBindingCandidate(  # type: ignore[method-assign]
+        record.key, BindingDisposition.BINDING_ALREADY_PRESENT, target, None, "a" * 64, "fixture"
+    ))
+    await service.inventory(session, records[:1])
+    for collision in (records, (records[0], records[0])):
+        with pytest.raises(ValueError, match="native target|duplicate overlay"):
+            await service.inventory(session, collision)
+        with pytest.raises(ValueError, match="not included"):
+            await service.bind_for_update(session, records[0])
+    session.add.assert_not_called()
