@@ -820,37 +820,67 @@ class DisposablePayrollActorProvisioner:
                     )
                 return response
 
-            policy = await governed(
-                operator,
-                "POST",
-                "/api/v1/payroll/operator/policy/draft",
-                {
-                    "policy_version": 1,
-                    "effective_start": period_start.isoformat(),
-                    "pay_frequency": "weekly",
-                    "schedule_definition_id": "office.weekly.v1",
-                    "schedule_version": 1,
-                    "regular_earning_categories": ["salary"],
-                    "break_treatment": "synthetic_not_applicable",
-                    "salaried_time_requirement": "not_required",
-                    "pre_finalization_correction_treatment": "append_only_reapproval",
-                    "post_finalization_adjustment_treatment": "append_only_adjustment",
-                    "post_payment_adjustment_treatment": "append_only_adjustment",
-                    "cutoff_rule": "synthetic_period_end",
-                    "required_time_approvals": 1,
-                    "compensation_authority_required": True,
-                    "audit_reason": "Synthetic six-cycle qualification policy",
-                },
-                "policy draft",
+            policy_document = await self._owner_json(
+                "GET", "/api/v1/payroll/operator/policy"
             )
-            policy_id = _uuid(str(policy.get("id")), "policy")
-            await governed(
-                approver,
-                "POST",
-                f"/api/v1/payroll/operator/policy/{policy_id}/approve",
-                {},
-                "policy approval",
+            configured_policy = (
+                policy_document.get("policy")
+                if isinstance(policy_document, dict)
+                else None
             )
+            if isinstance(configured_policy, dict) and configured_policy.get("id"):
+                _uuid(str(configured_policy["id"]), "configured policy")
+            else:
+                drafts = (
+                    policy_document.get("drafts", [])
+                    if isinstance(policy_document, dict)
+                    else []
+                )
+                reusable_draft = next(
+                    (
+                        item
+                        for item in drafts
+                        if isinstance(item, dict)
+                        and item.get("version") == 1
+                        and item.get("effective_start") == period_start.isoformat()
+                        and item.get("id")
+                    ),
+                    None,
+                )
+                if reusable_draft is None:
+                    policy = await governed(
+                        operator,
+                        "POST",
+                        "/api/v1/payroll/operator/policy/draft",
+                        {
+                            "policy_version": 1,
+                            "effective_start": period_start.isoformat(),
+                            "pay_frequency": "weekly",
+                            "schedule_definition_id": "office.weekly.v1",
+                            "schedule_version": 1,
+                            "regular_earning_categories": ["salary"],
+                            "break_treatment": "synthetic_not_applicable",
+                            "salaried_time_requirement": "not_required",
+                            "pre_finalization_correction_treatment": "append_only_reapproval",
+                            "post_finalization_adjustment_treatment": "append_only_adjustment",
+                            "post_payment_adjustment_treatment": "append_only_adjustment",
+                            "cutoff_rule": "synthetic_period_end",
+                            "required_time_approvals": 1,
+                            "compensation_authority_required": True,
+                            "audit_reason": "Synthetic six-cycle qualification policy",
+                        },
+                        "policy draft",
+                    )
+                    policy_id = _uuid(str(policy.get("id")), "policy")
+                else:
+                    policy_id = _uuid(str(reusable_draft["id"]), "draft policy")
+                await governed(
+                    approver,
+                    "POST",
+                    f"/api/v1/payroll/operator/policy/{policy_id}/approve",
+                    {},
+                    "policy approval",
+                )
 
             protected_tax_values = {
                 "filing_status": "single_or_married_filing_separately",
@@ -1234,7 +1264,9 @@ async def execute_cycle(
         )
     }
 
-    calculation_key = f"six-cycle-{candidate_sha[:12]}-{plan.sequence}-calculate"
+    calculation_key = (
+        f"six-cycle-{candidate_sha[:12]}-{run_id}-{plan.sequence}-calculate"
+    )
     calculation_path = f"/api/v1/payroll/operator/runs/{run_id}/calculate"
     first, second = await asyncio.gather(
         _success(
@@ -1323,7 +1355,7 @@ async def execute_cycle(
         ordinal=4,
     )
 
-    close_key = f"six-cycle-{candidate_sha[:12]}-{plan.sequence}-close"
+    close_key = f"six-cycle-{candidate_sha[:12]}-{run_id}-{plan.sequence}-close"
     close_path = f"/api/v1/payroll/operator/runs/{run_id}/close"
     close_body = {"reason_code": reason, "idempotency_key": close_key}
     closed, close_replay = await asyncio.gather(
@@ -1361,7 +1393,10 @@ async def execute_cycle(
                     "employee_id": employee_id,
                     "check_number": f"QUAL-{plan.sequence:02d}-{position:03d}",
                     "issue_date": plan.pay_date.isoformat(),
-                    "idempotency_key": f"six-cycle-{candidate_sha[:12]}-{plan.sequence}-check-{position}",
+                    "idempotency_key": (
+                        f"six-cycle-{candidate_sha[:12]}-{run_id}-"
+                        f"{plan.sequence}-check-{position}"
+                    ),
                 },
             ),
             "paper check",
