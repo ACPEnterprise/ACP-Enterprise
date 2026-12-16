@@ -80,7 +80,7 @@ PY
 if [[ -z "${ACCEPTANCE_POSTGRES_PORT:-}" ]]; then
   export ACCEPTANCE_POSTGRES_PORT="$(reserve_loopback_port)"
 fi
-if [[ -z "${ACCEPTANCE_FRONTEND_PORT:-}" ]]; then
+if [[ -z "${ACCEPTANCE_FRONTEND_PORT:-}" || "${ACCEPTANCE_FRONTEND_PORT}" == "0" ]]; then
   ACCEPTANCE_FRONTEND_PORT="$(reserve_loopback_port)"
 fi
 

@@ -116,6 +116,7 @@ async function assertTechnicianReadback(browser, state) {
   const { chromiumCredentialIsolationArgs, resolveBrowserExecutable } = await import("./browser-launch.mjs");
   const launchArgs = ["--no-sandbox", ...chromiumCredentialIsolationArgs()];
   const diagnostics = [];
+  const dispatchBoardResponses = [];
   const redactDiagnostic = (value) => String(value)
     .replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]")
     .replace(/([?&](?:password|token|secret|authorization)=)[^&\s]+/gi, "$1[REDACTED]");
@@ -176,6 +177,30 @@ async function assertTechnicianReadback(browser, state) {
       await context.route("**/api/v1/auth/logout", (route) => route.abort());
     }
     const page = await context.newPage();
+    page.on("response", async (response) => {
+      if (!response.url().includes("/api/v1/dispatch/board")) return;
+      const record = { url: response.url(), status: response.status(), body: null };
+      try {
+        const payload = await response.json();
+        record.body = {
+          total_count: payload?.total_count,
+          items: Array.isArray(payload?.items)
+            ? payload.items.map((item) => ({
+              appointment_number: item.appointment_number,
+              appointment_id: item.appointment_id,
+              branch_id: item.branch_id,
+              status: item.status,
+              window_start_at: item.window_start_at,
+              window_end_at: item.window_end_at,
+            }))
+            : null,
+        };
+      } catch {
+        record.body = "[non-JSON response]";
+      }
+      dispatchBoardResponses.push(record);
+      if (dispatchBoardResponses.length > 8) dispatchBoardResponses.shift();
+    });
     await login(page, owner, "owner");
     await page.goto(`${baseUrl}/dispatch`);
     await page.getByRole("button", { name: "Book customer work" }).click();
@@ -252,7 +277,12 @@ async function assertTechnicianReadback(browser, state) {
       await appointmentButton.waitFor();
     } catch (error) {
       const body = await page.locator("body").innerText();
-      throw new Error(`created appointment was absent from rendered dispatch board: ${body.slice(-2500)}`, { cause: error });
+      throw new Error(
+        `created appointment was absent from rendered dispatch board; ` +
+        `page=${page.url()}; board_responses=${JSON.stringify(dispatchBoardResponses)}; ` +
+        `rendered=${body.slice(-2500)}`,
+        { cause: error },
+      );
     }
     await appointmentButton.click();
     // The rendered dispatch contract permits a technician who is otherwise
