@@ -26,7 +26,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 2A | Financial-report evidence integrity | Independent synthetic projection review reproduced a ledger-cutoff collision when monetary values change without line identity/version/digest changes; malformed source digests, inconsistent per-line journal headers, and automated-source replay are not yet fully rejected | Bind economic values, account/scope and provenance into the evidence checksum; validate every projected header/digest; prove replay prevention while retaining explicitly authorized reversal/split semantics | BLOCKED — consolidated baseline and single implementation owner required |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
 | 4 | Accounts payable | Tenant/Branch-scoped vendor and bill readback plus permission-separated submit/approve queue are implemented on this successor | Rendered vendor, bill, duplicate review, approval, aging, credit, and disbursement-preview workflows with no money movement | IN PROGRESS |
-| 5 | Banking synchronization and reconciliation | Import, matching, separation-of-duties, cash-flow, and immutable-history contracts exist | Rendered disconnected/import state, deterministic matching, exception review, prepare/submit/distinct close, replay readback, and zero-difference control | READY |
+| 5 | Banking synchronization and reconciliation | Import, matching, separation-of-duties, cash-flow, and immutable-history contracts exist; reconciliation display and cash-flow aggregation now preserve explicit currency and exact statement coverage | Rendered disconnected/import state, deterministic matching, exception review, prepare/submit/distinct close, replay readback, and zero-difference control | IN PROGRESS — focused rendered/backend currency and coverage regressions PASS |
 | 6 | Inventory valuation | Inventory ledger, receiving, adjustments, counts, and valuation operations exist | Rendered receipts/issues/counts and independently recomputed quantity and value controls tie to accounting preview | READY |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
@@ -91,6 +91,12 @@ silently redefined by competing patches.
   rendered total, and malformed decimal values fail closed instead of being
   silently coerced. This qualifies synthetic native presentation behavior; it
   does not reconcile or accept protected QBO A/R evidence.
+- Native statements and banking reconciliation now use exact decimal display.
+  Reconciliation preview uses the selected bank-account currency. Company cash
+  flow fails closed instead of aggregating mixed-currency bank accounts or
+  journals, and it reports a canonical bank balance only when exactly one
+  closed statement covers every active account for the requested full period.
+  No conversion rate is inferred and no banking action is executed.
 - Accounts Payable now exposes authorized vendor and bill readback, ordered
   deterministically and Branch-scoped. The rendered queue supports draft
   submission and independent approval only when the corresponding permission
@@ -106,6 +112,11 @@ silently redefined by competing patches.
   build, and the complete frontend regression of 178 files / 836 tests. This
   verifies synthetic interface behavior only; authenticated browser and
   protected-source acceptance remain open gates.
+- Currency/coverage successor `cd37981c949129641af12391c65310aab9bad52a`
+  passes 9 focused backend tests, Ruff, MyPy, 27 focused rendered/unit tests,
+  the production frontend build, and the complete frontend regression of 178
+  files / 838 tests. These are isolated synthetic controls, not bank activation
+  or actual All County financial acceptance.
 
 ## Coordination seams
 
