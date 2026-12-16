@@ -46,6 +46,10 @@ OPERATOR_REQUIRED = frozenset(
         "COMPANY_PAYROLL_CALCULATION_EXECUTE",
         "COMPANY_PAYROLL_PAYMENT_INSTRUCTION_MANAGE",
         "COMPANY_PAYROLL_STATEMENT_READ",
+        "COMPANY_PAYROLL_POLICY_APPROVE",
+        "COMPANY_PAYROLL_COMPENSATION_APPROVE",
+        "COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE",
+        "COMPANY_PAYROLL_DEDUCTION_AUTHORITY_APPROVE",
     }
 )
 REVIEWER_REQUIRED = frozenset({"COMPANY_PAYROLL_RUN_REVIEW"})
@@ -788,6 +792,7 @@ class DisposablePayrollActorProvisioner:
             await self._prepare_synthetic_payroll_authorities(
                 employee_ids=subjects,
                 period_start=period_start,
+                approver=adapters["operator"],
             )
             plans: list[CyclePlan] = []
             for offset in range(6):
@@ -908,7 +913,11 @@ class DisposablePayrollActorProvisioner:
         )
 
     async def _prepare_synthetic_payroll_authorities(
-        self, *, employee_ids: Sequence[str], period_start: date
+        self,
+        *,
+        employee_ids: Sequence[str],
+        period_start: date,
+        approver: HttpxAuthenticatedPayrollClient,
     ) -> None:
         """Configure the disposable tenant through ordinary authority APIs."""
         policy_response = await self._owner.request(
@@ -955,10 +964,11 @@ class DisposablePayrollActorProvisioner:
             )
             if not isinstance(draft, dict) or not draft.get("id"):
                 raise ExecutionFailure("synthetic Payroll policy draft omitted identity")
-            await self._owner_json(
+            await self._actor_json(
+                approver,
                 "POST",
                 f"/api/v1/payroll/operator/policy/{draft['id']}/approve",
-                json={},
+                json_body={},
             )
 
         protected_values = {
@@ -985,10 +995,11 @@ class DisposablePayrollActorProvisioner:
             )
             if not isinstance(compensation, dict) or not compensation.get("id"):
                 raise ExecutionFailure("synthetic compensation authority omitted identity")
-            await self._owner_json(
+            await self._actor_json(
+                approver,
                 "POST",
                 f"/api/v1/payroll/setup/compensations/{compensation['id']}/approve",
-                json={},
+                json_body={},
             )
             for authority_key in (
                 "federal_income_tax",
@@ -1012,11 +1023,30 @@ class DisposablePayrollActorProvisioner:
                 )
                 if not isinstance(authority, dict) or not authority.get("id"):
                     raise ExecutionFailure("synthetic tax authority omitted identity")
-                await self._owner_json(
+                await self._actor_json(
+                    approver,
                     "POST",
                     f"/api/v1/payroll/setup/inputs/{authority['id']}/approve",
-                    json={},
+                    json_body={},
                 )
+
+    @staticmethod
+    async def _actor_json(
+        client: HttpxAuthenticatedPayrollClient,
+        method: str,
+        path: str,
+        **kwargs: Any,
+    ) -> object:
+        status, body = await client.request(
+            method,
+            path,
+            json_body=kwargs.get("json_body"),
+        )
+        if status not in {200, 201}:
+            raise ExecutionFailure(
+                f"actor provisioning {method} {path} failed with {status}"
+            )
+        return body
 
 
 class HttpEnvironmentQualificationProbe:
