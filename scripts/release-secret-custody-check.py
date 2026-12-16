@@ -8,6 +8,8 @@ import re
 import subprocess
 from pathlib import Path
 
+from evidence_secret_guard import scan_paths
+
 SECRET_SIGNATURES = {
     "aws_access_key": re.compile(rb"(?:AKIA|ASIA)[0-9A-Z]{16}"),
     "github_token": re.compile(rb"gh[pousr]_[A-Za-z0-9]{20,}"),
@@ -65,7 +67,13 @@ def main() -> int:
         path for path in tracked if path in {".env", ".env.preview", ".env.production"}
     )
     secret_findings = tracked_secret_findings(repository_root, tracked)
-    if missing or forbidden or secret_findings:
+    evidence_paths = [
+        repository_root / path
+        for path in tracked
+        if path.startswith(("docs/quality/", "docs/coordination/", "docs/evidence/"))
+    ]
+    evidence_findings = scan_paths(evidence_paths, root=repository_root)
+    if missing or forbidden or secret_findings or evidence_findings:
         if missing:
             print("Missing required secret declarations: " + ", ".join(missing))
         if forbidden:
@@ -73,6 +81,10 @@ def main() -> int:
         if secret_findings:
             print("Credential signatures detected in tracked paths:")
             for finding in secret_findings:
+                print(f"- {finding}")
+        if evidence_findings:
+            print("Publishable evidence contains runtime credential or session material:")
+            for finding in evidence_findings:
                 print(f"- {finding}")
         return 1
     print(f"Required secret declarations present: {len(required)}")

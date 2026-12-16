@@ -10,18 +10,23 @@ acceptance.  It never accepts credentials as command-line values.
 from __future__ import annotations
 
 import argparse
+import atexit
 import hashlib
 import json
 import os
 import re
 import signal
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+
+from evidence_secret_guard import scan_paths
 
 
 MANIFEST_SCHEMA = "twelvehats.golden-workflow-scenarios/v1"
@@ -500,6 +505,15 @@ def run_harness(
         raise QualificationFailure("credential custody must be a private regular file")
     output_dir.mkdir(parents=True, exist_ok=True)
     output_dir.chmod(0o700)
+    runtime_custody_dir = Path(
+        tempfile.mkdtemp(prefix="twelvehats-golden-custody-", dir=os.environ.get("TMPDIR", "/tmp"))
+    )
+    runtime_custody_dir.chmod(0o700)
+
+    def cleanup_runtime_custody() -> None:
+        shutil.rmtree(runtime_custody_dir, ignore_errors=True)
+
+    atexit.register(cleanup_runtime_custody)
     scenario_results: list[dict[str, Any]] = []
     failure: str | None = None
     for scenario in manifest.scenarios:
@@ -517,9 +531,12 @@ def run_harness(
                 continue
         api_receipt = scenario_dir / "application-api-receipt.json"
         golden_receipt = scenario_dir / "golden-api-receipt.json"
-        technician_credentials = scenario_dir / "technician-credentials.json"
+        scenario_custody_dir = runtime_custody_dir / scenario.manifest_id
+        scenario_custody_dir.mkdir(parents=True, exist_ok=True)
+        scenario_custody_dir.chmod(0o700)
+        technician_credentials = scenario_custody_dir / "technician-credentials.json"
         browser_receipt = scenario_dir / "rendered-browser-receipt.json"
-        technician_session_bundle = scenario_dir / "technician-session-bundle.json"
+        technician_session_bundle = scenario_custody_dir / "technician-session-bundle.json"
         try:
             api_env = _scenario_environment(os.environ, scenario)
             # Leave governed material issuance for the rendered technician
@@ -708,6 +725,13 @@ def run_harness(
             })
             break
 
+    publication_findings = scan_paths((output_dir,), root=output_dir)
+    if publication_findings:
+        raise QualificationFailure(
+            "publishable evidence contains runtime credential or session material: "
+            + ", ".join(publication_findings[:8])
+        )
+
     aggregate = {
         "schema": HARNESS_SCHEMA,
         "receipt_type": "aggregate",
@@ -722,6 +746,8 @@ def run_harness(
     if failure is not None:
         aggregate["failure"] = failure
     _write_json(output_dir / "golden-workflow-qualification.json", aggregate)
+    cleanup_runtime_custody()
+    atexit.unregister(cleanup_runtime_custody)
     return 0 if aggregate["status"] == "PASS" else 1
 
 

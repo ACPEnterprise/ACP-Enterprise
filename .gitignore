@@ -9,6 +9,12 @@
 !mobile/.env.preview.example
 !mobile/.env.production.example
 
+# Qualification runtime custody must never enter publishable evidence.
+**/owner-credentials.json
+**/technician-credentials.json
+**/*-session-bundle.json
+**/smoke-token
+
 # Python
 __pycache__/
 *.py[cod]

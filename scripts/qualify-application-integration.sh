@@ -21,25 +21,28 @@ if [[ -n "${ACCEPTANCE_COMPOSE_OVERRIDE:-}" ]]; then
 fi
 PROJECT="acp_application_acceptance_$$"
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/acp-application-acceptance.XXXXXX")"
-ENV_FILE="$WORK_DIR/compose.env"
-CREDENTIAL_FILE="$WORK_DIR/owner-credentials.json"
-TECHNICIAN_CREDENTIAL_FILE="$WORK_DIR/technician-credentials.json"
-SMOKE_TOKEN_FILE="$WORK_DIR/smoke-token"
-OWNER_SESSION_BUNDLE_FILE="$WORK_DIR/api-owner-session-bundle.json"
-BROWSER_OWNER_SESSION_BUNDLE_FILE="$WORK_DIR/browser-owner-session-bundle.json"
-TECHNICIAN_SESSION_BUNDLE_FILE="$WORK_DIR/technician-session-bundle.json"
+RUNTIME_CUSTODY_DIR="$(mktemp -d "${TMPDIR:-/tmp}/twelvehats-runtime-custody.XXXXXX")"
+chmod 700 "$RUNTIME_CUSTODY_DIR"
+ENV_FILE="$RUNTIME_CUSTODY_DIR/compose.env"
+CREDENTIAL_FILE="$RUNTIME_CUSTODY_DIR/owner-credentials.json"
+TECHNICIAN_CREDENTIAL_FILE="$RUNTIME_CUSTODY_DIR/technician-credentials.json"
+SMOKE_TOKEN_FILE="$RUNTIME_CUSTODY_DIR/smoke-token"
+OWNER_SESSION_BUNDLE_FILE="$RUNTIME_CUSTODY_DIR/api-owner-session-bundle.json"
+BROWSER_OWNER_SESSION_BUNDLE_FILE="$RUNTIME_CUSTODY_DIR/browser-owner-session-bundle.json"
+TECHNICIAN_SESSION_BUNDLE_FILE="$RUNTIME_CUSTODY_DIR/technician-session-bundle.json"
 RECEIPT_FILE="$WORK_DIR/acceptance-receipt.json"
 SMOKE_CUSTODY_VOLUME="${PROJECT}-smoke-custody"
 PRINCIPAL_CUSTODY_VOLUME="${PROJECT}-principal-custody"
 
 cleanup() {
   set +e
+  docker compose --project-name "$PROJECT" "${COMPOSE_FILES[@]}" --env-file "$ENV_FILE" down --volumes --remove-orphans >/dev/null 2>&1
+  docker volume rm "$SMOKE_CUSTODY_VOLUME" "$PRINCIPAL_CUSTODY_VOLUME" >/dev/null 2>&1 || true
+  rm -rf "$RUNTIME_CUSTODY_DIR"
   if [[ "${ACCEPTANCE_PRESERVE_RUNTIME:-false}" == "true" ]]; then
     echo "acceptance runtime preserved: project=$PROJECT work_dir=$WORK_DIR" >&2
     return
   fi
-  docker compose --project-name "$PROJECT" "${COMPOSE_FILES[@]}" --env-file "$ENV_FILE" down --volumes --remove-orphans >/dev/null 2>&1
-  docker volume rm "$SMOKE_CUSTODY_VOLUME" "$PRINCIPAL_CUSTODY_VOLUME" >/dev/null 2>&1 || true
   rm -rf "$WORK_DIR"
 }
 
@@ -326,6 +329,8 @@ fi
 # Keep a caller-requested, mode-0600 copy of the authenticated acceptance
 # receipt before the disposable Compose project is removed.  The default
 # remains ephemeral so credentials and session material are not retained.
+"$PYTHON_BIN" "$ROOT_DIR/scripts/evidence_secret_guard.py" \
+  --path "$WORK_DIR" --repository-root "$ROOT_DIR"
 if [[ -n "${ACCEPTANCE_RECEIPT_OUTPUT:-}" ]]; then
   secure_browser_output_parent "$(dirname "$ACCEPTANCE_RECEIPT_OUTPUT")"
   cp "$RECEIPT_FILE" "$ACCEPTANCE_RECEIPT_OUTPUT"
