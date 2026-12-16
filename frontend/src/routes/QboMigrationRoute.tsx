@@ -42,7 +42,9 @@ export function QboMigrationRoute() {
   const authorityFingerprint = [
     ledger.data?.source_evidence.source_manifest_sha256,
     ledger.data?.source_evidence.bounded_snapshot_sha256,
+    ledger.data?.source_evidence.admission_plan_sha256,
     ledger.data?.source_evidence.admission_plan_digest,
+    ledger.data?.source_evidence.accountant_register_sha256,
     ledger.data?.source_evidence.accountant_register_digest,
     ledger.data?.source_evidence.package_receipt_sha256,
   ].join(":");
