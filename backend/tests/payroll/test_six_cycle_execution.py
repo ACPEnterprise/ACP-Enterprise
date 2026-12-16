@@ -645,6 +645,12 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
                     "user": {"id": uid(f"provisioned-actor-{actor_index}")},
                 },
             )
+        if request.url.path == "/api/v1/timekeeping/admin/pay-periods":
+            payload = json.loads(request.content)
+            return httpx.Response(
+                201,
+                json={"id": uid(f"pay-period-{payload['period_start']}")},
+            )
         return httpx.Response(404, json={})
 
     transport = httpx.MockTransport(handler)
@@ -664,6 +670,7 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
         )
         environment.actors.validate()
         assert len(environment.plans) == 6
+        assert environment.plans[0].pay_period_id == uid("pay-period-2026-12-14")
         assert len(set(environment.actor_employee_ids)) == 3
         assert requested_permissions[0] >= OPERATOR_REQUIRED
         assert requested_permissions[1] == REVIEWER_REQUIRED

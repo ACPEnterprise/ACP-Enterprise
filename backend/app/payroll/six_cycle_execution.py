@@ -784,12 +784,43 @@ class DisposablePayrollActorProvisioner:
                 approver=adapters["approver"],
             )
             actors.validate()
+            subjects = tuple(payroll_employee_ids) or tuple(employee_ids)
+            plans: list[CyclePlan] = []
+            for offset in range(6):
+                start = period_start + timedelta(days=offset * 7)
+                end = start + timedelta(days=6)
+                period = await self._owner_json(
+                    "POST",
+                    "/api/v1/timekeeping/admin/pay-periods",
+                    headers={
+                        "Idempotency-Key": (
+                            f"synthetic-payroll-period-{start.isoformat()}-{self._branch_id}"
+                        )
+                    },
+                    json={
+                        "pay_frequency": "weekly",
+                        "period_start": start.isoformat(),
+                        "period_end": end.isoformat(),
+                        "processing_date": (end + timedelta(days=1)).isoformat(),
+                        "payday": (end + timedelta(days=3)).isoformat(),
+                    },
+                )
+                if not isinstance(period, dict) or not period.get("id"):
+                    raise ExecutionFailure("pay-period provisioning omitted identity")
+                plan = CyclePlan(
+                    sequence=offset + 1,
+                    pay_period_id=_uuid(str(period["id"]), "pay period"),
+                    period_start=start,
+                    period_end=end,
+                    pay_date=end + timedelta(days=3),
+                    employee_ids=subjects,
+                )
+                plan.validate()
+                plans.append(plan)
             return DisposablePayrollEnvironment(
                 actors=actors,
                 actor_employee_ids=(employee_ids[0], employee_ids[1], employee_ids[2]),
-                plans=build_synthetic_six_cycle_plans(
-                    period_start=period_start, employee_ids=payroll_employee_ids
-                ),
+                plans=tuple(plans),
                 _clients=tuple(created),
             )
         except Exception:
@@ -930,8 +961,17 @@ async def _success(
 ) -> object:
     status, response = await client.request(method, path, json_body=body, query=query)
     if status < 200 or status >= 300:
+        detail = response.get("detail") if isinstance(response, dict) else None
+        safe_detail = (
+            detail
+            if isinstance(detail, str)
+            and len(detail) <= 300
+            and not any(part in detail.lower() for part in SECRET_KEY_PARTS)
+            else None
+        )
         raise ExecutionFailure(
             f"native request failed: {method} {path} status={status}"
+            + (f" detail={safe_detail}" if safe_detail else "")
         )
     return response
 
