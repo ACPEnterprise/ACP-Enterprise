@@ -70,6 +70,12 @@
         "status": "FAIL_CLOSED",
         "reason": "retained disposable fixture had already consumed its material reservation; RESERVATION_REQUIRED",
         "not_counted_as_pass": true
+      },
+      "intelligence_browser_recheck": {
+        "status": "FAIL_CLOSED",
+        "reason": "retained synthetic runtime credentials did not authenticate; no intelligence result was counted",
+        "prior_qualified_application_ancestor": "7ede9b64fe7e86e79c10a0f198c1680310225f17",
+        "current_gate": "OPEN"
       }
     },
     "protected_smoke": {
