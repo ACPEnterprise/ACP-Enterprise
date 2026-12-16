@@ -150,6 +150,8 @@ class ControlProbeResult:
             raise ExecutionFailure("browser probe serving SHA conflicts")
         details = dict(self.details or {})
         if self.control == "authenticated_browser":
+            paper_checks_rendered = details.get("paper_checks_rendered")
+            pay_statements_rendered = details.get("pay_statements_rendered")
             if (
                 details.get("authenticated") is not True
                 or details.get("authenticated_api") is not True
@@ -158,6 +160,14 @@ class ControlProbeResult:
                 or details.get("cycle") != cycle
                 or details.get("serving_sha") != expected_candidate_sha
                 or details.get("rendered_path") != "/payroll"
+                or not isinstance(details.get("company_id"), str)
+                or not str(details.get("company_id")).strip()
+                or not isinstance(paper_checks_rendered, int)
+                or isinstance(paper_checks_rendered, bool)
+                or paper_checks_rendered <= 0
+                or not isinstance(pay_statements_rendered, int)
+                or isinstance(pay_statements_rendered, bool)
+                or pay_statements_rendered <= 0
             ):
                 raise ExecutionFailure(
                     "browser probe lacks authenticated rendered payroll evidence"

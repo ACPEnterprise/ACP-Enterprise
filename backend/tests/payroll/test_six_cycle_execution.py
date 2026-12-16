@@ -14,7 +14,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 import pytest
-
 from app.payroll.six_cycle_execution import (
     APPROVER_REQUIRED,
     OPERATOR_REQUIRED,
@@ -239,6 +238,9 @@ class Probe:
                 "cycle": cycle,
                 "serving_sha": SHA,
                 "rendered_path": "/payroll",
+                "company_id": uid("company"),
+                "paper_checks_rendered": len(BASES),
+                "pay_statements_rendered": len(BASES),
                 "artifact_digest": digest(
                     {"control": control, "run_id": run_id, "cycle": cycle}
                 ),
@@ -252,6 +254,8 @@ class Probe:
                 "before_restart_digest": persisted,
                 "after_restart_digest": persisted,
             }
+        elif denial:
+            details = {"run_id": run_id, "cycle": cycle, "status_code": 403}
         return ControlProbeResult(
             control=control,
             run_id=run_id,

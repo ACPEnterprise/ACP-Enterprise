@@ -14,6 +14,7 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Callable
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from itertools import pairwise
@@ -154,6 +155,98 @@ def _require_pass(value: object, label: str, *, ordinal: int | None = None) -> d
     return observed_at
 
 
+def _validate_control(
+    value: object,
+    *,
+    control: str,
+    run_id: str,
+    cycle: int,
+    candidate_sha: str,
+) -> tuple[datetime, dict[str, Any]]:
+    observed_at = _require_pass(value, f"cycle {cycle} control {control}")
+    outer = _object(value, f"cycle {cycle} control {control}")
+    observation = _object(
+        outer.get("evidence"), f"cycle {cycle} control {control} evidence"
+    )
+    if (
+        observation.get("control") != control
+        or _identity(observation.get("run_id"), "control run identity") != run_id
+        or observation.get("cycle") != cycle
+    ):
+        raise QualificationFailure(f"cycle {cycle} {control} identity does not tie")
+    control_digest = observation.get("evidence_digest")
+    if not isinstance(control_digest, str) or not DIGEST_RE.fullmatch(control_digest):
+        raise QualificationFailure(f"cycle {cycle} {control} digest is invalid")
+    denial = control in {"tenant_isolation", "permission_negative"}
+    if denial:
+        if (
+            observation.get("result") != "DENIED"
+            or observation.get("status_code") not in {403, 404}
+            or observation.get("serving_sha") is not None
+        ):
+            raise QualificationFailure(f"cycle {cycle} {control} did not prove denial")
+    elif (
+        observation.get("result") != "VERIFIED"
+        or observation.get("status_code") is not None
+    ):
+        raise QualificationFailure(f"cycle {cycle} {control} did not verify")
+    details = _object(observation.get("details"), f"cycle {cycle} {control} details")
+    if denial:
+        if (
+            _identity(details.get("run_id"), "denial run identity") != run_id
+            or details.get("cycle") != cycle
+            or details.get("status_code") != observation.get("status_code")
+        ):
+            raise QualificationFailure(
+                f"cycle {cycle} {control} denial evidence does not tie"
+            )
+    elif control == "authenticated_browser":
+        if (
+            observation.get("serving_sha") != candidate_sha
+            or details.get("authenticated") is not True
+            or details.get("authenticated_api") is not True
+            or details.get("rendered") is not True
+            or _identity(details.get("run_id"), "browser run identity") != run_id
+            or details.get("cycle") != cycle
+            or details.get("serving_sha") != candidate_sha
+            or details.get("rendered_path") != "/payroll"
+            or not isinstance(details.get("company_id"), str)
+            or not str(details.get("company_id")).strip()
+        ):
+            raise QualificationFailure(
+                f"cycle {cycle} browser evidence is not exact and authenticated"
+            )
+        for field in ("artifact_digest",):
+            item = details.get(field)
+            if not isinstance(item, str) or not DIGEST_RE.fullmatch(item):
+                raise QualificationFailure(
+                    f"cycle {cycle} browser artifact evidence is invalid"
+                )
+        for field in ("paper_checks_rendered", "pay_statements_rendered"):
+            item = details.get(field)
+            if not isinstance(item, int) or isinstance(item, bool) or item <= 0:
+                raise QualificationFailure(
+                    f"cycle {cycle} browser payment-document evidence is incomplete"
+                )
+    elif control == "restart_persistence":
+        before = details.get("before_restart_digest")
+        after = details.get("after_restart_digest")
+        if (
+            details.get("persisted") is not True
+            or _identity(details.get("run_id"), "restart run identity") != run_id
+            or details.get("cycle") != cycle
+            or before != after
+            or not isinstance(before, str)
+            or not DIGEST_RE.fullmatch(before)
+        ):
+            raise QualificationFailure(
+                f"cycle {cycle} restart persistence did not verify"
+            )
+    elif details:
+        raise QualificationFailure(f"cycle {cycle} {control} has unsupported details")
+    return observed_at, observation
+
+
 def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[str, Any]:
     value = _object(cycle, f"cycles[{index - 1}]")
     if value.get("sequence") != index:
@@ -197,10 +290,24 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         )
 
     controls = _object(value.get("controls"), f"cycle {index} controls")
-    control_times = [
-        _require_pass(controls.get(control), f"cycle {index} control {control}")
+    control_results = {
+        control: _validate_control(
+            controls.get(control),
+            control=control,
+            run_id=run_id,
+            cycle=index,
+            candidate_sha=candidate_sha,
+        )
         for control in REQUIRED_CONTROLS
-    ]
+    }
+    control_times = [item[0] for item in control_results.values()]
+    if (
+        control_results["idempotent_replay"][1]["evidence_digest"]
+        != control_results["concurrency"][1]["evidence_digest"]
+    ):
+        raise QualificationFailure(
+            f"cycle {index} replay and concurrency evidence do not tie"
+        )
 
     reconciliation = _object(
         value.get("reconciliation"), f"cycle {index} reconciliation"
@@ -397,6 +504,17 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         statement_employee_ids.add(employee_id)
     if statement_employee_ids != set(employee_net_by_id):
         raise QualificationFailure(f"cycle {index} pay-statement population is incomplete")
+    browser_details = _object(
+        control_results["authenticated_browser"][1].get("details"),
+        f"cycle {index} browser details",
+    )
+    if (
+        browser_details.get("paper_checks_rendered") != len(checks)
+        or browser_details.get("pay_statements_rendered") != len(statements)
+    ):
+        raise QualificationFailure(
+            f"cycle {index} browser payment-document population does not tie"
+        )
     for field, expected in (
         ("employee_taxes", employee_taxes),
         ("employee_deductions", employee_deductions),
@@ -664,6 +782,67 @@ def qualify(payload: object, *, expected_sha: str) -> dict[str, Any]:
     return receipt
 
 
+def attach_independent_review(
+    payload: object,
+    *,
+    expected_sha: str,
+    reviewer_id: str,
+    observed_at: datetime,
+) -> dict[str, Any]:
+    """Attach one post-campaign independent review without altering cycle evidence."""
+    if not SHA_RE.fullmatch(expected_sha):
+        raise QualificationFailure(
+            "expected SHA must be a lowercase 40-character Git SHA"
+        )
+    evidence = _object(payload, "evidence")
+    _reject_secrets(evidence)
+    if evidence.get("schema") != SCHEMA or evidence.get("candidate_sha") != expected_sha:
+        raise QualificationFailure("review target does not match the campaign authority")
+    if "independent_review" in evidence:
+        raise QualificationFailure("independent review is already attached")
+    cycles = evidence.get("cycles")
+    if not isinstance(cycles, list) or len(cycles) != 6:
+        raise QualificationFailure("exactly six payroll cycles are required")
+    summaries = [
+        _validate_cycle(cycle, index=index, candidate_sha=expected_sha)
+        for index, cycle in enumerate(cycles, start=1)
+    ]
+    normalized_reviewer = _identity(reviewer_id, "independent reviewer_id")
+    cycle_actor_ids = {
+        item[key]
+        for item in summaries
+        for key in ("reviewer_actor_id", "approver_actor_id")
+    }
+    if normalized_reviewer in cycle_actor_ids:
+        raise QualificationFailure(
+            "independent reviewer participated in a payroll cycle"
+        )
+    if observed_at.tzinfo is None:
+        raise QualificationFailure("independent review timestamp must include a timezone")
+    latest_observation = max(
+        datetime.fromisoformat(item["latest_observed_at"]) for item in summaries
+    )
+    normalized_time = observed_at.astimezone(latest_observation.tzinfo)
+    if normalized_time <= latest_observation:
+        raise QualificationFailure(
+            "independent review must occur after all cycle observations"
+        )
+    review_evidence = {
+        "candidate_sha": expected_sha,
+        "cycle_digests": [item["cycle_digest"] for item in summaries],
+    }
+    review = {
+        "status": "PASS",
+        "observed_at": normalized_time.isoformat(),
+        "reviewer_id": normalized_reviewer,
+        "evidence": review_evidence,
+        "evidence_digest": _digest(review_evidence),
+    }
+    reviewed = {**evidence, "independent_review": review}
+    qualify(reviewed, expected_sha=expected_sha)
+    return reviewed
+
+
 def _atomic_private_write(path: Path, payload: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     descriptor, temporary_name = tempfile.mkstemp(
@@ -697,17 +876,59 @@ def qualify_file(
     return receipt
 
 
+def review_and_qualify_file(
+    *,
+    evidence_path: Path,
+    expected_sha: str,
+    reviewer_id: str,
+    reviewed_evidence_path: Path,
+    receipt_path: Path,
+    clock: Callable[[], datetime] = lambda: datetime.now().astimezone(),
+) -> dict[str, Any]:
+    """Atomically preserve reviewed evidence and its final qualification receipt."""
+    reviewed_evidence_path.unlink(missing_ok=True)
+    receipt_path.unlink(missing_ok=True)
+    payload = json.loads(evidence_path.read_text(encoding="utf-8"))
+    reviewed = attach_independent_review(
+        payload,
+        expected_sha=expected_sha,
+        reviewer_id=reviewer_id,
+        observed_at=clock(),
+    )
+    receipt = qualify(reviewed, expected_sha=expected_sha)
+    _atomic_private_write(
+        reviewed_evidence_path, (json.dumps(reviewed, indent=2) + "\n").encode()
+    )
+    _atomic_private_write(receipt_path, (json.dumps(receipt, indent=2) + "\n").encode())
+    return receipt
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--expected-sha", required=True)
     parser.add_argument("--receipt", type=Path, required=True)
+    parser.add_argument("--independent-reviewer-id")
+    parser.add_argument("--reviewed-evidence", type=Path)
     args = parser.parse_args()
-    qualify_file(
-        evidence_path=args.evidence,
-        expected_sha=args.expected_sha,
-        receipt_path=args.receipt,
-    )
+    if bool(args.independent_reviewer_id) != bool(args.reviewed_evidence):
+        parser.error(
+            "--independent-reviewer-id and --reviewed-evidence must be supplied together"
+        )
+    if args.independent_reviewer_id:
+        review_and_qualify_file(
+            evidence_path=args.evidence,
+            expected_sha=args.expected_sha,
+            reviewer_id=args.independent_reviewer_id,
+            reviewed_evidence_path=args.reviewed_evidence,
+            receipt_path=args.receipt,
+        )
+    else:
+        qualify_file(
+            evidence_path=args.evidence,
+            expected_sha=args.expected_sha,
+            receipt_path=args.receipt,
+        )
     return 0
 
 

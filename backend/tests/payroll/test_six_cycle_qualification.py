@@ -13,11 +13,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-
 from app.payroll.six_cycle_qualification import (
     QualificationFailure,
+    attach_independent_review,
     qualify,
     qualify_file,
+    review_and_qualify_file,
 )
 
 SHA = "8b7791d9c5ff7237423b3c242d7982e25e2e3062"
@@ -44,6 +45,60 @@ def passed(
     if ordinal is not None:
         value["ordinal"] = ordinal
     return value
+
+
+def control_pass(sequence: int, control: str) -> dict[str, Any]:
+    run_id = f"synthetic-run-{sequence}"
+    denial = control in {"tenant_isolation", "permission_negative"}
+    shared_digest = digest({"run_id": run_id, "replay": True})
+    details: dict[str, Any] = {}
+    if denial:
+        details = {"run_id": run_id, "cycle": sequence, "status_code": 403}
+    elif control == "restart_persistence":
+        persisted = digest({"run_id": run_id, "persisted": True})
+        details = {
+            "persisted": True,
+            "run_id": run_id,
+            "cycle": sequence,
+            "before_restart_digest": persisted,
+            "after_restart_digest": persisted,
+        }
+    elif control == "authenticated_browser":
+        details = {
+            "authenticated": True,
+            "authenticated_api": True,
+            "rendered": True,
+            "run_id": run_id,
+            "cycle": sequence,
+            "serving_sha": SHA,
+            "rendered_path": "/payroll",
+            "company_id": "synthetic-company",
+            "paper_checks_rendered": 4,
+            "pay_statements_rendered": 4,
+            "artifact_digest": digest({"cycle": sequence, "browser": True}),
+        }
+    observation = {
+        "control": control,
+        "run_id": run_id,
+        "cycle": sequence,
+        "result": "DENIED" if denial else "VERIFIED",
+        "evidence_digest": (
+            shared_digest
+            if control in {"idempotent_replay", "concurrency"}
+            else digest({"cycle": sequence, "control": control})
+        ),
+        "serving_sha": SHA if control == "authenticated_browser" else None,
+        "status_code": 403 if denial else None,
+        "details": details,
+    }
+    return {
+        "status": "PASS",
+        "observed_at": datetime(
+            2026, 12, 16, 12, 10, tzinfo=timezone.utc
+        ).isoformat(),
+        "evidence": observation,
+        "evidence_digest": digest(observation),
+    }
 
 
 def cycle(sequence: int) -> dict[str, Any]:
@@ -97,7 +152,7 @@ def cycle(sequence: int) -> dict[str, Any]:
             )
         },
         "controls": {
-            control: passed(f"{sequence}:{control}")
+            control: control_pass(sequence, control)
             for control in (
                 "idempotent_replay",
                 "concurrency",
@@ -274,6 +329,13 @@ def resign(item: dict[str, Any]) -> None:
     item["cycle_digest"] = digest(item)
 
 
+def resign_control(payload: dict[str, Any], control: str) -> None:
+    item = payload["cycles"][0]
+    receipt = item["controls"][control]
+    receipt["evidence_digest"] = digest(receipt["evidence"])
+    resign(item)
+
+
 def test_qualifies_six_exact_sha_zero_variance_cycles() -> None:
     receipt = qualify(evidence(), expected_sha=SHA)
 
@@ -286,6 +348,64 @@ def test_qualifies_six_exact_sha_zero_variance_cycles() -> None:
         "tax_filing": "not_performed",
         "automatic_accounting_posting": "not_performed",
     }
+
+
+def test_independent_reviewer_can_attach_one_post_campaign_seal() -> None:
+    payload = evidence()
+    payload.pop("independent_review")
+
+    reviewed = attach_independent_review(
+        payload,
+        expected_sha=SHA,
+        reviewer_id="disposable-independent-reviewer",
+        observed_at=datetime(2026, 12, 16, 13, tzinfo=timezone.utc),
+    )
+
+    assert qualify(reviewed, expected_sha=SHA)["status"] == "PASS"
+    assert reviewed["cycles"] == payload["cycles"]
+
+
+def test_independent_reviewer_cannot_overwrite_or_reuse_cycle_actor() -> None:
+    with pytest.raises(QualificationFailure, match="already attached"):
+        attach_independent_review(
+            evidence(),
+            expected_sha=SHA,
+            reviewer_id="another-reviewer",
+            observed_at=datetime(2026, 12, 16, 13, tzinfo=timezone.utc),
+        )
+    payload = evidence()
+    payload.pop("independent_review")
+    with pytest.raises(QualificationFailure, match="participated"):
+        attach_independent_review(
+            payload,
+            expected_sha=SHA,
+            reviewer_id=payload["cycles"][0]["reviewer_actor_id"],
+            observed_at=datetime(2026, 12, 16, 13, tzinfo=timezone.utc),
+        )
+
+
+def test_review_file_writes_private_reviewed_evidence_and_receipt(
+    tmp_path: Path,
+) -> None:
+    payload = evidence()
+    payload.pop("independent_review")
+    source = tmp_path / "raw.json"
+    source.write_text(json.dumps(payload), encoding="utf-8")
+    reviewed = tmp_path / "reviewed.json"
+    receipt = tmp_path / "receipt.json"
+
+    result = review_and_qualify_file(
+        evidence_path=source,
+        expected_sha=SHA,
+        reviewer_id="disposable-independent-reviewer",
+        reviewed_evidence_path=reviewed,
+        receipt_path=receipt,
+        clock=lambda: datetime(2026, 12, 16, 13, tzinfo=timezone.utc),
+    )
+
+    assert result["status"] == "PASS"
+    assert os.stat(reviewed).st_mode & 0o777 == 0o600
+    assert os.stat(receipt).st_mode & 0o777 == 0o600
 
 
 @pytest.mark.parametrize(
@@ -495,7 +615,52 @@ def test_cycle_run_identity_rejects_equivalent_spelling() -> None:
     payload["cycles"][1]["run_id"] = payload["cycles"][0]["run_id"].upper()
     resign(payload["cycles"][1])
 
-    with pytest.raises(QualificationFailure, match="distinct payroll run"):
+    with pytest.raises(
+        QualificationFailure, match="identity does not tie|distinct payroll run"
+    ):
+        qualify(payload, expected_sha=SHA)
+
+
+@pytest.mark.parametrize(
+    ("control", "mutate", "message"),
+    [
+        (
+            "tenant_isolation",
+            lambda item: item.update(status_code=200),
+            "did not prove denial",
+        ),
+        (
+            "authenticated_browser",
+            lambda item: item["details"].update(authenticated_api=False),
+            "not exact and authenticated",
+        ),
+        (
+            "restart_persistence",
+            lambda item: item["details"].update(persisted=False),
+            "restart persistence did not verify",
+        ),
+        (
+            "authenticated_browser",
+            lambda item: item["details"].update(paper_checks_rendered=3),
+            "population does not tie",
+        ),
+        (
+            "concurrency",
+            lambda item: item.update(evidence_digest="f" * 64),
+            "replay and concurrency evidence do not tie",
+        ),
+    ],
+)
+def test_independent_qualification_revalidates_control_semantics(
+    control: str,
+    mutate: Callable[[dict[str, Any]], None],
+    message: str,
+) -> None:
+    payload = evidence()
+    mutate(payload["cycles"][0]["controls"][control]["evidence"])
+    resign_control(payload, control)
+
+    with pytest.raises(QualificationFailure, match=message):
         qualify(payload, expected_sha=SHA)
 
 
