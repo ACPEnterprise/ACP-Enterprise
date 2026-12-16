@@ -46,6 +46,8 @@ Passed:
   Command Center, Luminary, Business Economics, LIA, and spoken delivery;
 - backend Beacon/Luminary/LIA suite under Python 3.12 compatibility venv:
   `280 passed`; this includes all selected non-database intelligence tests;
+- complete available LIA test directory excluding the two PostgreSQL-backed
+  contextual/customer-composition files: `247 passed`;
 - changed-file ESLint for LIA route and voice-intent files;
 - Vite production build (`2745 modules transformed`);
 - Ruff: passed for the affected Beacon/Luminary/LIA source and test trees;
@@ -68,6 +70,9 @@ Not run or not passed:
 - PostgreSQL-backed Beacon evaluation-history tests were intentionally excluded:
   two tests require the `postgres` service and failed DNS resolution when no
   database infrastructure was admitted;
+- five additional PostgreSQL-backed LIA contextual/customer-composition tests
+  were observed to require the same unavailable `postgres` service; no test
+  assertion failure was observed in that group.
 - full TypeScript build (`tsc -b`) and repository-wide ESLint: the local
   commands exceeded the lightweight qualification window and were stopped;
 - authenticated browser campaign, PostgreSQL, Redis, Docker, and real All
