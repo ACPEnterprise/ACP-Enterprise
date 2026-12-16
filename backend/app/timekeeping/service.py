@@ -943,6 +943,61 @@ class WorkdayTimeService:
         )
         return projection
 
+    async def resolve_payroll_time_input_facts(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        payroll_input: PayrollTimeInputRecord,
+    ) -> tuple[ApprovedWorkdayTimeFact, ...]:
+        """Rehydrate and verify the exact approved facts sealed for Payroll."""
+        self._require_permission(context, TimekeepingPermission.APPROVE)
+        if payroll_input.company_id != context.company.id:
+            raise WorkdayAuthorizationError("Payroll Time Input Company mismatch")
+        revision_ids = tuple(UUID(value) for value in payroll_input.approved_revision_ids)
+        revisions = tuple(
+            (
+                await session.scalars(
+                    select(WorkdayTimeEntryRevision).where(
+                        WorkdayTimeEntryRevision.company_id == context.company.id,
+                        WorkdayTimeEntryRevision.employee_id
+                        == payroll_input.employee_id,
+                        WorkdayTimeEntryRevision.id.in_(revision_ids),
+                        WorkdayTimeEntryRevision.state
+                        == TimeEntryState.APPROVED.value,
+                    )
+                )
+            ).all()
+        )
+        if len(revisions) != len(revision_ids):
+            raise WorkdayConflictError("sealed Payroll time evidence is unavailable")
+        by_id = {value.id: value for value in revisions}
+        facts = tuple(self._approved_fact(by_id[value]) for value in revision_ids)
+        period = await session.scalar(
+            select(PayPeriod).where(
+                PayPeriod.company_id == context.company.id,
+                PayPeriod.id == payroll_input.pay_period_id,
+            )
+        )
+        if period is None:
+            raise WorkdayConflictError("sealed Payroll pay period is unavailable")
+        snapshot = seal_payroll_time_input(
+            company_id=payroll_input.company_id,
+            employee_id=payroll_input.employee_id,
+            pay_period_id=payroll_input.pay_period_id,
+            period_start=period.period_start,
+            period_end=period.period_end,
+            approved_entries=facts,
+        )
+        if (
+            snapshot.snapshot_identity != payroll_input.snapshot_identity
+            or snapshot.snapshot_digest != payroll_input.snapshot_digest
+            or snapshot.total_approved_minutes
+            != payroll_input.total_approved_minutes
+        ):
+            raise WorkdayConflictError("sealed Payroll time evidence is invalid")
+        return facts
+
     async def _payroll_input_projection(
         self,
         session: AsyncSession,
