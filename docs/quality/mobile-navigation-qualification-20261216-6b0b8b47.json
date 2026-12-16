@@ -1,0 +1,301 @@
+{
+  "schema": "twelvehats.om1b.mobile-navigation-regression-recovery.v1",
+  "baseline_sha": "5d2e46b9db953f41c6cb084949de7537ef060352",
+  "fixture": "SYNTHETIC_SHELL_ONLY",
+  "actual_browser": true,
+  "browser": "Chromium (system installation)",
+  "safe_area_override_supported": true,
+  "viewports": [
+    {
+      "name": "iphone-se",
+      "width": 320,
+      "height": 568,
+      "mobile": true,
+      "insets": {
+        "top": 20,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    {
+      "name": "iphone-375",
+      "width": 375,
+      "height": 812,
+      "mobile": true,
+      "insets": {
+        "top": 47,
+        "right": 0,
+        "bottom": 34,
+        "left": 0
+      }
+    },
+    {
+      "name": "iphone-390",
+      "width": 390,
+      "height": 844,
+      "mobile": true,
+      "insets": {
+        "top": 47,
+        "right": 0,
+        "bottom": 34,
+        "left": 0
+      }
+    },
+    {
+      "name": "iphone-414",
+      "width": 414,
+      "height": 896,
+      "mobile": true,
+      "insets": {
+        "top": 47,
+        "right": 0,
+        "bottom": 34,
+        "left": 0
+      }
+    },
+    {
+      "name": "iphone-430",
+      "width": 430,
+      "height": 932,
+      "mobile": true,
+      "insets": {
+        "top": 59,
+        "right": 0,
+        "bottom": 34,
+        "left": 0
+      }
+    },
+    {
+      "name": "iphone-landscape",
+      "width": 844,
+      "height": 390,
+      "mobile": true,
+      "insets": {
+        "top": 0,
+        "right": 47,
+        "bottom": 21,
+        "left": 47
+      }
+    },
+    {
+      "name": "desktop-1024",
+      "width": 1024,
+      "height": 768,
+      "mobile": false,
+      "insets": {
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    },
+    {
+      "name": "desktop-1440",
+      "width": 1440,
+      "height": 1000,
+      "mobile": false,
+      "insets": {
+        "top": 0,
+        "right": 0,
+        "bottom": 0,
+        "left": 0
+      }
+    }
+  ],
+  "routes": [
+    "/customers",
+    "/jobs/job-qualification",
+    "/accounting"
+  ],
+  "results": [
+    {
+      "viewport": "iphone-se",
+      "width": 320,
+      "height": 568,
+      "route": "/customers",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-se",
+      "width": 320,
+      "height": 568,
+      "route": "/jobs/job-qualification",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-se",
+      "width": 320,
+      "height": 568,
+      "route": "/accounting",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-375",
+      "width": 375,
+      "height": 812,
+      "route": "/customers",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-375",
+      "width": 375,
+      "height": 812,
+      "route": "/jobs/job-qualification",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-375",
+      "width": 375,
+      "height": 812,
+      "route": "/accounting",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-390",
+      "width": 390,
+      "height": 844,
+      "route": "/customers",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-390",
+      "width": 390,
+      "height": 844,
+      "route": "/jobs/job-qualification",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-390",
+      "width": 390,
+      "height": 844,
+      "route": "/accounting",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-414",
+      "width": 414,
+      "height": 896,
+      "route": "/customers",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-414",
+      "width": 414,
+      "height": 896,
+      "route": "/jobs/job-qualification",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-414",
+      "width": 414,
+      "height": 896,
+      "route": "/accounting",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-430",
+      "width": 430,
+      "height": 932,
+      "route": "/customers",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-430",
+      "width": 430,
+      "height": 932,
+      "route": "/jobs/job-qualification",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-430",
+      "width": 430,
+      "height": 932,
+      "route": "/accounting",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-landscape",
+      "width": 844,
+      "height": 390,
+      "route": "/customers",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-landscape",
+      "width": 844,
+      "height": 390,
+      "route": "/jobs/job-qualification",
+      "errors": []
+    },
+    {
+      "viewport": "iphone-landscape",
+      "width": 844,
+      "height": 390,
+      "route": "/accounting",
+      "errors": []
+    },
+    {
+      "viewport": "desktop-1024",
+      "width": 1024,
+      "height": 768,
+      "route": "/customers",
+      "errors": []
+    },
+    {
+      "viewport": "desktop-1024",
+      "width": 1024,
+      "height": 768,
+      "route": "/jobs/job-qualification",
+      "errors": []
+    },
+    {
+      "viewport": "desktop-1024",
+      "width": 1024,
+      "height": 768,
+      "route": "/accounting",
+      "errors": []
+    },
+    {
+      "viewport": "desktop-1440",
+      "width": 1440,
+      "height": 1000,
+      "route": "/customers",
+      "errors": []
+    },
+    {
+      "viewport": "desktop-1440",
+      "width": 1440,
+      "height": 1000,
+      "route": "/jobs/job-qualification",
+      "errors": []
+    },
+    {
+      "viewport": "desktop-1440",
+      "width": 1440,
+      "height": 1000,
+      "route": "/accounting",
+      "errors": []
+    }
+  ],
+  "artifacts": [
+    {
+      "name": "mobile-navigation-customers",
+      "bytes": 610180,
+      "sha256": "959270b47baefbe43f7a6ed7f62fb68d6484592bb75fa70458c7bc9c84d41a57"
+    },
+    {
+      "name": "mobile-navigation-jobs-job-qualification",
+      "bytes": 606728,
+      "sha256": "9732e009cdfe52569e33a8f2ee4312d70768edbd139e276a7a9477083e1de5e3"
+    },
+    {
+      "name": "mobile-navigation-accounting",
+      "bytes": 603475,
+      "sha256": "2e35bfdbde3abe2781e296327cfda5d6e4777136c4e7ca8ff22d94bff2194704"
+    }
+  ],
+  "failures": 0,
+  "hosted_acceptance": false,
+  "protected_data_used": false
+}
