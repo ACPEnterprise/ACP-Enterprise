@@ -22,6 +22,14 @@ from app.payroll.accounting_controls import (
     PayrollAccountingControlProjection,
     project_payroll_run_accounting_control,
 )
+from app.payroll.accounting_finalization import PayrollAccountingFinalizationService
+from app.payroll.accounting_posting import (
+    DraftPayrollAccountingMapping,
+    DraftPayrollAccountingPolicy,
+    PayrollAccountingComponent,
+    PayrollAccountingPostingService,
+    PayrollRecognitionEvent,
+)
 from app.payroll.calculation import PayrollGrossCalculationEngine
 from app.payroll.calculation_authority import (
     build_federal_authority_inputs,
@@ -41,6 +49,7 @@ from app.payroll.models import (
     CompanyPayrollPolicyVersion,
     HistoricalPayrollImportRow,
     PayrollCalculationInputSnapshotRecord,
+    PayrollAccountingConsumptionRecord,
     PayrollGrossCalculationResultRecord,
     PayrollInputAuthorityVersion,
     PayrollPaperCheckEvidenceRecord,
@@ -58,10 +67,12 @@ from app.payroll.payment_release import (
     PaymentReleaseReviewDecision,
     PayrollPaymentReleaseService,
 )
+from app.payroll.paystatement import PayrollPayStatementService
 from app.payroll.permissions import PayrollPermission
 from app.payroll.run_finalization import (
     PayrollPopulationEvidence,
     PayrollRunDisposition,
+    PayrollRunMember,
     PayrollRunMemberInput,
     PayrollRunReviewDecision,
     PayrollRunService,
@@ -77,7 +88,17 @@ from app.payroll.tax_calculation import (
     PayrollTaxDeductionCalculationEngine,
     ProviderEnvironment,
 )
-from app.payroll.tax_finalization import PayrollTaxDeductionResultService
+from app.payroll.tax_finalization import (
+    PayrollTaxDeductionResultService,
+    TaxReviewDecision,
+)
+from app.accounting.models import Journal
+from app.accounting.posting.contracts import PostingSide
+from app.accounting.posting.rules import PostingRuleRegistry
+from app.accounting.posting.service import AutomatedPostingService
+from app.accounting.service import AccountingService
+from app.accounting.schemas import JournalTransition
+from app.platform.permissions.codes import AccountingPermission
 from app.platform.audit.service import AuditEntry, AuditService
 from app.platform.employees.models import Employee
 from app.platform.idempotency.models import MutationReceipt
@@ -107,6 +128,10 @@ Assemble = Annotated[
 Review = Annotated[
     AuthorizationContext, Depends(require_permission(PayrollPermission.RUN_REVIEW))
 ]
+TaxReview = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.TAX_RESULT_REVIEW)),
+]
 Approve = Annotated[
     AuthorizationContext, Depends(require_permission(PayrollPermission.RUN_APPROVE))
 ]
@@ -122,6 +147,10 @@ PaymentManage = Annotated[
     AuthorizationContext,
     Depends(require_permission(PayrollPermission.PAYMENT_INSTRUCTION_MANAGE)),
 ]
+StatementManage = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.STATEMENT_MANAGE)),
+]
 PaymentAssemble = Annotated[
     AuthorizationContext,
     Depends(require_permission(PayrollPermission.PAYMENT_RELEASE_ASSEMBLE)),
@@ -136,6 +165,38 @@ PaymentApprove = Annotated[
 ]
 AccountingRead = Annotated[
     AuthorizationContext, Depends(require_permission(PayrollPermission.ACCOUNTING_READ))
+]
+AccountingPolicyManage = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.ACCOUNTING_POLICY_MANAGE)),
+]
+AccountingPolicyApprove = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.ACCOUNTING_POLICY_APPROVE)),
+]
+AccountingMappingManage = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.ACCOUNTING_MAPPING_MANAGE)),
+]
+AccountingMappingApprove = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.ACCOUNTING_MAPPING_APPROVE)),
+]
+AccountingPrepare = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.ACCOUNTING_PREPARE)),
+]
+JournalPrepare = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(AccountingPermission.JOURNAL_PREPARE)),
+]
+FinanceApprove = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(AccountingPermission.FINANCE_APPROVE)),
+]
+JournalPost = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(AccountingPermission.JOURNAL_POST)),
 ]
 
 
@@ -161,6 +222,42 @@ class ReviewInput(BaseModel):
 class CalculateInput(BaseModel):
     idempotency_key: str = Field(min_length=1, max_length=255)
     expected_run_digest: str | None = Field(default=None, min_length=64, max_length=64)
+
+
+class AccountingPolicyInput(BaseModel):
+    policy_version: int = Field(ge=1)
+    recognition_event: PayrollRecognitionEvent
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    effective_start: date
+    effective_end: date | None = None
+    decision_evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class AccountingMappingInput(BaseModel):
+    mapping_version: int = Field(ge=1)
+    recognition_event: PayrollRecognitionEvent
+    component: PayrollAccountingComponent
+    posting_side: PostingSide
+    account_id: UUID
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    effective_start: date
+    effective_end: date | None = None
+    approval_evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class PayrollAccountingAccrualInput(BaseModel):
+    period_id: UUID
+    effective_date: date
+
+
+class TaxReviewDecisionInput(BaseModel):
+    reason_code: str = Field(min_length=1, max_length=120)
+    decision: str = Field(pattern="^(accepted|rejected)$")
+    safe_note: str | None = Field(default=None, max_length=500)
+
+
+class PayStatementCreateInput(BaseModel):
+    employee_id: UUID
 
 
 class PaperCheckIssueInput(BaseModel):
@@ -584,6 +681,191 @@ async def approve_payroll_policy(
         "version": value.policy_version,
         "lifecycle": value.lifecycle,
     }
+
+
+@router.post("/accounting/policy/draft")
+async def draft_payroll_accounting_policy(
+    payload: AccountingPolicyInput,
+    context: AccountingPolicyManage,
+    session: Session,
+) -> dict[str, object]:
+    value = await PayrollAccountingPostingService().create_policy(
+        session,
+        context=context,
+        draft=DraftPayrollAccountingPolicy(
+            policy_version=payload.policy_version,
+            recognition_event=payload.recognition_event,
+            currency=payload.currency,
+            effective_start=payload.effective_start,
+            effective_end=payload.effective_end,
+            decision_evidence_digest=payload.decision_evidence_digest,
+        ),
+    )
+    return {"id": str(value.id), "lifecycle": value.lifecycle}
+
+
+@router.post("/accounting/policy/{policy_id}/approve")
+async def approve_payroll_accounting_policy(
+    policy_id: UUID,
+    context: AccountingPolicyApprove,
+    session: Session,
+) -> dict[str, object]:
+    value = await PayrollAccountingPostingService().approve_policy(
+        session, context=context, policy_id=policy_id
+    )
+    return {"id": str(value.id), "lifecycle": value.lifecycle}
+
+
+@router.post("/accounting/mappings")
+async def create_payroll_accounting_mapping(
+    payload: AccountingMappingInput,
+    context: AccountingMappingManage,
+    session: Session,
+) -> dict[str, object]:
+    value = await PayrollAccountingPostingService().create_mapping(
+        session,
+        context=context,
+        draft=DraftPayrollAccountingMapping(
+            mapping_version=payload.mapping_version,
+            recognition_event=payload.recognition_event,
+            component=payload.component,
+            posting_side=payload.posting_side,
+            account_id=payload.account_id,
+            currency=payload.currency,
+            effective_start=payload.effective_start,
+            effective_end=payload.effective_end,
+            approval_evidence_digest=payload.approval_evidence_digest,
+        ),
+    )
+    return {
+        "id": str(value.id),
+        "mapping_digest": value.mapping_digest,
+        "lifecycle": value.lifecycle,
+    }
+
+
+@router.post("/accounting/mappings/{mapping_id}/approve")
+async def approve_payroll_accounting_mapping(
+    mapping_id: UUID,
+    context: AccountingMappingApprove,
+    session: Session,
+) -> dict[str, object]:
+    value = await PayrollAccountingPostingService().approve_mapping(
+        session, context=context, mapping_id=mapping_id
+    )
+    return {"id": str(value.id), "lifecycle": value.lifecycle}
+
+
+@router.post("/runs/{run_id}/accounting/accrual/prepare")
+async def prepare_payroll_accounting_accrual(
+    run_id: UUID,
+    payload: PayrollAccountingAccrualInput,
+    context: AccountingPrepare,
+    journal_context: JournalPrepare,
+    session: Session,
+) -> dict[str, object]:
+    """Prepare a governed payroll accrual journal for disposable qualification.
+
+    The caller must hold both Payroll accounting-preparation and native journal
+    preparation authority. Approval and posting remain separate endpoints and
+    identities; this route never posts or moves money.
+    """
+    candidate = await PayrollAccountingPostingService().prepare_accrual(
+        session,
+        context=context,
+        payroll_run_id=run_id,
+        effective_date=payload.effective_date,
+        period_id=payload.period_id,
+    )
+    consumption = await PayrollAccountingFinalizationService().persist_candidate(
+        session, context=context, candidate=candidate
+    )
+    journal = await AccountingService().create_journal(
+        session,
+        context=journal_context,
+        data=AutomatedPostingService._journal_create(
+            candidate.fact,
+            PostingRuleRegistry((candidate.posting_rule,)).resolve(candidate.fact),
+            payload.period_id,
+        ),
+    )
+    journal = await AccountingService().prepare_journal(
+        session,
+        context=journal_context,
+        journal_id=journal.id,
+        expected_version=journal.version,
+    )
+    consumption = await session.scalar(
+        select(PayrollAccountingConsumptionRecord)
+        .where(PayrollAccountingConsumptionRecord.id == consumption.id)
+        .with_for_update()
+    )
+    if consumption is None:
+        raise HTTPException(409, "Payroll accounting consumption disappeared")
+    consumption.journal_id = journal.id
+    consumption.journal_version = journal.version
+    await session.commit()
+    return {"run_id": str(run_id), "journal_id": str(journal.id), "status": journal.status}
+
+
+@router.post("/runs/{run_id}/accounting/accrual/approve")
+async def approve_payroll_accounting_accrual(
+    run_id: UUID,
+    context: FinanceApprove,
+    session: Session,
+) -> dict[str, object]:
+    consumption = await session.scalar(
+        select(PayrollAccountingConsumptionRecord).where(
+            PayrollAccountingConsumptionRecord.company_id == context.company.id,
+            PayrollAccountingConsumptionRecord.source_id == run_id,
+            PayrollAccountingConsumptionRecord.recognition_event == "payroll_accrual",
+            PayrollAccountingConsumptionRecord.lifecycle == "prepared",
+        )
+    )
+    if consumption is None or consumption.journal_id is None:
+        raise HTTPException(409, "Prepared payroll accrual is unavailable")
+    journal = await AccountingService().approve_journal(
+        session,
+        context=context,
+        journal_id=consumption.journal_id,
+        expected_version=consumption.journal_version or 1,
+        evidence_digest=consumption.source_digest,
+        reason="Approved synthetic payroll accrual qualification journal",
+    )
+    consumption.journal_version = journal.version
+    await session.commit()
+    return {"run_id": str(run_id), "journal_id": str(journal.id), "status": journal.status}
+
+
+@router.post("/runs/{run_id}/accounting/accrual/post")
+async def post_payroll_accounting_accrual(
+    run_id: UUID,
+    context: JournalPost,
+    session: Session,
+) -> dict[str, object]:
+    consumption = await session.scalar(
+        select(PayrollAccountingConsumptionRecord)
+        .where(
+            PayrollAccountingConsumptionRecord.company_id == context.company.id,
+            PayrollAccountingConsumptionRecord.source_id == run_id,
+            PayrollAccountingConsumptionRecord.recognition_event == "payroll_accrual",
+            PayrollAccountingConsumptionRecord.lifecycle == "prepared",
+        )
+        .with_for_update()
+    )
+    if consumption is None or consumption.journal_id is None:
+        raise HTTPException(409, "Approved payroll accrual is unavailable")
+    journal = await AccountingService().post_journal(
+        session,
+        context=context,
+        journal_id=consumption.journal_id,
+        expected_version=consumption.journal_version or 1,
+    )
+    consumption.lifecycle = "posted"
+    consumption.journal_version = journal.version
+    consumption.posted_at = journal.posted_at
+    await session.commit()
+    return {"run_id": str(run_id), "journal_id": str(journal.id), "status": journal.status}
 
 
 @router.post("/runs/assemble")
@@ -1113,6 +1395,31 @@ async def calculate_run(
             member.tax_result_id = persisted_tax.id
             member.tax_result_digest = persisted_tax.calculation_digest
             member.disposition = "ready"
+            # Calculation changes the durable member evidence from the
+            # pre-calculation pending state to the persisted gross/tax state.
+            # Reseal the membership digest over that exact post-calculation
+            # projection so the close-time integrity verifier can distinguish
+            # a legitimate transition from tampering.
+            member_projection = PayrollRunMember(
+                employee_id=member.employee_id,
+                disposition=PayrollRunDisposition.READY,
+                gross_result_id=member.gross_result_id,
+                gross_result_digest=member.gross_result_digest,
+                tax_result_id=member.tax_result_id,
+                tax_result_digest=member.tax_result_digest,
+                blocker_evidence_digest=member.blocker_evidence_digest,
+                disposition_authority_digest=member.disposition_authority_digest,
+                gross=persisted_tax.gross_pay,
+                employee_taxes=persisted_tax.employee_tax_total,
+                employee_deductions=persisted_tax.employee_deduction_total,
+                net_pay=persisted_tax.net_pay_candidate,
+                employer_contributions=persisted_tax.employer_contribution_total,
+                membership_digest="",
+                blocker_codes=tuple(member.blocker_codes),
+            )
+            member.membership_digest = canonical_digest(
+                member_projection.canonical_content()
+            )
         members = tuple(
             (
                 await session.scalars(
@@ -1123,6 +1430,111 @@ async def calculate_run(
                 )
             ).all()
         )
+
+    # A newly assembled run is digest-bound to its pending members. Native
+    # calculation fills those members with immutable gross and tax authorities,
+    # so reseal the run before recording the calculation snapshot and before
+    # review/close can verify it.
+    tax_ids = [item.tax_result_id for item in members if item.tax_result_id]
+    tax_rows = (
+        tuple(
+            (
+                await session.scalars(
+                    select(PayrollTaxDeductionResultRecord).where(
+                        PayrollTaxDeductionResultRecord.company_id
+                        == context.company.id,
+                        PayrollTaxDeductionResultRecord.id.in_(tax_ids),
+                    )
+                )
+            ).all()
+        )
+        if tax_ids
+        else ()
+    )
+    tax_by_id = {item.id: item for item in tax_rows}
+    member_projections = []
+    for member in sorted(members, key=lambda item: str(item.employee_id)):
+        tax = tax_by_id.get(member.tax_result_id) if member.tax_result_id else None
+        if member.disposition == PayrollRunDisposition.READY.value and tax is None:
+            raise HTTPException(
+                409,
+                {
+                    "code": "PAYROLL_CALCULATION_BLOCKED",
+                    "blockers": [f"MISSING_TAX_RESULT:{member.employee_id}"],
+                },
+            )
+        zero = Decimal("0.00")
+        member_projections.append(
+            PayrollRunMember(
+                employee_id=member.employee_id,
+                disposition=PayrollRunDisposition(member.disposition),
+                gross_result_id=member.gross_result_id,
+                gross_result_digest=member.gross_result_digest,
+                tax_result_id=member.tax_result_id,
+                tax_result_digest=member.tax_result_digest,
+                blocker_evidence_digest=member.blocker_evidence_digest,
+                disposition_authority_digest=member.disposition_authority_digest,
+                gross=tax.gross_pay if tax is not None else zero,
+                employee_taxes=tax.employee_tax_total if tax is not None else zero,
+                employee_deductions=(
+                    tax.employee_deduction_total if tax is not None else zero
+                ),
+                net_pay=tax.net_pay_candidate if tax is not None else zero,
+                employer_contributions=(
+                    tax.employer_contribution_total if tax is not None else zero
+                ),
+                membership_digest=member.membership_digest,
+                blocker_codes=tuple(member.blocker_codes),
+            )
+        )
+    ready_projections = [
+        item
+        for item in member_projections
+        if item.disposition is PayrollRunDisposition.READY
+    ]
+    run.aggregate_gross = sum(
+        (item.gross for item in ready_projections), Decimal("0.00")
+    )
+    run.aggregate_employee_taxes = sum(
+        (item.employee_taxes for item in ready_projections), Decimal("0.00")
+    )
+    run.aggregate_employee_deductions = sum(
+        (item.employee_deductions for item in ready_projections), Decimal("0.00")
+    )
+    run.aggregate_net_pay = sum(
+        (item.net_pay for item in ready_projections), Decimal("0.00")
+    )
+    run.aggregate_employer_contributions = sum(
+        (item.employer_contributions for item in ready_projections), Decimal("0.00")
+    )
+    supersedes_run_identity = None
+    if run.supersedes_run_id is not None:
+        supersedes_run_identity = await session.scalar(
+            select(PayrollRunRecord.run_identity).where(
+                PayrollRunRecord.id == run.supersedes_run_id
+            )
+        )
+    run_content = {
+        "company_id": str(run.company_id),
+        "pay_period_id": str(run.pay_period_id),
+        "schedule_definition_id": run.schedule_definition_id,
+        "schedule_version": run.schedule_version,
+        "assembly_version": run.assembly_version,
+        "population_identity": run.population_identity,
+        "population_digest": run.population_digest,
+        "currency": run.currency,
+        "members": tuple(item.canonical_content() for item in member_projections),
+        "aggregate_gross": str(run.aggregate_gross),
+        "aggregate_employee_taxes": str(run.aggregate_employee_taxes),
+        "aggregate_employee_deductions": str(run.aggregate_employee_deductions),
+        "aggregate_net_pay": str(run.aggregate_net_pay),
+        "aggregate_employer_contributions": str(
+            run.aggregate_employer_contributions
+        ),
+        "supersedes_run_identity": supersedes_run_identity,
+    }
+    run.run_digest = canonical_digest(run_content)
+    run.run_identity = f"payroll-run:{run.run_digest}"
 
     gross_ids = [
         item.gross_result_id for item in members if item.gross_result_id is not None
@@ -1283,6 +1695,103 @@ async def calculate_run(
         "run_digest": run.run_digest,
         "replay": "same immutable result references",
         "replayed": False,
+    }
+
+
+@router.post("/runs/{run_id}/pay-statements")
+async def create_pay_statement(
+    run_id: UUID,
+    payload: PayStatementCreateInput,
+    context: StatementManage,
+    session: Session,
+) -> dict[str, object]:
+    """Create immutable issued statement evidence from an approved run."""
+    try:
+        statement = await PayrollPayStatementService().create(
+            session,
+            context=context,
+            run_id=run_id,
+            employee_id=payload.employee_id,
+        )
+    except PayrollConflictError as error:
+        raise HTTPException(409, str(error)) from error
+    return {
+        "statement_id": statement.id,
+        "employee_id": statement.employee_id,
+        "pay_period_id": statement.pay_period_id,
+        "lifecycle": statement.lifecycle,
+        "digest": statement.statement_digest,
+    }
+
+
+@router.post("/pay-statements/{statement_id}/issue")
+async def issue_pay_statement(
+    statement_id: UUID,
+    context: StatementManage,
+    session: Session,
+) -> dict[str, object]:
+    """Transition created statement evidence to issued/readable status."""
+    try:
+        statement = await PayrollPayStatementService().issue(
+            session, context=context, statement_id=statement_id
+        )
+    except PayrollConflictError as error:
+        raise HTTPException(409, str(error)) from error
+    return {
+        "statement_id": statement.id,
+        "lifecycle": statement.lifecycle,
+        "digest": statement.statement_digest,
+    }
+
+
+@router.post("/tax-results/{result_id}/review")
+async def initiate_tax_result_review(
+    result_id: UUID,
+    payload: ReviewInput,
+    context: TaxReview,
+    session: Session,
+) -> dict[str, object]:
+    """Enter a persisted tax result into the governed review state."""
+    try:
+        record = await PayrollTaxDeductionResultService().initiate_review(
+            session,
+            context=context,
+            result_id=result_id,
+            reason_code=payload.reason_code,
+            safe_note=payload.safe_note,
+        )
+    except PayrollConflictError as error:
+        raise HTTPException(409, str(error)) from error
+    return {
+        "result_id": result_id,
+        "decision": record.decision,
+        "review_digest": record.review_digest,
+    }
+
+
+@router.post("/tax-results/{result_id}/review/decision")
+async def decide_tax_result_review(
+    result_id: UUID,
+    payload: TaxReviewDecisionInput,
+    context: TaxReview,
+    session: Session,
+) -> dict[str, object]:
+    """Accept or reject tax evidence before payment preparation."""
+    try:
+        record = await PayrollTaxDeductionResultService().decide_review(
+            session,
+            context=context,
+            result_id=result_id,
+            decision=TaxReviewDecision(payload.decision),
+            reason_code=payload.reason_code,
+            safe_note=payload.safe_note,
+        )
+    except PayrollConflictError as error:
+        raise HTTPException(409, str(error)) from error
+    return {
+        "result_id": result_id,
+        "decision": record.decision,
+        "review_digest": record.review_digest,
     }
 
 

@@ -44,17 +44,39 @@ OPERATOR_REQUIRED = frozenset(
     {
         "COMPANY_PAYROLL_RUN_ASSEMBLE",
         "COMPANY_PAYROLL_CALCULATION_EXECUTE",
+        "COMPANY_PAYROLL_CALCULATION_READ",
+        "COMPANY_PAYROLL_CALCULATION_REVIEW",
+        "COMPANY_PAYROLL_TAX_CALCULATION_EXECUTE",
         "COMPANY_PAYROLL_ADMISSION_REVIEW",
         "COMPANY_PAYROLL_PAYMENT_INSTRUCTION_MANAGE",
         "COMPANY_PAYROLL_STATEMENT_READ",
+        "COMPANY_PAYROLL_STATEMENT_MANAGE",
         "COMPANY_PAYROLL_POLICY_APPROVE",
         "COMPANY_PAYROLL_COMPENSATION_APPROVE",
         "COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE",
         "COMPANY_PAYROLL_DEDUCTION_AUTHORITY_APPROVE",
+        "COMPANY_PAYROLL_ACCOUNTING_POLICY_MANAGE",
+        "COMPANY_PAYROLL_ACCOUNTING_MAPPING_MANAGE",
+        "COMPANY_PAYROLL_ACCOUNTING_PREPARE",
+        "COMPANY_ACCOUNTING_JOURNAL_PREPARE",
     }
 )
-REVIEWER_REQUIRED = frozenset({"COMPANY_PAYROLL_RUN_REVIEW"})
-APPROVER_REQUIRED = frozenset({"COMPANY_PAYROLL_RUN_APPROVE"})
+REVIEWER_REQUIRED = frozenset(
+    {
+        "COMPANY_PAYROLL_RUN_REVIEW",
+        "COMPANY_PAYROLL_TAX_RESULT_REVIEW",
+        "COMPANY_PAYROLL_ACCOUNTING_POLICY_APPROVE",
+        "COMPANY_PAYROLL_ACCOUNTING_MAPPING_APPROVE",
+        "COMPANY_ACCOUNTING_FINANCE_APPROVE",
+    }
+)
+APPROVER_REQUIRED = frozenset(
+    {
+        "COMPANY_PAYROLL_RUN_APPROVE",
+        "COMPANY_PAYROLL_RUN_READ",
+        "COMPANY_ACCOUNTING_JOURNAL_POST",
+    }
+)
 PROHIBITED_PERMISSIONS = frozenset(
     {
         "COMPANY_PAYROLL_PAYMENT_EXECUTION_AUTHORIZE",
@@ -510,6 +532,14 @@ class QualificationProbe(Protocol):
         self, *, run_id: str, cycle: int, cutoff_at: datetime
     ) -> AccountingProbeResult: ...
 
+    async def prepare_accounting(
+        self,
+        *,
+        run_id: str,
+        period_id: str,
+        effective_date: date,
+    ) -> None: ...
+
     async def historical_reconciliation(
         self, *, run_id: str, cycle: int
     ) -> HistoricalProbeResult: ...
@@ -576,6 +606,7 @@ class CyclePlan:
     pay_date: date
     employee_ids: tuple[str, ...]
     currency: str = "USD"
+    accounting_period_id: str | None = None
 
     def validate(self) -> None:
         if self.period_end - self.period_start != timedelta(days=6):
@@ -590,6 +621,8 @@ class CyclePlan:
             )
         try:
             UUID(self.pay_period_id)
+            if self.accounting_period_id is not None:
+                UUID(self.accounting_period_id)
             for employee_id in self.employee_ids:
                 UUID(employee_id)
         except ValueError as error:
@@ -632,6 +665,7 @@ class DisposablePayrollEnvironment:
     actors: PayrollActors
     actor_employee_ids: tuple[str, str, str]
     plans: tuple[CyclePlan, ...]
+    accounting_period_id: str | None
     _clients: tuple[httpx.AsyncClient, ...]
 
     async def aclose(self) -> None:
@@ -795,6 +829,11 @@ class DisposablePayrollActorProvisioner:
                 period_start=period_start,
                 approver=adapters["operator"],
             )
+            accounting_period_id = await self._prepare_synthetic_accounting_authorities(
+                period_start=period_start,
+                operator=adapters["operator"],
+                reviewer=adapters["reviewer"],
+            )
             plans: list[CyclePlan] = []
             for offset in range(6):
                 start = period_start + timedelta(days=offset * 7)
@@ -824,6 +863,7 @@ class DisposablePayrollActorProvisioner:
                     period_end=end,
                     pay_date=end + timedelta(days=3),
                     employee_ids=subjects,
+                    accounting_period_id=accounting_period_id,
                 )
                 plan.validate()
                 plans.append(plan)
@@ -836,11 +876,156 @@ class DisposablePayrollActorProvisioner:
                 actors=actors,
                 actor_employee_ids=(employee_ids[0], employee_ids[1], employee_ids[2]),
                 plans=tuple(plans),
+                accounting_period_id=accounting_period_id,
                 _clients=tuple(created),
             )
         except Exception:
             await asyncio.gather(*(client.aclose() for client in created))
             raise
+
+    async def _prepare_synthetic_accounting_authorities(
+        self,
+        *,
+        period_start: date,
+        operator: HttpxAuthenticatedPayrollClient,
+        reviewer: HttpxAuthenticatedPayrollClient,
+    ) -> str | None:
+        """Create disposable native Accounting authority through its APIs.
+
+        The six-cycle runtime must prove the Payroll-to-GL bridge against real
+        posted journals.  This setup is synthetic and isolated; it never runs
+        against Beta or an external provider.  Lightweight contract doubles
+        retain compatibility by returning 404 from the Accounting surface.
+        """
+        chart_response = await self._owner.request(
+            "POST",
+            "/api/v1/accounting/charts",
+            json={
+                "name": "Synthetic Payroll Qualification Chart",
+                "currency": "USD",
+                "accounting_basis": "accrual",
+                "source_checksum": "a" * 64,
+                "effective_at": f"{period_start.isoformat()}T00:00:00+00:00",
+            },
+        )
+        chart_status = chart_response.status_code
+        try:
+            chart_body: object = chart_response.json()
+        except ValueError as error:
+            raise ExecutionFailure("synthetic Accounting chart response was invalid") from error
+        if chart_status == 404:
+            return None
+        if chart_status not in {200, 201} or not isinstance(chart_body, dict):
+            raise ExecutionFailure("synthetic Accounting chart setup failed")
+        chart_id = chart_body.get("id")
+        if not chart_id:
+            raise ExecutionFailure("synthetic Accounting chart omitted identity")
+        account_specs = (
+            ("SYN-PAY-GROSS", "Synthetic gross wages", "expense", "debit"),
+            ("SYN-PAY-WITHHOLD", "Synthetic employee withholding", "liability", "credit"),
+            ("SYN-PAY-DEDUCT", "Synthetic employee deductions", "liability", "credit"),
+            ("SYN-PAY-EMPLOYER", "Synthetic employer payroll expense", "expense", "debit"),
+            ("SYN-PAY-EMPLOYER-LIAB", "Synthetic employer payroll liability", "liability", "credit"),
+            ("SYN-PAY-NET", "Synthetic net pay payable", "liability", "credit"),
+        )
+        account_ids: dict[str, str] = {}
+        for code, name, classification, _side in account_specs:
+            response = await self._owner.request(
+                "POST",
+                "/api/v1/accounting/accounts",
+                json={
+                    "chart_version_id": chart_id,
+                    "code": code,
+                    "name": name,
+                    "classification": classification,
+                    "normal_balance": "debit" if classification == "expense" else "credit",
+                    "effective_from": period_start.isoformat(),
+                    "source_system": "synthetic-qualification",
+                    "source_company_id": str(self._company_id),
+                    "source_account_id": code,
+                    "source_code": code,
+                    "source_type": "synthetic_payroll_qualification",
+                    "source_subtype": None,
+                    "source_checksum": _digest({"code": code, "chart": str(chart_id)}),
+                },
+            )
+            status = response.status_code
+            try:
+                body: object = response.json()
+            except ValueError as error:
+                raise ExecutionFailure("synthetic Accounting account response was invalid") from error
+            if status not in {200, 201} or not isinstance(body, dict) or not body.get("id"):
+                raise ExecutionFailure("synthetic Accounting account setup failed")
+            account_ids[code] = str(body["id"])
+        period_response = await self._owner.request(
+            "POST",
+            "/api/v1/accounting/periods",
+            json={
+                "name": "Synthetic Payroll Qualification 2026",
+                "start_date": period_start.isoformat(),
+                "end_date": (period_start + timedelta(days=55)).isoformat(),
+            },
+        )
+        period_status = period_response.status_code
+        try:
+            period_body: object = period_response.json()
+        except ValueError as error:
+            raise ExecutionFailure("synthetic Accounting period response was invalid") from error
+        if period_status not in {200, 201} or not isinstance(period_body, dict) or not period_body.get("id"):
+            raise ExecutionFailure("synthetic Accounting period setup failed")
+        period_id = str(period_body["id"])
+        digest = _digest({"company": str(self._company_id), "period": period_id})
+        policy_status, policy_body = await operator.request(
+            "POST",
+            "/api/v1/payroll/operator/accounting/policy/draft",
+            json_body={
+                "policy_version": 1,
+                "recognition_event": "payroll_accrual",
+                "currency": "USD",
+                "effective_start": period_start.isoformat(),
+                "decision_evidence_digest": digest,
+            },
+        )
+        if policy_status not in {200, 201} or not isinstance(policy_body, dict) or not policy_body.get("id"):
+            raise ExecutionFailure("synthetic Payroll Accounting policy setup failed")
+        status, _ = await reviewer.request(
+            "POST",
+            f"/api/v1/payroll/operator/accounting/policy/{policy_body['id']}/approve",
+        )
+        if status not in {200, 201}:
+            raise ExecutionFailure("synthetic Payroll Accounting policy approval failed")
+        mappings = (
+            ("gross_wages", "SYN-PAY-GROSS", "debit"),
+            ("employee_tax_withholding", "SYN-PAY-WITHHOLD", "credit"),
+            ("employee_deduction_payable", "SYN-PAY-DEDUCT", "credit"),
+            ("employer_contribution_expense", "SYN-PAY-EMPLOYER", "debit"),
+            ("employer_contribution_liability", "SYN-PAY-EMPLOYER-LIAB", "credit"),
+            ("net_pay_payable", "SYN-PAY-NET", "credit"),
+        )
+        for component, code, side in mappings:
+            status, body = await operator.request(
+                "POST",
+                "/api/v1/payroll/operator/accounting/mappings",
+                json_body={
+                    "mapping_version": 1,
+                    "recognition_event": "payroll_accrual",
+                    "component": component,
+                    "posting_side": side,
+                    "account_id": account_ids[code],
+                    "currency": "USD",
+                    "effective_start": period_start.isoformat(),
+                    "approval_evidence_digest": digest,
+                },
+            )
+            if status not in {200, 201} or not isinstance(body, dict) or not body.get("id"):
+                raise ExecutionFailure("synthetic Payroll Accounting mapping setup failed")
+            status, _ = await reviewer.request(
+                "POST",
+                f"/api/v1/payroll/operator/accounting/mappings/{body['id']}/approve",
+            )
+            if status not in {200, 201}:
+                raise ExecutionFailure("synthetic Payroll Accounting mapping approval failed")
+        return period_id
 
     async def _prepare_synthetic_approved_time(
         self, *, plans: Sequence[CyclePlan]
@@ -1020,7 +1205,12 @@ class DisposablePayrollActorProvisioner:
                     "policy_version": 1,
                     "effective_start": period_start.isoformat(),
                     "pay_frequency": "weekly",
-                    "schedule_definition_id": "synthetic-weekly-saturday-friday",
+                    # The supported pay-period endpoint assigns the canonical
+                    # weekly schedule identity ``office.weekly.v1``.  Bind the
+                    # disposable policy to that persisted authority instead of
+                    # inventing a second schedule identifier; calculation must
+                    # fail closed on any mismatch.
+                    "schedule_definition_id": "office.weekly.v1",
                     "schedule_version": 1,
                     "regular_earning_categories": ["regular_wages"],
                     "overtime": {
@@ -1145,6 +1335,11 @@ class HttpEnvironmentQualificationProbe:
         self._clients = dict(clients)
         self._operator = operator
         self._controls = dict(control_results)
+        remaining = sorted(
+            actor_id for actor_id in self._clients if actor_id != operator.actor_id
+        )
+        self._reviewer_actor_id = remaining[0] if len(remaining) > 0 else None
+        self._approver_actor_id = remaining[1] if len(remaining) > 1 else None
 
     async def capabilities(self, *, actor_id: str) -> CapabilitySnapshot:
         client = self._clients.get(actor_id)
@@ -1234,6 +1429,41 @@ class HttpEnvironmentQualificationProbe:
             raise ExecutionFailure(
                 "native accounting control API lacks employee financial rows required by six-cycle evidence"
             ) from error
+
+    async def prepare_accounting(
+        self,
+        *,
+        run_id: str,
+        period_id: str,
+        effective_date: date,
+    ) -> None:
+        if self._reviewer_actor_id is None or self._approver_actor_id is None:
+            raise ExecutionFailure(
+                "accounting qualification requires distinct reviewer and approver clients"
+            )
+        status, body = await self._operator.request(
+            "POST",
+            f"/api/v1/payroll/operator/runs/{run_id}/accounting/accrual/prepare",
+            json_body={"period_id": period_id, "effective_date": effective_date.isoformat()},
+        )
+        if status not in {200, 201} or not isinstance(body, dict) or not body.get("journal_id"):
+            raise ExecutionFailure("native Payroll Accounting accrual preparation failed")
+        status, body = await self._clients[self._reviewer_actor_id].request(
+            "POST",
+            f"/api/v1/payroll/operator/runs/{run_id}/accounting/accrual/approve",
+        )
+        if status not in {200, 201} or not isinstance(body, dict) or body.get("status") != "approved":
+            raise ExecutionFailure(
+                f"native Payroll Accounting accrual approval failed status={status} detail={body if isinstance(body, dict) else 'non-object'}"
+            )
+        status, body = await self._clients[self._approver_actor_id].request(
+            "POST",
+            f"/api/v1/payroll/operator/runs/{run_id}/accounting/accrual/post",
+        )
+        if status not in {200, 201} or not isinstance(body, dict) or body.get("status") != "posted":
+            raise ExecutionFailure(
+                f"native Payroll Accounting accrual posting failed status={status} detail={body if isinstance(body, dict) else 'non-object'}"
+            )
 
     async def historical_reconciliation(
         self, *, run_id: str, cycle: int
@@ -1525,6 +1755,42 @@ async def execute_cycle(
         for item in calculations
     ):
         raise ExecutionFailure("calculation response conflicts with assembled run")
+    calculation_members = [
+        item
+        for calculation in calculations
+        if isinstance(calculation.get("members"), list)
+        for item in calculation["members"]
+        if isinstance(item, dict)
+    ]
+    tax_result_ids = sorted(
+        {
+            str(item.get("tax_result_id"))
+            for item in calculation_members
+            if item.get("tax_result_id")
+        }
+    )
+    for tax_result_id in tax_result_ids:
+        await _success(
+            actors.reviewer,
+            "POST",
+            f"/api/v1/payroll/operator/tax-results/{tax_result_id}/review",
+            body={"reason_code": reason},
+        )
+        tax_decision = _object(
+            await _success(
+                actors.reviewer,
+                "POST",
+                f"/api/v1/payroll/operator/tax-results/{tax_result_id}/review/decision",
+                body={"reason_code": reason, "decision": "accepted"},
+            ),
+            "tax result review decision",
+        )
+        _required(
+            tax_decision,
+            "decision",
+            "accepted",
+            "tax result review decision",
+        )
     stages["calculate"] = _evidence(
         {"run_id": run_id, "run_digest": run_digest, "replay_states": [False, True]},
         clock=clock,
@@ -1609,6 +1875,33 @@ async def execute_cycle(
         ordinal=5,
     )
 
+    statement_employee_ids = sorted(
+        {str(item["employee_id"]) for item in calculation_members if item.get("employee_id")}
+    )
+    for employee_id in statement_employee_ids:
+        statement = _object(
+            await _success(
+                actors.operator,
+                "POST",
+                f"/api/v1/payroll/operator/runs/{run_id}/pay-statements",
+                body={"employee_id": employee_id},
+            ),
+            "pay statement create",
+        )
+        statement_id = statement.get("statement_id")
+        if not statement_id:
+            raise ExecutionFailure("pay statement creation omitted identity")
+        issued_statement = _object(
+            await _success(
+                actors.operator,
+                "POST",
+                f"/api/v1/payroll/operator/pay-statements/{statement_id}/issue",
+            ),
+            "pay statement issue",
+        )
+        if issued_statement.get("lifecycle") != "issued":
+            raise ExecutionFailure("pay statement did not reach issued lifecycle")
+
     issued: list[dict[str, Any]] = []
     for position, employee_id in enumerate(plan.employee_ids, start=1):
         value = _object(
@@ -1675,6 +1968,17 @@ async def execute_cycle(
     accounting_cutoff = datetime.combine(
         plan.pay_date, datetime.max.time(), tzinfo=timezone.utc
     )
+    if plan.accounting_period_id is not None:
+        prepare_accounting = getattr(probe, "prepare_accounting", None)
+        if prepare_accounting is None:
+            raise ExecutionFailure(
+                "accounting qualification probe cannot post native accrual evidence"
+            )
+        await prepare_accounting(
+            run_id=run_id,
+            period_id=plan.accounting_period_id,
+            effective_date=plan.pay_date,
+        )
     accounting = (
         await probe.accounting(
             run_id=run_id,
