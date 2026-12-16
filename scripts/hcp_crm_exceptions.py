@@ -92,6 +92,8 @@ class Exceptions:
                 "first_name",
                 "last_name",
                 "company",
+                "company_name",
+                "customer_number",
                 "display_name",
                 "mobile_number",
                 "work_number",
@@ -99,17 +101,21 @@ class Exceptions:
                 "email",
                 "phone",
             )
-            self.contacts[acq, key] = {
-                k: str(row[k]).strip().casefold() for k in fields if row.get(k)
-            }
+            self.contacts[acq, key] = {k: row[k] for k in fields if row.get(k)}
             for address in row.get("addresses") or []:
                 if address.get("id"):
                     self.addresses[acq, address["id"]].setdefault(key, ref)
             if now:
                 for field, value in self.contacts[acq, key].items():
+                    value = str(value).strip().casefold()
                     if field == "email" and "@" in value:
                         self.candidates["email", value].add(key)
-                    elif field.endswith("_number") or field == "phone":
+                    elif field in (
+                        "mobile_number",
+                        "home_number",
+                        "work_number",
+                        "phone",
+                    ):
                         digits = "".join(c for c in value if c.isdecimal())
                         if len(digits) == 11 and digits.startswith("1"):
                             digits = digits[1:]
@@ -197,13 +203,26 @@ def build(earlier, current):
     issues = Exceptions()
     receipt = source.stage(earlier, current, observe=issues.observe)
     cases = issues.finish()
+    counts = Counter(row["reason"] for row in cases)
+    controls = receipt["counts"]
+    for code, fields in {
+        "CONTACT_CHANGED": ["changed_contacts"],
+        "MISSING_CURRENT_CUSTOMER": ["earlier_customers"],
+        "INVOICE_JOB_MISSING": ["invoices_without_job", "earlier_invoices_without_job"],
+        "INVOICE_PARENT_CHANGED": ["held_invoice_parents"],
+        "APPOINTMENT_LOOKUP_FAILED": ["failed_direct", "failed_retry"],
+    }.items():
+        source.require(
+            counts[code] == sum(controls.get(field, 0) for field in fields),
+            "exception control mismatch",
+        )
     return {
         "contract": "twelvehats.crm.source-exceptions/v1",
         "source": receipt,
         "recipients": ["Beacon", "Luminary", "LIA"],
         "scope": "All County",
         "mutation_authority": "none",
-        "counts": dict(Counter(row["reason"] for row in cases)),
+        "counts": dict(counts),
         "cases": cases,
     }
 
