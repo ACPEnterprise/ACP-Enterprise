@@ -152,7 +152,8 @@ not duplicate or preempt the source owner.
   recomputes four native reports to zero unexplained variance. Its receipt marks
   the fixture synthetic and never claims All County operational acceptance.
 - Published harness successor
-  `5789d040ef113a8877abcb7645d0e8f65d9f0722` supersedes
+  `66bd5aeb7d2a62c89f4ad3615b49525b8185e644` supersedes
+  `5789d040ef113a8877abcb7645d0e8f65d9f0722` and
   `40753914fbf2ee0d7a3e8ca8e579922ac15fc3cd` and extends
   `ACCOUNTING_ACCEPTANCE=true` in
   `frontend/tests/real-browser-workflow.mjs`. The mode checks rendered operator
@@ -162,13 +163,20 @@ not duplicate or preempt the source owner.
   reconciliation, debit, and credit evidence; Balance Sheet must expose asset,
   liability, and total evidence; Profit & Loss must expose revenue, expense,
   net-income, and integrity evidence. Before Chromium starts, the harness
-  requires a healthy non-production `/backend-health` response whose exact
-  40-character Git SHA matches `OM2B_SERVING_SHA`; every rendered pathname and
-  query scope must also match the requested route. Node syntax validation
-  passes. Execute it in Laptop Master's qualified Chromium runtime with the
-  mode-0600 synthetic credential and accounting receipt files; this managed
-  host did not expose a Chrome debugging endpoint, so authenticated rendered
-  acceptance remains pending and is not inferred from the harness checks.
+  requires a canonical healthy non-production `/backend-health` response whose
+  exact 40-character Git SHA matches `OM2B_SERVING_SHA`, the API fixture
+  receipt, and the isolated accounting authorization. The Company and Branch
+  must agree across authorization and receipt, the browser selects and verifies
+  that Company, each financial report explicitly carries the receipt Branch,
+  and every final rendered pathname and query scope must match the requested
+  route. The API fixture generator now seals the same runtime identity and
+  verifies it again during fresh-session readback. Seventeen focused browser
+  contract and Financial Reports tests pass, along with Python identity checks,
+  shell and Node syntax, lint, and diff checks. Execute it in Laptop Master's
+  qualified Chromium runtime with the mode-0600 synthetic credential and
+  accounting receipt files; this managed host did not expose a Chrome debugging
+  endpoint, so authenticated rendered acceptance remains pending and is not
+  inferred from the harness checks.
 - Accounts Payable publishes bounded, deterministic, Company-scoped vendor and
   mapping readback plus Branch-scoped bill readback. The operator interface now
   supports vendor and mapping setup, source-backed draft entry, submission,
