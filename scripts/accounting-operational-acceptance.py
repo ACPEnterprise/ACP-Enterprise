@@ -68,10 +68,11 @@ def call(
     if status not in expected:
         detail = value.get("detail") if isinstance(value, dict) else None
         safe_code = detail.get("code") if isinstance(detail, dict) else None
+        safe_message = detail.get("message") if isinstance(detail, dict) else None
         recovery = detail.get("recovery") if isinstance(detail, dict) else None
         raise AcceptanceFailure(
             f"unexpected status {status}: {method} {path}; "
-            f"code={safe_code}; recovery={recovery}"
+            f"code={safe_code}; message={safe_message}; recovery={recovery}"
         )
     return status, value
 
@@ -1260,6 +1261,7 @@ def main() -> int:
                 "opening_balance_provenance": {
                     "fixture": "synthetic_disposable",
                     "external_provider": False,
+                    "currency": "USD",
                 },
             },
         )
@@ -1376,9 +1378,20 @@ def main() -> int:
             branch_id=branch_id,
             body={
                 **reconciliation_request,
-                "book_balance": reconciliation_preview["book_balance"],
-                "cleared_total": reconciliation_preview["cleared_total"],
-                "outstanding_total": reconciliation_preview["outstanding_total"],
+                # The API reports database-scale decimals (for example
+                # ``50.0000``), while preparation deliberately rejects input
+                # precision beyond cents. Submit the same values at the
+                # operator-facing monetary precision instead of reflecting
+                # storage scale back into the write contract.
+                "book_balance": format(
+                    decimal(reconciliation_preview["book_balance"]), ".2f"
+                ),
+                "cleared_total": format(
+                    decimal(reconciliation_preview["cleared_total"]), ".2f"
+                ),
+                "outstanding_total": format(
+                    decimal(reconciliation_preview["outstanding_total"]), ".2f"
+                ),
                 "outstanding_items": [],
                 "source_evidence": {
                     "source_digest": digest(str(import_request["statement_identity"])),
