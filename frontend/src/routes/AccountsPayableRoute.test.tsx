@@ -92,10 +92,10 @@ describe("AccountsPayableRoute", () => {
 
   it("renders source-backed bill readback and distinct approval action", async () => {
     render(<AccountsPayableRoute />);
-    expect(screen.getByText("BILL-000001")).toBeVisible();
+    expect(screen.getByText(/BILL-000001/)).toBeVisible();
     expect(screen.getByText("INV-100")).toBeVisible();
     expect(screen.getByText("125.25 USD")).toBeVisible();
-    fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+    fireEvent.click(screen.getByRole("button", { name: "Approve bill" }));
     await waitFor(() => expect(approveBill).toHaveBeenCalledWith(expect.objectContaining({ id: "bill-1", version: 2 })));
     expect(screen.getByText(/No disbursement or money movement occurred/)).toBeVisible();
   });
@@ -103,7 +103,7 @@ describe("AccountsPayableRoute", () => {
   it("does not expose approval to a preparer without approval authority", () => {
     permissions.delete("COMPANY_ACCOUNTS_PAYABLE_BILL_APPROVE");
     render(<AccountsPayableRoute />);
-    expect(screen.queryByRole("button", { name: "Approve" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve bill" })).not.toBeInTheDocument();
     expect(screen.getByText("No action")).toBeVisible();
     expect(screen.queryByText("Create account mapping")).not.toBeInTheDocument();
     expect(screen.getByText("Enter vendor bill")).toBeVisible();

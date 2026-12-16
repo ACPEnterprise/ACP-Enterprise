@@ -8,6 +8,11 @@ import { PayrollRoute } from "./PayrollRoute";
 let permissions = new Set<string>();
 const apMocks = vi.hoisted(() => ({
   aging: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
+  vendors: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
+  mappings: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
+  bills: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
+  submitBill: vi.fn(),
+  approveBill: vi.fn(),
   matchWorkbench: vi.fn((props: { canReview: boolean }) =>
     props.canReview ? "Review matching evidence" : "Read-only matching evidence"),
 }));
@@ -74,15 +79,15 @@ vi.mock("../hooks/useWorkdayTime", () => ({
 }));
 vi.mock("../hooks/useAccountsPayable", () => ({
   useAPAging: apMocks.aging,
-  useAPVendors: () => ({ isPending: false, isError: false, data: [] }),
-  useAPMappings: () => ({ isPending: false, isError: false, data: [] }),
-  useAPBills: () => ({ isPending: false, isError: false, data: [] }),
+  useAPVendors: apMocks.vendors,
+  useAPMappings: apMocks.mappings,
+  useAPBills: apMocks.bills,
   useAPMutations: () => ({
     createVendor: { mutateAsync: vi.fn(), isPending: false },
     createMapping: { mutateAsync: vi.fn(), isPending: false },
     createBill: { mutateAsync: vi.fn(), isPending: false },
-    submitBill: { mutateAsync: vi.fn(), isPending: false },
-    approveBill: { mutateAsync: vi.fn(), isPending: false },
+    submitBill: { mutateAsync: apMocks.submitBill, isPending: false },
+    approveBill: { mutateAsync: apMocks.approveBill, isPending: false },
     createCredit: { mutateAsync: vi.fn(), isPending: false },
     applyCredit: { mutateAsync: vi.fn(), isPending: false },
     recordDisbursement: { mutateAsync: vi.fn(), isPending: false },
