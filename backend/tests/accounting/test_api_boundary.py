@@ -96,6 +96,22 @@ def test_accounting_api_is_company_authenticated_and_bounded() -> None:
     assert all(route.path.startswith("/api/v1/accounting") for route in router.routes)
 
 
+def test_journal_approval_requires_finance_approval_not_posting_authority() -> None:
+    route = next(
+        item
+        for item in router.routes
+        if item.path == "/api/v1/accounting/journals/{journal_id}/approve"
+    )
+    context_dependency = next(
+        item for item in route.dependant.dependencies if item.name == "context"
+    )
+    closure = context_dependency.call.__closure__
+    assert closure is not None
+    assert [cell.cell_contents for cell in closure] == [
+        AccountingPermission.FINANCE_APPROVE
+    ]
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "permissions",

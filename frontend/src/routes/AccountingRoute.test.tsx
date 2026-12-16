@@ -21,6 +21,7 @@ describe("AccountingRoute", () => {
     permissions = new Set([
       "COMPANY_ACCOUNTING_READ",
       "COMPANY_ACCOUNTING_JOURNAL_PREPARE",
+      "COMPANY_ACCOUNTING_FINANCE_APPROVE",
       "COMPANY_ACCOUNTING_JOURNAL_POST",
       "COMPANY_ACCOUNTING_PERIOD_MANAGE",
     ]);
@@ -124,5 +125,36 @@ describe("AccountingRoute", () => {
     expect(
       screen.getByText(/not authorized to use Accounting/i),
     ).toBeInTheDocument();
+  });
+
+  it("keeps finance approval distinct from journal posting", () => {
+    permissions = new Set([
+      "COMPANY_ACCOUNTING_READ",
+      "COMPANY_ACCOUNTING_FINANCE_APPROVE",
+    ]);
+    vi.mocked(hooks.useAccountingJournals).mockReturnValue(
+      query([
+        {
+          id: "journal-1",
+          effective_date: "2026-11-15",
+          description: "Synthetic prepared journal",
+          source_system: "qualification",
+          source_type: "manual",
+          source_identity: "source-1",
+          total_debits: "25.00",
+          total_credits: "25.00",
+          status: "prepared",
+          source_digest: "a".repeat(64),
+          lines: [],
+        },
+      ]) as never,
+    );
+    render(
+      <MemoryRouter>
+        <AccountingRoute />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("button", { name: "Approve" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Post" })).not.toBeInTheDocument();
   });
 });

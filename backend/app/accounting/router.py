@@ -84,6 +84,10 @@ PrepareContext = Annotated[
 PostContext = Annotated[
     AuthorizationContext, Depends(require_permission(AccountingPermission.JOURNAL_POST))
 ]
+FinanceApproveContext = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(AccountingPermission.FINANCE_APPROVE)),
+]
 PeriodContext = Annotated[
     AuthorizationContext,
     Depends(require_permission(AccountingPermission.PERIOD_MANAGE)),
@@ -551,7 +555,7 @@ async def prepare_journal(
 async def approve_journal(
     journal_id: UUID,
     data: JournalApprove,
-    context: PostContext,
+    context: FinanceApproveContext,
     session: DatabaseSession,
 ) -> JournalResponse:
     try:
