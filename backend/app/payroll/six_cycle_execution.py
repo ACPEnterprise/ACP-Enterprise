@@ -823,13 +823,48 @@ class DisposablePayrollActorProvisioner:
             policy_document = await self._owner_json(
                 "GET", "/api/v1/payroll/operator/policy"
             )
+            campaign_end = period_start + timedelta(days=41)
+            versions = (
+                policy_document.get("versions", [])
+                if isinstance(policy_document, dict)
+                else []
+            )
+            covering_policy = next(
+                (
+                    item
+                    for item in versions
+                    if isinstance(item, dict)
+                    and item.get("lifecycle") == "approved"
+                    and date.fromisoformat(str(item.get("effective_start")))
+                    <= period_start
+                    and (
+                        item.get("effective_end") is None
+                        or date.fromisoformat(str(item["effective_end"])) >= campaign_end
+                    )
+                ),
+                None,
+            )
             configured_policy = (
                 policy_document.get("policy")
                 if isinstance(policy_document, dict)
                 else None
             )
-            if isinstance(configured_policy, dict) and configured_policy.get("id"):
-                _uuid(str(configured_policy["id"]), "configured policy")
+            if covering_policy is None and isinstance(configured_policy, dict):
+                configured_start_value = configured_policy.get("effective_start")
+                configured_end_value = configured_policy.get("effective_end")
+                if configured_start_value is not None:
+                    configured_start = date.fromisoformat(str(configured_start_value))
+                    configured_end = (
+                        date.fromisoformat(str(configured_end_value))
+                        if configured_end_value is not None
+                        else None
+                    )
+                    if configured_start <= period_start and (
+                        configured_end is None or configured_end >= campaign_end
+                    ):
+                        covering_policy = configured_policy
+            if covering_policy is not None:
+                _uuid(str(covering_policy["id"]), "configured policy")
             else:
                 drafts = (
                     policy_document.get("drafts", [])
@@ -841,20 +876,45 @@ class DisposablePayrollActorProvisioner:
                         item
                         for item in drafts
                         if isinstance(item, dict)
-                        and item.get("version") == 1
+                        and item.get("version")
                         and item.get("effective_start") == period_start.isoformat()
                         and item.get("id")
                     ),
                     None,
                 )
                 if reusable_draft is None:
+                    next_version = max(
+                        (
+                            int(item["version"])
+                            for item in versions
+                            if isinstance(item, dict)
+                            and isinstance(item.get("version"), int)
+                        ),
+                        default=(
+                            int(configured_policy.get("version", 0))
+                            if isinstance(configured_policy, dict)
+                            else 0
+                        ),
+                    ) + 1
+                    effective_end = campaign_end
+                    if isinstance(configured_policy, dict) and configured_policy.get(
+                        "effective_start"
+                    ):
+                        configured_start = date.fromisoformat(
+                            str(configured_policy["effective_start"])
+                        )
+                        if configured_start > period_start:
+                            effective_end = min(
+                                effective_end, configured_start - timedelta(days=1)
+                            )
                     policy = await governed(
                         operator,
                         "POST",
                         "/api/v1/payroll/operator/policy/draft",
                         {
-                            "policy_version": 1,
+                            "policy_version": next_version,
                             "effective_start": period_start.isoformat(),
+                            "effective_end": effective_end.isoformat(),
                             "pay_frequency": "weekly",
                             "schedule_definition_id": "office.weekly.v1",
                             "schedule_version": 1,

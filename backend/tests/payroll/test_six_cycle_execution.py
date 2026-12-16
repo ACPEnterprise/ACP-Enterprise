@@ -715,6 +715,9 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
         assert requested_permissions[1] == REVIEWER_REQUIRED
         assert requested_permissions[2] >= APPROVER_REQUIRED
         assert policy_drafts[0]["schedule_definition_id"] == "office.weekly.v1"
+        assert policy_drafts[0]["policy_version"] == 1
+        assert policy_drafts[0]["effective_start"] == "2026-12-14"
+        assert policy_drafts[0]["effective_end"] == "2027-01-24"
         assert set(tax_filing_statuses) == {
             "single_or_married_filing_separately"
         }

@@ -376,6 +376,18 @@ async def payroll_policy(context: PolicyRead, session: Session) -> dict[str, obj
             )
         ).all()
     )
+    versions = tuple(
+        (
+            await session.scalars(
+                select(CompanyPayrollPolicyVersion)
+                .where(CompanyPayrollPolicyVersion.company_id == context.company.id)
+                .order_by(
+                    CompanyPayrollPolicyVersion.effective_start,
+                    CompanyPayrollPolicyVersion.policy_version,
+                )
+            )
+        ).all()
+    )
     return {
         "configured": current is not None,
         "drafts": [
@@ -386,6 +398,18 @@ async def payroll_policy(context: PolicyRead, session: Session) -> dict[str, obj
                 "reason": item.audit_reason,
             }
             for item in drafts
+        ],
+        "versions": [
+            {
+                "id": str(item.id),
+                "version": item.policy_version,
+                "effective_start": item.effective_start.isoformat(),
+                "effective_end": item.effective_end.isoformat()
+                if item.effective_end
+                else None,
+                "lifecycle": item.lifecycle,
+            }
+            for item in versions
         ],
         "policy": None
         if current is None
