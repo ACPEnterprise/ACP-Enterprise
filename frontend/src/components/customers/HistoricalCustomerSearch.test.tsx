@@ -128,7 +128,10 @@ describe("HistoricalCustomerSearch", () => {
           { source_id: "invoice-3", source_job_id: "job-2", number: "I-200", status: "open", amount_cents: 5000, balance_cents: 5000, payments: [], refunds: [] },
           { source_id: "invoice-4", source_job_id: "job-3", number: "I-300", status: "open", amount_cents: 5000, balance_cents: 5000, payments: [{ source_id: "payment-failed", status: "failed", amount_cents: 5000, payment_method: "card", overlap_disposition: "HCP_ONLY_SOURCE_EVIDENCE" }], refunds: [] },
           { source_id: "invoice-5", source_job_id: "job-3", number: "I-301", status: "paid", amount_cents: 5000, balance_cents: 0, payments: [{ source_id: "payment-failed-only", status: "failed", amount_cents: 5000, payment_method: "card", overlap_disposition: "HCP_ONLY_SOURCE_EVIDENCE" }], refunds: [] },
-          { source_id: "invoice-6", source_job_id: "job-3", number: "I-302", status: "paid", amount_cents: 5000, balance_cents: 0, payments: [{ source_id: "payment-refunded", status: "succeeded", amount_cents: 5000, payment_method: "card", overlap_disposition: "HCP_ONLY_SOURCE_EVIDENCE" }], refunds: [{ source_id: "refund-1", source_evidence_identity: "refund-1", status: "succeeded", amount_cents: 5000, payment_method: "card", identity_disposition: "EXACT_PROVIDER_REFUND_ID", aggregation_safe: false, authority: "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING" }] },
+          { source_id: "invoice-6", source_job_id: "job-3", number: "I-302", status: "paid", amount_cents: 5000, balance_cents: 0, payments: [{ source_id: "payment-refunded", status: "succeeded", amount_cents: 5000, payment_method: "card", overlap_disposition: "HCP_ONLY_SOURCE_EVIDENCE" }], refunds: [{ source_id: "refund-1", source_payment_id: "payment-refunded", tip_cents: 0, surcharge_cents: 12, source_evidence_identity: "refund-1", status: "succeeded", amount_cents: 5000, payment_method: "card", identity_disposition: "EXACT_PROVIDER_REFUND_ID", aggregation_safe: false, authority: "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING" }] },
+          { source_id: "invoice-7", source_job_id: "job-3", number: "I-307", status: "paid", amount_cents: 5000, balance_cents: 0, payments: [{ source_id: "payment-7", status: "succeeded", amount_cents: 5000, payment_method: "card", overlap_disposition: "HCP_ONLY_SOURCE_EVIDENCE" }], refunds: [{ source_id: null, source_evidence_identity: "refund-7", status: "succeeded", amount_cents: 5000, payment_method: "card", identity_disposition: "SOURCE_BACKED_UNLINKED_REFUND", aggregation_safe: false, authority: "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING" }] },
+          { source_id: "invoice-8", source_job_id: "job-3", number: "I-308", status: "paid", amount_cents: 5000, balance_cents: 0, payments: [{ source_id: "payment-8", status: "succeeded", amount_cents: 5000, payment_method: "card", overlap_disposition: "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION" }], refunds: [{ source_id: "refund-8", source_evidence_identity: "refund-8", status: "succeeded", amount_cents: 5000, payment_method: "card", identity_disposition: "EXACT_PROVIDER_REFUND_ID", aggregation_safe: false, authority: "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING" }] },
+          { source_id: "invoice-9", source_job_id: "job-3", number: "I-309", status: "paid", amount_cents: 5000, balance_cents: 0, payments: [{ source_id: "payment-9", status: "succeeded", amount_cents: 5000, payment_method: "card", overlap_disposition: "HCP_ONLY_SOURCE_EVIDENCE" }], refunds: [{ source_id: "refund-9", source_evidence_identity: "refund-9", status: "succeeded", amount_cents: 5001, payment_method: "card", identity_disposition: "EXACT_PROVIDER_REFUND_ID", aggregation_safe: false, authority: "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING" }] },
         ],
       } : undefined,
     }));
@@ -198,6 +201,14 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getByText(/Request timestamp unavailable/)).toBeVisible();
     expect(within(journey).getAllByText(/Payment payment-failed/).length).toBeGreaterThan(0);
     expect(within(journey).getAllByText(/Source status: paid; no successful payment transaction in source evidence/).length).toBeGreaterThan(0);
+    expect(within(journey).getByText("Original payment payment-refunded")).toBeVisible();
+    expect(within(journey).getByText("Refund tip $0.00")).toBeVisible();
+    expect(within(journey).getByText("Refund surcharge $0.12")).toBeVisible();
+    for (const number of ["I-307", "I-308", "I-309"]) {
+      const summary = within(journey).getByText("Invoice " + number).closest("p");
+      expect(summary).toHaveTextContent("Payment and refund totals require reconciliation");
+      expect(summary).not.toHaveTextContent("fully refunded");
+    }
     expect(within(journey).getAllByText(/Source status: paid; successful payment evidence is fully refunded/).length).toBeGreaterThan(0);
     expect(within(journey).getByText("Inspect each fixture")).toBeVisible();
     expect(within(journey).queryByText(/source evidence contains no payment record/i)).not.toBeInTheDocument();

@@ -2334,3 +2334,40 @@ def test_attachment_response_names_exact_body_without_active_inline_content(
         return b"".join([chunk async for chunk in response.body_iterator])
 
     assert asyncio.run(consume()) == b"file"
+
+
+@pytest.mark.parametrize("collection, field", [
+    ("payments", "invoice_id"), ("refunds", "customer_id"), ("items", "job_id"),
+    ("refunds", "payment_id"),
+])
+def test_invoice_child_cannot_claim_another_parent(tmp_path: Path, collection: str, field: str) -> None:
+    root = _source(tmp_path)
+    page = root / "raw/invoices/page-0001.json"
+    data = json.loads(page.read_bytes())
+    data["invoices"][0][collection][0][field] = "other"
+    page.write_text(json.dumps(data))
+    with pytest.raises(HcpCustomerSourceHistoryError, match="mismatch"):
+        project_customer_source_history(root, source_customer_id="customer-1")
+
+
+def test_invoice_children_preserve_reference_dates_and_zero_surcharges(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    page = root / "raw/invoices/page-0001.json"
+    data = json.loads(page.read_bytes())
+    invoice = data["invoices"][0]
+    invoice["payments"][0].update(
+        created_at="2026-01-01", paid_at="2026-01-02", surcharge_fee_amount=0,
+    )
+    invoice["refunds"][0].update(
+        payment_id="payment-1", surcharge_fee_amount=12, tip_amount=0,
+    )
+    page.write_text(json.dumps(data))
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+    payment = result["invoices"][0]["payments"][0]
+    refund = result["invoices"][0]["refunds"][0]
+    assert payment["source_invoice_id"] == refund["source_invoice_id"] == "invoice-1"
+    assert payment["source_job_id"] == refund["source_job_id"] == "job-1"
+    assert payment["date"] == "2026-01-02"
+    assert payment["surcharge_cents"] == refund["tip_cents"] == 0
+    assert refund["source_payment_id"] == payment["source_id"]
+    assert refund["surcharge_cents"] == 12

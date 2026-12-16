@@ -1,4 +1,7 @@
 export type HcpSourcePayment = {
+  source_invoice_id?: string;
+  source_job_id?: string;
+  surcharge_cents?: number | null;
   source_id: string;
   status: string;
   amount_cents: number;
@@ -245,6 +248,11 @@ export type HcpCustomerSourceHistory = {
     }>;
     payments: HcpSourcePayment[];
     refunds: Array<{
+      source_invoice_id?: string;
+      source_job_id?: string;
+      source_payment_id?: string | null;
+      tip_cents?: number | null;
+      surcharge_cents?: number | null;
       source_id: string | null;
       source_evidence_identity: string;
       status: string;

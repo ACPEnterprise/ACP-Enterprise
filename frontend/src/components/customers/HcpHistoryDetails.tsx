@@ -4,7 +4,7 @@ import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
 import { Badge } from "../../ui";
 
 function money(cents: number | null | undefined) {
-  return typeof cents === "number"
+  return typeof cents === "number" && Number.isSafeInteger(cents)
     ? new Intl.NumberFormat(undefined, { style: "currency", currency: "USD" }).format(cents / 100)
     : "Amount unavailable in source evidence";
 }
@@ -190,18 +190,29 @@ function invoiceStatus(
   const succeededPayments = invoice.payments.filter(
     (payment) => payment.status?.trim().toLowerCase() === "succeeded",
   );
-  const succeededAmount = succeededPayments.reduce(
-    (total, payment) => total + payment.amount_cents,
-    0,
+  const succeededRefunds = invoice.refunds.filter(
+    (refund) => refund.status?.trim().toLowerCase() === "succeeded",
   );
-  const refundedAmount = invoice.refunds
-    .filter((refund) => refund.status?.trim().toLowerCase() === "succeeded")
-    .reduce((total, refund) => total + refund.amount_cents, 0);
   if (invoice.balance_cents === 0) {
     if (succeededPayments.length === 0) {
       return `${sourceStatusLabel}; no successful payment transaction in source evidence`;
     }
-    if (succeededAmount > 0 && refundedAmount >= succeededAmount) {
+    if (succeededPayments.some((payment) =>
+      payment.overlap_disposition !== "HCP_ONLY_SOURCE_EVIDENCE"
+      || !Number.isSafeInteger(payment.amount_cents) || payment.amount_cents < 0
+    ) || succeededRefunds.some((refund) =>
+      !refund.source_id || refund.identity_disposition !== "EXACT_PROVIDER_REFUND_ID"
+      || !Number.isSafeInteger(refund.amount_cents) || refund.amount_cents < 0
+    )) {
+      return `${sourceStatusLabel} · Payment and refund totals require reconciliation`;
+    }
+    const succeededAmount = succeededPayments.reduce((sum, row) => sum + row.amount_cents, 0);
+    const refundedAmount = succeededRefunds.reduce((sum, row) => sum + row.amount_cents, 0);
+    if (!Number.isSafeInteger(succeededAmount) || !Number.isSafeInteger(refundedAmount)
+      || refundedAmount > succeededAmount) {
+      return `${sourceStatusLabel} · Payment and refund totals require reconciliation`;
+    }
+    if (succeededAmount > 0 && refundedAmount === succeededAmount) {
       return `${sourceStatusLabel}; successful payment evidence is fully refunded`;
     }
     return `${sourceStatusLabel}; successful payment evidence is present`;
@@ -689,7 +700,15 @@ export function HcpHistoryDetails({
                   <summary className="cursor-pointer font-medium">Invoice and payments</summary>
                   {invoices.length ? (
                     <>
-                      {invoices.map((invoice) => <div key={invoice.source_id} className="mt-2 border-b border-stroke pb-2 last:border-b-0"><p className="text-sm"><strong>Invoice {invoice.number ?? "number unavailable"}</strong> · {dateValue(invoice.invoice_date)} · {invoiceStatus(invoice)}</p><p className="mt-1 text-sm">Historical source due: {money(invoice.balance_cents)}</p><p className="mt-1 text-sm">Collectible balance: {collectibleBalance(invoice)}</p>{(invoice.line_items ?? []).length > 0 && <ul className="mt-2 space-y-1 text-sm">{invoice.line_items.map((line) => <li key={line.source_evidence_identity}>{line.description ?? "Line item description unavailable"}<span className="block">Source item amount: {money(line.source_amount_cents)}</span><span className="block">Invoiced amount: {money(line.invoiced_amount_cents)}</span><span className="block">Source item total: {money(line.source_total_cents)}</span><span className="block break-all text-xs text-content-muted">Source item ID: {line.source_id ?? "source identity unavailable"} · Invoice {line.source_invoice_id} · Job {line.source_job_id}</span></li>)}</ul>}{invoice.payments.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.payments.map((payment) => <li key={payment.source_id}>Payment {payment.source_id} · {dateValue(payment.date)} · {money(payment.amount_cents)} · Source status: {payment.status} · {payment.overlap_disposition} · {payment.authority}{payment.source_note && <span className="block">Source-backed payment note: {payment.source_note.content} · {payment.source_note.authority} · This note is not transaction authority.</span>}</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No payment records in source evidence.</p>}{invoice.refunds.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.refunds.map((refund, index) => <li key={refund.source_id ?? refund.source_evidence_identity ?? `${invoice.source_id}-refund-${index}`}>Refund {refund.source_id ?? "source identity unavailable"} · {dateValue(refund.date)} · {money(refund.amount_cents)} · Source status: {refund.status} · {refund.identity_disposition} · {refund.authority} · Historical refund evidence; not an accounting posting.</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No refund records in source evidence.</p>}</div>)}
+                      {invoices.map((invoice) => <div key={invoice.source_id} className="mt-2 border-b border-stroke pb-2 last:border-b-0"><p className="text-sm"><strong>Invoice {invoice.number ?? "number unavailable"}</strong> · {dateValue(invoice.invoice_date)} · {invoiceStatus(invoice)}</p><p className="mt-1 text-sm">Invoice total {money(invoice.amount_cents)}</p><p className="mt-1 text-sm">Historical source due: {money(invoice.balance_cents)}</p><p className="mt-1 text-sm">Collectible balance: {collectibleBalance(invoice)}</p>{(invoice.line_items ?? []).length > 0 && <ul className="mt-2 space-y-1 text-sm">{invoice.line_items.map((line) => <li key={line.source_evidence_identity}>{line.description ?? "Line item description unavailable"}<span className="block">Source item amount: {money(line.source_amount_cents)}</span><span className="block">Invoiced amount: {money(line.invoiced_amount_cents)}</span><span className="block">Source item total: {money(line.source_total_cents)}</span><span className="block break-all text-xs text-content-muted">Source item ID: {line.source_id ?? "source identity unavailable"} · Invoice {line.source_invoice_id} · Job {line.source_job_id}</span></li>)}</ul>}{invoice.payments.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.payments.map((payment) => <li key={payment.source_id}>Payment {payment.source_id} · {dateValue(payment.date)} · {money(payment.amount_cents)} · Source status: {payment.status} · {payment.overlap_disposition} · {payment.authority}
+                        {payment.payment_method && <span className="block">Method {payment.payment_method}</span>}
+                        {payment.surcharge_cents != null && <span className="block">Payment surcharge {money(payment.surcharge_cents)}</span>}
+                        {payment.source_note && <span className="block">Source-backed payment note: {payment.source_note.content} · {payment.source_note.authority} · This note is not transaction authority.</span>}</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No payment records in source evidence.</p>}{invoice.refunds.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.refunds.map((refund, index) => <li key={refund.source_id ?? refund.source_evidence_identity ?? `${invoice.source_id}-refund-${index}`}>Refund {refund.source_id ?? "source identity unavailable"} · {dateValue(refund.date)} · {money(refund.amount_cents)} · Source status: {refund.status} · {refund.identity_disposition} · {refund.authority} · Historical refund evidence; not an accounting posting.
+                        {refund.source_payment_id && <span className="block">Original payment {refund.source_payment_id}</span>}
+                        {refund.payment_method && <span className="block">Method {refund.payment_method}</span>}
+                        {refund.surcharge_cents != null && <span className="block">Refund surcharge {money(refund.surcharge_cents)}</span>}
+                        {refund.tip_cents != null && <span className="block">Refund tip {money(refund.tip_cents)}</span>}
+                      </li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No refund records in source evidence.</p>}</div>)}
                       {paymentDisclosure && <p className="mt-2 rounded-md bg-status-warning/10 p-2 text-sm text-status-warning">Source note: “{paymentDisclosure}”. This note is preserved but is not counted as a payment transaction because source evidence contains no payment record.</p>}
                     </>
                   ) : <p className="mt-1 text-sm text-content-muted">No invoice is linked in source evidence.</p>}

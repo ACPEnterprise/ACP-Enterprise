@@ -60,6 +60,14 @@ def _invoice_line_rows(invoice: Mapping[str, Any]) -> list[Any]:
     return populated_line_items or populated_items or []
 
 
+def _check_invoice_parent(row: object, kind: str, parents: Mapping[str, object]) -> None:
+    if not isinstance(row, Mapping):
+        raise HcpCustomerSourceHistoryError(f"invalid_{kind}_row")
+    for field, expected in parents.items():
+        if row.get(field) is not None and row[field] != expected:
+            raise HcpCustomerSourceHistoryError(f"{kind}_{field}_mismatch")
+
+
 def _validate_invoice_child_provenance(
     invoices: list[dict[str, Any]], jobs_by_id: Mapping[str, Mapping[str, Any]]
 ) -> None:
@@ -75,9 +83,18 @@ def _validate_invoice_child_provenance(
             if job and (job.get("customer") or {}).get("id") is not None
             else None
         )
+        for field in ("customer_id", "_source_customer_id"):
+            if invoice.get(field) is not None and invoice[field] != customer_id:
+                raise HcpCustomerSourceHistoryError("invoice_customer_mismatch")
+        for collection in ("payments", "refunds"):
+            children = invoice.get(collection)
+            if children is not None and not isinstance(children, list):
+                raise HcpCustomerSourceHistoryError(f"invalid_invoice_{collection}")
+        payment_ids: set[str] = set()
+        parents = {"invoice_id": invoice_id, "job_id": invoice.get("job_id"), "customer_id": customer_id}
+
         for payment in invoice.get("payments") or []:
-            if not isinstance(payment, Mapping):
-                continue
+            _check_invoice_parent(payment, "payment", parents)
             identity = payment.get("id")
             if not isinstance(identity, str) or not identity:
                 raise HcpCustomerSourceHistoryError("missing_payment_identity")
@@ -86,10 +103,17 @@ def _validate_invoice_child_provenance(
             if prior is not None and prior != claim:
                 raise HcpCustomerSourceHistoryError("conflicting_payment_identity")
             payments.setdefault(identity, claim)
+            payment_ids.add(identity)
         for refund in invoice.get("refunds") or []:
-            if not isinstance(refund, Mapping):
-                continue
+            _check_invoice_parent(refund, "refund", parents)
+            reference = refund.get("payment_id")
+            if reference is not None and (
+                not isinstance(reference, str) or reference not in payment_ids
+            ):
+                raise HcpCustomerSourceHistoryError("refund_payment_parent_mismatch")
             identity = refund.get("id")
+            if identity is not None and not isinstance(identity, str):
+                raise HcpCustomerSourceHistoryError("invalid_refund_identity")
             if not isinstance(identity, str) or not identity:
                 continue
             claim = (invoice_id, customer_id, refund)
@@ -98,8 +122,7 @@ def _validate_invoice_child_provenance(
                 raise HcpCustomerSourceHistoryError("conflicting_refund_identity")
             refunds.setdefault(identity, claim)
         for line_item in _invoice_line_rows(invoice):
-            if not isinstance(line_item, Mapping):
-                continue
+            _check_invoice_parent(line_item, "invoice_line", parents)
             identity = line_item.get("id")
             if not isinstance(identity, str) or not identity:
                 continue
@@ -2292,9 +2315,12 @@ def project_customer_source_history(
             payment_items.append(
                 {
                     "source_id": payment.get("id"),
+                    "source_invoice_id": invoice_id,
+                    "source_job_id": invoice.get("job_id"),
+                    "surcharge_cents": payment.get("surcharge_fee_amount"),
                     "status": payment.get("status"),
                     "amount_cents": payment.get("amount"),
-                    "date": payment.get("created_at") or payment.get("paid_at"),
+                    "date": payment.get("paid_at") or payment.get("created_at"),
                     "payment_method": payment.get("payment_method"),
                     "source_note": (
                         {
@@ -2332,7 +2358,12 @@ def project_customer_source_history(
             refund_count += 1
             refund_items.append(
                 {
-                    "source_id": refund.get("id"),
+                    "source_id": refund.get("id") or None,
+                    "source_invoice_id": invoice_id,
+                    "source_job_id": invoice.get("job_id"),
+                    "source_payment_id": refund.get("payment_id"),
+                    "surcharge_cents": refund.get("surcharge_fee_amount"),
+                    "tip_cents": refund.get("tip_amount"),
                     "source_evidence_identity": hashlib.sha256(
                         json.dumps(
                             {
