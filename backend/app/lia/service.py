@@ -1090,8 +1090,11 @@ def _authorize_navigation(
         required_permission = item.required_permission or (
             ROUTE_PERMISSIONS.get(domain) if domain is not None else None
         )
-        available = item.available and (
-            required_permission is None or context.has_permission(required_permission)
+        known_action = required_permission is not None and (
+            domain is not None or item.required_permission is not None
+        )
+        available = item.available and known_action and context.has_permission(
+            required_permission
         )
         if available:
             authorized.append(
