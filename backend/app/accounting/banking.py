@@ -141,6 +141,16 @@ def statement_binding_prefix(statement_identity: str) -> str:
     return f"statement:{identity_digest}:"
 
 
+def _canonical_outstanding_items(
+    outstanding_total: Decimal, items: list[dict[str, object]]
+) -> list[dict[str, object]]:
+    if outstanding_total != 0 or items:
+        raise AccountingValidation(
+            "Outstanding reconciliation items require persisted authoritative coverage"
+        )
+    return []
+
+
 def normalize_evidence(evidence: NormalizedBankEvidence) -> NormalizedBankEvidence:
     if not evidence.external_transaction_id.strip():
         raise AccountingValidation("Bank source identity is required")
@@ -701,10 +711,14 @@ class BankAuthorityService:
             outstanding_total,
         )
         if any(
-            not value.is_finite() or value.as_tuple().exponent < -2
+            not value.is_finite()
+            or value.as_tuple().exponent < -2
+            or abs(value) >= Decimal(10000000000000000)
             for value in request_amounts
         ):
-            raise AccountingValidation("Reconciliation amounts require exact cents")
+            raise AccountingValidation(
+                "Reconciliation amounts require exact cents within Numeric(18,2)"
+            )
         supplied_digest = source_evidence.get("source_digest")
         if supplied_digest is not None and (
             not isinstance(supplied_digest, str)
@@ -823,6 +837,9 @@ class BankAuthorityService:
             Decimal(0),
         )
         outstanding_total = book_balance - beginning_balance - cleared_total
+        outstanding_items = _canonical_outstanding_items(
+            outstanding_total, outstanding_items
+        )
         difference = ending_balance - book_balance
         preview = ReconciliationPreview(
             book_balance=book_balance,
@@ -867,7 +884,7 @@ class BankAuthorityService:
             "account": str(bank_account_id),
             "statement": statement_identity,
             "period": [period_start.isoformat(), period_end.isoformat()],
-            "ending_balance": str(ending_balance),
+            "ending_balance": _money_digest_value(ending_balance),
             "cleared": sorted(str(value) for value in cleared_transaction_ids),
             "outstanding": outstanding_items,
             "source": source_evidence,

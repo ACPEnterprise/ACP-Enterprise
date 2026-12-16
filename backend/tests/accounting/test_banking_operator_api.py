@@ -9,10 +9,13 @@ from app.accounting.bank_statement_import import (
     legacy_statement_source_digest,
     parse_statement,
 )
+from app.accounting.banking import statement_binding_prefix
 from app.accounting.banking_operator import (
     BankingOperatorService,
     _cash_currency,
+    _controlled_cash_transfer_journals,
     _covered_reconciled_cash,
+    _reconciliation_scope_blockers,
     _require_cash_journal_currency,
 )
 from app.accounting.banking_schemas import (
@@ -247,6 +250,44 @@ async def test_import_preview_treats_semantically_identical_v1_as_replay(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("explicit_identity", [False, True])
+async def test_import_preview_replays_existing_v2_csv_without_digest_drift(
+    explicit_identity: bool,
+) -> None:
+    company_id, account_id = uuid4(), uuid4()
+    identity_column = ",Transaction ID" if explicit_identity else ""
+    identity_value = ",same-id" if explicit_identity else ""
+    row = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="existing-v2.csv",
+            format="csv",
+            content=(
+                f"Posting Date,Description,Amount{identity_column}\n"
+                f"01/05/2025,Compatible,10.00{identity_value}\n"
+            ),
+        )
+    ).transactions[0]
+    prior = SimpleNamespace(
+        source_system=row.source_system,
+        external_transaction_id=row.external_transaction_id,
+        source_version="chase.statement.v2",
+        source_digest=row.source_digest,
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(return_value=SimpleNamespace(id=account_id, currency="USD")),
+        scalars=AsyncMock(return_value=Rows([prior])),
+    )
+    result = await BankingOperatorService().preview_import(
+        session,  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=preview_request(row),
+    )
+    assert result.replay_count == 1
+    assert result.conflict_count == result.new_count == 0
+
+
+@pytest.mark.asyncio
 async def test_import_preview_quarantines_ambiguous_v1_digest_collision() -> None:
     company_id, account_id = uuid4(), uuid4()
     row = parse_statement(
@@ -365,6 +406,105 @@ def test_cash_flow_rejects_cross_currency_aggregation_without_fx() -> None:
         _cash_currency(accounts)  # type: ignore[arg-type]
 
 
+def test_reconciliation_preview_blocks_empty_duplicate_and_foreign_scope() -> None:
+    transaction_id = uuid4()
+    transaction = SimpleNamespace(
+        id=transaction_id, currency="EUR", source_digest="z" * 64
+    )
+    assert "PERSISTED_STATEMENT_EVIDENCE_REQUIRED" in _reconciliation_scope_blockers(
+        (),
+        (),
+        account_currency="USD",
+        statement_identity="statement",
+        outstanding_total=Decimal(0),
+    )
+    blockers = _reconciliation_scope_blockers(
+        (transaction,),  # type: ignore[arg-type]
+        (transaction_id, transaction_id),
+        account_currency="USD",
+        statement_identity="statement",
+        outstanding_total=Decimal("5.00"),
+    )
+    assert "DUPLICATE_CLEARED_TRANSACTION" in blockers
+    assert "CLEARED_TRANSACTION_CURRENCY_MISMATCH" in blockers
+    assert "PERSISTED_TRANSACTION_EVIDENCE_INVALID" in blockers
+    assert "STATEMENT_EVIDENCE_UNBOUND" in blockers
+    assert "OUTSTANDING_EVIDENCE_UNAVAILABLE" in blockers
+
+
+def test_reconciliation_preview_accepts_only_valid_same_statement_binding() -> None:
+    transaction_id = uuid4()
+    binding = f"{statement_binding_prefix('statement')}{'a' * 64}"
+    selected = (
+        SimpleNamespace(
+            id=transaction_id,
+            currency="USD",
+            group_key=binding,
+            source_digest="a" * 64,
+        ),
+    )
+    assert not _reconciliation_scope_blockers(
+        selected,  # type: ignore[arg-type]
+        (transaction_id,),
+        account_currency="USD",
+        statement_identity="statement",
+        outstanding_total=Decimal(0),
+    )
+
+
+@pytest.mark.asyncio
+async def test_import_preview_quarantines_overlapping_v1_v2_aliases() -> None:
+    company_id, account_id = uuid4(), uuid4()
+    first = transaction("new-v2").model_copy(update={"related_identity": "legacy-id"})
+    second = transaction("legacy-id")
+    session = SimpleNamespace(
+        scalar=AsyncMock(return_value=SimpleNamespace(id=account_id, currency="USD")),
+        scalars=AsyncMock(return_value=Rows([])),
+    )
+    result = await BankingOperatorService().preview_import(
+        session,  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=preview_request(first, second),
+    )
+    assert result.duplicate_count == 2
+    assert result.new_count == 0
+
+
+@pytest.mark.asyncio
+async def test_import_preview_rejects_statement_for_different_selected_account() -> (
+    None
+):
+    company_id, account_id = uuid4(), uuid4()
+    row = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="checking-1.ofx",
+            format="ofx",
+            content=(
+                "<OFX><STMTRS><CURDEF>USD<ACCTID>checking-1<BANKTRANLIST>"
+                "<STMTTRN><DTPOSTED>20250107<TRNAMT>10.00<FITID>one"
+                "<NAME>One</STMTTRN></BANKTRANLIST></STMTRS></OFX>"
+            ),
+        )
+    ).transactions[0]
+    session = SimpleNamespace(
+        scalar=AsyncMock(
+            return_value=SimpleNamespace(
+                id=account_id, currency="USD", source_account_id="checking-2"
+            )
+        ),
+        scalars=AsyncMock(return_value=Rows([])),
+    )
+    result = await BankingOperatorService().preview_import(
+        session,  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=preview_request(row),
+    )
+    assert result.invalid_count == 1
+    assert "selected bank account" in result.dispositions[0].reason
+
+
 def test_cash_flow_rejects_journal_currency_different_from_cash_accounts() -> None:
     rows = ((SimpleNamespace(currency="EUR"), SimpleNamespace()),)
     with pytest.raises(AccountingConflict, match="governed FX evidence"):
@@ -418,6 +558,10 @@ def test_canonical_cash_requires_one_reconciliation_per_account_and_exact_period
         (first, second),
         period_start=start,
         period_end=end,  # type: ignore[arg-type]
+        book_cash_by_account={
+            first_id: Decimal("100.00"),
+            second_id: Decimal("250.00"),
+        },
     ) == Decimal("350.00")
     assert (
         _covered_reconciled_cash(
@@ -425,9 +569,29 @@ def test_canonical_cash_requires_one_reconciliation_per_account_and_exact_period
             (first, first),
             period_start=start,
             period_end=end,  # type: ignore[arg-type]
+            book_cash_by_account={
+                first_id: Decimal("100.00"),
+                second_id: Decimal("250.00"),
+            },
         )
         is None
     )
+    transferred_first = SimpleNamespace(
+        **{**first.__dict__, "ending_balance": Decimal("50.00")}
+    )
+    transferred_second = SimpleNamespace(
+        **{**second.__dict__, "ending_balance": Decimal("150.00")}
+    )
+    assert _covered_reconciled_cash(
+        accounts,
+        (transferred_first, transferred_second),  # type: ignore[arg-type]
+        period_start=start,
+        period_end=end,
+        book_cash_by_account={
+            first_id: Decimal("50.00"),
+            second_id: Decimal("150.00"),
+        },
+    ) == Decimal("200.00")
     wrong_period = SimpleNamespace(
         **{**second.__dict__, "period_start": date(2026, 10, 2)}
     )
@@ -437,8 +601,67 @@ def test_canonical_cash_requires_one_reconciliation_per_account_and_exact_period
             (first, wrong_period),  # type: ignore[arg-type]
             period_start=start,
             period_end=end,
+            book_cash_by_account={
+                first_id: Decimal("100.00"),
+                second_id: Decimal("250.00"),
+            },
         )
         is None
+    )
+    assert (
+        _covered_reconciled_cash(
+            accounts,
+            (first, second),
+            period_start=start,
+            period_end=end,
+            book_cash_by_account={
+                first_id: Decimal("50.00"),
+                second_id: Decimal("300.00"),
+            },
+        )
+        is None
+    )
+
+
+def test_only_balanced_distinct_cash_transfer_is_excluded() -> None:
+    journal_id, first_account, second_account = uuid4(), uuid4(), uuid4()
+    journal = SimpleNamespace(id=journal_id, source_type="bank_transfer")
+    valid = (
+        (
+            journal,
+            SimpleNamespace(
+                account_id=first_account, debit=Decimal(0), credit=Decimal("50.00")
+            ),
+        ),
+        (
+            journal,
+            SimpleNamespace(
+                account_id=second_account,
+                debit=Decimal("50.00"),
+                credit=Decimal(0),
+            ),
+        ),
+    )
+    assert _controlled_cash_transfer_journals(
+        valid,
+        {first_account, second_account},  # type: ignore[arg-type]
+    ) == {journal_id}
+    assert not _controlled_cash_transfer_journals(
+        valid[:1],
+        {first_account, second_account},  # type: ignore[arg-type]
+    )
+    same_account = (
+        valid[0],
+        (
+            journal,
+            SimpleNamespace(
+                account_id=first_account, debit=Decimal("50.00"), credit=Decimal(0)
+            ),
+        ),
+    )
+    assert not _controlled_cash_transfer_journals(
+        same_account,
+        {first_account, second_account},  # type: ignore[arg-type]
     )
 
 

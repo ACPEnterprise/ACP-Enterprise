@@ -246,6 +246,7 @@ def test_csv_fallback_identity_canonicalizes_equivalent_decimal_amounts() -> Non
         'Posting Date,Description,Amount\n01/05/2025,Bad grouping,"1,2,3"\n',
         "Posting Date,Description,Amount\n01/05/2025,Subcent,25.015\n",
         "Posting Date,Description,Amount\n01/05/2025,Overflow,10000000000000000.01\n",
+        "Posting Date,Description,Amount\n01/05/2025,Bad dollar,1$2.34\n",
     ],
 )
 def test_csv_rejects_ambiguous_or_out_of_range_evidence(content: str) -> None:
@@ -274,3 +275,54 @@ def test_csv_digest_uses_unambiguous_versioned_field_encoding() -> None:
         )
 
     assert digest("a|b", "c") != digest("a", "b|c")
+
+
+@pytest.mark.parametrize("amount", ["12.345", "10000000000000000.01"])
+def test_ofx_rejects_subcent_and_numeric_overflow(amount: str) -> None:
+    with pytest.raises(AccountingValidation):
+        parse_statement(
+            BankStatementParseRequest(
+                statement_identity="invalid.ofx",
+                format="ofx",
+                content=(
+                    "<OFX><STMTRS><CURDEF>USD<ACCTID>checking-1"
+                    "<BANKTRANLIST><STMTTRN><DTPOSTED>20250107"
+                    f"<TRNAMT>{amount}<FITID>bad-1<NAME>Invalid"
+                    "</STMTTRN></BANKTRANLIST></STMTRS></OFX>"
+                ),
+            )
+        )
+
+
+def test_ofx_digest_binds_account_and_rejects_mixed_statement_accounts() -> None:
+    def parse_account(account: str):
+        return parse_statement(
+            BankStatementParseRequest(
+                statement_identity=f"{account}.ofx",
+                format="ofx",
+                content=(
+                    f"<OFX><STMTRS><CURDEF>USD<ACCTID>{account}"
+                    "<BANKTRANLIST><STMTTRN><DTPOSTED>20250107<TRNAMT>10.00"
+                    "<FITID>same-id<NAME>Deposit</STMTTRN></BANKTRANLIST>"
+                    "</STMTRS></OFX>"
+                ),
+            )
+        ).transactions[0]
+
+    checking_one = parse_account("checking-1")
+    checking_two = parse_account("checking-2")
+    assert checking_one.source_digest != checking_two.source_digest
+    assert checking_one.group_key != checking_two.group_key
+    mixed = (
+        "<OFX><STMTRS><CURDEF>USD<ACCTID>checking-1<BANKTRANLIST>"
+        "<STMTTRN><DTPOSTED>20250107<TRNAMT>10.00<FITID>one<NAME>One"
+        "</STMTTRN></BANKTRANLIST></STMTRS><STMTRS><CURDEF>USD"
+        "<ACCTID>checking-2<BANKTRANLIST><STMTTRN><DTPOSTED>20250108"
+        "<TRNAMT>20.00<FITID>two<NAME>Two</STMTTRN></BANKTRANLIST></STMTRS></OFX>"
+    )
+    with pytest.raises(AccountingValidation, match="multiple_accounts"):
+        parse_statement(
+            BankStatementParseRequest(
+                statement_identity="mixed.ofx", format="ofx", content=mixed
+            )
+        )
