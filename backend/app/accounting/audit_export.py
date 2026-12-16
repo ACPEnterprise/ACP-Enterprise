@@ -116,6 +116,8 @@ class AccountingAuditExport(AuditModel):
     period_end: datetime
     branch_id: UUID | None
     row_count: int
+    total_count: int
+    complete: bool
     entries: tuple[AccountingAuditEntry, ...]
     evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
@@ -227,8 +229,13 @@ class AccountingAuditExportService:
             end_at=end_at,
             before_at=None,
             before_id=None,
-            limit=limit,
+            limit=limit + 1,
         )
+        if len(records) > limit:
+            raise AccountingValidation(
+                "Audit export exceeds the bounded row limit; use paginated audit "
+                "readback or a narrower period"
+            )
         entries = tuple(
             [
                 await self._entry(
@@ -243,6 +250,8 @@ class AccountingAuditExportService:
             "period_end": end_at.isoformat(),
             "branch_id": str(branch_id) if branch_id else None,
             "row_count": len(entries),
+            "total_count": len(entries),
+            "complete": True,
             "entries": [entry.model_dump(mode="json") for entry in entries],
         }
         return AccountingAuditExport(
@@ -252,6 +261,8 @@ class AccountingAuditExportService:
             period_end=end_at,
             branch_id=branch_id,
             row_count=len(entries),
+            total_count=len(entries),
+            complete=True,
             entries=entries,
             evidence_digest=_digest(manifest),
         )
@@ -296,6 +307,16 @@ class AccountingAuditExportService:
                 AuditRecord.action.startswith("accounting."),
                 AuditRecord.action.startswith("qbo.accounting."),
                 AuditRecord.resource_type.startswith("accounting_"),
+                AuditRecord.action.startswith("payroll_accounting_"),
+                AuditRecord.action.startswith("payroll.accounting_"),
+                AuditRecord.resource_type.in_(
+                    (
+                        "payroll_accounting_policy",
+                        "payroll_accounting_mapping",
+                        "payroll_accounting_fact",
+                        "payroll_accounting_consumption",
+                    )
+                ),
             ),
         )
         if branch_id is not None:

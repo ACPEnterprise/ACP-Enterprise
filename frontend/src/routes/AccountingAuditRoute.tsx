@@ -98,7 +98,7 @@ export function AccountingAuditRoute() {
     anchor.download = `accounting-audit-${start}-${end}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
-    setExportState(`${manifest.row_count} rows · ${manifest.evidence_digest}`);
+    setExportState(`${manifest.total_count} complete rows · ${manifest.evidence_digest}`);
   }
 
   return (

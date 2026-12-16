@@ -70,6 +70,8 @@ export interface AccountingAuditExport {
   period_end: string;
   branch_id: string | null;
   row_count: number;
+  total_count: number;
+  complete: true;
   entries: AccountingAuditEntry[];
   evidence_digest: string;
 }
