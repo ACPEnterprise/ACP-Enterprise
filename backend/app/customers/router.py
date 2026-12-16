@@ -211,7 +211,7 @@ async def search_customers(
                                 location.id,
                             ),
                         )
-                        if location.archived_at is None
+                        if location.active and location.archived_at is None
                     ),
                     None,
                 ),

@@ -349,6 +349,7 @@ class ContactResponse(ContactCreate):
     id: UUID
     customer_id: UUID
     created_at: datetime
+    archived_at: datetime | None = None
     updated_at: datetime
 
 
@@ -357,6 +358,7 @@ class ServiceLocationResponse(ServiceLocationCreate):
     id: UUID
     customer_id: UUID
     created_at: datetime
+    archived_at: datetime | None = None
     updated_at: datetime
 
 

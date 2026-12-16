@@ -42,6 +42,7 @@ vi.mock("../hooks/useCustomers", () => ({
           display_name: "Michael Customer",
           properties: [
             {
+              customer_id: customerId,
               id: "location-1",
               address_line_1: "10 Main Street",
               city: "Clearwater",

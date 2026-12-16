@@ -125,9 +125,9 @@ function normalizeContact(contact: CustomerResponseRecord): CustomerContact {
     relationship_or_role: optionalString(
       contact.relationship_or_role ?? contact.title,
     ),
-    phone: optionalString(
-      contact.phone ?? contact.mobile_phone ?? contact.office_phone,
-    ),
+    active: contact.active !== false,
+    phone: optionalString(contact.mobile_phone ?? contact.phone),
+    office_phone: optionalString(contact.office_phone),
     email: optionalString(contact.email),
     is_preferred: contact.is_preferred === true,
     can_approve_work: contact.can_approve_work === true,
@@ -141,6 +141,7 @@ function normalizeProperty(property: CustomerResponseRecord): CustomerProperty {
   const propertyType = normalizeCustomerSource(property.property_type);
   return {
     id: stringValue(property.id),
+    active: property.active !== false,
     customer_id: stringValue(property.customer_id),
     address_line_1: stringValue(property.address_line_1 ?? property.address),
     address_line_2: optionalString(property.address_line_2),
@@ -501,7 +502,11 @@ function contactPayload(
 ): CustomerResponseRecord {
   const payload: CustomerResponseRecord = {};
   if (input.first_name !== undefined) payload.first_name = input.first_name;
-  if (input.last_name !== undefined) payload.last_name = input.last_name ?? "Contact";
+  if (input.last_name !== undefined) {
+    if (!input.last_name?.trim()) throw new Error("Enter the contact’s last name.");
+    payload.last_name = input.last_name.trim();
+  }
+  if (input.office_phone !== undefined) payload.office_phone = input.office_phone;
   if (input.relationship_or_role !== undefined) {
     payload.relationship_or_role = input.relationship_or_role;
   }

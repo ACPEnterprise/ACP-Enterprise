@@ -15,9 +15,22 @@ describe("CreateJobPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(useCustomerSearch).mockReturnValue({ isLoading: false, isError: false, data: { items: [{ id: "customer-1", first_name: "Alex", last_name: "Taylor", business_name: null }], page: 1, page_size: 25, total_count: 1, total_pages: 1 } } as never);
-    vi.mocked(useCustomerDetail).mockReturnValue({ isLoading: false, data: { properties: [{ id: "location-1", address_line_1: "10 Main Street", city: "Albany" }] } } as never);
+    vi.mocked(useCustomerDetail).mockReturnValue({ isLoading: false, data: { id: "customer-1", status: "active", properties: [{ customer_id: "customer-1", id: "location-1", address_line_1: "10 Main Street", city: "Albany" }] } } as never);
     vi.mocked(useCreateJob).mockReturnValue({ mutate, isPending: false, error: null } as never);
   });
+  it("holds inactive, archived and foreign locations even with an initial selection", () => {
+    vi.mocked(useCustomerDetail).mockReturnValue({ data: {
+      id: "customer-1", status: "active", properties: [
+        { id: "inactive", customer_id: "customer-1", active: false },
+        { id: "archived", customer_id: "customer-1", archived_at: "2026-01-01" },
+        { id: "foreign", customer_id: "other" },
+      ],
+    } } as never);
+    render(<MemoryRouter><CreateJobPanel initialCustomerId="customer-1" initialLocationId="inactive" onCancel={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByRole("button", { name: "Create Job" })).toBeDisabled();
+    expect(screen.getByRole("combobox", { name: /^Service Location/ }).querySelectorAll("option")).toHaveLength(1);
+  });
+
   it("requires authoritative references and submits the typed create request", async () => {
     render(<MemoryRouter><CreateJobPanel onCancel={vi.fn()} /></MemoryRouter>);
     const submit = screen.getByRole("button", { name: "Create Job" }); expect(submit).toBeDisabled();

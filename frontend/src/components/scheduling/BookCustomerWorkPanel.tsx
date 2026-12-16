@@ -1,3 +1,4 @@
+import { serviceLocationsForWork } from "../../types/customers";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
@@ -95,6 +96,9 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
         property_notes: null,
         is_primary: true,
       });
+      if (location.customer_id !== resolvedCustomer.id || location.active === false || location.archived_at) {
+        throw new Error("Location ownership or availability could not be confirmed.");
+      }
       setCustomerId(resolvedCustomer.id);
       setCustomerSearch(resolvedCustomer.displayName);
       setLocationId(location.id);
@@ -114,7 +118,13 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
   };
 
   const selectedCustomer = customers.data?.items.find((item) => item.id === customerId);
-  const selectedLocation = customer.data?.properties.find((item) => item.id === locationId);
+  const locations = customer.data?.status === "active" ? serviceLocationsForWork(customer.data, customerId) : [];
+  const freshLocation = recentIntake?.customerId === customerId
+    && !customer.isError && !customer.data?.archived_at
+    && (!customer.data || (customer.data.id === customerId && customer.data.status === "active"))
+    && !customer.data?.properties.some((item) => item.id === recentIntake.locationId)
+    ? recentIntake : null;
+  const selectedLocation = locations.find((item) => item.id === locationId);
   const start = new Date(startAt);
   const end = new Date(endAt);
   const validWindow = !Number.isNaN(start.getTime()) && !Number.isNaN(end.getTime()) && end > start;
@@ -122,7 +132,7 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
     (value) => !Number.isNaN(value.getTime()) && value.getMinutes() % 15 === 0,
   ) && duration >= 15 && duration % 15 === 0;
   const ready = Boolean(
-    branchId && customerId && locationId && startAt && endAt && validWindow && officeSlotValid,
+    branchId && customerId && locationId && (selectedLocation || freshLocation?.locationId === locationId) && startAt && endAt && validWindow && officeSlotValid,
   );
   const error = create.error ? schedulingMutationRecovery(create.error, "booking") : null;
 
@@ -150,7 +160,10 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
     setConfirmation(input.request_id);
   };
   const confirm = () => {
-    if (!confirmation || !pendingRequest) return;
+    if (!confirmation || !pendingRequest || !ready
+      || pendingRequest.input.customer_id !== customerId
+      || pendingRequest.input.service_location_id !== locationId
+      || pendingRequest.input.branch_id !== branchId) return;
     create.mutate(pendingRequest.input, {
       onSuccess: () => { setConfirmation(null); setPendingRequest(null); },
       onError: () => setConfirmation(null),
@@ -210,11 +223,11 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
             {recentIntake && !(customers.data?.items ?? []).some((item) => item.id === recentIntake.customerId) ? <option value={recentIntake.customerId}>{recentIntake.customerName}</option> : null}
           </Select>
         </Field>
-        <Field label="Service Location" required helperText={customerId && customer.data?.properties.length === 0 ? "This Customer has no authorized Service Locations." : undefined}>
+        <Field label="Service Location" required helperText={customerId && customer.data && !freshLocation && locations.length === 0 ? "This Customer has no authorized Service Locations." : undefined}>
           <Select value={locationId} onChange={(event) => setLocationId(event.target.value)} disabled={!customerId || customer.isLoading} required>
             <option value="">Select Service Location</option>
-            {(customer.data?.properties ?? []).map((item) => <option value={item.id} key={item.id}>{item.address_line_1}, {item.city}</option>)}
-            {recentIntake && !(customer.data?.properties ?? []).some((item) => item.id === recentIntake.locationId) ? <option value={recentIntake.locationId}>{recentIntake.locationLabel}</option> : null}
+            {locations.map((item) => <option value={item.id} key={item.id}>{item.address_line_1}, {item.city}</option>)}
+            {freshLocation && <option value={freshLocation.locationId}>{freshLocation.locationLabel}</option>}
           </Select>
         </Field>
         </>}

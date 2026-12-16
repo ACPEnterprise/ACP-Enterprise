@@ -26,7 +26,7 @@ describe("BookCustomerWorkPanel", () => {
       isError: false,
     } as never);
     vi.mocked(useCustomerDetail).mockImplementation((id) => ({
-      data: id ? { properties: [{ id: "location-1", address_line_1: "10 Main St", city: "Albany" }] } : undefined,
+      data: id ? { id, status: "active", properties: [{ customer_id: id, id: "location-1", address_line_1: "10 Main St", city: "Albany" }] } : undefined,
       isLoading: false,
     }) as never);
     vi.mocked(useCreateServiceRequest).mockReturnValue({
@@ -71,7 +71,7 @@ describe("BookCustomerWorkPanel", () => {
       customer: { id: "customer-new", display_name: "Jamie New" },
       duplicate_warnings: [],
     } as never);
-    vi.mocked(addCustomerProperty).mockResolvedValue({ id: "location-new" } as never);
+    vi.mocked(addCustomerProperty).mockResolvedValue({ id: "location-new", customer_id: "customer-new" } as never);
     render(<MemoryRouter><BookCustomerWorkPanel onClose={vi.fn()} /></MemoryRouter>);
     await userEvent.click(screen.getByRole("button", { name: "New Customer intake" }));
     await userEvent.type(screen.getByRole("textbox", { name: /Customer name/ }), "Jamie New");
@@ -91,7 +91,7 @@ describe("BookCustomerWorkPanel", () => {
       customer: { id: "customer-new", display_name: "Jamie New" },
       duplicate_warnings: [],
     } as never);
-    vi.mocked(addCustomerProperty).mockResolvedValue({ id: "location-new" } as never);
+    vi.mocked(addCustomerProperty).mockResolvedValue({ id: "location-new", customer_id: "customer-new" } as never);
     render(<MemoryRouter><BookCustomerWorkPanel onClose={vi.fn()} /></MemoryRouter>);
     await userEvent.click(screen.getByRole("button", { name: "New Customer intake" }));
     await userEvent.type(screen.getByRole("textbox", { name: /Customer name/ }), "Jamie New");

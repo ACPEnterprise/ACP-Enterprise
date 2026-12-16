@@ -15,6 +15,7 @@ export function ContactForm({ contact, isSaving, onSubmit, onCancel }: ContactFo
     first_name: contact?.first_name ?? "",
     last_name: contact?.last_name ?? "",
     relationship_or_role: contact?.relationship_or_role ?? "",
+    office_phone: contact?.office_phone ?? "",
     phone: contact?.phone ?? "",
     email: contact?.email ?? "",
     is_preferred: contact?.is_preferred ?? false,
@@ -24,20 +25,25 @@ export function ContactForm({ contact, isSaving, onSubmit, onCancel }: ContactFo
   const update = <Key extends keyof CustomerContactInput>(key: Key, value: CustomerContactInput[Key]) => setForm((current) => ({ ...current, [key]: value }));
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (!form.phone?.trim() && !form.email?.trim()) {
+    if (!form.first_name.trim() || !form.last_name?.trim()) {
+      setError("Enter the contact’s first and last name.");
+      return;
+    }
+    if (!form.phone?.trim() && !form.office_phone?.trim() && !form.email?.trim()) {
       setError("A contact requires a phone number or email address.");
       return;
     }
     setError(null);
-    onSubmit({ ...form, last_name: form.last_name?.trim() || null, relationship_or_role: form.relationship_or_role?.trim() || null, phone: form.phone?.trim() || null, email: form.email?.trim() || null });
+    onSubmit({ ...form, first_name: form.first_name.trim(), office_phone: form.office_phone?.trim() || null, last_name: form.last_name?.trim() || null, relationship_or_role: form.relationship_or_role?.trim() || null, phone: form.phone?.trim() || null, email: form.email?.trim() || null });
   };
   return (
     <form onSubmit={submit} className="mt-4 rounded-xl border border-stroke bg-surface-subtle p-4">
       <div className="grid gap-4 md:grid-cols-2">
         <label className="text-sm text-content-secondary">First name<input className={inputClass} required value={form.first_name} onChange={(event) => update("first_name", event.target.value)} /></label>
-        <label className="text-sm text-content-secondary">Last name<input className={inputClass} value={form.last_name ?? ""} onChange={(event) => update("last_name", event.target.value)} /></label>
+        <label className="text-sm text-content-secondary">Last name<input className={inputClass} required value={form.last_name ?? ""} onChange={(event) => update("last_name", event.target.value)} /></label>
         <label className="text-sm text-content-secondary">Relationship or role<input className={inputClass} value={form.relationship_or_role ?? ""} onChange={(event) => update("relationship_or_role", event.target.value)} /></label>
-        <label className="text-sm text-content-secondary">Phone<input className={inputClass} type="tel" value={form.phone ?? ""} onChange={(event) => update("phone", event.target.value)} /></label>
+        <label className="text-sm text-content-secondary">Office phone<input className={inputClass} type="tel" value={form.office_phone ?? ""} onChange={(event) => update("office_phone", event.target.value)} /></label>
+        <label className="text-sm text-content-secondary">Mobile phone<input className={inputClass} type="tel" value={form.phone ?? ""} onChange={(event) => update("phone", event.target.value)} /></label>
         <label className="text-sm text-content-secondary md:col-span-2">Email<input className={inputClass} type="email" value={form.email ?? ""} onChange={(event) => update("email", event.target.value)} /></label>
       </div>
       <div className="mt-4 grid gap-2 text-sm text-content-secondary sm:grid-cols-2">

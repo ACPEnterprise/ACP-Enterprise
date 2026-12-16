@@ -8,6 +8,7 @@ import { useHasPermission } from "../../auth";
 import { useCustomerConsents, useCustomerDetail, useCustomerMutations, useCustomerTimeline } from "../../hooks/useCustomers";
 import {
   formatCustomerSource,
+  serviceLocationsForWork,
   type CustomerContact,
   type CustomerProperty,
   type DuplicateMatch,
@@ -86,6 +87,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
     return <Alert variant="danger">The returned record does not match the requested customer.</Alert>;
   }
   const archived = Boolean(customer.archived_at);
+  const workLocations = new Set(serviceLocationsForWork(customer, customerId));
   const latestConsent = (channel: "sms" | "email") =>
     [...(consents.data ?? [])]
       .filter((item) => item.channel === channel)
@@ -261,10 +263,11 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
             <article id={`service-location-${property.id}`} key={property.id} className="min-w-0 scroll-mt-24 rounded-xl border border-stroke bg-surface-subtle p-4">
               <div className="flex min-w-0 flex-wrap justify-between gap-3"><div className="flex min-w-0 gap-3"><MapPin size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{property.address_line_1}</p>{property.address_line_2 && <p className="text-sm text-content-muted">{property.address_line_2}</p>}<p className="text-sm text-content-muted">{property.city}, {property.state} {property.postal_code}</p></div></div>{property.is_primary && <span className="h-fit rounded-full bg-status-information/15 px-2 py-1 text-xs text-status-information">Primary</span>}</div>
               <p className="mt-3 text-xs text-content-muted">{property.property_type.replaceAll("_", " ")} · {property.sewer_septic ?? "waste system unknown"}</p>
-              {canManage && !archived && <button type="button" onClick={() => setEditingProperty(property)} className="mt-3 text-sm text-action-primary">Edit property</button>}
+              {(property.active === false || property.archived_at) && <p>Inactive service location</p>}
+              {canManage && !archived && !property.archived_at && <button type="button" onClick={() => setEditingProperty(property)} className="mt-3 text-sm text-action-primary">Edit property</button>}
               {canReadJobs && <Link className="mt-3 ml-4 inline-block text-sm font-semibold text-action-primary" to={`/jobs?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>View Jobs for this Location</Link>}
-              {canManageEstimates && !archived && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" to={`/estimates?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}&returnTo=${encodeURIComponent(`/customers/${customer.id}`)}`}>Create Estimate for this Location</Link>}
-              {canManageJobs && !archived && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" to={`/jobs?create=1&customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>Create Job for this Location</Link>}
+              {canManageEstimates && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" to={`/estimates?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}&returnTo=${encodeURIComponent(`/customers/${customer.id}`)}`}>Create Estimate for this Location</Link>}
+              {canManageJobs && customer.status === "active" && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" to={`/jobs?create=1&customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>Create Job for this Location</Link>}
             </article>
           ))}
         </div>
@@ -277,9 +280,9 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {customer.contacts.map((contact) => (
             <article key={contact.id} className="min-w-0 rounded-xl border border-stroke bg-surface-subtle p-4">
-              <div className="flex min-w-0 gap-3"><UserRound size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{contact.first_name} {contact.last_name ?? ""}</p><p className="text-sm text-content-muted">{contact.relationship_or_role ?? "Contact"}</p><p className="mt-2 break-all text-sm text-content-secondary">{contact.phone ?? contact.email ?? "No phone or email"}</p></div></div>
-              <div className="mt-3 flex flex-wrap gap-2 text-xs">{contact.is_preferred && <span className="rounded-full bg-blue-950 px-2 py-1 text-blue-300">Preferred</span>}{contact.can_approve_work && <span className="rounded-full bg-emerald-950 px-2 py-1 text-emerald-300">May approve work</span>}</div>
-              {canManage && !archived && <button type="button" onClick={() => setEditingContact(contact)} className="mt-3 text-sm text-action-primary">Edit contact</button>}
+              <div className="flex min-w-0 gap-3"><UserRound size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{contact.first_name} {contact.last_name ?? ""}</p><p className="text-sm text-content-muted">{contact.relationship_or_role ?? "Contact"}</p><p className="mt-2 break-all text-sm text-content-secondary">{contact.phone && <span className="block">Mobile {contact.phone}</span>}{contact.office_phone && <span className="block">Office {contact.office_phone}</span>}{contact.email && <span className="block">{contact.email}</span>}{!contact.phone && !contact.office_phone && !contact.email && "No phone or email"}</p></div></div>
+              <div className="mt-3 flex flex-wrap gap-2 text-xs">{(contact.active === false || contact.archived_at) && <span>Inactive contact</span>}{contact.active !== false && !contact.archived_at && contact.is_preferred && <span className="rounded-full bg-blue-950 px-2 py-1 text-blue-300">Preferred</span>}{contact.active !== false && !contact.archived_at && contact.can_approve_work && <span className="rounded-full bg-emerald-950 px-2 py-1 text-emerald-300">May approve work</span>}</div>
+              {canManage && !archived && !contact.archived_at && <button type="button" onClick={() => setEditingContact(contact)} className="mt-3 text-sm text-action-primary">Edit contact</button>}
             </article>
           ))}
         </div>

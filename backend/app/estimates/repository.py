@@ -133,7 +133,9 @@ class EstimateRepository:
         return bool(
             await session.scalar(
                 select(Customer.id).where(
-                    Customer.id == customer_id, Customer.company_id == company_id
+                    Customer.id == customer_id,
+                    Customer.company_id == company_id,
+                    Customer.archived_at.is_(None),
                 )
             )
         )
@@ -147,6 +149,8 @@ class EstimateRepository:
                 select(ServiceLocation.id).where(
                     ServiceLocation.id == location_id,
                     ServiceLocation.customer_id == customer_id,
+                    ServiceLocation.active.is_(True),
+                    ServiceLocation.archived_at.is_(None),
                 )
             )
         )

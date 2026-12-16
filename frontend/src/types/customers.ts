@@ -98,6 +98,7 @@ export interface CustomerPropertyInput {
 }
 
 export interface CustomerProperty extends CustomerPropertyInput {
+  active?: boolean;
   id: string;
   customer_id: string;
   created_at: string;
@@ -106,6 +107,7 @@ export interface CustomerProperty extends CustomerPropertyInput {
 }
 
 export interface CustomerContactInput {
+  office_phone?: string | null;
   first_name: string;
   last_name: string | null;
   relationship_or_role: string | null;
@@ -116,6 +118,7 @@ export interface CustomerContactInput {
 }
 
 export interface CustomerContact extends CustomerContactInput {
+  active?: boolean;
   id: string;
   customer_id: string;
   created_at: string;
@@ -213,4 +216,12 @@ export interface DuplicateCheckInput {
   city?: string | null;
   state?: string | null;
   postal_code?: string | null;
+}
+
+/** Historical addresses stay on the customer but cannot receive new work. */
+export function serviceLocationsForWork(customer: CustomerDetail | undefined, customerId: string) {
+  if (!customer || customer.archived_at || customer.id !== customerId) return [];
+  return customer.properties.filter((location) =>
+    location.customer_id === customerId && location.active !== false && !location.archived_at,
+  );
 }

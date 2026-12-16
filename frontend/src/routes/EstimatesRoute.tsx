@@ -1,3 +1,4 @@
+import { serviceLocationsForWork } from "../types/customers";
 import { useState, type FormEvent } from "react";
 import axios from "axios";
 import { Link, useSearchParams } from "react-router";
@@ -161,9 +162,13 @@ export function EstimatesRoute() {
     return (
       <Alert variant="danger">You are not authorized to view Estimates.</Alert>
     );
+  const locations = serviceLocationsForWork(selectedCustomer.data, form.customer);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     try {
+      if (form.serviceLocation && !locations.some((row) => row.id === form.serviceLocation)) {
+        throw new Error("Select an active location for this customer.");
+      }
       const selectedService = priceBook.data?.service_items.find(
         (item) => item.id === form.serviceItem,
       );
@@ -701,8 +706,8 @@ export function EstimatesRoute() {
                 label="Service Location"
                 helperText={
                   form.customer &&
-                  selectedCustomer.data?.properties.length === 0
-                    ? "This Customer has no Service Locations. A location is required before Job conversion."
+                  selectedCustomer.data && locations.length === 0
+                    ? "This Customer has no active Service Locations. A location is required before Job conversion."
                     : "Optional for a Draft Estimate; required before Job conversion."
                 }
               >
@@ -715,7 +720,7 @@ export function EstimatesRoute() {
                   disabled={!form.customer || selectedCustomer.isLoading}
                 >
                   <option value="">No Service Location selected</option>
-                  {selectedCustomer.data?.properties.map((location) => (
+                  {locations.map((location) => (
                     <option key={location.id} value={location.id}>
                       {location.address_line_1}, {location.city}
                     </option>
