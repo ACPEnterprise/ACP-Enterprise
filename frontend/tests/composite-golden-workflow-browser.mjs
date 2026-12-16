@@ -233,6 +233,8 @@ if (csrRun.code !== 0) {
         invoice_id: goldenReceipt.invoice_id,
         payment_id: goldenReceipt.payment_id,
         inventory_issue_id: goldenReceipt.inventory_issue_id,
+        job_labor_interval_id: goldenReceipt.job_labor_interval_id,
+        job_labor_stop_event_id: goldenReceipt.job_labor_stop_event_id,
         child_stdout: redact(goldenRun.stdout),
       },
       files: {

@@ -142,6 +142,16 @@ def main() -> int:
     browser_receipt = read_json(args.browser_receipt)
     golden = api_receipt.get("golden_workflow")
     if args.composite_receipt:
+        rendered = browser_receipt.get("golden_technician_revenue")
+        if isinstance(rendered, dict):
+            # Keep the existing posting flow's input contract while retaining
+            # the composite receipt as the immutable browser evidence source.
+            browser_receipt = {
+                **browser_receipt,
+                "inventory_issue_id": rendered.get("inventory_issue_id"),
+                "job_labor_interval_id": rendered.get("job_labor_interval_id"),
+                "job_labor_stop_event_id": rendered.get("job_labor_stop_event_id"),
+            }
         golden = composite_golden_receipt(api_receipt, browser_receipt)
         api_receipt["golden_workflow"] = golden
     browser_ids = (
