@@ -117,6 +117,8 @@ async function assertTechnicianReadback(browser, state) {
   const launchArgs = ["--no-sandbox", ...chromiumCredentialIsolationArgs()];
   const diagnostics = [];
   const dispatchBoardResponses = [];
+  const eligibleTechnicianResponses = [];
+  const pageErrors = [];
   const redactDiagnostic = (value) => String(value)
     .replace(/Bearer\s+[^\s]+/gi, "Bearer [REDACTED]")
     .replace(/([?&](?:password|token|secret|authorization)=)[^&\s]+/gi, "$1[REDACTED]");
@@ -177,7 +179,34 @@ async function assertTechnicianReadback(browser, state) {
       await context.route("**/api/v1/auth/logout", (route) => route.abort());
     }
     const page = await context.newPage();
+    page.on("pageerror", (error) => {
+      pageErrors.push(redactDiagnostic(error?.message ?? error));
+      if (pageErrors.length > 8) pageErrors.shift();
+    });
     page.on("response", async (response) => {
+      if (response.url().includes("/api/v1/dispatch/appointments/") && response.url().includes("/eligible-technicians")) {
+        const record = { url: response.url(), status: response.status(), body: null };
+        try {
+          const payload = await response.json();
+          record.body = Array.isArray(payload)
+            ? payload.map((item) => ({
+              display_name: item?.display_name,
+              eligible: item?.eligible,
+              reasons: Array.isArray(item?.reasons) ? item.reasons : null,
+              decision: item?.decision,
+            }))
+            : {
+              detail: payload?.detail,
+              error: payload?.error,
+              keys: payload && typeof payload === "object" ? Object.keys(payload).slice(0, 20) : null,
+            };
+        } catch {
+          record.body = "[non-JSON response]";
+        }
+        eligibleTechnicianResponses.push(record);
+        if (eligibleTechnicianResponses.length > 8) eligibleTechnicianResponses.shift();
+        return;
+      }
       if (!response.url().includes("/api/v1/dispatch/board")) return;
       const record = { url: response.url(), status: response.status(), body: null };
       try {
@@ -296,7 +325,17 @@ async function assertTechnicianReadback(browser, state) {
       .locator("label")
       .filter({ hasText: /^Technician/ })
       .locator("select");
-    await technicianSelect.waitFor();
+    try {
+      await technicianSelect.waitFor({ timeout: 10000 });
+    } catch (error) {
+      const body = await page.locator("body").innerText();
+      throw new Error(
+        `technician selector did not render; page=${page.url()}; ` +
+        `eligible_technician_responses=${JSON.stringify(eligibleTechnicianResponses)}; ` +
+        `page_errors=${JSON.stringify(pageErrors)}; rendered=${body.slice(-2500)}`,
+        { cause: error },
+      );
+    }
     await page.waitForFunction(() => {
       return [...document.querySelectorAll("select")].some((select) =>
         [...select.options].some((option) =>
