@@ -11,11 +11,12 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.customer_migration.models import CustomerSourceIdentity
+from app.customers.models import Customer
 from app.database.session import get_database_session
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import (
@@ -144,11 +145,18 @@ def _immutable_attachment_response(
 
     media_type = str(item.get("file_type") or "").strip().lower()
     preview = media_type in {
-        "image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf",
+        "image/jpeg",
+        "image/png",
+        "image/gif",
+        "image/webp",
+        "application/pdf",
     }
     filename = str(item.get("file_name") or item.get("source_id") or "attachment")
     filename = filename.replace(chr(92), "/").split("/")[-1]
-    filename = "".join(char for char in filename if char.isprintable()).strip(" .") or "attachment"
+    filename = (
+        "".join(char for char in filename if char.isprintable()).strip(" .")
+        or "attachment"
+    )
     disposition = "inline" if preview else "attachment"
     return StreamingResponse(
         content(),
@@ -196,6 +204,39 @@ async def migration_readiness_review(context: Review) -> JSONResponse:
     )
 
 
+def _history_bindings(company_id: UUID, branch_id: UUID):
+    """Use the same reversible source/customer pair for both lookup directions."""
+    bindings = CustomerSourceIdentity.__table__
+    native = Customer.__table__
+    successor = bindings.alias("successor")
+    newer = exists(
+        select(1)
+        .select_from(successor)
+        .where(
+            successor.c.company_id == company_id,
+            successor.c.branch_id == branch_id,
+            successor.c.source_system == "housecall_pro_source4",
+            or_(
+                successor.c.customer_id == bindings.c.customer_id,
+                successor.c.source_customer_id == bindings.c.source_customer_id,
+            ),
+        )
+    )
+    return (
+        select(bindings.c.source_customer_id, bindings.c.customer_id)
+        .select_from(bindings.join(native, native.c.id == bindings.c.customer_id))
+        .where(
+            native.c.company_id == company_id,
+            bindings.c.company_id == company_id,
+            bindings.c.branch_id == branch_id,
+            or_(
+                bindings.c.source_system == "housecall_pro_source4",
+                (bindings.c.source_system == "housecall_pro") & ~newer,
+            ),
+        )
+    )
+
+
 @router.get(
     "/source-history/customers/{customer_id}",
     name="hcp-customer-source-history",
@@ -237,34 +278,15 @@ async def hcp_customer_source_history(
         )
     except (OSError, ValueError, TypeError, PermissionError) as error:
         return _history_scope_response(error)
-    identities = tuple(
+    source_ids = set(
         (
             await session.scalars(
-                select(CustomerSourceIdentity).where(
-                    CustomerSourceIdentity.company_id == context.company.id,
-                    CustomerSourceIdentity.customer_id == customer_id,
-                    CustomerSourceIdentity.branch_id == source_branch_id,
-                    CustomerSourceIdentity.source_system.in_(
-                        ("housecall_pro", "housecall_pro_source4")
-                    ),
+                _history_bindings(context.company.id, source_branch_id).where(
+                    CustomerSourceIdentity.__table__.c.customer_id == customer_id,
                 )
             )
         ).all()
     )
-    source4_ids = {
-        identity.source_customer_id
-        for identity in identities
-        if identity.source_system == "housecall_pro_source4"
-    }
-    legacy_ids = {
-        identity.source_customer_id
-        for identity in identities
-        if identity.source_system == "housecall_pro"
-    }
-    # A bridged Customer legitimately retains both its old numeric identity and
-    # the current opaque provider identity.  Product history must use SOURCE.4;
-    # the predecessor remains audit evidence and is never a second Customer.
-    source_ids = source4_ids or legacy_ids
     if len(source_ids) != 1:
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
@@ -334,32 +356,20 @@ async def hcp_historical_customer_search(
         source_ids = [str(item["source_customer_id"]) for item in items]
         identities = (
             await session.execute(
-                select(
-                    CustomerSourceIdentity.source_system,
-                    CustomerSourceIdentity.source_customer_id,
-                    CustomerSourceIdentity.customer_id,
-                ).where(
-                    CustomerSourceIdentity.company_id == context.company.id,
-                    CustomerSourceIdentity.branch_id == source_branch_id,
-                    CustomerSourceIdentity.source_customer_id.in_(source_ids),
-                    CustomerSourceIdentity.source_system.in_(
-                        ("housecall_pro_source4", "housecall_pro")
+                _history_bindings(context.company.id, source_branch_id).where(
+                    CustomerSourceIdentity.__table__.c.source_customer_id.in_(
+                        source_ids
                     ),
                 )
             )
         ).all()
-        native_by_source: dict[str, str] = {}
-        for source_system, source_id, customer_id in identities:
-            # SOURCE.4 is the authoritative successor identity when both
-            # predecessor and successor bindings are retained.
-            if (
-                source_id not in native_by_source
-                or source_system == "housecall_pro_source4"
-            ):
-                native_by_source[source_id] = str(customer_id)
+        native_by_source: dict[str, set[str]] = {}
+        for source_id, customer_id in identities:
+            native_by_source.setdefault(source_id, set()).add(str(customer_id))
         for item in items:
-            item["native_customer_id"] = native_by_source.get(
-                str(item["source_customer_id"])
+            targets = native_by_source.get(str(item["source_customer_id"]), set())
+            item["native_customer_id"] = (
+                next(iter(targets)) if len(targets) == 1 else None
             )
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 

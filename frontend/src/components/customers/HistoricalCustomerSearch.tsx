@@ -113,7 +113,11 @@ export function HistoricalCustomerSearch({
       {search.data && sourceItems.length === 0 && search.data.match_count === 0 && <div className="mt-4"><EmptyState title="No additional customers match." description="Try a different name, contact value, address, or source ID." /></div>}
       {history.isLoading && <div className="mt-4"><Spinner label="Loading customer service history" /></div>}
       {history.isError && <div className="mt-4"><Alert variant="warning">The selected customer history is unavailable. No missing information was inferred.</Alert></div>}
-      {history.data && <HcpHistoryDetails history={history.data} />}
+      {!history.isError && history.data && stateForQuery.selectedSourceId && (
+        history.data.source_customer_id === stateForQuery.selectedSourceId
+          ? <HcpHistoryDetails history={history.data} />
+          : <Alert variant="warning">The history response does not match the selected customer.</Alert>
+      )}
     </div>
   );
 }

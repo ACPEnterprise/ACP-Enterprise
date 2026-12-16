@@ -44,6 +44,16 @@ describe("HistoricalCustomerSearch", () => {
     expect(historyHook).toHaveBeenLastCalledWith(null);
   });
 
+  it("withholds a stale detail response that belongs to another source ID", () => {
+    searchHook.mockReturnValue({
+      data: { match_count: 1, limited: false, items: [{ source_customer_id: "target", display_name: "Target" }] },
+    });
+    historyHook.mockReturnValue({ data: { source_customer_id: "other" } });
+    render(<HistoricalCustomerSearch query="Target" />);
+    fireEvent.click(screen.getByRole("button", { name: /Target/ }));
+    expect(screen.getByText(/does not match the selected customer/)).toBeVisible();
+  });
+
   it("searches independently and explains older history in operator language", () => {
     searchHook.mockImplementation((query: string) => ({
       isLoading: false,
