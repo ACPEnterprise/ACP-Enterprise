@@ -659,9 +659,9 @@ class FinancialReportingService:
             checksum=cls._digest(canonical),
         )
 
-    @staticmethod
-    def _line_evidence(line: LedgerLineFact) -> dict[str, object]:
-        return {
+    @classmethod
+    def _line_evidence(cls, line: LedgerLineFact) -> dict[str, object]:
+        evidence: dict[str, object] = {
             "account": {
                 "classification": line.classification,
                 "code": line.account_code,
@@ -699,6 +699,14 @@ class FinancialReportingService:
             "source_system": line.source_system,
             "source_type": line.source_type,
         }
+        # JournalLine has no independently mutable version column. Its stable
+        # line identity, ordinal, journal version and complete rendered/economic
+        # evidence therefore form the immutable line-version representation.
+        evidence["line_version"] = {
+            "contract": "ledger-line-evidence/v1",
+            "proof": cls._digest(evidence),
+        }
+        return evidence
 
     @staticmethod
     def _digest(value: object) -> str:

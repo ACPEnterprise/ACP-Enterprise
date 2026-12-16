@@ -295,6 +295,23 @@ async def test_manifest_checksum_is_reproducible_for_same_cutoff() -> None:
     assert first.manifest.checksum == second.manifest.checksum
 
 
+def test_line_version_proof_binds_complete_rendered_evidence() -> None:
+    service, repository, _, _, _ = _runtime()
+    line = repository.lines[0]
+    original = service._line_evidence(line)
+    renamed = service._line_evidence(replace(line, account_name="Renamed account"))
+    reworded = service._line_evidence(replace(line, line_description="Changed line"))
+
+    assert original["line_version"] == {
+        "contract": "ledger-line-evidence/v1",
+        "proof": service._digest(
+            {key: value for key, value in original.items() if key != "line_version"}
+        ),
+    }
+    assert renamed["line_version"] != original["line_version"]
+    assert reworded["line_version"] != original["line_version"]
+
+
 @pytest.mark.asyncio
 async def test_manifest_binds_economic_values_and_reporting_provenance() -> None:
     service, repository, context, _, _ = _runtime()
@@ -357,7 +374,9 @@ async def test_manifest_binds_economic_values_and_reporting_provenance() -> None
         if row.account_id == repository.lines[0].account_id
     )
     assert renamed.name == "Renamed rendered account"
-    assert account_name_changed.manifest.checksum != description_changed.manifest.checksum
+    assert (
+        account_name_changed.manifest.checksum != description_changed.manifest.checksum
+    )
 
 
 @pytest.mark.asyncio
