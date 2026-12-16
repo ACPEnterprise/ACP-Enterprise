@@ -223,10 +223,16 @@ class LiaService:
                     ),
                     navigation=(
                         NavigationSuggestion(
-                            label="Open Price Book", internal_path="/price-book"
+                            label="Open Price Book",
+                            internal_path="/price-book",
+                            required_permission=ROUTE_PERMISSIONS["price-book"],
+                            source_identity="LIA.ROUTE.price-book.v1",
                         ),
                         NavigationSuggestion(
-                            label="Open Estimates", internal_path="/estimates"
+                            label="Open Estimates",
+                            internal_path="/estimates",
+                            required_permission=ROUTE_PERMISSIONS["estimates"],
+                            source_identity="LIA.ROUTE.estimates.v1",
                         ),
                     ),
                     safe_next_action="Review and edit the draft Estimate before requesting approval.",
@@ -360,6 +366,8 @@ class LiaService:
                     NavigationSuggestion(
                         label="Open Financial Reports",
                         internal_path="/financial-reports",
+                        required_permission=ROUTE_PERMISSIONS["accounting"],
+                        source_identity="LIA.ROUTE.accounting.v1",
                     ),
                 ),
             )
@@ -424,6 +432,8 @@ class LiaService:
                     NavigationSuggestion(
                         label="Open Invoice",
                         internal_path=f"/invoices/{request.context.entity_id}",
+                        required_permission=ROUTE_PERMISSIONS["invoicing"],
+                        source_identity="LIA.ROUTE.invoicing.v1",
                     ),
                 ),
             )
@@ -535,7 +545,10 @@ class LiaService:
                     limitations=("No fuzzy service identity or price was inferred.",),
                     navigation=(
                         NavigationSuggestion(
-                            label="Open Price Book", internal_path="/price-book"
+                            label="Open Price Book",
+                            internal_path="/price-book",
+                            required_permission=ROUTE_PERMISSIONS["price-book"],
+                            source_identity="LIA.ROUTE.price-book.v1",
                         ),
                     ),
                 )
@@ -851,7 +864,10 @@ class LiaService:
                 ),
                 navigation=(
                     NavigationSuggestion(
-                        label="Open Time & Attendance", internal_path="/employees"
+                        label="Open Time & Attendance",
+                        internal_path="/employees",
+                        required_permission=ROUTE_PERMISSIONS["timekeeping"],
+                        source_identity="LIA.ROUTE.timekeeping.v1",
                     ),
                 ),
             )

@@ -179,3 +179,19 @@ def test_known_route_cannot_downgrade_to_a_supplied_permission() -> None:
     assert authorized[0].available is False
     assert authorized[0].internal_path == ""
     assert authorized[0].required_permission == "COMPANY_PAYROLL_READ"
+
+
+def test_colliding_employee_route_preserves_timekeeping_permission() -> None:
+    authorized = _authorize_navigation(
+        _Context("COMPANY_TIMEKEEPING_ADMIN_READ"),
+        (
+            NavigationSuggestion(
+                label="Open Time & Attendance",
+                internal_path="/employees",
+                required_permission="COMPANY_TIMEKEEPING_ADMIN_READ",
+            ),
+        ),
+    )
+
+    assert authorized[0].available is True
+    assert authorized[0].required_permission == "COMPANY_TIMEKEEPING_ADMIN_READ"
