@@ -999,6 +999,18 @@ class LiaService:
             )
         )
         authorized_navigation = _authorize_navigation(context, navigation)
+        available_navigation = tuple(
+            item for item in authorized_navigation if item.available
+        )
+        # An explicit action is only safe when at least one supplied navigation
+        # destination survived server authorization.  Otherwise a stale text
+        # action could instruct a caller to open a destination that was just
+        # denied, even though its path was removed from the response.
+        authorized_explicit_action = (
+            safe_next_action
+            if not navigation or available_navigation
+            else None
+        )
         response = LiaResponse(
             request_id=request_id,
             conversation_id=conversation_id,
@@ -1025,10 +1037,10 @@ class LiaService:
             subject_id=request.context.entity_id if request.context else None,
             source_systems=tuple(sorted({item.domain for item in evidence})),
             missing_evidence=missing,
-            safe_next_action=safe_next_action
+            safe_next_action=authorized_explicit_action
             or (
                 next(
-                    (item.label for item in authorized_navigation if item.available),
+                    (item.label for item in available_navigation),
                     None,
                 )
                 if navigation
