@@ -69,6 +69,7 @@ def test_report_scope_must_match_authenticated_company_and_branch() -> None:
             "company_id": "company-1",
             "branch_id": "branch-1",
             "currency": "USD",
+            "report_name": "trial_balance",
         },
         "quality": {
             "completeness": "complete",
@@ -79,7 +80,12 @@ def test_report_scope_must_match_authenticated_company_and_branch() -> None:
         },
     }
     MODULE.require_report_scope(
-        report, company_id="company-1", branch_id="branch-1", currency="USD"
+        report,
+        company_id="company-1",
+        branch_id="branch-1",
+        currency="USD",
+        report_name="trial_balance",
+        reconciliation="reconciled",
     )
     report["manifest"] = {"company_id": "company-2", "branch_id": "branch-1"}
     with pytest.raises(MODULE.AcceptanceFailure, match="authorized scope"):
@@ -88,23 +94,29 @@ def test_report_scope_must_match_authenticated_company_and_branch() -> None:
             company_id="company-1",
             branch_id="branch-1",
             currency="USD",
+            report_name="trial_balance",
+            reconciliation="reconciled",
         )
     report["manifest"] = {
         "company_id": "company-1",
         "branch_id": "branch-1",
         "currency": "EUR",
+        "report_name": "trial_balance",
     }
-    with pytest.raises(MODULE.AcceptanceFailure, match="currency"):
+    with pytest.raises(MODULE.AcceptanceFailure, match="manifest"):
         MODULE.require_report_scope(
             report,
             company_id="company-1",
             branch_id="branch-1",
             currency="USD",
+            report_name="trial_balance",
+            reconciliation="reconciled",
         )
     report["manifest"] = {
         "company_id": "company-1",
         "branch_id": "branch-1",
         "currency": "USD",
+        "report_name": "trial_balance",
     }
     report["quality"] = {
         "completeness": "partial",
@@ -119,7 +131,36 @@ def test_report_scope_must_match_authenticated_company_and_branch() -> None:
             company_id="company-1",
             branch_id="branch-1",
             currency="USD",
+            report_name="trial_balance",
+            reconciliation="reconciled",
         )
+
+
+def test_report_quality_uses_the_typed_reconciliation_contract() -> None:
+    report = {
+        "scope": {"company_id": "company-1", "branch_id": "branch-1"},
+        "manifest": {
+            "company_id": "company-1",
+            "branch_id": "branch-1",
+            "currency": "USD",
+            "report_name": "general_ledger",
+        },
+        "quality": {
+            "completeness": "complete",
+            "freshness": "current",
+            "reconciliation": "not_applicable",
+            "integrity": "passed",
+            "variance": "0",
+        },
+    }
+    MODULE.require_report_scope(
+        report,
+        company_id="company-1",
+        branch_id="branch-1",
+        currency="USD",
+        report_name="general_ledger",
+        reconciliation="not_applicable",
+    )
 
 
 def test_authorized_branch_is_selected_by_identity_not_list_order() -> None:
