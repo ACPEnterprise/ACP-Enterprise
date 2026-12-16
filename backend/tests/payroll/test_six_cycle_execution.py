@@ -228,6 +228,28 @@ class Probe:
         self, control: str, *, run_id: str, cycle: int
     ) -> ControlProbeResult:
         denial = control in {"tenant_isolation", "permission_negative"}
+        details: dict[str, object] = {}
+        if control == "authenticated_browser":
+            details = {
+                "authenticated": True,
+                "rendered": True,
+                "run_id": run_id,
+                "cycle": cycle,
+                "serving_sha": SHA,
+                "rendered_path": "/payroll",
+                "artifact_digest": digest(
+                    {"control": control, "run_id": run_id, "cycle": cycle}
+                ),
+            }
+        elif control == "restart_persistence":
+            persisted = digest({"run_id": run_id, "cycle": cycle})
+            details = {
+                "persisted": True,
+                "run_id": run_id,
+                "cycle": cycle,
+                "before_restart_digest": persisted,
+                "after_restart_digest": persisted,
+            }
         return ControlProbeResult(
             control=control,
             run_id=run_id,
@@ -238,6 +260,7 @@ class Probe:
             ),
             serving_sha=SHA if control == "authenticated_browser" else None,
             status_code=403 if denial else None,
+            details=details,
         )
 
     async def accounting(
@@ -503,6 +526,7 @@ def test_authenticated_browser_probe_rejects_different_serving_sha() -> None:
         result="VERIFIED",
         evidence_digest=digest({"control": "authenticated_browser"}),
         serving_sha="a" * 40,
+        details={},
     )
 
     with pytest.raises(ExecutionFailure, match="serving SHA conflicts"):
@@ -510,6 +534,51 @@ def test_authenticated_browser_probe_rejects_different_serving_sha() -> None:
             expected_control="authenticated_browser",
             expected_candidate_sha=SHA,
             run_id=uid("run"),
+            cycle=1,
+        )
+
+
+def test_authenticated_browser_probe_rejects_placeholder_receipt() -> None:
+    result = ControlProbeResult(
+        control="authenticated_browser",
+        run_id=uid("run-browser-placeholder"),
+        cycle=1,
+        result="VERIFIED",
+        evidence_digest=digest({"placeholder": True}),
+        serving_sha=SHA,
+    )
+
+    with pytest.raises(ExecutionFailure, match="authenticated rendered"):
+        result.projection(
+            expected_control="authenticated_browser",
+            expected_candidate_sha=SHA,
+            run_id=uid("run-browser-placeholder"),
+            cycle=1,
+        )
+
+
+def test_restart_probe_rejects_unmatched_persistence_evidence() -> None:
+    run_id = uid("run-restart-mismatch")
+    result = ControlProbeResult(
+        control="restart_persistence",
+        run_id=run_id,
+        cycle=1,
+        result="VERIFIED",
+        evidence_digest=digest({"restart": True}),
+        details={
+            "persisted": True,
+            "run_id": run_id,
+            "cycle": 1,
+            "before_restart_digest": "a" * 64,
+            "after_restart_digest": "b" * 64,
+        },
+    )
+
+    with pytest.raises(ExecutionFailure, match="before/after"):
+        result.projection(
+            expected_control="restart_persistence",
+            expected_candidate_sha=SHA,
+            run_id=run_id,
             cycle=1,
         )
 

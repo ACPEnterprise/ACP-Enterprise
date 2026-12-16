@@ -115,6 +115,7 @@ class ControlProbeResult:
     evidence_digest: str
     serving_sha: str | None = None
     status_code: int | None = None
+    details: Mapping[str, object] | None = None
 
     def projection(
         self,
@@ -147,6 +148,33 @@ class ControlProbeResult:
             and self.serving_sha != expected_candidate_sha
         ):
             raise ExecutionFailure("browser probe serving SHA conflicts")
+        details = dict(self.details or {})
+        if self.control == "authenticated_browser":
+            if (
+                details.get("authenticated") is not True
+                or details.get("rendered") is not True
+                or details.get("run_id") != run_id
+                or details.get("cycle") != cycle
+                or details.get("serving_sha") != expected_candidate_sha
+                or details.get("rendered_path") != "/payroll"
+            ):
+                raise ExecutionFailure(
+                    "browser probe lacks authenticated rendered payroll evidence"
+                )
+            _sha(str(details.get("artifact_digest")), "browser artifact evidence")
+        if self.control == "restart_persistence":
+            before = details.get("before_restart_digest")
+            after = details.get("after_restart_digest")
+            if (
+                details.get("persisted") is not True
+                or details.get("run_id") != run_id
+                or details.get("cycle") != cycle
+                or before != after
+            ):
+                raise ExecutionFailure(
+                    "restart probe lacks matching persisted before/after evidence"
+                )
+            _sha(str(before), "restart persistence evidence")
         return {
             "control": self.control,
             "run_id": self.run_id,
@@ -155,6 +183,7 @@ class ControlProbeResult:
             "evidence_digest": self.evidence_digest,
             "serving_sha": self.serving_sha,
             "status_code": self.status_code,
+            "details": details,
         }
 
 
