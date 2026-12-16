@@ -1093,18 +1093,27 @@ def _authorize_navigation(
     """
     authorized: list[NavigationSuggestion] = []
     for item in navigation:
+        matching_domains = tuple(
+            candidate
+            for candidate, route in ROUTES.items()
+            if item.internal_path == route
+            or item.internal_path.startswith(f"{route}/")
+        )
         domain = next(
             (
                 candidate
-                for candidate, route in ROUTES.items()
-                if item.internal_path == route
-                or item.internal_path.startswith(f"{route}/")
+                for candidate in matching_domains
+                if ROUTE_PERMISSIONS.get(candidate) == item.required_permission
             ),
-            None,
+            matching_domains[0] if matching_domains else None,
         )
-        required_permission = item.required_permission or (
+        canonical_permission = (
             ROUTE_PERMISSIONS.get(domain) if domain is not None else None
         )
+        # A producer cannot downgrade the permission required by a known route
+        # through caller-supplied action metadata. Explicit permissions remain
+        # valid only for destinations that are not yet in the route registry.
+        required_permission = canonical_permission or item.required_permission
         known_action = required_permission is not None and (
             domain is not None or item.required_permission is not None
         )
