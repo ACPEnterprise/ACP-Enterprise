@@ -43,15 +43,16 @@
     "memory_gib": 16,
     "disk_free_tib": 1.5,
     "heavyweight_limit": 1,
-    "heavyweight_launch_state": "PAUSED_RESOURCE_PRESSURE",
-    "last_observed_at": "2026-12-16T15:24:40Z",
-    "last_observed_load_average": [34.18, 19.14, 14.56],
-    "docker_inspection_state": "UNRESPONSIVE_ASSUME_PRESERVED_STACKS_ACTIVE",
+    "heavyweight_launch_state": "ADMITTED_OM2B_PAYROLL_ONLY",
+    "last_observed_at": "2026-12-16T17:36:30Z",
+    "last_observed_load_average": [3.62, 3.92, 4.89],
+    "docker_inspection_state": "NO_RUNNING_CONTAINERS_AFTER_REVERSIBLE_CHECKPOINT_PAUSE",
     "light_lane_limit": 2,
     "test_worker_limit": 2,
-    "preserved_compose_projects": [
+    "reversibly_paused_compose_projects": [
       "om2_csr_p0",
-      "om2b_real_browser_history_02"
+      "om2b_real_browser_history_02",
+      "om2b_moab_accounting"
     ]
   },
   "exclusions": [
@@ -313,19 +314,19 @@
       "execution_identity": "OM2B_ON_OM2_ENTERPRISE_IMAC19_1",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY",
-      "status": "REGISTERED_CAPACITY_HELD_LIGHT_HARNESS_HARDENED_RUNTIME_PENDING",
+      "status": "ADMITTED_SINGLE_HEAVYWEIGHT_CAMPAIGN_RUNNING",
       "automated_claims_blocked": true,
       "registration_authority": "OWNER_DIRECTIVE_2026-12-16",
       "integration_owner": "LAPTOP_MASTER",
       "independent_reviewer": "OM2_REVIEWER",
       "candidate": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
-      "published_successor": "836decb982bc4c05fac56b0009c622149a26a663",
+      "published_successor": "9eb782e10ab3625511b42ec8f4dce6b9c87ac4fc",
       "qualification_state": {
-        "lightweight_executor_tests": "10/10 PASS; Ruff and strict MyPy PASS",
+        "lightweight_executor_tests": "39/39 focused and 182/182 dependency-free payroll regressions PASS",
         "runtime_cycles": "0/6",
         "authenticated_browser_cycles": "0/6",
-        "independent_successor_review": "62634085 REVIEWED; 836DECB9 PENDING EXACT-SUCCESSOR REPRODUCTION",
-        "heavyweight_campaign": "CAPACITY_HELD"
+        "independent_successor_review": "9EB782E1 PENDING EXACT-SUCCESSOR REPRODUCTION",
+        "heavyweight_campaign": "ADMITTED_SOLE_SLOT"
       },
       "dependencies": [
         "single-heavyweight capacity gate below six-core load with non-worsening memory pressure",
