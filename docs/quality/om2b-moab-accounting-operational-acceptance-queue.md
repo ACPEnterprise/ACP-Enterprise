@@ -331,6 +331,17 @@ semantics. Custody times remain in the exact confirmation preview digest.
   units received at 12.34 independently tie to 49.36 under weighted average;
   receipt replay remains singular and the physical count closes at zero
   variance.
+- Native journal reversals now persist the separately supplied correction
+  evidence digest on the journal itself and require it to match on exact
+  idempotent replay. A changed correction-evidence digest under the same
+  command key is rejected instead of silently replaying the earlier reversal.
+  Migration `n8t0v2x4z6b8` is nullable for preexisting historical journals and
+  preserves a single Alembic head; new reversals always populate a canonical
+  lowercase SHA-256 digest. Static compilation, Ruff, Alembic head, and diff
+  checks pass. The PostgreSQL-backed concurrency/reversal test collected but
+  could not execute because this isolated host cannot resolve the configured
+  `postgres` service, so database-runtime and authenticated acceptance remain
+  explicitly open.
 ## Coordination seams
 
 - OM2-A: protected QBO/HCP evidence custody, manifests, source definitions, and

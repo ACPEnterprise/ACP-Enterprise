@@ -251,6 +251,22 @@ async def test_concurrent_journal_create_post_and_reversal_have_one_authority(
 
     first_reversal, reversal_replay = await asyncio.gather(reverse(), reverse())
     assert first_reversal.id == reversal_replay.id
+    assert first_reversal.reversal_evidence_digest == reversal.evidence_digest
+
+    conflicting_reversal = reversal.model_copy(
+        update={"evidence_digest": "6" * 64}
+    )
+    async with factory() as session:
+        with pytest.raises(
+            AccountingConflict,
+            match="Idempotency key was reused with different reversal evidence",
+        ):
+            await service.reverse_journal(
+                session,
+                context=contexts[0],
+                journal_id=first.id,
+                data=conflicting_reversal,
+            )
     async with factory() as session:
         assert (
             await session.scalar(
