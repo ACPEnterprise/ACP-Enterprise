@@ -6,9 +6,17 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from app.core.config import settings
 from app.customer_migration.models import CustomerMigrationRun, CustomerSourceIdentity
 from app.customers.models import Customer
+from app.database.session import apply_database_tenant_context
+from app.database.tenant_context import (
+    clear_database_tenant_context,
+    set_database_tenant_context,
+)
 from app.estimates.service import EstimateService
 from app.events.models import BusinessEvent
 from app.invoicing.contracts import (
@@ -38,8 +46,6 @@ from app.operational_migration import (
 from app.payments.money_authority import MoneyAuthorityService
 from app.platform.branch.models import Branch
 from app.platform.company.models import Company
-from sqlalchemy import func, select, update
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from tests.estimates.test_estimate_conversion import (
     approved_estimate,
     conversion_spec,
@@ -677,6 +683,7 @@ async def test_company_branch_and_source_linkage_are_closed(invoice_fixture):
 
 @pytest_asyncio.fixture
 async def receipt_concurrency_fixture():
+    clear_database_tenant_context()
     engine = create_async_engine(settings.database_url)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as session, session.begin():
@@ -686,16 +693,15 @@ async def receipt_concurrency_fixture():
             status="active",
             timezone="America/New_York",
         )
-        branch = Branch(
-            company=company,
-            name="Main",
-            code=f"I{uuid4().hex[:7].upper()}",
-            status="active",
-            timezone="America/New_York",
-            is_primary=True,
-        )
-        session.add_all([company, branch])
+        session.add(company)
         await session.flush()
+        set_database_tenant_context(company.id)
+        await apply_database_tenant_context(session)
+        branch = Branch(company=company, name="Main", code=f"I{uuid4().hex[:7].upper()}", status="active", timezone="America/New_York", is_primary=True)
+        session.add(branch)
+        await session.flush()
+        set_database_tenant_context(company.id, (branch.id,))
+        await apply_database_tenant_context(session)
         customer = Customer(
             company_id=company.id,
             customer_number=f"CUS-{uuid4().int % 1000000:06d}",
@@ -711,6 +717,7 @@ async def receipt_concurrency_fixture():
     try:
         yield factory, ids
     finally:
+        clear_database_tenant_context()
         await engine.dispose()
 
 

@@ -5,8 +5,17 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import select, update
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from app.core.config import settings
 from app.customers.models import Customer, ServiceLocation
+from app.database.session import apply_database_tenant_context
+from app.database.tenant_context import (
+    clear_database_tenant_context,
+    set_database_tenant_context,
+)
 from app.estimates.contracts import CreateEstimateSpec, EstimateLineSpec
 from app.estimates.errors import EstimateValidationError
 from app.estimates.models import EstimateRevision
@@ -26,13 +35,11 @@ from app.price_book.models import (
     PriceBookTaxClassification,
 )
 from app.tax_policy.models import OperationalTaxPolicy
-from sqlalchemy import select, update
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
 @pytest_asyncio.fixture
 async def estimate_fixture():
+    clear_database_tenant_context()
     engine = create_async_engine(settings.database_url)
     connection = await engine.connect()
     transaction = await connection.begin()
@@ -45,14 +52,6 @@ async def estimate_fixture():
             status="active",
             timezone="America/New_York",
         )
-        branch = Branch(
-            company=company,
-            name="Main",
-            code=f"E{uuid4().hex[:7].upper()}",
-            status="active",
-            timezone="America/New_York",
-            is_primary=True,
-        )
         actor = User(
             normalized_email=f"estimate-{uuid4().hex}@example.test",
             first_name="Estimate",
@@ -60,8 +59,15 @@ async def estimate_fixture():
             display_name="Estimate Owner",
             status="active",
         )
-        session.add_all([company, branch, actor])
+        session.add_all([company, actor])
         await session.flush()
+        set_database_tenant_context(company.id)
+        await apply_database_tenant_context(session)
+        branch = Branch(company=company, name="Main", code=f"E{uuid4().hex[:7].upper()}", status="active", timezone="America/New_York", is_primary=True)
+        session.add(branch)
+        await session.flush()
+        set_database_tenant_context(company.id, (branch.id,))
+        await apply_database_tenant_context(session)
         customer = Customer(
             company_id=company.id,
             customer_number=f"CUS-{uuid4().int % 1000000:06d}",
@@ -160,6 +166,7 @@ async def estimate_fixture():
     try:
         yield factory, company, branch, actor, customer, location, snapshot
     finally:
+        clear_database_tenant_context()
         await transaction.rollback()
         await connection.close()
         await engine.dispose()

@@ -6,10 +6,19 @@ from uuid import uuid4
 import httpx
 import pytest
 import pytest_asyncio
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from app.accounting.models import Journal
 from app.accounts_payable.models import AccountingVendor, VendorBill
 from app.business_economics.models import CompanyFinancePolicyVersion
 from app.core.config import settings
+from app.database.session import apply_database_tenant_context
+from app.database.tenant_context import (
+    clear_database_tenant_context,
+    set_database_tenant_context,
+)
 from app.events.models import BusinessEvent
 from app.inventory.models import (
     InventoryItem,
@@ -69,9 +78,6 @@ from app.purchasing.schemas import (
     VendorUpdate,
 )
 from app.purchasing.service import PurchasingService
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
 @pytest.mark.asyncio
@@ -660,6 +666,7 @@ async def test_unrelated_replenishment_integrity_error_is_not_misclassified(
 
 @pytest_asyncio.fixture
 async def purchasing_fixture():
+    clear_database_tenant_context()
     engine = create_async_engine(settings.database_url)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as session, session.begin():
@@ -675,22 +682,6 @@ async def purchasing_fixture():
             status="active",
             timezone="America/New_York",
         )
-        branch = Branch(
-            company=company,
-            name="Main",
-            code=f"P{uuid4().hex[:7].upper()}",
-            status="active",
-            timezone="America/New_York",
-            is_primary=True,
-        )
-        other_branch = Branch(
-            company=company,
-            name="Other",
-            code=f"Q{uuid4().hex[:7].upper()}",
-            status="active",
-            timezone="America/New_York",
-            is_primary=False,
-        )
         preparer = User(
             normalized_email=f"prepare-{uuid4().hex}@example.test",
             first_name="Purchase",
@@ -705,10 +696,16 @@ async def purchasing_fixture():
             display_name="Purchase Approver",
             status="active",
         )
-        session.add_all(
-            [company, other_company, branch, other_branch, preparer, approver]
-        )
+        session.add_all([company, other_company, preparer, approver])
         await session.flush()
+        set_database_tenant_context(company.id)
+        await apply_database_tenant_context(session)
+        branch = Branch(company=company, name="Main", code=f"P{uuid4().hex[:7].upper()}", status="active", timezone="America/New_York", is_primary=True)
+        other_branch = Branch(company=company, name="Other", code=f"Q{uuid4().hex[:7].upper()}", status="active", timezone="America/New_York", is_primary=False)
+        session.add_all([branch, other_branch])
+        await session.flush()
+        set_database_tenant_context(company.id, (branch.id, other_branch.id))
+        await apply_database_tenant_context(session)
         prep_membership = Membership(
             user_id=preparer.id,
             company_id=company.id,
@@ -748,6 +745,7 @@ async def purchasing_fixture():
             auth(approver, approval_membership),
         )
     finally:
+        clear_database_tenant_context()
         await engine.dispose()
 
 

@@ -7,8 +7,17 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from app.core.config import settings
 from app.customers import models as customer_models  # noqa: F401
+from app.database.session import apply_database_tenant_context
+from app.database.tenant_context import (
+    clear_database_tenant_context,
+    set_database_tenant_context,
+)
 from app.inventory.contracts import (
     AllocateReservation,
     CreateInventoryItem,
@@ -34,13 +43,11 @@ from app.platform.company.models import Company
 from app.platform.permissions import models as permission_models  # noqa: F401
 from app.platform.users.models import User
 from app.scheduling import models as scheduling_models  # noqa: F401
-from sqlalchemy import func, select, update
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
 @pytest_asyncio.fixture
 async def inventory_fixture():
+    clear_database_tenant_context()
     engine = create_async_engine(settings.database_url)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as session, session.begin():
@@ -50,22 +57,6 @@ async def inventory_fixture():
             status="active",
             timezone="America/New_York",
         )
-        branch = Branch(
-            company=company,
-            name="Main",
-            code=f"I{uuid4().hex[:7].upper()}",
-            status="active",
-            timezone="America/New_York",
-            is_primary=True,
-        )
-        other_branch = Branch(
-            company=company,
-            name="Other",
-            code=f"O{uuid4().hex[:7].upper()}",
-            status="active",
-            timezone="America/New_York",
-            is_primary=False,
-        )
         actor = User(
             normalized_email=f"inventory-{uuid4().hex}@example.test",
             first_name="Inventory",
@@ -73,11 +64,20 @@ async def inventory_fixture():
             display_name="Inventory Owner",
             status="active",
         )
-        session.add_all([company, branch, other_branch, actor])
+        session.add_all([company, actor])
         await session.flush()
+        set_database_tenant_context(company.id)
+        await apply_database_tenant_context(session)
+        branch = Branch(company=company, name="Main", code=f"I{uuid4().hex[:7].upper()}", status="active", timezone="America/New_York", is_primary=True)
+        other_branch = Branch(company=company, name="Other", code=f"O{uuid4().hex[:7].upper()}", status="active", timezone="America/New_York", is_primary=False)
+        session.add_all([branch, other_branch])
+        await session.flush()
+        set_database_tenant_context(company.id, (branch.id, other_branch.id))
+        await apply_database_tenant_context(session)
     try:
         yield factory, company, branch, other_branch, actor
     finally:
+        clear_database_tenant_context()
         await engine.dispose()
 
 
