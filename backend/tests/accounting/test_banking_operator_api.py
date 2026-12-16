@@ -9,7 +9,11 @@ from app.accounting.bank_statement_import import (
     legacy_statement_source_digest,
     parse_statement,
 )
-from app.accounting.banking import statement_binding_prefix
+from app.accounting.banking import (
+    statement_binding_key,
+    statement_binding_prefix,
+    statement_evidence_binding,
+)
 from app.accounting.banking_operator import (
     BankingOperatorService,
     _cash_currency,
@@ -32,6 +36,18 @@ from app.main import app
 from fastapi.testclient import TestClient
 
 NOW = datetime(2026, 10, 2, tzinfo=timezone.utc)
+
+
+def complete_ofx(*, account_identity: str = "checking-1") -> str:
+    return (
+        "<OFX><STMTRS><CURDEF>USD<BANKID>bank-1"
+        f"<ACCTID>{account_identity}<BANKTRANLIST>"
+        "<DTSTART>20250101<DTEND>20250131"
+        "<STMTTRN><DTPOSTED>20250107<TRNAMT>10.00<FITID>one"
+        "<NAME>One</STMTTRN></BANKTRANLIST>"
+        "<LEDGERBAL><BALAMT>10.00<DTASOF>20250131</LEDGERBAL>"
+        "</STMTRS></OFX>"
+    )
 
 
 class Rows:
@@ -70,6 +86,25 @@ def preview_request(*items: BankTransactionIngest) -> BankImportPreviewRequest:
         opening_balance=Decimal("100.00"),
         ending_balance=Decimal("125.00"),
         transactions=items,
+    )
+
+
+def reconciliation_binding(
+    *,
+    identity: str = "statement",
+    period_start: date,
+    period_end: date,
+    opening_balance: Decimal | None = None,
+    ending_balance: Decimal,
+) -> str:
+    return statement_binding_key(
+        statement_identity=identity,
+        preview_digest="a" * 64,
+        period_start=period_start,
+        period_end=period_end,
+        opening_balance=opening_balance,
+        ending_balance=ending_balance,
+        ledger_balance_as_of=period_end,
     )
 
 
@@ -427,21 +462,14 @@ async def test_confirm_quarantines_fresh_preview_with_stale_row_digest(
 @pytest.mark.asyncio
 async def test_import_preview_rejects_unbound_v3_account_row() -> None:
     company_id, account_id = uuid4(), uuid4()
-    row = (
-        parse_statement(
-            BankStatementParseRequest(
-                statement_identity="checking.ofx",
-                format="ofx",
-                content=(
-                    "<OFX><STMTRS><CURDEF>USD<ACCTID>checking-1<BANKTRANLIST>"
-                    "<STMTTRN><DTPOSTED>20250107<TRNAMT>10.00<FITID>one"
-                    "<NAME>One</STMTTRN></BANKTRANLIST></STMTRS></OFX>"
-                ),
-            )
+    parsed = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="checking.ofx",
+            format="ofx",
+            content=complete_ofx(),
         )
-        .transactions[0]
-        .model_copy(update={"group_key": None})
     )
+    row = parsed.transactions[0].model_copy(update={"group_key": None})
     session = SimpleNamespace(
         scalar=AsyncMock(
             return_value=SimpleNamespace(
@@ -455,7 +483,7 @@ async def test_import_preview_rejects_unbound_v3_account_row() -> None:
         session,  # type: ignore[arg-type]
         company_id=company_id,
         account_id=account_id,
-        request=preview_request(row),
+        request=parsed.model_copy(update={"transactions": (row,)}),
     )
 
     assert result.invalid_count == 1
@@ -478,6 +506,190 @@ def test_parse_statement_rejects_mixed_ofx_account_provenance() -> None:
                 ),
             )
         )
+
+
+def test_parse_statement_retains_original_ofx_scope_and_balance() -> None:
+    parsed = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="checking.ofx",
+            format="ofx",
+            content=complete_ofx(),
+        )
+    )
+
+    assert parsed.period_start == date(2025, 1, 1)
+    assert parsed.period_end == date(2025, 1, 31)
+    assert parsed.ending_balance == Decimal("10.00")
+    assert parsed.source_evidence == {
+        "contract": "chase.statement.provenance.v1",
+        "format": "ofx",
+        "raw_content_sha256": parsed.source_evidence["raw_content_sha256"],
+        "account_identity": "checking-1",
+        "bank_identity": "bank-1",
+        "declared_period_start": "2025-01-01",
+        "declared_period_end": "2025-01-31",
+        "ledger_balance": "10",
+        "ledger_balance_as_of": "2025-01-31",
+        "currency": "USD",
+    }
+
+
+@pytest.mark.parametrize(
+    ("fragment", "error"),
+    [
+        ("<CURDEF>USD", "currency_missing"),
+        ("<BANKID>bank-1", "bank_identity_missing"),
+        ("<ACCTID>checking-1", "account_identity_missing"),
+        ("<DTSTART>20250101", "period_missing"),
+        ("<DTEND>20250131", "period_missing"),
+        ("<BALAMT>10.00", "ledger_balance_missing"),
+        ("<DTASOF>20250131", "balance_date_missing"),
+    ],
+)
+def test_parse_statement_rejects_missing_ofx_provenance(
+    fragment: str, error: str
+) -> None:
+    with pytest.raises(AccountingValidation, match=error):
+        parse_statement(
+            BankStatementParseRequest(
+                statement_identity="missing.ofx",
+                format="ofx",
+                content=complete_ofx().replace(fragment, ""),
+            )
+        )
+
+
+@pytest.mark.asyncio
+async def test_confirm_persists_original_statement_scope_in_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    company_id, account_id = uuid4(), uuid4()
+    parsed = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="checking.ofx",
+            format="ofx",
+            content=complete_ofx(),
+        )
+    )
+    account = SimpleNamespace(
+        id=account_id,
+        currency="USD",
+        source_account_id="checking-1",
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(return_value=account),
+        scalars=AsyncMock(return_value=Rows([])),
+    )
+    service = BankingOperatorService()
+    preview = await service.preview_import(
+        session,  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=parsed,
+    )
+    ingest = AsyncMock()
+    monkeypatch.setattr(
+        "app.accounting.banking_operator.bank_authority_service.ingest", ingest
+    )
+
+    await service.confirm_import(
+        session,  # type: ignore[arg-type]
+        context=SimpleNamespace(company=SimpleNamespace(id=company_id)),  # type: ignore[arg-type]
+        account_id=account_id,
+        request=BankImportConfirmRequest(
+            **parsed.model_dump(), preview_digest=preview.preview_digest
+        ),
+    )
+
+    persisted = statement_evidence_binding(
+        ingest.await_args.kwargs["evidence"].group_key, "checking.ofx"
+    )
+    assert persisted is not None
+    assert persisted.period_start == date(2025, 1, 1)
+    assert persisted.period_end == date(2025, 1, 31)
+    assert persisted.ending_balance == Decimal("10.00")
+    assert persisted.ledger_balance_as_of == date(2025, 1, 31)
+
+
+@pytest.mark.asyncio
+async def test_reconciliation_uses_original_scope_not_transaction_min_max() -> None:
+    company_id, account_id = uuid4(), uuid4()
+    binding = reconciliation_binding(
+        identity="checking.ofx",
+        period_start=date(2025, 1, 1),
+        period_end=date(2025, 1, 31),
+        opening_balance=Decimal(0),
+        ending_balance=Decimal("10.00"),
+    )
+    transaction_id = uuid4()
+    transaction_row = SimpleNamespace(
+        id=transaction_id,
+        currency="USD",
+        amount=Decimal("10.00"),
+        direction="inflow",
+        group_key=binding,
+        source_digest="a" * 64,
+        state="posted",
+        posted_date=date(2025, 1, 7),
+    )
+    account = SimpleNamespace(
+        id=account_id,
+        currency="USD",
+        ledger_account_id=uuid4(),
+        opening_balance=Decimal(0),
+        opening_balance_provenance={"currency": "USD"},
+    )
+
+    def session() -> SimpleNamespace:
+        return SimpleNamespace(
+            scalar=AsyncMock(side_effect=[account, None]),
+            scalars=AsyncMock(return_value=Rows([transaction_row])),
+            execute=AsyncMock(
+                side_effect=[
+                    Rows(
+                        [
+                            (
+                                SimpleNamespace(currency="USD"),
+                                SimpleNamespace(
+                                    debit=Decimal("10.00"), credit=Decimal(0)
+                                ),
+                            )
+                        ]
+                    ),
+                    Rows([]),
+                ]
+            ),
+        )
+
+    service = BankingOperatorService()
+    accepted = await service.reconciliation_preview(
+        session(),  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=BankReconciliationPreviewRequest(
+            statement_identity="checking.ofx",
+            period_start=date(2025, 1, 1),
+            period_end=date(2025, 1, 31),
+            ending_balance=Decimal("10.00"),
+            cleared_transaction_ids=(transaction_id,),
+        ),
+    )
+    assert accepted.can_close
+
+    narrowed = await service.reconciliation_preview(
+        session(),  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=BankReconciliationPreviewRequest(
+            statement_identity="checking.ofx",
+            period_start=date(2025, 1, 7),
+            period_end=date(2025, 1, 7),
+            ending_balance=Decimal("10.00"),
+            cleared_transaction_ids=(transaction_id,),
+        ),
+    )
+    assert not narrowed.can_close
+    assert "STATEMENT_PERIOD_MISMATCH" in narrowed.blocker_reasons
 
 
 def test_parse_statement_rejects_unrepresentable_description() -> None:
@@ -624,6 +836,9 @@ def test_reconciliation_preview_blocks_empty_duplicate_and_foreign_scope() -> No
         (),
         account_currency="USD",
         statement_identity="statement",
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 31),
+        ending_balance=Decimal(0),
         outstanding_total=Decimal(0),
     )
     blockers = _reconciliation_scope_blockers(
@@ -631,6 +846,9 @@ def test_reconciliation_preview_blocks_empty_duplicate_and_foreign_scope() -> No
         (transaction_id, transaction_id),
         account_currency="USD",
         statement_identity="statement",
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 31),
+        ending_balance=Decimal(0),
         outstanding_total=Decimal("5.00"),
     )
     assert "DUPLICATE_CLEARED_TRANSACTION" in blockers
@@ -642,7 +860,11 @@ def test_reconciliation_preview_blocks_empty_duplicate_and_foreign_scope() -> No
 
 def test_reconciliation_preview_accepts_only_valid_same_statement_binding() -> None:
     transaction_id = uuid4()
-    binding = f"{statement_binding_prefix('statement')}{'a' * 64}"
+    binding = reconciliation_binding(
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 31),
+        ending_balance=Decimal("100.00"),
+    )
     selected = (
         SimpleNamespace(
             id=transaction_id,
@@ -656,6 +878,9 @@ def test_reconciliation_preview_accepts_only_valid_same_statement_binding() -> N
         (transaction_id,),
         account_currency="USD",
         statement_identity="statement",
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 31),
+        ending_balance=Decimal("100.00"),
         outstanding_total=Decimal(0),
     )
 
@@ -666,7 +891,11 @@ async def test_reconciliation_preview_requires_complete_statement_membership(
     include_net_zero_pair: bool,
 ) -> None:
     company_id, account_id = uuid4(), uuid4()
-    binding = f"{statement_binding_prefix('statement')}{'a' * 64}"
+    binding = reconciliation_binding(
+        period_start=date(2026, 10, 1),
+        period_end=date(2026, 10, 1),
+        ending_balance=Decimal("100.00"),
+    )
     transactions = tuple(
         SimpleNamespace(
             id=uuid4(),
@@ -740,6 +969,11 @@ async def test_reconciliation_preview_holds_narrow_period_and_malformed_binding(
 ) -> None:
     company_id, account_id = uuid4(), uuid4()
     prefix = statement_binding_prefix("statement")
+    binding = reconciliation_binding(
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 3),
+        ending_balance=Decimal("75.00"),
+    )
     transactions = tuple(
         SimpleNamespace(
             id=uuid4(),
@@ -747,9 +981,7 @@ async def test_reconciliation_preview_holds_narrow_period_and_malformed_binding(
             amount=Decimal("25.00"),
             direction="inflow",
             group_key=(
-                f"{prefix}truncated"
-                if malformed_binding and offset == 2
-                else f"{prefix}{'1' * 64}"
+                f"{prefix}truncated" if malformed_binding and offset == 2 else binding
             ),
             source_digest=str(offset + 1) * 64,
             state="posted",
@@ -833,17 +1065,13 @@ async def test_import_preview_rejects_statement_for_different_selected_account()
     None
 ):
     company_id, account_id = uuid4(), uuid4()
-    row = parse_statement(
+    parsed = parse_statement(
         BankStatementParseRequest(
             statement_identity="checking-1.ofx",
             format="ofx",
-            content=(
-                "<OFX><STMTRS><CURDEF>USD<ACCTID>checking-1<BANKTRANLIST>"
-                "<STMTTRN><DTPOSTED>20250107<TRNAMT>10.00<FITID>one"
-                "<NAME>One</STMTTRN></BANKTRANLIST></STMTRS></OFX>"
-            ),
+            content=complete_ofx(),
         )
-    ).transactions[0]
+    )
     session = SimpleNamespace(
         scalar=AsyncMock(
             return_value=SimpleNamespace(
@@ -852,14 +1080,13 @@ async def test_import_preview_rejects_statement_for_different_selected_account()
         ),
         scalars=AsyncMock(return_value=Rows([])),
     )
-    result = await BankingOperatorService().preview_import(
-        session,  # type: ignore[arg-type]
-        company_id=company_id,
-        account_id=account_id,
-        request=preview_request(row),
-    )
-    assert result.invalid_count == 1
-    assert "selected bank account" in result.dispositions[0].reason
+    with pytest.raises(AccountingValidation, match="provenance_account_mismatch"):
+        await BankingOperatorService().preview_import(
+            session,  # type: ignore[arg-type]
+            company_id=company_id,
+            account_id=account_id,
+            request=parsed,
+        )
 
 
 def test_cash_flow_rejects_journal_currency_different_from_cash_accounts() -> None:

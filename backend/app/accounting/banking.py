@@ -141,18 +141,126 @@ def statement_binding_prefix(statement_identity: str) -> str:
     return f"statement:{identity_digest}:"
 
 
+@dataclass(frozen=True, slots=True)
+class StatementEvidenceBinding:
+    preview_digest: str
+    period_start: date | None
+    period_end: date | None
+    opening_balance: Decimal | None
+    ending_balance: Decimal | None
+    ledger_balance_as_of: date | None
+
+    @property
+    def has_original_scope(self) -> bool:
+        return self.period_start is not None and self.period_end is not None
+
+
+def _binding_money(value: Decimal | None) -> str:
+    if value is None:
+        return "none"
+    if not value.is_finite():
+        raise AccountingValidation("Statement binding balance must be exact cents")
+    quantized = value.quantize(Decimal("0.01"))
+    if quantized != value:
+        raise AccountingValidation("Statement binding balance must be exact cents")
+    return str(int(quantized * 100))
+
+
+def statement_binding_key(
+    *,
+    statement_identity: str,
+    preview_digest: str,
+    period_start: date,
+    period_end: date,
+    opening_balance: Decimal | None,
+    ending_balance: Decimal | None,
+    ledger_balance_as_of: date | None,
+) -> str:
+    if re.fullmatch(r"[0-9a-f]{64}", preview_digest) is None:
+        raise AccountingValidation("Statement preview digest must be SHA-256")
+    if period_start > period_end:
+        raise AccountingValidation("Statement period is reversed")
+    key = ":".join(
+        (
+            f"{statement_binding_prefix(statement_identity)}v2",
+            preview_digest,
+            period_start.strftime("%Y%m%d"),
+            period_end.strftime("%Y%m%d"),
+            _binding_money(opening_balance),
+            _binding_money(ending_balance),
+            ledger_balance_as_of.strftime("%Y%m%d")
+            if ledger_balance_as_of is not None
+            else "none",
+        )
+    )
+    if len(key) > 240:
+        raise AccountingValidation("Statement binding exceeds persisted capacity")
+    return key
+
+
+def statement_evidence_binding(
+    group_key: object, statement_identity: str
+) -> StatementEvidenceBinding | None:
+    if not isinstance(group_key, str):
+        return None
+    prefix = statement_binding_prefix(statement_identity)
+    legacy = re.fullmatch(rf"{re.escape(prefix)}([0-9a-f]{{64}})", group_key)
+    if legacy:
+        return StatementEvidenceBinding(
+            preview_digest=legacy.group(1),
+            period_start=None,
+            period_end=None,
+            opening_balance=None,
+            ending_balance=None,
+            ledger_balance_as_of=None,
+        )
+    current = re.fullmatch(
+        rf"{re.escape(prefix)}v2:([0-9a-f]{{64}}):(\d{{8}}):(\d{{8}}):"
+        r"(-?\d+|none):(-?\d+|none):(\d{8}|none)",
+        group_key,
+    )
+    if current is None:
+        return None
+
+    def compact_date(value: str) -> date:
+        return date.fromisoformat(f"{value[:4]}-{value[4:6]}-{value[6:8]}")
+
+    try:
+        period_start = compact_date(current.group(2))
+        period_end = compact_date(current.group(3))
+        ledger_date = (
+            compact_date(current.group(6)) if current.group(6) != "none" else None
+        )
+    except ValueError:
+        return None
+    if period_start > period_end:
+        return None
+
+    def amount(token: str) -> Decimal | None:
+        return Decimal(token) / 100 if token != "none" else None
+
+    return StatementEvidenceBinding(
+        preview_digest=current.group(1),
+        period_start=period_start,
+        period_end=period_end,
+        opening_balance=amount(current.group(4)),
+        ending_balance=amount(current.group(5)),
+        ledger_balance_as_of=ledger_date,
+    )
+
+
 def governed_statement_transactions(
     transactions: tuple[BankTransaction, ...], statement_identity: str
 ) -> tuple[BankTransaction, ...]:
     """Return every transaction carrying this statement's exact evidence binding."""
 
     prefix = statement_binding_prefix(statement_identity)
-    pattern = re.compile(rf"{re.escape(prefix)}[0-9a-f]{{64}}")
     return tuple(
         row
         for row in transactions
         if isinstance(getattr(row, "group_key", None), str)
-        and pattern.fullmatch(row.group_key) is not None
+        and row.group_key.startswith(prefix)
+        and statement_evidence_binding(row.group_key, statement_identity) is not None
     )
 
 
@@ -160,13 +268,12 @@ def malformed_statement_transactions(
     transactions: tuple[BankTransaction, ...], statement_identity: str
 ) -> tuple[BankTransaction, ...]:
     prefix = statement_binding_prefix(statement_identity)
-    valid = re.compile(rf"{re.escape(prefix)}[0-9a-f]{{64}}")
     return tuple(
         row
         for row in transactions
         if isinstance(getattr(row, "group_key", None), str)
         and row.group_key.startswith(prefix)
-        and valid.fullmatch(row.group_key) is None
+        and statement_evidence_binding(row.group_key, statement_identity) is None
     )
 
 
@@ -814,13 +921,14 @@ class BankAuthorityService:
         statement_prefix = statement_binding_prefix(statement_identity)
         statement_bindings = {getattr(row, "group_key", None) for row in selected}
         statement_binding = next(iter(statement_bindings), None)
+        persisted_statement = statement_evidence_binding(
+            statement_binding, statement_identity
+        )
         if (
             len(statement_bindings) != 1
             or not isinstance(statement_binding, str)
-            or re.fullmatch(
-                rf"{re.escape(statement_prefix)}[0-9a-f]{{64}}", statement_binding
-            )
-            is None
+            or not statement_binding.startswith(statement_prefix)
+            or persisted_statement is None
         ):
             raise AccountingValidation(
                 "Reconciliation transactions are not bound to authoritative statement evidence"
@@ -833,13 +941,20 @@ class BankAuthorityService:
             raise AccountingConflict(
                 "Cleared transactions must include the complete governed statement membership"
             )
-        authoritative_period = (
-            min(row.posted_date for row in governed),
-            max(row.posted_date for row in governed),
-        )
-        if authoritative_period != (period_start, period_end):
+        if not persisted_statement.has_original_scope:
+            raise AccountingConflict(
+                "Persisted statement evidence does not retain original period provenance"
+            )
+        if (persisted_statement.period_start, persisted_statement.period_end) != (
+            period_start,
+            period_end,
+        ):
             raise AccountingConflict(
                 "Requested period must equal the persisted governed statement period"
+            )
+        if persisted_statement.ending_balance != ending_balance:
+            raise AccountingConflict(
+                "Ending balance must equal persisted statement evidence"
             )
         journal_rows = tuple(
             (

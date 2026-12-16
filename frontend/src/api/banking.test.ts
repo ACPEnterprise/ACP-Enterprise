@@ -11,6 +11,7 @@ const request = {
   period_end: "2026-09-30",
   opening_balance: "1000.00",
   ending_balance: "1250.00",
+  source_evidence: {},
   transactions: [],
 };
 

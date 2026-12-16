@@ -9,6 +9,7 @@ from app.accounting.banking import (
     BankAuthorityService,
     _canonical_outstanding_items,
     _reconciliation_source_evidence,
+    statement_binding_key,
     statement_binding_prefix,
 )
 from app.accounting.banking_router import validate_reconciliation_snapshot
@@ -31,6 +32,25 @@ def context(*, user_id=None, company_id=None):  # type: ignore[no-untyped-def]
         company=SimpleNamespace(id=company_id or uuid4()),
         membership=SimpleNamespace(id=uuid4()),
         active_branch=None,
+    )
+
+
+def statement_binding(
+    *,
+    identity: str = "fixture-statement",
+    period_start: date,
+    period_end: date,
+    opening_balance: Decimal | None,
+    ending_balance: Decimal | None,
+) -> str:
+    return statement_binding_key(
+        statement_identity=identity,
+        preview_digest="c" * 64,
+        period_start=period_start,
+        period_end=period_end,
+        opening_balance=opening_balance,
+        ending_balance=ending_balance,
+        ledger_balance_as_of=period_end,
     )
 
 
@@ -195,7 +215,12 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
         source_system="statement_import",
         external_transaction_id="deposit-25",
         source_digest="b" * 64,
-        group_key=f"{statement_binding_prefix('fixture-statement')}{'c' * 64}",
+        group_key=statement_binding(
+            period_start=date(2026, 9, 1),
+            period_end=date(2026, 9, 1),
+            opening_balance=Decimal("100.00"),
+            ending_balance=Decimal("125.00"),
+        ),
         posted_date=date(2026, 9, 1),
     )
     session = SimpleNamespace(
@@ -257,10 +282,87 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
 
 
 @pytest.mark.asyncio
+async def test_prepare_uses_original_scope_not_transaction_min_max() -> None:
+    actor, account_id, transaction_id = context(), uuid4(), uuid4()
+    transaction = SimpleNamespace(
+        id=transaction_id,
+        currency="USD",
+        amount=Decimal("10.00"),
+        direction="inflow",
+        source_system="statement_import",
+        external_transaction_id="jan-7",
+        source_digest="b" * 64,
+        group_key=statement_binding(
+            period_start=date(2025, 1, 1),
+            period_end=date(2025, 1, 31),
+            opening_balance=Decimal(0),
+            ending_balance=Decimal("10.00"),
+        ),
+        posted_date=date(2025, 1, 7),
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(
+            side_effect=[
+                SimpleNamespace(
+                    id=account_id,
+                    currency="USD",
+                    ledger_account_id=uuid4(),
+                    opening_balance=Decimal(0),
+                    opening_balance_provenance={"currency": "USD"},
+                ),
+                None,
+                None,
+            ]
+        ),
+        scalars=AsyncMock(
+            return_value=SimpleNamespace(all=Mock(return_value=(transaction,)))
+        ),
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                all=Mock(
+                    return_value=(
+                        (
+                            SimpleNamespace(currency="USD"),
+                            SimpleNamespace(debit=Decimal("10.00"), credit=Decimal(0)),
+                        ),
+                    )
+                )
+            )
+        ),
+        flush=AsyncMock(),
+        add=Mock(),
+    )
+
+    row = await BankAuthorityService().prepare_reconciliation(
+        session,  # type: ignore[arg-type]
+        context=actor,  # type: ignore[arg-type]
+        bank_account_id=account_id,
+        statement_identity="fixture-statement",
+        period_start=date(2025, 1, 1),
+        period_end=date(2025, 1, 31),
+        ending_balance=Decimal("10.00"),
+        book_balance=Decimal("10.00"),
+        cleared_total=Decimal("10.00"),
+        outstanding_total=Decimal(0),
+        cleared_transaction_ids=(transaction_id,),
+        outstanding_items=[],
+        source_evidence={"source_digest": "a" * 64, "currency": "USD"},
+    )
+    assert row.status == "ready_to_submit"
+    assert row.period_start == date(2025, 1, 1)
+    assert row.period_end == date(2025, 1, 31)
+
+
+@pytest.mark.asyncio
 async def test_prepare_rejects_omitted_net_zero_statement_pair() -> None:
     actor = context()
     account_id = uuid4()
-    binding = f"{statement_binding_prefix('fixture-statement')}{'c' * 64}"
+    binding = statement_binding(
+        period_start=date(2026, 9, 1),
+        period_end=date(2026, 9, 30),
+        opening_balance=Decimal(0),
+        ending_balance=Decimal("100.00"),
+    )
     transactions = tuple(
         SimpleNamespace(
             id=uuid4(),
@@ -318,6 +420,12 @@ async def test_prepare_holds_narrow_period_and_malformed_statement_binding(
 ) -> None:
     actor, account_id = context(), uuid4()
     prefix = statement_binding_prefix("fixture-statement")
+    binding = statement_binding(
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 3),
+        opening_balance=Decimal(0),
+        ending_balance=Decimal("75.00"),
+    )
     transactions = tuple(
         SimpleNamespace(
             id=uuid4(),
@@ -328,9 +436,7 @@ async def test_prepare_holds_narrow_period_and_malformed_statement_binding(
             external_transaction_id=f"row-{offset}",
             source_digest=str(offset + 1) * 64,
             group_key=(
-                f"{prefix}truncated"
-                if malformed_binding and offset == 2
-                else f"{prefix}{'1' * 64}"
+                f"{prefix}truncated" if malformed_binding and offset == 2 else binding
             ),
             posted_date=date(2026, 1, 1 + offset),
         )
@@ -469,7 +575,12 @@ async def test_prepare_recomputes_nonzero_difference_from_persisted_books() -> N
         source_system="statement_import",
         external_transaction_id="deposit-25",
         source_digest="b" * 64,
-        group_key=f"{statement_binding_prefix('fixture-statement')}{'c' * 64}",
+        group_key=statement_binding(
+            period_start=date(2026, 9, 1),
+            period_end=date(2026, 9, 1),
+            opening_balance=Decimal("100.00"),
+            ending_balance=Decimal("150.00"),
+        ),
         posted_date=date(2026, 9, 1),
     )
     session = SimpleNamespace(

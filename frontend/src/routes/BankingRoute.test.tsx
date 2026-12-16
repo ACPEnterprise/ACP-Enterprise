@@ -289,6 +289,7 @@ describe("BankingRoute", () => {
       period_end: "2026-09-30",
       opening_balance: "1000.00",
       ending_balance: "1125.00",
+      source_evidence: {},
       transaction_count: 1,
       new_count: 1,
       replay_count: 0,
@@ -346,6 +347,7 @@ describe("BankingRoute", () => {
       bank_account_id: "bank-1", statement_identity: "September statement",
       period_start: "2026-09-01", period_end: "2026-09-30",
       opening_balance: "1000.00", ending_balance: "1125.00",
+      source_evidence: {},
       transaction_count: 1, new_count: 1, replay_count: 0, duplicate_count: 0,
       conflict_count: 0, invalid_count: 0, preview_digest: "a".repeat(64),
       dispositions: [], transactions: [],
@@ -356,7 +358,7 @@ describe("BankingRoute", () => {
     renderRoute();
 
     fireEvent.click(await screen.findByRole("button", { name: "Import" }));
-    const statement = { statement_identity: "September statement", period_start: "2026-09-01", period_end: "2026-09-30", opening_balance: "1000.00", ending_balance: "1125.00", transactions: [] };
+    const statement = { statement_identity: "September statement", period_start: "2026-09-01", period_end: "2026-09-30", opening_balance: "1000.00", ending_balance: "1125.00", source_evidence: {}, transactions: [] };
     const file = new File([JSON.stringify(statement)], "statement.json", { type: "application/json" });
     Object.defineProperty(file, "text", { value: async () => JSON.stringify(statement) });
     fireEvent.change(screen.getByLabelText("Statement file"), { target: { files: [file] } });

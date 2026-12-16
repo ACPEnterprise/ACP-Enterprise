@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Literal
 from uuid import UUID
 
@@ -28,7 +29,9 @@ from app.accounting.banking import (
     governed_statement_transactions,
     malformed_statement_transactions,
     normalize_evidence,
+    statement_binding_key,
     statement_binding_prefix,
+    statement_evidence_binding,
 )
 from app.accounting.banking_schemas import (
     BankAccountResponse,
@@ -74,6 +77,96 @@ def _digest(value: object) -> str:
 
 def _signed(direction: str, amount: Decimal) -> Decimal:
     return amount if direction == "inflow" else -amount
+
+
+def _validate_statement_provenance(
+    request: BankImportPreviewRequest, *, account: BankAccount
+) -> None:
+    evidence = request.source_evidence
+    has_ofx_rows = any(
+        row.source_version == "chase.statement.v3" for row in request.transactions
+    )
+    if not evidence:
+        if has_ofx_rows:
+            raise AccountingValidation("statement_provenance_missing")
+        return
+    if evidence.get("contract") != "chase.statement.provenance.v1":
+        raise AccountingValidation("statement_provenance_contract_invalid")
+    statement_format = evidence.get("format")
+    if statement_format not in {"csv", "ofx", "qfx"}:
+        raise AccountingValidation("statement_provenance_format_invalid")
+    raw_digest = evidence.get("raw_content_sha256")
+    if not isinstance(raw_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", raw_digest):
+        raise AccountingValidation("statement_provenance_digest_invalid")
+    if not has_ofx_rows:
+        if statement_format != "csv":
+            raise AccountingValidation("statement_provenance_format_invalid")
+        return
+    if statement_format not in {"ofx", "qfx"}:
+        raise AccountingValidation("statement_provenance_format_invalid")
+    if evidence.get("account_identity") != account.source_account_id:
+        raise AccountingValidation("statement_provenance_account_mismatch")
+    if evidence.get("currency") != account.currency:
+        raise AccountingValidation("statement_provenance_currency_mismatch")
+    for key, expected in (
+        ("declared_period_start", request.period_start),
+        ("declared_period_end", request.period_end),
+    ):
+        value = evidence.get(key)
+        if value is not None and value != expected.isoformat():
+            raise AccountingValidation("statement_provenance_period_mismatch")
+    if any(
+        row.posted_date < request.period_start or row.posted_date > request.period_end
+        for row in request.transactions
+    ):
+        raise AccountingValidation("statement_provenance_period_mismatch")
+    ledger_balance = evidence.get("ledger_balance")
+    if ledger_balance is not None:
+        try:
+            parsed_ledger_balance = Decimal(str(ledger_balance))
+        except (InvalidOperation, ValueError) as error:
+            raise AccountingValidation(
+                "statement_provenance_balance_mismatch"
+            ) from error
+        if (
+            not parsed_ledger_balance.is_finite()
+            or request.ending_balance is None
+            or parsed_ledger_balance != request.ending_balance
+        ):
+            raise AccountingValidation("statement_provenance_balance_mismatch")
+    ledger_date = evidence.get("ledger_balance_as_of")
+    if ledger_date is not None:
+        try:
+            date.fromisoformat(str(ledger_date))
+        except ValueError as error:
+            raise AccountingValidation(
+                "statement_provenance_balance_date_invalid"
+            ) from error
+    bank_identity = evidence.get("bank_identity")
+    if bank_identity is not None and (
+        not isinstance(bank_identity, str) or not bank_identity.strip()
+    ):
+        raise AccountingValidation("statement_provenance_bank_invalid")
+
+
+def _statement_binding_for_request(
+    request: BankImportPreviewRequest, preview_digest: str
+) -> str:
+    ledger_date_raw = request.source_evidence.get("ledger_balance_as_of")
+    ledger_date = (
+        date.fromisoformat(str(ledger_date_raw))
+        if ledger_date_raw is not None
+        else None
+    )
+    return statement_binding_key(
+        statement_identity=request.statement_identity,
+        preview_digest=preview_digest,
+        period_start=request.period_start,
+        period_end=request.period_end,
+        opening_balance=request.opening_balance,
+        ending_balance=request.ending_balance,
+        ledger_balance_as_of=ledger_date,
+    )
 
 
 def _statement_semantics_match(
@@ -163,6 +256,7 @@ def _statement_binding_matches(
     prior: BankTransaction,
     row: BankTransactionIngest,
     statement_identity: str,
+    expected_binding: str,
 ) -> bool:
     if (
         row.source_system != "chase_statement"
@@ -170,9 +264,12 @@ def _statement_binding_matches(
     ):
         return True
     binding = getattr(prior, "group_key", None)
-    return isinstance(binding, str) and binding.startswith(
-        statement_binding_prefix(statement_identity)
-    )
+    persisted = statement_evidence_binding(binding, statement_identity)
+    if persisted is None:
+        return False
+    # Legacy exact replays remain idempotent, but reconciliation separately
+    # rejects them until original statement scope is re-admitted.
+    return binding == expected_binding if persisted.has_original_scope else True
 
 
 def _reconciliation_scope_blockers(
@@ -181,6 +278,9 @@ def _reconciliation_scope_blockers(
     *,
     account_currency: str,
     statement_identity: str,
+    period_start: date,
+    period_end: date,
+    ending_balance: Decimal,
     outstanding_total: Decimal,
 ) -> list[str]:
     blockers: list[str] = []
@@ -202,15 +302,24 @@ def _reconciliation_scope_blockers(
     prefix = statement_binding_prefix(statement_identity)
     bindings = {getattr(row, "group_key", None) for row in selected}
     binding = next(iter(bindings), None)
-    suffix = binding.removeprefix(prefix) if isinstance(binding, str) else ""
+    statement_evidence = statement_evidence_binding(binding, statement_identity)
     if selected and (
         len(bindings) != 1
         or not isinstance(binding, str)
         or not binding.startswith(prefix)
-        or len(suffix) != 64
-        or any(character not in "0123456789abcdef" for character in suffix)
+        or statement_evidence is None
     ):
         blockers.append("STATEMENT_EVIDENCE_UNBOUND")
+    elif selected and statement_evidence is not None:
+        if not statement_evidence.has_original_scope:
+            blockers.append("STATEMENT_PROVENANCE_REQUIRED")
+        elif (
+            statement_evidence.period_start != period_start
+            or statement_evidence.period_end != period_end
+        ):
+            blockers.append("STATEMENT_PERIOD_MISMATCH")
+        if statement_evidence.ending_balance != ending_balance:
+            blockers.append("STATEMENT_ENDING_BALANCE_MISMATCH")
     if outstanding_total != 0:
         blockers.append("OUTSTANDING_EVIDENCE_UNAVAILABLE")
     return blockers
@@ -418,6 +527,15 @@ class BankingOperatorService:
         request: BankImportPreviewRequest,
     ) -> BankImportPreviewResponse:
         account = await self._account(session, company_id, account_id)
+        _validate_statement_provenance(request, account=account)
+        payload = request.model_dump(mode="json") | {
+            "bank_account_id": str(account_id),
+            "company_id": str(company_id),
+        }
+        preview_digest = _digest(payload)
+        expected_statement_binding = _statement_binding_for_request(
+            request, preview_digest
+        )
         query_identities = {
             identity
             for row in request.transactions
@@ -504,7 +622,10 @@ class BankingOperatorService:
                         prior.source_digest == row.source_digest
                         and _statement_semantics_match(prior, row)
                         and _statement_binding_matches(
-                            prior, row, request.statement_identity
+                            prior,
+                            row,
+                            request.statement_identity,
+                            expected_statement_binding,
                         )
                     )
                     or (
@@ -527,10 +648,6 @@ class BankingOperatorService:
                     reason=reason,
                 )
             )
-        payload = request.model_dump(mode="json") | {
-            "bank_account_id": str(account_id),
-            "company_id": str(company_id),
-        }
         counts = Counter(row.disposition for row in dispositions)
         return BankImportPreviewResponse(
             bank_account_id=account_id,
@@ -541,7 +658,7 @@ class BankingOperatorService:
             duplicate_count=counts["duplicate"],
             conflict_count=counts["conflict"],
             invalid_count=counts["invalid"],
-            preview_digest=_digest(payload),
+            preview_digest=preview_digest,
             dispositions=tuple(dispositions),
         )
 
@@ -570,6 +687,9 @@ class BankingOperatorService:
             (row.source_system, row.source_identity): row
             for row in preview.dispositions
         }
+        statement_binding = _statement_binding_for_request(
+            preview_request, preview.preview_digest
+        )
         for row in request.transactions:
             disposition = by_identity[(row.source_system, row.external_transaction_id)]
             if disposition.disposition in {"conflict", "duplicate", "invalid"}:
@@ -588,12 +708,7 @@ class BankingOperatorService:
                 evidence=NormalizedBankEvidence(
                     **(
                         row.model_dump(exclude={"source_system", "group_key"})
-                        | {
-                            "group_key": (
-                                f"{statement_binding_prefix(request.statement_identity)}"
-                                f"{preview.preview_digest}"
-                            )
-                        }
+                        | {"group_key": statement_binding}
                     )
                 ),
             )
@@ -726,17 +841,15 @@ class BankingOperatorService:
             request.cleared_transaction_ids,
             account_currency=account.currency,
             statement_identity=request.statement_identity,
+            period_start=request.period_start,
+            period_end=request.period_end,
+            ending_balance=request.ending_balance,
             outstanding_total=outstanding,
         )
         if {row.id for row in selected} != {row.id for row in governed}:
             blockers.append("STATEMENT_MEMBERSHIP_INCOMPLETE")
         if malformed:
             blockers.append("STATEMENT_BINDING_INVALID")
-        if governed and (
-            request.period_start != min(row.posted_date for row in governed)
-            or request.period_end != max(row.posted_date for row in governed)
-        ):
-            blockers.append("STATEMENT_PERIOD_MISMATCH")
         unresolved = sum(
             1
             for row in await self.review_queue(
