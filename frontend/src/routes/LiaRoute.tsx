@@ -177,20 +177,29 @@ function Answer({ result }: { result: LiaResponse }) {
             <Fragment key={`${item.label}:${item.internal_path}`}>
               <Button
                 variant="secondary"
-                disabled={item.available === false || !item.internal_path}
+                disabled={
+                  item.available === false ||
+                  !item.internal_path ||
+                  !item.required_permission
+                }
                 onClick={() => {
-                  if (item.available !== false && item.internal_path) {
+                  if (
+                    item.available !== false &&
+                    item.internal_path &&
+                    item.required_permission
+                  ) {
                     navigate(item.internal_path);
                   }
                 }}
               >
                 {item.label}
               </Button>
-              {item.available === false && item.unavailable_reason ? (
+              {(item.available === false || !item.required_permission) && (
                 <span className="self-center text-sm text-content-muted">
-                  {item.unavailable_reason}
+                  {item.unavailable_reason ??
+                    "Destination authorization metadata is unavailable."}
                 </span>
-              ) : null}
+              )}
             </Fragment>
           ))}
         </div>

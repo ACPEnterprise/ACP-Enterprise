@@ -75,7 +75,7 @@ vi.mock("../hooks/useLia", () => ({
             },
           ],
           limitations: ["No external provider was invoked."],
-          navigation: [{ label: "Open Jobs", internal_path: "/jobs" }],
+          navigation: [{ label: "Open Jobs", internal_path: "/jobs", required_permission: "COMPANY_JOB_READ" }],
           proposals: [],
           completeness: "COMPLETE_FOR_AUTHORIZED_ADAPTERS",
           freshness: "CURRENT_QUERY",
