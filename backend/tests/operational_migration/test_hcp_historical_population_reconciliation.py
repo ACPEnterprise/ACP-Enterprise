@@ -300,3 +300,47 @@ def test_merge_requires_an_unambiguous_terminal_successor() -> None:
         "conflict-hop",
         "DOWNSTREAM_CONFLICTING_DESTINATION",
     ) in result.unsafe_customer_merges
+
+
+def test_merge_holds_conflicting_duplicate_identities_across_entire_path() -> None:
+    conflicting_destination = (
+        row("customer", "a", merged_into="b"),
+        row("customer", "b", target="native-b-1"),
+        row("customer", "b", target="native-b-2"),
+    )
+    conflicting_source = (
+        row("customer", "a", merged_into="b"),
+        row("customer", "a"),
+        row("customer", "b"),
+    )
+
+    for records, expected in (
+        (
+            conflicting_destination,
+            ("a", "b", "DOWNSTREAM_CONFLICTING_IDENTITY"),
+        ),
+        (conflicting_source, ("a", "b", "CONFLICTING_SOURCE_IDENTITY")),
+    ):
+        forward = reconcile_historical_population(
+            snapshot("25", (), "1" * 64), snapshot("27", records, "2" * 64)
+        )
+        reverse = reconcile_historical_population(
+            snapshot("25", (), "1" * 64),
+            snapshot("27", tuple(reversed(records)), "2" * 64),
+        )
+
+        assert forward == reverse
+        assert forward.merged_customers == ()
+        assert expected in forward.unsafe_customer_merges
+
+
+def test_merge_preserves_identical_duplicate_evidence() -> None:
+    duplicate = row("customer", "a", merged_into="b")
+    result = reconcile_historical_population(
+        snapshot("25", (), "1" * 64),
+        snapshot("27", (duplicate, duplicate, row("customer", "b")), "2" * 64),
+    )
+
+    assert result.merged_customers == (("a", "b"),)
+    assert result.unsafe_customer_merges == ()
+    assert result.conflicting_duplicate_identities == ()

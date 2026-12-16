@@ -200,6 +200,8 @@ def _index(
 
 def _customer_merges(
     rows: tuple[SnapshotRecord, ...],
+    *,
+    conflicting_customer_ids: set[str],
 ) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, str, str], ...]]:
     customer_ids = {row.source_id for row in rows if row.domain == "customer"}
     destinations: dict[str, set[str]] = defaultdict(set)
@@ -226,6 +228,8 @@ def _customer_merges(
         for target_id in sorted(target_ids):
             if len(target_ids) > 1:
                 reason = "CONFLICTING_DESTINATION"
+            elif source_id in conflicting_customer_ids:
+                reason = "CONFLICTING_SOURCE_IDENTITY"
             elif source_id == target_id:
                 reason = "SELF_MERGE"
             elif source_id in cycle_nodes:
@@ -247,6 +251,9 @@ def _customer_merges(
                     downstream_targets = destinations.get(downstream, set())
                     if len(downstream_targets) > 1:
                         reason = "DOWNSTREAM_CONFLICTING_DESTINATION"
+                        break
+                    if downstream in conflicting_customer_ids:
+                        reason = "DOWNSTREAM_CONFLICTING_IDENTITY"
                         break
                     if not downstream_targets:
                         valid.append((source_id, target_id))
@@ -281,7 +288,15 @@ def reconcile_historical_population(
             continue
         if row.target_id:
             customer_targets[row.target_id].add(row.source_id)
-    merged, unsafe_merges = _customer_merges(current.records)
+    current_customer_conflicts = {
+        key.removeprefix("customer:")
+        for key in current_conflicts
+        if key.startswith("customer:")
+    }
+    merged, unsafe_merges = _customer_merges(
+        current.records,
+        conflicting_customer_ids=current_customer_conflicts,
+    )
     duplicate_targets = tuple(
         sorted(
             (target, tuple(sorted(source_ids)))
