@@ -266,7 +266,7 @@ class BankingOperatorService:
         account_id: UUID,
         request: BankImportPreviewRequest,
     ) -> BankImportPreviewResponse:
-        await self._account(session, company_id, account_id)
+        account = await self._account(session, company_id, account_id)
         identities = [
             (row.source_system, row.external_transaction_id)
             for row in request.transactions
@@ -289,13 +289,21 @@ class BankingOperatorService:
         dispositions: list[BankImportDisposition] = []
         for row in request.transactions:
             disposition, reason = "new", "New source identity."
-            try:
-                normalize_evidence(
-                    NormalizedBankEvidence(**row.model_dump(exclude={"source_system"}))
+            if row.currency != account.currency:
+                disposition, reason = (
+                    "invalid",
+                    "Transaction currency differs from bank account.",
                 )
-            except AccountingValidation as error:
-                disposition, reason = "invalid", str(error)
             else:
+                try:
+                    normalize_evidence(
+                        NormalizedBankEvidence(
+                            **row.model_dump(exclude={"source_system"})
+                        )
+                    )
+                except AccountingValidation as error:
+                    disposition, reason = "invalid", str(error)
+            if disposition != "invalid":
                 identity = (row.source_system, row.external_transaction_id)
                 prior = existing.get(identity)
                 if duplicates[identity] > 1:
@@ -621,6 +629,7 @@ class BankingOperatorService:
                 )
             ).all()
         )
+        currency = _cash_currency(accounts)
         ledger_ids = tuple(row.ledger_account_id for row in accounts)
         rows = (
             tuple(
@@ -641,6 +650,7 @@ class BankingOperatorService:
             if ledger_ids
             else ()
         )
+        _require_cash_journal_currency(rows, currency)
         sections: dict[str, list[tuple[UUID, Decimal]]] = {
             "operating": [],
             "investing": [],
@@ -709,6 +719,7 @@ class BankingOperatorService:
                                 tuple(a.id for a in accounts)
                             ),
                             BankReconciliation.period_end == period_end,
+                            BankReconciliation.period_start == period_start,
                             BankReconciliation.status == "closed",
                         )
                     )
@@ -717,10 +728,11 @@ class BankingOperatorService:
             if accounts
             else ()
         )
-        canonical = (
-            sum((row.ending_balance for row in reconciliations), Decimal(0))
-            if len(reconciliations) == len(accounts) and accounts
-            else None
+        canonical = _covered_reconciled_cash(
+            accounts,
+            reconciliations,
+            period_start=period_start,
+            period_end=period_end,
         )
         difference = ending - canonical if canonical is not None else None
         completeness = (
@@ -735,6 +747,7 @@ class BankingOperatorService:
             period_end=period_end,
             basis=basis,
             cutoff=period_end,
+            currency=currency,
             completeness=completeness,
             beginning_cash=beginning,
             operating_activities=op,
@@ -753,6 +766,49 @@ class BankingOperatorService:
                 if difference is not None
                 else "UNAVAILABLE"
             ),
+        )
+
+
+def _covered_reconciled_cash(
+    accounts: tuple[BankAccount, ...],
+    reconciliations: tuple[BankReconciliation, ...],
+    *,
+    period_start: date,
+    period_end: date,
+) -> Decimal | None:
+    """Return cash only for exact one-to-one account and statement-period coverage."""
+
+    if not accounts:
+        return None
+    account_ids = Counter(account.id for account in accounts)
+    reconciliation_ids = Counter(row.bank_account_id for row in reconciliations)
+    if account_ids != reconciliation_ids or any(
+        count != 1 for count in account_ids.values()
+    ):
+        return None
+    if any(
+        row.period_start != period_start or row.period_end != period_end
+        for row in reconciliations
+    ):
+        return None
+    return sum((row.ending_balance for row in reconciliations), Decimal(0))
+
+
+def _cash_currency(accounts: tuple[BankAccount, ...]) -> str | None:
+    currencies = {account.currency for account in accounts}
+    if len(currencies) > 1:
+        raise AccountingConflict(
+            "Cash Flow cannot aggregate currencies without governed FX evidence"
+        )
+    return next(iter(currencies), None)
+
+
+def _require_cash_journal_currency(
+    rows: tuple[tuple[Journal, JournalLine], ...], currency: str | None
+) -> None:
+    if any(journal.currency != currency for journal, _ in rows):
+        raise AccountingConflict(
+            "Cash Flow cannot aggregate journal currency without governed FX evidence"
         )
 
 

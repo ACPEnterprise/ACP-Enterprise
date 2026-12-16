@@ -637,6 +637,10 @@ class BankAuthorityService:
         )
         if account is None:
             raise AccountingNotFound("Bank account was not found")
+        if source_evidence.get("currency") != account.currency:
+            raise AccountingValidation(
+                "Statement currency must match the bank account currency"
+            )
         preview = reconciliation_preview(
             ending_balance=ending_balance,
             book_balance=book_balance,
