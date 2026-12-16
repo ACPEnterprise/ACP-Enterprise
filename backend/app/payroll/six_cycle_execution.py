@@ -962,13 +962,25 @@ async def _success(
     status, response = await client.request(method, path, json_body=body, query=query)
     if status < 200 or status >= 300:
         detail = response.get("detail") if isinstance(response, dict) else None
-        safe_detail = (
-            detail
-            if isinstance(detail, str)
-            and len(detail) <= 300
-            and not any(part in detail.lower() for part in SECRET_KEY_PARTS)
-            else None
-        )
+        if isinstance(detail, dict):
+            code = detail.get("code")
+            blockers = detail.get("blockers")
+            detail = (
+                json.dumps(
+                    {"code": code, "blockers": blockers},
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
+                if isinstance(code, str)
+                and isinstance(blockers, list)
+                and all(isinstance(item, str) for item in blockers)
+                else None
+            )
+        safe_detail = detail if isinstance(detail, str) and len(detail) <= 300 else None
+        if safe_detail and any(
+            part in safe_detail.lower() for part in SECRET_KEY_PARTS
+        ):
+            safe_detail = None
         raise ExecutionFailure(
             f"native request failed: {method} {path} status={status}"
             + (f" detail={safe_detail}" if safe_detail else "")
