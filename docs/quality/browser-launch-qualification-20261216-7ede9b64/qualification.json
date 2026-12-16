@@ -1,0 +1,10 @@
+{
+  "schema": "twelvehats.browser-launch-qualification.v1",
+  "mock_keychain": true,
+  "loopback_only": true,
+  "sequential_launches": 100,
+  "concurrent_launches": 4,
+  "unique_debugging_ports": 104,
+  "status": "PASS",
+  "candidate": "7ede9b64fe7e86e79c10a0f198c1680310225f17"
+}

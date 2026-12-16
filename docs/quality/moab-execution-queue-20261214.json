@@ -627,6 +627,12 @@
       "candidate": "7ede9b64fe7e86e79c10a0f198c1680310225f17",
       "result": "PASS_RENDERED_BEACON_LUMINARY_LIA_AND_TENANT_ISOLATION",
       "details": "Exact successor disposable runtime passed authenticated rendered Beacon detection and drill-down, Luminary evidence-backed analysis, LIA evidence-backed response/navigation, commercial onboarding routes, and tenant isolation (demo context 200; foreign company context 403). The receipt is bound to TwelveHats Demo Services and contains no All County data. Evidence: docs/quality/synthetic-intelligence-browser-qualification-20261216-7ede9b64/qualification.json; SHA-256 c679ad2b3df5166ec371e8213859ff480bf399a6ec8e1c2ed4b1ef7888a217b9. Complete enterprise intelligence coverage and independent exact-SHA release review remain open."
+    },
+    {
+      "id": "browser-launch-infrastructure-exact-20261216-7ede9b64",
+      "candidate": "7ede9b64fe7e86e79c10a0f198c1680310225f17",
+      "result": "PASS_100_SEQUENTIAL_4_CONCURRENT",
+      "details": "Exact successor rerun passed 100 sequential and 4 concurrent disposable pinned Chromium sessions, 104 unique loopback ports, zero collisions, mock-keychain/basic-password-store isolation, no personal profile/cookies, and cleanup. Evidence: docs/quality/browser-launch-qualification-20261216-7ede9b64/qualification.json; SHA-256 93810115b3585082f511f63d8a64409271df7bb9e9e452b5ae06be154d6de93f."
     }
   ],
   "next_actions": [
