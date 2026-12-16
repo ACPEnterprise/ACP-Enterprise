@@ -286,7 +286,11 @@ def reconciliation_preview(
     outstanding_total: Decimal,
     unresolved_count: int,
 ) -> ReconciliationPreview:
-    difference = ending_balance - (book_balance + cleared_total - outstanding_total)
+    # The book balance is already the as-of General Ledger cash balance. Cleared
+    # statement activity must remain evidence of what was reviewed, not be added
+    # to that balance a second time. Outstanding items are separately retained
+    # and must be explained before submission.
+    difference = ending_balance - book_balance
     status = (
         "ready_to_close"
         if difference == 0 and unresolved_count == 0
