@@ -260,7 +260,6 @@ class PayrollAccountingFinalizationService:
                 Journal.source_type == candidate.fact.source_type,
                 Journal.source_identity == candidate.fact.source_identity,
                 Journal.source_digest == candidate.fact.canonical_digest(),
-                Journal.evidence_digest == candidate.fact.evidence_digest,
             )
         )
         if journal is None or journal.posted_at is None:

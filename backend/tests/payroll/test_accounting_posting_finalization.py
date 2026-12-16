@@ -172,6 +172,7 @@ async def test_staged_accrual_requires_independent_approval_and_post(
             )
         )
         assert consumption is not None and consumption.lifecycle == "prepared"
+        await session.commit()
         accounting = AccountingService()
         journal = await accounting.approve_journal(
             session,
