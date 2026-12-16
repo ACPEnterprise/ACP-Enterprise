@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as invoicesApi from "../api/invoices";
+import type { InvoiceWorkspaceItem } from "../types/invoices";
 import { InvoicesRoute } from "./InvoicesRoute";
 
 let permissions = new Set<string>();
@@ -80,6 +81,38 @@ function renderRoute(initialEntry = "/invoices") {
   );
 }
 
+function workspaceItem(
+  id: string,
+  currency: string,
+  openAmount: string,
+): InvoiceWorkspaceItem {
+  return {
+    id,
+    branch_id: "branch-1",
+    customer_id: "customer-1",
+    customer_number: "CUS-1",
+    customer_display_name: "Synthetic Customer",
+    service_location_id: "location-1",
+    service_location_label: "Test",
+    job_id: `job-${id}`,
+    job_number: `JOB-${id}`,
+    invoice_number: `INV-${id.toUpperCase()}`,
+    status: "issued",
+    accounting_status: "pending",
+    currency,
+    issue_date: "2026-07-01",
+    due_date: "2026-08-01",
+    terms: "Net 30",
+    total_amount: openAmount,
+    open_amount: openAmount,
+    age_days: 1,
+    aging_bucket: "1_30",
+    attention_reasons: [],
+    legacy_evidence_missing: false,
+    version: 1,
+  };
+}
+
 describe("InvoicesRoute", () => {
   beforeEach(() => {
     permissions = new Set();
@@ -99,6 +132,18 @@ describe("InvoicesRoute", () => {
     expect(
       screen.queryByText("Create from accepted work"),
     ).not.toBeInTheDocument();
+    expect(screen.getByText(/USD 125\.00 across the filtered set/)).toBeVisible();
+  });
+  it("sums exact receivables by currency without combining currencies", async () => {
+    permissions = new Set(["COMPANY_INVOICE_READ"]);
+    vi.mocked(invoicesApi.getInvoiceWorkspace).mockResolvedValueOnce([
+      workspaceItem("usd-1", "USD", "0.10"),
+      workspaceItem("usd-2", "USD", "0.20"),
+      workspaceItem("eur", "EUR", "1.0050"),
+    ]);
+    renderRoute();
+    expect(await screen.findByText("INV-EUR")).toBeVisible();
+    expect(screen.getByText(/EUR 1\.0050 · USD 0\.30 across the filtered set/)).toBeVisible();
   });
   it("exposes accepted-work creation only with manage permission", async () => {
     permissions = new Set(["COMPANY_INVOICE_READ", "COMPANY_INVOICE_MANAGE"]);

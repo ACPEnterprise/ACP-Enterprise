@@ -23,6 +23,7 @@ import {
   Spinner,
 } from "../ui";
 import { DirectInvoiceForm } from "../components/invoices/DirectInvoiceForm";
+import { exactMoney, sumDecimalMoney } from "../presentation/decimalMoney";
 
 function defaultDueDate() {
   const date = new Date();
@@ -84,10 +85,16 @@ export function InvoicesRoute() {
     });
   };
   const rows = invoices.data ?? [];
-  const openTotal = rows.reduce(
-    (sum, invoice) => sum + Number(invoice.open_amount),
-    0,
-  );
+  const openTotals = [...new Set(rows.map((invoice) => invoice.currency))]
+    .sort()
+    .map((currency) => ({
+      currency,
+      amount: sumDecimalMoney(
+        rows
+          .filter((invoice) => invoice.currency === currency)
+          .map((invoice) => invoice.open_amount),
+      ),
+    }));
   return (
     <div className="mx-auto max-w-5xl space-y-6 pb-12">
       <header>
@@ -155,11 +162,12 @@ export function InvoicesRoute() {
             <CardTitle>Open items</CardTitle>
             <CardDescription>
               {rows.length} invoices ·{" "}
-              {openTotal.toLocaleString(undefined, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-              })}{" "}
-              open across the filtered set. Invoice value is not recognized
+              {openTotals.length
+                ? openTotals
+                    .map(({ currency, amount }) => exactMoney(amount, currency))
+                    .join(" · ")
+                : "No open balance"}{" "}
+              across the filtered set. Currencies remain separate. Invoice value is not recognized
               revenue.
             </CardDescription>
           </CardHeader>
@@ -216,10 +224,7 @@ export function InvoicesRoute() {
                     </span>
                     <span className="text-left sm:text-right">
                       <strong>
-                        {Number(invoice.open_amount).toLocaleString(undefined, {
-                          style: "currency",
-                          currency: invoice.currency,
-                        })}
+                        {exactMoney(invoice.open_amount, invoice.currency)}
                       </strong>
                       <span className="block text-xs text-content-muted">
                         {invoice.status.replaceAll("_", " ")} · due{" "}
