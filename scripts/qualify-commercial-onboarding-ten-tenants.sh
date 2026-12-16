@@ -50,7 +50,10 @@ for number in $(seq 1 "$COUNT"); do
   postgres_port=$((BASE_FRONTEND_PORT + 100 + number - 1))
   company_name="TwelveHats Synthetic Onboarding ${number}"
   owner_email="onboarding-${number}@synthetic.invalid"
-  subnet="10.250.${number}.0/24"
+  # Keep each disposable tenant on its own private subnet.  The former
+  # 10.250.0.0/16 range overlaps Docker Desktop's host address pools on some
+  # development machines and fails before the tenant can be provisioned.
+  subnet="172.29.${number}.0/24"
   env_file="$WORK_DIR/$project.env"
   override_file="$WORK_DIR/$project.override.yml"
   credentials_file="$WORK_DIR/$project-credentials.json"

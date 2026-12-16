@@ -1,0 +1,60 @@
+{
+  "schema": "twelvehats.moab-execution-queue/v1",
+  "status": "ACTIVE",
+  "last_updated": "2026-12-16T11:30:00-05:00",
+  "frozen_review_candidate": {
+    "sha": "989e89d08046083067fc345862a124b8ba5557bb",
+    "mutable": false
+  },
+  "tooling_successor": {
+    "sha": "b387240188b3366ffd0c3586bd1cc7738c6dec1f",
+    "branch": "work/payroll-commission-mixed-compensation-20261214",
+    "deployment": "not_deployed"
+  },
+  "completed_this_run": {
+    "browser_launch": {
+      "status": "PASS",
+      "sequential": 100,
+      "concurrent": 4,
+      "unique_loopback_debug_ports": 104,
+      "mock_keychain": true,
+      "loopback_only": true
+    },
+    "golden_workflow_001_rendered": {
+      "status": "PASS",
+      "candidate": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+      "passed": 100,
+      "required": 100,
+      "aggregate": "/tmp/golden-workflow-campaign-20261216-resumable/golden-workflow-qualification.json"
+    },
+    "golden_workflow_002_source_posting": {
+      "status": "PASS",
+      "candidate": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+      "passed": 100,
+      "required": 100,
+      "unexplained_variance": "0.00",
+      "evidence": "per-scenario post-browser-accounting.log receipts"
+    },
+    "focused_regression": {
+      "status": "PASS",
+      "tests_passed": 13
+    }
+  },
+  "active_work": {
+    "commercial_onboarding": {
+      "required": 10,
+      "completed": 3,
+      "status": "RUNNING",
+      "output": "/tmp/commercial-onboarding-qualification-20261216-current"
+    }
+  },
+  "open_gates": [
+    "30 daily reconciliations",
+    "6 payroll cycles",
+    "complete Beacon/Luminary/LIA qualification",
+    "desktop and mobile qualification",
+    "exhaustive enterprise browser coverage",
+    "independent exact-SHA review",
+    "zero unexplained variance across all required matrices"
+  ]
+}
