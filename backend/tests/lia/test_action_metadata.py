@@ -1,12 +1,17 @@
 from uuid import uuid4
 
 from app.lia.contracts import NavigationSuggestion
-from app.lia.service import _authorize_navigation
+from app.lia.service import LiaService, _authorize_navigation
 
 
 class _Context:
     def __init__(self, *permissions: str) -> None:
         self._permissions = set(permissions)
+        self.user = type("User", (), {"id": uuid4()})()
+        self.company = type("Company", (), {"id": uuid4()})()
+        self.active_branch = None
+        self.authorized_branch_ids = frozenset()
+        self.authorization_version = 1
 
     def has_permission(self, permission: str) -> bool:
         return permission in self._permissions
@@ -74,3 +79,23 @@ def test_server_rejects_unknown_destination_without_explicit_permission() -> Non
     assert authorized[0].available is False
     assert authorized[0].internal_path == ""
     assert authorized[0].unavailable_reason
+
+
+def test_server_drops_explicit_next_action_when_all_destinations_are_denied() -> None:
+    context = _Context()
+    request = type("Request", (), {"question": "What should I do next?", "context": None})()
+    response = LiaService()._response(
+        context=context,
+        request=request,
+        request_id=uuid4(),
+        conversation_id=uuid4(),
+        classification="KNOWN",
+        answer="The answer is evidence-bound.",
+        navigation=(
+            NavigationSuggestion(label="Open Payroll", internal_path="/payroll"),
+        ),
+        safe_next_action="Open Payroll readiness",
+    )
+
+    assert response.navigation[0].available is False
+    assert response.safe_next_action is None
