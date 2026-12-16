@@ -78,8 +78,8 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   check passes locally; Chromium execution remains assigned to Laptop Master.
 - The successor additionally preserves exact report and receivable scope,
   operator-safe A/P Company context, decimal-safe presentation, and complete
-  ledger evidence in financial statements. An authenticated disposable runtime
-  served on loopback port 18289 passed the accounting acceptance harness with
+  ledger evidence in financial statements. The latest authenticated disposable
+  successor runtime served on loopback port 18291 and passed the accounting acceptance harness with
   `zero_unexplained_variance=true`; its mode-0600 receipt remains outside Git.
   This is synthetic technical qualification, not protected All County or owner
   acceptance.
