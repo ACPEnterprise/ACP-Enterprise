@@ -1,13 +1,13 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T18:22:07Z",
+  "generated_at": "2026-12-16T18:30:19Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "5b8577014ad1a9500a94100de84916f1335b2e267baf763a7ea8bfa904160b19",
+  "latest_om2_reviewer_receipt_sha256": "70029f8817ef7faa185e060d70a626569aa5320127aca53836fe84731a6abc82",
   "latest_reviewer_matrix": {
     "criteria": 58,
-    "failed_controls": 5,
-    "partial": 14,
+    "failed_controls": 6,
+    "partial": 13,
     "synthetic": 23,
     "awaiting": 16,
     "state": "NOT_COMPLETE_NO_PROTECTED_OR_AUTHENTICATED_ACCEPTANCE_CLAIM"
@@ -223,9 +223,11 @@
       "assignment": "OM2A-HCP-IDENTITY-RECONCILIATION-01",
       "owner": "OM2A",
       "weight": "LIGHT",
-      "status": "PUBLISHED_EXACT_INDEPENDENT_SYNTHETIC_PASS_AWAITING_PROTECTED_SCOPE_BINDING_AND_REVIEW",
+      "status": "LOCAL_ADDRESS_PROVENANCE_SUCCESSOR_PASS_PUBLICATION_BLOCKED_AWAITING_PROTECTED_SCOPE_BINDING_AND_REVIEW",
       "candidate": "5988f6acf45a6f4ae616d3f5aee4d24d31d8fc76",
-      "qualification": "Identity, parent graph, custody, bridge and deterministic propagation controls passed through 6b48be07. 5988f6ac adds source-history detail integrity, global payment/refund parent binding, canceled/void status, refund provenance, estimate linking, appointment layouts, referenced-customer closure and media body revalidation. OM2 Reviewer independently passed 14 tests, both synthetic SSR entry views, cache refresh, exact 5,296/5,381 customer payloads and exact 3,219/478 appointment payloads and parents under receipt 5b8577014ad1a9500a94100de84916f1335b2e267baf763a7ea8bfa904160b19.",
+      "local_unpublished_successor": "4bee0bc2bd865bb1d17517b2b6d9fcb2a68f1424",
+      "publication_blocker": "git push failed because github.com DNS resolution was unavailable; no unchanged retry loop was started",
+      "qualification": "Identity, parent graph, custody, bridge and deterministic propagation controls passed through 6b48be07. 5988f6ac adds source-history detail integrity, global payment/refund parent binding, canceled/void status, refund provenance, estimate linking, appointment layouts, referenced-customer closure and media body revalidation. OM2 Reviewer independently passed 14 tests, both synthetic SSR entry views, cache refresh, exact 5,296/5,381 customer payloads and exact 3,219/478 appointment payloads and parents. Local 4bee0bc2 preserves source location second lines and embedded job/estimate location provenance, holds listed-versus-snapshot divergence, and passed 14 backend plus 14 frontend tests, TypeScript, Ruff and diff checks. Independent exact-successor review remains pending under reviewer receipt 70029f8817ef7faa185e060d70a626569aa5320127aca53836fe84731a6abc82.",
       "dependencies": [
         "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "Laptop Master approved immutable company and branch scope binding for sealed source manifest f77e3e09457efcbf6d42137be1af43be6ad0adbea8eab2c12ca320730fd96901 and later manifest a8d7c94592e52470a288b9b30c865b2b2c112090a40b489930e937654a15d8cd; provider tenant identifiers are not substitutes for ACP company or branch identity",
