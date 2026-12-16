@@ -297,7 +297,13 @@ def require_distinct_actors(
 
 
 def require_report_scope(
-    value: dict[str, object], *, company_id: str, branch_id: str, currency: str
+    value: dict[str, object],
+    *,
+    company_id: str,
+    branch_id: str,
+    currency: str,
+    report_name: str,
+    reconciliation: str,
 ) -> None:
     scope = value.get("scope")
     manifest = value.get("manifest")
@@ -309,13 +315,16 @@ def require_report_scope(
             or evidence.get("branch_id") != branch_id
         ):
             raise AcceptanceFailure("financial report escaped the authorized scope")
-    if manifest.get("currency") != currency:
-        raise AcceptanceFailure("financial report currency is not authorized")
+    if (
+        manifest.get("currency") != currency
+        or manifest.get("report_name") != report_name
+    ):
+        raise AcceptanceFailure("financial report manifest is not authorized")
     if (
         not isinstance(quality, dict)
         or quality.get("completeness") != "complete"
         or quality.get("freshness") != "current"
-        or quality.get("reconciliation") != "reconciled"
+        or quality.get("reconciliation") != reconciliation
         or quality.get("integrity") != "passed"
         or decimal(quality.get("variance")) != 0
     ):
@@ -641,20 +650,22 @@ def main() -> int:
         )
         if ledger.get("account_id") != accounts["receivable"]["id"]:
             raise AcceptanceFailure("General Ledger account scope is contradictory")
-        for financial_report in (
-            trial_before,
-            balance_before,
-            income_before,
-            trial,
-            balance,
-            income,
-            ledger,
+        for financial_report, report_name, reconciliation in (
+            (trial_before, "trial_balance", "reconciled"),
+            (balance_before, "balance_sheet", "reconciled"),
+            (income_before, "income_statement", "not_applicable"),
+            (trial, "trial_balance", "reconciled"),
+            (balance, "balance_sheet", "reconciled"),
+            (income, "income_statement", "not_applicable"),
+            (ledger, "general_ledger", "not_applicable"),
         ):
             require_report_scope(
                 financial_report,
                 company_id=company_id,
                 branch_id=branch_id,
                 currency="USD",
+                report_name=report_name,
+                reconciliation=reconciliation,
             )
         fixture_amount = Decimal("125.25")
         require_ledger_trace(
