@@ -14,6 +14,7 @@ import stat
 import subprocess
 import tempfile
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -137,6 +138,8 @@ def stage(
     current: Path,
     output: Path | None = None,
     authority: dict[str, Any] | None = None,
+    *,
+    observe: Callable[[str, str, str, dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
     require((output is None) == (authority is None), "authority required for staging")
     earlier, _ = read(old / "acquisition-package-manifest.json", EARLIER)
@@ -210,6 +213,8 @@ def stage(
                     isinstance(key, str) and key and key not in ids, "source identity"
                 )
                 ids.add(key)
+                if observe:
+                    observe(CURRENT, family, entry["sha256"], row)
                 if family == "customers":
                     contact_pins[key] = (contact_values(row), sha(encode(row)))
                 if family != "invoices":
@@ -271,6 +276,13 @@ def stage(
         path = f"raw/appointments/{name}"
         doc, body = read(current / path, result["sha256"])
         require(len(doc["appointments"]) == result["count"], "current visit count")
+        if observe:
+            observe(
+                CURRENT,
+                "visits",
+                result["sha256"],
+                {"job_id": job_id, "appointments": doc["appointments"]},
+            )
         counts["current_visits"] += result["count"]
         results.append(dict(result, file=name))
         emit(path, body)
@@ -303,6 +315,8 @@ def stage(
             old / "raw/customer-details-referenced-not-listed" / name,
             item["response_sha256"],
         )
+        if observe:
+            observe(EARLIER, "unlisted", item["response_sha256"], detail)
         customer_id = detail["id"]
         require(
             customer_id in outstanding and sha(customer_id.encode()) == digest,
@@ -324,6 +338,8 @@ def stage(
     for n, pin in enumerate(collection["collections"]["customers"]["page_sha256s"], 1):
         page, _ = read(old / f"raw/customers/page-{n:04d}.json", pin)
         for row in page["customers"]:
+            if observe:
+                observe(EARLIER, "customers", pin, row)
             customer_id = row["id"]
             require(
                 customer_id and customer_id not in earlier_listed,
@@ -365,6 +381,8 @@ def stage(
     for n, pin in enumerate(collection["collections"]["jobs"]["page_sha256s"], 1):
         page, _ = read(old / f"raw/jobs/page-{n:04d}.json", pin)
         for row in page["jobs"]:
+            if observe:
+                observe(EARLIER, "jobs", pin, row)
             job_id, customer_id = row["id"], row["customer"]["id"]
             key = sha(job_id.encode())
             require(
@@ -387,6 +405,8 @@ def stage(
     for n, pin in enumerate(collection["collections"]["estimates"]["page_sha256s"], 1):
         page, _ = read(old / f"raw/estimates/page-{n:04d}.json", pin)
         for row in page["estimates"]:
+            if observe:
+                observe(EARLIER, "estimates", pin, row)
             key = row["id"]
             require(
                 key in estimates
@@ -411,6 +431,8 @@ def stage(
     for n, pin in enumerate(collection["collections"]["invoices"]["page_sha256s"], 1):
         page, _ = read(old / f"raw/invoices/page-{n:04d}.json", pin)
         for invoice in page["invoices"]:
+            if observe:
+                observe(EARLIER, "invoices", pin, invoice)
             key, parent = invoice["id"], invoice["job_id"]
             require(
                 key not in seen_invoices and key in invoices,
@@ -486,6 +508,8 @@ def stage(
                 "failure mismatch",
             )
             counts["failed_retry" if retry else "failed_direct"] += 1
+            if observe:
+                observe(EARLIER, "lookup", artifact["response_sha256"], artifact)
             failures.append(dict(artifact, disposition="HELD_MISSING_REQUEST_EVIDENCE"))
             continue
         require(
@@ -498,6 +522,13 @@ def stage(
             count=len(doc["appointments"]),
         )
         responses.append(entry)
+        if observe:
+            observe(
+                EARLIER,
+                "visits",
+                entry["response_sha256"],
+                {"job_id": job["source_job_id"], "appointments": doc["appointments"]},
+            )
         counts["earlier_visits"] += entry["count"]
     counts["earlier_visit_parents"] = len(responses)
     require(counts == Counter(EXPECTED), "population mismatch")

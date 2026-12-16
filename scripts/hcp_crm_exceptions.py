@@ -1,0 +1,252 @@
+"""Produce a private, read-only Intelligence handoff from pinned evidence."""
+
+from __future__ import annotations
+
+import argparse
+import os
+import tempfile
+from collections import Counter, defaultdict
+from pathlib import Path
+
+if __package__:
+    from . import hcp_customer_history_stage as source
+else:
+    import hcp_customer_history_stage as source
+
+
+def digest(value):
+    return source.sha(source.encode(value))
+
+
+class Exceptions:
+    def __init__(self):
+        self.rows = {}
+        self.current = source.CURRENT
+        self.earlier = source.EARLIER
+        self.contacts = {}
+        self.candidates = defaultdict(set)
+        self.owners = {}
+        self.invoices = {}
+        self.visits = {}
+        self.jobs = {}
+        self.customers = {}
+        self.lookup = []
+        self.addresses = defaultdict(dict)
+
+    def ref(self, acquisition, kind, key, page, row):
+        return {
+            "source_domain": "housecall_pro",
+            "record_type": kind,
+            "record_id": source.sha(key.encode()),
+            "digest": digest(row),
+            "acquisition_sha256": acquisition,
+            "artifact_sha256": page,
+        }
+
+    def add(self, code, refs, **facts):
+        refs = sorted(
+            refs,
+            key=lambda ref: (
+                ref["acquisition_sha256"],
+                ref["record_type"],
+                ref["record_id"],
+            ),
+        )
+        identity = digest([code, refs, facts])
+        self.rows[identity] = {
+            "case_id": identity,
+            "reason": code,
+            "evidence": refs,
+            "facts": facts,
+            "status": "OPEN",
+            "authority": "REVIEW_ONLY",
+            "blocks_ordinary_crm": False,
+        }
+
+    def observe(self, acq, family, pin, row):
+        now = acq == self.current
+        if family == "lookup":
+            self.lookup.append(row)
+            return
+        if family == "visits":
+            for visit in row["appointments"]:
+                key = visit["id"]
+                ref = self.ref(acq, "appointment", key, pin, visit)
+                self.visits[acq, key] = (row["job_id"], ref)
+            return
+        key = row["id"]
+        ref = self.ref(acq, family, key, pin, row)
+        if family in ("jobs", "estimates"):
+            owner = row["customer"]["id"]
+            self.owners[acq, family, key] = (owner, ref)
+            if family == "jobs":
+                self.jobs[acq, source.sha(key.encode())] = ref
+            loc = (row.get("address") or {}).get("id")
+            if loc:
+                self.addresses[acq, loc].setdefault(owner, ref)
+        elif family == "invoices":
+            self.invoices[acq, key] = (row["job_id"], ref)
+        elif family in ("customers", "unlisted"):
+            self.customers[acq, key] = ref
+            fields = (
+                "first_name",
+                "last_name",
+                "company",
+                "display_name",
+                "mobile_number",
+                "work_number",
+                "home_number",
+                "email",
+                "phone",
+            )
+            self.contacts[acq, key] = {
+                k: str(row[k]).strip().casefold() for k in fields if row.get(k)
+            }
+            for address in row.get("addresses") or []:
+                if address.get("id"):
+                    self.addresses[acq, address["id"]].setdefault(key, ref)
+            if now:
+                for field, value in self.contacts[acq, key].items():
+                    if field == "email" and "@" in value:
+                        self.candidates["email", value].add(key)
+                    elif field.endswith("_number") or field == "phone":
+                        digits = "".join(c for c in value if c.isdecimal())
+                        if len(digits) == 11 and digits.startswith("1"):
+                            digits = digits[1:]
+                        if len(digits) >= 7:
+                            self.candidates["phone", digits].add(key)
+
+    def finish(self):
+        old, new = self.earlier, self.current
+        for (acq, key), ref in self.customers.items():
+            if acq != old:
+                continue
+            current = self.customers.get((new, key))
+            if not current:
+                self.add("MISSING_CURRENT_CUSTOMER", [ref])
+                continue
+            changed = sorted(
+                k
+                for k, v in self.contacts[old, key].items()
+                if self.contacts[new, key].get(k) != v
+            )
+            if changed:
+                self.add("CONTACT_CHANGED", [ref, current], fields=changed)
+        for (channel, _), ids in self.candidates.items():
+            if len(ids) > 1:
+                self.add(
+                    "SHARED_CONTACT_REVIEW",
+                    [self.customers[new, i] for i in ids],
+                    channel=channel,
+                )
+        for (acq, location), claims in self.addresses.items():
+            if len(claims) > 1:
+                self.add(
+                    "LOCATION_MULTIPLE_CUSTOMERS",
+                    list(claims.values()),
+                    location_sha256=source.sha(location.encode()),
+                )
+        for (acq, family, key), (owner, ref) in self.owners.items():
+            if acq != old:
+                continue
+            current = self.owners.get((new, family, key))
+            if not current:
+                self.add("MISSING_CURRENT_PARENT", [ref])
+            elif current[0] != owner:
+                self.add("CUSTOMER_PARENT_CHANGED", [ref, current[1]])
+        for (acq, key), (job, ref) in self.invoices.items():
+            parent = self.owners.get((acq, "jobs", job))
+            if not parent:
+                self.add(
+                    "INVOICE_JOB_MISSING", [ref], job_sha256=source.sha(job.encode())
+                )
+            elif acq == old:
+                later_job, later = self.invoices[new, key]
+                current = self.owners.get((new, "jobs", later_job))
+                if later_job != job or not current or current[0] != parent[0]:
+                    self.add(
+                        "INVOICE_PARENT_CHANGED",
+                        [ref, later, parent[1]] + ([current[1]] if current else []),
+                    )
+        for (acq, key), (job, ref) in self.visits.items():
+            if acq != old:
+                continue
+            earlier = self.owners[old, "jobs", job]
+            current = self.owners.get((new, "jobs", job))
+            later = self.visits.get((new, key))
+            if not current or earlier[0] != current[0] or (later and later[0] != job):
+                self.add(
+                    "APPOINTMENT_PARENT_CHANGED",
+                    [ref, earlier[1]]
+                    + ([current[1]] if current else [])
+                    + ([later[1]] if later else []),
+                )
+        for item in self.lookup:
+            self.add(
+                "APPOINTMENT_LOOKUP_FAILED",
+                [self.jobs[old, item["job_identity_sha256"]]],
+                http_status=400,
+                response_sha256=item["response_sha256"],
+                retry_sha256=item["effective_retry_sha256"],
+                request_timestamp=None,
+            )
+        return [self.rows[k] for k in sorted(self.rows)]
+
+
+def build(earlier, current):
+    issues = Exceptions()
+    receipt = source.stage(earlier, current, observe=issues.observe)
+    cases = issues.finish()
+    return {
+        "contract": "twelvehats.crm.source-exceptions/v1",
+        "source": receipt,
+        "recipients": ["Beacon", "Luminary", "LIA"],
+        "scope": "All County",
+        "mutation_authority": "none",
+        "counts": dict(Counter(row["reason"] for row in cases)),
+        "cases": cases,
+    }
+
+
+def publish(packet, output):
+    output = output.absolute()
+    source.require(
+        output.resolve() == output
+        and not output.exists()
+        and output.parent.stat().st_mode & 0o077 == 0,
+        "private fresh destination required",
+    )
+    body = source.encode(packet)
+    with tempfile.NamedTemporaryFile(dir=output.parent) as temp:
+        temp.write(body)
+        temp.flush()
+        os.fsync(temp.fileno())
+        os.fchmod(temp.fileno(), 0o400)
+        os.link(temp.name, output)
+    return source.sha(body)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    for arg in ("earlier", "current", "output"):
+        parser.add_argument("--" + arg, type=Path, required=True)
+    args = parser.parse_args()
+    for folder in (args.current, args.earlier, Path(__file__).resolve().parents[1]):
+        source.require(
+            not args.output.resolve().is_relative_to(folder.resolve()),
+            "output overlaps input",
+        )
+    packet = build(args.earlier, args.current)
+    print(
+        source.encode(
+            {"sha256": publish(packet, args.output), "counts": packet["counts"]}
+        ).decode()
+    )
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        main()
+    except (ValueError, KeyError, TypeError, OSError, AttributeError):
+        raise SystemExit("Unable to verify or publish source exceptions.")

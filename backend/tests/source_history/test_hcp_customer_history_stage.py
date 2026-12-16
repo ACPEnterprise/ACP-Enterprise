@@ -451,3 +451,54 @@ def test_recheck_history_generation_after_cache(tmp_path, inputs, monkeypatch, c
         reason = "unexpected_history_overlay"
     with pytest.raises(HcpCustomerSourceHistoryError, match=reason):
         lookup()
+
+
+def test_intelligence_exception_export_is_stable_private_and_separate(
+    inputs, tmp_path, monkeypatch
+):
+    old, current, _ = inputs
+    source = script.with_name("hcp_crm_exceptions.py")
+    monkeypatch.syspath_prepend(str(script.parent))
+    monkeypatch.setitem(__import__("sys").modules, "hcp_customer_history_stage", stage)
+    loader = importlib.util.spec_from_file_location("exceptions_cli", source)
+    export = importlib.util.module_from_spec(loader)
+    loader.loader.exec_module(export)
+    packet = export.build(old, current)
+    assert packet == export.build(old, current)
+    assert packet["counts"]["APPOINTMENT_LOOKUP_FAILED"] == 2
+    assert packet["counts"]["MISSING_CURRENT_CUSTOMER"] == 2
+    assert packet["counts"]["CUSTOMER_PARENT_CHANGED"] == 2
+    assert packet["counts"]["CONTACT_CHANGED"] == 1
+    assert all(
+        row["authority"] == "REVIEW_ONLY" and not row["blocks_ordinary_crm"]
+        for row in packet["cases"]
+    )
+    assert len({case["case_id"] for case in packet["cases"]}) == len(packet["cases"])
+    tmp_path.chmod(0o700)
+    out = tmp_path / "intelligence.json"
+    pin = export.publish(packet, out)
+    assert stage.sha(out.read_bytes()) == pin and out.stat().st_mode & 0o777 == 0o400
+    for private in (
+        "7275550199",
+        "Earlier Surname",
+        "Original terms",
+        '"known"',
+        '"previous"',
+    ):
+        assert private not in out.read_text()
+    with pytest.raises(ValueError):
+        export.publish(packet, out)
+    queue = export.Exceptions()
+    for key in ("one", "two"):
+        queue.observe(
+            stage.CURRENT,
+            "customers",
+            "a" * 64,
+            {"id": key, "email": "shared@example.org", "work_number": "7275550189"},
+        )
+    cases = queue.finish()
+    assert len(cases) == 2 and {row["facts"]["channel"] for row in cases} == {
+        "email",
+        "phone",
+    }
+    assert "shared@example.org" not in json.dumps(cases)
