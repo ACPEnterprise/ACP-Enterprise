@@ -1016,7 +1016,7 @@ async def calculate_run(
                 select(PayrollRunMemberRecord).where(
                     PayrollRunMemberRecord.company_id == context.company.id,
                     PayrollRunMemberRecord.run_id == run.id,
-                )
+                ).order_by(PayrollRunMemberRecord.employee_id)
             )
         ).all()
     )
@@ -1323,7 +1323,7 @@ async def calculate_run(
                     select(PayrollRunMemberRecord).where(
                         PayrollRunMemberRecord.company_id == context.company.id,
                         PayrollRunMemberRecord.run_id == run.id,
-                    )
+                    ).order_by(PayrollRunMemberRecord.employee_id)
                 )
             ).all()
         )
