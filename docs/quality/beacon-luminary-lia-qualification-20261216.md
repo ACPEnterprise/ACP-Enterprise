@@ -29,6 +29,20 @@
 - Deployment: none
 - Production or Beta mutation: none
 
+## Current authority reconciliation
+
+At the final refresh, `origin/customer-management-v1` was
+`48f3911f20f8945f0fc183844363999e6d6c9d00`. The current worker head is a
+descendant of that protected commit with merge-base equal to the protected SHA:
+`0 behind / 759 ahead`. Laptop Master remains
+`3d415c07f4438bbb0cdd93bbf7c6a78f3798457c`; no merge into it was performed.
+
+The latest MOAB browser coordination ref observed was
+`45ea8d39100919e0631fe76c2623356de86a1e3c`. Its Intelligence gate remains
+`PARTIAL_BROWSER_PASS_PENDING_COMPLETE_AND_INDEPENDENT_REVIEW`; deployment,
+exhaustive browser coverage, desktop/mobile acceptance, and independent
+exact-SHA review remain open.
+
 This is a Laptop1 worker successor for Laptop Master integration. Laptop Master
 remains the integration authority. Laptop Reviewer is the independent exact-SHA
 reviewer. Product A ownership is observable through the handoff ref above, but
