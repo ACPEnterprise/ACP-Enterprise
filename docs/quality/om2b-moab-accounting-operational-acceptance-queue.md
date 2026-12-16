@@ -12,7 +12,7 @@ Date opened: 2026-12-16
   `work/moab-baseline-8b7791d9-20261216`.
 - GitHub's authoritative comparison reports this successor and the consolidated
   baseline as diverged from common ancestor
-  `989e89d08046083067fc345862a124b8ba5557bb`: this successor is 16 commits ahead
+  `989e89d08046083067fc345862a124b8ba5557bb`: this successor is 18 commits ahead
   and 247 commits behind. Direct integration of this lineage is prohibited;
   accepted deltas require selective transplant and requalification on an
   isolated `8b7791d9` successor.
@@ -148,6 +148,15 @@ silently redefined by competing patches.
   authority and the expected company identity, and creates its mode-0600
   receipt exclusively without overwriting an existing path. These controls do
   not constitute authenticated rendered or protected All County acceptance.
+- Fail-closed harness successor
+  `f047eddc15960a574b7e0aa6e0ebe6e067dbd02f` passes 35 focused banking,
+  authority, router, and harness tests plus Ruff and script compilation. Before
+  fixture creation, the harness now binds a non-production runtime environment,
+  exact serving SHA, loopback target, expected company, and unused receipt path.
+  It rejects redirects, same-actor preparation/approval, missing report deltas,
+  wrong company or Branch report scope, absent journal/account/source-digest
+  traceability, and invalid or non-independent statement checksums. This is
+  harness qualification only; no authenticated runtime execution occurred.
 - Journal approval requires Finance approval authority; journal posting remains
   a separately permissioned action.
 - `scripts/accounting-operational-acceptance.py` exercises an isolated synthetic
