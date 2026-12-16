@@ -316,6 +316,10 @@ class MaterialValuationReadinessResponse(InventorySchema):
     currencies: tuple[str, ...]
     readiness_state: str
     blockers: tuple[str, ...]
+    valuation_method: str | None = None
+    valuation_unit_cost: Decimal | None = None
+    valuation_currency: str | None = None
+    inventory_value: Decimal | None = None
 
 
 class MaterialCostReadinessResponse(InventorySchema):

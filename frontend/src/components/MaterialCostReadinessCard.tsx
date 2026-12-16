@@ -25,12 +25,13 @@ export function MaterialCostReadinessCard({
         ) : null}
         <div className="overflow-x-auto">
           <table className="w-full text-left text-sm">
-            <thead><tr><th className="p-2">Item</th><th className="p-2">On hand</th><th className="p-2">Receipt cost</th><th className="p-2">State</th></tr></thead>
+            <thead><tr><th className="p-2">Item</th><th className="p-2">On hand</th><th className="p-2">Receipt cost</th><th className="p-2">Valuation</th><th className="p-2">State</th></tr></thead>
             <tbody>{data.readiness.map((row) => (
               <tr key={row.inventory_item_id} className="border-t border-stroke">
                 <td className="p-2">{itemName(row.inventory_item_id)}</td>
                 <td className="p-2">{row.on_hand_quantity}</td>
                 <td className="p-2">{row.actual_receipt_cost_available ? "Available" : "Missing"}</td>
+                <td className="p-2">{row.inventory_value == null ? "Not available" : `${row.inventory_value} ${row.valuation_currency}`}<div className="text-xs text-content-muted">{row.valuation_method ? operatorLabel(row.valuation_method) : "Policy required"}{row.valuation_unit_cost ? ` · ${row.valuation_unit_cost} per unit` : ""}</div></td>
                 <td className="p-2"><Badge>{operatorLabel(row.readiness_state)}</Badge><div className="text-xs text-content-muted">{row.blockers.map(operatorLabel).join("; ") || "No blocker"}</div></td>
               </tr>
             ))}</tbody>

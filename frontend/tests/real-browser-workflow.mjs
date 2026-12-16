@@ -174,7 +174,7 @@ try {
         name: "inventory",
         path: "/inventory",
         viewport: { width: 1440, height: 1000 },
-        expected: ["Inventory control"],
+        expected: ["Inventory control", "Material cost and valuation readiness", receipt.inventory.item_name, `${receipt.inventory.inventory_value} ${receipt.inventory.currency}`],
       },
     ]
     : process.env.PAYROLL_ACCEPTANCE === "true"
