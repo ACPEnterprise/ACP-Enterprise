@@ -337,6 +337,18 @@ def _harden_plan(
         raise ValueError("canonical Customer identities must not be blank")
     if len(by_native) != len(canonical):
         raise ValueError("canonical Customer identities must be unique")
+    native_location_owners: defaultdict[str, list[str]] = defaultdict(list)
+    for customer in canonical:
+        for location in customer.locations:
+            if not location.native_location_id.strip():
+                raise ValueError(
+                    "canonical native Location identities must not be blank"
+                )
+            native_location_owners[location.native_location_id].append(
+                customer.native_customer_id
+            )
+    if any(len(owners) > 1 for owners in native_location_owners.values()):
+        raise ValueError("canonical native Location identities must be globally unique")
     source_location_owners: defaultdict[str, list[str]] = defaultdict(list)
     for customer in source:
         for location in customer.locations:

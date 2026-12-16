@@ -213,6 +213,31 @@ def test_conflicting_existing_location_reservations_hold_source_customer() -> No
     assert plan.decisions[0].disposition is BridgeDisposition.AMBIGUOUS
 
 
+def test_duplicate_native_location_across_parents_is_rejected_order_invariant() -> None:
+    shared_location = CanonicalLocationEvidence("shared-native-location", _address(""))
+    first = CanonicalCustomerEvidence(
+        "first-parent",
+        "First Person",
+        "first@example.test",
+        ("7275550101",),
+        (shared_location,),
+    )
+    second = CanonicalCustomerEvidence(
+        "second-parent",
+        "Second Person",
+        "second@example.test",
+        ("7275550102",),
+        (shared_location,),
+    )
+
+    for canonical in ((first, second), (second, first)):
+        with pytest.raises(
+            ValueError,
+            match="native Location identities must be globally unique",
+        ):
+            _harden_plan(source=(_source("source"),), canonical=canonical)
+
+
 def test_weak_phone_and_blank_address_do_not_corroborate_email() -> None:
     blank = AddressEvidence("blank", "", None, "", "", "")
     source = SourceCustomerEvidence(
