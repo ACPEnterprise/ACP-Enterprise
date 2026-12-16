@@ -497,6 +497,7 @@ class AuthenticatedPayrollClient(Protocol):
         *,
         json_body: Mapping[str, Any] | None = None,
         query: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> tuple[int, object]: ...
 
 
@@ -538,12 +539,14 @@ class HttpxAuthenticatedPayrollClient:
         *,
         json_body: Mapping[str, Any] | None = None,
         query: Mapping[str, str] | None = None,
+        headers: Mapping[str, str] | None = None,
     ) -> tuple[int, object]:
         response = await self._client.request(
             method,
             path,
             json=dict(json_body) if json_body is not None else None,
             params=query,
+            headers=dict(headers) if headers is not None else None,
         )
         try:
             body: object = response.json()
@@ -710,6 +713,8 @@ class DisposablePayrollActorProvisioner:
                         "COMPANY_PAYROLL_POLICY_MANAGE",
                         "COMPANY_PAYROLL_COMPENSATION_MANAGE",
                         "COMPANY_PAYROLL_TAX_AUTHORITY_MANAGE",
+                        "COMPANY_TIMEKEEPING_MANUAL_ENTRY",
+                        "COMPANY_TIMEKEEPING_APPROVE",
                     }
                 ),
             ),
@@ -722,6 +727,7 @@ class DisposablePayrollActorProvisioner:
                         "COMPANY_PAYROLL_POLICY_APPROVE",
                         "COMPANY_PAYROLL_COMPENSATION_APPROVE",
                         "COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE",
+                        "COMPANY_TIMEKEEPING_APPROVE",
                     }
                 ),
             ),
@@ -808,14 +814,47 @@ class DisposablePayrollActorProvisioner:
             operator = actors.operator
             approver = actors.approver
 
+            subject_ids: list[str] = []
+            for basis in ("hourly", "salaried", "commission", "mixed"):
+                suffix = uuid4().hex
+                subject = await self._owner_json(
+                    "POST",
+                    "/api/v1/identity-onboarding",
+                    json={
+                        "request_key": f"synthetic-payroll-subject-{basis}-{suffix}",
+                        "branch_id": self._branch_id,
+                        "first_name": "Synthetic",
+                        "last_name": f"Payroll {basis.title()}",
+                        "display_name": f"Synthetic Payroll {basis.title()}",
+                        "employee_type": "employee",
+                        "employee_number_prefix": "SYN-",
+                        "employee_number_width": 6,
+                        "role_ids": [str(baseline["id"])],
+                        "additional_permission_ids": [],
+                        "login_email": (
+                            f"synthetic-payroll-subject-{basis}-{suffix}"
+                            "@example.invalid"
+                        ),
+                        "admin_password": secrets.token_urlsafe(28) + "Aa1!",
+                        "require_password_change": False,
+                    },
+                )
+                if not isinstance(subject, dict) or not subject.get("employee_id"):
+                    raise ExecutionFailure("subject onboarding omitted employee identity")
+                subject_ids.append(_uuid(str(subject["employee_id"]), "employee"))
+
             async def governed(
                 client: AuthenticatedPayrollClient,
                 method: str,
                 path: str,
                 body: Mapping[str, Any],
                 label: str,
+                *,
+                headers: Mapping[str, str] | None = None,
             ) -> dict[str, Any]:
-                status, response = await client.request(method, path, json_body=body)
+                status, response = await client.request(
+                    method, path, json_body=body, headers=headers
+                )
                 if status not in {200, 201} or not isinstance(response, dict):
                     raise ExecutionFailure(
                         f"synthetic {label} provisioning failed with status {status}"
@@ -920,7 +959,20 @@ class DisposablePayrollActorProvisioner:
                             "pay_frequency": "weekly",
                             "schedule_definition_id": "office.weekly.v1",
                             "schedule_version": 1,
-                            "regular_earning_categories": ["salary"],
+                            "regular_earning_categories": [
+                                "approved_hours_worked",
+                                "salary",
+                            ],
+                            "overtime": {
+                                "weekly_threshold_minutes": 2400,
+                                "multiplier": "1.5",
+                                "workweek_start_day": 0,
+                                "workweek_start_time": "00:00",
+                                "included_earning_categories": [
+                                    "approved_hours_worked"
+                                ],
+                                "excluded_earning_categories": ["commission"],
+                            },
                             "break_treatment": "synthetic_not_applicable",
                             "salaried_time_requirement": "not_required",
                             "pre_finalization_correction_treatment": "append_only_reapproval",
@@ -954,16 +1006,38 @@ class DisposablePayrollActorProvisioner:
                 "social_security_wages_ytd": "0.00",
                 "medicare_wages_ytd": "0.00",
             }
-            for employee_id in employee_ids:
+            compensation_specs = {
+                subject_ids[0]: {
+                    "compensation_type": "hourly",
+                    "hourly_rate": "24.00",
+                    "worker_class_reference": "synthetic_hourly",
+                },
+                subject_ids[1]: {
+                    "compensation_type": "salaried",
+                    "salary_amount": "1250.00",
+                    "salary_frequency": "weekly",
+                    "worker_class_reference": "synthetic_salaried",
+                },
+                subject_ids[2]: {
+                    "compensation_type": "commission_only",
+                    "additional_earning_types": ["commission"],
+                    "worker_class_reference": "synthetic_commission",
+                },
+                subject_ids[3]: {
+                    "compensation_type": "hourly",
+                    "hourly_rate": "20.00",
+                    "additional_earning_types": ["commission"],
+                    "worker_class_reference": "synthetic_mixed",
+                },
+            }
+            for employee_id, compensation_spec in compensation_specs.items():
                 compensation = await governed(
                     operator,
                     "POST",
                     f"/api/v1/payroll/setup/employees/{employee_id}/compensations",
                     {
                         "effective_start": period_start.isoformat(),
-                        "compensation_type": "salaried",
-                        "salary_amount": "1000.00",
-                        "salary_frequency": "weekly",
+                        **compensation_spec,
                         "audit_reason": "Synthetic six-cycle qualification compensation",
                     },
                     "compensation draft",
@@ -982,6 +1056,8 @@ class DisposablePayrollActorProvisioner:
                     "federal_income_tax",
                     "social_security_employee",
                     "medicare_employee",
+                    "social_security_employer",
+                    "medicare_employer",
                 ):
                     authority = await governed(
                         operator,
@@ -1008,7 +1084,66 @@ class DisposablePayrollActorProvisioner:
                         {},
                         "tax authority approval",
                     )
-            subjects = tuple(payroll_employee_ids) or tuple(employee_ids)
+            subjects = tuple(payroll_employee_ids) or tuple(subject_ids)
+            if tuple(payroll_employee_ids):
+                raise ExecutionFailure(
+                    "expanded qualification requires provisioned disposable subjects"
+                )
+            customer = await self._owner_json(
+                "POST",
+                "/api/v1/customers",
+                headers={
+                    "Idempotency-Key": (
+                        f"synthetic-payroll-customer-{period_start.isoformat()}"
+                    )
+                },
+                json={
+                    "customer_type": "commercial",
+                    "display_name": "Synthetic Payroll Qualification",
+                    "preferred_contact_method": "email",
+                    "tax_exempt": False,
+                    "status": "active",
+                    "notes": "Disposable payroll commission evidence only; no contact.",
+                },
+            )
+            if not isinstance(customer, dict) or not customer.get("id"):
+                raise ExecutionFailure("synthetic customer provisioning omitted identity")
+            location = await self._owner_json(
+                "POST",
+                f"/api/v1/customers/{customer['id']}/locations",
+                json={
+                    "nickname": "Synthetic qualification",
+                    "address": "100 Test Fixture Way",
+                    "city": "Qualification",
+                    "state": "FL",
+                    "postal_code": "00000",
+                    "country": "US",
+                    "active": True,
+                    "is_primary": True,
+                },
+            )
+            if not isinstance(location, dict) or not location.get("id"):
+                raise ExecutionFailure("synthetic location provisioning omitted identity")
+            job = await self._owner_json(
+                "POST",
+                "/api/v1/jobs",
+                headers={
+                    "Idempotency-Key": f"synthetic-payroll-job-{period_start.isoformat()}"
+                },
+                json={
+                    "branch_id": self._branch_id,
+                    "customer_id": customer["id"],
+                    "service_location_id": location["id"],
+                    "job_type_code": "SYNTHETIC_PAYROLL_QUALIFICATION",
+                    "priority": "normal",
+                    "customer_reported_problem": "Synthetic fixture only",
+                    "internal_description": (
+                        "Commission source evidence; no external communication."
+                    ),
+                },
+            )
+            if not isinstance(job, dict) or not job.get("id"):
+                raise ExecutionFailure("synthetic job provisioning omitted identity")
             plans: list[CyclePlan] = []
             for offset in range(6):
                 start = period_start + timedelta(days=offset * 7)
@@ -1031,6 +1166,98 @@ class DisposablePayrollActorProvisioner:
                 )
                 if not isinstance(period, dict) or not period.get("id"):
                     raise ExecutionFailure("pay-period provisioning omitted identity")
+                for employee_id, minutes in (
+                    (subject_ids[0], 2700),
+                    (subject_ids[3], 2400),
+                ):
+                    entry = await governed(
+                        operator,
+                        "POST",
+                        "/api/v1/timekeeping/entries/manual",
+                        {
+                            "employee_id": employee_id,
+                            "work_date": start.isoformat(),
+                            "timezone": "America/New_York",
+                            "approved_duration_minutes": minutes,
+                            "reason": "Synthetic six-cycle qualification time",
+                        },
+                        "manual time entry",
+                        headers={
+                            "Idempotency-Key": (
+                                f"synthetic-time-{start.isoformat()}-{employee_id}"
+                            )
+                        },
+                    )
+                    revision_id = _uuid(str(entry.get("revision_id")), "time revision")
+                    submitted = await governed(
+                        operator,
+                        "POST",
+                        f"/api/v1/timekeeping/entries/{revision_id}/submit",
+                        {},
+                        "time submission",
+                    )
+                    submitted_id = _uuid(
+                        str(submitted.get("revision_id")), "submitted time revision"
+                    )
+                    await governed(
+                        approver,
+                        "POST",
+                        f"/api/v1/timekeeping/entries/{submitted_id}/approve",
+                        {},
+                        "time approval",
+                    )
+                    await governed(
+                        approver,
+                        "POST",
+                        (
+                            f"/api/v1/timekeeping/pay-periods/{period['id']}"
+                            f"/employees/{employee_id}/payroll-time-input"
+                        ),
+                        {},
+                        "payroll time input",
+                    )
+                for employee_id, amount in (
+                    (subject_ids[2], "800.00"),
+                    (subject_ids[3], "300.00"),
+                ):
+                    source_evidence = {
+                        "fixture": "SYNTHETIC_DISPOSABLE_PAYROLL",
+                        "cycle": offset + 1,
+                        "employee_id": employee_id,
+                        "job_id": str(job["id"]),
+                        "amount": amount,
+                    }
+                    commission = await governed(
+                        operator,
+                        "POST",
+                        "/api/v1/payroll/commissions",
+                        {
+                            "job_id": job["id"],
+                            "employee_id": employee_id,
+                            "pay_period_id": period["id"],
+                            "amount": amount,
+                            "currency": "USD",
+                            "policy_version": "synthetic-six-cycle-v1",
+                            "evidence_digest": _digest(source_evidence),
+                            "idempotency_key": (
+                                f"synthetic-commission-{start.isoformat()}-{employee_id}"
+                            ),
+                            "audit_reason": (
+                                "Synthetic six-cycle qualification commission"
+                            ),
+                        },
+                        "commission earning",
+                    )
+                    commission_id = _uuid(
+                        str(commission.get("commission_id")), "commission"
+                    )
+                    await governed(
+                        approver,
+                        "POST",
+                        f"/api/v1/payroll/commissions/{commission_id}/approve",
+                        {},
+                        "commission approval",
+                    )
                 plan = CyclePlan(
                     sequence=offset + 1,
                     pay_period_id=_uuid(str(period["id"]), "pay period"),

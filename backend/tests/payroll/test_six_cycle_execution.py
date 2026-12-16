@@ -623,6 +623,8 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
             "COMPANY_PAYROLL_POLICY_MANAGE",
             "COMPANY_PAYROLL_COMPENSATION_MANAGE",
             "COMPANY_PAYROLL_TAX_AUTHORITY_MANAGE",
+            "COMPANY_TIMEKEEPING_MANUAL_ENTRY",
+            "COMPANY_TIMEKEEPING_APPROVE",
             "COMPANY_PAYROLL_POLICY_APPROVE",
             "COMPANY_PAYROLL_COMPENSATION_APPROVE",
             "COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE",
@@ -673,6 +675,34 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
                 201,
                 json={"id": uid(f"pay-period-{payload['period_start']}")},
             )
+        if request.url.path == "/api/v1/customers":
+            return httpx.Response(201, json={"id": uid("synthetic-customer")})
+        if request.url.path.endswith("/locations"):
+            return httpx.Response(201, json={"id": uid("synthetic-location")})
+        if request.url.path == "/api/v1/jobs":
+            return httpx.Response(201, json={"id": uid("synthetic-job")})
+        if request.url.path == "/api/v1/timekeeping/entries/manual":
+            payload = json.loads(request.content)
+            return httpx.Response(
+                200,
+                json={"revision_id": uid(f"time-{payload['employee_id']}")},
+            )
+        if "/timekeeping/entries/" in request.url.path:
+            return httpx.Response(
+                200, json={"revision_id": uid(f"revision-{request.url.path}")}
+            )
+        if request.url.path.endswith("/payroll-time-input"):
+            return httpx.Response(200, json={"snapshot_id": uid(request.url.path)})
+        if request.url.path == "/api/v1/payroll/commissions":
+            payload = json.loads(request.content)
+            return httpx.Response(
+                201,
+                json={
+                    "commission_id": uid(
+                        f"commission-{payload['employee_id']}-{payload['pay_period_id']}"
+                    )
+                },
+            )
         if (
             request.method == "GET"
             and request.url.path == "/api/v1/payroll/operator/policy"
@@ -708,7 +738,7 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
             transport=transport,
         )
         environment = await provisioner.provision(
-            payroll_employee_ids=tuple(uid(f"subject-{basis}") for basis in BASES),
+            payroll_employee_ids=(),
             period_start=date(2026, 12, 14),
         )
         environment.actors.validate()

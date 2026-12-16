@@ -10,11 +10,17 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 import pytest_asyncio
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from fastapi import FastAPI
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
 from app.core.config import settings
 from app.customers.models import Customer  # noqa: F401
 from app.database.session import get_database_session
 from app.events.models import BusinessEvent
-from app.payroll.calculation import GrossPayCalculationError
+from app.payroll.calculation import ApprovedAdditionalEarning, GrossPayCalculationError
+from app.payroll.commission_models import CommissionEarningAuthority
 from app.payroll.contracts import CompensationType, canonical_digest
 from app.payroll.models import (
     CompanyPayrollPolicyVersion,
@@ -27,7 +33,7 @@ from app.payroll.models import (
     PayrollRunRecord,
     PayrollTaxDeductionResultRecord,
 )
-from app.payroll.operator_router import router
+from app.payroll.operator_router import _approved_commission_earnings, router
 from app.payroll.permissions import PayrollPermission
 from app.payroll.tax_authority import PayrollInputAuthorityService
 from app.platform.audit.models import AuditRecord
@@ -43,11 +49,6 @@ from app.scheduling.models import (  # noqa: F401
     Appointment,  # register table for Job FKs
 )
 from app.timekeeping.models import PayPeriod
-from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-from fastapi import FastAPI
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
-
 from tests.payroll.test_gross_pay_calculation import (
     compensation as fixture_compensation,
 )
@@ -589,6 +590,41 @@ async def test_first_calculation_http_persists_new_authority(
             )
         )
         assert replay is not None and replay.result_id == run_id
+
+
+async def test_approved_commission_authority_enters_native_gross_inputs() -> None:
+    commission_id = uuid4()
+    row = CommissionEarningAuthority(
+        id=commission_id,
+        company_id=uuid4(),
+        branch_id=uuid4(),
+        job_id=uuid4(),
+        employee_id=uuid4(),
+        pay_period_id=uuid4(),
+        amount=Decimal("375.00"),
+        currency="USD",
+        policy_version="synthetic-weekly-v1",
+        evidence_digest="a" * 64,
+        request_digest="b" * 64,
+        idempotency_key="synthetic-commission-authority",
+        status="approved",
+        created_by_user_id=uuid4(),
+        approved_by_user_id=uuid4(),
+        approved_at=datetime.now(timezone.utc),
+        audit_reason="Synthetic commission qualification",
+    )
+    assert _approved_commission_earnings([row]) == (
+        ApprovedAdditionalEarning(
+            earning_id=str(commission_id),
+            category="commission",
+            amount=Decimal("375.00"),
+            currency="USD",
+            evidence_digest="a" * 64,
+        ),
+    )
+    row.status = "draft"
+    with pytest.raises(ValueError, match="unapproved commission"):
+        _approved_commission_earnings([row])
 
 
 async def test_calculate_wrong_company_is_denied_without_mutation(

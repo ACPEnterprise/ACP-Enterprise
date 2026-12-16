@@ -23,13 +23,17 @@ from app.payroll.accounting_controls import (
     PayrollAccountingControlProjection,
     project_payroll_run_accounting_control,
 )
-from app.payroll.calculation import PayrollGrossCalculationEngine
+from app.payroll.calculation import (
+    ApprovedAdditionalEarning,
+    PayrollGrossCalculationEngine,
+)
 from app.payroll.calculation_authority import (
     build_federal_authority_inputs,
     configured_input_cipher,
 )
 from app.payroll.calculation_inputs import resolve_tax_deduction_requirements
 from app.payroll.commands import DraftPayrollPolicy
+from app.payroll.commission_models import CommissionEarningAuthority
 from app.payroll.contracts import (
     CompanyPayrollPolicyDefinition,
     OvertimePolicy,
@@ -95,6 +99,24 @@ from app.timekeeping.service import WorkdayTimeService
 
 router = APIRouter(prefix="/api/v1/payroll/operator", tags=["Payroll Operator"])
 Session = Annotated[AsyncSession, Depends(get_database_session)]
+
+
+def _approved_commission_earnings(
+    rows: list[CommissionEarningAuthority],
+) -> tuple[ApprovedAdditionalEarning, ...]:
+    """Translate only persisted approved commission authority into gross inputs."""
+    if any(value.status != "approved" for value in rows):
+        raise ValueError("unapproved commission authority cannot enter Payroll")
+    return tuple(
+        ApprovedAdditionalEarning(
+            earning_id=str(value.id),
+            category="commission",
+            amount=value.amount,
+            currency=value.currency,
+            evidence_digest=value.evidence_digest,
+        )
+        for value in rows
+    )
 Read = Annotated[
     AuthorizationContext, Depends(require_permission(PayrollPermission.REPORTING_READ))
 ]
@@ -1075,6 +1097,19 @@ async def calculate_run(
                 policy=policy,
                 compensation=compensation,
             )
+            commission_rows = (
+                await session.scalars(
+                    select(CommissionEarningAuthority)
+                    .where(
+                        CommissionEarningAuthority.company_id == context.company.id,
+                        CommissionEarningAuthority.employee_id == member.employee_id,
+                        CommissionEarningAuthority.pay_period_id == period.id,
+                        CommissionEarningAuthority.status == "approved",
+                    )
+                    .order_by(CommissionEarningAuthority.id)
+                )
+            ).all()
+            additional_earnings = _approved_commission_earnings(commission_rows)
             candidate = gross_engine.calculate(
                 actor_permissions=context.permission_codes,
                 company_id=inputs.company_id,
@@ -1084,6 +1119,7 @@ async def calculate_run(
                 policy=inputs.policy,
                 compensation=inputs.compensation,
                 time_input=time_input,
+                additional_earnings=additional_earnings,
                 currency=run.currency,
                 calculated_at=datetime.now(timezone.utc),
             )
