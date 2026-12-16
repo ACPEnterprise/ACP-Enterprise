@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useFinancialReport } from "../hooks/useFinancialReporting";
 import { FinancialReportsRoute } from "./FinancialReportsRoute";
 
-function renderFinancialReports() {
+function renderFinancialReports(initialEntry = "/financial-reports") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <FinancialReportsRoute />
     </MemoryRouter>,
   );
@@ -150,6 +150,35 @@ describe("FinancialReportsRoute", () => {
     expect(
       screen.getByRole("link", { name: "Open Cash Flow" }),
     ).toHaveAttribute("href", "/accounting/banking?section=cash-flow");
+  });
+
+  it("honors the Chart of Accounts General Ledger drilldown", () => {
+    allowed = true;
+    renderFinancialReports(
+      "/financial-reports?report=general-ledger&account=account-1",
+    );
+    expect(screen.getByRole("combobox", { name: "Report" })).toHaveValue(
+      "general-ledger",
+    );
+    expect(useFinancialReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        report: "general-ledger",
+        accountId: "account-1",
+      }),
+      true,
+    );
+    expect(screen.getByText(/Account drilldown is active/i)).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Clear account filter" }),
+    ).toHaveAttribute("href", "/financial-reports?report=general-ledger");
+    fireEvent.click(screen.getByRole("link", { name: "Clear account filter" }));
+    expect(useFinancialReport).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        report: "general-ledger",
+        accountId: "",
+      }),
+      true,
+    );
   });
 
   it("rejects reversed report periods before changing the authoritative request", () => {
