@@ -3,7 +3,15 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "a8a938c6752fd8eccd5709e515b8bf1025004dbd2a2cdee4c92fb55f893c1d17",
+  "latest_om2_reviewer_receipt_sha256": "758feb25096a3cff56395d3b6b8af8fdddde1e975ebe4f412607c3192b0825b7",
+  "latest_reviewer_matrix": {
+    "criteria": 58,
+    "failed_controls": 11,
+    "partial": 10,
+    "synthetic": 10,
+    "awaiting": 27,
+    "state": "NOT_COMPLETE_NO_PROTECTED_OR_AUTHENTICATED_ACCEPTANCE_CLAIM"
+  },
   "controlling_plan": {
     "name": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
     "required_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
