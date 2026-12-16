@@ -4,6 +4,12 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
+import {
+  accountingAcceptanceChecks,
+  requireCandidateSha,
+  requireExactRenderedPath,
+  requireRuntimeServingSha,
+} from "./real-browser-workflow-contract.mjs";
 
 const [baseUrl, credentialPath, receiptPath, outputPath, phase = "initial"] = process.argv.slice(2);
 if (!baseUrl || !credentialPath || !receiptPath || !outputPath) {
@@ -21,10 +27,7 @@ mkdirSync(artifactDirectory, { recursive: true, mode: 0o700 });
 const profile = mkdtempSync(join(tmpdir(), "om2b-chrome-"));
 const debuggingPort = await reserveDebugPort();
 const browserExecutable = resolveBrowserExecutable();
-const servingSha = process.env.OM2B_SERVING_SHA;
-if (!servingSha) {
-  throw new Error("OM2B_SERVING_SHA is required and must identify the code served by the runtime");
-}
+const servingSha = requireCandidateSha(process.env.OM2B_SERVING_SHA);
 const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), {
   stdio: ["ignore", "pipe", "pipe"],
 });
@@ -133,9 +136,20 @@ try {
     const location = await evaluate("location.pathname");
     if (location === "/login") throw new Error("login has not completed");
   });
+  const runtimeServingSha = requireRuntimeServingSha(
+    servingSha,
+    await evaluate(`(() => {
+      const meta = document.querySelector('meta[name="application-sha"]')?.content;
+      const dataset = document.documentElement.dataset.servingSha;
+      const global = window.__TWELVEHATS_SERVING_SHA__;
+      return meta || dataset || global || null;
+    })()`),
+  );
 
   const revenue = receipt.revenue_cycle;
-  const checks = process.env.PAYROLL_ACCEPTANCE === "true"
+  const checks = process.env.ACCOUNTING_ACCEPTANCE === "true"
+    ? accountingAcceptanceChecks(receipt)
+    : process.env.PAYROLL_ACCEPTANCE === "true"
     ? [{
       name: "payroll-administration",
       path: "/payroll",
@@ -305,7 +319,10 @@ try {
       }
       return text;
     }, check.name === "qbo-historical-accounting" ? 60_000 : 20_000);
-    const location = await evaluate("location.pathname + location.search");
+    const location = requireExactRenderedPath(
+      check.path,
+      await evaluate("location.pathname + location.search"),
+    );
     artifacts.push(await screenshot(`${phase}-${check.name}`));
     results.push({ name: check.name, requested_path: check.path, rendered_path: location, expected_text: check.expected, text_length: body.length, status: "PASS" });
   }
@@ -314,9 +331,12 @@ try {
     phase,
     browser: process.env.OM2B_BROWSER_LABEL ?? "Chromium-compatible browser",
     base_url: baseUrl,
-    serving_sha: servingSha,
+    serving_sha: runtimeServingSha,
+    expected_serving_sha: servingSha,
     scenario_id: process.env.GOLDEN_SCENARIO_ID ?? null,
-    fixture: process.env.PAYROLL_ACCEPTANCE === "true"
+    fixture: process.env.ACCOUNTING_ACCEPTANCE === "true"
+      ? "SYNTHETIC_DISPOSABLE_ACCOUNTING"
+      : process.env.PAYROLL_ACCEPTANCE === "true"
       ? "SYNTHETIC_DISPOSABLE_PAYROLL"
       : process.env.QBO_HISTORICAL_ACCEPTANCE === "true"
       ? "ISOLATED_QBO_HISTORICAL_CUSTODY"
