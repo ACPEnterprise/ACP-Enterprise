@@ -6,8 +6,13 @@ from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import DBAPIError
+
 from app.accounting.models import Journal
 from app.accounts_payable.models import VendorBill
+from app.database.session import apply_database_tenant_context
+from app.database.tenant_context import set_database_tenant_context
 from app.events.models import BusinessEvent
 from app.inventory.models import (
     InventoryItem,
@@ -32,8 +37,6 @@ from app.purchasing.schemas import (
     VendorCreate,
 )
 from app.purchasing.service import PurchasingService
-from sqlalchemy import delete, func, select, update
-from sqlalchemy.exc import DBAPIError
 
 pytest_plugins = ("tests.purchasing.test_purchasing_foundation",)
 
@@ -360,6 +363,8 @@ async def test_replenishment_tenant_bindings_rejection_and_failure_atomicity(
         recommendation,
     ) = await _recommendation_setup(purchasing_fixture)
     async with factory() as session, session.begin():
+        set_database_tenant_context(other_company.id)
+        await apply_database_tenant_context(session)
         foreign_vendor = OperationalVendor(
             company_id=other_company.id,
             code=f"FOREIGN-{uuid4().hex[:8].upper()}",
@@ -378,6 +383,7 @@ async def test_replenishment_tenant_bindings_rejection_and_failure_atomicity(
         )
         session.add_all([foreign_vendor, foreign_item])
         await session.flush()
+    set_database_tenant_context(preparer.company.id, (branch.id, other_branch.id))
 
     approved = _decision(
         branch_id=branch.id,

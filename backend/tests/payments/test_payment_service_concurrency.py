@@ -8,8 +8,17 @@ from zoneinfo import ZoneInfo
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from app.core.config import settings
 from app.customers.models import Customer
+from app.database.session import apply_database_tenant_context
+from app.database.tenant_context import (
+    clear_database_tenant_context,
+    set_database_tenant_context,
+)
 from app.events.models import BusinessEvent
 from app.payments.contracts import (
     ApplyReceipt,
@@ -41,9 +50,6 @@ from app.platform.company.models import Company
 from app.platform.permissions import models as permission_models  # noqa: F401
 from app.platform.users.models import User
 from app.scheduling.models import Appointment  # noqa: F401
-from sqlalchemy import func, select
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
 class CountingFakeProvider(DeterministicFakeProvider):
@@ -99,6 +105,7 @@ def test_payment_failures_use_safe_non_reflective_recovery_contract(
 
 @pytest_asyncio.fixture
 async def payment_fixture():
+    clear_database_tenant_context()
     engine = create_async_engine(settings.database_url)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as session, session.begin():
@@ -108,6 +115,17 @@ async def payment_fixture():
             status="active",
             timezone="America/New_York",
         )
+        actor = User(
+            normalized_email=f"payment-{uuid4().hex}@example.test",
+            first_name="Payment",
+            last_name="Operator",
+            display_name="Payment Operator",
+            status="active",
+        )
+        session.add_all([company, actor])
+        await session.flush()
+        set_database_tenant_context(company.id)
+        await apply_database_tenant_context(session)
         branch = Branch(
             company=company,
             name="Main",
@@ -116,15 +134,8 @@ async def payment_fixture():
             timezone="America/New_York",
             is_primary=True,
         )
-        actor = User(
-            normalized_email=f"payment-{uuid4().hex}@example.test",
-            first_name="Payment",
-            last_name="Operator",
-            display_name="Payment Operator",
-            status="active",
-        )
         customer = Customer(
-            company=company,
+            company_id=company.id,
             customer_number=f"CUS-{uuid4().int % 1000000:06d}",
             status="active",
             customer_type="residential",
@@ -132,11 +143,14 @@ async def payment_fixture():
             preferred_contact_method="email",
             normalized_name=f"payment customer {uuid4().hex}",
         )
-        session.add_all([company, branch, actor, customer])
+        session.add_all([branch, customer])
         await session.flush()
+        set_database_tenant_context(company.id, (branch.id,))
+        await apply_database_tenant_context(session)
     try:
         yield factory, company, branch, actor, customer
     finally:
+        clear_database_tenant_context()
         await engine.dispose()
 
 
@@ -253,8 +267,12 @@ async def test_collection_rejects_foreign_company_customer_before_provider_call(
             status="active",
             timezone="America/New_York",
         )
+        session.add(foreign_company)
+        await session.flush()
+        set_database_tenant_context(foreign_company.id)
+        await apply_database_tenant_context(session)
         foreign_customer = Customer(
-            company=foreign_company,
+            company_id=foreign_company.id,
             customer_number=f"CUS-{uuid4().int % 1000000:06d}",
             status="active",
             customer_type="residential",
@@ -262,8 +280,9 @@ async def test_collection_rejects_foreign_company_customer_before_provider_call(
             preferred_contact_method="email",
             normalized_name=f"foreign payment customer {uuid4().hex}",
         )
-        session.add_all([foreign_company, foreign_customer])
+        session.add(foreign_customer)
         await session.flush()
+    set_database_tenant_context(company.id, (branch.id,))
 
     provider = CountingFakeProvider()
     service = PaymentService(provider, "synthetic-merchant")

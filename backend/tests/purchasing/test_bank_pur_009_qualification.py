@@ -5,6 +5,11 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import delete, select, update
+from sqlalchemy.exc import DBAPIError
+
+from app.database.session import apply_database_tenant_context
+from app.database.tenant_context import set_database_tenant_context
 from app.inventory.models import InventoryItem
 from app.purchasing.errors import PurchasingNotFound, PurchasingValidation
 from app.purchasing.models import (
@@ -13,8 +18,6 @@ from app.purchasing.models import (
 )
 from app.purchasing.schemas import BranchPurchasingPolicyWrite
 from app.purchasing.service import PurchasingService
-from sqlalchemy import delete, select, update
-from sqlalchemy.exc import DBAPIError
 
 pytest_plugins = ("tests.purchasing.test_purchasing_foundation",)
 
@@ -37,8 +40,10 @@ def _command(*, branch_id, item_id, key: str) -> BranchPurchasingPolicyWrite:
     )
 
 
-async def _item(factory, *, company_id, actor_id) -> InventoryItem:
+async def _item(factory, *, company_id, actor_id, branch_ids=()) -> InventoryItem:
     async with factory() as session, session.begin():
+        set_database_tenant_context(company_id, branch_ids)
+        await apply_database_tenant_context(session)
         item = InventoryItem(
             company_id=company_id,
             code=f"Q9-{uuid4().hex[:8].upper()}",
@@ -73,7 +78,12 @@ async def test_policy_revision_evidence_is_database_immutable(
 ) -> None:
     factory, company, _, branch, _, preparer, _ = purchasing_fixture
     service = PurchasingService()
-    item = await _item(factory, company_id=company.id, actor_id=preparer.user.id)
+    item = await _item(
+        factory,
+        company_id=company.id,
+        actor_id=preparer.user.id,
+        branch_ids=(branch.id,),
+    )
     async with factory() as session:
         policy = await service.configure_branch_policy(
             session,
@@ -127,6 +137,7 @@ async def test_policy_fails_closed_for_cross_company_item_and_unauthorized_branc
         company_id=other_company.id,
         actor_id=preparer.user.id,
     )
+    set_database_tenant_context(company.id, (branch.id, other_branch.id))
 
     with pytest.raises(PurchasingValidation):
         async with factory() as session:
