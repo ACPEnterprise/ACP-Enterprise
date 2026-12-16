@@ -24,6 +24,9 @@ export interface QboSourceEvidenceReadiness {
   accountant_register_digest?: string;
   reconciliation_register_sha256?: string;
   archive_controls_sha256?: string;
+  population_authority_version?: string;
+  population_authority_digest?: string;
+  population_authority_sha256?: string;
   package_receipt_sha256?: string;
 }
 
@@ -79,6 +82,9 @@ export interface QboApplicationReceipt {
   accountant_register_digest: string;
   reconciliation_register_sha256: string;
   archive_controls_sha256: string;
+  population_authority_version: string;
+  population_authority_digest: string;
+  population_authority_sha256: string;
   package_receipt_sha256: string;
   processed: number;
   created: number;
@@ -106,6 +112,9 @@ export interface QboAdmissionAuthorityInput {
   accountant_register_digest: string;
   reconciliation_register_sha256: string;
   archive_controls_sha256: string;
+  population_authority_version: string;
+  population_authority_digest: string;
+  population_authority_sha256: string;
   package_receipt_sha256: string;
 }
 

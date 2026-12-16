@@ -199,7 +199,16 @@ class QboAdmissionRunLedger:
         if source_manifest is None or len(source_manifest) != 64:
             raise QboAdmissionRunLedgerError("source_manifest_digest_is_required")
         if not authority_digests or any(
-            len(value) != 64 for value in authority_digests.values()
+            (
+                not isinstance(value, str)
+                or not value
+                or (
+                    key != "population_authority_version"
+                    and len(value) != 64
+                )
+                or (key == "population_authority_version" and len(value) > 120)
+            )
+            for key, value in authority_digests.items()
         ):
             raise QboAdmissionRunLedgerError("authority_digest_set_is_invalid")
         package_digest, authority_digest = package_identity(

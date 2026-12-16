@@ -23,6 +23,9 @@ describe("QBO native application API", () => {
       accountant_register_digest: "e".repeat(64),
       reconciliation_register_sha256: "7".repeat(64),
       archive_controls_sha256: "8".repeat(64),
+      population_authority_version: "all-county-qbo-population/v1",
+      population_authority_digest: "9".repeat(64),
+      population_authority_sha256: "0".repeat(64),
       package_receipt_sha256: "f".repeat(64),
     };
     await applyQboSafeMajority(authority);

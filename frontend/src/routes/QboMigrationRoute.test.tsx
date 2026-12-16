@@ -12,7 +12,7 @@ const decideAsync = vi.fn();
 vi.mock("../auth", () => ({ useHasPermission: () => allowed }));
 vi.mock("../hooks/useQboNativeApplication", () => ({
   useQboApplicationLedger: () => ({ isPending: false, isError: false, data: {
-    source_evidence: { available: true, acquired_at: "2026-08-31T21:00:00Z", total_source_records: 3, source_families: [{ source_family: "invoice", total_source: 3 }], native_admission_ready: true, source_manifest_sha256: "a".repeat(64), bounded_snapshot_sha256: "1".repeat(64), admission_plan_sha256: admissionPlanSha, admission_plan_digest: "c".repeat(64), family_plan_digest: familyPlanDigest, accountant_register_sha256: "d".repeat(64), accountant_register_digest: "e".repeat(64), reconciliation_register_sha256: "7".repeat(64), archive_controls_sha256: "8".repeat(64), package_receipt_sha256: packageReceipt },
+    source_evidence: { available: true, acquired_at: "2026-08-31T21:00:00Z", total_source_records: 3, source_families: [{ source_family: "invoice", total_source: 3 }], native_admission_ready: true, source_manifest_sha256: "a".repeat(64), bounded_snapshot_sha256: "1".repeat(64), admission_plan_sha256: admissionPlanSha, admission_plan_digest: "c".repeat(64), family_plan_digest: familyPlanDigest, accountant_register_sha256: "d".repeat(64), accountant_register_digest: "e".repeat(64), reconciliation_register_sha256: "7".repeat(64), archive_controls_sha256: "8".repeat(64), population_authority_version: "all-county-qbo-population/v1", population_authority_digest: "9".repeat(64), population_authority_sha256: "0".repeat(64), package_receipt_sha256: packageReceipt },
     families: [{ source_family: "invoice", total_source: 3, applied: 1, bound: 1, quarantined: 1, provider_unavailable: 0, unsupported: 0, rejected: 0, unexplained: 0, safe_majority_applied_percentage: 66.67 }],
     last_execution: { total_dispositions: 3, last_applied_at: "2026-09-29T10:00:00Z" }, qbo_write_performed: false, accounting_posting_performed: false,
   }}),
@@ -43,6 +43,9 @@ describe("QboMigrationRoute", () => {
       accountant_register_digest: "e".repeat(64),
       reconciliation_register_sha256: "7".repeat(64),
       archive_controls_sha256: "8".repeat(64),
+      population_authority_version: "all-county-qbo-population/v1",
+      population_authority_digest: "9".repeat(64),
+      population_authority_sha256: "0".repeat(64),
       package_receipt_sha256: "f".repeat(64),
     });
     expect(screen.getByText(/Required authority:/i)).toHaveTextContent("accountant");

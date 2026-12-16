@@ -39,9 +39,12 @@ class QboAdmissionAuthority:
     family_authorities: tuple[QboFamilyAuthority, ...]
     chart_currency: str | None
     accounting_basis: str
-    population_authority_version: str
-    population_authority_digest: str
-    population_authority_sha256: str
+    # Empty only on isolated synthetic service fixtures that construct the
+    # dataclass directly. Runtime authority is always loaded from the sealed
+    # package and therefore carries all three exact values.
+    population_authority_version: str = ""
+    population_authority_digest: str = ""
+    population_authority_sha256: str = ""
 
 
 @dataclass(frozen=True, slots=True)

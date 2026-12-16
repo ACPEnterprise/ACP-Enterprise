@@ -67,6 +67,9 @@ export function QboMigrationRoute() {
     ledger.data?.source_evidence.accountant_register_digest,
     ledger.data?.source_evidence.reconciliation_register_sha256,
     ledger.data?.source_evidence.archive_controls_sha256,
+    ledger.data?.source_evidence.population_authority_version,
+    ledger.data?.source_evidence.population_authority_digest,
+    ledger.data?.source_evidence.population_authority_sha256,
     ledger.data?.source_evidence.package_receipt_sha256,
   ].join(":");
 
@@ -84,6 +87,9 @@ export function QboMigrationRoute() {
     && source.accountant_register_digest
     && source.reconciliation_register_sha256
     && source.archive_controls_sha256
+    && source.population_authority_version
+    && source.population_authority_digest
+    && source.population_authority_sha256
     && source.package_receipt_sha256
     ? {
         source_manifest_sha256: source.source_manifest_sha256,
@@ -95,6 +101,9 @@ export function QboMigrationRoute() {
         accountant_register_digest: source.accountant_register_digest,
         reconciliation_register_sha256: source.reconciliation_register_sha256,
         archive_controls_sha256: source.archive_controls_sha256,
+        population_authority_version: source.population_authority_version,
+        population_authority_digest: source.population_authority_digest,
+        population_authority_sha256: source.population_authority_sha256,
         package_receipt_sha256: source.package_receipt_sha256,
       }
     : null;

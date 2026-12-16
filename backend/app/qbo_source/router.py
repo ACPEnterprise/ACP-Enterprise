@@ -179,6 +179,9 @@ class QboNativeApplicationRequest(BaseModel):
     accountant_register_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     reconciliation_register_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     archive_controls_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    population_authority_version: str = Field(min_length=3, max_length=120)
+    population_authority_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    population_authority_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     package_receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
@@ -347,6 +350,11 @@ def _sealed_evidence_readiness(
                     authority.reconciliation_register_sha256
                 ),
                 "archive_controls_sha256": authority.archive_controls_sha256,
+                "population_authority_version": (
+                    authority.population_authority_version
+                ),
+                "population_authority_digest": authority.population_authority_digest,
+                "population_authority_sha256": authority.population_authority_sha256,
                 "package_receipt_sha256": authority.package_receipt_sha256,
                 "admission_reason": None,
             }
@@ -418,6 +426,9 @@ async def apply_qbo_native_clean_majority(
             accountant_register_digest=authority.accountant_register_digest,
             reconciliation_register_sha256=(authority.reconciliation_register_sha256),
             archive_controls_sha256=authority.archive_controls_sha256,
+            population_authority_version=authority.population_authority_version,
+            population_authority_digest=authority.population_authority_digest,
+            population_authority_sha256=authority.population_authority_sha256,
             package_receipt_sha256=authority.package_receipt_sha256,
         ):
             raise QboAdmissionAuthorityError("admission_command_digest_mismatch")
@@ -627,6 +638,9 @@ async def apply_qbo_native_clean_majority(
                 authority.reconciliation_register_sha256
             ),
             "archive_controls_sha256": authority.archive_controls_sha256,
+            "population_authority_version": authority.population_authority_version,
+            "population_authority_digest": authority.population_authority_digest,
+            "population_authority_sha256": authority.population_authority_sha256,
             "package_receipt_sha256": authority.package_receipt_sha256,
             "processed": result_payload["processed"],
             "created": result_payload["created"],
