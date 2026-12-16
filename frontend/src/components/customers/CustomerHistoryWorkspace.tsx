@@ -24,6 +24,8 @@ interface CustomerHistoryWorkspaceProps {
   readonly payments: readonly PaymentReceipt[];
   readonly evidence: readonly CustomerEvidenceClassification[];
   readonly sourceHistory?: HcpCustomerSourceHistory;
+  readonly appointmentWindow?: string;
+  readonly loadingDomains?: readonly string[];
   readonly unavailableDomains: readonly string[];
   readonly timelineEntries?: readonly CustomerTimelineEntry[];
   readonly timelinePage?: number;
@@ -52,6 +54,9 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
   const latestJob = [...allJobs].sort((left, right) => right.updated_at.localeCompare(left.updated_at))[0];
   const sourceEvidence = props.evidence.filter((item) => item.source_system !== "acp_native");
   const unavailable = new Set(props.unavailableDomains);
+  const loading = new Set(props.loadingDomains);
+  const visibleCount = (label: string, count: number) =>
+    unavailable.has(label) ? "Unavailable" : loading.has(label) ? "Loading…" : count;
   const domainState = (domain: string): CompletenessState => unavailable.has(domain) ? "UNAVAILABLE" : "PARTIAL";
   const invoiceState: CompletenessState = sourceEvidence.some((item) => ["STALE", "CONFLICTING", "PARTIAL"].includes(item.classification))
     ? "PARTIAL"
@@ -60,16 +65,16 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
   return <div className="mt-5 space-y-4">
     <section aria-label="Customer history overview" className="rounded-xl border border-stroke p-4">
       <h4 className="font-semibold">Customer history overview</h4>
-      <p className="mt-1 text-xs text-content-muted">This summary shows the customer records currently available here.</p>
+      <p className="mt-1 text-xs text-content-muted">Counts reflect the pages shown below. Use the page and date controls to review more history.</p>
       <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4 lg:grid-cols-7">
         <div><dt className="text-content-muted">Locations</dt><dd className="text-lg font-semibold">{props.locations.length}</dd></div>
-        <div><dt className="text-content-muted">Jobs</dt><dd className="text-lg font-semibold">{allJobs.length}</dd></div>
-        <div><dt className="text-content-muted">Appointments</dt><dd className="text-lg font-semibold">{props.appointments.length}</dd></div>
-        <div><dt className="text-content-muted">Estimates</dt><dd className="text-lg font-semibold">{props.estimates.length}</dd></div>
-        <div><dt className="text-content-muted">Invoices</dt><dd className="text-lg font-semibold">{props.invoices.length}</dd></div>
-        <div><dt className="text-content-muted">Payments</dt><dd className="text-lg font-semibold">{props.payments.length}</dd></div>
+        <div><dt className="text-content-muted">Jobs</dt><dd className="text-lg font-semibold">{visibleCount("Jobs", allJobs.length)}</dd></div>
+        <div><dt className="text-content-muted">Appointments</dt><dd className="text-lg font-semibold">{visibleCount("Appointments", props.appointments.length)}</dd></div>
+        <div><dt className="text-content-muted">Estimates</dt><dd className="text-lg font-semibold">{visibleCount("Estimates", props.estimates.length)}</dd></div>
+        <div><dt className="text-content-muted">Invoices</dt><dd className="text-lg font-semibold">{visibleCount("Invoices", props.invoices.length)}</dd></div>
+        <div><dt className="text-content-muted">Payments</dt><dd className="text-lg font-semibold">{visibleCount("Payments", props.payments.length)}</dd></div>
       </dl>
-      <p className="mt-3 text-sm text-content-muted">{latestJob ? <>Latest Job: <Link className="font-medium text-action-primary" to={`/jobs/${latestJob.id}?returnTo=${encodeURIComponent(`/customers/${props.customerId}`)}`}>{latestJob.job_number}</Link> · {new Date(latestJob.updated_at).toLocaleString()}</> : "No Job is available in the current customer record."}</p>
+      <p className="mt-3 text-sm text-content-muted">{latestJob ? <>Most recent job on these pages · <Link className="font-medium text-action-primary" to={`/jobs/${latestJob.id}?returnTo=${encodeURIComponent(`/customers/${props.customerId}`)}`}>{latestJob.job_number}</Link> · {new Date(latestJob.updated_at).toLocaleString()}</> : "No job is displayed on these pages."}</p>
     </section>
 
     <section aria-label="History completeness" className="rounded-xl border border-stroke p-4">
@@ -79,10 +84,10 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
         {completeness("Customer", "COMPLETE", "The Customer record is available.")}
         {completeness("Locations", domainState("Locations"), unavailable.has("Locations") ? "Location evidence could not be loaded." : "Customer locations are available in the unified record.")}
         {completeness("Jobs", domainState("Jobs"), unavailable.has("Jobs") ? "Job evidence could not be loaded." : "Migrated and TwelveHats Jobs are shown together.")}
-        {completeness("Appointments", domainState("Appointments"), unavailable.has("Appointments") ? "Appointment history could not be loaded." : "Appointments shown here cover one year before and after today.")}
+        {completeness("Appointments", domainState("Appointments"), unavailable.has("Appointments") ? "Appointment history could not be loaded." : props.appointmentWindow ? `Selected dates · ${props.appointmentWindow}. Unscheduled visits are included.` : "Appointments for the selected dates.")}
         {completeness("Estimates", domainState("Estimates"), unavailable.has("Estimates") ? "Estimate evidence could not be loaded." : "Customer-linked Estimates are shown in the same workflow.")}
-        {completeness("Invoices", invoiceState, "This view shows up to the 100 newest customer invoices.")}
-        {completeness("Payments", domainState("Payments"), unavailable.has("Payments") ? "Payment history could not be loaded." : "This view shows up to the 100 newest customer payment receipts.")}
+        {completeness("Invoices", invoiceState, "Use invoice paging to review earlier invoices.")}
+        {completeness("Payments", domainState("Payments"), unavailable.has("Payments") ? "Payment history could not be loaded." : "Use payment paging to review earlier receipts.")}
         {completeness(
           "Photos & attachments",
           props.sourceHistory ? "SOURCE_BACKED" : "UNAVAILABLE",
@@ -96,6 +101,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
 
     <section aria-label="Service Location history" className="rounded-xl border border-stroke p-4">
       <h4 className="font-semibold">Service Location history</h4>
+      <p className="mt-1 text-sm text-content-muted">Counts cover the pages and dates shown. Open location jobs for the full list.</p>
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
         {props.locations.map((location) => {
           const locationJobs = allJobs.filter((item) => item.service_location_id === location.id);
@@ -106,9 +112,9 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
           return <article className="rounded-lg bg-surface-subtle p-4" key={location.id}>
             <h5 className="font-medium">{location.address_line_1}</h5>
             <p className="text-sm text-content-muted">{location.address_line_2 ? `${location.address_line_2}, ` : ""}{location.city}, {location.state} {location.postal_code}</p>
-            <p className="mt-2 text-sm">{open.length} open · {historical.length} closed · {locationAppointments.length} Appointments</p>
-            <p className="mt-1 text-xs text-content-muted">{latest ? `Latest service activity ${new Date(latest.updated_at).toLocaleString()}.` : "No Job activity is available for this Location."}</p>
-            <Link className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-primary" to={`/jobs?customerId=${encodeURIComponent(props.customerId)}&serviceLocationId=${encodeURIComponent(location.id)}`}>View Location Jobs</Link>
+            <p className="mt-2 text-sm">{unavailable.has("Jobs") ? "Jobs unavailable" : loading.has("Jobs") ? "Loading jobs…" : `${open.length} open · ${historical.length} closed`} · {unavailable.has("Appointments") ? "Appointments unavailable" : loading.has("Appointments") ? "Loading appointments…" : `${locationAppointments.length} Appointments`}</p>
+            <p className="mt-1 text-xs text-content-muted">{latest ? `Most recent job shown ${new Date(latest.updated_at).toLocaleString()}.` : "No jobs shown on these pages."}</p>
+            <Link className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-primary" to={`/jobs?customerId=${encodeURIComponent(props.customerId)}&locationId=${encodeURIComponent(location.id)}`}>View Location Jobs</Link>
           </article>;
         })}
         {props.locations.length === 0 && <p className="text-sm text-content-muted">No Service Locations are available in this customer record.</p>}

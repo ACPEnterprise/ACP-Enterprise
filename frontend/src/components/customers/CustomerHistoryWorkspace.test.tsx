@@ -36,7 +36,7 @@ describe("CustomerHistoryWorkspace", () => {
     const locations = screen.getByRole("region", { name: "Service Location history" });
     expect(within(locations).getByText("10 Main Street")).toBeVisible();
     expect(within(locations).getByText(/0 open · 1 closed · 1 Appointments/)).toBeVisible();
-    expect(within(locations).getByRole("link", { name: "View Location Jobs" })).toHaveAttribute("href", "/jobs?customerId=customer-1&serviceLocationId=location-1");
+    expect(within(locations).getByRole("link", { name: "View Location Jobs" })).toHaveAttribute("href", "/jobs?customerId=customer-1&locationId=location-1");
     expect(screen.getByRole("region", { name: "Activity timeline" })).toHaveTextContent("Payment receipt");
   });
 
@@ -45,6 +45,15 @@ describe("CustomerHistoryWorkspace", () => {
     const completeness = screen.getByRole("region", { name: "History completeness" });
     expect(within(completeness).getAllByText("UNAVAILABLE").length).toBeGreaterThanOrEqual(4);
     expect(screen.getByText(/No activity is available in this customer record/)).toBeVisible();
+  });
+
+  it("keeps location navigation usable while unrelated records load", () => {
+    render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} loadingDomains={["Payments"]} unavailableDomains={["Jobs"]} appointmentWindow="2026-01-01 through 2026-04-01 UTC" /></MemoryRouter>);
+    const overview = screen.getByRole("region", { name: "Customer history overview" });
+    expect(overview).toHaveTextContent("PaymentsLoading…");
+    expect(overview).toHaveTextContent("JobsUnavailable");
+    expect(screen.getByText(/Selected dates/)).toHaveTextContent("2026-04-01");
+    expect(screen.getByRole("link", { name: "View Location Jobs" })).toHaveAttribute("href", "/jobs?customerId=customer-1&locationId=location-1");
   });
 
   it("keeps migrated and post-cutover records in one clickable timeline", () => {

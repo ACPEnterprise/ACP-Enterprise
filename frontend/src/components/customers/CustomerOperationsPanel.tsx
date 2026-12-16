@@ -166,7 +166,15 @@ export function CustomerOperationsPanel({
       {queries.some((query) => query.isLoading) && <div className="mt-4"><Spinner label="Loading related work" /></div>}
       {queries.some((query) => query.isError) && <Alert className="mt-4" variant="warning" title="Related work is partial">One or more owning domains are unavailable. Customer identity remains usable, but do not treat missing sections or amounts as complete.</Alert>}
       {historyNeedsReconciliation && <Alert className="mt-4" variant="information" title="Historical activity is not ready">Historical data is still being imported/reconciled.</Alert>}
-      {!queries.some((query) => query.isLoading) && <CustomerHistoryWorkspace
+      <CustomerHistoryWorkspace
+        appointmentWindow={`${start} through ${shiftDay(start, appointmentDays - 1)} UTC`}
+        loadingDomains={[
+          ...(canReadJobs && (currentJobs.isLoading || historicalJobs.isLoading) ? ["Jobs"] : []),
+          ...(canReadScheduling && appointments.isLoading ? ["Appointments"] : []),
+          ...(canReadEstimates && estimates.isLoading ? ["Estimates"] : []),
+          ...(canReadInvoices && invoices.isLoading ? ["Invoices"] : []),
+          ...(canReadPayments && payments.isLoading ? ["Payments"] : []),
+        ]}
         customerId={customerId}
         locations={locations}
         currentJobs={canReadJobs ? currentJobs.data?.items ?? [] : []}
@@ -186,7 +194,7 @@ export function CustomerOperationsPanel({
         timelineFetching={timelineFetching}
         onPreviousTimelinePage={onPreviousTimelinePage}
         onNextTimelinePage={onNextTimelinePage}
-      />}
+      />
       {canReadHistory && sourceHistory.isLoading && <Spinner label="Loading historical records" />}
       {canReadHistory && sourceHistory.isError && !historyNeedsReconciliation && (
         <Alert variant="warning" title="Older customer records unavailable">The historical source could not be verified. Current customer records are still available.</Alert>
