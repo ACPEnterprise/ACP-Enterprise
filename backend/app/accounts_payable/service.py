@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+from collections.abc import Collection
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
@@ -61,6 +62,34 @@ def normalize_document(value: str) -> str:
 
 
 class AccountsPayableService:
+    async def list_vendors(
+        self, session: AsyncSession, company_id: UUID
+    ) -> tuple[AccountingVendor, ...]:
+        rows = await session.scalars(
+            select(AccountingVendor)
+            .where(AccountingVendor.company_id == company_id)
+            .order_by(AccountingVendor.display_name, AccountingVendor.id)
+        )
+        return tuple(rows)
+
+    async def list_bills(
+        self,
+        session: AsyncSession,
+        company_id: UUID,
+        authorized_branch_ids: Collection[UUID],
+    ) -> tuple[VendorBill, ...]:
+        if not authorized_branch_ids:
+            return ()
+        rows = await session.scalars(
+            select(VendorBill)
+            .where(
+                VendorBill.company_id == company_id,
+                VendorBill.branch_id.in_(authorized_branch_ids),
+            )
+            .order_by(VendorBill.due_date, VendorBill.bill_number, VendorBill.id)
+        )
+        return tuple(rows)
+
     async def create_vendor(
         self, session: AsyncSession, spec: VendorSpec
     ) -> AccountingVendor:

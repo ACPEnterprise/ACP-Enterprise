@@ -1,14 +1,20 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useNavigate } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useFinancialReport } from "../hooks/useFinancialReporting";
 import { FinancialReportsRoute } from "./FinancialReportsRoute";
 
+function BrowserBackButton() {
+  const navigate = useNavigate();
+  return <><button onClick={() => navigate(-1)}>Browser back</button><button onClick={() => navigate(1)}>Browser forward</button></>;
+}
+
 function renderFinancialReports(initialEntry = "/financial-reports") {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <FinancialReportsRoute />
+      <BrowserBackButton />
     </MemoryRouter>,
   );
 }
@@ -179,6 +185,22 @@ describe("FinancialReportsRoute", () => {
       }),
       true,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+    expect(useFinancialReport).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        report: "general-ledger",
+        accountId: "account-1",
+      }),
+      true,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Browser forward" }));
+    expect(useFinancialReport).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        report: "general-ledger",
+        accountId: "",
+      }),
+      true,
+    );
   });
 
   it("rejects reversed report periods before changing the authoritative request", () => {
@@ -226,6 +248,23 @@ describe("FinancialReportsRoute", () => {
     expect(
       screen.getByText(/not substituted for native Accounting records/i),
     ).toBeVisible();
+  });
+
+  it("does not mislabel an empty account drilldown as missing native accounting", () => {
+    allowed = true;
+    reportErrorStatus = 404;
+    renderFinancialReports(
+      "/financial-reports?report=general-ledger&account=account-1",
+    );
+    expect(
+      screen.getByText("No report available for this account and scope"),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/does not establish a zero balance/i),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Native accounting evidence is not admitted"),
+    ).not.toBeInTheDocument();
   });
 
   it("does not relabel other report failures as an admission state", () => {

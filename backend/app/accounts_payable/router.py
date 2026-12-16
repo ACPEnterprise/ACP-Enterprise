@@ -100,6 +100,28 @@ def _branch(context: AuthorizationContext, branch_id: UUID) -> None:
         raise _error(APNotFound("AP resource was not found."))
 
 
+@router.get("/vendors", response_model=tuple[VendorItem, ...])
+async def list_vendors(context: Read, session: Session) -> tuple[VendorItem, ...]:
+    return tuple(
+        VendorItem.model_validate(row)
+        for row in await accounts_payable_service.list_vendors(
+            session, context.company.id
+        )
+    )
+
+
+@router.get("/bills", response_model=tuple[BillItem, ...])
+async def list_bills(context: Read, session: Session) -> tuple[BillItem, ...]:
+    return tuple(
+        BillItem.model_validate(row)
+        for row in await accounts_payable_service.list_bills(
+            session,
+            context.company.id,
+            context.authorized_branch_ids,
+        )
+    )
+
+
 @router.post("/vendors", response_model=VendorItem, status_code=status.HTTP_201_CREATED)
 async def create_vendor(
     payload: VendorCreate, context: VendorManage, session: Session

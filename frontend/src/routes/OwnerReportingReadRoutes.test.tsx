@@ -8,6 +8,10 @@ import { PayrollRoute } from "./PayrollRoute";
 let permissions = new Set<string>();
 const apMocks = vi.hoisted(() => ({
   aging: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
+  vendors: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
+  bills: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
+  submitBill: vi.fn(),
+  approveBill: vi.fn(),
   matchWorkbench: vi.fn((props: { canReview: boolean }) =>
     props.canReview ? "Review matching evidence" : "Read-only matching evidence"),
 }));
@@ -64,7 +68,13 @@ vi.mock("../hooks/useWorkdayTime", () => ({
 }));
 vi.mock("../hooks/useAccountsPayable", () => ({
   useAPAging: apMocks.aging,
-  useAPMutations: () => ({ createVendor: { mutateAsync: vi.fn(), isPending: false } }),
+  useAPVendors: apMocks.vendors,
+  useAPBills: apMocks.bills,
+  useAPMutations: () => ({
+    createVendor: { mutateAsync: vi.fn(), isPending: false },
+    submitBill: { mutateAsync: apMocks.submitBill, isPending: false },
+    approveBill: { mutateAsync: apMocks.approveBill, isPending: false },
+  }),
 }));
 vi.mock("../components/purchasing/ProcurementMatchWorkbench", () => ({
   ProcurementMatchWorkbench: apMocks.matchWorkbench,
@@ -85,6 +95,8 @@ describe("owner reporting read routes", () => {
     expect(screen.getByRole("heading", { name: "Accounts Payable" })).toBeVisible();
     expect(apMocks.aging).toHaveBeenCalledWith(expect.any(String), true);
     expect(apMocks.matchWorkbench).not.toHaveBeenCalled();
+    expect(apMocks.vendors).toHaveBeenCalledWith(false);
+    expect(apMocks.bills).toHaveBeenCalledWith(false);
   });
 
   it("does not request AP reporting for operational-read alone", () => {
@@ -96,6 +108,8 @@ describe("owner reporting read routes", () => {
     expect(apMocks.matchWorkbench.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({ canReview: false }),
     );
+    expect(apMocks.vendors).toHaveBeenCalledWith(true);
+    expect(apMocks.bills).toHaveBeenCalledWith(true);
   });
 
   it("keeps both routes fail-closed without an accepted read permission", () => {
@@ -104,5 +118,37 @@ describe("owner reporting read routes", () => {
     payroll.unmount();
     render(<AccountsPayableRoute />);
     expect(screen.getByText(/not authorized to view Accounts Payable/i)).toBeVisible();
+  });
+
+  it("renders persistent bills with permission-separated transitions", () => {
+    permissions = new Set([
+      "COMPANY_ACCOUNTS_PAYABLE_READ",
+      "COMPANY_ACCOUNTS_PAYABLE_BILL_PREPARE",
+    ]);
+    apMocks.vendors.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: [{ id: "vendor-1", display_name: "Synthetic Supply" }],
+    } as never);
+    apMocks.bills.mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: [{
+        id: "bill-1",
+        vendor_id: "vendor-1",
+        bill_number: "BILL-0001",
+        vendor_document_number: "SYN-100",
+        due_date: "2026-12-31",
+        open_amount: "125.00",
+        currency: "USD",
+        status: "draft",
+        accounting_status: "pending",
+        version: 1,
+      }],
+    } as never);
+    render(<AccountsPayableRoute />);
+    expect(screen.getByText(/BILL-0001 · Synthetic Supply/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Submit for approval" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Approve bill" })).not.toBeInTheDocument();
   });
 });
