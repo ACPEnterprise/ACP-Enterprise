@@ -15,7 +15,13 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.accounting.bank_statement_import import legacy_statement_source_digest
+from app.accounting.bank_statement_import import (
+    legacy_statement_source_digest,
+    statement_kind,
+    statement_related_identity,
+    statement_source_digest,
+    statement_v2_identity,
+)
 from app.accounting.banking import (
     NormalizedBankEvidence,
     bank_authority_service,
@@ -68,6 +74,29 @@ def _signed(direction: str, amount: Decimal) -> Decimal:
     return amount if direction == "inflow" else -amount
 
 
+def _statement_semantics_match(
+    prior: BankTransaction, row: BankTransactionIngest
+) -> bool:
+    fields = (
+        "source_system",
+        "external_transaction_id",
+        "related_identity",
+        "source_version",
+        "posted_date",
+        "effective_date",
+        "amount",
+        "currency",
+        "direction",
+        "kind",
+        "description",
+        "memo",
+        "state",
+    )
+    return all(hasattr(prior, field) for field in fields) and all(
+        getattr(prior, field) == getattr(row, field) for field in fields
+    )
+
+
 def _legacy_statement_semantics_match(
     prior: BankTransaction, row: BankTransactionIngest
 ) -> bool:
@@ -81,6 +110,66 @@ def _legacy_statement_semantics_match(
     )
     return all(hasattr(prior, field) for field in fields) and all(
         getattr(prior, field) == getattr(row, field) for field in fields
+    )
+
+
+def _statement_row_digest_matches(
+    row: BankTransactionIngest, *, account_identity: str | None
+) -> bool:
+    is_chase_version = row.source_version.startswith("chase.statement.")
+    if row.source_system != "chase_statement" and not is_chase_version:
+        return True
+    if row.source_system != "chase_statement" or not is_chase_version:
+        return False
+    if (
+        row.effective_date is not None
+        or row.acquired_at != row.source_as_of
+        or row.kind != statement_kind(row.description)
+        or row.state != "posted"
+        or len(row.description) > 500
+        or (row.memo is not None and len(row.memo) > 2000)
+    ):
+        return False
+    if row.source_version == "chase.statement.v2":
+        generated_identity = statement_v2_identity(row)
+        if row.group_key is not None or (
+            row.related_identity
+            != (
+                statement_related_identity(row)
+                if row.external_transaction_id == generated_identity
+                else None
+            )
+        ):
+            return False
+    elif (
+        row.source_version == "chase.statement.v3" and row.related_identity is not None
+    ):
+        return False
+    try:
+        expected = statement_source_digest(
+            row,
+            account_identity=(
+                account_identity if row.source_version == "chase.statement.v3" else None
+            ),
+        )
+    except AccountingValidation:
+        return False
+    return row.source_digest == expected
+
+
+def _statement_binding_matches(
+    prior: BankTransaction,
+    row: BankTransactionIngest,
+    statement_identity: str,
+) -> bool:
+    if (
+        row.source_system != "chase_statement"
+        or getattr(prior, "source_version", None) == "chase.statement.v1"
+    ):
+        return True
+    binding = getattr(prior, "group_key", None)
+    return isinstance(binding, str) and binding.startswith(
+        statement_binding_prefix(statement_identity)
     )
 
 
@@ -363,6 +452,9 @@ class BankingOperatorService:
                 else None
             )
             if (
+                row.source_version == "chase.statement.v3"
+                and (account_binding is None or row.group_key != account_binding)
+            ) or (
                 row.group_key
                 and row.group_key.startswith("statement-account:")
                 and (account_binding is None or row.group_key != account_binding)
@@ -375,6 +467,13 @@ class BankingOperatorService:
                 disposition, reason = (
                     "invalid",
                     "Transaction currency differs from bank account.",
+                )
+            elif not _statement_row_digest_matches(
+                row, account_identity=getattr(account, "source_account_id", None)
+            ):
+                disposition, reason = (
+                    "invalid",
+                    "Statement row digest does not match transaction semantics.",
                 )
             else:
                 try:
@@ -399,7 +498,13 @@ class BankingOperatorService:
                 ):
                     disposition, reason = "duplicate", "Repeated in this batch."
                 elif prior and (
-                    prior.source_digest == row.source_digest
+                    (
+                        prior.source_digest == row.source_digest
+                        and _statement_semantics_match(prior, row)
+                        and _statement_binding_matches(
+                            prior, row, request.statement_identity
+                        )
+                    )
                     or (
                         getattr(prior, "source_version", None) == "chase.statement.v1"
                         and prior.source_digest == legacy_statement_source_digest(row)
