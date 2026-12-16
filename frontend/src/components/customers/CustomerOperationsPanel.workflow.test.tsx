@@ -54,6 +54,8 @@ describe("CustomerOperationsPanel office workflow", () => {
         { source_id: "appointment-source-1", source_job_id: "job-source-1", scheduled_start: "2026-09-12T10:00:00Z", scheduled_end: "2026-09-12T11:00:00Z", assigned_employee_source_ids: [], authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" },
         { source_id: "appointment-source-2", source_job_id: "job-source-1", scheduled_start: "2026-09-12T16:00:00Z", scheduled_end: "2026-09-12T19:00:00Z", assigned_employee_source_ids: [], authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" },
       ],
+      earlier_appointment_versions: [{ source_id: "appointment-source-1", source_job_id: "job-source-1", source_customer_id: "source-customer-1", scheduled_start: "2026-08-12T10:00:00Z", scheduled_end: "2026-08-12T11:00:00Z", assigned_employee_source_ids: [], version_disposition: "EARLIER_CHANGED_VERSION", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "b".repeat(64), original_source_manifest_sha256: "c".repeat(64), source_response_sha256: "d".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT" }],
+      held_earlier_appointment_versions: [],
       estimates: [{ source_id: "estimate-source-1", source_customer_id: "source-customer-1", number: "100", status: "approved", created_at: null, updated_at: null, options: [{ source_id: "option-a", name: "Repair", amount_cents: 1000, notes: [{ source_id: "repeat", content: "Repair note", authority: "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE" }] }, { source_id: "option-b", name: "Replace", amount_cents: 2000, notes: [{ source_id: "repeat", content: "Replace note", authority: "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE" }] }], authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }],
       invoices: [{ source_id: "invoice-source-1", source_job_id: "job-source-1", number: "200", status: "voided", amount_cents: 12500, balance_cents: 10000, invoice_date: null, service_date: null, authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY", payments: [{ source_id: "payment-source-1", status: "succeeded", amount_cents: 2500, date: null, payment_method: "imported_from_quickbooks", overlap_disposition: "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION", authority: "HCP_SOURCE_BACKED_PAYMENT_EVIDENCE_NOT_ACCOUNTING_POSTING", source_note: { content: "Payment provider note", authority: "HCP_SOURCE_BACKED_PAYMENT_NOTE_NOT_TRANSACTION_AUTHORITY" } }], refunds: [{ source_id: null, status: "succeeded", amount_cents: 2500, date: null, payment_method: "card", identity_disposition: "SOURCE_BACKED_UNLINKED_REFUND", aggregation_safe: false, authority: "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING" }] }],
     }) as never);
@@ -75,6 +77,8 @@ describe("CustomerOperationsPanel office workflow", () => {
     expect(screen.getByText(/retry was exhausted with HTTP 400/)).toBeInTheDocument();
     expect(screen.getByText("Job canceled")).toBeInTheDocument();
     expect(screen.getByText("Job deleted")).toBeInTheDocument();
+    expect(screen.getByText("Changed earlier version")).toBeInTheDocument();
+    expect(screen.getByText(/not a current appointment/)).toBeInTheDocument();
     expect(screen.getByText(/Repair note/)).toBeInTheDocument();
     expect(screen.getByText(/Replace note/)).toBeInTheDocument();
     expect(screen.getByText(/Payment provider note/)).toBeInTheDocument();

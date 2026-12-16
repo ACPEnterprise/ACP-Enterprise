@@ -113,6 +113,35 @@ export type HcpCustomerSourceHistory = {
     assigned_employee_source_ids: string[];
     authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY";
   }>;
+  earlier_appointment_versions?: Array<{
+    source_id: string;
+    source_job_id: string;
+    source_customer_id: string;
+    scheduled_start: string | null;
+    scheduled_end: string | null;
+    assigned_employee_source_ids: string[];
+    version_disposition: "EARLIER_PRIOR_ONLY" | "EARLIER_CHANGED_VERSION";
+    source_cutoff: string;
+    source_manifest_sha256: string;
+    original_source_manifest_sha256: string;
+    source_response_sha256: string;
+    active_source_manifest_sha256: string;
+    authority: "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT";
+  }>;
+  held_earlier_appointment_versions?: Array<{
+    source_id: string;
+    source_job_id: string;
+    source_customer_id: string;
+    current_source_customer_id: string | null;
+    current_source_job_id: string | null;
+    disposition: "HELD_JOB_PARENT_CHANGED" | "HELD_CUSTOMER_PARENT_CHANGED";
+    source_cutoff: string;
+    source_manifest_sha256: string;
+    original_source_manifest_sha256: string;
+    source_response_sha256: string;
+    active_source_manifest_sha256: string;
+    authority: "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT";
+  }>;
   estimates: Array<{
     source_id: string;
     source_customer_id: string;

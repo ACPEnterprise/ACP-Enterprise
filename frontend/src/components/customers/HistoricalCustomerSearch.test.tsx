@@ -102,6 +102,13 @@ describe("HistoricalCustomerSearch", () => {
           { source_id: "appointment-2", source_job_id: "job-1", scheduled_start: "2026-01-01T16:00:00Z", scheduled_end: "2026-01-01T19:00:00Z", assigned_employee_source_ids: [] },
           { source_id: "appointment-3", source_job_id: "job-1", scheduled_start: "2026-01-02T10:00:00Z", assigned_employee_source_ids: [] },
         ],
+        earlier_appointment_versions: [
+          { source_id: "appointment-1", source_job_id: "job-1", source_customer_id: "hcp-customer-1", scheduled_start: "2025-12-01T10:00:00Z", scheduled_end: "2025-12-01T11:00:00Z", assigned_employee_source_ids: [], version_disposition: "EARLIER_CHANGED_VERSION", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "b".repeat(64), original_source_manifest_sha256: "c".repeat(64), source_response_sha256: "d".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT" },
+          { source_id: "appointment-prior", source_job_id: "job-not-current", source_customer_id: "hcp-customer-1", scheduled_start: "2025-11-01T10:00:00Z", scheduled_end: "2025-11-01T11:00:00Z", assigned_employee_source_ids: [], version_disposition: "EARLIER_PRIOR_ONLY", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "b".repeat(64), original_source_manifest_sha256: "c".repeat(64), source_response_sha256: "e".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT" },
+        ],
+        held_earlier_appointment_versions: [
+          { source_id: "appointment-held", source_job_id: "job-old", source_customer_id: "hcp-customer-1", current_source_customer_id: "other-customer", current_source_job_id: "job-other", disposition: "HELD_CUSTOMER_PARENT_CHANGED", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "b".repeat(64), original_source_manifest_sha256: "c".repeat(64), source_response_sha256: "f".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT" },
+        ],
         estimates: [
           { source_id: "estimate-1", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: { source_id: null, address: "456 Oak St", address_line_2: "Unit B", city: "Clearwater", state: "FL", postal_code: "33755", authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }, number: "E-100", status: "approved", options: [{ source_id: "option-1", name: "Repair", amount_cents: 12500, notes: [{ source_id: "same-note", content: "Repair option note", authority: "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE" }] }, { source_id: "option-2", name: "Replace", amount_cents: 22500, notes: [{ source_id: "same-note", content: "Replacement option note", authority: "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE" }] }] },
           { source_id: "estimate-2", source_customer_id: "hcp-customer-1", number: "E-200", status: "draft", options: [] },
@@ -135,7 +142,14 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getAllByText(/456 Oak St, Unit B/).length).toBeGreaterThan(0);
     expect(within(journey).getByText("4")).toBeVisible();
     expect(within(journey).getByText("Job J-100")).toBeVisible();
-    expect(within(journey).getByText(/Original source ID: appointment-1/)).toBeVisible();
+    expect(within(journey).getAllByText(/Original source ID: appointment-1/)).toHaveLength(2);
+    expect(within(journey).getByText("Changed earlier version")).toBeVisible();
+    expect(within(journey).getByText("Earlier prior-only appointment")).toBeVisible();
+    expect(within(journey).getByRole("heading", { name: "Earlier appointment history with no current Job record" })).toBeVisible();
+    expect(within(journey).getByRole("heading", { name: "Held earlier appointment relationships" })).toBeVisible();
+    expect(within(journey).getByText(/Schedule and unrelated current identities are withheld/)).toBeVisible();
+    expect(within(journey).queryByText("appointment-held")).not.toBeInTheDocument();
+    expect(within(journey).getAllByText("3")[0]).toBeVisible();
     expect(within(journey).getByText(/Jan 1, 2026, 10:00 AM UTC/)).toBeVisible();
     expect(within(journey).getByText(/Jan 1, 2026, 4:00 PM UTC/)).toBeVisible();
     expect(within(journey).getByText(/Jan 2, 2026, 10:00 AM UTC/)).toBeVisible();

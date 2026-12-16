@@ -34,6 +34,20 @@ function appointmentTimestamp(value: string | null | undefined) {
     }).format(date);
 }
 
+function EarlierAppointmentVersion({ appointment }: {
+  appointment: NonNullable<HcpCustomerSourceHistory["earlier_appointment_versions"]>[number];
+}) {
+  const disposition = appointment.version_disposition === "EARLIER_CHANGED_VERSION"
+    ? "Changed earlier version"
+    : "Earlier prior-only appointment";
+  return <li>
+    <strong>{disposition}</strong> · {appointmentTimestamp(appointment.scheduled_start)}{appointment.scheduled_end ? ` – ${appointmentTimestamp(appointment.scheduled_end)}` : ""}
+    <span className="block">Assigned source employees: {appointment.assigned_employee_source_ids.length ? appointment.assigned_employee_source_ids.join(", ") : "unavailable"}</span>
+    <span className="block text-xs text-content-muted">Earlier source cutoff: {appointmentTimestamp(appointment.source_cutoff)} · This separately sealed version is not a current appointment.</span>
+    <span className="block break-all text-xs text-content-muted">Original source ID: {appointment.source_id} · Earlier source manifest: {appointment.source_manifest_sha256} · Original source manifest: {appointment.original_source_manifest_sha256} · Response: {appointment.source_response_sha256} · {appointment.authority}</span>
+  </li>;
+}
+
 function timestampValue(value: string) {
   const timestamp = new Date(value);
   return Number.isNaN(timestamp.getTime())
@@ -471,6 +485,26 @@ export function HcpHistoryDetails({
         </section>
       )}
 
+      {(() => {
+        const currentJobIds = new Set(jobs.map((job) => job.source_id));
+        const unlinkedEarlier = (history.earlier_appointment_versions ?? []).filter(
+          (appointment) => !currentJobIds.has(appointment.source_job_id),
+        );
+        return unlinkedEarlier.length > 0 ? <section aria-label="Earlier appointment versions without a current job" className="mt-5 rounded-lg border border-stroke bg-surface p-3">
+          <h5 className="font-medium">Earlier appointment history with no current Job record</h5>
+          <p className="mt-1 text-xs text-content-muted">These separately sealed versions retain their validated earlier Job parent. No current Job relationship is inferred.</p>
+          <ul className="mt-2 space-y-2 text-sm">{unlinkedEarlier.map((appointment) => <EarlierAppointmentVersion appointment={appointment} key={`${appointment.source_id}-${appointment.source_response_sha256}`} />)}</ul>
+        </section> : null;
+      })()}
+
+      {(history.held_earlier_appointment_versions ?? []).length > 0 && (
+        <section aria-label="Held earlier appointment relationships" className="mt-5 rounded-lg border border-status-warning bg-surface p-3">
+          <h5 className="font-medium">Held earlier appointment relationships</h5>
+          <p className="mt-1 text-sm text-content-muted">{history.held_earlier_appointment_versions!.length} earlier appointment version(s) have a changed Customer or Job parent. Schedule and unrelated current identities are withheld.</p>
+          <ul className="mt-2 space-y-2 text-xs text-content-muted">{history.held_earlier_appointment_versions!.map((appointment) => <li className="break-all" key={`${appointment.source_id}-${appointment.source_response_sha256}`}><strong>{appointment.disposition}</strong> · Earlier source cutoff: {appointmentTimestamp(appointment.source_cutoff)} · Earlier source manifest: {appointment.source_manifest_sha256} · Original source manifest: {appointment.original_source_manifest_sha256} · Response: {appointment.source_response_sha256} · {appointment.authority}</li>)}</ul>
+        </section>
+      )}
+
       <div className="mt-5 space-y-3">
         {jobs.map((job) => {
           const invoices = invoicesByJob.get(job.source_id) ?? [];
@@ -481,6 +515,9 @@ export function HcpHistoryDetails({
           const estimates = estimateLinks.byJob.get(job.source_id) ?? [];
           const paymentDisclosure = paymentNoteDisclosure(notes, invoices);
           const appointments = history.appointments.filter(
+            (appointment) => appointment.source_job_id === job.source_id,
+          );
+          const earlierAppointmentVersions = (history.earlier_appointment_versions ?? []).filter(
             (appointment) => appointment.source_job_id === job.source_id,
           );
           const workActivity = [
@@ -522,6 +559,7 @@ export function HcpHistoryDetails({
               <details open className="mt-4 rounded-lg border border-stroke p-3">
                 <summary className="cursor-pointer font-medium">Appointments</summary>
                 {appointments.length > 0 ? <ul className="mt-2 space-y-2 text-sm">{appointments.map((appointment) => <li key={appointment.source_id}><strong>{appointmentTimestamp(appointment.scheduled_start)}</strong>{appointment.scheduled_end ? ` – ${appointmentTimestamp(appointment.scheduled_end)}` : ""} · Assigned source employees: {appointment.assigned_employee_source_ids.length ? appointment.assigned_employee_source_ids.join(", ") : "unavailable"}<span className="block break-all text-xs text-content-muted">Original source ID: {appointment.source_id} · {appointment.authority}</span></li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No appointments are linked in source evidence.</p>}
+                {earlierAppointmentVersions.length > 0 && <><p className="mt-3 text-xs font-semibold uppercase tracking-wide text-content-muted">Separately dated earlier versions</p><ul className="mt-2 space-y-2 text-sm">{earlierAppointmentVersions.map((appointment) => <EarlierAppointmentVersion appointment={appointment} key={`${appointment.source_id}-${appointment.source_response_sha256}`} />)}</ul></>}
                 <p className="mt-2 text-xs text-content-muted">{appointmentRetrievalLabel(job.appointment_retrieval)}</p>
               </details>
 
