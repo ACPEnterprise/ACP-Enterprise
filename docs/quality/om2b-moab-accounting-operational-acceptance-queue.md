@@ -158,6 +158,14 @@ silently redefined by competing patches.
   wrong company or Branch report scope, absent journal/account/source-digest
   traceability, and invalid or non-independent statement checksums. This is
   harness qualification only; no authenticated runtime execution occurred.
+- Branch/ledger-trace harness successor
+  `d077e55b1d42311549fc25cfb0f8771f35626eff` passes 37 focused banking,
+  authority, router, and harness tests plus Ruff and script compilation. The
+  credential contract now identifies the exact disposable Branch and expected
+  runtime environment. Every report must retain that company, Branch, and USD
+  currency; the fixture General Ledger result must contain exactly one matching
+  account line with the expected amount, source identity/digest, and distinct
+  preparer/approver identities. This remains isolated synthetic qualification.
 - Journal approval requires Finance approval authority; journal posting remains
   a separately permissioned action.
 - `scripts/accounting-operational-acceptance.py` exercises an isolated synthetic
