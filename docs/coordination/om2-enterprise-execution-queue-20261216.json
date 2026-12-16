@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T21:44:00Z",
+  "generated_at": "2026-12-16T21:57:11Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "d7c90508fc897010c5460d4f2fab9949d772a0a539a2f03eb047d1fc64252677",
@@ -220,11 +220,11 @@
     {
       "sequence": 1,
       "assignment": "OM2B-PROTECTED-ACCOUNTING-ADMISSION-01",
-      "owner": "OM2B",
+      "owner": "OM2_ENTERPRISE",
       "weight": "HEAVY",
-      "status": "PUBLISHED_UNIFIED_ADMISSION_CONTRACT_WAITING_PROTECTED_CUSTODY_AND_DATABASE_QUALIFICATION",
-      "candidate": "cfb1fd6e323eb4de481db8100527b4be6a90d455",
-      "published_branch": "work/moab-om2-enterprise-browser-20261216",
+      "status": "PUBLISHED_NATIVE_ACCOUNTING_SUCCESSOR_WAITING_PROTECTED_CUSTODY_AND_EXCLUSIVE_HEAVYWEIGHT_DATABASE_QUALIFICATION",
+      "candidate": "bbb5b2150398fc0c5bce56861b2e77c9ba93c2a2",
+      "published_branch": "work/om2-native-accounting-completion-20261216",
       "handoff_owner": "LAPTOP_MASTER",
       "qualification_boundary": "synthetic isolated accounting runtime; protected QBO and owner acceptance not asserted",
       "dependencies": [
@@ -297,11 +297,11 @@
     {
       "sequence": 4,
       "assignment": "OM2B-ACCOUNTING-EXCEPTION-DECISIONS-01",
-      "owner": "OM2B",
+      "owner": "OM2_ENTERPRISE",
       "weight": "LIGHT",
       "status": "PUBLISHED_UNIFIED_DECISION_AND_ADMISSION_SUCCESSOR_WAITING_ACCOUNTANT_DECISIONS_AND_PROTECTED_REPRODUCTION",
-      "candidate": "cfb1fd6e323eb4de481db8100527b4be6a90d455",
-      "published_branch": "work/moab-om2-enterprise-browser-20261216",
+      "candidate": "bbb5b2150398fc0c5bce56861b2e77c9ba93c2a2",
+      "published_branch": "work/om2-native-accounting-completion-20261216",
       "dependencies": [
         "internal accountant-register fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "record-level decisions for the $100,801.91 A/R bridge",
@@ -319,7 +319,7 @@
       "owner": "OM2B",
       "weight": "LIGHT",
       "status": "PUBLISHED_IMMUTABLE_STATEMENT_PROVENANCE_SUCCESSOR_WAITING_AUTHENTICATED_REVIEW_AND_ACCOUNTING_BASELINE",
-      "candidate": "cfb1fd6e323eb4de481db8100527b4be6a90d455",
+      "candidate": "bbb5b2150398fc0c5bce56861b2e77c9ba93c2a2",
       "dependencies": [
         "internal bank currency and stable-identity corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "accounting reconciliation baseline and approved synthetic or sanitized statements"
