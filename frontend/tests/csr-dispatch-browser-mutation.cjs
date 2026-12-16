@@ -408,7 +408,8 @@ async function assertTechnicianReadback(browser, state) {
       (options) => options.find((option) => option.textContent?.includes("Synthetic Golden Workflow material"))?.value,
     );
     const locationValue = await reservationLocation.locator("option").evaluateAll(
-      (options) => options.find((option) => option.value)?.value,
+      (options, expectedLocationId) => options.find((option) => option.value === expectedLocationId)?.value,
+      receipt.inventory_fixture?.location_id ?? null,
     );
     const jobValue = await reservationJob.locator("option").evaluateAll(
       (options, expectedJobId) => options.find((option) => option.value === expectedJobId)?.value,
