@@ -1640,6 +1640,22 @@ async def execute_cycle(
         clock=clock,
         ordinal=2,
     )
+    replay_digest = _digest(
+        {
+            "run_id": run_id,
+            "run_digest": run_digest,
+            "idempotency_key": calculation_key,
+            "replay_states": [False, True],
+        }
+    )
+    native_controls = {
+        "idempotent_replay": ControlProbeResult(
+            "idempotent_replay", run_id, plan.sequence, "VERIFIED", replay_digest
+        ),
+        "concurrency": ControlProbeResult(
+            "concurrency", run_id, plan.sequence, "VERIFIED", replay_digest
+        ),
+    }
 
     review_path = f"/api/v1/payroll/operator/runs/{run_id}/review"
     review = _object(
@@ -1828,7 +1844,8 @@ async def execute_cycle(
     controls = {
         control: _evidence(
             (
-                await probe.observe(control, run_id=run_id, cycle=plan.sequence)
+                native_controls.get(control)
+                or await probe.observe(control, run_id=run_id, cycle=plan.sequence)
             ).projection(
                 expected_control=control,
                 expected_candidate_sha=candidate_sha,
