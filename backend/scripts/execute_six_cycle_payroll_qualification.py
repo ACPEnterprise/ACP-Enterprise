@@ -269,6 +269,8 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
             "cycle": cycle,
             "serving_sha": result.get("serving_sha"),
             "rendered_path": "/payroll",
+            "paper_checks_rendered": observation.get("paper_checks_rendered"),
+            "pay_statements_rendered": observation.get("pay_statements_rendered"),
             "artifact_digest": digest(result.get("artifacts")),
         }
         return ControlProbeResult(
