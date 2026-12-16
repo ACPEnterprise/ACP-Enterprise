@@ -3,12 +3,14 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 
 from .contracts import QboSourceEnvelope, SnapshotIdentity
+from .snapshot_policy import TRANSACTION_DATE_FIELDS
 
 _SHA256 = re.compile(r"^[a-f0-9]{64}$")
 
@@ -93,8 +95,26 @@ def load_bounded_raw_rows(
 def load_bounded_envelopes(
     packet: BoundedEvidencePacket,
 ) -> tuple[tuple[str, QboSourceEnvelope], ...]:
+    records = _included_records(packet)
+    declared_counts = packet.bounded_manifest.get("included_counts")
+    if not isinstance(declared_counts, Mapping):
+        raise BoundedEvidenceError("bounded_included_counts_invalid")
+    try:
+        normalized_counts = {
+            str(kind): int(count) for kind, count in declared_counts.items()
+        }
+    except (TypeError, ValueError) as error:
+        raise BoundedEvidenceError("bounded_included_counts_invalid") from error
+    observed_counts = Counter(
+        _required_text(record, "entity_kind") for record in records
+    )
+    if any(
+        count < 0 for count in normalized_counts.values()
+    ) or normalized_counts != dict(observed_counts):
+        raise BoundedEvidenceError("bounded_included_counts_conflict")
     result = []
-    for record in _included_records(packet):
+    seen: set[tuple[str, str]] = set()
+    for record in records:
         envelope_digest = _required_digest(record, "envelope_sha256")
         envelope_path = packet.root / "envelopes" / f"{envelope_digest}.json"
         envelope_bytes = envelope_path.read_bytes()
@@ -104,6 +124,7 @@ def load_bounded_envelopes(
         payload = _raw_payload(packet, record)
         envelope = _envelope(document, payload)
         kind = _required_text(record, "entity_kind")
+        _validate_envelope_authority(packet, record, envelope)
         identity = _required_digest(record, "source_identity_digest")
         expected_identity = hashlib.sha256(
             f"{kind}:{envelope.native_id}".encode()
@@ -114,8 +135,123 @@ def load_bounded_envelopes(
             or identity != expected_identity
         ):
             raise BoundedEvidenceError("bounded_envelope_identity_conflict")
+        key = envelope.native_entity_type, envelope.native_id
+        if key in seen:
+            raise BoundedEvidenceError("bounded_envelope_duplicate_identity")
+        seen.add(key)
         result.append((envelope_digest, envelope))
     return tuple(result)
+
+
+def load_bounded_verified_rows(
+    packet: BoundedEvidencePacket, *, maximum_per_family: int
+) -> tuple[dict[str, list[dict[str, object]]], frozenset[str]]:
+    """Return projection rows only after every included envelope is verified."""
+
+    rows: dict[str, list[dict[str, object]]] = {}
+    truncated: set[str] = set()
+    for _, envelope in load_bounded_envelopes(packet):
+        family = rows.setdefault(envelope.native_entity_type, [])
+        if len(family) >= maximum_per_family:
+            truncated.add(envelope.native_entity_type)
+            continue
+        payload = _mutable_json(envelope.raw_payload)
+        if not isinstance(payload, dict):
+            raise BoundedEvidenceError("source_blob_invalid")
+        family.append(payload)
+    return rows, frozenset(truncated)
+
+
+def _mutable_json(value: object) -> object:
+    if isinstance(value, Mapping):
+        return {str(key): _mutable_json(child) for key, child in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_mutable_json(child) for child in value]
+    return value
+
+
+def _validate_envelope_authority(
+    packet: BoundedEvidencePacket,
+    record: Mapping[str, object],
+    envelope: QboSourceEnvelope,
+) -> None:
+    manifest_snapshot = packet.manifest.get("snapshot")
+    if not isinstance(manifest_snapshot, Mapping):
+        raise BoundedEvidenceError("bounded_source_manifest_invalid")
+    expected_snapshot = {
+        "snapshot_id": envelope.snapshot.snapshot_id,
+        "realm_id": envelope.snapshot.realm_id,
+        "environment": envelope.snapshot.environment,
+        "accounting_date_cutoff": envelope.snapshot.accounting_date_cutoff.isoformat(),
+        "cutoff_timezone": envelope.snapshot.cutoff_timezone,
+        "started_at": envelope.snapshot.started_at.isoformat(),
+        "api_minor_version": envelope.snapshot.api_minor_version,
+    }
+    if any(
+        manifest_snapshot.get(field) != value
+        for field, value in expected_snapshot.items()
+    ):
+        raise BoundedEvidenceError("bounded_envelope_snapshot_conflict")
+
+    raw_id = envelope.raw_payload.get("Id")
+    if not isinstance(raw_id, str) or raw_id != envelope.native_id:
+        raise BoundedEvidenceError("bounded_envelope_native_identity_conflict")
+
+    currency_ref = envelope.raw_payload.get("CurrencyRef")
+    payload_currency: str | None = None
+    if currency_ref is not None:
+        if not isinstance(currency_ref, Mapping):
+            raise BoundedEvidenceError("bounded_envelope_currency_conflict")
+        value = currency_ref.get("value")
+        if not isinstance(value, str) or not re.fullmatch(r"[A-Z]{3}", value):
+            raise BoundedEvidenceError("bounded_envelope_currency_conflict")
+        payload_currency = value
+    if envelope.currency != payload_currency or (
+        envelope.currency is not None and envelope.currency != "USD"
+    ):
+        raise BoundedEvidenceError("bounded_envelope_currency_conflict")
+
+    fields = TRANSACTION_DATE_FIELDS.get(envelope.native_entity_type)
+    if fields is None:
+        return
+    _, authoritative_date = authoritative_transaction_date(
+        envelope.native_entity_type, envelope.raw_payload
+    )
+    recorded_date = record.get("authoritative_transaction_date")
+    if not isinstance(recorded_date, str):
+        raise BoundedEvidenceError("bounded_envelope_transaction_date_invalid")
+    try:
+        bounded_date = date.fromisoformat(recorded_date)
+    except ValueError as error:
+        raise BoundedEvidenceError(
+            "bounded_envelope_transaction_date_invalid"
+        ) from error
+    if (
+        bounded_date != authoritative_date
+        or authoritative_date > envelope.snapshot.accounting_date_cutoff
+    ):
+        raise BoundedEvidenceError("bounded_envelope_transaction_date_conflict")
+
+
+def authoritative_transaction_date(
+    entity_kind: str, payload: Mapping[str, object]
+) -> tuple[str, date]:
+    fields = TRANSACTION_DATE_FIELDS.get(entity_kind)
+    if fields is None:
+        raise BoundedEvidenceError("bounded_envelope_transaction_date_not_applicable")
+    for field in fields:
+        value = payload.get(field)
+        if value is None:
+            continue
+        if not isinstance(value, str):
+            raise BoundedEvidenceError("bounded_envelope_transaction_date_invalid")
+        try:
+            return field, date.fromisoformat(value)
+        except ValueError as error:
+            raise BoundedEvidenceError(
+                "bounded_envelope_transaction_date_invalid"
+            ) from error
+    raise BoundedEvidenceError("bounded_envelope_transaction_date_missing")
 
 
 def load_bounded_attachment_bodies(

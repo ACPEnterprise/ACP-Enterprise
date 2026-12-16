@@ -81,6 +81,44 @@ def test_register_fails_closed_when_payment_population_changes() -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("field", "value", "error"),
+    [
+        ("provider_unapplied_amount", Decimal("NaN"), "archive_control_invalid"),
+        ("invoice_open_balance", Decimal("Infinity"), "archive_control_invalid"),
+        ("balance_sheet_ar", Decimal("399782.431"), "archive_control_invalid"),
+    ],
+)
+def test_register_rejects_nonfinite_or_ambiguous_archive_controls(
+    field: str, value: Decimal, error: str
+) -> None:
+    values = {
+        "invoice_open_balance": Decimal("500584.34"),
+        "balance_sheet_ar": Decimal("399782.43"),
+        "provider_unapplied_amount": Decimal("87544.91"),
+    }
+    values[field] = value
+    with pytest.raises(ValueError, match=error):
+        build_accountant_register(
+            [],
+            **values,
+            expected_unlinked_count=0,
+            expected_unlinked_total=Decimal("0.00"),
+        )
+
+
+def test_register_rejects_equally_shifted_ar_controls() -> None:
+    with pytest.raises(ValueError, match="qbo_archive_control_mismatch"):
+        build_accountant_register(
+            [],
+            invoice_open_balance=Decimal("500585.34"),
+            balance_sheet_ar=Decimal("399783.43"),
+            provider_unapplied_amount=Decimal("87544.91"),
+            expected_unlinked_count=0,
+            expected_unlinked_total=Decimal("0.00"),
+        )
+
+
 def test_family_plan_separates_exact_bindings_from_contract_holds() -> None:
     account = QboSourceEnvelope.from_native(
         snapshot=SNAPSHOT,
@@ -187,3 +225,70 @@ def test_payment_decision_rejects_unapplied_amount_above_total() -> None:
     payment = _payment("over-unapplied", "1.00", overrides={"UnappliedAmt": "2.00"})
     with pytest.raises(ValueError, match="qbo_payment_unapplied_exceeds_total"):
         payment_decision_record("a" * 64, payment)
+
+
+def test_payment_decision_binds_payment_date_fallback() -> None:
+    payment = _payment(
+        "fallback-date",
+        "1.00",
+        overrides={"TxnDate": None, "PaymentDate": "2026-01-03"},
+    )
+    record = payment_decision_record("a" * 64, payment)
+    assert record is not None
+    assert record["transaction_date"] == "2026-01-03"
+    assert record["transaction_date_field"] == "PaymentDate"
+
+
+def test_register_binds_payment_date_fallback_for_all_73_rows() -> None:
+    envelopes = [
+        (
+            f"{index:064x}",
+            _payment(
+                str(index),
+                "1000.00",
+                overrides={"TxnDate": None, "PaymentDate": "2026-01-02"},
+            ),
+        )
+        for index in range(1, 73)
+    ]
+    envelopes.append(
+        (
+            f"{73:064x}",
+            _payment(
+                "73",
+                "13414.91",
+                overrides={"TxnDate": None, "PaymentDate": "2026-01-03"},
+            ),
+        )
+    )
+    register = build_accountant_register(
+        envelopes,
+        invoice_open_balance=Decimal("500584.34"),
+        balance_sheet_ar=Decimal("399782.43"),
+        provider_unapplied_amount=Decimal("87544.91"),
+    )
+    assert {row["transaction_date_field"] for row in register["payment_decisions"]} == {
+        "PaymentDate"
+    }
+    assert register["payment_decisions"][-1]["transaction_date"] == "2026-01-03"
+
+
+@pytest.mark.parametrize(
+    ("overrides", "error"),
+    [
+        (
+            {"TxnDate": "2026-11-20"},
+            "qbo_payment_transaction_date_after_cutoff",
+        ),
+        ({"TxnDate": None, "Date": "2026-01-02"}, "transaction_date_missing"),
+        ({"TxnDate": "not-a-date"}, "transaction_date_invalid"),
+    ],
+)
+def test_payment_decision_revalidates_transaction_date(
+    overrides: dict[str, object], error: str
+) -> None:
+    with pytest.raises((ValueError, RuntimeError), match=error):
+        payment_decision_record(
+            "a" * 64,
+            _payment("date-invalid", "1.00", overrides=overrides),
+        )
