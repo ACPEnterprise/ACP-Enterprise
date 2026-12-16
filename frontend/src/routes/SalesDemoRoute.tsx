@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { Alert, Button, Card, Input } from "../ui";
 import { useAuth } from "../auth";
@@ -52,12 +52,29 @@ export function SalesDemoRoute() {
   const [estimateDrafts, setEstimateDrafts] = useState<DemoEstimateDraft[]>([]);
   const [estimateLoading, setEstimateLoading] = useState(false);
   const enrichmentAttemptedFor = useRef<string | null>(null);
+  const enrichmentPromise = useRef<Promise<unknown> | null>(null);
+  const enrichmentReady = useRef(false);
+
+  const ensureEnriched = useCallback(async () => {
+    if (enrichmentReady.current || enrich.isSuccess) return;
+    if (!enrichmentPromise.current) {
+      enrichmentPromise.current = enrich.mutateAsync()
+        .then((result) => {
+          enrichmentReady.current = true;
+          return result;
+        })
+        .finally(() => {
+          enrichmentPromise.current = null;
+        });
+    }
+    await enrichmentPromise.current;
+  }, [enrich]);
 
   useEffect(() => {
     if (!demoReady || !activeCompany?.id || enrichmentAttemptedFor.current === activeCompany.id) return;
     enrichmentAttemptedFor.current = activeCompany.id;
-    void enrich.mutateAsync().catch(() => undefined);
-  }, [activeCompany?.id, demoReady, enrich]);
+    void ensureEnriched().catch(() => undefined);
+  }, [activeCompany?.id, demoReady, ensureEnriched]);
 
   useEffect(() => {
     if (!activeCompany || demoReady || contextError || switchAttempted.current || !switchCompany) return;
@@ -69,7 +86,7 @@ export function SalesDemoRoute() {
   const buildEstimate = async () => {
     setEstimateLoading(true);
     try {
-      if (!enrich.isSuccess) await enrich.mutateAsync();
+      await ensureEnriched();
       const response = await askLia({
         question: "Build a Good / Better / Best estimate for replacing a residential 50-gallon electric water heater. Use our price book, historical job costs, break-even analysis, and target profit margins.",
       });
@@ -90,6 +107,8 @@ export function SalesDemoRoute() {
     if (!window.confirm("Reset this Demo Company? Your practice records will be replaced with the original synthetic scenarios.")) return;
     await reset.mutateAsync();
     enrichmentAttemptedFor.current = null;
+    enrichmentReady.current = false;
+    enrichmentPromise.current = null;
     await refreshAuthorization();
   };
 

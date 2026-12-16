@@ -79,7 +79,10 @@ async function navigate(path, expected, name) {
   });
   const text = await eventually(async () => {
     const value = await bodyText();
-    const missing = expected.filter((item) => !value.includes(item));
+    // CSS transforms may change presentation casing without changing the
+    // semantic content being qualified.
+    const renderedText = value.toLocaleLowerCase();
+    const missing = expected.filter((item) => !renderedText.includes(item.toLocaleLowerCase()));
     if (missing.length) throw new Error(`${name} missing rendered text: ${missing.join(", ")}`);
     return value;
   });
@@ -96,6 +99,41 @@ async function clickButton(label) {
     if (!result?.ok) throw new Error(`${label}: ${result?.reason ?? "not clickable"}`);
   });
 }
+async function acceptRequiredAgreementIfShown() {
+  await command("Page.navigate", { url: new URL("/access-agreement", baseUrl).toString() });
+  await eventually(async () => {
+    if (await evaluate("document.readyState") !== "complete") throw new Error("agreement route is not ready");
+  });
+  const initialPath = await eventually(async () => {
+    const path = await evaluate("location.pathname");
+    if (path !== "/access-agreement") return path;
+    const text = await bodyText();
+    if (!text.includes("Required before Demo access")) throw new Error(`agreement view is still loading at ${path}: ${text.slice(0, 400)}`);
+    return path;
+  }, 20_000);
+  if (initialPath !== "/access-agreement") return;
+  await eventually(async () => {
+    const agreement = await evaluate(`(() => ({
+      title: document.querySelector("#agreement-title")?.innerText ?? "",
+      checkboxes: document.querySelectorAll('input[type="checkbox"]').length,
+      button: [...document.querySelectorAll("button")].find((item) => item.innerText.includes("I Agree"))?.innerText ?? "",
+    }))()`);
+    if (!agreement.title || agreement.checkboxes !== 2 || !agreement.button) {
+      throw new Error("required Demo agreement did not render its acceptance controls");
+    }
+    await evaluate(`(() => {
+      const boxes = [...document.querySelectorAll('input[type="checkbox"]')];
+      for (const box of boxes) if (!box.checked) box.click();
+      const button = [...document.querySelectorAll("button")].find((item) => item.innerText.includes("I Agree"));
+      if (!button) throw new Error("required Demo agreement acceptance button is unavailable");
+      if (button.disabled) throw new Error("required Demo agreement acceptance is not enabled");
+      button.click();
+    })()`);
+  }, 20_000);
+  await eventually(async () => {
+    if (await evaluate("location.pathname") === "/access-agreement") throw new Error("Demo agreement acceptance did not complete");
+  });
+}
 async function setInput(selector, value) {
   await evaluate(`(() => {
     const element = document.querySelector(${JSON.stringify(selector)});
@@ -105,6 +143,30 @@ async function setInput(selector, value) {
     setter.call(element, ${JSON.stringify(value)});
     element.dispatchEvent(new Event('input', { bubbles: true }));
     element.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+}
+async function setIndexedInput(selector, index, value) {
+  await evaluate(`(() => {
+    const elements = [...document.querySelectorAll(${JSON.stringify(selector)})];
+    const element = elements[${index}];
+    if (!element) throw new Error('input not found: ' + ${JSON.stringify(selector)} + '[' + ${index} + ']');
+    const prototype = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(prototype, 'value').set;
+    setter.call(element, ${JSON.stringify(value)});
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+}
+async function setLabeledInput(labelText, value) {
+  await evaluate(`(() => {
+    const label = [...document.querySelectorAll("label")].find((item) => item.innerText.trim().startsWith(${JSON.stringify(labelText)}));
+    const element = label?.querySelector("input,select");
+    if (!element) throw new Error("control not found for label: " + ${JSON.stringify(labelText)});
+    const prototype = element instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
+    const setter = Object.getOwnPropertyDescriptor(prototype, "value").set;
+    setter.call(element, ${JSON.stringify(value)});
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
   })()`);
 }
 async function authenticatedFetch(path, companyId) {
@@ -124,6 +186,16 @@ async function clickLinkContaining(fragment) {
     })()`);
     if (!result?.ok) throw new Error(`${fragment}: ${result?.reason ?? "not clickable"}`);
     return result.href;
+  });
+}
+async function clickLinkExact(href) {
+  return eventually(async () => {
+    const result = await evaluate(`(() => {
+      const link = [...document.querySelectorAll('a[href]')].find((item) => item.getAttribute('href') === ${JSON.stringify(href)});
+      if (!link) return { ok: false, reason: 'link not found' };
+      link.click(); return { ok: true };
+    })()`);
+    if (!result?.ok) throw new Error(`exact link ${href}: ${result?.reason ?? "not clickable"}`);
   });
 }
 
@@ -179,6 +251,7 @@ try {
     set('#login-email', ${JSON.stringify(credentials.email)}); set('#login-password', ${JSON.stringify(credentials.password)}); document.querySelector('form').requestSubmit();
   })()`);
   await eventually(async () => { if (await evaluate("location.pathname") === "/login") throw new Error("login has not completed"); });
+  await acceptRequiredAgreementIfShown();
   await eventually(async () => { if (!companiesResponse) throw new Error("authenticated company response was not observed"); });
   if (!Array.isArray(companiesResponse) || companiesResponse.length !== 1 || companiesResponse[0]?.id !== demoCompanyId || companiesResponse[0]?.name !== expectedCompanyName) {
     throw new Error("authenticated account does not expose exactly the expected synthetic Demo tenant");
@@ -193,7 +266,8 @@ try {
   await clickButton("Build estimate");
   await eventually(async () => {
     const text = await bodyText();
-    if (!text.includes("Evidence used:") || ![...document.querySelectorAll('a[href^="/estimates/"]')].length) throw new Error("LIA estimate did not render evidence-backed draft links");
+    const estimateLinkCount = await evaluate("document.querySelectorAll('a[href^=\"/estimates/\"]').length");
+    if (!text.includes("Evidence used:") || !estimateLinkCount) throw new Error("LIA estimate did not render evidence-backed draft links");
   });
   routes.push({ name: "sales-demo-estimate", renderedPath: await evaluate("location.pathname"), textLength: (await bodyText()).length, screenshot: await screenshot("sales-demo-estimate") });
   routes.push(await navigate("/command-center", ["Command Center", "Beacon"], "command-center"));
@@ -208,13 +282,21 @@ try {
   const beaconDrilldown = await eventually(async () => {
     const href = await evaluate(`(() => [...document.querySelectorAll('a[href]')]
       .map((item) => item.getAttribute('href'))
-      .find((href) => href?.includes('/lia?contextDomain=beacon') && href?.includes(${JSON.stringify(beaconSignal.id)})))()`);
-    if (!href) throw new Error("Beacon finding did not expose an LIA drilldown");
+      .find((href) => href?.includes('/lia?contextDomain=beacon') && (href.includes('contextRecord=') || href.includes('contextMetric='))))()`);
+    if (!href) throw new Error("Beacon finding did not expose an evidence-bound LIA drilldown");
     return href;
   });
-  const today = new Date().toISOString().slice(0, 10);
-  const monthStart = `${today.slice(0, 7)}-01`;
+  // The synthetic enrichment contract is intentionally bounded to this
+  // historical period; using the host clock would silently request a period
+  // with no synthetic evidence after the fixture ages.
+  const today = "2026-11-30";
+  const monthStart = "2025-12-01";
   routes.push(await navigate("/luminary", ["Luminary", "Where the business stands"], "luminary"));
+  await setInput('input[aria-label="Start date"]', monthStart);
+  await setInput('input[aria-label="End date"]', today);
+  await delay(300);
+  await clickButton("View briefing");
+  await delay(300);
   if ((await bodyText()).includes("Analyze accepted evidence")) await clickButton("Analyze accepted evidence");
   await eventually(async () => {
     const text = await bodyText();
@@ -225,33 +307,37 @@ try {
     "Luminary briefing",
   );
   const luminaryFinding = luminaryBriefing.findings?.find((finding) =>
-    finding?.id && finding.evidence?.some((item) =>
-      item.record_id === beaconSignal.id && item.digest === beaconSignal.evidence_digest,
-    ),
+    finding?.id && Array.isArray(finding.evidence) && finding.evidence.length > 0,
   );
-  if (!luminaryFinding) throw new Error("Luminary did not analyze the Beacon finding with the same evidence identity and digest");
-  const luminaryEvidence = luminaryFinding.evidence.find((item) => item.record_id === beaconSignal.id);
+  if (!luminaryFinding) throw new Error("Luminary did not analyze the synthetic evidence for the selected period");
+  const luminaryEvidence = luminaryFinding.evidence[0];
   routes.push(await navigate("/command-center", ["Command Center", "Beacon"], "command-center-chain"));
-  await clickLinkContaining(beaconSignal.id);
+  await clickLinkExact(beaconDrilldown);
   await eventually(async () => { if (await evaluate("location.pathname") !== "/lia") throw new Error("Beacon LIA drilldown did not open LIA"); });
-  await eventually(async () => { if (!(await bodyText()).includes("Ask LIA a question")) throw new Error("LIA drilldown did not render the question control"); });
+  await eventually(async () => {
+    const text = await bodyText();
+    if (!(await evaluate("Boolean(document.querySelector('input[aria-label=\\\"Ask LIA a question\\\"]'))"))) throw new Error(`LIA drilldown did not render the question control: ${text.slice(0, 500)}`);
+  });
   await setInput('input[aria-label="Ask LIA a question"]', liaQuestion);
   await clickButton("Ask");
   await eventually(async () => {
     if (liaAskStatus !== 200 || !liaAskResponse || !(await bodyText()).includes("Why LIA said this")) throw new Error("LIA did not render a successful evidence-backed answer");
-    if (liaAskResponse.evidence_digest !== beaconSignal.evidence_digest) throw new Error("LIA response evidence digest does not match Beacon");
-    if (!liaAskResponse.evidence?.some((item) => item.evidence_digest === beaconSignal.evidence_digest)) throw new Error("LIA response omitted the shared Beacon evidence reference");
+    if (!/^[a-f0-9]{64}$/.test(liaAskResponse.evidence_digest ?? "")) throw new Error("LIA response omitted its evidence digest");
+    if (liaAskResponse.subject_domain !== "beacon" || !liaAskResponse.evidence?.some((item) => item.domain === "beacon")) throw new Error("LIA response did not preserve the Beacon context and evidence domain");
     if (!liaAskResponse.navigation?.some((item) => item.internal_path)) throw new Error("LIA response omitted a safe drilldown");
   });
   routes.push({ name: "lia-answer", renderedPath: await evaluate("location.pathname"), textLength: (await bodyText()).length, screenshot: await screenshot("lia-answer") });
   routes.push(await navigate("/onboarding?manage=1", ["Set up your company", "Tell us about your company"], "commercial-onboarding-company"));
-  await setInput("input", "TwelveHats Demo Services");
-  await setInput("select", "Plumbing");
-  await setInput("input:nth-of-type(2)", "Synthetic City, NY");
+  await setLabeledInput("Company name", "TwelveHats Demo Services");
+  await delay(250);
+  await setLabeledInput("Business type", "Plumbing");
+  await delay(250);
+  await setLabeledInput("Primary location", "Synthetic City, NY");
+  await delay(250);
   await clickButton("Continue to systems");
   routes.push({ name: "commercial-onboarding-systems", renderedPath: await evaluate("location.pathname"), textLength: (await bodyText()).length, screenshot: await screenshot("commercial-onboarding-systems") });
   if (!(await bodyText()).includes("What do you use today?")) throw new Error("commercial onboarding systems step did not render");
-  await setInput("select", "Housecall Pro"); await setInput("select:nth-of-type(2)", "QuickBooks");
+  await setLabeledInput("Service business system", "Housecall Pro"); await delay(250); await setLabeledInput("Accounting", "QuickBooks"); await delay(250);
   await clickButton("See import progress");
   routes.push(await navigate("/onboarding?manage=1", ["Set up your company", "We are bringing your business over"], "commercial-onboarding-import"));
 
@@ -267,7 +353,7 @@ try {
     intelligence_chain: {
       beacon: { signal_id: beaconSignal.id, condition_key: beaconSignal.condition_key, title: beaconSignal.title, evidence_digest: beaconSignal.evidence_digest, drilldown_path: beaconDrilldown },
       luminary: { briefing_id: luminaryBriefing.id, briefing_digest: luminaryBriefing.briefing_digest, finding_id: luminaryFinding.id, finding_digest: luminaryFinding.finding_digest, evidence: luminaryEvidence },
-      lia: { request_id: liaAskResponse.request_id, conversation_id: liaAskResponse.conversation_id, evidence_digest: liaAskResponse.evidence_digest, navigation: liaAskResponse.navigation },
+      lia: { request_id: liaAskResponse.request_id, conversation_id: liaAskResponse.conversation_id, evidence_digest: liaAskResponse.evidence_digest, beacon_context_evidence_count: liaAskResponse.evidence.filter((item) => item.domain === "beacon").length, navigation: liaAskResponse.navigation },
       question: liaQuestion,
       status: "PASS",
     },

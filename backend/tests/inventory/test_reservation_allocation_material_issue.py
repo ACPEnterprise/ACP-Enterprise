@@ -87,6 +87,21 @@ async def test_full_allocation_is_scoped_idempotent_and_stale_safe(
         replay = await repository.allocate_reservation(session, spec=spec)
         assert allocation == replay
         assert allocation.quantity == Decimal(6)
+        # A replay after the reservation version advances must remain
+        # idempotent.  The expected version is a precondition for a new
+        # allocation, not part of the already-recorded operation identity.
+        current = await repository.get_reservation(
+            session,
+            company_id=company.id,
+            branch_id=branch.id,
+            reservation_id=reservation.id,
+        )
+        assert current is not None
+        assert current.version > spec.expected_version
+        advanced_replay = await repository.allocate_reservation(
+            session, spec=replace(spec, expected_version=current.version)
+        )
+        assert advanced_replay == allocation
         quantity = await repository.get_quantity(
             session,
             company_id=company.id,

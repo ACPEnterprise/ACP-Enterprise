@@ -1653,7 +1653,9 @@ class InventoryRepository:
             allocation.item_id == spec.item_id,
             allocation.location_id == spec.location_id,
             allocation.allocated_by_user_id == spec.actor_user_id,
-            allocation.reservation_version == spec.expected_version,
+            # expected_version protects a new allocation.  A replay with the
+            # same idempotency key is valid after that allocation advanced the
+            # reservation version, so it is not part of replay identity.
             allocation.requested_quantity == requested,
             allocation.partial_allowed == spec.allow_partial,
         )
