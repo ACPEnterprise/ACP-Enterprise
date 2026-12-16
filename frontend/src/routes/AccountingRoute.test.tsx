@@ -153,6 +153,38 @@ describe("AccountingRoute", () => {
       screen.queryByRole("heading", { name: "Accounting setup" }),
     ).not.toBeInTheDocument();
   });
+  it("archives an account only with an explicit effective date", async () => {
+    const status = vi.fn();
+    vi.mocked(hooks.useAccountingMutations).mockReturnValue({
+      createChart: { mutateAsync: vi.fn(), isPending: false },
+      createAccount: { mutateAsync: vi.fn(), isPending: false },
+      assignControl: { mutateAsync: vi.fn(), isPending: false },
+      createPeriod: { mutateAsync: vi.fn(), isPending: false },
+      createJournal: { mutateAsync: vi.fn(), isPending: false },
+      createOperation: { mutateAsync: vi.fn(), isPending: false },
+      status: { mutate: status, isPending: false },
+    } as never);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AccountingRoute />
+      </MemoryRouter>,
+    );
+
+    const effectiveDate = screen.getByLabelText(
+      "Account archival effective date",
+    );
+    await user.clear(effectiveDate);
+    await user.type(effectiveDate, "2026-12-31");
+    await user.click(screen.getAllByRole("button", { name: "Archive" })[0]);
+
+    expect(status).toHaveBeenCalledWith({
+      id: "cash",
+      status: "archived",
+      effectiveOn: "2026-12-31",
+    });
+    expect(screen.queryByRole("button", { name: "Activate" })).not.toBeInTheDocument();
+  });
   it("submits exact period dates and refreshes through the mutation contract", async () => {
     const createPeriod = vi.fn().mockResolvedValue({ id: "period-2" });
     vi.mocked(hooks.useAccountingMutations).mockReturnValue({
