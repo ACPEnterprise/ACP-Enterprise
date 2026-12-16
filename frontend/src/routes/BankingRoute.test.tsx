@@ -460,7 +460,13 @@ describe("BankingRoute", () => {
   });
 
   it("renders every reconciliation amount in the selected account currency", async () => {
-    accountCurrency = "EUR";
+    const summary = await banking.getBankingSummary();
+    vi.mocked(banking.getBankingSummary).mockResolvedValue(
+      summary.map((item) => ({
+        ...item,
+        account: { ...item.account, currency: "EUR" },
+      })),
+    );
     vi.mocked(banking.previewReconciliation).mockResolvedValue(zeroPreview);
     renderRoute();
     fireEvent.click(await screen.findByRole("button", { name: "Reconcile" }));
@@ -472,7 +478,12 @@ describe("BankingRoute", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Calculate difference" }));
     expect(await screen.findByText("€1,000.00")).toBeVisible();
-    expect(screen.getAllByText("€1,125.00")).toHaveLength(3);
+    expect(screen.getByText("Book balance").parentElement).toHaveTextContent(
+      "€1,125.00",
+    );
+    expect(screen.getByText("Statement balance").parentElement).toHaveTextContent(
+      "€1,125.00",
+    );
     expect(screen.getAllByText("€125.00").length).toBeGreaterThan(0);
     expect(screen.getAllByText("€0.00").length).toBeGreaterThan(0);
   });
