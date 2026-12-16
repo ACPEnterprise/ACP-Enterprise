@@ -15,6 +15,7 @@ from app.accounting.models import (
     ChartVersion,
     ControlAccountAssignment,
 )
+from app.accounting.operational_holds import active_operational_hold
 from app.accounts_payable.contracts import (
     BillSpec,
     CreditSpec,
@@ -415,6 +416,12 @@ class AccountsPayableService:
                         "Source identity conflicts with prior bill evidence."
                     )
                 return replay
+            await self._assert_operation_allowed(
+                session,
+                company_id=spec.company_id,
+                families=("bill", "accounts_payable_control"),
+                source_identities=(spec.source_identity,),
+            )
             duplicate = await session.scalar(
                 select(VendorBill).where(
                     VendorBill.company_id == spec.company_id,
@@ -546,6 +553,7 @@ class AccountsPayableService:
                 lock=True,
                 branch_ids=authorized_branch_ids,
             )
+            await self._assert_bill_operation_allowed(session, bill)
             if bill.status != "submitted" or bill.version != expected_version:
                 raise APConflict("Bill state or version changed.")
             if bill.prepared_by_user_id == actor_id:
@@ -731,6 +739,12 @@ class AccountsPayableService:
                         "Source identity conflicts with prior credit evidence."
                     )
                 return replay
+            await self._assert_operation_allowed(
+                session,
+                company_id=spec.company_id,
+                families=("vendor_credit", "credit", "accounts_payable_control"),
+                source_identities=(spec.source_identity,),
+            )
             await self._vendor(session, spec.company_id, spec.vendor_id)
             await self._validate_core(
                 session, spec.company_id, spec.currency, spec.credit_date
@@ -818,6 +832,7 @@ class AccountsPayableService:
                         "Idempotency key conflicts with prior credit application."
                     )
                 return replay
+            await self._assert_bill_operation_allowed(session, bill)
             credit = await session.scalar(
                 select(VendorCredit)
                 .where(
@@ -827,6 +842,13 @@ class AccountsPayableService:
             )
             if credit is None:
                 raise APNotFound("Vendor credit was not found.")
+            await self._assert_operation_allowed(
+                session,
+                company_id=company_id,
+                families=("vendor_credit", "credit", "accounts_payable_control"),
+                source_identities=(credit.source_identity,),
+                native_identities=(str(credit.id), credit.credit_number),
+            )
             if (
                 credit.vendor_id != bill.vendor_id
                 or credit.currency != bill.currency
@@ -916,6 +938,7 @@ class AccountsPayableService:
             )
             if existing_entry:
                 return application
+            await self._assert_bill_operation_allowed(session, bill)
             if application.status != "applied":
                 raise APConflict("Credit application is already unapplied.")
             credit = await session.scalar(
@@ -927,6 +950,13 @@ class AccountsPayableService:
                 .with_for_update()
             )
             assert credit is not None
+            await self._assert_operation_allowed(
+                session,
+                company_id=company_id,
+                families=("vendor_credit", "credit", "accounts_payable_control"),
+                source_identities=(credit.source_identity,),
+                native_identities=(str(credit.id), credit.credit_number),
+            )
             credit.available_amount += application.amount
             bill.open_amount += application.amount
             application.status = "unapplied"
@@ -988,6 +1018,12 @@ class AccountsPayableService:
                         "Source identity conflicts with prior disbursement evidence."
                     )
                 return replay
+            await self._assert_operation_allowed(
+                session,
+                company_id=spec.company_id,
+                families=("disbursement", "payment", "accounts_payable_control"),
+                source_identities=(spec.source_identity,),
+            )
             await self._vendor(session, spec.company_id, spec.vendor_id)
             await self._validate_core(
                 session, spec.company_id, spec.currency, spec.effective_date
@@ -1059,6 +1095,7 @@ class AccountsPayableService:
                         "Idempotency key conflicts with prior disbursement application."
                     )
                 return replay
+            await self._assert_bill_operation_allowed(session, bill)
             disbursement = await session.scalar(
                 select(Disbursement)
                 .where(
@@ -1071,6 +1108,13 @@ class AccountsPayableService:
                 raise APNotFound("Disbursement was not found.")
             if disbursement.branch_id not in authorized_branch_ids:
                 raise APNotFound("Disbursement was not found.")
+            await self._assert_operation_allowed(
+                session,
+                company_id=company_id,
+                families=("disbursement", "payment", "accounts_payable_control"),
+                source_identities=(disbursement.source_identity,),
+                native_identities=(str(disbursement.id),),
+            )
             if (
                 disbursement.vendor_id != bill.vendor_id
                 or disbursement.currency != bill.currency
@@ -1149,6 +1193,13 @@ class AccountsPayableService:
                 raise APNotFound("Disbursement was not found.")
             if row.branch_id not in authorized_branch_ids:
                 raise APNotFound("Disbursement was not found.")
+            await self._assert_operation_allowed(
+                session,
+                company_id=company_id,
+                families=("disbursement", "payment", "accounts_payable_control"),
+                source_identities=(row.source_identity,),
+                native_identities=(str(row.id),),
+            )
             if row.status != "recorded":
                 raise APConflict("Disbursement is already reversed.")
             applications = (
@@ -1164,8 +1215,13 @@ class AccountsPayableService:
             ).all()
             for application in applications:
                 bill = await self._bill(
-                    session, company_id, application.bill_id, lock=True
+                    session,
+                    company_id,
+                    application.bill_id,
+                    lock=True,
+                    branch_ids=authorized_branch_ids,
                 )
+                await self._assert_bill_operation_allowed(session, bill)
                 bill.open_amount += application.amount
                 bill.status = (
                     "posted" if bill.accounting_status == "posted" else "approved"
@@ -1219,6 +1275,7 @@ class AccountsPayableService:
                 lock=True,
                 branch_ids=authorized_branch_ids,
             )
+            await self._assert_bill_operation_allowed(session, bill)
             if (
                 bill.status not in {"approved", "posted"}
                 or bill.open_amount != bill.total_amount
@@ -1375,6 +1432,7 @@ class AccountsPayableService:
                 lock=True,
                 branch_ids=authorized_branch_ids,
             )
+            await self._assert_bill_operation_allowed(session, bill)
             if bill.status != expected or bill.version != expected_version:
                 raise APConflict("Bill state or version changed.")
             bill.status = target
@@ -1489,6 +1547,38 @@ class AccountsPayableService:
         if bill is None:
             raise APNotFound("Vendor bill was not found.")
         return bill
+
+    async def _assert_bill_operation_allowed(
+        self, session: AsyncSession, bill: VendorBill
+    ) -> None:
+        await self._assert_operation_allowed(
+            session,
+            company_id=bill.company_id,
+            families=("bill", "accounts_payable_control"),
+            source_identities=(bill.source_identity,),
+            native_identities=(str(bill.id), bill.bill_number),
+        )
+
+    @staticmethod
+    async def _assert_operation_allowed(
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        families: tuple[str, ...],
+        source_identities: tuple[str, ...] = (),
+        native_identities: tuple[str, ...] = (),
+    ) -> None:
+        hold = await active_operational_hold(
+            session,
+            company_id=company_id,
+            families=families,
+            source_identities=source_identities,
+            native_identities=native_identities,
+        )
+        if hold is not None:
+            raise APConflict(
+                "A/P mutation is held by an active governed accounting exception."
+            )
 
     async def _lock_identities(self, session: AsyncSession, *identities: str) -> None:
         for identity in sorted(identities):

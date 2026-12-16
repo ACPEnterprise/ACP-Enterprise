@@ -10,6 +10,7 @@ from sqlalchemy import String, and_, cast, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.operational_holds import active_operational_hold
 from app.customer_migration.models import CustomerMigrationRun, CustomerSourceIdentity
 from app.customers.models import Customer, ServiceLocation
 from app.estimates.models import (
@@ -952,6 +953,7 @@ class InvoiceService:
                     raise InvoiceNotFound("Invoice was not found.")
                 return invoice, replay
             invoice = await self._required(session, spec, lock=True)
+            await self._assert_invoice_operation_allowed(session, invoice)
             self._version(invoice, spec.expected_version)
             amount = spec.amount.quantize(CENT)
             if invoice.status not in {"issued", "partially_paid", "adjusted"}:
@@ -1957,8 +1959,22 @@ class InvoiceService:
         )
         if replay:
             return True
+        await self._assert_invoice_operation_allowed(session, invoice)
         self._idempotency(session, invoice, spec.idempotency_key, operation, request)
         return False
+
+    @staticmethod
+    async def _assert_invoice_operation_allowed(session, invoice) -> None:
+        hold = await active_operational_hold(
+            session,
+            company_id=invoice.company_id,
+            families=("invoice", "accounts_receivable_control"),
+            native_identities=(str(invoice.id), invoice.invoice_number),
+        )
+        if hold is not None:
+            raise InvoiceConflict(
+                "Invoice mutation is held by an active governed accounting exception."
+            )
 
     @staticmethod
     def _idempotency(session, invoice, key, operation, request):

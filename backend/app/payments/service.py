@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.operational_holds import active_operational_hold
 from app.customers.models import Customer
 from app.events.schemas import BusinessEventCreate
 from app.events.service import BusinessEventService
@@ -92,6 +93,12 @@ class PaymentService:
                         "Idempotency key conflicts with the original request."
                     )
                 return existing
+            await self._assert_operation_allowed(
+                session,
+                company_id=spec.company_id,
+                families=("payment", "accounts_receivable_control"),
+                native_identities=(str(spec.invoice_id),) if spec.invoice_id else (),
+            )
             if (
                 amount <= 0
                 or len(spec.currency) != 3
@@ -279,6 +286,12 @@ class PaymentService:
                         "Idempotency key conflicts with the original application."
                     )
                 return receipt
+            await self._assert_operation_allowed(
+                session,
+                company_id=spec.company_id,
+                families=("payment", "accounts_receivable_control"),
+                native_identities=(str(receipt.id), str(spec.invoice_id)),
+            )
             if amount <= 0 or amount > receipt.available_amount:
                 raise PaymentConflict("Application exceeds receipt availability.")
         try:
@@ -365,6 +378,12 @@ class PaymentService:
                 return prior
             receipt = await self._receipt(
                 session, spec.company_id, spec.branch_id, spec.receipt_id, True
+            )
+            await self._assert_operation_allowed(
+                session,
+                company_id=spec.company_id,
+                families=("payment", "accounts_receivable_control"),
+                native_identities=(str(receipt.id),),
             )
             intent = await session.get(PaymentIntent, receipt.intent_id)
             if intent is None or not intent.provider_operation_id:
@@ -593,6 +612,12 @@ class PaymentService:
                         "Idempotency key conflicts with the original deposit."
                     )
                 return prior
+            await self._assert_operation_allowed(
+                session,
+                company_id=spec.company_id,
+                families=("payment", "deposit", "accounts_receivable_control"),
+                native_identities=tuple(str(value) for value in spec.receipt_ids),
+            )
             if not spec.receipt_ids or not spec.destination_reference.strip():
                 raise PaymentValidation(
                     "Deposit requires receipts and a destination reference."
@@ -684,6 +709,12 @@ class PaymentService:
                 ):
                     raise PaymentConflict("Settlement evidence conflicts with replay.")
                 return prior
+            await self._assert_operation_allowed(
+                session,
+                company_id=spec.company_id,
+                families=("payment", "settlement", "accounts_receivable_control"),
+                source_identities=(spec.provider_payout_id,),
+            )
             if (
                 spec.merchant_account != self.merchant_account
                 or spec.provider != self.provider.name
@@ -750,6 +781,12 @@ class PaymentService:
                         "Idempotency key conflicts with the original dispute."
                     )
                 return receipt
+            await self._assert_operation_allowed(
+                session,
+                company_id=spec.company_id,
+                families=("payment", "accounts_receivable_control"),
+                native_identities=(str(receipt.id),),
+            )
             if (
                 receipt.version != spec.expected_version
                 or amount <= 0
@@ -872,6 +909,27 @@ class PaymentService:
         if row is None:
             raise PaymentNotFound("Payment receipt was not found.")
         return row
+
+    @staticmethod
+    async def _assert_operation_allowed(
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        families: tuple[str, ...],
+        source_identities: tuple[str, ...] = (),
+        native_identities: tuple[str, ...] = (),
+    ) -> None:
+        hold = await active_operational_hold(
+            session,
+            company_id=company_id,
+            families=families,
+            source_identities=source_identities,
+            native_identities=native_identities,
+        )
+        if hold is not None:
+            raise PaymentConflict(
+                "Payment mutation is held by an active governed accounting exception."
+            )
 
     @staticmethod
     async def _lock_command(
