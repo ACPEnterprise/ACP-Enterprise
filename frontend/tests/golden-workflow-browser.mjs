@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
 
 const [baseUrl, ownerCredentialPath, technicianCredentialPath, receiptPath, outputPath] = process.argv.slice(2);
 if (!baseUrl || !ownerCredentialPath || !technicianCredentialPath || !receiptPath || !outputPath) {
@@ -649,5 +649,5 @@ try {
   socket?.close();
   chrome.kill("SIGTERM");
   await delay(300);
-  rmSync(profile, { recursive: true, force: true });
+  await removeDisposableProfile(profile);
 }

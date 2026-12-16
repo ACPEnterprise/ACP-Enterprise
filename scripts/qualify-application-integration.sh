@@ -48,6 +48,17 @@ on_exit() {
 }
 trap on_exit EXIT
 
+secure_browser_output_parent() {
+  local output_parent="$1"
+  mkdir -p "$output_parent"
+  # A caller may intentionally place a mode-0600 receipt directly in /tmp.
+  # Never chmod a broad system temporary root; private child directories still
+  # receive 0700 protection.
+  if [[ "$output_parent" != "/" && "$output_parent" != "/tmp" && "$output_parent" != "${TMPDIR:-/tmp}" ]]; then
+    chmod 700 "$output_parent"
+  fi
+}
+
 # Disposable qualification runs may overlap with protected preview stacks or
 # another QA session.  Never assume the historical 15432/18181 defaults are
 # free; select loopback-only ports when callers do not provide explicit ones.
@@ -150,6 +161,13 @@ if [[ "${GOLDEN_WORKFLOW_ACCEPTANCE:-false}" == "true" ]]; then
   acceptance_args+=(--price-book-fixture)
   acceptance_args+=(--golden-workflow)
 fi
+if [[ "${CSR_DISPATCH_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
+  # The rendered CSR sidecar attaches an approved Price Book estimate to the
+  # newly created Job. Seed only the disposable governed fixture it consumes;
+  # this does not activate or publish any production price.
+  acceptance_args+=(--price-book-fixture)
+  acceptance_args+=(--inventory-fixture)
+fi
 if [[ "${ACCOUNTING_SOURCE_POSTING_ACCEPTANCE:-false}" == "true" ]]; then
   acceptance_args+=(--revenue-cycle)
   acceptance_args+=(--accounting-source-posting)
@@ -175,8 +193,7 @@ fi
 
 if [[ -n "${QBO_HISTORICAL_ARCHIVE_HOST:-}" ]]; then
   browser_output="${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/qbo-historical-browser-acceptance.json}"
-  mkdir -p "$(dirname "$browser_output")"
-  chmod 700 "$(dirname "$browser_output")"
+  secure_browser_output_parent "$(dirname "$browser_output")"
   OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
     QBO_HISTORICAL_ACCEPTANCE=true \
     node "$ROOT_DIR/frontend/tests/real-browser-workflow.mjs" \
@@ -191,8 +208,7 @@ fi
 
 if [[ "${PAYROLL_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
   browser_output="${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/payroll-browser-acceptance.json}"
-  mkdir -p "$(dirname "$browser_output")"
-  chmod 700 "$(dirname "$browser_output")"
+  secure_browser_output_parent "$(dirname "$browser_output")"
   OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
     PAYROLL_ACCEPTANCE=true \
     node "$ROOT_DIR/frontend/tests/real-browser-workflow.mjs" \
@@ -207,8 +223,7 @@ fi
 
 if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" ]]; then
   browser_output="${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/revenue-cycle-browser-acceptance.json}"
-  mkdir -p "$(dirname "$browser_output")"
-  chmod 700 "$(dirname "$browser_output")"
+  secure_browser_output_parent "$(dirname "$browser_output")"
   OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
     REVENUE_CYCLE_ACCEPTANCE=true \
     node "$ROOT_DIR/frontend/tests/real-browser-workflow.mjs" \
@@ -223,8 +238,7 @@ fi
 
 if [[ "${GOLDEN_BROWSER_ACCEPTANCE:-false}" == "true" && "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" != "true" ]]; then
   browser_output="${GOLDEN_BROWSER_OUTPUT:-${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/golden-workflow-browser-acceptance.json}}"
-  mkdir -p "$(dirname "$browser_output")"
-  chmod 700 "$(dirname "$browser_output")"
+  secure_browser_output_parent "$(dirname "$browser_output")"
   OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
     node "$ROOT_DIR/frontend/tests/golden-workflow-browser.mjs" \
       "http://127.0.0.1:${published_frontend_port}" \
@@ -250,8 +264,7 @@ fi
 # opt-in so the normal integration smoke remains fast.
 if [[ "${CSR_DISPATCH_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
   browser_output="${CSR_DISPATCH_BROWSER_OUTPUT:-$WORK_DIR/csr-dispatch-browser-acceptance.json}"
-  mkdir -p "$(dirname "$browser_output")"
-  chmod 700 "$(dirname "$browser_output")"
+  secure_browser_output_parent "$(dirname "$browser_output")"
   OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
     node "$ROOT_DIR/frontend/tests/csr-dispatch-browser-mutation.cjs" \
       "http://127.0.0.1:${published_frontend_port}" \
@@ -298,8 +311,7 @@ fi
 # receipt before the disposable Compose project is removed.  The default
 # remains ephemeral so credentials and session material are not retained.
 if [[ -n "${ACCEPTANCE_RECEIPT_OUTPUT:-}" ]]; then
-  mkdir -p "$(dirname "$ACCEPTANCE_RECEIPT_OUTPUT")"
-  chmod 700 "$(dirname "$ACCEPTANCE_RECEIPT_OUTPUT")"
+  secure_browser_output_parent "$(dirname "$ACCEPTANCE_RECEIPT_OUTPUT")"
   cp "$RECEIPT_FILE" "$ACCEPTANCE_RECEIPT_OUTPUT"
   chmod 600 "$ACCEPTANCE_RECEIPT_OUTPUT"
   echo "Acceptance receipt preserved: $ACCEPTANCE_RECEIPT_OUTPUT"

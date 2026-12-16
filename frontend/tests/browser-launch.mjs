@@ -1,5 +1,5 @@
 import { createServer } from "node:net";
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -97,4 +97,18 @@ export function assertBrowserRunning(child, diagnostics) {
     const detail = diagnostics?.() || "no browser diagnostics captured";
     throw new Error(`Chromium exited before qualification completed (code=${child.exitCode ?? "null"}, signal=${child.signalCode ?? "none"}): ${detail}`);
   }
+}
+
+/** Remove only the disposable profile owned by this browser session. */
+export async function removeDisposableProfile(profile) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    try {
+      rmSync(profile, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (error?.code !== "ENOTEMPTY" && error?.code !== "EBUSY") throw error;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+  rmSync(profile, { recursive: true, force: true });
 }

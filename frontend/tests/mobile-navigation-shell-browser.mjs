@@ -1,10 +1,10 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
 
 const outputPath = process.argv[2];
 if (!outputPath) throw new Error("usage: node tests/mobile-navigation-shell-browser.mjs OUTPUT_JSON");
@@ -247,5 +247,5 @@ try {
   chrome.kill("SIGTERM");
   vite.kill("SIGTERM");
   await delay(300);
-  rmSync(browserProfile, { recursive: true, force: true });
+  await removeDisposableProfile(browserProfile);
 }

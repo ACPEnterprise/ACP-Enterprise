@@ -273,7 +273,11 @@ async function assertTechnicianReadback(browser, state) {
     // override-reason control.  Restricting the selector to `— ELIGIBLE`
     // made the browser qualification hang even though the application was
     // correctly presenting an assignable technician.
-    const technicianSelect = page.getByLabel("Technician", { exact: true });
+    const assignmentPanel = page.locator('[aria-label^="Assignment for "]').last();
+    const technicianSelect = assignmentPanel
+      .locator("label")
+      .filter({ hasText: /^Technician/ })
+      .locator("select");
     await technicianSelect.waitFor();
     await page.waitForFunction(() => {
       return [...document.querySelectorAll("select")].some((select) =>

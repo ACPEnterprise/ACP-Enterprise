@@ -4,11 +4,11 @@
 // script only logs in and operates the normal browser interface.
 
 import { createHash } from "node:crypto";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
 
 const [baseUrl, credentialsPath, outputPath, expectedCompanyName, scenarioId] = process.argv.slice(2);
 if (!baseUrl || !credentialsPath || !outputPath || !expectedCompanyName || !scenarioId) {
@@ -207,5 +207,5 @@ try {
 } finally {
   socket?.close();
   chrome.kill("SIGTERM");
-  rmSync(profile, { recursive: true, force: true });
+  await removeDisposableProfile(profile);
 }

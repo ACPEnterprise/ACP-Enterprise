@@ -14,6 +14,8 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, settings
+from app.database.session import apply_database_tenant_context
+from app.database.tenant_context import set_database_tenant_context
 from app.events.schemas import BusinessEventCreate
 from app.events.service import BusinessEventService
 from app.events.types import EventType
@@ -998,6 +1000,13 @@ class IdentityOnboardingService:
             )
             if record is None or record.status != "invited":
                 raise OnboardingConflictError("Invitation is invalid.")
+            # Public activation starts with a bearer token, so there is no
+            # authenticated tenant context yet. The invitation lookup has
+            # already bound the request to this exact onboarding record;
+            # project that verified company/branch into the current
+            # transaction before reading or mutating tenant-scoped rows.
+            set_database_tenant_context(record.company_id, (record.branch_id,))
+            await apply_database_tenant_context(session)
             user = await session.scalar(
                 select(User).where(User.id == record.user_id).with_for_update()
             )

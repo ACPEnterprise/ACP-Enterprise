@@ -4,11 +4,11 @@
 // from rendered controls and the run fails closed without a complete receipt.
 
 import { createHash } from "node:crypto";
-import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
 
 const [baseUrl, credentialsPath, outputPath, demoCompanyId, foreignCompanyId, expectedCompanyName] = process.argv.slice(2);
 if (!baseUrl || !credentialsPath || !outputPath || !demoCompanyId || !foreignCompanyId || !expectedCompanyName) {
@@ -291,5 +291,5 @@ try {
   chmodSync(outputPath, 0o600);
   throw error;
 } finally {
-  socket?.close(); chrome.kill("SIGTERM"); await delay(300); rmSync(profile, { recursive: true, force: true });
+  socket?.close(); chrome.kill("SIGTERM"); await delay(300); await removeDisposableProfile(profile);
 }

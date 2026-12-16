@@ -2680,6 +2680,7 @@ def initial_flow(
     price_book_fixture: bool = False,
     accounting_source_posting: bool = False,
     golden_workflow: bool = False,
+    inventory_fixture: bool = False,
     golden_receipt_path: Path | None = None,
     technician_credential_path: Path | None = None,
     require_golden_pass: bool = False,
@@ -3049,7 +3050,7 @@ def initial_flow(
             company_id=company_id,
             branch_id=branch_id,
         )
-        if os.environ.get("GOLDEN_BROWSER_ACCEPTANCE", "").lower() == "true":
+        if inventory_fixture or os.environ.get("GOLDEN_BROWSER_ACCEPTANCE", "").lower() == "true":
             inventory = inventory_fixture_flow(
                 base_url,
                 token=owner_token,
@@ -3274,6 +3275,11 @@ def main() -> int:
     parser.add_argument("--price-book-fixture", action="store_true")
     parser.add_argument("--accounting-source-posting", action="store_true")
     parser.add_argument("--golden-workflow", action="store_true")
+    parser.add_argument(
+        "--inventory-fixture",
+        action="store_true",
+        help="Seed only the disposable stock fixture required by a rendered workflow",
+    )
     parser.add_argument("--golden-receipt", type=Path)
     parser.add_argument("--technician-credential-file", type=Path)
     parser.add_argument(
@@ -3297,6 +3303,7 @@ def main() -> int:
                 args.price_book_fixture,
                 args.accounting_source_posting,
                 args.golden_workflow,
+                args.inventory_fixture,
                 args.golden_receipt,
                 args.technician_credential_file,
                 args.require_golden_pass,
