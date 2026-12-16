@@ -659,6 +659,39 @@ def test_conflicting_appointment_envelope_holds_without_erasing_visits(
     )
 
 
+def test_current_manifest_failure_digest_is_held_as_retrieval_evidence(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    _replace_with_current_page_manifest(root)
+    direct = root / "raw" / "appointments"
+    direct.mkdir(parents=True)
+    failure = direct / "job-job-1.json"
+    failure.write_text(json.dumps({"error": "provider rejected request"}))
+    current = root / "current-source-manifest.json"
+    manifest = json.loads(current.read_text())
+    manifest["families"]["appointments"] = {
+        "results": [
+            {
+                "job_id": "job-1",
+                "status": 400,
+                "file": str(failure),
+                "sha256": hashlib.sha256(failure.read_bytes()).hexdigest(),
+            }
+        ]
+    }
+    current.write_text(json.dumps(manifest))
+
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+
+    retrieval = result["jobs"][0]["appointment_retrieval"]
+    assert retrieval["disposition"] == "RETRIEVAL_FAILED"
+    assert retrieval["http_status"] == 400
+    assert retrieval["response_sha256"] == hashlib.sha256(
+        failure.read_bytes()
+    ).hexdigest()
+
+
 def test_attachment_availability_is_reverified_after_projection_cache(tmp_path: Path) -> None:
     root = _source(tmp_path / "source")
     custody = tmp_path / "custody"
