@@ -1,0 +1,86 @@
+{
+  "balance_sheet": {
+    "currency": "USD",
+    "report_name": "balance_sheet",
+    "rows": [
+      {
+        "account_code": "1100",
+        "account_name": "Receivable",
+        "fields": {"amount": "125.25"},
+        "identity": "account-ar",
+        "section": "assets"
+      }
+    ],
+    "totals": {
+      "current_earnings": "125.25",
+      "liabilities_equity_and_current_earnings": "125.25",
+      "total_assets": "125.25",
+      "total_equity": "0.00",
+      "total_liabilities": "0.00"
+    }
+  },
+  "general_ledger": {
+    "currency": "USD",
+    "report_name": "general_ledger",
+    "rows": [
+      {
+        "account_code": "1100",
+        "account_name": "Receivable",
+        "fields": {
+          "credit": "0.00",
+          "debit": "125.25",
+          "running_balance": "125.25"
+        },
+        "identity": "line-1",
+        "section": ""
+      }
+    ],
+    "totals": {
+      "ending_balance": "125.25",
+      "total_credits": "0.00",
+      "total_debits": "125.25"
+    }
+  },
+  "income_statement": {
+    "currency": "USD",
+    "report_name": "income_statement",
+    "rows": [
+      {
+        "account_code": "4000",
+        "account_name": "Café Revenue",
+        "fields": {"amount": "125.25"},
+        "identity": "account-revenue",
+        "section": "revenue"
+      }
+    ],
+    "totals": {
+      "net_income": "125.25",
+      "total_expenses": "0.00",
+      "total_revenue": "125.25"
+    }
+  },
+  "trial_balance": {
+    "currency": "USD",
+    "report_name": "trial_balance",
+    "rows": [
+      {
+        "account_code": "1100",
+        "account_name": "Receivable",
+        "fields": {
+          "beginning_balance": "0.00",
+          "credits": "0.00",
+          "debits": "125.25",
+          "ending_balance": "125.25"
+        },
+        "identity": "account-ar",
+        "section": ""
+      }
+    ],
+    "totals": {
+      "total_beginning_balance": "0.00",
+      "total_credits": "125.25",
+      "total_debits": "125.25",
+      "total_ending_balance": "0.00"
+    }
+  }
+}

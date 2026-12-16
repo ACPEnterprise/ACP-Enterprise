@@ -45,12 +45,18 @@ function reportLabel(value: string): string {
 }
 
 function formatAmount(value: string, currency: string): string {
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return "Unavailable";
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-  }).format(amount);
+  if (!/^-?(?:0|[1-9]\d{0,15})\.\d{2}$/.test(value) || value === "-0.00") {
+    return "Unavailable";
+  }
+  const negative = value.startsWith("-");
+  const [integer, fraction] = (negative ? value.slice(1) : value).split(".");
+  const grouped = BigInt(integer).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const parts = new Intl.NumberFormat("en-US", { style: "currency", currency }).formatToParts(negative ? -0 : 0);
+  const integerIndex = parts.findIndex((part) => part.type === "integer");
+  const fractionIndex = parts.findIndex((part) => part.type === "fraction");
+  const prefix = parts.slice(0, integerIndex).map((part) => part.value).join("");
+  const suffix = parts.slice(fractionIndex + 1).map((part) => part.value).join("");
+  return `${prefix}${grouped}.${fraction}${suffix}`;
 }
 
 function StatementSection({
@@ -240,17 +246,18 @@ export function FinancialReportsRoute() {
       ? requestedReport
       : "trial-balance";
   const initialAccountId = searchParams.get("account") ?? "";
+  const initialBranchId = searchParams.get("branch") ?? "";
   const { activeCompany } = useAuth();
   const canRead = useHasPermission("COMPANY_ACCOUNTING_REPORT_READ");
   const [reportName, setReportName] = useState<ReportName>(initialReport);
   const [startDate, setStartDate] = useState(yearStart);
   const [endDate, setEndDate] = useState(today);
-  const [branchId, setBranchId] = useState("");
+  const [branchId, setBranchId] = useState(initialBranchId);
   const [request, setRequest] = useState({
     report: initialReport,
     startDate,
     endDate,
-    branchId: "",
+    branchId: initialBranchId,
     accountId: initialAccountId,
   });
   const invalidPeriod = !endDate || Boolean(startDate && startDate > endDate);

@@ -12,7 +12,7 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
@@ -23,11 +23,15 @@ class AcceptanceFailure(RuntimeError):
 
 
 SHA40 = re.compile(r"^[0-9a-f]{40}$")
+DIGEST64 = re.compile(r"^[0-9a-f]{64}$")
+MONEY = re.compile(r"^-?(?:0|[1-9]\d{0,15})\.\d{2}$")
 
 
 def canonical_digest(value: object) -> str:
     return hashlib.sha256(
-        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+        json.dumps(
+            value, ensure_ascii=False, sort_keys=True, separators=(",", ":")
+        ).encode("utf-8")
     ).hexdigest()
 
 
@@ -58,6 +62,13 @@ def _text(value: object, field: str) -> str:
     return value
 
 
+def _money(value: object, field: str) -> str:
+    result = _text(value, field)
+    if not MONEY.fullmatch(result) or result == "-0.00":
+        raise AcceptanceFailure(f"financial report {field} is not canonical money")
+    return result
+
+
 def _rows(
     values: object,
     *,
@@ -77,7 +88,7 @@ def _rows(
         if row_key in seen:
             raise AcceptanceFailure("financial report contains duplicate labeled rows")
         seen.add(row_key)
-        fields = {name: _text(item.get(name), name) for name in field_names}
+        fields = {name: _money(item.get(name), name) for name in field_names}
         result.append(
             {
                 "identity": identity,
@@ -94,14 +105,40 @@ def _rows(
     return result
 
 
-def financial_report_expectation(report_name: str, value: object) -> dict[str, object]:
+def financial_report_expectation(
+    report_name: str,
+    value: object,
+    *,
+    as_of: str,
+    start_date: str,
+) -> dict[str, object]:
     if not isinstance(value, dict) or not isinstance(value.get("manifest"), dict):
         raise AcceptanceFailure("financial report evidence is incomplete")
     manifest = value["manifest"]
     if manifest.get("report_name") != report_name:
         raise AcceptanceFailure("financial report identity conflicts with its endpoint")
     checksum = _text(manifest.get("checksum"), "manifest.checksum")
+    if not DIGEST64.fullmatch(checksum):
+        raise AcceptanceFailure("financial report manifest checksum is invalid")
     cutoff = _text(manifest.get("ledger_cutoff"), "manifest.ledger_cutoff")
+    try:
+        parsed_cutoff = datetime.fromisoformat(cutoff.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise AcceptanceFailure("financial report ledger cutoff is invalid") from error
+    if parsed_cutoff.tzinfo is None or parsed_cutoff.utcoffset() is None:
+        raise AcceptanceFailure("financial report ledger cutoff lacks timezone")
+    if manifest.get("as_of_date") != as_of:
+        raise AcceptanceFailure(
+            "financial report cutoff date conflicts with acceptance"
+        )
+    expected_start = (
+        start_date if report_name in {"income_statement", "general_ledger"} else None
+    )
+    if manifest.get("start_date") != expected_start:
+        raise AcceptanceFailure("financial report period conflicts with acceptance")
+    scope = value.get("scope")
+    if not isinstance(scope, dict):
+        raise AcceptanceFailure("financial report scope is unavailable")
     if report_name == "trial_balance":
         rows = _rows(
             value.get("rows"),
@@ -157,14 +194,29 @@ def financial_report_expectation(report_name: str, value: object) -> dict[str, o
             identity_field="line_id",
             field_names=("debit", "credit", "running_balance"),
         )
-        total_names = ()
+        total_names = ("ending_balance", "total_credits", "total_debits")
     else:
         raise AcceptanceFailure("unsupported financial report identity")
     return {
         "report_name": report_name,
+        "currency": _text(manifest.get("currency"), "manifest.currency"),
         "rows": rows,
-        "totals": {name: _text(value.get(name), name) for name in total_names},
-        "source_manifest": {"checksum": checksum, "ledger_cutoff": cutoff},
+        "totals": {name: _money(value.get(name), name) for name in total_names},
+        "source_manifest": {
+            "checksum": checksum,
+            "ledger_cutoff": cutoff,
+            "as_of_date": as_of,
+            "start_date": expected_start,
+            "currency": _text(manifest.get("currency"), "manifest.currency"),
+            "accounting_basis": _text(
+                manifest.get("accounting_basis"), "manifest.accounting_basis"
+            ),
+            "scope": {
+                "branch_id": scope.get("branch_id"),
+                "scope_label": _text(scope.get("scope_label"), "scope.scope_label"),
+                "includes_company_unassigned": scope.get("includes_company_unassigned"),
+            },
+        },
     }
 
 
@@ -175,8 +227,18 @@ def seal_financial_report_expectations(
     company_id: str,
     branch_id: str,
     as_of: str,
+    start_date: str,
     reports: dict[str, object],
 ) -> tuple[dict[str, object], dict[str, object]]:
+    if not company_id or not branch_id:
+        raise AcceptanceFailure("financial expectation tenant scope is incomplete")
+    try:
+        parsed_start = date.fromisoformat(start_date)
+        parsed_end = date.fromisoformat(as_of)
+    except ValueError as error:
+        raise AcceptanceFailure("financial expectation period is invalid") from error
+    if parsed_start > parsed_end:
+        raise AcceptanceFailure("financial expectation period is inverted")
     expected_names = (
         "trial_balance",
         "balance_sheet",
@@ -186,7 +248,9 @@ def seal_financial_report_expectations(
     if tuple(sorted(reports)) != tuple(sorted(expected_names)):
         raise AcceptanceFailure("financial expectation report set is incomplete")
     expectations = {
-        name: financial_report_expectation(name, reports[name])
+        name: financial_report_expectation(
+            name, reports[name], as_of=as_of, start_date=start_date
+        )
         for name in expected_names
     }
     scope = {
@@ -196,6 +260,7 @@ def seal_financial_report_expectations(
         "company_id": company_id,
         "branch_id": branch_id,
         "as_of": as_of,
+        "start_date": start_date,
         "manifest_checksums": {
             name: expectations[name]["source_manifest"]["checksum"]  # type: ignore[index]
             for name in expected_names
@@ -206,6 +271,8 @@ def seal_financial_report_expectations(
         },
     }
     seal = {
+        "contract": "twelvehats.accounting-financial-expectations-seal/v1",
+        "canonicalization": "json-sort-keys-compact-utf8-sha256",
         **scope,
         "expectations_digest": canonical_digest(
             {"scope": scope, "expectations": expectations}
@@ -1757,6 +1824,7 @@ def main() -> int:
                 company_id=company_id,
                 branch_id=branch_id,
                 as_of=today.isoformat(),
+                start_date=f"{today.year}-01-01",
                 reports={
                     "trial_balance": trial,
                     "balance_sheet": balance,

@@ -135,6 +135,15 @@ try {
       };
     })()`),
   ));
+  const accountingChecks = process.env.ACCOUNTING_ACCEPTANCE === "true"
+    ? accountingAcceptanceChecks(receipt, {
+      candidate_sha: servingSha,
+      serving_sha: runtimeIdentity.servingSha,
+      environment: runtimeIdentity.environment,
+      company_id: process.env.OM2B_EXPECTED_COMPANY_ID,
+      branch_id: process.env.OM2B_EXPECTED_BRANCH_ID,
+    })
+    : null;
   const credentials = readCredentialsAfterRuntimeIdentity(
     runtimeIdentity,
     credentialPath,
@@ -159,11 +168,17 @@ try {
     const location = await evaluate("location.pathname");
     if (location === "/login") throw new Error("login has not completed");
   });
+  if (accountingChecks) {
+    const activeCompany = await evaluate("window.sessionStorage.getItem('acp.auth.active-company')");
+    if (activeCompany !== process.env.OM2B_EXPECTED_COMPANY_ID) {
+      throw new Error("authenticated browser company does not match the sealed accounting scope");
+    }
+  }
   const runtimeServingSha = runtimeIdentity.servingSha;
 
   const revenue = receipt.revenue_cycle;
   const checks = process.env.ACCOUNTING_ACCEPTANCE === "true"
-    ? accountingAcceptanceChecks(receipt)
+    ? accountingChecks
     : process.env.PAYROLL_ACCEPTANCE === "true"
     ? [{
       name: "payroll-administration",
@@ -343,18 +358,41 @@ try {
           if (!root) return null;
           const currency = root.dataset.financialCurrency;
           const visible = (element) => {
-            const style = getComputedStyle(element);
+            for (let current = element; current; current = current.parentElement) {
+              const style = getComputedStyle(current);
+              if (style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse' || Number(style.opacity) === 0) return false;
+            }
             const rect = element.getBoundingClientRect();
-            return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+            return rect.width > 0 && rect.height > 0;
+          };
+          const exactMoney = (raw) => {
+            if (typeof raw !== 'string' || !/^-?(?:0|[1-9]\\d{0,15})\\.\\d{2}$/.test(raw) || raw === '-0.00') {
+              throw new Error('financial value is not canonical Numeric(18,2)');
+            }
+            const negative = raw.startsWith('-');
+            const [integer, fraction] = (negative ? raw.slice(1) : raw).split('.');
+            const grouped = BigInt(integer).toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');
+            const parts = new Intl.NumberFormat('en-US', { style: 'currency', currency }).formatToParts(negative ? -0 : 0);
+            const integerIndex = parts.findIndex((part) => part.type === 'integer');
+            const fractionIndex = parts.findIndex((part) => part.type === 'fraction');
+            return parts.slice(0, integerIndex).map((part) => part.value).join('') + grouped + '.' + fraction + parts.slice(fractionIndex + 1).map((part) => part.value).join('');
+          };
+          const requireVisibleTextContributors = (element) => {
+            const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+            for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+              if (node.textContent.trim() && !visible(node.parentElement)) {
+                throw new Error('financial semantic text contains a hidden contributor');
+              }
+            }
           };
           const labeledValues = (nodes, labelAttribute) => {
             const entries = nodes.map((value) => {
               const label = value.dataset[labelAttribute];
               if (!label) throw new Error('financial value lacks its semantic label');
               if (!visible(value)) throw new Error('financial value is not visibly rendered');
-              const numeric = Number(value.dataset.rawValue);
-              const independentlyFormatted = new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(numeric);
-              if (!Number.isFinite(numeric) || value.textContent.trim() !== independentlyFormatted) {
+              requireVisibleTextContributors(value);
+              const independentlyFormatted = exactMoney(value.dataset.rawValue);
+              if (value.textContent.trim() !== independentlyFormatted) {
                 throw new Error('visible financial value conflicts with its raw amount and currency');
               }
               return [label, value.dataset.rawValue];
@@ -370,6 +408,7 @@ try {
             if (!accountLabel || !visible(accountLabel)) {
               throw new Error('financial account label is not visibly rendered');
             }
+            requireVisibleTextContributors(accountLabel);
             if (accountLabel.textContent.trim() !== row.dataset.accountCode + ' · ' + row.dataset.accountName) {
               throw new Error('financial account label is bound to the wrong account');
             }

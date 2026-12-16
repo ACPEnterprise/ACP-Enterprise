@@ -1,28 +1,119 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
   accountingAcceptanceChecks,
+  financialExpectationsDigest,
+  formatExactFinancialAmount,
   readCredentialsAfterRuntimeIdentity,
   requireCandidateSha,
+  requireContributingTextVisibility,
   requireExactRenderedPath,
+  requireFinancialVisibility,
   requireRenderedFinancialProjection,
+  requireCanonicalFinancialDecimal,
   requireRuntimeServingIdentity,
   requireVisibleFinancialValue,
 } from "./real-browser-workflow-contract.mjs";
 
 const SHA = "a".repeat(40);
+const CHECKSUM = "b".repeat(64);
+
+function sealedAccountingReceipt() {
+  const sourceManifest = (reportName) => ({
+    checksum: CHECKSUM,
+    ledger_cutoff: "2026-12-16T12:00:00+00:00",
+    as_of_date: "2026-12-16",
+    start_date: reportName === "income_statement" || reportName === "general_ledger" ? "2026-01-01" : null,
+    currency: "USD",
+    accounting_basis: "accrual",
+    scope: { branch_id: "branch-1", scope_label: "Main", includes_company_unassigned: false },
+  });
+  const financial_report_expectations = {
+    trial_balance: {
+      report_name: "trial_balance", currency: "USD",
+      rows: [{ identity: "ar", section: "", account_code: "1100", account_name: "Receivable", fields: { beginning_balance: "0.00", debits: "125.25", credits: "0.00", ending_balance: "125.25" } }],
+      totals: { total_beginning_balance: "0.00", total_debits: "125.25", total_credits: "125.25", total_ending_balance: "0.00" },
+      source_manifest: sourceManifest("trial_balance"),
+    },
+    balance_sheet: {
+      report_name: "balance_sheet", currency: "USD",
+      rows: [{ identity: "ar", section: "assets", account_code: "1100", account_name: "Receivable", fields: { amount: "125.25" } }],
+      totals: { current_earnings: "125.25", total_assets: "125.25", total_liabilities: "0.00", total_equity: "0.00", liabilities_equity_and_current_earnings: "125.25" },
+      source_manifest: sourceManifest("balance_sheet"),
+    },
+    income_statement: {
+      report_name: "income_statement", currency: "USD",
+      rows: [{ identity: "revenue", section: "revenue", account_code: "4000", account_name: "Café Revenue", fields: { amount: "125.25" } }],
+      totals: { total_revenue: "125.25", total_expenses: "0.00", net_income: "125.25" },
+      source_manifest: sourceManifest("income_statement"),
+    },
+    general_ledger: {
+      report_name: "general_ledger", currency: "USD",
+      rows: [{ identity: "line-1", section: "", account_code: "1100", account_name: "Receivable", fields: { debit: "125.25", credit: "0.00", running_balance: "125.25" } }],
+      totals: { ending_balance: "125.25", total_credits: "0.00", total_debits: "125.25" },
+      source_manifest: sourceManifest("general_ledger"),
+    },
+  };
+  const scope = {
+    candidate_sha: SHA, serving_sha: SHA, environment: "preview", company_id: "company-1", branch_id: "branch-1",
+    as_of: "2026-12-16", start_date: "2026-01-01",
+    manifest_checksums: Object.fromEntries(Object.keys(financial_report_expectations).map((name) => [name, CHECKSUM])),
+    ledger_cutoffs: Object.fromEntries(Object.keys(financial_report_expectations).map((name) => [name, "2026-12-16T12:00:00+00:00"])),
+  };
+  return {
+    candidate_sha: SHA, serving_sha: SHA, environment: "preview", company_id: "company-1", branch_id: "branch-1", receivable_account_id: "account-1",
+    statement_checksums: scope.manifest_checksums,
+    financial_report_expectations,
+    financial_report_expectations_seal: {
+      contract: "twelvehats.accounting-financial-expectations-seal/v1",
+      canonicalization: "json-sort-keys-compact-utf8-sha256",
+      ...scope,
+      expectations_digest: financialExpectationsDigest(scope, financial_report_expectations),
+    },
+  };
+}
+
+const RUNTIME_SCOPE = { candidate_sha: SHA, serving_sha: SHA, environment: "preview", company_id: "company-1", branch_id: "branch-1" };
 
 test("accounting checks use the rendered financial-report contract", () => {
-  const financial_report_expectations = Object.fromEntries(
-    ["trial_balance", "balance_sheet", "income_statement", "general_ledger"].map((report_name) => [report_name, { report_name, rows: [], totals: {} }]),
-  );
-  const checks = accountingAcceptanceChecks({ receivable_account_id: "account-1", financial_report_expectations });
+  const checks = accountingAcceptanceChecks(sealedAccountingReceipt(), RUNTIME_SCOPE);
   const ledger = checks.find((item) => item.name === "financial-general-ledger");
   assert.deepEqual(ledger.expected, ["Financial reports", "General Ledger"]);
   assert.equal(
     ledger.path,
-    "/financial-reports?report=general-ledger&account=account-1",
+    "/financial-reports?report=general-ledger&branch=branch-1&account=account-1",
+  );
+});
+
+test("financial expectations require an exact canonical runtime and tenant seal", () => {
+  const original = sealedAccountingReceipt();
+  assert.throws(
+    () => accountingAcceptanceChecks(
+      { ...original, financial_report_expectations_seal: undefined },
+      RUNTIME_SCOPE,
+    ),
+    /lacks sealed financial expectations/,
+  );
+  for (const [field, value] of [
+    ["expectations_digest", "c".repeat(64)],
+    ["company_id", "company-2"],
+    ["branch_id", "branch-2"],
+    ["serving_sha", "c".repeat(40)],
+  ]) {
+    const changed = structuredClone(original);
+    changed.financial_report_expectations_seal[field] = value;
+    assert.throws(
+      () => accountingAcceptanceChecks(changed, RUNTIME_SCOPE),
+      /seal|scope|runtime receipt/,
+    );
+  }
+  const changedChecksum = structuredClone(original);
+  changedChecksum.financial_report_expectations.trial_balance.source_manifest.checksum = "c".repeat(64);
+  assert.throws(
+    () => accountingAcceptanceChecks(changedChecksum, RUNTIME_SCOPE),
+    /checksum binding|canonical seal/,
   );
 });
 
@@ -31,26 +122,26 @@ test("labeled financial rows reject values placed in the wrong account, section,
     {
       report_name: "trial_balance",
       currency: "USD",
-      rows: [{ identity: "ar", section: "", account_code: "1100", account_name: "Receivable", fields: { beginning_balance: "0", debits: "125.25", credits: "0", ending_balance: "125.25" } }],
-      totals: { total_beginning_balance: "0", total_debits: "125.25", total_credits: "0", total_ending_balance: "125.25" },
+      rows: [{ identity: "ar", section: "", account_code: "1100", account_name: "Receivable", fields: { beginning_balance: "0.00", debits: "125.25", credits: "0.00", ending_balance: "125.25" } }],
+      totals: { total_beginning_balance: "0.00", total_debits: "125.25", total_credits: "0.00", total_ending_balance: "125.25" },
     },
     {
       report_name: "balance_sheet",
       currency: "USD",
       rows: [{ identity: "cash", section: "assets", account_code: "1000", account_name: "Cash", fields: { amount: "125.25" } }],
-      totals: { total_assets: "125.25", total_liabilities: "0", total_equity: "0", current_earnings: "125.25", liabilities_equity_and_current_earnings: "125.25" },
+      totals: { total_assets: "125.25", total_liabilities: "0.00", total_equity: "0.00", current_earnings: "125.25", liabilities_equity_and_current_earnings: "125.25" },
     },
     {
       report_name: "income_statement",
       currency: "USD",
       rows: [{ identity: "sales", section: "revenue", account_code: "4000", account_name: "Sales", fields: { amount: "125.25" } }],
-      totals: { total_revenue: "125.25", total_expenses: "0", net_income: "125.25" },
+      totals: { total_revenue: "125.25", total_expenses: "0.00", net_income: "125.25" },
     },
     {
       report_name: "general_ledger",
       currency: "USD",
-      rows: [{ identity: "line-1", section: "", account_code: "1100", account_name: "Receivable", fields: { debit: "125.25", credit: "0", running_balance: "125.25" } }],
-      totals: { total_debits: "125.25", total_credits: "0", ending_balance: "125.25" },
+      rows: [{ identity: "line-1", section: "", account_code: "1100", account_name: "Receivable", fields: { debit: "125.25", credit: "0.00", running_balance: "125.25" } }],
+      totals: { total_debits: "125.25", total_credits: "0.00", ending_balance: "125.25" },
     },
   ];
   for (const expected of cases) {
@@ -103,20 +194,76 @@ test("visible financial values bind raw decimal, currency, and visibility", () =
   );
 });
 
+test("Numeric(18,2) formatting preserves cents beyond Number safe integer", () => {
+  assert.equal(
+    formatExactFinancialAmount("9007199254740992.01", "USD"),
+    "$9,007,199,254,740,992.01",
+  );
+  assert.equal(formatExactFinancialAmount("-125.25", "USD"), "-$125.25");
+  for (const invalid of ["", " 1.00", "1", "1.0", "01.00", "+1.00", "1e2", "-0.00", "10000000000000000.00"]) {
+    assert.throws(
+      () => requireCanonicalFinancialDecimal(invalid),
+      /not canonical Numeric/,
+    );
+  }
+});
+
+test("financial visibility rejects hidden or transparent ancestors", () => {
+  const rect = { width: 10, height: 10 };
+  assert.equal(
+    requireFinancialVisibility(
+      [{ display: "block", visibility: "visible", opacity: "1" }],
+      rect,
+    ),
+    true,
+  );
+  for (const styles of [
+    [{ display: "none", visibility: "visible", opacity: "1" }],
+    [{ display: "block", visibility: "hidden", opacity: "1" }],
+    [{ display: "block", visibility: "visible", opacity: "1" }, { display: "block", visibility: "visible", opacity: "0" }],
+  ]) {
+    assert.throws(
+      () => requireFinancialVisibility(styles, rect),
+      /not visibly rendered/,
+    );
+  }
+  assert.throws(
+    () => requireFinancialVisibility(
+      [{ display: "block", visibility: "visible", opacity: "1" }],
+      { width: 0, height: 10 },
+    ),
+    /not visibly rendered/,
+  );
+});
+
+test("hidden child text cannot contribute to a visible financial value", () => {
+  assert.equal(
+    requireContributingTextVisibility([{ text: "$125.25", visible: true }]),
+    true,
+  );
+  assert.throws(
+    () => requireContributingTextVisibility([
+      { text: "$", visible: true },
+      { text: "125.25", visible: false },
+    ]),
+    /hidden contributor/,
+  );
+});
+
 test("empty projections and missing report totals fail closed", () => {
   const empty = {
     report_name: "income_statement",
     currency: "USD",
     rows: [],
-    totals: { total_revenue: "0", total_expenses: "0", net_income: "0" },
+    totals: { total_revenue: "0.00", total_expenses: "0.00", net_income: "0.00" },
   };
   assert.throws(() => requireRenderedFinancialProjection(empty, empty), /projection is empty/);
   const expected = {
     ...empty,
-    rows: [{ identity: "sales", section: "revenue", account_code: "4000", account_name: "Sales", fields: { amount: "1" } }],
+    rows: [{ identity: "sales", section: "revenue", account_code: "4000", account_name: "Sales", fields: { amount: "1.00" } }],
   };
   assert.throws(
-    () => requireRenderedFinancialProjection(expected, { ...expected, totals: { net_income: "1" } }),
+    () => requireRenderedFinancialProjection(expected, { ...expected, totals: { net_income: "1.00" } }),
     /total labels are incomplete/,
   );
 });
@@ -174,6 +321,17 @@ test("credential bytes are unavailable until exact preview runtime identity pass
     "synthetic@example.test",
   );
   assert.equal(reads, 1);
+});
+
+test("workflow seals accounting runtime scope before reading credentials", () => {
+  const source = readFileSync(
+    new URL("./real-browser-workflow.mjs", import.meta.url),
+    "utf8",
+  );
+  assert.ok(source.indexOf("const accountingChecks =") > source.indexOf("const runtimeIdentity ="));
+  assert.ok(source.indexOf("const accountingChecks =") < source.indexOf("const credentials ="));
+  assert.match(source, /OM2B_EXPECTED_COMPANY_ID/);
+  assert.match(source, /OM2B_EXPECTED_BRANCH_ID/);
 });
 
 test("rendered path must equal the requested scoped path", () => {
