@@ -990,7 +990,7 @@ class WorkdayTimeService:
             approved_entries=facts,
         )
         if (
-            snapshot.snapshot_identity != payroll_input.snapshot_identity
+            snapshot.snapshot_id != payroll_input.snapshot_identity
             or snapshot.snapshot_digest != payroll_input.snapshot_digest
             or snapshot.total_approved_minutes
             != payroll_input.total_approved_minutes
