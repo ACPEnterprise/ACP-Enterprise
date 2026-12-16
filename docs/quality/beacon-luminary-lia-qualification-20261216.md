@@ -14,8 +14,9 @@
   `4f9d2b3395e9186da472f548c3571e3fe3e04f06`,
   `d6581e76bf9f5f059e4820ce0d53a8a75783323e`,
   `944ae673fd54b43b266ec789e04a96dd0f83c974`,
-  `7801644fe2aa66cbf3b921e3850ded24df72be65`
-- Final published implementation head: `7801644fe2aa66cbf3b921e3850ded24df72be65`
+  `7801644fe2aa66cbf3b921e3850ded24df72be65`,
+  `2048ccfb05fd57809a4c6326bfb1e261044488d8`
+- Final published implementation head: `2048ccfb05fd57809a4c6326bfb1e261044488d8`
 - Remote/local state at evidence refresh: `0 / 0`; worktree clean.
 - Coordination snapshot: current protected `48f3911f20f8945f0fc183844363999e6d6c9d00`;
   Laptop Master `origin/integration/laptop-master` at
@@ -70,6 +71,11 @@ The shared sanitizer also requires a non-empty internal path before an action
 can remain available, preventing an explicitly permitted but pathless action
 from reaching Web or Mobile as usable navigation.
 
+Web route buttons and voice-triggered navigation now independently fail closed
+when `required_permission` is absent, even if a response contains a path. This
+keeps malformed or stale client payloads from bypassing the server-owned action
+metadata contract.
+
 ## Qualification evidence
 
 Passed:
@@ -120,6 +126,9 @@ Passed:
 - empty-destination fail-closed correction was statically compiled and covered
   by an added action-metadata regression; Python test execution remains
   unavailable in this checkout.
+- Web LIA/voice navigation regression suite: `3 files / 22 tests passed`;
+  TypeScript, Vite production build, and affected ESLint passed after requiring
+  permission metadata in the client navigation consumer.
 
 The broader suite and the focused Employee-safe contract suite were rerun after
 the latest implementation correction. The final published head is the exact
