@@ -195,3 +195,20 @@ def test_colliding_employee_route_preserves_timekeeping_permission() -> None:
 
     assert authorized[0].available is True
     assert authorized[0].required_permission == "COMPANY_TIMEKEEPING_ADMIN_READ"
+
+
+def test_empty_destination_cannot_be_available_even_with_permission() -> None:
+    authorized = _authorize_navigation(
+        _Context("COMPANY_JOB_READ"),
+        (
+            NavigationSuggestion(
+                label="Open Job",
+                internal_path="",
+                required_permission="COMPANY_JOB_READ",
+                available=True,
+            ),
+        ),
+    )
+
+    assert authorized[0].available is False
+    assert authorized[0].internal_path == ""
