@@ -141,9 +141,9 @@
     },
     {
       "assignment": "OM2B-FINANCIAL-REPORT-EVIDENCE-INTEGRITY-01",
-      "state": "READY_AFTER_BANKING_PORT_WITH_ACCEPTANCE_HARNESS_OBJECT_BLOCKED",
+      "state": "READY_AFTER_BANKING_PORT_WITH_DIVERGENT_ACCEPTANCE_HARNESS_OWNER_ACTIVE",
       "observed_commit": "0efa551cec0fc60c9efceafc0c8879f449ded716",
-      "acceptance_harness_blocker": "Reviewer-observed object 12ac1e03 and scripts/accounting-operational-acceptance.py are absent from designated OM2B SHA 3453653a226ee062de95c5d80f60cddc24c22144 and the local object database; exact authoritative branch/full SHA or object transfer is required before correction",
+      "acceptance_harness_blocker": "The harness is absent from the designated OM2B lane. Reviewer resolved it to divergent active-owner branch work/om2b-moab-accounting-operational-acceptance-01 at d51ff0350b6bba5b95b02573b0809cb1d3e923d0, with 12ac1e03 superseded by f047eddc15960a574b7e0aa6e0ebe6e067dbd02f. No integration authorization exists; avoid parallel edits and await the exact corrected successor.",
       "synthetic_findings": [
         "report manifest checksum does not bind ledger monetary values, account or full scope evidence",
         "empty source digests are accepted",
@@ -206,9 +206,9 @@
       "assignment": "OM2A-HCP-IDENTITY-RECONCILIATION-01",
       "owner": "OM2A",
       "weight": "LIGHT",
-      "status": "PUBLISHED_EXACT_INDEPENDENT_PASS_WITH_UPSTREAM_PARENT_BINDING_FOLLOWUP_IN_PROGRESS",
-      "candidate": "2c298ca4b6af1ff51d252d7ce96fead5bd865f1e",
-      "qualification": "42 focused tests passed in 1.88 seconds; Ruff format, Ruff check, MyPy for three source files and diff check passed; actual 417 UPDATE plus one CREATE builder path passed",
+      "status": "PUBLISHED_IDENTITY_AND_PARENT_CUSTODY_PASS_AWAITING_EXACT_INDEPENDENT_AND_PROTECTED_REVIEW",
+      "candidate": "0e45b3475dcae0027e60c8f5587d832b5267d0f0",
+      "qualification": "2c298ca4: 42 focused tests passed in 1.88 seconds with Ruff, MyPy and diff checks; 0e45b347: 19 focused parent-graph and file-custody tests passed with Ruff, MyPy and diff checks; actual 417 UPDATE plus one CREATE builder path passed",
       "dependencies": [
         "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "sanitized hcp-update-runtime-successor-inventory/v1 for 417 bindings",
