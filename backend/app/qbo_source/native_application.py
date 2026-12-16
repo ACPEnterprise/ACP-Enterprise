@@ -16,6 +16,7 @@ from app.accounting.models import Account, AccountSourceIdentity, PostingSource
 from app.accounts_payable.models import (
     AccountingVendor,
     VendorBill,
+    VendorCredit,
     VendorSourceMapping,
 )
 from app.customer_migration.models import CustomerSourceIdentity
@@ -814,6 +815,25 @@ class QboNativeApplicationService:
                 family,
                 "bill_dependencies_required",
                 "Native bill admission requires an exact Vendor binding and approved account classifications.",
+            )
+        if family == "vendor_credit":
+            credit = await session.scalar(
+                select(VendorCredit).where(
+                    VendorCredit.company_id == company_id,
+                    VendorCredit.source_system.in_(_QBO_SOURCE_SYSTEMS),
+                    VendorCredit.source_identity == envelope.native_id,
+                )
+            )
+            if credit:
+                return _bound(
+                    "ap_vendor_credit",
+                    credit.id,
+                    "exact_qbo_vendor_credit_source_identity",
+                )
+            return _quarantine(
+                family,
+                "vendor_credit_dependencies_required",
+                "Native VendorCredit admission requires exact Vendor and approved account mappings plus fully-unapplied source evidence.",
             )
         if family == "journal_entry":
             posting = await session.scalar(

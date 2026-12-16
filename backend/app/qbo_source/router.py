@@ -87,6 +87,10 @@ from .runtime import (
 from .secrets import SandboxSecretStoreError
 from .source_report import project_aged_receivables, project_profit_and_loss
 from .vendor_admission import QboVendorAdmissionError, qbo_vendor_admission_service
+from .vendor_credit_admission import (
+    QboVendorCreditAdmissionError,
+    qbo_vendor_credit_admission_service,
+)
 
 router = APIRouter(tags=["QBO Sandbox OAuth"])
 _rate_limiter = AuthenticationRateLimiter()
@@ -385,6 +389,12 @@ async def apply_qbo_native_clean_majority(
             authority=authority,
             envelopes=envelopes,
         )
+        vendor_credit_result = await qbo_vendor_credit_admission_service.admit(
+            factory,
+            context=authorization,
+            authority=authority,
+            envelopes=envelopes,
+        )
         result = await qbo_native_application_service.apply_clean_majority(
             factory,
             context=authorization,
@@ -399,6 +409,7 @@ async def apply_qbo_native_clean_majority(
         QboBillAdmissionError,
         QboChartAdmissionError,
         QboVendorAdmissionError,
+        QboVendorCreditAdmissionError,
     ):
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
@@ -456,6 +467,17 @@ async def apply_qbo_native_clean_majority(
                 "replayed": bill_result.replayed,
                 "held": bill_result.held,
                 "authority_digest": bill_result.authority_digest,
+                "posting_authority": "none",
+                "payment_authority": "none",
+            },
+            "vendor_credit_admission": {
+                "authorized": vendor_credit_result.authorized,
+                "processed": vendor_credit_result.processed,
+                "created": vendor_credit_result.created,
+                "replayed": vendor_credit_result.replayed,
+                "held": vendor_credit_result.held,
+                "authority_digest": vendor_credit_result.authority_digest,
+                "application_authority": "none",
                 "posting_authority": "none",
                 "payment_authority": "none",
             },

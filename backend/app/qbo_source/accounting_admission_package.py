@@ -411,6 +411,14 @@ def build_family_admission_plan(
                 "and fully-open balance evidence are required; bills with payment history "
                 "or incomplete dependencies are held independently; no posting is authorized"
             )
+        elif family == "vendor_credit":
+            disposition = "ADMIT_DEPENDENCY_COMPLETE_UNAPPLIED_VENDOR_CREDITS"
+            integrity_rule = (
+                "exact provider, vendor, account, authorized active branch, date, currency, line, total, "
+                "and fully-unapplied balance evidence are required; credits with application history, "
+                "tax or item ambiguity, or incomplete dependencies are held independently; no application, "
+                "posting, payment, or provider write is authorized"
+            )
         elif family in EXACT_BINDING_FAMILIES:
             disposition = "ADMIT_ONLY_EXACT_EXISTING_NATIVE_BINDINGS"
             integrity_rule = "missing exact identity is held independently"
@@ -435,8 +443,9 @@ def build_family_admission_plan(
         "source_record_count": len(envelopes),
         "families": families,
         "safe_admission_definition": (
-            "exact source-backed account, complete Vendor, dependency-complete open Bill, or "
-            "source-to-existing-native binding under current Accounting authority"
+            "exact source-backed account, complete Vendor, dependency-complete open Bill, "
+            "dependency-complete unapplied VendorCredit, or source-to-existing-native binding "
+            "under current Accounting authority"
         ),
         "chart_currency": next(iter(source_currencies), None),
         "accounting_basis": "accrual",
