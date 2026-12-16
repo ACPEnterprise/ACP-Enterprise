@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { exactMoney, sumDecimalMoney } from "./decimalMoney";
+import { exactMoney, isZeroDecimalMoney, sumDecimalMoney } from "./decimalMoney";
 
 describe("decimal money presentation", () => {
   it("sums financial decimals without binary floating-point variance", () => {
@@ -14,5 +14,10 @@ describe("decimal money presentation", () => {
 
   it("rejects malformed values instead of coercing them", () => {
     expect(() => sumDecimalMoney(["NaN"])).toThrow("Invalid decimal money value");
+  });
+
+  it("checks zero without numeric coercion", () => {
+    expect(isZeroDecimalMoney("-0.0000")).toBe(true);
+    expect(isZeroDecimalMoney("0.0001")).toBe(false);
   });
 });

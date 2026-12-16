@@ -5,7 +5,10 @@ from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import pytest
-from app.accounting.banking_operator import BankingOperatorService
+from app.accounting.banking_operator import (
+    BankingOperatorService,
+    canonical_reconciliation_balance,
+)
 from app.accounting.banking_schemas import (
     BankImportConfirmRequest,
     BankImportPreviewRequest,
@@ -215,6 +218,7 @@ def test_cash_flow_contract_preserves_tie_and_incomplete_truth() -> None:
         basis="posted_cash_movement",
         cutoff=date(2026, 10, 31),
         completeness="COMPLETE",
+        currency="USD",
         beginning_cash=Decimal(100),
         operating_activities=CashFlowSection(amount=Decimal(25), journal_ids=()),
         investing_activities=CashFlowSection(amount=Decimal(0), journal_ids=()),
@@ -237,6 +241,64 @@ def test_cash_flow_contract_preserves_tie_and_incomplete_truth() -> None:
         }
     )
     assert partial.tie_status == "UNAVAILABLE"
+
+
+@pytest.mark.asyncio
+async def test_cash_flow_rejects_mixed_bank_account_currencies() -> None:
+    company_id = uuid4()
+    usd = bank_account(company_id, "Synthetic Bank", "USD operating")
+    eur = bank_account(company_id, "Synthetic Bank", "EUR operating")
+    eur.currency = "EUR"
+    session = SimpleNamespace(scalars=AsyncMock(return_value=Rows([usd, eur])))
+    with pytest.raises(AccountingConflict, match="different currencies"):
+        await BankingOperatorService().cash_flow(
+            session,  # type: ignore[arg-type]
+            company_id=company_id,
+            period_start=date(2026, 10, 1),
+            period_end=date(2026, 10, 31),
+            basis="posted_cash_movement",
+        )
+
+
+@pytest.mark.asyncio
+async def test_cash_flow_rejects_journal_currency_outside_account_currency() -> None:
+    company_id = uuid4()
+    account = bank_account(company_id, "Synthetic Bank", "USD operating")
+    journal = SimpleNamespace(currency="EUR", source_type="customer_payment")
+    line = SimpleNamespace(debit=Decimal(10), credit=Decimal(0))
+    session = SimpleNamespace(
+        scalars=AsyncMock(return_value=Rows([account])),
+        execute=AsyncMock(return_value=Rows([(journal, line)])),
+    )
+    with pytest.raises(AccountingConflict, match="journal currency"):
+        await BankingOperatorService().cash_flow(
+            session,  # type: ignore[arg-type]
+            company_id=company_id,
+            period_start=date(2026, 10, 1),
+            period_end=date(2026, 10, 31),
+            basis="posted_cash_movement",
+        )
+
+
+def test_cash_flow_requires_exactly_one_closed_statement_per_account() -> None:
+    company_id = uuid4()
+    first = bank_account(company_id, "Synthetic Bank", "Operating")
+    second = bank_account(company_id, "Synthetic Bank", "Payroll")
+
+    def statement(account_id: UUID, amount: str) -> SimpleNamespace:
+        return SimpleNamespace(
+            bank_account_id=account_id,
+            ending_balance=Decimal(amount),
+        )
+
+    assert canonical_reconciliation_balance(
+        (first, second),
+        (statement(first.id, "100"), statement(second.id, "200")),
+    ) == Decimal(300)
+    assert canonical_reconciliation_balance(
+        (first, second),
+        (statement(first.id, "100"), statement(first.id, "200")),
+    ) is None
 
 
 def test_operator_routes_are_default_deny_and_expose_no_reopen_or_money_movement() -> (

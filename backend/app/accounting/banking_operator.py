@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
@@ -63,6 +63,20 @@ def _digest(value: object) -> str:
 
 def _signed(direction: str, amount: Decimal) -> Decimal:
     return amount if direction == "inflow" else -amount
+
+
+def canonical_reconciliation_balance(
+    accounts: tuple[BankAccount, ...],
+    reconciliations: tuple[BankReconciliation, ...],
+) -> Decimal | None:
+    by_account: dict[UUID, list[BankReconciliation]] = defaultdict(list)
+    for reconciliation in reconciliations:
+        by_account[reconciliation.bank_account_id].append(reconciliation)
+    if not accounts or any(
+        len(by_account.get(account.id, ())) != 1 for account in accounts
+    ):
+        return None
+    return sum((row.ending_balance for row in reconciliations), Decimal(0))
 
 
 @dataclass(frozen=True)
@@ -621,6 +635,12 @@ class BankingOperatorService:
                 )
             ).all()
         )
+        currencies = {account.currency for account in accounts}
+        if len(currencies) > 1:
+            raise AccountingConflict(
+                "Cash Flow cannot aggregate bank accounts with different currencies"
+            )
+        currency = next(iter(currencies), None)
         ledger_ids = tuple(row.ledger_account_id for row in accounts)
         rows = (
             tuple(
@@ -665,6 +685,10 @@ class BankingOperatorService:
             "loan_payment",
         }
         for journal, line in rows:
+            if journal.currency != currency:
+                raise AccountingConflict(
+                    "Cash Flow journal currency does not match bank-account currency"
+                )
             amount = line.debit - line.credit
             if journal.source_type == "bank_transfer":
                 continue
@@ -708,6 +732,7 @@ class BankingOperatorService:
                             BankReconciliation.bank_account_id.in_(
                                 tuple(a.id for a in accounts)
                             ),
+                            BankReconciliation.period_start == period_start,
                             BankReconciliation.period_end == period_end,
                             BankReconciliation.status == "closed",
                         )
@@ -717,11 +742,7 @@ class BankingOperatorService:
             if accounts
             else ()
         )
-        canonical = (
-            sum((row.ending_balance for row in reconciliations), Decimal(0))
-            if len(reconciliations) == len(accounts) and accounts
-            else None
-        )
+        canonical = canonical_reconciliation_balance(accounts, reconciliations)
         difference = ending - canonical if canonical is not None else None
         completeness = (
             "UNAVAILABLE"
@@ -736,6 +757,7 @@ class BankingOperatorService:
             basis=basis,
             cutoff=period_end,
             completeness=completeness,
+            currency=currency,
             beginning_cash=beginning,
             operating_activities=op,
             investing_activities=inv,

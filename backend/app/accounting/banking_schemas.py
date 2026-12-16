@@ -275,6 +275,7 @@ class CashFlowResponse(BaseModel):
     basis: str
     cutoff: date
     completeness: str
+    currency: str | None
     beginning_cash: Decimal
     operating_activities: CashFlowSection
     investing_activities: CashFlowSection

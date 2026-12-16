@@ -30,5 +30,14 @@ export function sumDecimalMoney(values: readonly string[]): string {
 }
 
 export function exactMoney(value: string, currency: string): string {
-  return `${currency} ${sumDecimalMoney([value])}`;
+  const normalized = sumDecimalMoney([value]);
+  const sign = normalized.startsWith("-") ? "-" : "";
+  const unsigned = sign ? normalized.slice(1) : normalized;
+  const [whole, fraction] = unsigned.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${currency} ${sign}${grouped}.${fraction}`;
+}
+
+export function isZeroDecimalMoney(value: string): boolean {
+  return parseDecimal(value).units === 0n;
 }
