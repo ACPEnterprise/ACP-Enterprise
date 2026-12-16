@@ -202,6 +202,7 @@ def _validate_control(
             )
     elif control == "authenticated_browser":
         artifact_count = details.get("artifact_count")
+        artifacts = details.get("artifacts")
         if (
             observation.get("serving_sha") != candidate_sha
             or details.get("authenticated") is not True
@@ -216,6 +217,8 @@ def _validate_control(
             or not isinstance(artifact_count, int)
             or isinstance(artifact_count, bool)
             or artifact_count <= 0
+            or not isinstance(artifacts, list)
+            or len(artifacts) != artifact_count
         ):
             raise QualificationFailure(
                 f"cycle {cycle} browser evidence is not exact and authenticated"
@@ -225,6 +228,27 @@ def _validate_control(
             if not isinstance(item, str) or not DIGEST_RE.fullmatch(item):
                 raise QualificationFailure(
                     f"cycle {cycle} browser artifact evidence is invalid"
+                )
+        if details.get("artifact_digest") != _digest(artifacts):
+            raise QualificationFailure(
+                f"cycle {cycle} browser artifact manifest digest conflicts"
+            )
+        for artifact in artifacts:
+            item = _object(artifact, f"cycle {cycle} browser artifact")
+            name = item.get("name")
+            size = item.get("bytes")
+            artifact_digest = item.get("sha256")
+            if (
+                not isinstance(name, str)
+                or re.fullmatch(r"[A-Za-z0-9._-]+", name) is None
+                or not isinstance(size, int)
+                or isinstance(size, bool)
+                or size <= 0
+                or not isinstance(artifact_digest, str)
+                or not DIGEST_RE.fullmatch(artifact_digest)
+            ):
+                raise QualificationFailure(
+                    f"cycle {cycle} browser artifact metadata is invalid"
                 )
         for field in ("paper_checks_rendered", "pay_statements_rendered"):
             item = details.get(field)

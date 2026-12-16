@@ -153,6 +153,7 @@ class ControlProbeResult:
             paper_checks_rendered = details.get("paper_checks_rendered")
             pay_statements_rendered = details.get("pay_statements_rendered")
             artifact_count = details.get("artifact_count")
+            artifacts = details.get("artifacts")
             if (
                 details.get("authenticated") is not True
                 or details.get("authenticated_api") is not True
@@ -172,11 +173,29 @@ class ControlProbeResult:
                 or not isinstance(artifact_count, int)
                 or isinstance(artifact_count, bool)
                 or artifact_count <= 0
+                or not isinstance(artifacts, list)
+                or len(artifacts) != artifact_count
             ):
                 raise ExecutionFailure(
                     "browser probe lacks authenticated rendered payroll evidence"
                 )
             _sha(str(details.get("artifact_digest")), "browser artifact evidence")
+            if details.get("artifact_digest") != _digest(artifacts):
+                raise ExecutionFailure("browser artifact manifest digest conflicts")
+            for artifact in artifacts:
+                if not isinstance(artifact, dict):
+                    raise ExecutionFailure("browser artifact metadata is invalid")
+                name = artifact.get("name")
+                size = artifact.get("bytes")
+                if (
+                    not isinstance(name, str)
+                    or re.fullmatch(r"[A-Za-z0-9._-]+", name) is None
+                    or not isinstance(size, int)
+                    or isinstance(size, bool)
+                    or size <= 0
+                ):
+                    raise ExecutionFailure("browser artifact metadata is invalid")
+                _sha(str(artifact.get("sha256")), "browser artifact digest")
         if self.control == "restart_persistence":
             before = details.get("before_restart_digest")
             after = details.get("after_restart_digest")

@@ -71,6 +71,13 @@ def control_pass(sequence: int, control: str) -> dict[str, Any]:
             "after_restart_digest": persisted,
         }
     elif control == "authenticated_browser":
+        artifacts = [
+            {
+                "name": f"cycle-{sequence}-payroll",
+                "sha256": digest({"cycle": sequence, "artifact": True}),
+                "bytes": 100,
+            }
+        ]
         details = {
             "authenticated": True,
             "authenticated_api": True,
@@ -83,7 +90,8 @@ def control_pass(sequence: int, control: str) -> dict[str, Any]:
             "paper_checks_rendered": 4,
             "pay_statements_rendered": 4,
             "artifact_count": 1,
-            "artifact_digest": digest({"cycle": sequence, "browser": True}),
+            "artifact_digest": digest(artifacts),
+            "artifacts": artifacts,
         }
     elif control in {"idempotent_replay", "concurrency"}:
         details = replay_details
@@ -667,6 +675,11 @@ def test_cycle_run_identity_rejects_equivalent_spelling() -> None:
             "authenticated_browser",
             lambda item: item["details"].update(paper_checks_rendered=3),
             "population does not tie",
+        ),
+        (
+            "authenticated_browser",
+            lambda item: item["details"]["artifacts"][0].update(bytes=101),
+            "artifact manifest digest conflicts",
         ),
         (
             "concurrency",

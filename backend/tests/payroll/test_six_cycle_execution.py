@@ -230,6 +230,13 @@ class Probe:
         denial = control in {"tenant_isolation", "permission_negative"}
         details: dict[str, object] = {}
         if control == "authenticated_browser":
+            artifacts = [
+                {
+                    "name": f"cycle-{cycle}-payroll",
+                    "sha256": digest({"artifact": cycle}),
+                    "bytes": 100,
+                }
+            ]
             details = {
                 "authenticated": True,
                 "authenticated_api": True,
@@ -242,9 +249,8 @@ class Probe:
                 "paper_checks_rendered": len(BASES),
                 "pay_statements_rendered": len(BASES),
                 "artifact_count": 1,
-                "artifact_digest": digest(
-                    {"control": control, "run_id": run_id, "cycle": cycle}
-                ),
+                "artifact_digest": digest(artifacts),
+                "artifacts": artifacts,
             }
         elif control == "restart_persistence":
             persisted = digest({"run_id": run_id, "cycle": cycle})

@@ -314,6 +314,7 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
             "pay_statements_rendered": observation.get("pay_statements_rendered"),
             "artifact_count": len(artifacts),
             "artifact_digest": digest(artifacts),
+            "artifacts": artifacts,
         }
         return ControlProbeResult(
             control="authenticated_browser",
