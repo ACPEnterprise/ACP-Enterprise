@@ -18,7 +18,14 @@
     "commercial_acceptance": "NOT_CLAIMED",
     "all_county_acceptance": "NOT_CLAIMED"
   },
-  "dependency_pins_unavailable": ["fastapi==0.141.1", "python-multipart==0.0.31", "mypy==1.20.2"],
+  "dependency_resolution": {
+    "verified_runtime_images": {
+      "twelvehats-synthetic-intelligence-84548-backend": {"fastapi": "0.141.1", "python-multipart": "0.0.31", "mypy": null, "pytest": null, "ruff": null},
+      "twelvehats-synthetic-intelligence-71283-backend": {"fastapi": "0.141.1", "python-multipart": "0.0.31", "mypy": null, "pytest": null, "ruff": null}
+    },
+    "development_pins_still_unavailable": ["mypy==1.20.2", "pytest==8.4.2", "ruff==0.16.8"],
+    "no_version_substitution": true
+  },
   "docker": {
     "84548": {"frontend": "running_healthy", "backend": "exited_137", "postgres": "running_healthy", "redis": "running", "lifecycle_action_taken": false, "authorized_to_stop": false},
     "71283": {"frontend": "running_healthy", "backend": "exited_137", "postgres": "running_healthy", "redis": "running", "lifecycle_action_taken": false, "authorized_to_stop": false}

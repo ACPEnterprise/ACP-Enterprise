@@ -55,12 +55,15 @@ qualification environment must provide:
 6. Reviewer confirmation that the browser campaign is allowed and that its
    receipt/artifacts may be retained in the approved evidence location.
 
-The pinned backend environment is currently not available on the configured
-package index or local cache. Required pins include `fastapi==0.141.1`,
-`python-multipart==0.0.31`, and `mypy==1.20.2`; the index exposes lower
-versions and the local pip cache contains no wheels. No version was substituted
-and no qualification claim was weakened. Reviewer/CI must provide the approved
-exact-pin artifact source or cache before backend pytest can be credited.
+The pinned backend environment is only partially available locally. A
+read-only inspection of both existing synthetic backend images verified the
+exact runtime pins `fastapi==0.141.1` and `python-multipart==0.0.31` in each
+image. Neither image contains the development qualification tools `mypy`,
+`pytest`, or `ruff`. The configured package index exposes lower versions for
+the missing pins (`mypy==1.19.1` at most in this environment), and the local
+pip cache contains no wheels. No version was substituted and no qualification
+claim was weakened. Reviewer/CI must provide the approved exact-pin artifact
+source or cache for the development gate before backend pytest can be credited.
 
 When admitted, install only the repository pins:
 
@@ -84,6 +87,15 @@ backend/tests/lia/test_operational_intelligence_program_3.py
 The final list should be resolved by the admitted test collection; the files
 above are the known database-dependent intelligence groups from the prior
 qualification record.
+
+Verified runtime image evidence (read-only, no service was started):
+
+```text
+twelvehats-synthetic-intelligence-84548-backend:
+  fastapi 0.141.1; python-multipart 0.0.31; mypy/pytest/ruff not installed
+twelvehats-synthetic-intelligence-71283-backend:
+  fastapi 0.141.1; python-multipart 0.0.31; mypy/pytest/ruff not installed
+```
 
 ## Authenticated browser qualification
 
