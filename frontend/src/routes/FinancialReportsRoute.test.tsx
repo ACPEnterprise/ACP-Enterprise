@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useFinancialReport } from "../hooks/useFinancialReporting";
 import { FinancialReportsRoute } from "./FinancialReportsRoute";
 
-function renderFinancialReports() {
+function renderFinancialReports(initialEntry = "/financial-reports") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <FinancialReportsRoute />
     </MemoryRouter>,
   );
@@ -130,6 +130,20 @@ describe("FinancialReportsRoute", () => {
       screen.getByText(/not authorized to read financial statements/i),
     ).toBeVisible();
     expect(useFinancialReport).toHaveBeenCalledWith(expect.any(Object), false);
+  });
+
+  it("binds a scoped General Ledger deep link to the native report request", () => {
+    allowed = true;
+    renderFinancialReports(
+      "/financial-reports?report=general-ledger&account=account-1",
+    );
+    expect(vi.mocked(useFinancialReport)).toHaveBeenCalledWith(
+      expect.objectContaining({
+        accountId: "account-1",
+        report: "general-ledger",
+      }),
+      true,
+    );
   });
 
   it("shows scope, cutoff, and independent quality states", () => {

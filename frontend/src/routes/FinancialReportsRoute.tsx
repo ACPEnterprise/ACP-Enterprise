@@ -1,5 +1,5 @@
 import { isAxiosError } from "axios";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useState } from "react";
 
 import {
@@ -63,7 +63,7 @@ function StatementSection({
   currency: string;
 }) {
   return (
-    <section>
+    <section data-financial-section={title.toLowerCase()}>
       <h3 className="mb-2 font-semibold">{title}</h3>
       {rows.length === 0 ? (
         <p className="text-sm text-content-muted">
@@ -73,11 +73,11 @@ function StatementSection({
       <table className="w-full text-sm">
         <tbody>
           {rows.map((row) => (
-            <tr className="border-b border-stroke" key={row.account_id}>
-              <td className="py-2">
+            <tr className="border-b border-stroke" data-account-id={row.account_id} data-account-code={row.code} data-account-name={row.name} key={row.account_id}>
+              <td className="py-2" data-financial-account-label data-formatted-value={`${row.code} · ${row.name}`}>
                 {row.code} · {row.name}
               </td>
-              <td className="py-2 text-right tabular-nums">{formatAmount(row.amount, currency)}</td>
+              <td className="py-2 text-right tabular-nums" data-financial-field="amount" data-raw-value={row.amount} data-formatted-value={formatAmount(row.amount, currency)}>{formatAmount(row.amount, currency)}</td>
             </tr>
           ))}
         </tbody>
@@ -105,17 +105,30 @@ function ReportBody({ report }: { report: FinancialReport }) {
         </thead>
         <tbody>
           {report.rows.map((row) => (
-            <tr className="border-b border-stroke" key={row.account_id}>
-              <td className="py-2">
+            <tr className="border-b border-stroke" data-account-id={row.account_id} data-account-code={row.code} data-account-name={row.name} key={row.account_id}>
+              <td className="py-2" data-financial-account-label data-formatted-value={`${row.code} · ${row.name}`}>
                 {row.code} · {row.name}
               </td>
-              <td>{formatAmount(row.beginning_balance, report.manifest.currency)}</td>
-              <td>{formatAmount(row.debits, report.manifest.currency)}</td>
-              <td>{formatAmount(row.credits, report.manifest.currency)}</td>
-              <td>{formatAmount(row.ending_balance, report.manifest.currency)}</td>
+              <td data-financial-field="beginning_balance" data-raw-value={row.beginning_balance} data-formatted-value={formatAmount(row.beginning_balance, report.manifest.currency)}>{formatAmount(row.beginning_balance, report.manifest.currency)}</td>
+              <td data-financial-field="debits" data-raw-value={row.debits} data-formatted-value={formatAmount(row.debits, report.manifest.currency)}>{formatAmount(row.debits, report.manifest.currency)}</td>
+              <td data-financial-field="credits" data-raw-value={row.credits} data-formatted-value={formatAmount(row.credits, report.manifest.currency)}>{formatAmount(row.credits, report.manifest.currency)}</td>
+              <td data-financial-field="ending_balance" data-raw-value={row.ending_balance} data-formatted-value={formatAmount(row.ending_balance, report.manifest.currency)}>{formatAmount(row.ending_balance, report.manifest.currency)}</td>
             </tr>
           ))}
         </tbody>
+        <tfoot>
+          <tr className="font-semibold">
+            <td>Total</td>
+            {[
+              ["total_beginning_balance", report.total_beginning_balance],
+              ["total_debits", report.total_debits],
+              ["total_credits", report.total_credits],
+              ["total_ending_balance", report.total_ending_balance],
+            ].map(([label, value]) => (
+              <td key={label} data-financial-total={label} data-raw-value={value} data-formatted-value={formatAmount(value, report.manifest.currency)}>{formatAmount(value, report.manifest.currency)}</td>
+            ))}
+          </tr>
+        </tfoot>
       </table>
     );
   }
@@ -128,20 +141,24 @@ function ReportBody({ report }: { report: FinancialReport }) {
           <StatementSection title="Equity" rows={report.equity} currency={report.manifest.currency} />
           <p className="font-semibold">
             Current earnings{" "}
-            <span className="float-right tabular-nums">
+            <span className="float-right tabular-nums" data-financial-total="current_earnings" data-raw-value={report.current_earnings} data-formatted-value={formatAmount(report.current_earnings, report.manifest.currency)}>
               {formatAmount(report.current_earnings, report.manifest.currency)}
             </span>
           </p>
         </div>
         <p className="font-bold">
           Total assets{" "}
-          <span className="float-right tabular-nums">
+          <span className="float-right tabular-nums" data-financial-total="total_assets" data-raw-value={report.total_assets} data-formatted-value={formatAmount(report.total_assets, report.manifest.currency)}>
             {formatAmount(report.total_assets, report.manifest.currency)}
           </span>
         </p>
+        <div className="space-y-1 text-sm">
+          <p>Total liabilities <span className="float-right tabular-nums" data-financial-total="total_liabilities" data-raw-value={report.total_liabilities} data-formatted-value={formatAmount(report.total_liabilities, report.manifest.currency)}>{formatAmount(report.total_liabilities, report.manifest.currency)}</span></p>
+          <p>Total equity <span className="float-right tabular-nums" data-financial-total="total_equity" data-raw-value={report.total_equity} data-formatted-value={formatAmount(report.total_equity, report.manifest.currency)}>{formatAmount(report.total_equity, report.manifest.currency)}</span></p>
+        </div>
         <p className="font-bold">
           Liabilities, equity, and current earnings{" "}
-          <span className="float-right tabular-nums">
+          <span className="float-right tabular-nums" data-financial-total="liabilities_equity_and_current_earnings" data-raw-value={report.liabilities_equity_and_current_earnings} data-formatted-value={formatAmount(report.liabilities_equity_and_current_earnings, report.manifest.currency)}>
             {formatAmount(report.liabilities_equity_and_current_earnings, report.manifest.currency)}
           </span>
         </p>
@@ -155,8 +172,12 @@ function ReportBody({ report }: { report: FinancialReport }) {
         <StatementSection title="Expenses" rows={report.expenses} currency={report.manifest.currency} />
         <p className="font-bold">
           Net income{" "}
-          <span className="float-right tabular-nums">{formatAmount(report.net_income, report.manifest.currency)}</span>
+          <span className="float-right tabular-nums" data-financial-total="net_income" data-raw-value={report.net_income} data-formatted-value={formatAmount(report.net_income, report.manifest.currency)}>{formatAmount(report.net_income, report.manifest.currency)}</span>
         </p>
+        <div className="space-y-1 text-sm">
+          <p>Total revenue <span className="float-right tabular-nums" data-financial-total="total_revenue" data-raw-value={report.total_revenue} data-formatted-value={formatAmount(report.total_revenue, report.manifest.currency)}>{formatAmount(report.total_revenue, report.manifest.currency)}</span></p>
+          <p>Total expenses <span className="float-right tabular-nums" data-financial-total="total_expenses" data-raw-value={report.total_expenses} data-formatted-value={formatAmount(report.total_expenses, report.manifest.currency)}>{formatAmount(report.total_expenses, report.manifest.currency)}</span></p>
+        </div>
       </div>
     );
   }
@@ -178,17 +199,17 @@ function ReportBody({ report }: { report: FinancialReport }) {
       </thead>
       <tbody>
         {ledger.rows.map((row) => (
-          <tr className="border-b border-stroke" key={row.line_id}>
+          <tr className="border-b border-stroke" data-line-id={row.line_id} data-account-code={row.account_code} data-account-name={row.account_name} key={row.line_id}>
             <td className="py-2">{row.effective_date}</td>
-            <td>
+            <td data-financial-account-label data-formatted-value={`${row.account_code} · ${row.account_name}`}>
               {row.account_code} · {row.account_name}
             </td>
             <td>
               {row.source_type} · {row.source_identity}
             </td>
-            <td>{formatAmount(row.debit, report.manifest.currency)}</td>
-            <td>{formatAmount(row.credit, report.manifest.currency)}</td>
-            <td>{formatAmount(row.running_balance, report.manifest.currency)}</td>
+            <td data-financial-field="debit" data-raw-value={row.debit} data-formatted-value={formatAmount(row.debit, report.manifest.currency)}>{formatAmount(row.debit, report.manifest.currency)}</td>
+            <td data-financial-field="credit" data-raw-value={row.credit} data-formatted-value={formatAmount(row.credit, report.manifest.currency)}>{formatAmount(row.credit, report.manifest.currency)}</td>
+            <td data-financial-field="running_balance" data-raw-value={row.running_balance} data-formatted-value={formatAmount(row.running_balance, report.manifest.currency)}>{formatAmount(row.running_balance, report.manifest.currency)}</td>
           </tr>
         ))}
       </tbody>
@@ -197,17 +218,28 @@ function ReportBody({ report }: { report: FinancialReport }) {
 }
 
 export function FinancialReportsRoute() {
+  const [searchParams] = useSearchParams();
+  const requestedReport = searchParams.get("report");
+  const initialReport: ReportName =
+    requestedReport === "trial-balance" ||
+    requestedReport === "balance-sheet" ||
+    requestedReport === "income-statement" ||
+    requestedReport === "general-ledger"
+      ? requestedReport
+      : "trial-balance";
+  const initialAccountId = searchParams.get("account") ?? "";
   const { activeCompany } = useAuth();
   const canRead = useHasPermission("COMPANY_ACCOUNTING_REPORT_READ");
-  const [reportName, setReportName] = useState<ReportName>("trial-balance");
+  const [reportName, setReportName] = useState<ReportName>(initialReport);
   const [startDate, setStartDate] = useState(yearStart);
   const [endDate, setEndDate] = useState(today);
   const [branchId, setBranchId] = useState("");
   const [request, setRequest] = useState({
-    report: reportName,
+    report: initialReport,
     startDate,
     endDate,
     branchId: "",
+    accountId: initialAccountId,
   });
   const invalidPeriod = !endDate || Boolean(startDate && startDate > endDate);
   const report = useFinancialReport(request, canRead);
@@ -282,6 +314,7 @@ export function FinancialReportsRoute() {
                   startDate,
                   endDate,
                   branchId,
+                  accountId: reportName === "general-ledger" ? initialAccountId : "",
                 });
               }}
             >
@@ -348,7 +381,7 @@ export function FinancialReportsRoute() {
             </Alert>
           )
         ) : report.data ? (
-          <Card>
+          <Card data-financial-report={report.data.manifest.report_name}>
             <CardHeader>
               <CardTitle>
                 {reportLabel(report.data.manifest.report_name)}

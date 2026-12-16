@@ -126,6 +126,7 @@ export interface ReportRequest {
   startDate: string;
   endDate: string;
   branchId?: string;
+  accountId?: string;
 }
 
 export async function getFinancialReport(
@@ -138,6 +139,9 @@ export async function getFinancialReport(
       ? { start_date: request.startDate, end_date: request.endDate }
       : { as_of: request.endDate }),
     ...(request.branchId ? { branch_id: request.branchId } : {}),
+    ...(request.report === "general-ledger" && request.accountId
+      ? { account_id: request.accountId }
+      : {}),
   };
   return (
     await apiClient.get<FinancialReport>(

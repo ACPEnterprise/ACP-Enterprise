@@ -6,8 +6,10 @@ import { join } from "node:path";
 import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
 import {
   accountingAcceptanceChecks,
+  readCredentialsAfterRuntimeIdentity,
   requireCandidateSha,
   requireExactRenderedPath,
+  requireRenderedFinancialProjection,
   requireRuntimeServingIdentity,
 } from "./real-browser-workflow-contract.mjs";
 
@@ -16,11 +18,6 @@ if (!baseUrl || !credentialPath || !receiptPath || !outputPath) {
   throw new Error("usage: node real-browser-workflow.mjs BASE_URL CREDENTIALS RECEIPT OUTPUT [PHASE]");
 }
 
-if ((statSync(credentialPath).mode & 0o077) !== 0) {
-  throw new Error("credential file must not be accessible by group or other users (mode 0600 required)");
-}
-
-const credentials = JSON.parse(readFileSync(credentialPath, "utf8"));
 const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
 const artifactDirectory = `${outputPath}.artifacts`;
 mkdirSync(artifactDirectory, { recursive: true, mode: 0o700 });
@@ -138,6 +135,11 @@ try {
       };
     })()`),
   ));
+  const credentials = readCredentialsAfterRuntimeIdentity(
+    runtimeIdentity,
+    credentialPath,
+    { read: readFileSync, stat: statSync },
+  );
   await eventually(async () => {
     const ready = await evaluate("Boolean(document.querySelector('#login-email') && document.querySelector('#login-password'))");
     if (!ready) throw new Error("login form unavailable");
@@ -332,12 +334,50 @@ try {
       }
       return text;
     }, check.name === "qbo-historical-accounting" ? 60_000 : 20_000);
+    let financialProjection = null;
+    if (check.financialExpectation) {
+      financialProjection = requireRenderedFinancialProjection(
+        check.financialExpectation,
+        await evaluate(`(() => {
+          const root = document.querySelector('[data-financial-report]');
+          if (!root) return null;
+          const labeledValues = (nodes, labelAttribute) => {
+            const entries = nodes.map((value) => {
+              const label = value.dataset[labelAttribute];
+              if (!label) throw new Error('financial value lacks its semantic label');
+              if (value.textContent.trim() !== value.dataset.formattedValue) {
+                throw new Error('visible financial value conflicts with its raw labeled value');
+              }
+              return [label, value.dataset.rawValue];
+            });
+            if (new Set(entries.map(([label]) => label)).size !== entries.length) {
+              throw new Error('financial projection contains duplicate labels');
+            }
+            return Object.fromEntries(entries);
+          };
+          const rowElements = [...root.querySelectorAll('tr[data-account-id], tr[data-line-id]')];
+          const rows = rowElements.map((row) => ({
+              identity: row.dataset.accountId || row.dataset.lineId || '',
+              section: row.closest('[data-financial-section]')?.dataset.financialSection || '',
+              account_code: row.dataset.accountCode || '',
+              account_name: row.dataset.accountName || '',
+              fields: labeledValues([...row.querySelectorAll('[data-financial-field]')], 'financialField'),
+            }));
+          const rowLabels = rows.map((row) => row.section + ':' + row.identity);
+          if (new Set(rowLabels).size !== rowLabels.length) {
+            throw new Error('financial projection contains duplicate labeled rows');
+          }
+          const totals = labeledValues([...root.querySelectorAll('[data-financial-total]')], 'financialTotal');
+          return { report_name: root.dataset.financialReport, rows, totals };
+        })()`),
+      );
+    }
     const location = requireExactRenderedPath(
       check.path,
       await evaluate("location.pathname + location.search"),
     );
     artifacts.push(await screenshot(`${phase}-${check.name}`));
-    results.push({ name: check.name, requested_path: check.path, rendered_path: location, expected_text: check.expected, text_length: body.length, status: "PASS" });
+    results.push({ name: check.name, requested_path: check.path, rendered_path: location, expected_text: check.expected, financial_projection: financialProjection ? { report_name: financialProjection.report_name, row_count: financialProjection.rows.length, total_labels: Object.keys(financialProjection.totals) } : null, text_length: body.length, status: "PASS" });
   }
   const output = {
     schema: "twelvehats.om2b.real-browser-workflow.v1",

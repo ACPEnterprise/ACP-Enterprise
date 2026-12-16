@@ -3,27 +3,68 @@ import test from "node:test";
 
 import {
   accountingAcceptanceChecks,
+  readCredentialsAfterRuntimeIdentity,
   requireCandidateSha,
   requireExactRenderedPath,
+  requireRenderedFinancialProjection,
   requireRuntimeServingIdentity,
 } from "./real-browser-workflow-contract.mjs";
 
 const SHA = "a".repeat(40);
 
 test("accounting checks use the rendered financial-report contract", () => {
-  const checks = accountingAcceptanceChecks({ receivable_account_id: "account-1" });
-  const ledger = checks.find((item) => item.name === "account-scoped-general-ledger");
-  assert.deepEqual(ledger.expected, [
-    "Financial reports",
-    "General Ledger",
-    "Account drilldown is active",
-    "Synthetic receivable",
-    "USD 125.25",
-  ]);
+  const financial_report_expectations = Object.fromEntries(
+    ["trial_balance", "balance_sheet", "income_statement", "general_ledger"].map((report_name) => [report_name, { report_name, rows: [], totals: {} }]),
+  );
+  const checks = accountingAcceptanceChecks({ receivable_account_id: "account-1", financial_report_expectations });
+  const ledger = checks.find((item) => item.name === "financial-general-ledger");
+  assert.deepEqual(ledger.expected, ["Financial reports", "General Ledger"]);
   assert.equal(
     ledger.path,
     "/financial-reports?report=general-ledger&account=account-1",
   );
+});
+
+test("labeled financial rows reject values placed in the wrong account, section, or field", () => {
+  const cases = [
+    {
+      report_name: "trial_balance",
+      rows: [{ identity: "ar", section: "", account_code: "1100", account_name: "Receivable", fields: { debits: "125.25", credits: "0" } }],
+      totals: {},
+    },
+    {
+      report_name: "balance_sheet",
+      rows: [{ identity: "cash", section: "assets", account_code: "1000", account_name: "Cash", fields: { amount: "125.25" } }],
+      totals: { total_assets: "125.25" },
+    },
+    {
+      report_name: "income_statement",
+      rows: [{ identity: "sales", section: "revenue", account_code: "4000", account_name: "Sales", fields: { amount: "125.25" } }],
+      totals: { net_income: "125.25" },
+    },
+    {
+      report_name: "general_ledger",
+      rows: [{ identity: "line-1", section: "", account_code: "1100", account_name: "Receivable", fields: { debit: "125.25", credit: "0", running_balance: "125.25" } }],
+      totals: {},
+    },
+  ];
+  for (const expected of cases) {
+    assert.equal(requireRenderedFinancialProjection(expected, expected).report_name, expected.report_name);
+    assert.throws(
+      () => requireRenderedFinancialProjection(expected, {
+        ...expected,
+        rows: expected.rows.map((row) => ({ ...row, section: row.section === "assets" ? "liabilities" : "wrong-section" })),
+      }),
+      /does not match its labeled receipt/,
+    );
+    assert.throws(
+      () => requireRenderedFinancialProjection(expected, {
+        ...expected,
+        rows: expected.rows.map((row) => ({ ...row, account_name: "Wrong account" })),
+      }),
+      /does not match its labeled receipt/,
+    );
+  }
 });
 
 const IDENTITY = {
@@ -54,6 +95,31 @@ test("candidate, preview marker, and health identity must be exact and equal", (
     () => requireRuntimeServingIdentity(SHA, { ...IDENTITY, healthSha: "b".repeat(40) }),
     /does not match the health preflight SHA/,
   );
+});
+
+test("credential bytes are unavailable until exact preview runtime identity passes", () => {
+  let reads = 0;
+  const io = {
+    stat: () => ({ mode: 0o100600 }),
+    read: () => {
+      reads += 1;
+      return JSON.stringify({ email: "synthetic@example.test", password: "synthetic" });
+    },
+  };
+  assert.throws(
+    () => readCredentialsAfterRuntimeIdentity(null, "/private/credentials", io),
+    /cannot be read before/,
+  );
+  assert.equal(reads, 0);
+  assert.equal(
+    readCredentialsAfterRuntimeIdentity(
+      { environment: "preview", servingSha: SHA },
+      "/private/credentials",
+      io,
+    ).email,
+    "synthetic@example.test",
+  );
+  assert.equal(reads, 1);
 });
 
 test("rendered path must equal the requested scoped path", () => {
