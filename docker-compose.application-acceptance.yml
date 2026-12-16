@@ -151,6 +151,7 @@ networks:
   # internal bridge mode prevents the published port from being reachable on
   # the supported Docker Desktop runtime.
   acceptance:
+    internal: true
 
 volumes:
   acceptance-postgres:

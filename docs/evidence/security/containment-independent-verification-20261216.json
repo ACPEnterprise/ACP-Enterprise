@@ -52,9 +52,9 @@
   "origin_binding_status": "PARTIAL_FAIL_CLOSED_LEGACY_RUNTIME_NOT_RETAINED",
   "disposable_compose_isolation": {
     "compose_file": "docker-compose.application-acceptance.yml",
-    "compose_file_sha256": "a7360a8b550685d97abd052096cd8d83b89e99900924f4036fcd6cfd9da8e94c",
+    "compose_file_sha256": "4e2a037ab1bfb34b82b92e703ed805682cbe7cf7ffa0a13b5d69994a394daa22",
     "database_storage": "per-project named acceptance-postgres volume",
-    "network": "per-project internal acceptance network",
+    "network": "per-project Docker internal acceptance network (Compose internal=true)",
     "authentication_store": "runtime-local PostgreSQL; no external identity store configured",
     "token_signing": "disposable runtime environment variables",
     "destruction_basis": "project teardown removes application, database, Redis, network and custody volumes"
