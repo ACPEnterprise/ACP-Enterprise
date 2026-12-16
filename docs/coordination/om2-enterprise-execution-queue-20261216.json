@@ -67,6 +67,12 @@
       "sealed": "f77e3e09457efcbf6d42137be1af43be6ad0adbea8eab2c12ca320730fd96901",
       "later_acquisition": "a8d7c94592e52470a288b9b30c865b2b2c112090a40b489930e937654a15d8cd"
     },
+    "owner_csv_control": {
+      "sha256": "62e9e91c32a979d501f0ba9f812cb8b065c50783fe821874a65b911855923d4a",
+      "distinct_numeric_customer_ids": 5464,
+      "column_count": 450,
+      "state": "LOCAL_CSV_VERIFIED_ARCHIVE_CONTAINER_HASH_NOT_INDEPENDENTLY_VERIFIED"
+    },
     "controls_requiring_record_level_disposition": [
       "43 of 43 unlisted customer identities have sealed detail overlap but are not thereby admitted or crosswalked",
       "40 distinct job parent customer IDs and 7 distinct estimate parent customer IDs are outside the listed customer population",
@@ -82,6 +88,20 @@
     ]
   },
   "open_required_baseline_corrections": [
+    {
+      "assignment": "OM2A-HCP-MEDIA-BODY-CUSTODY-02",
+      "state": "HELD_FOR_REQUIRED_BASELINE_AND_PROTECTED_CUSTODY",
+      "observed_commit": "f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e",
+      "synthetic_findings": [
+        "resumed media checkpoint reports recovered metadata and identical plan digest when the output body is absent, matching, changed with the same size or truncated"
+      ],
+      "required_acceptance": [
+        "resume reopens every claimed body without following symlinks and recomputes exact byte count and SHA-256",
+        "absent or mismatched body is held or safely re-retrieved under explicit GET-only authority and never reported recovered",
+        "receipt distinguishes metadata plan, downloaded body, locally reverified body and unavailable custody",
+        "all 621 references and 3,088,372,246 declared bytes reconcile before any custody-complete claim"
+      ]
+    },
     {
       "assignment": "OM2B-FINANCIAL-REPORT-EVIDENCE-INTEGRITY-01",
       "state": "HELD_FOR_REQUIRED_BASELINE",

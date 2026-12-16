@@ -26,6 +26,12 @@ The reviewer receipt seals aggregate reviewer evidence, not record-level
 exceptions. It proves neither native admission nor authoritative relationship
 closure.
 
+The reconstructed owner CSV was verified locally as 5,464 distinct numeric
+Customer IDs across 450 columns with SHA-256
+`62e9e91c32a979d501f0ba9f812cb8b065c50783fe821874a65b911855923d4a`.
+The containing archive hash was not independently verified, so this proves the
+local CSV control only, not complete archive custody.
+
 Financial deltas are preserved only in original integer source units: 4,308
 shared Payment IDs retain amount/status/Invoice parent while 62 new Payments add
 8,721,761 units; 12 identified Refunds are unchanged while 18 unlinked Refunds
@@ -103,3 +109,18 @@ No record may be admitted from these aggregates. Missing source identity remains
 held; source-backed read paths stay available; no provider write, database
 mutation, financial posting, deployment, credential transfer or name/address
 inference is authorized.
+
+## Media body verification gate
+
+The correction at `f57bc162` binds checkpoint metadata and byte counts into the
+plan, but an independent offline CLI probe proved that resume does not reopen and
+rehash the local artifact. An absent body, correct body, same-size changed body
+and truncated body all reported one recovered item, nine bytes and the same plan
+digest from the unchanged checkpoint.
+
+Therefore checkpoint metadata is planning evidence only. Before a resumed item
+may be `RECOVERED`, the authorized successor must open the expected non-symlink
+artifact, stream its bytes, recompute size and SHA-256 and compare both to the
+checkpoint. Missing or mismatched bodies remain held or may be re-retrieved only
+under explicit GET-only authority. Receipts must distinguish downloaded,
+locally-reverified, metadata-only and unavailable-custody dispositions.
