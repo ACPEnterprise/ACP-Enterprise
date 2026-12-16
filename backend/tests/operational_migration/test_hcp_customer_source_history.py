@@ -2214,3 +2214,45 @@ def test_custody_reads_only_requested_bodies(tmp_path: Path, monkeypatch) -> Non
         root, custody, attachment_id="unknown", expected_company_id="company-1",
     ) is None
     assert not opened
+
+
+@pytest.mark.parametrize("key", ["branch_id", "provider_company_id"])
+@pytest.mark.parametrize("change", ["missing", "different"])
+def test_foreign_or_unscoped_custody_fails_before_body_access(
+    tmp_path: Path, key: str, change: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.operational_migration import hcp_customer_source_history as history
+
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    _bind_company(root)
+    path = root / "acquisition-package-manifest.json"
+    scope = {"branch_id": "branch-1", "provider_company_id": "provider-1"}
+    path.write_text(json.dumps({**json.loads(path.read_bytes()), **scope}))
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    manifest = _sealed_custody_manifest([{
+        "source_id": "attachment-1", "job_id": "job-1", "customer_id": "customer-1",
+        "artifact": "body.bin", "status": "RECOVERED", "size_bytes": 1,
+        "content_sha256": hashlib.sha256(b"x").hexdigest(),
+    }], company_id="company-1")
+    manifest.pop("digest")
+    manifest.update(scope)
+    if change == "missing":
+        manifest.pop(key)
+    else:
+        manifest[key] = "other"
+    manifest["digest"] = hashlib.sha256(
+        json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(history, "verified_attachment_path", lambda *_: pytest.fail("body read"))
+    with pytest.raises(HcpCustomerSourceHistoryError, match=key):
+        project_customer_source_history(
+            root, source_customer_id="customer-1", attachment_root=custody,
+            expected_company_id="company-1",
+        )
+    with pytest.raises(HcpCustomerSourceHistoryError, match=key):
+        verified_source_attachment(
+            root, custody, attachment_id="attachment-1", expected_company_id="company-1",
+        )

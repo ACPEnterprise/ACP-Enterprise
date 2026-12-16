@@ -196,6 +196,10 @@ def test_bridges_original_custody_without_urls_and_reverifies_offline(
     references = json.loads(
         (args.output / "approved-media-get-references.json").read_text()
     )
+    custody = json.loads((args.output / "media" / "attachment-custody-manifest.json").read_bytes())
+    for field in ("company_id", "branch_id", "provider_company_id", "mode",
+                  "bridge_authority_digest", "application_sha"):
+        assert custody[field] == references[field]
     assert references["attachments"][0]["source_updated_at"] is None
 
 

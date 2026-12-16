@@ -121,6 +121,7 @@ def test_receipt_requires_reference_and_byte_controls_for_complete_custody(
         json.dumps(
             {
                 "contract": "hcp-media-recovery-checkpoint/v1",
+                "company_id": "company-1",
                 "recovered": [
                     {
                         "source_attachment_id": evidence.source_attachment_id,
@@ -350,6 +351,8 @@ def test_unavailable_orphan_checkpoint_body_blocks_complete_custody(
     assert receipt["counts"]["recovered"] == 1
     assert receipt["custody"]["metadata_only_unavailable_count"] == 1
     assert receipt["custody"]["custody_complete"] is False
+    manifest = json.loads((output / "attachment-custody-manifest.json").read_text())
+    assert manifest["custody_complete"] is False
 
 
 def test_reference_without_checkpoint_has_explicit_unavailable_disposition(
@@ -691,3 +694,20 @@ def test_download_failure_never_deletes_foreign_partial(
 
     assert foreign_partial.read_bytes() == b"foreign-progress"
     assert list(tmp_path.glob(f".{target.name}.*.partial")) == []
+
+
+@pytest.mark.parametrize("key", ["company_id", "branch_id", "provider_company_id"])
+def test_checkpoint_scope_cannot_be_added_changed_or_stripped(key: str) -> None:
+    module = _load_script()
+    scope = {"company_id": "co", "branch_id": "br", "provider_company_id": "provider"}
+    assert module._validate_checkpoint_scope(None, scope) == scope
+    assert module._validate_checkpoint_scope(scope, scope) == scope
+    missing = dict(scope)
+    missing.pop(key)
+    for checkpoint, references in (
+        (missing, scope), (scope, missing), (scope, {**scope, key: "other"}),
+    ):
+        with pytest.raises(ValueError, match=key):
+            module._validate_checkpoint_scope(checkpoint, references)
+    with pytest.raises(ValueError, match="bridge_authority_digest"):
+        module._validate_checkpoint_scope({**scope, "bridge_authority_digest": "a" * 64}, scope)

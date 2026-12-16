@@ -102,30 +102,34 @@ def _checkpoint(value: object) -> tuple[CheckpointMedia, ...]:
     return tuple(CheckpointMedia(**row) for row in value["recovered"])
 
 
+_SCOPE_FIELDS = (
+    "bridge_authority_digest", "company_id", "branch_id",
+    "provider_company_id", "application_sha", "mode",
+)
+
+
 def _validate_checkpoint_scope(
     checkpoint: object, reference_manifest: object
-) -> dict[str, str] | None:
-    """Require bridge-generated checkpoints to retain their full authority scope."""
+) -> dict[str, str]:
+    """Bind new checkpoints and reject scope changes in either direction."""
     if not isinstance(reference_manifest, dict):
         raise TypeError("reference manifest is invalid")
-    bridge_digest = reference_manifest.get("bridge_authority_digest")
-    if bridge_digest is None:
-        return None
-    if not isinstance(checkpoint, dict):
+    if checkpoint is not None and not isinstance(checkpoint, dict):
         raise TypeError("checkpoint is invalid")
-    fields = (
-        "bridge_authority_digest",
-        "company_id",
-        "branch_id",
-        "provider_company_id",
-        "application_sha",
-        "mode",
-    )
+    if "bridge_authority_digest" in reference_manifest:
+        if checkpoint is None:
+            raise ValueError("bridge-generated references require a scoped checkpoint")
+        fields = _SCOPE_FIELDS
+    else:
+        fields = tuple(
+            key for key in _SCOPE_FIELDS
+            if key in reference_manifest or (checkpoint is not None and key in checkpoint)
+        )
     scope: dict[str, str] = {}
     for field in fields:
         expected = reference_manifest.get(field)
-        actual = checkpoint.get(field)
-        if not isinstance(expected, str) or not expected or actual != expected:
+        actual = checkpoint.get(field) if checkpoint is not None else expected
+        if not isinstance(expected, str) or not expected.strip() or actual != expected:
             raise ValueError(f"media checkpoint {field} mismatch")
         scope[field] = expected
     return scope
@@ -363,10 +367,13 @@ def _custody_manifest(
         and expected_declared_bytes is not None
         and expected_reference_count == len(references) == len(recovered)
         and expected_declared_bytes == recovered_bytes
+        and set(dispositions_by_id) == set(references_by_id)
+        and all(row["disposition"] in {LOCALLY_REVERIFIED, DOWNLOADED} for row in dispositions)
     )
     canonical = {
         "attachments": attachments,
         "company_id": company_id,
+        **{key: reference_manifest[key] for key in _SCOPE_FIELDS if key in reference_manifest},
         "conflicts": [],
         "contract": "hcp-attachment-custody-manifest/v1",
         "count": len(attachments),
@@ -469,13 +476,7 @@ def main() -> int:
     if args.checkpoint.is_symlink():
         raise ValueError("media checkpoint cannot be a symlink")
     checkpoint_value = _load(args.checkpoint) if args.checkpoint.exists() else None
-    checkpoint_scope = (
-        _validate_checkpoint_scope(checkpoint_value, reference_manifest)
-        if checkpoint_value is not None
-        else None
-    )
-    if reference_manifest.get("bridge_authority_digest") is not None and checkpoint_value is None:
-        raise ValueError("bridge-generated references require a scoped checkpoint")
+    checkpoint_scope = _validate_checkpoint_scope(checkpoint_value, reference_manifest)
     checkpoint_metadata = _checkpoint(checkpoint_value) if checkpoint_value is not None else ()
     _ensure_output_directory(args.output)
     recovered, custody_dispositions = _reverify_checkpoint(
@@ -554,8 +555,7 @@ def main() -> int:
                     )
                 ],
             }
-            if checkpoint_scope is not None:
-                checkpoint_payload.update(checkpoint_scope)
+            checkpoint_payload.update(checkpoint_scope)
             _write_private(args.checkpoint, checkpoint_payload)
         recovered, final_dispositions = _reverify_checkpoint(
             args.output, tuple(current.values()), reference_digests

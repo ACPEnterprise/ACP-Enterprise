@@ -1521,6 +1521,7 @@ def _validated_attachment_index(
     attachment_root: Path | None,
     jobs_by_id: Mapping[str, Mapping[str, Any]],
     *,
+    source_manifest: Mapping[str, Any],
     requested_jobs: set[str] | None = None,
     requested_id: str | None = None,
     expected_company_id: str | None = None,
@@ -1549,6 +1550,16 @@ def _validated_attachment_index(
         )
         if is_custody_manifest:
             _validate_custody_manifest(value)
+            for key in ("branch_id", "provider_company_id"):
+                if key in source_manifest or key in value:
+                    scope = value.get(key)
+                    if not isinstance(scope, str) or not scope.strip() or scope != source_manifest.get(key):
+                        raise HcpCustomerSourceHistoryError(f"attachment_{key}_mismatch")
+            if value.get("mode") == "SYNTHETIC_QUALIFICATION":
+                from app.core.config import settings
+
+                if settings.environment != "test":
+                    raise HcpCustomerSourceHistoryError("synthetic_attachment_custody")
         if (
             expected_company_id is not None
             and (is_custody_manifest or company_id is not None)
@@ -1786,6 +1797,7 @@ def verified_source_attachment(
         root,
         attachment_root,
         jobs_by_id,
+        source_manifest=manifest,
         requested_id=attachment_id,
         expected_company_id=expected_company_id,
     )
@@ -2042,6 +2054,7 @@ def project_customer_source_history(
         root,
         attachment_root,
         indexed_jobs,
+        source_manifest=manifest,
         requested_jobs={str(job["id"]) for job in jobs},
         expected_company_id=expected_company_id,
     )
