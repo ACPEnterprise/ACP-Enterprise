@@ -436,10 +436,15 @@ def _money(value: object, label: str) -> Decimal:
     if isinstance(value, bool):
         raise QboUnappliedReceiptAdmissionError(f"source_{label}_is_invalid")
     try:
-        result = Decimal(str(value)).quantize(Decimal("0.01"))
+        parsed = Decimal(str(value))
+        result = parsed.quantize(Decimal("0.01"))
     except (InvalidOperation, ValueError) as error:
         raise QboUnappliedReceiptAdmissionError(f"source_{label}_is_invalid") from error
-    if not result.is_finite():
+    if (
+        not result.is_finite()
+        or parsed != result
+        or abs(result) >= Decimal(10000000000000000)
+    ):
         raise QboUnappliedReceiptAdmissionError(f"source_{label}_is_invalid")
     return result
 

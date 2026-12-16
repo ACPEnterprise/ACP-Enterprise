@@ -141,6 +141,17 @@ def test_complete_unapplied_payment_preserves_source_economics_only() -> None:
         ({"CustomerRef": {}}, "not_fully_unapplied"),
         ({"TxnDate": "2026-12-01"}, "not_fully_unapplied"),
         ({"Id": "conflict"}, "provider_identity_conflicts"),
+        (
+            {"TotalAmt": "125.501", "UnappliedAmt": "125.501"},
+            "payment_total_is_invalid",
+        ),
+        (
+            {
+                "TotalAmt": "10000000000000000.00",
+                "UnappliedAmt": "10000000000000000.00",
+            },
+            "payment_total_is_invalid",
+        ),
         ({"LinkedTxn": [{"TxnId": "invoice-1"}]}, "invoice_applications"),
         ({"Line": [{"LinkedTxn": [{"TxnId": "invoice-1"}]}]}, "invoice_applications"),
     ),
