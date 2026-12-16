@@ -250,15 +250,63 @@ function EstimateDetails({ estimate, history, provenance }: { readonly estimate:
   );
 }
 
-function RecoveredAttachment({
+const ATTACHMENT_ROUTE = "/api/v1/migration/source-history/attachments/";
+
+function validAttachmentViewUrl(viewUrl: string, sourceId: string) {
+  try {
+    const origin = globalThis.location?.origin;
+    if (!origin) return false;
+    const parsed = new URL(viewUrl, origin);
+    if (
+      parsed.origin !== origin
+      || parsed.search
+      || parsed.hash
+      || !parsed.pathname.startsWith(ATTACHMENT_ROUTE)
+    ) return false;
+    const encodedId = parsed.pathname.slice(ATTACHMENT_ROUTE.length);
+    return Boolean(encodedId)
+      && !encodedId.includes("/")
+      && decodeURIComponent(encodedId) === sourceId;
+  } catch {
+    return false;
+  }
+}
+
+export function RecoveredAttachment({
   attachment,
+  scopeIdentity,
 }: {
   readonly attachment: HcpCustomerSourceHistory["jobs"][number]["attachments"][number];
+  readonly scopeIdentity: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
-  const [objectUrl, setObjectUrl] = useState<string | null>(null);
-  const [error, setError] = useState(false);
+  const [loaded, setLoaded] = useState<{ version: string; objectUrl: string } | null>(null);
+  const [failedVersion, setFailedVersion] = useState<string | null>(null);
+  const version = JSON.stringify({
+    scopeIdentity,
+    sourceId: attachment.source_id,
+    viewUrl: attachment.view_url,
+    contentSha256: attachment.content_sha256,
+    sizeBytes: attachment.size_bytes,
+    status: attachment.status,
+    bodyAvailable: attachment.body_available,
+    conflictReason: attachment.conflict_reason,
+  });
+  const expectedDigest = attachment.content_sha256;
+  const expectedSize = attachment.size_bytes;
+  const validEvidence = attachment.body_available
+    && !attachment.conflict_reason
+    && attachment.status === "RECOVERED"
+    && Boolean(attachment.view_url)
+    && validAttachmentViewUrl(attachment.view_url ?? "", attachment.source_id)
+    && typeof expectedDigest === "string"
+    && /^[0-9a-f]{64}$/.test(expectedDigest)
+    && typeof expectedSize === "number"
+    && Number.isSafeInteger(expectedSize)
+    && expectedSize >= 0;
+  const objectUrl = loaded?.version === version ? loaded.objectUrl : null;
+  const error = !validEvidence || failedVersion === version;
 
   useEffect(() => {
     const node = host.current;
@@ -274,23 +322,47 @@ function RecoveredAttachment({
   }, [attachment.view_url]);
 
   useEffect(() => {
-    if (!visible || !attachment.view_url || objectUrl) return;
+    if (!visible || !attachment.view_url) return;
+    if (!validEvidence || typeof expectedDigest !== "string" || typeof expectedSize !== "number") return;
     let disposed = false;
+    let createdObjectUrl: string | null = null;
     void apiClient.get<Blob>(attachment.view_url, { responseType: "blob" })
-      .then((response) => {
-        if (!disposed) setObjectUrl(URL.createObjectURL(response.data));
+      .then(async (response) => {
+        const body = response.data;
+        if (body.size !== expectedSize || !globalThis.crypto?.subtle) {
+          throw new Error("Recovered media body does not match source evidence");
+        }
+        const digestBuffer = await globalThis.crypto.subtle.digest("SHA-256", await body.arrayBuffer());
+        const actualDigest = Array.from(new Uint8Array(digestBuffer))
+          .map((value) => value.toString(16).padStart(2, "0"))
+          .join("");
+        if (actualDigest !== expectedDigest) {
+          throw new Error("Recovered media body does not match source evidence");
+        }
+        if (disposed) return;
+        createdObjectUrl = URL.createObjectURL(body);
+        if (disposed) {
+          URL.revokeObjectURL(createdObjectUrl);
+          createdObjectUrl = null;
+          return;
+        }
+        setLoaded({ version, objectUrl: createdObjectUrl });
       })
       .catch(() => {
-        if (!disposed) setError(true);
+        if (!disposed) setFailedVersion(version);
       });
     return () => {
       disposed = true;
+      if (createdObjectUrl) URL.revokeObjectURL(createdObjectUrl);
     };
-  }, [attachment.view_url, objectUrl, visible]);
-
-  useEffect(() => () => {
-    if (objectUrl) URL.revokeObjectURL(objectUrl);
-  }, [objectUrl]);
+  }, [
+    attachment.view_url,
+    expectedDigest,
+    expectedSize,
+    validEvidence,
+    version,
+    visible,
+  ]);
 
   const image = attachment.file_type?.startsWith("image/");
   return (
@@ -475,7 +547,7 @@ export function HcpHistoryDetails({
                 </details>
                 <details open className="rounded-lg border border-stroke p-3">
                   <summary className="cursor-pointer font-medium">Photographs and documents</summary>
-                  {attachments.length > 0 ? <div className="mt-2 grid gap-3 sm:grid-cols-2">{attachments.map((attachment) => attachment.body_available && attachment.view_url ? <RecoveredAttachment attachment={attachment} key={attachment.source_id} /> : <div className="min-w-0 rounded-lg border border-stroke bg-surface-subtle p-2" key={attachment.source_id}><span className="block text-sm">{attachment.file_name ?? attachment.source_id} · {attachment.status ?? "Unavailable"}</span>{attachment.conflict_reason && <span className="text-xs text-content-muted"> · {attachment.conflict_reason}</span>}</div>)}</div> : <p className="mt-1 text-sm text-content-muted">No photographs or documents are present in source evidence.</p>}
+                  {attachments.length > 0 ? <div className="mt-2 grid gap-3 sm:grid-cols-2">{attachments.map((attachment) => attachment.body_available && attachment.view_url ? <RecoveredAttachment attachment={attachment} scopeIdentity={`${history.source_manifest_sha256}:${history.source_customer_id}:${job.source_id}`} key={attachment.source_id} /> : <div className="min-w-0 rounded-lg border border-stroke bg-surface-subtle p-2" key={attachment.source_id}><span className="block text-sm">{attachment.file_name ?? attachment.source_id} · {attachment.status ?? "Unavailable"}</span>{attachment.conflict_reason && <span className="text-xs text-content-muted"> · {attachment.conflict_reason}</span>}</div>)}</div> : <p className="mt-1 text-sm text-content-muted">No photographs or documents are present in source evidence.</p>}
                 </details>
               </div>
             </article>

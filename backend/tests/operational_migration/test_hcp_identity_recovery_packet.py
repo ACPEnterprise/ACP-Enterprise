@@ -89,6 +89,7 @@ def test_builds_complete_candidate_bound_package_and_propagates_holds() -> None:
             "PROVABLE_NATIVE_SUCCESSOR_BINDING",
             domain="job",
             native_id="native-6",
+            legacy_identity_id="legacy-6",
             parent_native_ids=[{"domain": "customer", "native_id": str(UUID(int=2))}],
         ),
     ]
@@ -629,8 +630,20 @@ def test_inventory_rejects_swapped_native_and_duplicate_legacy_identity() -> Non
         )
 
 
-def test_builder_end_to_end_accepts_exact_417_update_manifest(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("legacy_identity_id", "accepted"),
+    (
+        (str(UUID(int=1000)), True),
+        (None, False),
+        ("", False),
+    ),
+    ids=("canonical-legacy", "null-legacy", "empty-legacy"),
+)
+def test_builder_end_to_end_requires_legacy_for_provable_417_update_manifest(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    legacy_identity_id: str | None,
+    accepted: bool,
 ) -> None:
     records = tuple(
         OverlayRecord(
@@ -681,11 +694,17 @@ def test_builder_end_to_end_accepts_exact_417_update_manifest(
 
     inventory_rows = []
     for index, record in enumerate(records[:417], start=1):
+        disposition = (
+            "PROVABLE_NATIVE_SUCCESSOR_BINDING"
+            if index == 1
+            else "BINDING_ALREADY_PRESENT"
+        )
         row = _row(
             record.source_id,
-            "BINDING_ALREADY_PRESENT",
+            disposition,
             domain=record.domain,
             native_id=str(UUID(int=index)),
+            legacy_identity_id=legacy_identity_id if index == 1 else None,
         )
         row["predecessor_source_digest"] = record.prior_source_digest
         if record.domain == "service_location":
@@ -720,6 +739,17 @@ def test_builder_end_to_end_accepts_exact_417_update_manifest(
             str(output),
         ],
     )
+
+    if not accepted:
+        with pytest.raises(
+            ValueError,
+            match=(
+                "provable native successor binding requires a canonical legacy identity"
+            ),
+        ):
+            main()
+        assert not output.exists()
+        return
 
     assert main() == 0
     result = json.loads(output.read_text())

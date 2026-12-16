@@ -256,6 +256,13 @@ def build_recovery_package(
             if prior_legacy_owner is not None and prior_legacy_owner != key:
                 raise ValueError("legacy identity is claimed by multiple source rows")
             legacy_owners[raw_legacy_id] = key
+        if (
+            disposition == "PROVABLE_NATIVE_SUCCESSOR_BINDING"
+            and not raw_legacy_id
+        ):
+            raise ValueError(
+                "provable native successor binding requires a canonical legacy identity"
+            )
         if classification == EXACT and not native_id:
             raise ValueError("exact binding requires an existing native target")
         if native_id:
