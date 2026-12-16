@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T21:12:32Z",
+  "generated_at": "2026-12-16T21:28:35Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "93c1ce912fb4aafc14c9ab3a57e3c8e2046021feed804d4c201e70b9bf69a0a6",
@@ -95,6 +95,7 @@
     },
     "laptop_verification_handoff": {
       "candidate": "5d199a7f70ebd12cd8dcd877ec025177ba239be8",
+      "current_successor": "b659d2f536595f775d48b6e0c98f3d6845f2fc9b",
       "archive_name": "All-County-Laptop-Verification-f14a1b74.zip",
       "archive_sha256": "90b599c170b8f060c7de6cdf6a7bc03eb50e88b904e90e41b39a57f2745299c6",
       "entrypoint": "README455.md",
@@ -242,8 +243,8 @@
       "owner": "OM2A",
       "weight": "LIGHT",
       "status": "PUBLISHED_CUMULATIVE_HISTORY_AND_CUSTODY_SUCCESSOR_AWAITING_PROTECTED_SCOPE_BINDING_AND_REVIEW",
-      "candidate": "5d199a7f70ebd12cd8dcd877ec025177ba239be8",
-      "qualification": "The cumulative HCP successor binds company-scoped sealed pages, customer/job/location/appointment/payment/refund relationships, exact financial-readiness evidence, tenant/session query isolation and one validated media display/serve custody index. Focused backend and shared-view tests pass. Protected scope binding, runtime successor evidence, actual media bodies and authenticated review remain pending.",
+      "candidate": "b659d2f536595f775d48b6e0c98f3d6845f2fc9b",
+      "qualification": "The cumulative HCP successor binds company-scoped sealed pages, customer/job/location/appointment/payment/refund relationships, exact financial-readiness evidence, tenant/session query isolation and one validated media display/serve custody index. It additionally preserves exact invoice line identity with distinct source amount, invoiced amount and source total evidence, and exposes sealed earlier changed or prior-only job versions with explicit cutoff provenance while safely holding moved-parent versions. 83 focused backend tests, 16 shared-view tests, TypeScript build, Ruff and diff checks pass. Protected scope binding, runtime successor evidence, actual media bodies, exact protected readback and authenticated review remain pending.",
       "dependencies": [
         "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "Laptop Master approved immutable company and branch scope binding for sealed source manifest f77e3e09457efcbf6d42137be1af43be6ad0adbea8eab2c12ca320730fd96901 and later manifest a8d7c94592e52470a288b9b30c865b2b2c112090a40b489930e937654a15d8cd; provider tenant identifiers are not substitutes for ACP company or branch identity",
