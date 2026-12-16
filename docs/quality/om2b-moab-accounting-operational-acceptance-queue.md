@@ -22,10 +22,10 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 1 | Chart-to-General-Ledger traceability | The Accounting link supplied report and account query parameters, but the report route discarded them | The rendered report opens General Ledger with the selected account filter; API request retains account, Branch, and date scope across reload and browser navigation | COMPLETE — focused UI/API reload regression, lint, and production build PASS |
 | 1A | Journal approval separation | Approval incorrectly depended on journal-post authority and the UI reused the posting flag | Finance approval requires `COMPANY_ACCOUNTING_FINANCE_APPROVE`; posting remains independently gated by `COMPANY_ACCOUNTING_JOURNAL_POST` | COMPLETE — backend dependency and rendered-control regressions PASS |
 | 2 | Native GL and financial statements | The synthetic authenticated API harness posts a journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance | Authenticated rendered browser qualification and independent reviewer reproduction | IN PROGRESS |
-| 2A | Financial-report evidence integrity | Successor `545e3654c62b91edfbe1cae286e91f6f1fc31c5d` binds complete line economics, account and Branch scope, unique journal/line identity and ordinal, approval/correlation, matched PostingSource evidence, descriptions, source and reversal provenance; malformed digests, header drift, source replay and non-inverse reversals fail closed | Repository-backed Company/Branch replay and independent authenticated rendered report reproduction | IN PROGRESS — 13 focused integrity and report service/API regressions PASS |
+| 2A | Financial-report evidence integrity | Successor `85a6506b463bbefb0ba1fdb64272603da06300d4` binds complete line economics, rendered account identity and name, account and Branch scope, unique journal/line identity and ordinal, explicit immutable line-version proof, approval/correlation, matched PostingSource evidence, descriptions, source and reversal provenance; malformed digests, header drift, source replay and non-inverse reversals fail closed | Repository-backed Company/Branch replay and independent authenticated rendered report reproduction | IN PROGRESS — 14 focused integrity and report service/API regressions PASS |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
 | 4 | Accounts payable | Repeatable authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, aging, vendor-credit application, and separately authorized synthetic disbursement-evidence application with zero external money movement; operator UI exposes bill create/submit/approve, credit application, and evidence-only settlement application | Rendered browser receipt and independent reviewer reproduction (never payment release) | IN PROGRESS |
-| 5 | Banking synchronization and reconciliation | Successor `0948b91dc0c1ecf066010b4f419ad23246564269` retains OFX/QFX institution, account, currency, original period, ledger balance/as-of and raw-source digest; persists the original statement scope independently of transaction dates; validates exact replay and complete governed membership; and blocks legacy imports without original scope from reconciliation | Authenticated rendered browser receipt; independent exact-candidate reproduction; authorized protected statement comparison | QUALIFIED LOCALLY / PROTECTED ACCEPTANCE OPEN — 71 focused backend and 17 frontend controls, Ruff, diff checks and production build PASS; no provider, posting, money movement or protected action |
+| 5 | Banking synchronization and reconciliation | Successor `9133c583e7db8b5b79b3693cc3ac73dff46e7a87` retains OFX/QFX institution, account, currency, original period, opening/ledger balances and raw-source digest; persists original statement scope independently of transaction and custody timestamps; validates exact replay and complete governed membership; and blocks legacy imports without original scope from reconciliation | Authenticated rendered browser receipt; independent exact-candidate reproduction; authorized protected statement comparison | QUALIFIED LOCALLY / PROTECTED ACCEPTANCE OPEN — 72 focused backend and 17 frontend controls, Ruff, diff checks and production build PASS; no provider, posting, money movement or protected action |
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, and zero-variance physical count | Rendered browser receipt and accounting-posting preview tie | IN PROGRESS |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
@@ -83,7 +83,8 @@ must reconcile the selected set against complete governed account, period and
 statement membership, with explicit dispositions for permitted exclusions,
 before banking can advance.
 
-Banking successor `0948b91dc0c1ecf066010b4f419ad23246564269` closes the remaining source-period gap for
+Banking successors `0948b91dc0c1ecf066010b4f419ad23246564269` and
+`9133c583e7db8b5b79b3693cc3ac73dff46e7a87` close the remaining source-period gap for
 OFX/QFX. It admits only complete single-statement provenance, retains the
 declared start/end and ledger balance/as-of independently of transaction dates,
 and binds that evidence through preview, confirmation, replay and both
@@ -94,6 +95,10 @@ reconciliation-ready because they do not prove original statement coverage.
 CSV retains its explicit operator period because the format does not natively
 provide a statement boundary. Authenticated rendered and protected-statement
 comparison remain open and are not inferred from these synthetic controls.
+The successor also compares any persisted statement opening balance to the
+authoritative prior close or configured account opening and makes identical
+re-acquisition replay-stable by excluding custody timestamps from statement
+semantics. Custody times remain in the exact confirmation preview digest.
 
 ## Protected source controls that must not be hidden
 
@@ -131,8 +136,8 @@ comparison remain open and are not inferred from these synthetic controls.
   supplied substitutes. Sixty-seven focused admission, projection and snapshot
   policy tests plus Ruff pass. Protected packet reproduction and record-level
   accountant decisions remain external gates.
-- Financial-report integrity successor
-  `545e3654c62b91edfbe1cae286e91f6f1fc31c5d` changes both ledger cutoff and
+- Financial-report integrity successors through
+  `85a6506b463bbefb0ba1fdb64272603da06300d4` change both ledger cutoff and
   report checksum when monetary values, account classification, posting rule,
   approval or correlation provenance changes. Every line repeats a consistent
   journal header; source identities and SHA-256 evidence are nonempty and
@@ -142,8 +147,11 @@ comparison remain open and are not inferred from these synthetic controls.
   and bound line content is the complete version representation. A reversal is
   accepted only once, against a non-reversal predecessor, with native reversal
   source identity and the exact economic inverse by Account and Branch.
-  Duplicate line identities or ordinals fail closed, descriptions are bound,
-  and the repository rejects any mismatch between Journal and PostingSource
+  Duplicate line identities or ordinals fail closed, descriptions and rendered
+  account names are bound. Because JournalLine has no independent version
+  column, `ledger-line-evidence/v1` explicitly seals immutable line identity,
+  ordinal, journal version and the complete rendered/economic evidence as the
+  line-version proof. The repository rejects any mismatch between Journal and PostingSource
   system, type, identity, digest or posting-rule evidence.
 - The combined banking, QBO admission, payroll-accounting dependency and
   financial-reporting focused suite passes 117 tests. The complete frontend
@@ -181,13 +189,13 @@ comparison remain open and are not inferred from these synthetic controls.
   journals, and it reports a canonical bank balance only when exactly one
   closed statement covers every active account for the requested full period.
   No conversion rate is inferred and no banking action is executed.
-- Banking provenance successor `0948b91dc0c1ecf066010b4f419ad23246564269` rejects absent or contradictory
+- Banking provenance successors through `9133c583e7db8b5b79b3693cc3ac73dff46e7a87` reject absent or contradictory
   OFX/QFX currency, institution, account, period, ledger balance and as-of
   evidence; rejects transactions outside the declared period; and persists a
   compact versioned statement binding containing the preview digest, original
   dates and exact balances. Preview and preparation consume that persisted
   scope rather than deriving authority from minimum/maximum transaction dates.
-  Seventy-one backend controls, 17 frontend controls, Ruff, diff checks and the
+  Seventy-two backend controls, 17 frontend controls, Ruff, diff checks and the
   2,746-module production build pass. This is isolated technical qualification,
   not bank activation or actual All County statement acceptance.
 - Accounts Payable now exposes authorized vendor and bill readback, ordered
