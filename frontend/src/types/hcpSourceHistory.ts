@@ -227,6 +227,9 @@ export type HcpCustomerSourceHistory = {
       authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY";
     } | null;
     options: Array<{
+      status?: string | null;
+      approval_status?: string | null;
+      approval_status_updated_at?: string | null;
       source_id: string;
       name: string | null;
       amount_cents: number | null;
@@ -237,6 +240,15 @@ export type HcpCustomerSourceHistory = {
       }>;
     }>;
     authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY";
+  }>;
+  earlier_estimate_versions?: Array<{
+    source_id: string;
+    source_customer_id: string;
+    source_cutoff: string;
+    original_source_manifest_sha256: string;
+    source_body_sha256: string;
+    disposition: "EARLIER_CHANGED_VERSION" | "HELD_PARENT_CHANGED";
+    estimate?: HcpCustomerSourceHistory["estimates"][number];
   }>;
   earlier_invoice_versions?: Array<{
     source_id: string;

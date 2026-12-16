@@ -306,7 +306,10 @@ function EstimateDetails({ estimate, history, provenance }: { readonly estimate:
       <p className="text-sm"><strong>{estimate.number ? `Estimate ${estimate.number}` : "Estimate number unavailable"}</strong> · {estimate.status ?? "Status unavailable"}</p>
       <p className="mt-1 text-xs text-content-muted">{provenance} · Original source ID: {estimate.source_id}</p>
       <p className="mt-1 text-sm">Service location: {estimateLocation}</p>
-      {estimate.options.length > 0 ? <ul className="mt-1 space-y-2 text-sm">{estimate.options.map((option) => <li key={option.source_id}>{option.name ?? "Line item description unavailable"} · {money(option.amount_cents)}{(option.notes ?? []).length > 0 && <ul className="ml-4 mt-1 space-y-1">{(option.notes ?? []).map((note, index) => <li key={`${estimate.source_id}:${option.source_id}:${note.source_id ?? index}`}><span className="font-medium">Source-backed option note:</span> {note.content}<span className="block break-all text-xs text-content-muted">Estimate {estimate.source_id} · Option {option.source_id} · Note {note.source_id ?? "source identity unavailable"} · {note.authority}</span></li>)}</ul>}</li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No estimate options are present in source evidence.</p>}
+      {estimate.options.length > 0 ? <ul className="mt-1 space-y-2 text-sm">{estimate.options.map((option) => <li key={option.source_id}>{option.name ?? "Line item description unavailable"} · {money(option.amount_cents)}
+        {option.status && <span className="block">Option status {option.status}</span>}
+        {option.approval_status && <span className="block">Approval {option.approval_status}{option.approval_status_updated_at && <> · {dateValue(option.approval_status_updated_at)}</>}</span>}
+        {(option.notes ?? []).length > 0 && <ul className="ml-4 mt-1 space-y-1">{(option.notes ?? []).map((note, index) => <li key={`${estimate.source_id}:${option.source_id}:${note.source_id ?? index}`}><span className="font-medium">Source-backed option note:</span> {note.content}<span className="block break-all text-xs text-content-muted">Estimate {estimate.source_id} · Option {option.source_id} · Note {note.source_id ?? "source identity unavailable"} · {note.authority}</span></li>)}</ul>}</li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No estimate options are present in source evidence.</p>}
     </div>
   );
 }
@@ -494,6 +497,9 @@ export function HcpHistoryDetails({
   const jobs = [...history.jobs].sort((left, right) =>
     jobDate(right).localeCompare(jobDate(left)),
   );
+  const priorEstimates = history.earlier_estimate_versions?.filter(
+    (version) => version.source_customer_id === history.source_customer_id,
+  );
   const priorInvoices = history.earlier_invoice_versions?.filter(
     (version) => version.source_customer_id === history.source_customer_id,
   );
@@ -602,6 +608,21 @@ export function HcpHistoryDetails({
         </div>
       )}
 
+      {!!priorEstimates?.length && (
+        <section aria-label="Earlier estimate versions" className="mt-4 rounded-lg border border-stroke p-3">
+          <h4 className="font-semibold">Earlier estimate versions</h4>
+          {priorEstimates.map((version) => {
+            const estimate = version.estimate;
+            const linked = version.disposition === "EARLIER_CHANGED_VERSION"
+              && estimate?.source_id === version.source_id
+              && estimate.source_customer_id === history.source_customer_id
+              && history.estimates.some((row) => row.source_id === version.source_id && row.source_customer_id === history.source_customer_id);
+            return linked && estimate
+              ? <EstimateDetails key={version.source_id} estimate={estimate} history={history} provenance={`Earlier snapshot as of ${version.source_cutoff}`} />
+              : <p key={version.source_id}>Estimate {version.source_id} held for customer verification.</p>;
+          })}
+        </section>
+      )}
       {!!priorInvoices?.length && (
         <section aria-label="Earlier invoice versions" className="mt-4 rounded-lg border border-stroke p-3">
           <h4 className="font-semibold">Earlier invoice versions</h4>

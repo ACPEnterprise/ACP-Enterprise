@@ -27,8 +27,13 @@ EXPECTED = {
     "invoices": 5854,
     "current_visit_parents": 374,
     "current_visits": 478,
-    "earlier_customers": 43,
+    "earlier_customers": 44,
+    "earlier_listed": 5253,
+    "earlier_unlisted_details": 43,
     "earlier_jobs": 5801,
+    "earlier_estimates": 1307,
+    "changed_estimates": 47,
+    "held_estimate_parents": 1,
     "earlier_visit_parents": 3030,
     "earlier_visits": 3219,
     "failed_direct": 908,
@@ -107,6 +112,25 @@ def scope_authority(path: Path, pin: str) -> dict[str, Any]:
     return authority
 
 
+def estimate_signature(row: dict[str, Any]) -> tuple:
+    options = {}
+    for option in row.get("options") or []:
+        key = option["id"]
+        require(key and key not in options, "duplicate option")
+        notes = {}
+        for note in option.get("notes") or []:
+            require(note["id"] and note["id"] not in notes, "duplicate option note")
+            notes[note["id"]] = note["content"]
+        options[key] = (
+            option.get("name"),
+            option.get("total_amount"),
+            option.get("status"),
+            option.get("approval_status"),
+            notes,
+        )
+    return (row.get("work_status"), options)
+
+
 def stage(
     old: Path,
     current: Path,
@@ -141,6 +165,7 @@ def stage(
     listed: set[str] = set()
     parents: set[str] = set()
     current_jobs: set[str] = set()
+    estimates: dict[str, tuple[str, str, tuple]] = {}
     owners: dict[str, str] = {}
     invoices: dict[str, tuple[str, str]] = {}
     unresolved: list[dict[str, str]] = []
@@ -170,6 +195,12 @@ def stage(
                     providers.add(row["company_id"])
                 if family in ("jobs", "estimates"):
                     parents.add(row["customer"]["id"])
+                if family == "estimates":
+                    estimates[key] = (
+                        row["customer"]["id"],
+                        sha(encode(row)),
+                        estimate_signature(row),
+                    )
                 if family == "jobs":
                     owners[key] = row["customer"]["id"]
                 if family == "invoices":
@@ -267,7 +298,36 @@ def stage(
             }
         )
     require(not outstanding, "missing prior customer")
+    counts["earlier_unlisted_details"] = len(customer_entries)
+    earlier_listed = set()
+    for n, pin in enumerate(collection["collections"]["customers"]["page_sha256s"], 1):
+        page, _ = read(old / f"raw/customers/page-{n:04d}.json", pin)
+        for row in page["customers"]:
+            customer_id = row["id"]
+            require(
+                customer_id and customer_id not in earlier_listed,
+                "earlier listed customer identity",
+            )
+            earlier_listed.add(customer_id)
+            providers.add(row["company_id"])
+            if customer_id in listed or customer_id in parents:
+                continue
+            digest = sha(customer_id.encode())
+            name = digest + ".json"
+            customer_entries.append(
+                {
+                    "source_customer_id": customer_id,
+                    "source_customer_id_sha256": digest,
+                    "file": name,
+                    "original_page_sha256": pin,
+                    "response_sha256": emit(
+                        "raw/earlier-customer-snapshots/" + name, encode(row)
+                    ),
+                }
+            )
+    counts["earlier_listed"] = len(earlier_listed)
     counts["earlier_customers"] = len(customer_entries)
+    directory = listed | parents | earlier_listed
 
     jobs = {}
     for n, pin in enumerate(collection["collections"]["jobs"]["page_sha256s"], 1):
@@ -275,7 +335,9 @@ def stage(
         for row in page["jobs"]:
             job_id, customer_id = row["id"], row["customer"]["id"]
             key = sha(job_id.encode())
-            require(key not in jobs and customer_id, "earlier job identity")
+            require(
+                key not in jobs and customer_id in directory, "earlier job identity"
+            )
             providers.add(row["company_id"])
             name = key + ".json"
             jobs[key] = {
@@ -288,6 +350,30 @@ def stage(
             }
     counts["earlier_jobs"] = len(jobs)
     require(len(providers) == 1 and all(providers), "provider mismatch")
+    prior_estimates = []
+    seen_estimates: set[str] = set()
+    for n, pin in enumerate(collection["collections"]["estimates"]["page_sha256s"], 1):
+        page, _ = read(old / f"raw/estimates/page-{n:04d}.json", pin)
+        for row in page["estimates"]:
+            key = row["id"]
+            require(
+                key in estimates
+                and key not in seen_estimates
+                and row["company_id"] in providers,
+                "earlier estimate membership",
+            )
+            seen_estimates.add(key)
+            current_owner, current_pin, signature = estimates[key]
+            owner = row["customer"]["id"]
+            require(owner in directory, "unresolved earlier estimate owner")
+            if owner != current_owner:
+                counts["held_estimate_parents"] += 1
+            elif signature != estimate_signature(row):
+                counts["changed_estimates"] += 1
+            else:
+                continue
+            prior_estimates.append({"row": row, "current_sha256": current_pin})
+    counts["earlier_estimates"] = len(seen_estimates)
     versions = []
     seen_invoices: set[str] = set()
     for n, pin in enumerate(collection["collections"]["invoices"]["page_sha256s"], 1):
@@ -401,6 +487,18 @@ def stage(
         original_source_manifest_sha256=CURRENT,
         application_sha=authority["application_sha"],
         authority_digest=sha(encode(authority)),
+    )
+    active["earlier_estimate_index_sha256"] = emit(
+        "reconciliation/earlier-estimates.json",
+        encode(
+            {
+                **scope,
+                "contract": "hcp-earlier-estimates/v1",
+                "original_source_manifest_sha256": EARLIER,
+                "acquisition_cutoff": cutoff,
+                "entries": prior_estimates,
+            }
+        ),
     )
     active["earlier_invoice_index_sha256"] = emit(
         "reconciliation/earlier-invoices.json",

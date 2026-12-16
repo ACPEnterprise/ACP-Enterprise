@@ -49,7 +49,37 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             ]
         },
     )
-    job_page = put(old / "raw/jobs/page-0001.json", {"jobs": jobs})
+    prior_owner = {**listed, "id": "previous", "display_name": "Previous owner"}
+    prior_jobs = [*jobs[:2], {**jobs[2], "customer": prior_owner}]
+    job_page = put(old / "raw/jobs/page-0001.json", {"jobs": prior_jobs})
+    customer_page = put(
+        old / "raw/customers/page-0001.json", {"customers": [listed, prior_owner]}
+    )
+    estimate_page = put(
+        old / "raw/estimates/page-0001.json",
+        {
+            "estimates": [
+                {
+                    "id": "est",
+                    "customer": listed,
+                    "company_id": "provider",
+                    "options": [
+                        {
+                            "id": "o",
+                            "status": "pending",
+                            "notes": [{"id": "n", "content": "Original terms"}],
+                        }
+                    ],
+                },
+                {
+                    "id": "other",
+                    "customer": prior_owner,
+                    "company_id": "provider",
+                    "options": [{"id": "old", "name": "Previous private scope"}],
+                },
+            ]
+        },
+    )
     invoice_page = put(
         old / "raw/invoices/page-0001.json",
         {
@@ -72,6 +102,8 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         {
             "acquisition_completed_at": "2026-01-01T00:00:00Z",
             "collections": {
+                "customers": {"page_sha256s": [customer_page]},
+                "estimates": {"page_sha256s": [estimate_page]},
                 "invoices": {"page_sha256s": [invoice_page]},
                 "jobs": {"page_sha256s": [job_page]},
             },
@@ -114,7 +146,13 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     for family, rows in (
         ("customers", [listed]),
         ("jobs", jobs),
-        ("estimates", [{"id": "est", "customer": listed, "company_id": "provider"}]),
+        (
+            "estimates",
+            [
+                {"id": key, "customer": listed, "company_id": "provider"}
+                for key in ("est", "other")
+            ],
+        ),
         ("invoices", [{"id": "invoice", "job_id": "one"}]),
     ):
         digest = put(current / f"raw/{family}/page-0001.json", {family: rows})
@@ -164,13 +202,18 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         "EXPECTED",
         {
             "customers": 1,
-            "estimates": 1,
+            "estimates": 2,
+            "earlier_estimates": 2,
+            "changed_estimates": 1,
+            "held_estimate_parents": 1,
             "invoices": 1,
             "jobs": 3,
             "earlier_jobs": 3,
             "earlier_invoices": 1,
             "changed_invoices": 1,
-            "earlier_customers": 1,
+            "earlier_customers": 2,
+            "earlier_listed": 2,
+            "earlier_unlisted_details": 1,
             "current_visit_parents": 1,
             "earlier_visit_parents": 1,
             "current_visits": 1,
@@ -222,7 +265,25 @@ def test_stage_replays_earlier_records_and_keeps_failure_separate(
     assert len(known["invoices"]) == 1 and not known["invoices"][0]["payments"]
     assert known["appointments"][0]["source_id"] == "current"
     assert known["earlier_appointment_versions"][0]["source_id"] == "prior"
-    assert known["held_appointment_attempts"][0]["source_job_id"] == "three"
+    (version,) = known["earlier_estimate_versions"]
+    assert version["estimate"]["options"][0]["notes"][0]["content"] == "Original terms"
+    assert "Previous private scope" not in json.dumps(known)
+    previous = project_customer_source_history(
+        out, source_customer_id="previous", expected_company_id=company
+    )
+    assert previous["historical_contact"] is None
+    assert previous["held_appointment_attempts"][0]["source_job_id"] == "three"
+    (held_version,) = previous["earlier_estimate_versions"]
+    assert (
+        held_version["disposition"] == "HELD_PARENT_CHANGED"
+        and "estimate" not in held_version
+    )
+    assert (
+        search_customer_source_history(
+            out, query="Previous owner", expected_company_id=company
+        )["match_count"]
+        == 1
+    )
     assert all(
         path.stat().st_mode & 0o077 == 0 for path in out.rglob("*") if path.is_file()
     )

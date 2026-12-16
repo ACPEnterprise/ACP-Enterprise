@@ -88,6 +88,11 @@ describe("HistoricalCustomerSearch", () => {
       isError: false,
       data: sourceId ? {
         source_customer_id: sourceId,
+        earlier_estimate_versions: [
+          { source_id: "estimate-2", source_customer_id: sourceId, source_cutoff: "2025-01-01T00:00:00Z", disposition: "EARLIER_CHANGED_VERSION",
+            estimate: { source_id: "estimate-2", source_customer_id: sourceId, number: "PRIOR", options: [{ source_id: "opt", name: "Prior scope", status: "submitted", approval_status: "pending", amount_cents: 300 }] } },
+          { source_id: "previous", source_customer_id: sourceId, disposition: "HELD_PARENT_CHANGED" },
+        ],
         earlier_invoice_versions: [
           { source_id: "invoice-1", source_job_id: "job-1", source_customer_id: sourceId, source_cutoff: "2025-01-01T00:00:00Z", disposition: "EARLIER_CHANGED_VERSION",
             invoice: { source_id: "invoice-1", source_job_id: "job-1", number: "I-OLD", amount_cents: 7500, balance_cents: 1000, payments: [], refunds: [] } },
@@ -189,6 +194,10 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getByText(/Jan 1, 2026, 4:00 PM UTC/)).toBeVisible();
     expect(within(journey).getByText(/Jan 2, 2026, 10:00 AM UTC/)).toBeVisible();
     expect(within(journey).getByText(/Estimate E-100/)).toBeVisible();
+    const prior = within(screen.getByRole("region", { name: "Earlier estimate versions" }));
+    expect(prior.getByText("Option status submitted")).toBeVisible();
+    expect(prior.getByText("Approval pending")).toBeVisible();
+    expect(prior.getByText(/held for customer verification/)).toBeVisible();
     const archived = within(screen.getByRole("region", { name: "Earlier invoice versions" }));
     expect(archived.getByText("Invoice I-OLD")).toBeVisible();
     expect(archived.getByText(/Earlier invoice held/)).toBeVisible();

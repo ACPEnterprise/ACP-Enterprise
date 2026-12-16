@@ -790,38 +790,176 @@ def _project_invoices(
     return invoice_items, payment_count, refund_count
 
 
+def _project_estimates(estimates: tuple[dict[str, Any], ...]) -> list[dict[str, Any]]:
+    estimate_items = []
+    for estimate in sorted(estimates, key=lambda row: str(row.get("id"))):
+        options = estimate.get("options")
+        option_rows = options if isinstance(options, list) else []
+        estimate_items.append(
+            {
+                "source_id": estimate.get("id"),
+                "source_customer_id": (estimate.get("customer") or {}).get("id"),
+                "number": estimate.get("estimate_number"),
+                "status": estimate.get("work_status"),
+                "created_at": estimate.get("created_at"),
+                "updated_at": estimate.get("updated_at"),
+                "source_location_id": (estimate.get("address") or {}).get("id"),
+                "source_location": (
+                    {
+                        "source_id": (estimate.get("address") or {}).get("id"),
+                        "address": (estimate.get("address") or {}).get("street")
+                        or (estimate.get("address") or {}).get("address"),
+                        "address_line_2": (estimate.get("address") or {}).get(
+                            "street_line_2"
+                        ),
+                        "city": (estimate.get("address") or {}).get("city"),
+                        "state": (estimate.get("address") or {}).get("state"),
+                        "postal_code": (estimate.get("address") or {}).get("zip")
+                        or (estimate.get("address") or {}).get("postal_code"),
+                        "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
+                    }
+                    if isinstance(estimate.get("address"), Mapping)
+                    else None
+                ),
+                "options": [
+                    {
+                        "source_id": option.get("id"),
+                        "name": option.get("name"),
+                        "status": option.get("status"),
+                        "approval_status": option.get("approval_status"),
+                        "approval_status_updated_at": option.get(
+                            "approval_status_updated_at"
+                        ),
+                        "amount_cents": option.get("total_amount"),
+                        "notes": [
+                            {
+                                "source_id": note.get("id"),
+                                "content": note.get("content"),
+                                "authority": "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE",
+                            }
+                            for note in option.get("notes") or []
+                            if isinstance(note, Mapping)
+                            and isinstance(note.get("content"), str)
+                            and note["content"].strip()
+                        ],
+                    }
+                    for option in option_rows
+                    if isinstance(option, Mapping)
+                ],
+                "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
+            }
+        )
+
+    return estimate_items
+
+
+def _checked_history_file(file: Path, digest: object, kind: str) -> dict[str, Any]:
+    if not _valid_sha256(digest) or file.is_symlink() or not file.is_file():
+        raise HcpCustomerSourceHistoryError(f"earlier_{kind}_evidence_invalid")
+    raw = file.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != digest:
+        raise HcpCustomerSourceHistoryError(f"earlier_{kind}_evidence_mismatch")
+    value = json.loads(raw)
+    if not isinstance(value, dict):
+        raise HcpCustomerSourceHistoryError(f"earlier_{kind}_evidence_invalid")
+    return value
+
+
+def _earlier_index(
+    root: Path, active: Mapping[str, Any], kind: str
+) -> tuple[dict[str, Any], dict[str, Any]] | None:
+    expected = active.get(f"earlier_{kind}_index_sha256")
+    path = root / f"reconciliation/earlier-{kind}s.json"
+    if expected is None and not path.exists():
+        return None
+    index = _checked_history_file(path, expected, kind)
+    prior = _checked_history_file(
+        root / "reconciliation/earlier-job-snapshot-index.json",
+        active.get("earlier_job_snapshot_index_sha256"),
+        kind,
+    )
+    if (
+        index.get("contract") != f"hcp-earlier-{kind}s/v1"
+        or any(
+            index.get(key) != active.get(key)
+            for key in ("company_id", "branch_id", "provider_company_id")
+        )
+        or index.get("original_source_manifest_sha256")
+        != prior["original_source_manifest_sha256"]
+        or index.get("acquisition_cutoff") != prior["earlier_acquisition_cutoff"]
+        or not isinstance(index.get("entries"), list)
+    ):
+        raise HcpCustomerSourceHistoryError(f"earlier_{kind}_scope_mismatch")
+    return index, prior
+
+
+def _row_digest(row: Mapping[str, Any]) -> str:
+    return hashlib.sha256(
+        json.dumps(row, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+    ).hexdigest()
+
+
+def _earlier_estimate_versions(
+    root: Path,
+    active: Mapping[str, Any],
+    estimates: list[dict[str, Any]],
+) -> dict[str, tuple[dict[str, Any], ...]]:
+    pair = _earlier_index(root, active, "estimate")
+    if pair is None:
+        return {}
+    index, _ = pair
+    current = {row["id"]: row for row in estimates}
+    versions: dict[str, list[dict[str, Any]]] = {}
+    seen: set[str] = set()
+    for entry in index["entries"]:
+        row = entry.get("row") if isinstance(entry, dict) else None
+        if (
+            not isinstance(row, dict)
+            or row.get("company_id") != active["provider_company_id"]
+        ):
+            raise HcpCustomerSourceHistoryError("earlier_estimate_scope_mismatch")
+        key = row.get("id")
+        owner = (row.get("customer") or {}).get("id")
+        if (
+            not isinstance(key, str)
+            or key in seen
+            or key not in current
+            or not isinstance(owner, str)
+            or not owner
+            or _row_digest(current[key]) != entry.get("current_sha256")
+        ):
+            raise HcpCustomerSourceHistoryError("earlier_estimate_membership_mismatch")
+        seen.add(key)
+        version: dict[str, Any] = {
+            "source_id": key,
+            "source_customer_id": owner,
+            "source_cutoff": index["acquisition_cutoff"],
+            "original_source_manifest_sha256": index["original_source_manifest_sha256"],
+            "source_body_sha256": _row_digest(row),
+            "disposition": "HELD_PARENT_CHANGED",
+        }
+        if owner == (current[key].get("customer") or {}).get("id"):
+            version.update(
+                disposition="EARLIER_CHANGED_VERSION",
+                estimate=_project_estimates((row,))[0],
+            )
+        versions.setdefault(owner, []).append(version)
+    return {key: tuple(values) for key, values in versions.items()}
+
+
 def _earlier_invoice_versions(
     root: Path,
     active: Mapping[str, Any],
     jobs: Mapping[str, Mapping[str, Any]],
     invoices: list[dict[str, Any]],
 ) -> dict[str, tuple[dict[str, Any], ...]]:
-    expected = active.get("earlier_invoice_index_sha256")
-    path = root / "reconciliation/earlier-invoices.json"
-    if expected is None and not path.exists():
+    pair = _earlier_index(root, active, "invoice")
+    if pair is None:
         return {}
-
-    def checked(file: Path, digest: object) -> dict[str, Any]:
-        if not _valid_sha256(digest) or file.is_symlink() or not file.is_file():
-            raise HcpCustomerSourceHistoryError("earlier_invoice_evidence_invalid")
-        raw = file.read_bytes()
-        value = json.loads(raw)
-        if not isinstance(value, dict) or hashlib.sha256(raw).hexdigest() != digest:
-            raise HcpCustomerSourceHistoryError("earlier_invoice_evidence_mismatch")
-        return value
-
-    index = checked(path, expected)
-    prior = checked(root / "reconciliation/earlier-job-snapshot-index.json",
-                    active.get("earlier_job_snapshot_index_sha256"))
-    if (
-        index.get("contract") != "hcp-earlier-invoices/v1"
-        or any(index.get(key) != active.get(key) for key in ("company_id", "branch_id", "provider_company_id"))
-        or index.get("original_source_manifest_sha256") != prior["original_source_manifest_sha256"]
-        or index.get("acquisition_cutoff") != prior["earlier_acquisition_cutoff"]
-        or not isinstance(index.get("entries"), list)
-    ):
-        raise HcpCustomerSourceHistoryError("earlier_invoice_scope_mismatch")
-    owners = {row["source_job_id"]: row["source_customer_id"] for row in prior["entries"]}
+    index, prior = pair
+    owners = {
+        row["source_job_id"]: row["source_customer_id"] for row in prior["entries"]
+    }
     by_id = {row["id"]: row for row in invoices}
     seen: set[str] = set()
     versions: dict[str, list[dict[str, Any]]] = {}
@@ -833,20 +971,25 @@ def _earlier_invoice_versions(
             raise HcpCustomerSourceHistoryError("earlier_invoice_membership_mismatch")
         seen.add(key)
         name = hashlib.sha256(key.encode()).hexdigest() + ".json"
-        body = checked(root / "raw/earlier-invoices" / name, entry.get("body_sha256"))
+        body = _checked_history_file(
+            root / "raw/earlier-invoices" / name, entry.get("body_sha256"), "invoice"
+        )
         current = by_id[key]
-        current_bytes = json.dumps(current, sort_keys=True, separators=(",", ":")).encode()
         parent = body.get("job_id")
         owner = owners.get(parent) if isinstance(parent, str) else None
         if (
-            body.get("id") != key or not owner or entry.get("customer_id") != owner
+            body.get("id") != key
+            or not owner
+            or entry.get("customer_id") != owner
             or entry.get("job_id") != parent
-            or hashlib.sha256(current_bytes).hexdigest() != entry.get("current_sha256")
+            or _row_digest(current) != entry.get("current_sha256")
         ):
             raise HcpCustomerSourceHistoryError("earlier_invoice_parent_mismatch")
         current_owner = (jobs.get(str(parent), {}).get("customer") or {}).get("id")
         evidence = {
-            "source_id": key, "source_job_id": parent, "source_customer_id": owner,
+            "source_id": key,
+            "source_job_id": parent,
+            "source_customer_id": owner,
             "source_cutoff": index["acquisition_cutoff"],
             "original_source_manifest_sha256": index["original_source_manifest_sha256"],
             "source_body_sha256": entry["body_sha256"],
@@ -864,7 +1007,8 @@ def _earlier_invoice_versions(
 
 
 def _held_appointment_attempts(
-    root: Path, active: Mapping[str, Any],
+    root: Path,
+    active: Mapping[str, Any],
 ) -> dict[str, tuple[dict[str, Any], ...]]:
     """Keep failed lookups under their original Job owner without inventing a Visit."""
     pin = active.get("held_earlier_appointment_failures_sha256")
@@ -2195,7 +2339,8 @@ def _source_indexes(
             jobs_by_id[job_id] = detail
             jobs_by_customer.setdefault(customer_id, []).append(detail)
     estimates_by_customer: dict[str, list[dict[str, Any]]] = {}
-    for estimate in _unique_source_rows(_rows(root, "estimates"), "estimate"):
+    estimate_rows = _unique_source_rows(_rows(root, "estimates"), "estimate")
+    for estimate in estimate_rows:
         customer_id = (estimate.get("customer") or {}).get("id")
         if isinstance(customer_id, str):
             estimates_by_customer.setdefault(customer_id, []).append(estimate)
@@ -2229,6 +2374,7 @@ def _source_indexes(
         active_manifest_sha256=manifest_sha256,
         jobs_by_id=jobs_by_id,
     )
+    prior_estimates = _earlier_estimate_versions(root, active_manifest, estimate_rows)
     held_attempts = _held_appointment_attempts(root, active_manifest)
     # A current acquisition can contain exact child rows whose Customer is not
     # present in its Customer collection.  Keep those identities accessible,
@@ -2241,6 +2387,9 @@ def _source_indexes(
     for customer_id in estimates_by_customer:
         if customer_id not in customers_by_id:
             referenced_customer_domains.setdefault(customer_id, set()).add("estimate")
+    for customer_id in prior_estimates:
+        if customer_id not in customers_by_id:
+            referenced_customer_domains.setdefault(customer_id, set()).add("earlier_estimate")
     for customer_id in held_earlier_appointments_by_customer:
         if customer_id not in customers_by_id:
             referenced_customer_domains.setdefault(customer_id, set()).add(
@@ -2282,6 +2431,7 @@ def _source_indexes(
         if isinstance(customer_id, str):
             invoices_by_customer.setdefault(customer_id, []).append(invoice)
     return {
+        "earlier_estimate_versions": prior_estimates,
         "earlier_invoice_versions": _earlier_invoice_versions(root, active_manifest, jobs_by_id, invoice_rows),
         "held_appointment_attempts": held_attempts,
         "customers": {key: (value,) for key, value in customers_by_id.items()},
@@ -2539,60 +2689,7 @@ def project_customer_source_history(
         for item in sorted(appointments, key=lambda row: str(row.get("id")))
     ]
 
-    estimate_items = []
-    for estimate in sorted(estimates, key=lambda row: str(row.get("id"))):
-        options = estimate.get("options")
-        option_rows = options if isinstance(options, list) else []
-        estimate_items.append(
-            {
-                "source_id": estimate.get("id"),
-                "source_customer_id": (estimate.get("customer") or {}).get("id"),
-                "number": estimate.get("estimate_number"),
-                "status": estimate.get("work_status"),
-                "created_at": estimate.get("created_at"),
-                "updated_at": estimate.get("updated_at"),
-                "source_location_id": (estimate.get("address") or {}).get("id"),
-                "source_location": (
-                    {
-                        "source_id": (estimate.get("address") or {}).get("id"),
-                        "address": (estimate.get("address") or {}).get("street")
-                        or (estimate.get("address") or {}).get("address"),
-                        "address_line_2": (estimate.get("address") or {}).get(
-                            "street_line_2"
-                        ),
-                        "city": (estimate.get("address") or {}).get("city"),
-                        "state": (estimate.get("address") or {}).get("state"),
-                        "postal_code": (estimate.get("address") or {}).get("zip")
-                        or (estimate.get("address") or {}).get("postal_code"),
-                        "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
-                    }
-                    if isinstance(estimate.get("address"), Mapping)
-                    else None
-                ),
-                "options": [
-                    {
-                        "source_id": option.get("id"),
-                        "name": option.get("name"),
-                        "amount_cents": option.get("total_amount"),
-                        "notes": [
-                            {
-                                "source_id": note.get("id"),
-                                "content": note.get("content"),
-                                "authority": "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE",
-                            }
-                            for note in option.get("notes") or []
-                            if isinstance(note, Mapping)
-                            and isinstance(note.get("content"), str)
-                            and note["content"].strip()
-                        ],
-                    }
-                    for option in option_rows
-                    if isinstance(option, Mapping)
-                ],
-                "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
-            }
-        )
-
+    estimate_items = _project_estimates(estimates)
     invoice_items, payment_count, refund_count = _project_invoices(invoices)
 
     return {
@@ -2648,6 +2745,7 @@ def project_customer_source_history(
         "held_earlier_job_versions": list(held_earlier_job_versions),
         "estimates": estimate_items,
         "invoices": invoice_items,
+        "earlier_estimate_versions": list(indexes["earlier_estimate_versions"].get(source_customer_id, ())),
         "earlier_invoice_versions": list(indexes["earlier_invoice_versions"].get(source_customer_id, ())),
     }
 
