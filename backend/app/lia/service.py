@@ -1000,10 +1000,10 @@ class LiaService:
         # destination survived server authorization.  Otherwise a stale text
         # action could instruct a caller to open a destination that was just
         # denied, even though its path was removed from the response.
-        authorized_explicit_action = (
-            safe_next_action
-            if not navigation or available_navigation
-            else None
+        authorized_explicit_action = _authorized_next_action(
+            safe_next_action,
+            navigation=authorized_navigation,
+            available_navigation=available_navigation,
         )
         response = LiaResponse(
             request_id=request_id,
@@ -1133,6 +1133,27 @@ def _authorize_navigation(
             )
         )
     return tuple(authorized)
+
+
+def _authorized_next_action(
+    explicit: str | None,
+    *,
+    navigation: tuple[NavigationSuggestion, ...],
+    available_navigation: tuple[NavigationSuggestion, ...],
+) -> str | None:
+    """Keep route-like next-action text aligned with authorized destinations."""
+    if explicit is None:
+        return None
+    if not navigation:
+        return explicit
+    if not available_navigation:
+        return None
+    normalized = explicit.strip().casefold()
+    if normalized.startswith(("open ", "go to ", "view ")):
+        if any(item.label.casefold() in normalized for item in available_navigation):
+            return explicit
+        return available_navigation[0].label
+    return explicit
 
 
 lia_service = LiaService()

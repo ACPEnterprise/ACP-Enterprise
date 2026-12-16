@@ -2,7 +2,12 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 from app.lia.contracts import EvidenceReference, NavigationSuggestion
-from app.lia.service import LiaService, _authorize_navigation, _evidence_navigation
+from app.lia.service import (
+    LiaService,
+    _authorize_navigation,
+    _authorized_next_action,
+    _evidence_navigation,
+)
 
 
 class _Context:
@@ -134,3 +139,26 @@ def test_readiness_and_audit_destinations_use_canonical_audit_permission() -> No
 
     denied = _authorize_navigation(_Context(), navigation)
     assert all(not item.available and item.internal_path == "" for item in denied)
+
+
+def test_route_like_next_action_cannot_name_a_denied_destination() -> None:
+    navigation = _authorize_navigation(
+        _Context("COMPANY_JOB_READ"),
+        (
+            NavigationSuggestion(label="Open Payroll", internal_path="/payroll"),
+            NavigationSuggestion(label="Open Jobs", internal_path="/jobs"),
+        ),
+    )
+
+    available = tuple(item for item in navigation if item.available)
+
+    assert _authorized_next_action(
+        "Open Payroll readiness",
+        navigation=navigation,
+        available_navigation=available,
+    ) == "Open Jobs"
+    assert _authorized_next_action(
+        "Review the evidence before deciding.",
+        navigation=navigation,
+        available_navigation=available,
+    ) == "Review the evidence before deciding."
