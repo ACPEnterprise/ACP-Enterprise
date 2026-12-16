@@ -11,6 +11,7 @@ import hashlib
 import json
 from collections import Counter, defaultdict
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final
@@ -19,9 +20,13 @@ from app.operational_migration.hcp_customer_source_history import (
     HcpCustomerSourceHistoryError,
     _validate_source_page_integrity,
 )
+from app.qbo_source.accounting_evidence_projection import QboEvidenceProjectionError
+from app.qbo_source.source_report import project_profit_and_loss
 
 CONTRACT: Final = "hcp-qbo-financial-reconciliation-readiness/v2"
 JOURNEY_COUNT: Final = 50
+MAY_CONTROL_ID: Final = "qbo-may-2026-profit-loss-cash-v1"
+EXPECTED_COMPANY_NAME: Final = "All County Plumbing and Leak"
 
 
 def _digest(value: object) -> str:
@@ -51,6 +56,18 @@ def _finite_decimal(value: object, *, field: str) -> Decimal:
         raise ValueError(f"{field} must be a finite decimal") from error
     if not result.is_finite():
         raise ValueError(f"{field} must be a finite decimal")
+    return result
+
+
+def _aware_time(value: object, *, field: str) -> datetime:
+    if not isinstance(value, str) or not value:
+        raise ValueError(f"{field} is invalid")
+    try:
+        result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError(f"{field} is invalid") from error
+    if result.tzinfo is None or result.utcoffset() is None:
+        raise ValueError(f"{field} is invalid")
     return result
 
 
@@ -145,6 +162,7 @@ def build_financial_reconciliation_readiness(
     missing_parent_invoice_ids: list[str] = []
     qbo_overlap_payment_ids: list[str] = []
     missing_refund_provider_identity: list[dict[str, str]] = []
+    payment_parent_by_id: dict[str, str] = {}
     hcp_open_balance_cents = 0
     for invoice in invoices:
         job = jobs_by_id.get(str(invoice.get("job_id") or ""))
@@ -157,8 +175,14 @@ def build_financial_reconciliation_readiness(
         if invoice.get("status") == "open":
             hcp_open_balance_cents += _source_cents(invoice.get("due_amount"))
         for payment in invoice.get("payments", []):
+            payment_id = payment.get("id")
+            if not isinstance(payment_id, str) or not payment_id:
+                raise ValueError("HCP Payment identity is missing")
+            if payment_id in payment_parent_by_id:
+                raise ValueError("duplicate HCP Payment identity")
+            payment_parent_by_id[payment_id] = str(invoice["id"])
             if payment.get("payment_method") == "imported_from_quickbooks":
-                qbo_overlap_payment_ids.append(str(payment["id"]))
+                qbo_overlap_payment_ids.append(payment_id)
         for ordinal, refund in enumerate(invoice.get("refunds", []), start=1):
             if not refund.get("id"):
                 missing_refund_provider_identity.append(
@@ -186,18 +210,30 @@ def build_financial_reconciliation_readiness(
         raise ValueError("QBO A/R control semantic digest mismatch")
 
     type_balances = ar_control.get("type_open_balances") or {}
-    invoice_open = str(
-        _finite_decimal(type_balances.get("Invoice") or "0", field="QBO Invoice open balance")
+    if not isinstance(type_balances, dict) or not {
+        "Invoice",
+        "Payment",
+        "Deposit",
+    }.issubset(type_balances):
+        raise ValueError("QBO A/R type balances are incomplete")
+    invoice_amount = _finite_decimal(
+        type_balances["Invoice"], field="QBO Invoice open balance"
     )
-    payment_open = str(
-        _finite_decimal(type_balances.get("Payment") or "0", field="QBO Payment open balance")
+    payment_amount = _finite_decimal(
+        type_balances["Payment"], field="QBO Payment open balance"
     )
-    deposit_open = str(
-        _finite_decimal(type_balances.get("Deposit") or "0", field="QBO Deposit open balance")
+    deposit_amount = _finite_decimal(
+        type_balances["Deposit"], field="QBO Deposit open balance"
     )
-    report_open = str(
-        _finite_decimal(ar_control.get("open_balance"), field="QBO report open balance")
+    report_amount = _finite_decimal(
+        ar_control.get("open_balance"), field="QBO report open balance"
     )
+    if invoice_amount + payment_amount + deposit_amount != report_amount:
+        raise ValueError("QBO A/R component balances do not tie to report open balance")
+    invoice_open = str(invoice_amount)
+    payment_open = str(payment_amount)
+    deposit_open = str(deposit_amount)
+    report_open = str(report_amount)
     _finite_decimal(
         ar_control.get("cutoff_to_current_variance"),
         field="QBO cutoff-to-current variance",
@@ -377,12 +413,14 @@ def _may_evidence(root: Path) -> dict[str, object]:
     registrations: list[dict[str, Any]] = []
     control_ids: set[str] = set()
     for path in sorted(root.glob("*.json")):
-        value = json.loads(path.read_bytes())
+        raw = path.read_bytes()
+        value = json.loads(raw)
         if value.get("schema_version") == "qbo-control-registration/v1":
             control_id = value.get("control_id")
             if not isinstance(control_id, str) or not control_id or control_id in control_ids:
                 raise ValueError("QBO control registration identity is missing or duplicated")
             control_ids.add(control_id)
+            value["_registration_sha256"] = hashlib.sha256(raw).hexdigest()
             registrations.append(value)
     may_pnl = [
         item
@@ -394,8 +432,7 @@ def _may_evidence(root: Path) -> dict[str, object]:
     ]
     if len(may_pnl) > 1:
         raise ValueError("May QBO ProfitAndLoss control registration is ambiguous")
-    if may_pnl:
-        _validate_may_registration(root, may_pnl[0])
+    may_details = _validate_may_registration(root, may_pnl[0]) if may_pnl else None
     general_ledger = [
         item for item in registrations if item.get("kind") == "general_ledger"
     ]
@@ -404,6 +441,7 @@ def _may_evidence(root: Path) -> dict[str, object]:
         "may_profit_and_loss_control_ids": sorted(
             str(item["control_id"]) for item in may_pnl
         ),
+        "may_profit_and_loss_evidence": may_details,
         "general_ledger_controls_present": len(general_ledger),
         "general_ledger_is_not_profit_and_loss": True,
         "broad_profit_and_loss_may_not_be_sliced_as_provider_report": True,
@@ -413,7 +451,9 @@ def _may_evidence(root: Path) -> dict[str, object]:
     }
 
 
-def _validate_may_registration(root: Path, registration: dict[str, Any]) -> None:
+def _validate_may_registration(
+    root: Path, registration: dict[str, Any]
+) -> dict[str, object]:
     parameters = registration.get("safe_report_parameters")
     if not isinstance(parameters, dict):
         raise TypeError("May QBO ProfitAndLoss registration parameters are invalid")
@@ -433,11 +473,13 @@ def _validate_may_registration(root: Path, registration: dict[str, Any]) -> None
     ):
         raise ValueError("May QBO ProfitAndLoss registration scope is incomplete")
     if (
-        registration.get("report_end_date") != "2026-05-31"
+        registration.get("control_id") != MAY_CONTROL_ID
+        or registration.get("report_end_date") != "2026-05-31"
         or parameters.get("start_date") != "2026-05-01"
         or parameters.get("end_date") != "2026-05-31"
         or parameters.get("report_name") != "ProfitAndLoss"
         or parameters.get("provider_environment") != "production"
+        or parameters.get("company_name") != EXPECTED_COMPANY_NAME
         or str(registration.get("accounting_basis") or "").lower() != "cash"
     ):
         raise ValueError("May QBO ProfitAndLoss registration scope is invalid")
@@ -470,3 +512,39 @@ def _validate_may_registration(root: Path, registration: dict[str, Any]) -> None
         or header.get("Currency") != parameters.get("currency")
     ):
         raise ValueError("May QBO ProfitAndLoss evidence body scope is invalid")
+    acquired = _aware_time(
+        parameters.get("acquired_at"),
+        field="May QBO ProfitAndLoss acquisition time",
+    )
+    report_time = _aware_time(
+        header.get("Time"), field="May QBO ProfitAndLoss provider report time"
+    )
+    registered_report_time = _aware_time(
+        registration.get("generated_at"),
+        field="May QBO ProfitAndLoss registered report time",
+    )
+    if report_time != registered_report_time:
+        raise ValueError("May QBO ProfitAndLoss provider report time does not match registration")
+    try:
+        projection = project_profit_and_loss(
+            document,
+            realm_id=str(parameters["realm_id"]),
+            expected_company_name=EXPECTED_COMPANY_NAME,
+        )
+    except QboEvidenceProjectionError as error:
+        raise ValueError("May QBO ProfitAndLoss evidence body is invalid") from error
+    if not projection.get("rows"):
+        raise ValueError("May QBO ProfitAndLoss evidence body has no report rows")
+    return {
+        "control_id": MAY_CONTROL_ID,
+        "registration_sha256": registration["_registration_sha256"],
+        "raw_sha256": digest,
+        "realm_id": parameters["realm_id"],
+        "company_name": EXPECTED_COMPANY_NAME,
+        "currency": parameters["currency"],
+        "acquired_at": acquired.isoformat(),
+        "provider_report_time": report_time.isoformat(),
+        "report_start_date": "2026-05-01",
+        "report_end_date": "2026-05-31",
+        "accounting_basis": "cash",
+    }
