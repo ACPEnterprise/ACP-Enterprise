@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router";
 
 import { useHasPermission } from "../../auth";
@@ -15,10 +16,13 @@ import { Alert, Badge, Card, Spinner } from "../../ui";
 import { CustomerHistoryWorkspace } from "./CustomerHistoryWorkspace";
 import { HcpHistoryDetails } from "./HcpHistoryDetails";
 
-function windowBoundary(days: number) {
-  const value = new Date();
+// Scheduling's overlap endpoint accepts at most 93 days. Anchor queries to
+// whole UTC days so rerenders reuse the same cache key.
+const appointmentDays = 91;
+function shiftDay(day: string, days: number) {
+  const value = new Date(day + "T00:00:00Z");
   value.setUTCDate(value.getUTCDate() + days);
-  return value.toISOString();
+  return value.toISOString().slice(0, 10);
 }
 
 const terminalJobStates = new Set(["completed", "cancelled"]);
@@ -72,22 +76,29 @@ export function CustomerOperationsPanel({
   const asOf = new Date().toISOString().slice(0, 10);
   const currentJobs = useJobs({ customerId, status: ["draft", "ready", "in_progress", "paused"], page: 1, pageSize: 25, sortField: "updated_at", sortDirection: "desc" }, canReadJobs);
   const historicalJobs = useJobs({ customerId, status: ["completed", "cancelled"], page: 1, pageSize: 25, sortField: "updated_at", sortDirection: "desc" }, canReadJobs);
+  const [calendar, setCalendar] = useState({ customerId, start: "", page: 1 });
+  const start = calendar.customerId === customerId && calendar.start ? calendar.start : shiftDay(asOf, -45);
+  const appointmentPage = calendar.customerId === customerId ? calendar.page : 1;
+  const openWindow = (day: string, page = 1) => setCalendar({ customerId, start: day, page });
   const appointments = useAppointments(
-    { startAt: windowBoundary(-365), endAt: windowBoundary(365), customerId, pageSize: 100 },
+    {
+      startAt: start + "T00:00:00.000Z",
+      endAt: shiftDay(start, appointmentDays) + "T00:00:00.000Z",
+      customerId, page: appointmentPage, pageSize: 100, includeUnscheduled: true,
+    },
     canReadScheduling,
   );
   const estimates = useEstimates(undefined, customerId, canReadEstimates);
   const invoices = useInvoiceWorkspace({ asOf, state: "all", customerId, limit: 100, offset: 0 }, canReadInvoices);
   const balance = useCustomerBalance(customerId, asOf, canReadInvoices);
   const payments = usePayments(canReadPayments, customerId);
-  const sourceHistory = useHcpCustomerSourceHistory(
-    customerId,
-    canReadEstimates && canReadInvoices && canReadPayments,
-  );
+  const canReadHistory = canReadEstimates && canReadInvoices && canReadPayments;
+  const sourceHistory = useHcpCustomerSourceHistory(customerId, canReadHistory);
+  const visibleHistory = canReadHistory && !sourceHistory.isError ? sourceHistory.data : undefined;
   // HCP history is optional source evidence.  It must not gate the native
   // Customer-to-cash workspace when that provider projection is unavailable.
   const queries = [currentJobs, historicalJobs, appointments, estimates, invoices, balance, payments];
-  const evidence = balance.data?.evidence_classifications ?? [];
+  const evidence = canReadInvoices ? balance.data?.evidence_classifications ?? [] : [];
   const nativeEvidence = evidence.find((item) => item.source_system === "acp_native");
   const sourceEvidence = evidence.filter((item) => item.source_system !== "acp_native");
   const nativeAvailable = nativeEvidence && nativeEvidence.classification !== "UNAVAILABLE";
@@ -98,7 +109,7 @@ export function CustomerOperationsPanel({
     + (invoices.data?.length ?? 0)
     + (payments.data?.length ?? 0);
   const historyNeedsReconciliation = !queries.some((query) => query.isLoading)
-    && canonicalHistoryCount === 0
+    && canReadHistory && canonicalHistoryCount === 0
     && (sourceHistory.isError || (sourceHistory.data?.counts.estimates ?? 0) + (sourceHistory.data?.counts.invoices ?? 0) > 0);
   const unavailableDomains = [
     ...(!canReadJobs || currentJobs.isError || historicalJobs.isError ? ["Jobs"] : []),
@@ -127,14 +138,14 @@ export function CustomerOperationsPanel({
       {!queries.some((query) => query.isLoading) && <CustomerHistoryWorkspace
         customerId={customerId}
         locations={locations}
-        currentJobs={currentJobs.data?.items ?? []}
-        historicalJobs={historicalJobs.data?.items ?? []}
-        appointments={appointments.data?.items ?? []}
-        estimates={estimates.data?.items ?? []}
-        invoices={invoices.data ?? []}
-        payments={payments.data ?? []}
+        currentJobs={canReadJobs ? currentJobs.data?.items ?? [] : []}
+        historicalJobs={canReadJobs ? historicalJobs.data?.items ?? [] : []}
+        appointments={canReadScheduling ? appointments.data?.items ?? [] : []}
+        estimates={canReadEstimates ? estimates.data?.items ?? [] : []}
+        invoices={canReadInvoices ? invoices.data ?? [] : []}
+        payments={canReadPayments ? payments.data ?? [] : []}
         evidence={evidence}
-        sourceHistory={sourceHistory.data}
+        sourceHistory={visibleHistory}
         unavailableDomains={unavailableDomains}
         timelineEntries={timelineEntries}
         timelinePage={timelinePage}
@@ -145,10 +156,41 @@ export function CustomerOperationsPanel({
         onPreviousTimelinePage={onPreviousTimelinePage}
         onNextTimelinePage={onNextTimelinePage}
       />}
-      {sourceHistory.data && <HcpHistoryDetails history={sourceHistory.data} />}
+      {canReadHistory && sourceHistory.isLoading && <Spinner label="Loading historical records" />}
+      {canReadHistory && sourceHistory.isError && !historyNeedsReconciliation && (
+        <Alert variant="warning" title="Older customer records unavailable">The historical source could not be verified. Current customer records are still available.</Alert>
+      )}
+      {visibleHistory && <HcpHistoryDetails history={visibleHistory} />}
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
         {canReadJobs && <section className="rounded-xl border border-stroke p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Jobs</h4><Link to={`/jobs?customerId=${encodeURIComponent(customerId)}`} className="text-xs text-action-primary">View all related Jobs</Link></div>{currentJobs.data && historicalJobs.data && <p className="mt-1 text-xs text-content-muted">Showing {currentJobs.data.items.length + historicalJobs.data.items.length} of {currentJobs.data.total_count + historicalJobs.data.total_count} related Jobs.</p>}<div className="mt-3 space-y-2"><JobList customerId={customerId} jobs={[...(currentJobs.data?.items ?? []), ...(historicalJobs.data?.items ?? [])]} empty="No Jobs are linked to this Customer." /></div></section>}
-        {canReadScheduling && <section className="rounded-xl border border-stroke p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Appointments</h4><Link to="/scheduling" className="text-xs text-action-primary">Open Scheduling</Link></div><p className="mt-1 text-xs text-content-muted">Bounded to one year before and after today.</p><div className="mt-3 space-y-2">{(appointments.data?.items ?? []).map((item) => <Link key={item.id} to={`/appointments/${item.id}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm"><span>{item.appointment_number} · {item.arrival_window_start_at ? new Date(item.arrival_window_start_at).toLocaleString() : "Unscheduled"}</span><Badge variant="neutral">{item.status}</Badge></Link>)}{appointments.isSuccess && appointments.data.items.length === 0 && <p className="text-sm text-content-muted">No Appointments are linked to this Customer in the displayed window.</p>}</div></section>}
+        {canReadScheduling && <section className="rounded-xl border border-stroke p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Appointments</h4><Link to="/scheduling" className="text-xs text-action-primary">Open Scheduling</Link></div>
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            <button type="button" className="min-h-11 text-action-primary" onClick={() => openWindow(shiftDay(start, -appointmentDays))}>Earlier dates</button>
+            <label>Start date <input type="date" className="min-h-11 rounded border border-stroke px-2" value={start}
+              onChange={(event) => { if (event.target.value) openWindow(event.target.value); }} /></label>
+            <button type="button" className="min-h-11 text-action-primary" onClick={() => openWindow(shiftDay(asOf, -45))}>Today</button>
+            <button type="button" className="min-h-11 text-action-primary" onClick={() => openWindow(shiftDay(start, appointmentDays))}>Later dates</button>
+          </div>
+          <p className="mt-1 text-xs text-content-muted">{start} through {shiftDay(start, appointmentDays - 1)} UTC, plus unscheduled appointments.</p>
+          <div className="mt-3 space-y-2">
+            {(appointments.data?.items ?? []).map((item) => (
+              <Link key={item.id} to={`/appointments/${item.id}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm">
+                <span>{item.appointment_number} · {item.arrival_window_start_at ? new Date(item.arrival_window_start_at).toLocaleString() : "Unscheduled"}</span>
+                <Badge variant="neutral">{item.status}</Badge>
+              </Link>
+            ))}
+            {appointments.isSuccess && appointments.data.items.length === 0 && (
+              <p className="text-sm text-content-muted">{appointmentPage > 1 ? "This appointment page is empty." : "No Appointments are linked to this Customer in the displayed window."}</p>
+            )}
+          </div>
+          {(appointmentPage > 1 || (appointments.data?.total_count ?? 0) > 100) && (
+            <nav aria-label="Customer appointment pages" className="mt-3 flex flex-wrap items-center gap-3 text-sm">
+              <button type="button" disabled={appointmentPage === 1} onClick={() => openWindow(start, appointmentPage - 1)}>Previous appointments</button>
+              <span>Page {appointmentPage}</span>
+              <button type="button" disabled={appointmentPage * 100 >= (appointments.data?.total_count ?? 0)} onClick={() => openWindow(start, appointmentPage + 1)}>More appointments</button>
+            </nav>
+          )}
+        </section>}
         {canReadEstimates && <section className="rounded-xl border border-stroke p-4"><h4 className="font-semibold">Estimates</h4><div className="mt-3 space-y-2">{(estimates.data?.items ?? []).map((item) => <Link key={item.id} to={`/estimates?id=${item.id}&returnTo=${encodeURIComponent(`/customers/${customerId}`)}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm"><span>{item.estimate_number} · {item.proposal_title}</span><Badge variant="neutral">{humanizeCommercialState(item.status)}</Badge></Link>)}{estimates.isSuccess && estimates.data.items.length === 0 && <p className="text-sm text-content-muted">No Estimates are linked to this Customer.</p>}</div></section>}
         {canReadInvoices && <section className="rounded-xl border border-stroke p-4"><h4 className="font-semibold">Invoices</h4><p className="mt-1 text-xs text-content-muted">Customer invoices as of {asOf}, including open and closed records.</p><div className="mt-3 space-y-2">{(invoices.data ?? []).map((item) => <Link key={item.id} to={`/invoices/${item.id}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm"><span>{item.invoice_number} · {item.currency} {Number(item.open_amount) > 0 ? `${item.open_amount} open` : `${item.total_amount} total`}</span><Badge variant="neutral">{item.status}</Badge></Link>)}{invoices.isSuccess && invoices.data.length === 0 && <p className="text-sm text-content-muted">No Invoices are linked to this Customer.</p>}</div></section>}
         {canReadPayments && <section className="rounded-xl border border-stroke p-4 lg:col-span-2"><h4 className="font-semibold">Payments</h4><p className="mt-1 text-xs text-content-muted">Customer payment receipts; showing at most 100 newest receipts.</p><div className="mt-3 grid gap-2 sm:grid-cols-2">{(payments.data ?? []).map((item) => <Link key={item.id} to={`/payments/${item.id}`} className="rounded-lg bg-surface-subtle p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{item.currency} {item.captured_amount}</span><Badge variant="neutral">{item.status.replaceAll("_", " ")}</Badge></div><p className="mt-1 text-xs text-content-muted">Captured {new Date(item.captured_at).toLocaleDateString()} · {item.currency} {item.applied_amount} applied · {item.currency} {item.available_amount} unapplied</p></Link>)}{payments.isSuccess && payments.data.length === 0 && <p className="text-sm text-content-muted">No Payments are linked to this Customer.</p>}</div></section>}

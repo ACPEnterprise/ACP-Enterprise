@@ -170,4 +170,35 @@ describe("CustomerOperationsPanel office workflow", () => {
     expect(screen.queryByText("protected-source-id")).not.toBeInTheDocument();
     expect(screen.queryByText("protected-digest")).not.toBeInTheDocument();
   });
+
+  it("pages without skipping dates or exceeding the Scheduling range", () => {
+    const hook = vi.mocked(schedulingHooks.useAppointments);
+    hook.mockReturnValue(query({ items: [], total_count: 101, page_size: 100 }) as never);
+    const view = render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
+    const latest = () => hook.mock.calls.at(-1)![0];
+    const first = latest();
+    expect(first).toMatchObject({ page: 1, customerId: "customer-1", includeUnscheduled: true });
+    expect(Date.parse(first.endAt) - Date.parse(first.startAt)).toBe(91 * 86400000);
+    fireEvent.click(screen.getByRole("button", { name: "More appointments" }));
+    expect(latest()).toEqual({ ...first, page: 2 });
+    fireEvent.click(screen.getByRole("button", { name: "Earlier dates" }));
+    expect(latest()).toMatchObject({ page: 1, endAt: first.startAt });
+    fireEvent.click(screen.getByRole("button", { name: "Later dates" }));
+    expect(latest()).toEqual(first);
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2024-02-29" } });
+    expect(latest().startAt).toBe("2024-02-29T00:00:00.000Z");
+    view.rerender(<MemoryRouter><CustomerOperationsPanel customerId="customer-2" locations={[]} /></MemoryRouter>);
+    expect(latest()).toEqual({ ...first, customerId: "customer-2" });
+  });
+
+  it("hides cached history and native domain rows once permissions are lost", () => {
+    vi.mocked(auth.useHasPermission).mockReturnValue(false);
+    vi.mocked(sourceHistoryHooks.useHcpCustomerSourceHistory).mockReturnValue(
+      query({ source_customer_id: "old", counts: {}, historical_contact: { display_name: "Hidden contact" } }) as never,
+    );
+    render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
+    expect(screen.queryByText("Hidden contact")).toBeNull();
+    expect(screen.queryByText(/JOB-CURRENT|JOB-HISTORY|INV-1|APT-1|EST-1/)).toBeNull();
+    expect(sourceHistoryHooks.useHcpCustomerSourceHistory).toHaveBeenLastCalledWith("customer-1", false);
+  });
 });
