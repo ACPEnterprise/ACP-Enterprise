@@ -35,6 +35,7 @@ vi.mock("./HistoricalCustomerSearch", () => ({
 }));
 const permissions = new Set<string>();
 vi.mock("../../auth", () => ({
+  useAuth: () => ({ sessionId: "session", permissionCodes: [...permissions] }),
   useHasPermission: (code: string) => permissions.has(code),
 }));
 

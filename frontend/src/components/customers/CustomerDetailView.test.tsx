@@ -10,6 +10,7 @@ import { CustomerDetailView } from "./CustomerDetailView";
 vi.mock("../../hooks/useCustomers");
 const permissions = new Set<string>();
 vi.mock("../../auth", () => ({
+  useAuth: () => ({ sessionId: "session", permissionCodes: [...permissions] }),
   useHasPermission: (code: string) => permissions.has(code),
 }));
 vi.mock("./CustomerOperationsPanel", () => ({
@@ -81,6 +82,28 @@ describe("CustomerDetailView", () => {
         page: 1, page_size: 50, total_count: 1, total_pages: 1,
       },
     } as never);
+  });
+
+  it("discards the prior draft and rejects mismatched detail after navigation", async () => {
+    const user = userEvent.setup();
+    const view = (id: string) => <MemoryRouter><CustomerDetailView customerId={id} onBack={vi.fn()} /></MemoryRouter>;
+    const { rerender } = render(view(customer.id));
+    await user.type(screen.getByLabelText("Internal customer note"), "Private draft");
+    rerender(view("second"));
+    expect(screen.getByText(/does not match the requested customer/)).toBeVisible();
+    expect(screen.queryByText("Authoritative customer context")).toBeNull();
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, id: "second" },
+    } as never);
+    rerender(view("second"));
+    expect(screen.getByLabelText("Internal customer note")).toHaveValue("");
+    await user.type(screen.getByLabelText("Internal customer note"), "Other draft");
+    permissions.clear();
+    rerender(view("second"));
+    expect(screen.queryByLabelText("Internal customer note")).toBeNull();
+    permissions.add("COMPANY_CUSTOMER_MANAGE");
+    rerender(view("second"));
+    expect(screen.getByLabelText("Internal customer note")).toHaveValue("");
   });
 
   it("offers permission-gated Job creation with Customer and Location context", () => {

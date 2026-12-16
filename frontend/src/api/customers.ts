@@ -91,13 +91,19 @@ function preferredContact(
   customer: CustomerResponseRecord,
 ): CustomerResponseRecord | null {
   const explicit = recordValue(customer.preferred_contact);
-  if (explicit) return explicit;
-  const contacts = recordArray(customer.contacts);
-  return (
-    contacts.find((contact) => contact.is_preferred === true) ??
-    contacts[0] ??
-    null
-  );
+  const eligible = (contact: CustomerResponseRecord) =>
+    contact.active !== false && !contact.archived_at
+    && (contact.customer_id === undefined || contact.customer_id === customer.id);
+  if (explicit) {
+    if (explicit.customer_id !== undefined && explicit.customer_id !== customer.id) {
+      throw new Error("Customer contact ownership mismatch");
+    }
+    return eligible(explicit) ? explicit : null;
+  }
+  if (customer.preferred_contact === null) return null;
+  return recordArray(customer.contacts).find(
+    (contact) => contact.is_preferred === true && eligible(contact),
+  ) ?? null;
 }
 
 function customerDisplayName(customer: CustomerResponseRecord): string {
@@ -251,7 +257,11 @@ export async function admitCustomerCleanMajority(
 
 function normalizeCustomerDetail(
   customer: CustomerDetailResponse,
+  expectedId?: string,
 ): CustomerDetail {
+  if (!customer.id || (expectedId !== undefined && customer.id !== expectedId)) {
+    throw new Error("Customer identity mismatch");
+  }
   const summary = normalizeCustomerSummary(customer);
   const locations = Array.isArray(customer.properties)
     ? recordArray(customer.properties)
@@ -261,6 +271,9 @@ function normalizeCustomerDetail(
     : Array.isArray(customer.notes)
       ? recordArray(customer.notes)
       : [];
+  for (const child of [...locations, ...recordArray(customer.contacts), ...notes]) {
+    if (child.customer_id !== summary.id) throw new Error("Customer history ownership mismatch");
+  }
   return {
     ...summary,
     properties: locations.map(normalizeProperty),
@@ -361,7 +374,7 @@ export async function getCustomer(customerId: string): Promise<CustomerDetail> {
   const response = await apiClient.get<CustomerDetailResponse>(
     `/api/v1/customers/${customerId}`,
   );
-  return normalizeCustomerDetail(response.data);
+  return normalizeCustomerDetail(response.data, customerId);
 }
 
 export async function createCustomer(
@@ -390,7 +403,7 @@ export async function updateCustomer(
     `/api/v1/customers/${customerId}`,
     customerUpdatePayload(input),
   );
-  return normalizeCustomerDetail(response.data);
+  return normalizeCustomerDetail(response.data, customerId);
 }
 
 export async function archiveCustomer(customerId: string): Promise<void> {
@@ -410,6 +423,9 @@ export async function getCustomerTimeline(
     `/api/v1/customers/${customerId}/timeline`,
     { params: { page, page_size: pageSize } },
   );
+  if (response.data.items.some((entry) => entry.customer_id !== customerId)) {
+    throw new Error("Customer activity ownership mismatch");
+  }
   return response.data;
 }
 
@@ -524,6 +540,9 @@ export async function listCustomerConsents(
   const response = await apiClient.get<CustomerConsent[]>(
     `/api/v1/customers/${customerId}/consents`,
   );
+  if (response.data.some((entry) => entry.customer_id !== customerId)) {
+    throw new Error("Customer consent ownership mismatch");
+  }
   return response.data;
 }
 

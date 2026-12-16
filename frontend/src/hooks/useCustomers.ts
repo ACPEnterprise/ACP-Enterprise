@@ -21,12 +21,14 @@ import {
   updateCustomerContact,
   updateCustomerProperty,
 } from "../api/customers";
+import { useCustomerScope } from "./useCustomerScope";
 import { useAuth } from "../auth";
 import type { CustomerSearchCriteria } from "../types/customers";
 
 export function useCustomerList(search: string, limit: number, offset: number) {
+  const scope = useCustomerScope();
   return useQuery({
-    queryKey: ["customers", search, limit, offset],
+    queryKey: ["customers", search, limit, offset, scope],
     queryFn: () => listCustomers(search, limit, offset),
   });
 }
@@ -34,15 +36,17 @@ export function useCustomerSearch(
   criteria: CustomerSearchCriteria,
   enabled = true,
 ) {
+  const scope = useCustomerScope();
   return useQuery({
-    queryKey: ["customers", "search", criteria],
+    queryKey: ["customers", "search", criteria, scope],
     queryFn: () => searchCustomers(criteria),
     enabled,
   });
 }
 export function useCustomerDetail(customerId: string | null, enabled = true) {
+  const scope = useCustomerScope();
   return useQuery({
-    queryKey: ["customer", customerId],
+    queryKey: ["customer", customerId, scope],
     queryFn: () => getCustomer(customerId as string),
     enabled: enabled && Boolean(customerId),
   });
@@ -94,15 +98,17 @@ export function useCustomerCleanMajorityAdmission() {
   });
 }
 export function useCustomerConsents(customerId: string | null) {
+  const scope = useCustomerScope();
   return useQuery({
-    queryKey: ["customer-consents", customerId],
+    queryKey: ["customer-consents", customerId, scope],
     queryFn: () => listCustomerConsents(customerId as string),
     enabled: Boolean(customerId),
   });
 }
 export function useCustomerTimeline(customerId: string | null, page = 1, pageSize = 25) {
+  const scope = useCustomerScope();
   return useQuery({
-    queryKey: ["customer-timeline", customerId, page, pageSize],
+    queryKey: ["customer-timeline", customerId, page, pageSize, scope],
     queryFn: () => getCustomerTimeline(customerId as string, page, pageSize),
     enabled: Boolean(customerId),
   });

@@ -8,6 +8,8 @@ import {
   admitCustomerCleanMajority,
   createCustomer,
   getCustomer,
+  getCustomerTimeline,
+  listCustomerConsents,
   listCustomers,
   refreshCustomerPopulation,
   searchCustomers,
@@ -310,5 +312,39 @@ describe("customer response normalization", () => {
     expect(post.mock.calls[0]?.[0]).toBe("/api/v1/customers/intake");
     expect(post.mock.calls[1]).toEqual(["/api/v1/customers/customer-1/contacts", expect.objectContaining({ mobile_phone: "555-0100", relationship_or_role: "Owner", can_approve_work: true })]);
     expect(post.mock.calls[2]).toEqual(["/api/v1/customers/customer-1/locations", expect.objectContaining({ address: "10 Main", property_type: "condo", is_primary: true })]);
+  });
+});
+
+describe("customer ownership", () => {
+  it.each(["contacts", "locations", "note_history"])("holds conflicting %s", async (field) => {
+    vi.spyOn(apiClient, "get").mockResolvedValue({
+      data: { ...customerResponse, [field]: [{ customer_id: "other" }] },
+    } as never);
+    await expect(getCustomer("customer-1")).rejects.toThrow(/ownership mismatch/);
+  });
+
+  it("rejects mismatched identity, timeline, consent and preferred contact", async () => {
+    const other = { customer_id: "other" };
+    vi.spyOn(apiClient, "get")
+      .mockResolvedValueOnce({ data: customerResponse } as never)
+      .mockResolvedValueOnce({ data: { items: [other] } } as never)
+      .mockResolvedValueOnce({ data: [other] } as never)
+      .mockResolvedValueOnce({ data: { ...customerResponse, preferred_contact: other } } as never);
+    await expect(getCustomer("other")).rejects.toThrow(/identity mismatch/);
+    await expect(getCustomerTimeline("customer-1")).rejects.toThrow(/ownership mismatch/);
+    await expect(listCustomerConsents("customer-1")).rejects.toThrow(/ownership mismatch/);
+    await expect(getCustomer("customer-1")).rejects.toThrow(/ownership mismatch/);
+  });
+
+  it("keeps inactive and alternate contacts out of the preferred recipient", async () => {
+    vi.spyOn(apiClient, "get").mockResolvedValue({
+      data: { ...customerResponse, primary_phone: null, contacts: [
+        { customer_id: "customer-1", is_preferred: true, active: false, mobile_phone: "555-0100" },
+        { customer_id: "customer-1", is_preferred: false, mobile_phone: "555-0101" },
+      ] },
+    } as never);
+    const detail = await getCustomer("customer-1");
+    expect(detail.primary_phone).toBe("");
+    expect(detail.contacts).toHaveLength(2);
   });
 });

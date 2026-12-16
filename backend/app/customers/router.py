@@ -182,7 +182,7 @@ async def search_customers(
     items: list[CustomerSearchItem] = []
     for record in records:
         preferred_contact = customer_detail_service.preferred_contact(
-            record.primary_contact, record.contacts
+            record.primary_contact, record.contacts, customer_id=record.id
         )
         customer = CustomerResponse.model_validate(record)
         items.append(

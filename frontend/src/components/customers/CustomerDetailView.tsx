@@ -3,6 +3,7 @@ import { ArrowLeft, Edit3, MapPin, Plus, RotateCcw, Star, UserRound } from "luci
 import { Link } from "react-router";
 
 import { getApiErrorMessage, getOperatorApiError } from "../../api/errors";
+import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { useHasPermission } from "../../auth";
 import { useCustomerConsents, useCustomerDetail, useCustomerMutations, useCustomerTimeline } from "../../hooks/useCustomers";
 import {
@@ -37,7 +38,13 @@ function displayName(customer: {
   return customer.business_name || `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim();
 }
 
-export function CustomerDetailView({ customerId, onBack }: CustomerDetailViewProps) {
+export function CustomerDetailView(props: CustomerDetailViewProps) {
+  const scope = useCustomerScope();
+  const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
+  return <CustomerRecord key={JSON.stringify([scope, props.customerId, canManage])} {...props} />;
+}
+
+function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const canManageJobs = useHasPermission("COMPANY_JOB_MANAGE");
@@ -75,6 +82,9 @@ export function CustomerDetailView({ customerId, onBack }: CustomerDetailViewPro
   }
 
   const customer = detail.data;
+  if (customer.id !== customerId) {
+    return <Alert variant="danger">The returned record does not match the requested customer.</Alert>;
+  }
   const archived = Boolean(customer.archived_at);
   const latestConsent = (channel: "sms" | "email") =>
     [...(consents.data ?? [])]
@@ -85,10 +95,10 @@ export function CustomerDetailView({ customerId, onBack }: CustomerDetailViewPro
 
   const addNote = (event: FormEvent) => {
     event.preventDefault();
-    if (!noteBody.trim()) return;
+    if (!canManage || archived || mutations.addNote.isPending || !noteBody.trim()) return;
     setActionError(null);
     mutations.addNote.mutate(noteBody.trim(), {
-      onSuccess: () => setNoteBody(""),
+      onSuccess: () => setNoteBody((current) => current === noteBody ? "" : current),
       onError: setActionError,
     });
   };
@@ -135,7 +145,7 @@ export function CustomerDetailView({ customerId, onBack }: CustomerDetailViewPro
           ))}
         </div>
         {customer.internal_notes && <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm text-content-secondary"><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-content-muted">Internal context</p>{customer.internal_notes}</div>}
-        {isEditingCustomer && (
+        {canManage && !archived && isEditingCustomer && (
           <div className="mt-6 border-t border-slate-800 pt-6">
             <CustomerForm
               key={customer.updated_at}
@@ -258,7 +268,7 @@ export function CustomerDetailView({ customerId, onBack }: CustomerDetailViewPro
             </article>
           ))}
         </div>
-        {canManage && editingProperty && <PropertyForm key={editingProperty === "new" ? "new" : editingProperty.id} property={editingProperty === "new" ? undefined : editingProperty} isSaving={mutations.addProperty.isPending || mutations.updateProperty.isPending} onCancel={() => setEditingProperty(null)} onSubmit={(input) => { setActionError(null); if (editingProperty === "new") mutations.addProperty.mutate(input, { onSuccess: () => setEditingProperty(null), onError: setActionError }); else mutations.updateProperty.mutate({ propertyId: editingProperty.id, input }, { onSuccess: () => setEditingProperty(null), onError: setActionError }); }} />}
+        {canManage && !archived && editingProperty && <PropertyForm key={editingProperty === "new" ? "new" : editingProperty.id} property={editingProperty === "new" ? undefined : editingProperty} isSaving={mutations.addProperty.isPending || mutations.updateProperty.isPending} onCancel={() => setEditingProperty(null)} onSubmit={(input) => { setActionError(null); if (editingProperty === "new") mutations.addProperty.mutate(input, { onSuccess: () => setEditingProperty(null), onError: setActionError }); else mutations.updateProperty.mutate({ propertyId: editingProperty.id, input }, { onSuccess: () => setEditingProperty(null), onError: setActionError }); }} />}
       </Card>
 
       <Card className="p-ui-4 sm:p-ui-6">
@@ -273,12 +283,12 @@ export function CustomerDetailView({ customerId, onBack }: CustomerDetailViewPro
             </article>
           ))}
         </div>
-        {canManage && editingContact && <ContactForm key={editingContact === "new" ? "new" : editingContact.id} contact={editingContact === "new" ? undefined : editingContact} isSaving={mutations.addContact.isPending || mutations.updateContact.isPending} onCancel={() => setEditingContact(null)} onSubmit={(input) => { setActionError(null); if (editingContact === "new") mutations.addContact.mutate(input, { onSuccess: () => setEditingContact(null), onError: setActionError }); else mutations.updateContact.mutate({ contactId: editingContact.id, input }, { onSuccess: () => setEditingContact(null), onError: setActionError }); }} />}
+        {canManage && !archived && editingContact && <ContactForm key={editingContact === "new" ? "new" : editingContact.id} contact={editingContact === "new" ? undefined : editingContact} isSaving={mutations.addContact.isPending || mutations.updateContact.isPending} onCancel={() => setEditingContact(null)} onSubmit={(input) => { setActionError(null); if (editingContact === "new") mutations.addContact.mutate(input, { onSuccess: () => setEditingContact(null), onError: setActionError }); else mutations.updateContact.mutate({ contactId: editingContact.id, input }, { onSuccess: () => setEditingContact(null), onError: setActionError }); }} />}
       </Card>
 
       <Card className="p-ui-4 sm:p-ui-6">
         <p className="text-sm text-action-primary">Internal history</p><h3 className="mt-1 text-xl font-semibold">Notes</h3>
-        {canManage && !archived && <form onSubmit={addNote} className="mt-5"><Textarea value={noteBody} onChange={(event) => setNoteBody(event.target.value)} required maxLength={4000} placeholder="Add operational context for internal staff…" /><div className="mt-2"><Button fullWidth disabled={mutations.addNote.isPending} loading={mutations.addNote.isPending}>{mutations.addNote.isPending ? "Adding…" : "Add note"}</Button></div></form>}
+        {canManage && !archived && <form onSubmit={addNote} className="mt-5"><Textarea aria-label="Internal customer note" value={noteBody} onChange={(event) => setNoteBody(event.target.value)} required maxLength={4000} placeholder="Add operational context for internal staff…" /><div className="mt-2"><Button fullWidth disabled={mutations.addNote.isPending} loading={mutations.addNote.isPending}>{mutations.addNote.isPending ? "Adding…" : "Add note"}</Button></div></form>}
         {customer.notes.length === 0 ? <p className="mt-5 rounded-xl border border-dashed border-stroke p-5 text-sm text-content-muted">No internal notes have been added.</p> : <div className="mt-5 space-y-3">{[...customer.notes].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((note) => <article key={note.id} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><p className="whitespace-pre-wrap text-sm text-slate-200">{note.body}</p><p className="mt-2 text-xs text-content-muted">{new Date(note.created_at).toLocaleString()} · {note.author_user_id ? "Authenticated user" : "Author unavailable"}</p></article>)}</div>}
       </Card>
       {canManage && confirmArchive && (

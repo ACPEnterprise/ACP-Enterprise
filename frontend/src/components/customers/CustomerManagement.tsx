@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Plus, Search, Star } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
 import { getOperatorApiError } from "../../api/errors";
+import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { useHasPermission } from "../../auth";
 import {
   useCustomerMutations,
@@ -17,6 +18,11 @@ import { HistoricalCustomerSearch } from "./HistoricalCustomerSearch";
 const PAGE_SIZE = 20;
 
 export function CustomerManagement() {
+  const scope = useCustomerScope();
+  return <CustomerDirectory key={scope} />;
+}
+
+function CustomerDirectory() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryFromUrl = searchParams.get("query") ?? "";

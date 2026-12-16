@@ -47,7 +47,9 @@ class CustomerDetailService:
 
         contacts = sorted(customer.contacts, key=self._contact_sort_key)
         locations = sorted(customer.locations, key=self._location_sort_key)
-        preferred_contact = self.preferred_contact(customer.primary_contact, contacts)
+        preferred_contact = self.preferred_contact(
+            customer.primary_contact, contacts, customer_id=customer.id
+        )
         customer_response = CustomerResponse.model_validate(customer)
         location_responses = [
             ServiceLocationResponse.model_validate(location) for location in locations
@@ -124,9 +126,13 @@ class CustomerDetailService:
     def preferred_contact(
         primary_contact: CustomerContact | None,
         contacts: list[CustomerContact],
+        *,
+        customer_id: UUID,
     ) -> CustomerContact | None:
         if (
             primary_contact is not None
+            and primary_contact.customer_id == customer_id
+            and any(row.id == primary_contact.id for row in contacts)
             and primary_contact.active
             and primary_contact.archived_at is None
         ):
@@ -135,7 +141,8 @@ class CustomerDetailService:
             (
                 contact
                 for contact in contacts
-                if contact.is_preferred
+                if contact.customer_id == customer_id
+                and contact.is_preferred
                 and contact.active
                 and contact.archived_at is None
             ),
