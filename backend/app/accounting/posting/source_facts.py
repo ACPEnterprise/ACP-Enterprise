@@ -19,6 +19,7 @@ from app.accounting.errors import (
 from app.accounting.models import AccountingSourcePostingReceipt
 from app.accounting.posting.contracts import PostingFact, PostingOutcome, PostingReceipt
 from app.accounts_payable.models import (
+    APPostingReceipt,
     APSubledgerEntry,
     BillLine,
     BillRevision,
@@ -68,6 +69,12 @@ AP_VENDOR_CREDIT_EVENT_TYPE = EventType.ACCOUNTS_PAYABLE_VENDOR_CREDIT_ISSUED.va
 AP_DISBURSEMENT_SOURCE_TYPE = "disbursement"
 AP_DISBURSEMENT_EVENT_TYPE = EventType.ACCOUNTS_PAYABLE_DISBURSEMENT_APPLIED.value
 AP_DISBURSEMENT_COMPONENT_CLEARING = "cash_disbursement_clearing"
+AP_BILL_REVERSAL_SOURCE_TYPE = "accounts_payable_bill_reversal"
+AP_BILL_REVERSAL_EVENT_TYPE = EventType.ACCOUNTS_PAYABLE_BILL_REVERSED.value
+AP_DISBURSEMENT_REVERSAL_SOURCE_TYPE = "accounts_payable_disbursement_reversal"
+AP_DISBURSEMENT_REVERSAL_EVENT_TYPE = (
+    EventType.ACCOUNTS_PAYABLE_DISBURSEMENT_REVERSED.value
+)
 COMMISSION_COMPONENT = "commission"
 COMMISSION_COMPONENT_LIABILITY = "payroll_liability"
 # Descriptive aliases keep the source contract easy to consume without
@@ -499,6 +506,185 @@ def disbursement_application_fact(
             AP_DISBURSEMENT_COMPONENT_CLEARING: amount,
         },
         evidence_digest=disbursement.evidence_digest,
+    )
+
+
+def bill_reversal_fact(
+    *,
+    bill: VendorBill,
+    revision: BillRevision,
+    lines: tuple[BillLine, ...],
+    entry: APSubledgerEntry,
+    original_receipt: APPostingReceipt,
+    event: BusinessEvent,
+) -> PostingFact:
+    if event.event_type != AP_BILL_REVERSAL_EVENT_TYPE:
+        raise AccountingValidation("Bill reversal has the wrong economic event")
+    if (
+        bill.status != "reversed"
+        or bill.accounting_status != "reversed"
+        or bill.open_amount != 0
+        or event.company_id != bill.company_id
+        or event.entity_type != "accounts_payable"
+        or event.entity_id != bill.id
+        or entry.company_id != bill.company_id
+        or entry.source_id != bill.id
+        or entry.entry_type != "bill_reversal"
+        or entry.branch_id != bill.branch_id
+        or entry.currency != bill.currency
+        or entry.amount != -bill.total_amount
+        or entry.actor_user_id != event.user_id
+    ):
+        raise AccountingConflict("Bill reversal evidence is contradictory")
+    if (
+        original_receipt.company_id != bill.company_id
+        or original_receipt.source_type != AP_BILL_SOURCE_TYPE
+        or original_receipt.source_id != bill.id
+        or original_receipt.status != "posted"
+        or original_receipt.journal_id is None
+        or original_receipt.journal_version is None
+    ):
+        raise AccountingConflict("Bill reversal requires the posted original bill")
+    _require_payload_match(event.payload, "bill_id", bill.id)
+    _require_payload_match(event.payload, "reason_digest", entry.evidence_digest)
+    components: dict[str, Decimal] = {
+        AP_BILL_COMPONENT_CONTROL: _decimal(bill.total_amount, "total_amount")
+    }
+    line_total = Decimal("0.00")
+    for line in lines:
+        if (
+            line.company_id != bill.company_id
+            or line.revision_id != revision.id
+            or line.branch_id != bill.branch_id
+        ):
+            raise AccountingConflict("Bill reversal line scope is contradictory")
+        amount = _decimal(line.net_amount, "line_net_amount") + _decimal(
+            line.tax_amount, "line_tax_amount"
+        )
+        component = f"{AP_BILL_MAPPING_COMPONENT_PREFIX}{line.mapping_id}"
+        components[component] = components.get(component, Decimal("0.00")) + amount
+        line_total += amount
+    if line_total != bill.total_amount or line_total <= 0:
+        raise AccountingConflict("Bill reversal lines do not reconcile")
+    evidence_digest = sha256(
+        json.dumps(
+            {
+                "bill_revision_digest": revision.canonical_digest,
+                "reason_digest": entry.evidence_digest,
+                "original_journal_id": str(original_receipt.journal_id),
+                "original_journal_version": original_receipt.journal_version,
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
+    return PostingFact(
+        schema_version=FACT_SCHEMA_VERSION,
+        company_id=bill.company_id,
+        branch_id=bill.branch_id,
+        source_event_id=event.id,
+        source_type=AP_BILL_REVERSAL_SOURCE_TYPE,
+        source_id=bill.id,
+        event_type=event.event_type,
+        effective_date=entry.effective_date,
+        occurred_at=event.occurred_at,
+        currency=bill.currency,
+        components=components,
+        evidence_digest=evidence_digest,
+    )
+
+
+def disbursement_reversal_fact(
+    *,
+    disbursement: Disbursement,
+    applications: tuple[DisbursementApplication, ...],
+    entry: APSubledgerEntry,
+    original_receipts: tuple[APPostingReceipt, ...],
+    event: BusinessEvent,
+) -> PostingFact:
+    if event.event_type != AP_DISBURSEMENT_REVERSAL_EVENT_TYPE:
+        raise AccountingValidation("Disbursement reversal has the wrong economic event")
+    if (
+        disbursement.status != "reversed"
+        or disbursement.available_amount != 0
+        or event.company_id != disbursement.company_id
+        or event.entity_type != "accounts_payable"
+        or event.entity_id != disbursement.id
+        or entry.company_id != disbursement.company_id
+        or entry.source_id != disbursement.id
+        or entry.entry_type != "disbursement_reversal"
+        or entry.branch_id != disbursement.branch_id
+        or entry.currency != disbursement.currency
+        or entry.actor_user_id != event.user_id
+    ):
+        raise AccountingConflict("Disbursement reversal evidence is contradictory")
+    _require_payload_match(event.payload, "disbursement_id", disbursement.id)
+    _require_payload_match(event.payload, "reason_digest", entry.evidence_digest)
+    applied = sum(
+        (_decimal(row.amount, "application_amount") for row in applications),
+        Decimal("0.00"),
+    )
+    if (
+        not applications
+        or any(
+            row.company_id != disbursement.company_id
+            or row.disbursement_id != disbursement.id
+            or row.status != "reversed"
+            for row in applications
+        )
+        or applied <= 0
+        or entry.amount != applied
+    ):
+        raise AccountingConflict("Disbursement reversal applications do not reconcile")
+    receipts = {row.source_id: row for row in original_receipts}
+    if (
+        len(original_receipts) != len(applications)
+        or set(receipts) != {row.id for row in applications}
+        or any(
+            row.company_id != disbursement.company_id
+            or row.source_type != AP_DISBURSEMENT_SOURCE_TYPE
+            or row.status != "posted"
+            or row.journal_id is None
+            or row.journal_version is None
+            for row in original_receipts
+        )
+    ):
+        raise AccountingConflict("Every reversed application requires a posted receipt")
+    evidence_digest = sha256(
+        json.dumps(
+            {
+                "reason_digest": entry.evidence_digest,
+                "disbursement_evidence_digest": disbursement.evidence_digest,
+                "applications": [
+                    {
+                        "id": str(row.id),
+                        "amount": str(_decimal(row.amount, "application_amount")),
+                        "journal_id": str(receipts[row.id].journal_id),
+                        "journal_version": receipts[row.id].journal_version,
+                    }
+                    for row in sorted(applications, key=lambda value: str(value.id))
+                ],
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
+    return PostingFact(
+        schema_version=FACT_SCHEMA_VERSION,
+        company_id=disbursement.company_id,
+        branch_id=disbursement.branch_id,
+        source_event_id=event.id,
+        source_type=AP_DISBURSEMENT_REVERSAL_SOURCE_TYPE,
+        source_id=disbursement.id,
+        event_type=event.event_type,
+        effective_date=entry.effective_date,
+        occurred_at=event.occurred_at,
+        currency=disbursement.currency,
+        components={
+            AP_BILL_COMPONENT_CONTROL: applied,
+            AP_DISBURSEMENT_COMPONENT_CLEARING: applied,
+        },
+        evidence_digest=evidence_digest,
     )
 
 
@@ -1150,6 +1336,137 @@ async def derive_disbursement_application_fact(
         disbursement=disbursement,
         bill=bill,
         entry=entry,
+        event=event,
+    )
+
+
+async def derive_bill_reversal_fact(
+    session: AsyncSession, *, company_id: UUID, bill_id: UUID, source_event_id: UUID
+) -> PostingFact:
+    bill = await session.scalar(
+        select(VendorBill).where(
+            VendorBill.company_id == company_id, VendorBill.id == bill_id
+        )
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id, BusinessEvent.id == source_event_id
+        )
+    )
+    if bill is None or event is None:
+        raise AccountingNotFound("Authoritative bill reversal was not found")
+    revision = await session.scalar(
+        select(BillRevision).where(
+            BillRevision.company_id == company_id,
+            BillRevision.bill_id == bill.id,
+            BillRevision.revision == bill.current_revision,
+        )
+    )
+    lines = (
+        tuple(
+            (
+                await session.scalars(
+                    select(BillLine)
+                    .where(
+                        BillLine.company_id == company_id,
+                        BillLine.revision_id == revision.id,
+                    )
+                    .order_by(BillLine.position, BillLine.id)
+                )
+            ).all()
+        )
+        if revision is not None
+        else ()
+    )
+    entry = await session.scalar(
+        select(APSubledgerEntry).where(
+            APSubledgerEntry.company_id == company_id,
+            APSubledgerEntry.entry_type == "bill_reversal",
+            APSubledgerEntry.source_id == bill.id,
+        )
+    )
+    receipt = await session.scalar(
+        select(APPostingReceipt).where(
+            APPostingReceipt.company_id == company_id,
+            APPostingReceipt.source_type == AP_BILL_SOURCE_TYPE,
+            APPostingReceipt.source_id == bill.id,
+            APPostingReceipt.status == "posted",
+        )
+    )
+    if revision is None or entry is None or receipt is None:
+        raise AccountingNotFound("Bill reversal lacks posted original evidence")
+    return bill_reversal_fact(
+        bill=bill,
+        revision=revision,
+        lines=lines,
+        entry=entry,
+        original_receipt=receipt,
+        event=event,
+    )
+
+
+async def derive_disbursement_reversal_fact(
+    session: AsyncSession,
+    *,
+    company_id: UUID,
+    disbursement_id: UUID,
+    source_event_id: UUID,
+) -> PostingFact:
+    disbursement = await session.scalar(
+        select(Disbursement).where(
+            Disbursement.company_id == company_id, Disbursement.id == disbursement_id
+        )
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id, BusinessEvent.id == source_event_id
+        )
+    )
+    entry = await session.scalar(
+        select(APSubledgerEntry).where(
+            APSubledgerEntry.company_id == company_id,
+            APSubledgerEntry.entry_type == "disbursement_reversal",
+            APSubledgerEntry.source_id == disbursement_id,
+        )
+    )
+    if disbursement is None or event is None or entry is None:
+        raise AccountingNotFound("Authoritative disbursement reversal was not found")
+    applications = tuple(
+        (
+            await session.scalars(
+                select(DisbursementApplication)
+                .where(
+                    DisbursementApplication.company_id == company_id,
+                    DisbursementApplication.disbursement_id == disbursement_id,
+                )
+                .order_by(DisbursementApplication.id)
+            )
+        ).all()
+    )
+    application_ids = tuple(row.id for row in applications)
+    receipts = (
+        tuple(
+            (
+                await session.scalars(
+                    select(APPostingReceipt)
+                    .where(
+                        APPostingReceipt.company_id == company_id,
+                        APPostingReceipt.source_type == AP_DISBURSEMENT_SOURCE_TYPE,
+                        APPostingReceipt.source_id.in_(application_ids),
+                        APPostingReceipt.status == "posted",
+                    )
+                    .order_by(APPostingReceipt.source_id)
+                )
+            ).all()
+        )
+        if application_ids
+        else ()
+    )
+    return disbursement_reversal_fact(
+        disbursement=disbursement,
+        applications=applications,
+        entry=entry,
+        original_receipts=receipts,
         event=event,
     )
 

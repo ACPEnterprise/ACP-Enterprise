@@ -248,6 +248,8 @@ class AccountingSourcePostingRuleVersion(Base):
             "source_type IN ('invoice','invoice_manual_payment',"
             "'inventory_material_issue','payroll_commission_earning_authority',"
             "'timekeeping_job_labor','bill','vendor_credit','disbursement',"
+            "'accounts_payable_bill_reversal',"
+            "'accounts_payable_disbursement_reversal',"
             "'payment_receipt_capture','payment_refund','payment_settlement')",
             name="ck_accounting_source_rule_source_type",
         ),
@@ -258,6 +260,8 @@ class AccountingSourcePostingRuleVersion(Base):
             "'accounts_payable.bill_approved',"
             "'accounts_payable.vendor_credit_issued',"
             "'accounts_payable.disbursement_applied','payment.receipt_captured',"
+            "'accounts_payable.bill_reversed',"
+            "'accounts_payable.disbursement_reversed',"
             "'payment.refund_succeeded','payment.settlement_received')",
             name="ck_accounting_source_rule_event_type",
         ),
@@ -277,6 +281,10 @@ class AccountingSourcePostingRuleVersion(Base):
             "event_type = 'accounts_payable.vendor_credit_issued') OR "
             "(source_type = 'disbursement' AND "
             "event_type = 'accounts_payable.disbursement_applied') OR "
+            "(source_type = 'accounts_payable_bill_reversal' AND "
+            "event_type = 'accounts_payable.bill_reversed') OR "
+            "(source_type = 'accounts_payable_disbursement_reversal' AND "
+            "event_type = 'accounts_payable.disbursement_reversed') OR "
             "(source_type = 'payment_receipt_capture' AND "
             "event_type = 'payment.receipt_captured') OR "
             "(source_type = 'payment_refund' AND "
@@ -1405,7 +1413,9 @@ class AccountingSourcePopulation(Base):
 
     __tablename__ = "accounting_source_populations"
     __table_args__ = (
-        CheckConstraint("record_count >= 0", name="ck_accounting_source_population_count"),
+        CheckConstraint(
+            "record_count >= 0", name="ck_accounting_source_population_count"
+        ),
         CheckConstraint(
             "status IN ('sealed','superseded','withdrawn')",
             name="ck_accounting_source_population_status",
@@ -1421,11 +1431,17 @@ class AccountingSourcePopulation(Base):
             "version",
             name="uq_accounting_source_population_version",
         ),
-        UniqueConstraint("company_id", "id", name="uq_accounting_source_population_company"),
+        UniqueConstraint(
+            "company_id", "id", name="uq_accounting_source_population_company"
+        ),
     )
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
     company_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+        PGUUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
     )
     source_system: Mapped[str] = mapped_column(String(80), nullable=False)
     population_key: Mapped[str] = mapped_column(String(160), nullable=False)
@@ -1436,7 +1452,9 @@ class AccountingSourcePopulation(Base):
     evidence_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="sealed")
     created_by_user_id: Mapped[UUID] = mapped_column(
-        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
@@ -1450,7 +1468,10 @@ class AccountingOperationalException(Base):
     __table_args__ = (
         ForeignKeyConstraint(
             ["company_id", "population_id"],
-            ["accounting_source_populations.company_id", "accounting_source_populations.id"],
+            [
+                "accounting_source_populations.company_id",
+                "accounting_source_populations.id",
+            ],
             ondelete="RESTRICT",
         ),
         CheckConstraint(
@@ -1495,7 +1516,9 @@ class AccountingOperationalException(Base):
             "family",
         ),
     )
-    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
     company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     population_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     exception_identity: Mapped[str] = mapped_column(String(200), nullable=False)

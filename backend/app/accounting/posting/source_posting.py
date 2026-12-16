@@ -40,9 +40,9 @@ from app.accounting.posting.source_facts import (
     AP_BILL_REVERSAL_SOURCE_TYPE,
     AP_BILL_SOURCE_TYPE,
     AP_DISBURSEMENT_EVENT_TYPE,
-    AP_DISBURSEMENT_SOURCE_TYPE,
     AP_DISBURSEMENT_REVERSAL_EVENT_TYPE,
     AP_DISBURSEMENT_REVERSAL_SOURCE_TYPE,
+    AP_DISBURSEMENT_SOURCE_TYPE,
     AP_VENDOR_CREDIT_EVENT_TYPE,
     AP_VENDOR_CREDIT_SOURCE_TYPE,
     COMMISSION_EVENT_TYPE,
@@ -202,8 +202,14 @@ async def _assert_source_operation_allowed(
             AccountingOperationalException.status.in_(("open", "held", "recommended")),
             (
                 (
-                    (AccountingOperationalException.operation_restriction == "source_identity")
-                    & (AccountingOperationalException.source_identity == fact.source_identity)
+                    (
+                        AccountingOperationalException.operation_restriction
+                        == "source_identity"
+                    )
+                    & (
+                        AccountingOperationalException.source_identity
+                        == fact.source_identity
+                    )
                 )
                 | (
                     (AccountingOperationalException.operation_restriction == "family")
@@ -455,12 +461,16 @@ class SourcePostingAuthority:
             )
         elif source_type == AP_BILL_REVERSAL_SOURCE_TYPE:
             fact = await derive_bill_reversal_fact(
-                session, company_id=preparer.company.id, bill_id=source_id,
+                session,
+                company_id=preparer.company.id,
+                bill_id=source_id,
                 source_event_id=source_event_id,
             )
         elif source_type == AP_DISBURSEMENT_REVERSAL_SOURCE_TYPE:
             fact = await derive_disbursement_reversal_fact(
-                session, company_id=preparer.company.id, disbursement_id=source_id,
+                session,
+                company_id=preparer.company.id,
+                disbursement_id=source_id,
                 source_event_id=source_event_id,
             )
         elif source_type == INVOICE_SOURCE_TYPE:
@@ -859,12 +869,16 @@ class SourcePostingAuthority:
             )
         if source_type == AP_BILL_REVERSAL_SOURCE_TYPE:
             return await derive_bill_reversal_fact(
-                session, company_id=company_id, bill_id=source_id,
+                session,
+                company_id=company_id,
+                bill_id=source_id,
                 source_event_id=source_event_id,
             )
         if source_type == AP_DISBURSEMENT_REVERSAL_SOURCE_TYPE:
             return await derive_disbursement_reversal_fact(
-                session, company_id=company_id, disbursement_id=source_id,
+                session,
+                company_id=company_id,
+                disbursement_id=source_id,
                 source_event_id=source_event_id,
             )
         if source_type == INVOICE_SOURCE_TYPE:
