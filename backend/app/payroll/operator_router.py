@@ -4,6 +4,7 @@ This router deliberately does not calculate, transmit, or post Payroll. It
 exposes the governed run lifecycle only when prerequisite evidence exists.
 """
 
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Annotated
@@ -60,7 +61,9 @@ from app.payroll.payment_release import (
 from app.payroll.permissions import PayrollPermission
 from app.payroll.run_finalization import (
     PayrollPopulationEvidence,
+    PayrollRunCandidate,
     PayrollRunDisposition,
+    PayrollRunMember,
     PayrollRunMemberInput,
     PayrollRunReviewDecision,
     PayrollRunService,
@@ -651,11 +654,6 @@ async def calculate_run(
     if run is None:
         raise HTTPException(404, "Payroll run was not found")
     if (
-        payload.expected_run_digest is not None
-        and payload.expected_run_digest != run.run_digest
-    ):
-        raise HTTPException(409, "Payroll run version is stale")
-    if (
         await session.scalar(
             select(PayrollRunCloseRecord.id).where(
                 PayrollRunCloseRecord.company_id == context.company.id,
@@ -703,6 +701,11 @@ async def calculate_run(
             "run_digest": run.run_digest,
             "replayed": True,
         }
+    if (
+        payload.expected_run_digest is not None
+        and payload.expected_run_digest != run.run_digest
+    ):
+        raise HTTPException(409, "Payroll run version is stale")
     members = tuple(
         (
             await session.scalars(
@@ -978,6 +981,9 @@ async def calculate_run(
             member.tax_result_id = persisted_tax.id
             member.tax_result_digest = persisted_tax.calculation_digest
             member.disposition = "ready"
+            member.blocker_evidence_digest = None
+            member.blocker_codes = []
+            member.disposition_authority_digest = None
         members = tuple(
             (
                 await session.scalars(
@@ -987,6 +993,114 @@ async def calculate_run(
                     )
                 )
             ).all()
+        )
+        tax_ids = [
+            item.tax_result_id for item in members if item.tax_result_id is not None
+        ]
+        tax_rows = tuple(
+            (
+                await session.scalars(
+                    select(PayrollTaxDeductionResultRecord).where(
+                        PayrollTaxDeductionResultRecord.company_id
+                        == context.company.id,
+                        PayrollTaxDeductionResultRecord.id.in_(tax_ids),
+                    )
+                )
+            ).all()
+        )
+        taxes = {item.id: item for item in tax_rows}
+        sealed_members: list[PayrollRunMember] = []
+        for member in members:
+            tax_result_id = member.tax_result_id
+            tax = taxes.get(tax_result_id) if tax_result_id is not None else None
+            if tax is None:
+                raise HTTPException(
+                    409,
+                    {
+                        "code": "PAYROLL_CALCULATION_BLOCKED",
+                        "blockers": [
+                            f"APPROVED_TAX_RESULT_REQUIRED:{member.employee_id}"
+                        ],
+                    },
+                )
+            provisional_member = PayrollRunMember(
+                employee_id=member.employee_id,
+                disposition=PayrollRunDisposition.READY,
+                gross_result_id=member.gross_result_id,
+                gross_result_digest=member.gross_result_digest,
+                tax_result_id=tax_result_id,
+                tax_result_digest=member.tax_result_digest,
+                blocker_evidence_digest=None,
+                disposition_authority_digest=None,
+                gross=tax.gross_pay,
+                employee_taxes=tax.employee_tax_total,
+                employee_deductions=tax.employee_deduction_total,
+                net_pay=tax.net_pay_candidate,
+                employer_contributions=tax.employer_contribution_total,
+                membership_digest="",
+            )
+            sealed_member = replace(
+                provisional_member,
+                membership_digest=canonical_digest(
+                    provisional_member.canonical_content()
+                ),
+            )
+            member.membership_digest = sealed_member.membership_digest
+            sealed_members.append(sealed_member)
+        supersedes_identity = None
+        if run.supersedes_run_id is not None:
+            supersedes_identity = await session.scalar(
+                select(PayrollRunRecord.run_identity).where(
+                    PayrollRunRecord.id == run.supersedes_run_id
+                )
+            )
+        provisional_run = PayrollRunCandidate(
+            company_id=run.company_id,
+            pay_period_id=run.pay_period_id,
+            schedule_definition_id=run.schedule_definition_id,
+            schedule_version=run.schedule_version,
+            assembly_version=run.assembly_version,
+            population_identity=run.population_identity,
+            population_digest=run.population_digest,
+            currency=run.currency,
+            members=tuple(sealed_members),
+            aggregate_gross=sum(
+                (item.gross for item in sealed_members), Decimal(0)
+            ),
+            aggregate_employee_taxes=sum(
+                (item.employee_taxes for item in sealed_members), Decimal(0)
+            ),
+            aggregate_employee_deductions=sum(
+                (item.employee_deductions for item in sealed_members), Decimal(0)
+            ),
+            aggregate_net_pay=sum(
+                (item.net_pay for item in sealed_members), Decimal(0)
+            ),
+            aggregate_employer_contributions=sum(
+                (item.employer_contributions for item in sealed_members), Decimal(0)
+            ),
+            run_identity="",
+            run_digest="",
+            assembled_at=run.assembled_at,
+            supersedes_run_identity=supersedes_identity,
+        )
+        calculated_digest = canonical_digest(
+            provisional_run.canonical_economic_content()
+        )
+        calculated_run = replace(
+            provisional_run,
+            run_identity=f"payroll-run:{calculated_digest}",
+            run_digest=calculated_digest,
+        )
+        calculated_run.verify()
+        run.run_identity = calculated_run.run_identity
+        run.run_digest = calculated_run.run_digest
+        run.aggregate_gross = calculated_run.aggregate_gross
+        run.aggregate_employee_taxes = calculated_run.aggregate_employee_taxes
+        run.aggregate_employee_deductions = calculated_run.aggregate_employee_deductions
+        run.aggregate_net_pay = calculated_run.aggregate_net_pay
+        run.aggregate_employer_contributions = (
+            calculated_run.aggregate_employer_contributions
         )
 
     gross_ids = [
