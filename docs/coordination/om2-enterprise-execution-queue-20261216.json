@@ -1,7 +1,17 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T14:37:19Z",
+  "generated_at": "2026-12-16T15:02:00Z",
   "coordinator": "OM2_ENTERPRISE",
+  "controlling_plan": {
+    "name": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
+    "required_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+    "baseline_status": "AUTHORIZED_TRANSFER_REQUIRED",
+    "designated_branches": [
+      "work/moab-om2-protected-history-20261216",
+      "work/moab-om2-enterprise-browser-20261216"
+    ],
+    "conflicting_application_changes_blocked": true
+  },
   "authority": {
     "integration_owner": "LAPTOP_MASTER",
     "independent_reviewer": "LAPTOP_REVIEWER",
@@ -32,6 +42,12 @@
     "banking provider activation",
     "credential transfer or exposure"
   ],
+  "open_internal_corrections": [
+    "HCP recovery must fail closed for invalid evidence digests, missing or duplicate native targets, duplicate source keys and dependency cycles",
+    "HCP media plans must validate content digests and bind byte counts into reconciliation identity",
+    "QBO accountant decisions must reject duplicate payment identities, missing amounts/currencies and empty invoice links",
+    "bank statement imports must preserve or reject source currency explicitly and canonicalize equivalent numeric CSV values"
+  ],
   "queue": [
     {
       "sequence": 1,
@@ -41,6 +57,7 @@
       "status": "WAITING_PROTECTED_CUSTODY",
       "candidate": "a6b14e7c1d95f8ddd6e0f49d2169410bf1988c70",
       "dependencies": [
+        "open internal accounting decision-register corrections closed and independently reproduced",
         "Laptop Master protected-host isolated recovery database",
         "digest-verified 20,748-record QBO evidence mount",
         "exact company and realm binding"
@@ -61,13 +78,19 @@
       "status": "WAITING_PROTECTED_EVIDENCE",
       "candidate": "628ab1aa8ca0d382ff0298f5393d857462b40c3b",
       "dependencies": [
+        "open internal HCP identity fail-closed corrections closed and independently reproduced",
         "sanitized hcp-update-runtime-successor-inventory/v1 for 417 bindings",
-        "record-level identity sets for 5,464 owner, 5,253 sealed, 5,381 acquisition and 635 restored customers"
+        "record-level identity sets for 5,464 owner, 5,253 sealed, 5,381 acquisition and 635 restored customers",
+        "historical 5,524 customer aggregate retained as UNVERIFIED_AGGREGATE until record-level evidence exists"
       ],
       "acceptance": [
-        "all 417 bindings classified from authoritative identifiers",
+        "all 417 bindings are bound to the exact execution-packet digest, company, branch, tenant, schema head, acquisition cutoff and candidate SHA and classified from authoritative identifiers with actual counts in all five classes",
         "no name-only joins",
-        "record-level population crosswalk with unresolved rows held",
+        "namespace-aware union, intersection and difference controls cover every ID in the 5,464, 5,253, 5,381 and 635 populations, including duplicates, merges, namespace drift and target conflicts",
+        "the unverified 5,524 aggregate and its differences of 60 from the owner export and 143 from current acquisition remain explained but never fabricated",
+        "locations, jobs, estimates, invoices, embedded payments, refunds, notes, descriptions and activity history have record-level parent and provenance dispositions",
+        "source controls retain acquisition cutoff and sealed-manifest identity; preserved baselines are not represented as current truth",
+        "isolated source-to-native count and digest readback preserves source-backed historical access",
         "independent digest verification"
       ]
     },
@@ -78,14 +101,23 @@
       "weight": "LIGHT",
       "status": "WAITING_PROTECTED_EVIDENCE",
       "candidate": "6c79c8db2b5c64c192399e8bd108cd8b8f6a6bb9",
+      "supporting_candidates": [
+        "84e56aa453cf9ce7b6ef241e9b2a79e6a5de32ac",
+        "6b629e4c3fdd7bf9e47671b93271f8fdac7c2e1a"
+      ],
       "dependencies": [
-        "621-reference attachment manifest and authorized media custody receipt",
+        "open internal HCP media fail-closed corrections closed and independently reproduced",
+        "621-reference / 3,088,372,246-byte attachment manifest and authorized media custody receipt",
         "provider evidence for 920 appointment HTTP 400 responses"
       ],
       "acceptance": [
-        "621 references reconciled to body, confirmed absence, or explicit unavailable custody",
-        "original job/customer/media relationships and digests preserved",
-        "920 appointment failures classified without fabrication"
+        "all 621 references and 3,088,372,246 declared bytes reconcile to a verified body, provider-proven absence, or explicit unavailable custody",
+        "endpoint 404 or unavailable API surface is never represented as confirmed media absence",
+        "content digest, byte count, original job/customer relationship, retrieval provenance and custody location are preserved",
+        "each of 920 appointment HTTP 400 responses has a source-job, request timestamp, status/raw digest, retry and parent/customer/location disposition",
+        "appointment controls reconcile 3,950 target jobs, 3,030 HTTP-200 parents and 3,219 returned appointment records without fabrication",
+        "authenticated customer/job detail, media and timeline browser evidence includes Hammer Haag / JOB-000393 where actual source evidence exists",
+        "permission and cross-tenant negative tests and Laptop Reviewer reproduction pass"
       ]
     },
     {
@@ -96,6 +128,7 @@
       "status": "WAITING_ACCOUNTANT_DECISIONS",
       "candidate": "a6b14e7c1d95f8ddd6e0f49d2169410bf1988c70",
       "dependencies": [
+        "open internal accountant-register fail-closed corrections closed and independently reproduced",
         "record-level decisions for the $100,801.91 A/R bridge",
         "record-level decisions for 73 unlinked payments totaling $85,414.91"
       ],
@@ -113,6 +146,7 @@
       "status": "READY_AFTER_ACCOUNTING_BASELINE",
       "candidate": "9b28900c1ed89ae3be7a92a1b4d6c3cc62bc1b9f",
       "dependencies": [
+        "open internal bank currency and stable-identity corrections closed and independently reproduced",
         "accounting reconciliation baseline and approved synthetic or sanitized statements"
       ],
       "acceptance": [

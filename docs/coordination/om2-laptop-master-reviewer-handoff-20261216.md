@@ -3,14 +3,26 @@
 ## Published successor
 
 - Branch: `work/om2-enterprise-coordination-20261216`
-- Current coordination SHA: `dbe8c7584a54bc5fa055687ab7d4b47bf5c883f2`
+- Qualification content anchor: `dbe8c7584a54bc5fa055687ab7d4b47bf5c883f2`
+- Handoff authoring parent: `258cd4f1d6e859ad69684cada7f62e4740c82cfb`
 - Application candidate: `989e89d08046083067fc345862a124b8ba5557bb`
 - Frozen review packet: `28a1abe7c5b715812d19d71538155fe6e7d237bf`
 - Migration head declared by the frozen packet: `h9j1l3n5p7r9`
 - Deployment state: not authorized and not performed
 
-The coordination successor changes documentation/evidence only. It does not
-rewrite the frozen application candidate or authorize integration.
+The initial coordination commits change documentation/evidence only. The branch
+head is expected to advance as independently reproduced internal defects are
+corrected; Laptop Master and Laptop Reviewer must bind all execution and review
+to an exact advertised SHA rather than the moving branch name. Nothing in this
+handoff authorizes integration.
+
+Independent negative controls executed after the initial focused pass found
+fail-open handling for malformed HCP identity/media evidence, duplicate or
+incomplete QBO payment decisions, and non-USD or non-canonical bank statement
+inputs. Protected execution and acceptance are held until successor corrections
+are committed, independently reproduced, and incorporated into an exact
+candidate. The earlier 9/1 and 17-test results prove positive-path compatibility
+only and are not acceptance evidence.
 
 ## Laptop Master protected accounting campaign
 
@@ -103,8 +115,10 @@ pytest -q -rs \
   backend/tests/operational_migration/test_hcp_update_runtime_successor_command.py
 ```
 
-Current coordinator results are 9 passed / 1 custody skip and 17 passed,
-respectively. Reviewer acceptance additionally requires protected receipt digest
+Initial coordinator positive-path results were 9 passed / 1 custody skip and 17
+passed, respectively. Those results are superseded for acceptance by the
+negative-control findings above. Reviewer acceptance additionally requires the
+new negative controls, protected receipt digest
 verification, candidate-bound authenticated browser workflows for historical
 customer detail, native accounting reports, and offline banking history, plus
 permission and cross-tenant negative tests. A local or synthetic pass is not

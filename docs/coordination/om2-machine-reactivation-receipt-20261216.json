@@ -1,0 +1,68 @@
+{
+  "schema": "twelvehats.om2.machine-reactivation-receipt/v1",
+  "observed_at": "2026-12-16T14:47:56Z",
+  "controlling_plan": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
+  "machine": {
+    "model": "iMac19,1",
+    "physical_cores": 6,
+    "memory_gib": 16,
+    "disk_free_tib": 1.5,
+    "memory_pressure": "CONSTRAINED",
+    "heavyweight_limit": 1,
+    "light_lane_limit": 2
+  },
+  "required_baseline": {
+    "sha": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+    "local_object_available": false,
+    "remote_object_available_after_fetch": false,
+    "status": "AUTHORIZED_TRANSFER_REQUIRED_FROM_LAPTOP_REVIEWER"
+  },
+  "designated_branches": [
+    {
+      "name": "work/moab-om2-protected-history-20261216",
+      "remote_ref_available": false,
+      "creation_status": "HELD_UNTIL_EXACT_BASELINE_AVAILABLE",
+      "owner": "OM2A"
+    },
+    {
+      "name": "work/moab-om2-enterprise-browser-20261216",
+      "remote_ref_available": false,
+      "creation_status": "HELD_UNTIL_EXACT_BASELINE_AVAILABLE",
+      "owner": "OM2B"
+    }
+  ],
+  "preserved_coordination": {
+    "branch": "work/om2-enterprise-coordination-20261216",
+    "head_before_receipt": "258cd4f1d6e859ad69684cada7f62e4740c82cfb",
+    "worktree_clean": true,
+    "reset_performed": false,
+    "stash_performed": false,
+    "clean_performed": false,
+    "overwrite_performed": false
+  },
+  "active_runtime_reservations": [
+    {
+      "project": "om2_csr_p0",
+      "status": "PRESERVED",
+      "ports": [18184, 15434]
+    },
+    {
+      "project": "om2b_real_browser_history_02",
+      "status": "PRESERVED",
+      "ports": [18182, 15432]
+    },
+    {
+      "project": "om2b_moab_accounting_pg_01",
+      "status": "PRESERVED_EXTERNAL_HEAVYWEIGHT_RESERVATION"
+    }
+  ],
+  "ownership": {
+    "OM2A": "read-only protected-history source assessment and HCP reconciliation",
+    "OM2B": "QBO/accounting/banking qualification and enterprise browser evidence",
+    "OM2_ENTERPRISE": "queue, capacity arbitration, shared contracts and successor evidence",
+    "OM1": "exclusive native payroll implementation",
+    "LAPTOP_MASTER": "exclusive final integration and protected execution authority",
+    "LAPTOP_REVIEWER": "required-baseline transfer and independent qualification authority"
+  },
+  "decision": "NO_CONFLICTING_APPLICATION_CHANGES_UNTIL_BASELINE_TRANSFER"
+}
