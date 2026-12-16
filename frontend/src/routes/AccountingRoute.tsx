@@ -62,6 +62,7 @@ const links = [
   ["A/R reconciliation", "/accounting/ar-reconciliation"],
   ["A/P reconciliation", "/accounting/ap-reconciliation"],
   ["Governed source posting", "/accounting/source-posting"],
+  ["Accounting audit evidence", "/accounting/audit"],
   ["Beacon provenance", "/audit"],
   ["Luminary findings", "/luminary"],
   ["LIA discrepancy review", "/lia?contextDomain=accounting"],

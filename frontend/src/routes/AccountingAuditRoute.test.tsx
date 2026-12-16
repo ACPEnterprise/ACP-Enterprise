@@ -1,0 +1,81 @@
+import { render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useQuery } from "@tanstack/react-query";
+import { AccountingAuditRoute } from "./AccountingAuditRoute";
+
+let permitted = true;
+vi.mock("../auth", () => ({ useHasPermission: () => permitted }));
+vi.mock("@tanstack/react-query", () => ({ useQuery: vi.fn() }));
+
+const entry = {
+  id: "audit-1",
+  occurred_at: "2026-12-16T14:00:00Z",
+  action: "accounting.journal.posted",
+  outcome: "success",
+  actor_user_id: "actor-1",
+  branch_id: "branch-1",
+  resource_type: "accounting_journal",
+  resource_id: "journal-1",
+  reason_code: null,
+  correlation_id: "correlation-1",
+  details: {},
+  evidence_digest: "a".repeat(64),
+  journal: {
+    id: "journal-1",
+    status: "posted",
+    effective_date: "2026-12-16",
+    currency: "USD",
+    total_debits: "125.00",
+    total_credits: "125.00",
+    source_system: "twelvehats",
+    source_type: "bill",
+    source_identity: "bill-1",
+    source_digest: "b".repeat(64),
+    posting_rule_version: "ap-v1",
+    reversal_of_id: null,
+    lines: [
+      { id: "line-1", ordinal: 1, account_id: "expense", branch_id: "branch-1", debit: "125.00", credit: "0.00", description: "Source-backed expense" },
+      { id: "line-2", ordinal: 2, account_id: "ap", branch_id: "branch-1", debit: "0.00", credit: "125.00", description: "A/P control" },
+    ],
+  },
+  source: {
+    source_system: "twelvehats",
+    source_type: "bill",
+    source_identity: "bill-1",
+    source_digest: "b".repeat(64),
+    posting_rule_version: "ap-v1",
+    correlation_id: "correlation-1",
+    receipt_id: "receipt-1",
+    receipt_status: "posted",
+    source_event_id: "event-1",
+    fact_digest: "c".repeat(64),
+  },
+};
+
+describe("AccountingAuditRoute", () => {
+  beforeEach(() => {
+    permitted = true;
+    vi.mocked(useQuery).mockReturnValue({
+      data: { entries: [entry], evidence_digest: "d".repeat(64), next_before_at: null, next_before_id: null },
+      isLoading: false,
+      isError: false,
+    } as never);
+  });
+
+  it("renders journal, source, receipt, and immutable evidence drill-through", () => {
+    render(<AccountingAuditRoute />);
+    expect(screen.getByText("accounting.journal.posted")).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Journal journal-1" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/twelvehats \/ bill \/ bill-1/i)).toBeInTheDocument();
+    expect(screen.getByText(/Receipt: receipt-1 \(posted\)/i)).toBeInTheDocument();
+    expect(screen.getByText(/Page evidence:/i)).toBeInTheDocument();
+  });
+
+  it("requires accounting report authority", () => {
+    permitted = false;
+    render(<AccountingAuditRoute />);
+    expect(screen.getByText(/report permission is required/i)).toBeInTheDocument();
+  });
+});

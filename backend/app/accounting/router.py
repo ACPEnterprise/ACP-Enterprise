@@ -1,5 +1,5 @@
 import logging
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
@@ -15,6 +15,11 @@ from app.accounting.ap_reconciliation import (
 from app.accounting.ar_reconciliation import (
     ArReconciliationProjection,
     ar_reconciliation_service,
+)
+from app.accounting.audit_export import (
+    AccountingAuditExport,
+    AccountingAuditPage,
+    accounting_audit_export_service,
 )
 from app.accounting.close_controls import (
     AccountantReviewProjection,
@@ -669,6 +674,57 @@ async def ap_reconciliation(
         company_timezone=context.company.timezone,
         branch_id=branch_id,
     )
+
+
+@router.get("/audit", response_model=AccountingAuditPage)
+async def accounting_audit(
+    context: ReportContext,
+    session: DatabaseSession,
+    branch_id: UUID | None = None,
+    start_at: datetime | None = None,
+    end_at: datetime | None = None,
+    before_at: datetime | None = None,
+    before_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> AccountingAuditPage:
+    """Read a bounded, source-linked Accounting audit page."""
+    try:
+        return await accounting_audit_export_service.page(
+            session,
+            context=context,
+            branch_id=branch_id,
+            start_at=start_at,
+            end_at=end_at,
+            before_at=before_at,
+            before_id=before_id,
+            limit=limit,
+        )
+    except (AccountingPermissionDenied, AccountingValidation) as error:
+        raise translate(error) from error
+
+
+@router.get("/audit/export", response_model=AccountingAuditExport)
+async def export_accounting_audit(
+    context: ReportContext,
+    session: DatabaseSession,
+    start_at: datetime,
+    end_at: datetime,
+    branch_id: UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=1000)] = 1000,
+) -> AccountingAuditExport:
+    """Create an immutable JSON audit manifest without protected source payloads."""
+    try:
+        return await accounting_audit_export_service.export(
+            session,
+            context=context,
+            branch_id=branch_id,
+            start_at=start_at,
+            end_at=end_at,
+            limit=limit,
+            generated_at=datetime.now(timezone.utc),
+        )
+    except (AccountingPermissionDenied, AccountingValidation) as error:
+        raise translate(error) from error
 
 
 @router.get("/periods/{period_id}/close-readiness", response_model=PeriodCloseReadiness)
@@ -1528,7 +1584,9 @@ async def accounting_intelligence_evidence(
                 select(AccountingOperationalException)
                 .where(
                     AccountingOperationalException.company_id == context.company.id,
-                    AccountingOperationalException.status.in_(("open", "held", "recommended")),
+                    AccountingOperationalException.status.in_(
+                        ("open", "held", "recommended")
+                    ),
                 )
                 .order_by(
                     AccountingOperationalException.severity.desc(),
@@ -1544,7 +1602,9 @@ async def accounting_intelligence_evidence(
         "populations": [_population_document(row) for row in populations],
         "exceptions": [_exception_document(row) for row in exceptions],
         "open_exception_count": len(exceptions),
-        "blocking_exception_count": sum(row.severity == "blocking" for row in exceptions),
+        "blocking_exception_count": sum(
+            row.severity == "blocking" for row in exceptions
+        ),
         "restrictions_are_bounded": True,
         "limitations": [
             "recommendations are not accounting adjustments",

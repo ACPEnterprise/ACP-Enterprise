@@ -82,6 +82,8 @@ def test_accounting_api_is_company_authenticated_and_bounded() -> None:
         "/api/v1/accounting/accountant-review",
         "/api/v1/accounting/ar-reconciliation",
         "/api/v1/accounting/ap-reconciliation",
+        "/api/v1/accounting/audit",
+        "/api/v1/accounting/audit/export",
         "/api/v1/accounting/periods/{period_id}/begin-close",
         "/api/v1/accounting/periods/{period_id}/close",
         "/api/v1/accounting/periods/{period_id}/reopen-request",
