@@ -3,7 +3,7 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "08660e528ea2cf4fb91f63327b497eafc5f898441dc6a1a62b2b64c726cf7c2c",
+  "latest_om2_reviewer_receipt_sha256": "42a8226373317b03f58a3e092c9b950507b98d4e8ae6ad71d4c7f3a42b647532",
   "controlling_plan": {
     "name": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
     "required_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
@@ -105,13 +105,14 @@
   "open_required_baseline_corrections": [
     {
       "assignment": "OM2A-HCP-MEDIA-BODY-CUSTODY-02",
-      "state": "PUBLISHED_BODY_CONTROLS_WITH_RESIDUAL_PLAN_AND_ORPHAN_FIX_IN_PROGRESS",
-      "designated_successor_commit": "0f7e68bc70700aab4c7ad3f1ae334eb58312ec45",
+      "state": "PUBLISHED_FOCUSED_PASS_AWAITING_INDEPENDENT_AND_PROTECTED_REVIEW",
+      "designated_successor_commit": "13f78bd99ec0953c0483b37075f5fe7d3ff6925d",
+      "qualification": "16 focused media plan and CLI tests passed in 0.13 seconds; diff check passed",
       "observed_commit": "f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e",
       "synthetic_findings": [
         "resumed media checkpoint previously reported recovered metadata and identical plan digest when the output body was absent, matching, changed with the same size or truncated; 0f7e68bc now holds missing and mismatched bodies",
-        "0f7e68bc plan helper still accepts blank or malformed SHA-256 and does not bind bytes into plan identity",
-        "0f7e68bc CLI still accepts unknown checkpoint contract and can report custody complete when an out-of-scope checkpoint row lacks a verified body"
+        "13f78bd9 rejects blank or malformed SHA-256 and binds recovered and orphan bytes into plan identity",
+        "13f78bd9 rejects unknown checkpoint contracts and blocks custody completion when an out-of-scope checkpoint row lacks a verified body"
       ],
       "required_acceptance": [
         "resume reopens every claimed body without following symlinks and recomputes exact byte count and SHA-256",
