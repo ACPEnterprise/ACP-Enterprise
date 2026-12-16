@@ -24,7 +24,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 1A | Journal approval separation | Approval incorrectly depended on journal-post authority and the UI reused the posting flag | Finance approval requires `COMPANY_ACCOUNTING_FINANCE_APPROVE`; posting remains independently gated by `COMPANY_ACCOUNTING_JOURNAL_POST` | COMPLETE — backend dependency and rendered-control regressions PASS |
 | 2 | Native GL and financial statements | Authenticated API workflow posts a synthetic journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance | Rendered browser qualification and independent reviewer reproduction | IN PROGRESS |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | READY |
-| 4 | Accounts payable | Authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, and aging with zero money movement; operator UI now exposes the bill queue and governed create/submit/approve workflow | Rendered browser receipt, credit workflow, and disbursement preview with no money movement | IN PROGRESS |
+| 4 | Accounts payable | Repeatable authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, aging, vendor-credit application, and separately authorized synthetic disbursement-evidence application with zero external money movement; operator UI exposes the bill queue and governed create/submit/approve workflow | Rendered browser receipt and operator controls for credit and synthetic disbursement evidence (never payment release) | IN PROGRESS |
 | 5 | Banking synchronization and reconciliation | Repeatable authenticated offline acceptance proves governed cash posting, statement preview/confirm, singular replay, transaction readback, zero-difference preparation, preparer submission, distinct reviewer close, and immutable history with no provider mutation or money movement | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, and zero-variance physical count | Rendered browser receipt and accounting-posting preview tie | IN PROGRESS |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
@@ -65,7 +65,10 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   mapping readback plus Branch-scoped bill readback. The operator interface now
   supports vendor and mapping setup, source-backed draft entry, submission,
   distinct approval, and aging. Repeatable synthetic acceptance proves replay
-  and contradiction controls and records zero disbursements.
+  and contradiction controls, applies a vendor credit, and records separately
+  authorized synthetic disbursement evidence to close the disposable bill.
+  The receipt explicitly records zero external money movement; this evidence
+  workflow does not release or represent an actual payment.
 - Offline Banking acceptance uses only a disposable statement fixture. It ties
   a posted cash journal to a mapped bank account, proves safe import replay,
   closes at zero difference under a distinct reviewer, and reads the closed
