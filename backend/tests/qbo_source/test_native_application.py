@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import AsyncIterator
 from datetime import date, datetime, timezone
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -26,6 +27,8 @@ from app.qbo_source.native_application import (
     QboApplicationError,
     QboNativeApplicationService,
     ReviewDecisionCommand,
+    _display_evidence,
+    _is_exact_source_replay,
 )
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import (
@@ -117,7 +120,8 @@ def envelope(
     *,
     realm: str = "all-county-production",
     sync_token: str = "1",
-    amount: str = "10.00",
+    amount: object = "10.00",
+    balance: object | None = None,
 ) -> QboSourceEnvelope:
     payload: dict[str, object] = {
         "Id": provider_id,
@@ -127,6 +131,8 @@ def envelope(
         "TotalAmt": amount,
         "DisplayName": f"Source {provider_id}",
     }
+    if balance is not None:
+        payload["Balance"] = balance
     return QboSourceEnvelope.from_native(
         snapshot=SnapshotIdentity(
             snapshot_id="real-qbo-2026-08-31-g5",
@@ -152,6 +158,25 @@ def evidence(envelope_value: QboSourceEnvelope) -> tuple[str, QboSourceEnvelope]
     return hashlib.sha256(
         f"envelope:{envelope_value.raw_sha256}".encode()
     ).hexdigest(), envelope_value
+
+
+def test_exact_quarantine_replay_is_durable_without_database() -> None:
+    source = envelope("invoice", "invoice-pure-replay", amount="900.00")
+    current = SimpleNamespace(
+        source_digest=source.raw_sha256,
+        disposition="QUARANTINED",
+        reason_code="provider_version_content_conflict",
+    )
+
+    assert _is_exact_source_replay(current, source) is True
+    assert _is_exact_source_replay(None, source) is False
+
+
+def test_display_evidence_prefers_present_numeric_zero() -> None:
+    assert _display_evidence({"TotalAmt": 0, "Balance": 99})["source_amount"] == "0"
+    assert _display_evidence({"TotalAmt": "0.00", "Balance": 99})[
+        "source_amount"
+    ] == "0.00"
 
 
 @pytest.mark.asyncio
@@ -421,6 +446,71 @@ async def test_same_provider_version_with_changed_content_is_quarantined(
         )
         assert review is not None
         assert review.conflicting_fields == ["provider_version", "source_digest"]
+
+
+@pytest.mark.asyncio
+async def test_provider_version_conflict_replay_remains_quarantined(database) -> None:
+    factory = database
+    context = await seed_context(factory, name="QBO Version Conflict Replay")
+    service = QboNativeApplicationService()
+    first = envelope("invoice", "invoice-replay", amount="850.00")
+    changed = envelope("invoice", "invoice-replay", amount="900.00")
+
+    await service.apply_clean_majority(
+        factory, context=context, envelopes=(evidence(first),)
+    )
+    original_review = (await service.open_review_items(factory, context=context))[0]
+    await service.apply_clean_majority(
+        factory, context=context, envelopes=(evidence(changed),)
+    )
+    replay = await service.apply_clean_majority(
+        factory, context=context, envelopes=(evidence(changed),)
+    )
+
+    assert replay.created == 0
+    assert replay.replayed == 1
+    reviews = await service.open_review_items(factory, context=context)
+    assert len(reviews) == 1
+    assert reviews[0].id != original_review.id
+    assert reviews[0].source_amount == "900.00"
+    with pytest.raises(QboApplicationError, match="source version is stale"):
+        await service.decide_review(
+            factory,
+            context=context,
+            review_item_id=original_review.id,
+            command=ReviewDecisionCommand(
+                action="DEFER_EXTERNAL",
+                reason="The superseded source must not control the current version.",
+            ),
+        )
+
+    async with factory() as session:
+        current = await session.scalar(
+            select(QboNativeApplicationRecord).where(
+                QboNativeApplicationRecord.company_id == context.company.id,
+                QboNativeApplicationRecord.provider_record_id == "invoice-replay",
+                QboNativeApplicationRecord.superseded_at.is_(None),
+            )
+        )
+        assert current is not None
+        assert current.version == 2
+        assert current.disposition == "QUARANTINED"
+        assert current.reason_code == "provider_version_content_conflict"
+
+
+@pytest.mark.asyncio
+async def test_display_evidence_preserves_numeric_zero_total(database) -> None:
+    factory = database
+    context = await seed_context(factory, name="QBO Numeric Zero Evidence")
+    service = QboNativeApplicationService()
+    source = envelope("invoice", "invoice-zero", amount=0, balance=99)
+
+    await service.apply_clean_majority(
+        factory, context=context, envelopes=(evidence(source),)
+    )
+
+    review = (await service.open_review_items(factory, context=context))[0]
+    assert review.source_amount == "0"
 
 
 @pytest.mark.asyncio

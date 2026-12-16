@@ -148,6 +148,18 @@ def _digest(value: object) -> str:
     ).hexdigest()
 
 
+def _is_exact_source_replay(
+    current: QboNativeApplicationRecord | None, envelope: QboSourceEnvelope
+) -> bool:
+    """Return true for byte-identical source evidence in every disposition.
+
+    Quarantine is durable authority state. Re-reading the same sealed provider
+    evidence cannot clear it; only an explicit governed review decision can.
+    """
+
+    return current is not None and current.source_digest == envelope.raw_sha256
+
+
 class QboNativeApplicationService:
     """Apply exact QBO bindings and disposition every other record independently."""
 
@@ -365,6 +377,8 @@ class QboNativeApplicationService:
             )
             if source_record is None or source_record.company_id != context.company.id:
                 raise QboApplicationError("review source is outside Company scope")
+            if source_record.superseded_at is not None:
+                raise QboApplicationError("review source version is stale")
             current_decision = await session.scalar(
                 select(QboNativeReviewDecision)
                 .where(
@@ -618,11 +632,7 @@ class QboNativeApplicationService:
             family,
             envelope.native_id,
         )
-        if (
-            current is not None
-            and current.source_digest == envelope.raw_sha256
-            and current.disposition != ApplicationDisposition.QUARANTINED.value
-        ):
+        if _is_exact_source_replay(current, envelope):
             return False
 
         if (
@@ -896,9 +906,15 @@ class QboNativeApplicationService:
                 (
                     await session.scalars(
                         select(QboNativeReviewItem)
+                        .join(
+                            QboNativeApplicationRecord,
+                            QboNativeApplicationRecord.id
+                            == QboNativeReviewItem.application_record_id,
+                        )
                         .where(
                             QboNativeReviewItem.company_id == context.company.id,
                             QboNativeReviewItem.state == "OPEN",
+                            QboNativeApplicationRecord.superseded_at.is_(None),
                         )
                         .order_by(
                             QboNativeReviewItem.source_family,
@@ -955,7 +971,14 @@ def _quarantine(family: str, reason: str, explanation: str) -> NativeResolution:
 def _display_evidence(payload: Mapping[str, object]) -> dict[str, object]:
     reference = payload.get("DocNumber") or payload.get("TxnId")
     source_date = payload.get("TxnDate") or payload.get("MetaData")
-    amount = payload.get("TotalAmt") or payload.get("Amount") or payload.get("Balance")
+    amount = next(
+        (
+            payload[key]
+            for key in ("TotalAmt", "Amount", "Balance")
+            if key in payload and payload[key] is not None
+        ),
+        None,
+    )
     names: list[str] = []
     for key in ("DisplayName", "CompanyName", "PrintOnCheckName"):
         value = payload.get(key)
