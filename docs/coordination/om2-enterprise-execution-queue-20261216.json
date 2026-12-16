@@ -43,9 +43,10 @@
     "credential transfer or exposure"
   ],
   "internal_correction_gate": {
-    "state": "QUARANTINED_PATCH_AWAITING_REQUIRED_BASELINE_AND_EXACT_SHA_REVIEW",
+    "state": "QUARANTINED_PATCH_OM2_REVIEWER_PASS_AWAITING_REQUIRED_BASELINE_AND_LAPTOP_REVIEWER",
     "correction_commit": "f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e",
-    "local_result": "49 passed and 1 custody skip locally; independent reviewer matched module hashes and passed 38 focused tests plus missing-parent and whitespace negative controls against diff e7bf46216b849057973ad988826dd516291b126859a71499c702bac88610f641",
+    "local_result": "49 passed and 1 custody skip locally; OM2 Reviewer reproduced exact commit with 49 passed and 1 custody skip after matching module hashes and diff e7bf46216b849057973ad988826dd516291b126859a71499c702bac88610f641; Laptop Reviewer remains pending",
+    "om2_reviewer_receipt_sha256": "1c3dd9da16f92999c508d8b2a7aedfbf5388c2896316c78d081eaae9288025d5",
     "corrections": [
       "HCP recovery fails closed for malformed or blank evidence digests, missing or duplicate native targets, duplicate source keys, incomplete graphs and dependency cycles",
       "HCP media plans validate content digests and bind item and aggregate byte controls into reconciliation identity",

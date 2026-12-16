@@ -11,7 +11,9 @@
   "qualification": {
     "local": "49 passed, 1 explicit sealed-custody skip; Ruff, format, MyPy and diff checks passed",
     "independent_worktree": "38 focused tests and synthetic negative controls passed against the precommit diff",
-    "exact_commit_reproduction": "PENDING_LAPTOP_REVIEWER"
+    "om2_reviewer_exact_commit": "PASS: 49 passed, 1 explicit sealed-custody skip; exact backend diff e7bf46216b849057973ad988826dd516291b126859a71499c702bac88610f641",
+    "om2_reviewer_receipt_sha256": "1c3dd9da16f92999c508d8b2a7aedfbf5388c2896316c78d081eaae9288025d5",
+    "laptop_reviewer_exact_commit": "PENDING"
   },
   "protected_acceptance": false,
   "integration_authorized": false,
