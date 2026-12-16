@@ -93,6 +93,19 @@ ROUTES = {
 }
 
 ROUTE_PERMISSIONS = {
+    "customers": "COMPANY_CUSTOMER_READ",
+    "jobs": "COMPANY_JOB_READ",
+    "locations": "COMPANY_CUSTOMER_READ",
+    "estimates": "COMPANY_ESTIMATE_READ",
+    "invoicing": "COMPANY_INVOICE_READ",
+    "payments": "COMPANY_PAYMENT_READ",
+    "purchasing": "COMPANY_PURCHASING_READ",
+    "inventory": "COMPANY_INVENTORY_READ",
+    "assets": "COMPANY_ASSET_READ",
+    "workforce": "COMPANY_WORKFORCE_READ",
+    "timekeeping": "COMPANY_TIMEKEEPING_ADMIN_READ",
+    "data-quality": "COMPANY_ANALYTICS_READ",
+    "migration": "COMPANY_ADMINISTER",
     "luminary": "COMPANY_LUMINARY_READ",
     "business-economics": "COMPANY_ECONOMICS_MEASUREMENT_READ",
     "beacon": "COMPANY_BEACON_REVIEW",
@@ -985,6 +998,7 @@ class LiaService:
                 limitation for item in evidence for limitation in item.limitations
             )
         )
+        authorized_navigation = _authorize_navigation(context, navigation)
         response = LiaResponse(
             request_id=request_id,
             conversation_id=conversation_id,
@@ -994,7 +1008,7 @@ class LiaService:
             response_mode=interpret_conversation(request.question).response_mode.value,
             evidence=evidence,
             limitations=limitations,
-            navigation=navigation,
+            navigation=authorized_navigation,
             proposals=proposals,
             completeness="COMPLETE_FOR_AUTHORIZED_ADAPTERS"
             if evidence
@@ -1013,7 +1027,10 @@ class LiaService:
             missing_evidence=missing,
             safe_next_action=safe_next_action
             or (
-                navigation[0].label
+                next(
+                    (item.label for item in authorized_navigation if item.available),
+                    None,
+                )
                 if navigation
                 else "Refresh authoritative ACP evidence"
             ),
@@ -1047,6 +1064,57 @@ def _evidence_route(item: EvidenceReference) -> str:
         if entity_base is not None:
             return f"{entity_base}/{item.entity_id}"
     return base
+
+
+def _authorize_navigation(
+    context: AuthorizationContext,
+    navigation: tuple[NavigationSuggestion, ...],
+) -> tuple[NavigationSuggestion, ...]:
+    """Bind every LIA destination to the current server authorization.
+
+    Retrieval already filters evidence, but navigation is a separate action
+    contract.  A response must never hand an unauthorized consumer a usable
+    internal path merely because a source adapter supplied a label.
+    """
+    authorized: list[NavigationSuggestion] = []
+    for item in navigation:
+        domain = next(
+            (
+                candidate
+                for candidate, route in ROUTES.items()
+                if item.internal_path == route
+                or item.internal_path.startswith(f"{route}/")
+            ),
+            None,
+        )
+        required_permission = item.required_permission or (
+            ROUTE_PERMISSIONS.get(domain) if domain is not None else None
+        )
+        available = item.available and (
+            required_permission is None or context.has_permission(required_permission)
+        )
+        if available:
+            authorized.append(
+                item.model_copy(
+                    update={
+                        "required_permission": required_permission,
+                        "available": True,
+                    }
+                )
+            )
+            continue
+        authorized.append(
+            item.model_copy(
+                update={
+                    "internal_path": "",
+                    "required_permission": required_permission,
+                    "available": False,
+                    "unavailable_reason": item.unavailable_reason
+                    or "This destination is not available in the current authorization context.",
+                }
+            )
+        )
+    return tuple(authorized)
 
 
 lia_service = LiaService()

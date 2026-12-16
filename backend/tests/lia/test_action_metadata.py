@@ -1,6 +1,15 @@
 from uuid import uuid4
 
 from app.lia.contracts import NavigationSuggestion
+from app.lia.service import _authorize_navigation
+
+
+class _Context:
+    def __init__(self, *permissions: str) -> None:
+        self._permissions = set(permissions)
+
+    def has_permission(self, permission: str) -> bool:
+        return permission in self._permissions
 
 
 def test_navigation_suggestion_carries_server_owned_action_metadata() -> None:
@@ -36,3 +45,21 @@ def test_navigation_suggestion_can_explain_unavailable_action_without_destinatio
 
     assert action.available is False
     assert action.unavailable_reason
+
+
+def test_server_binds_route_permission_and_removes_unauthorized_destination() -> None:
+    navigation = (
+        NavigationSuggestion(label="Open Payroll", internal_path="/payroll"),
+        NavigationSuggestion(label="Open Jobs", internal_path="/jobs/123"),
+    )
+
+    authorized = _authorize_navigation(
+        _Context("COMPANY_JOB_READ"), navigation
+    )
+
+    assert authorized[0].available is False
+    assert authorized[0].internal_path == ""
+    assert authorized[0].required_permission == "COMPANY_PAYROLL_READ"
+    assert authorized[1].available is True
+    assert authorized[1].internal_path == "/jobs/123"
+    assert authorized[1].required_permission == "COMPANY_JOB_READ"

@@ -24,6 +24,11 @@ describe("LIA voice intent safety", () => {
     );
     expect(matchingAuthorizedNavigation("Open Dispatch", navigation)).toBeUndefined();
     expect(
+      matchingAuthorizedNavigation("Open Payroll", [
+        { label: "Open Payroll", internal_path: "", available: false },
+      ]),
+    ).toBeUndefined();
+    expect(
       matchingAuthorizedNavigation("Move this appointment", navigation),
     ).toBeUndefined();
   });

@@ -29,12 +29,17 @@ export function classifyVoiceIntent(transcript: string): VoiceIntent {
 
 export function matchingAuthorizedNavigation(
   transcript: string,
-  navigation: ReadonlyArray<{ label: string; internal_path: string }>,
+  navigation: ReadonlyArray<{
+    label: string;
+    internal_path: string;
+    available?: boolean;
+  }>,
 ) {
   const intent = classifyVoiceIntent(transcript);
   if (intent.kind !== "NAVIGATE") return undefined;
   const words = intent.target.toLocaleLowerCase().split(/\s+/).filter(Boolean);
   return navigation.find((item) => {
+    if (item.available === false || !item.internal_path) return false;
     const label = item.label.toLocaleLowerCase();
     const path = item.internal_path.toLocaleLowerCase();
     return words.some((word) => word.length > 2 && (label.includes(word) || path.includes(word)));
