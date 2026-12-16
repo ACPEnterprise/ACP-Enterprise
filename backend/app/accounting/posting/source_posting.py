@@ -34,6 +34,8 @@ from app.accounting.posting.contracts import (
 from app.accounting.posting.rules import PostingRuleRegistry
 from app.accounting.posting.service import AutomatedPostingService
 from app.accounting.posting.source_facts import (
+    AP_BILL_EVENT_TYPE,
+    AP_BILL_SOURCE_TYPE,
     COMMISSION_EVENT_TYPE,
     COMMISSION_SOURCE_TYPE,
     INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
@@ -41,6 +43,7 @@ from app.accounting.posting.source_facts import (
     JOB_LABOR_EVENT_TYPE,
     JOB_LABOR_SOURCE_TYPE,
     MANUAL_PAYMENT_SOURCE_TYPE,
+    derive_approved_bill_fact,
     derive_commission_fact,
     derive_invoice_issued_fact,
     derive_job_labor_fact,
@@ -57,6 +60,7 @@ from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import AccountingPermission
 
 SOURCE_RULE_PAIRS = {
+    (AP_BILL_SOURCE_TYPE, AP_BILL_EVENT_TYPE),
     (INVOICE_SOURCE_TYPE, "invoice.issued"),
     (MANUAL_PAYMENT_SOURCE_TYPE, "invoice.manual_payment_recorded"),
     (INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE, "inventory.material_issued"),
@@ -365,7 +369,14 @@ class SourcePostingAuthority:
         approver: AuthorizationContext,
         poster: AuthorizationContext,
     ) -> object:
-        if source_type == INVOICE_SOURCE_TYPE:
+        if source_type == AP_BILL_SOURCE_TYPE:
+            fact = await derive_approved_bill_fact(
+                session,
+                company_id=preparer.company.id,
+                bill_id=source_id,
+                source_event_id=source_event_id,
+            )
+        elif source_type == INVOICE_SOURCE_TYPE:
             fact = await derive_invoice_issued_fact(
                 session,
                 company_id=preparer.company.id,
@@ -713,6 +724,13 @@ class SourcePostingAuthority:
         source_id: UUID,
         source_event_id: UUID,
     ) -> PostingFact:
+        if source_type == AP_BILL_SOURCE_TYPE:
+            return await derive_approved_bill_fact(
+                session,
+                company_id=company_id,
+                bill_id=source_id,
+                source_event_id=source_event_id,
+            )
         if source_type == INVOICE_SOURCE_TYPE:
             return await derive_invoice_issued_fact(
                 session,

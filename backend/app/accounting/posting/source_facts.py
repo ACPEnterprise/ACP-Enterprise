@@ -18,6 +18,12 @@ from app.accounting.errors import (
 )
 from app.accounting.models import AccountingSourcePostingReceipt
 from app.accounting.posting.contracts import PostingFact, PostingOutcome, PostingReceipt
+from app.accounts_payable.models import (
+    APSubledgerEntry,
+    BillLine,
+    BillRevision,
+    VendorBill,
+)
 from app.events.models import BusinessEvent
 from app.events.types import EventType
 from app.inventory.models import (
@@ -49,6 +55,10 @@ JOB_LABOR_SOURCE_TYPE = "timekeeping_job_labor"
 JOB_LABOR_EVENT_TYPE = "timekeeping.job_work_clock_recorded"
 JOB_LABOR_COMPONENT_EXPENSE = "direct_labor_expense"
 JOB_LABOR_COMPONENT_LIABILITY = "payroll_liability"
+AP_BILL_SOURCE_TYPE = "bill"
+AP_BILL_EVENT_TYPE = EventType.ACCOUNTS_PAYABLE_BILL_APPROVED.value
+AP_BILL_COMPONENT_CONTROL = "accounts_payable_control"
+AP_BILL_MAPPING_COMPONENT_PREFIX = "expense_mapping:"
 COMMISSION_COMPONENT = "commission"
 COMMISSION_COMPONENT_LIABILITY = "payroll_liability"
 # Descriptive aliases keep the source contract easy to consume without
@@ -127,6 +137,86 @@ def _inventory_evidence_digest(
     return sha256(
         json.dumps(evidence, separators=(",", ":"), sort_keys=True).encode()
     ).hexdigest()
+
+
+def approved_bill_fact(
+    *,
+    bill: VendorBill,
+    revision: BillRevision,
+    lines: tuple[BillLine, ...],
+    entry: APSubledgerEntry,
+    event: BusinessEvent,
+) -> PostingFact:
+    """Derive a payable fact from frozen, approved source-domain evidence."""
+    if event.event_type != AP_BILL_EVENT_TYPE:
+        raise AccountingValidation("Bill source event is not accounts_payable.bill_approved")
+    if (
+        event.company_id != bill.company_id
+        or event.entity_type != "accounts_payable"
+        or event.entity_id != bill.id
+        or revision.company_id != bill.company_id
+        or revision.bill_id != bill.id
+        or entry.company_id != bill.company_id
+        or entry.source_id != bill.id
+    ):
+        raise AccountingConflict("Bill source evidence is not bound to the bill")
+    if (
+        bill.approved_by_user_id is None
+        or event.user_id != bill.approved_by_user_id
+        or entry.actor_user_id != bill.approved_by_user_id
+    ):
+        raise AccountingConflict("Bill approval actors do not match source evidence")
+    if bill.status not in {"approved", "posted", "partially_paid", "paid"}:
+        raise AccountingValidation("Only an approved bill can produce a posting fact")
+    if revision.revision != bill.current_revision or revision.frozen_at is None:
+        raise AccountingConflict("Bill posting requires its frozen current revision")
+    if entry.entry_type != "bill" or entry.evidence_digest != revision.canonical_digest:
+        raise AccountingConflict("Bill subledger evidence does not match the revision")
+    if entry.branch_id != bill.branch_id or entry.currency != bill.currency:
+        raise AccountingConflict("Bill subledger scope does not match the bill")
+    if entry.effective_date != bill.bill_date or entry.amount != bill.total_amount:
+        raise AccountingConflict("Bill subledger economics do not match the bill")
+    if event.branch_id not in {None, bill.branch_id}:
+        raise AccountingConflict("Bill source event crosses Branch scope")
+    payload = event.payload
+    _require_payload_match(payload, "bill_id", bill.id)
+    _require_payload_match(payload, "amount", bill.total_amount)
+    _require_payload_match(payload, "currency", bill.currency)
+    if not lines or any(
+        line.company_id != bill.company_id
+        or line.revision_id != revision.id
+        or line.branch_id != bill.branch_id
+        for line in lines
+    ):
+        raise AccountingConflict("Bill lines are incomplete or outside bill scope")
+
+    components: dict[str, Decimal] = {AP_BILL_COMPONENT_CONTROL: _decimal(bill.total_amount, "total_amount")}
+    line_total = Decimal("0.00")
+    for line in lines:
+        amount = _decimal(line.net_amount, "line_net_amount") + _decimal(
+            line.tax_amount, "line_tax_amount"
+        )
+        if amount <= 0:
+            raise AccountingValidation("Every bill line must have a positive posting amount")
+        component = f"{AP_BILL_MAPPING_COMPONENT_PREFIX}{line.mapping_id}"
+        components[component] = components.get(component, Decimal("0.00")) + amount
+        line_total += amount
+    if line_total != components[AP_BILL_COMPONENT_CONTROL] or line_total <= 0:
+        raise AccountingConflict("Bill lines do not reconcile to the approved total")
+    return PostingFact(
+        schema_version=FACT_SCHEMA_VERSION,
+        company_id=bill.company_id,
+        branch_id=bill.branch_id,
+        source_event_id=event.id,
+        source_type=AP_BILL_SOURCE_TYPE,
+        source_id=bill.id,
+        event_type=event.event_type,
+        effective_date=bill.bill_date,
+        occurred_at=event.occurred_at,
+        currency=bill.currency,
+        components=components,
+        evidence_digest=revision.canonical_digest,
+    )
 
 
 def invoice_issued_fact(*, invoice: Invoice, event: BusinessEvent) -> PostingFact:
@@ -652,6 +742,52 @@ async def derive_invoice_issued_fact(
     if invoice is None or event is None:
         raise AccountingNotFound("Authoritative invoice source evidence was not found")
     return invoice_issued_fact(invoice=invoice, event=event)
+
+
+async def derive_approved_bill_fact(
+    session: AsyncSession, *, company_id: UUID, bill_id: UUID, source_event_id: UUID
+) -> PostingFact:
+    bill = await session.scalar(
+        select(VendorBill).where(VendorBill.company_id == company_id, VendorBill.id == bill_id)
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id, BusinessEvent.id == source_event_id
+        )
+    )
+    if bill is None or event is None:
+        raise AccountingNotFound("Authoritative approved bill source evidence was not found")
+    revision = await session.scalar(
+        select(BillRevision).where(
+            BillRevision.company_id == company_id,
+            BillRevision.bill_id == bill.id,
+            BillRevision.revision == bill.current_revision,
+        )
+    )
+    if revision is None:
+        raise AccountingNotFound("Authoritative frozen bill revision was not found")
+    lines = tuple(
+        (
+            await session.scalars(
+                select(BillLine)
+                .where(BillLine.company_id == company_id, BillLine.revision_id == revision.id)
+                .order_by(BillLine.position, BillLine.id)
+            )
+        ).all()
+    )
+    entry = await session.scalar(
+        select(APSubledgerEntry).where(
+            APSubledgerEntry.company_id == company_id,
+            APSubledgerEntry.entry_type == "bill",
+            APSubledgerEntry.source_id == bill.id,
+            APSubledgerEntry.evidence_digest == revision.canonical_digest,
+        )
+    )
+    if entry is None:
+        raise AccountingNotFound("Authoritative bill subledger evidence was not found")
+    return approved_bill_fact(
+        bill=bill, revision=revision, lines=lines, entry=entry, event=event
+    )
 
 
 async def derive_manual_payment_fact(

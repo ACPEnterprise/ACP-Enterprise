@@ -6,6 +6,8 @@ from uuid import uuid4
 import pytest
 from app.accounting.errors import AccountingConflict, AccountingValidation
 from app.accounting.posting.source_facts import (
+    AP_BILL_COMPONENT_CONTROL,
+    AP_BILL_MAPPING_COMPONENT_PREFIX,
     COMMISSION_COMPONENT,
     COMMISSION_COMPONENT_LIABILITY,
     COMMISSION_EVENT_TYPE,
@@ -13,6 +15,7 @@ from app.accounting.posting.source_facts import (
     INVENTORY_COMPONENT_ASSET,
     INVENTORY_COMPONENT_COGS,
     INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
+    approved_bill_fact,
     commission_earning_fact,
     invoice_issued_fact,
     manual_payment_fact,
@@ -21,6 +24,92 @@ from app.accounting.posting.source_facts import (
 from app.events.types import EventType
 
 NOW = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+
+
+def test_approved_bill_fact_reconciles_frozen_lines_to_payable_control() -> None:
+    company_id, branch_id, bill_id, revision_id, mapping_id = (
+        uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+    )
+    approver_id = uuid4()
+    bill = SimpleNamespace(
+        id=bill_id, company_id=company_id, branch_id=branch_id,
+        status="approved", current_revision=2, currency="USD",
+        bill_date=date(2026, 12, 14), total_amount=Decimal("125.00"),
+        approved_by_user_id=approver_id,
+    )
+    revision = SimpleNamespace(
+        id=revision_id, company_id=company_id, bill_id=bill_id, revision=2,
+        frozen_at=NOW, canonical_digest="d" * 64,
+    )
+    lines = (
+        SimpleNamespace(
+            company_id=company_id, revision_id=revision_id, branch_id=branch_id,
+            mapping_id=mapping_id, net_amount=Decimal("100.00"),
+            tax_amount=Decimal("5.00"),
+        ),
+        SimpleNamespace(
+            company_id=company_id, revision_id=revision_id, branch_id=branch_id,
+            mapping_id=mapping_id, net_amount=Decimal("20.00"),
+            tax_amount=Decimal("0.00"),
+        ),
+    )
+    entry = SimpleNamespace(
+        company_id=company_id, source_id=bill_id, entry_type="bill",
+        evidence_digest="d" * 64, branch_id=branch_id, currency="USD",
+        effective_date=bill.bill_date, amount=Decimal("125.00"),
+        actor_user_id=approver_id,
+    )
+    event = SimpleNamespace(
+        id=uuid4(), event_type=EventType.ACCOUNTS_PAYABLE_BILL_APPROVED.value,
+        company_id=company_id, entity_type="accounts_payable", entity_id=bill_id,
+        branch_id=None, user_id=approver_id, occurred_at=NOW,
+        payload={"bill_id": str(bill_id), "amount": "125.00", "currency": "USD"},
+    )
+
+    fact = approved_bill_fact(
+        bill=bill, revision=revision, lines=lines, entry=entry, event=event
+    )
+
+    assert fact.components == {
+        AP_BILL_COMPONENT_CONTROL: Decimal("125.00"),
+        f"{AP_BILL_MAPPING_COMPONENT_PREFIX}{mapping_id}": Decimal("125.00"),
+    }
+    assert fact.evidence_digest == revision.canonical_digest
+
+
+def test_approved_bill_fact_rejects_line_total_variance() -> None:
+    company_id, branch_id, bill_id, revision_id = uuid4(), uuid4(), uuid4(), uuid4()
+    approver_id = uuid4()
+    bill = SimpleNamespace(
+        id=bill_id, company_id=company_id, branch_id=branch_id,
+        status="approved", current_revision=1, currency="USD",
+        bill_date=date(2026, 12, 14), total_amount=Decimal("100.00"),
+        approved_by_user_id=approver_id,
+    )
+    revision = SimpleNamespace(
+        id=revision_id, company_id=company_id, bill_id=bill_id, revision=1,
+        frozen_at=NOW, canonical_digest="e" * 64,
+    )
+    line = SimpleNamespace(
+        company_id=company_id, revision_id=revision_id, branch_id=branch_id,
+        mapping_id=uuid4(), net_amount=Decimal("99.00"), tax_amount=Decimal("0.00"),
+    )
+    entry = SimpleNamespace(
+        company_id=company_id, source_id=bill_id, entry_type="bill",
+        evidence_digest="e" * 64, branch_id=branch_id, currency="USD",
+        effective_date=bill.bill_date, amount=Decimal("100.00"),
+        actor_user_id=approver_id,
+    )
+    event = SimpleNamespace(
+        id=uuid4(), event_type=EventType.ACCOUNTS_PAYABLE_BILL_APPROVED.value,
+        company_id=company_id, entity_type="accounts_payable", entity_id=bill_id,
+        branch_id=None, user_id=approver_id, occurred_at=NOW,
+        payload={"bill_id": str(bill_id), "amount": "100.00", "currency": "USD"},
+    )
+    with pytest.raises(AccountingConflict, match="do not reconcile"):
+        approved_bill_fact(
+            bill=bill, revision=revision, lines=(line,), entry=entry, event=event
+        )
 
 
 def invoice_and_event():

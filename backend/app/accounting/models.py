@@ -247,13 +247,14 @@ class AccountingSourcePostingRuleVersion(Base):
         CheckConstraint(
             "source_type IN ('invoice','invoice_manual_payment',"
             "'inventory_material_issue','payroll_commission_earning_authority',"
-            "'timekeeping_job_labor')",
+            "'timekeeping_job_labor','bill')",
             name="ck_accounting_source_rule_source_type",
         ),
         CheckConstraint(
             "event_type IN ('invoice.issued','invoice.manual_payment_recorded',"
             "'inventory.material_issued','payroll.commission_earning_approved',"
-            "'timekeeping.job_work_clock_recorded')",
+            "'timekeeping.job_work_clock_recorded',"
+            "'accounts_payable.bill_approved')",
             name="ck_accounting_source_rule_event_type",
         ),
         CheckConstraint(
@@ -265,7 +266,9 @@ class AccountingSourcePostingRuleVersion(Base):
             "(source_type = 'payroll_commission_earning_authority' AND "
             "event_type = 'payroll.commission_earning_approved') OR "
             "(source_type = 'timekeeping_job_labor' AND "
-            "event_type = 'timekeeping.job_work_clock_recorded')",
+            "event_type = 'timekeeping.job_work_clock_recorded') OR "
+            "(source_type = 'bill' AND "
+            "event_type = 'accounts_payable.bill_approved')",
             name="ck_accounting_source_rule_pair",
         ),
         CheckConstraint(
