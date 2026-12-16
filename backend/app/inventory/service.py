@@ -1,3 +1,4 @@
+from datetime import datetime
 from uuid import UUID
 
 from sqlalchemy import select
@@ -406,6 +407,7 @@ class InventoryService:
                     "unit": record.stocking_unit,
                     "movement_id": str(record.movement_id),
                 },
+                occurred_at=record.occurred_at,
             )
         return record
 
@@ -659,6 +661,7 @@ class InventoryService:
         entity_id: UUID,
         branch_id: UUID,
         payload: dict[str, object],
+        occurred_at: datetime | None = None,
     ) -> None:
         existing = await session.scalar(
             select(BusinessEvent.id).where(
@@ -680,6 +683,7 @@ class InventoryService:
                 branch_id=branch_id,
                 user_id=context.user.id,
                 payload=payload,
+                occurred_at=occurred_at,
             ),
         )
 
