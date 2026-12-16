@@ -1,0 +1,165 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from app.core.config import Settings
+from app.qbo_source.admission_authority import (
+    QboAdmissionAuthorityError,
+    load_qbo_admission_authority,
+)
+from pydantic import ValidationError
+
+
+def test_protected_package_configuration_requires_root_and_receipt_digest() -> None:
+    configured = Settings(
+        _env_file=None,
+        environment="test",
+        qbo_accounting_admission_root="/protected/accounting-admission",
+        qbo_accounting_admission_receipt_sha256="a" * 64,
+    )
+    assert configured.qbo_accounting_admission_root == "/protected/accounting-admission"
+
+    with pytest.raises(ValidationError, match="both required"):
+        Settings(
+            _env_file=None,
+            environment="test",
+            qbo_accounting_admission_root="/protected/accounting-admission",
+        )
+
+
+def _compact(value: object, *, newline: bool = False) -> bytes:
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    return payload + (b"\n" if newline else b"")
+
+
+def _digest(value: object, *, newline: bool = False) -> str:
+    return hashlib.sha256(_compact(value, newline=newline)).hexdigest()
+
+
+def _write(path: Path, value: object) -> str:
+    payload = _compact(value, newline=True)
+    path.write_bytes(payload)
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _package(root: Path, manifest: str = "a" * 64) -> dict[str, str]:
+    aggregate: dict[str, object] = {
+        "decision_id": "QBO-AR-BRIDGE-2026-11-19",
+        "family": "accounts_receivable_control",
+    }
+    aggregate["decision_digest"] = _digest(aggregate)
+    register: dict[str, object] = {
+        "contract": "all-county-qbo-accountant-decision-register/v1",
+        "state": "ACCOUNTANT_DECISIONS_REQUIRED",
+        "aggregate_ar_bridge": aggregate,
+        "payment_decisions": [],
+        "decision_count": 1,
+    }
+    register["register_digest"] = _digest(register)
+    family_plan: dict[str, object] = {
+        "contract": "all-county-qbo-accounting-admission-plan/v1",
+        "source_record_count": 1,
+        "families": [
+            {
+                "family": "invoice",
+                "source_count": 1,
+                "disposition": "HOLD_PENDING_NATIVE_TRANSACTION_CONTRACT",
+                "integrity_rule": "source-backed reporting remains available; no posting inferred",
+            }
+        ],
+        "safe_admission_definition": (
+            "exact source-to-existing-native binding under current Accounting authority"
+        ),
+        "posting_authority": "none",
+        "qbo_write_authority": "none",
+    }
+    plan = {
+        **family_plan,
+        "family_plan_digest": _digest(family_plan),
+        "source_run_id": "run-1",
+        "source_manifest_sha256": manifest,
+        "bounded_snapshot_sha256": "b" * 64,
+        "reconciliation_register_sha256": "c" * 64,
+        "accountant_register_digest": register["register_digest"],
+        "execution": {"required_environment": "authorized isolated recovery copy"},
+    }
+    plan["plan_digest"] = _digest(plan, newline=True)
+    plan_sha = _write(root / "accounting-admission-plan.json", plan)
+    register_sha = _write(root / "accountant-decision-register.json", register)
+    receipt = {
+        "contract": "all-county-accounting-admission-package-receipt/v1",
+        "state": "EXECUTABLE_PACKAGE_READY",
+        "source_record_count": 1,
+        "source_manifest_sha256": manifest,
+        "reconciliation_register_sha256": "c" * 64,
+        "admission_plan_sha256": plan_sha,
+        "accountant_register_sha256": register_sha,
+        "accountant_decisions_required": 1,
+        "external_mutation": False,
+        "qbo_write_authority": "none",
+    }
+    receipt_sha = _write(root / "accounting-admission-package-receipt.json", receipt)
+    return {"manifest": manifest, "receipt": receipt_sha}
+
+
+def test_loads_only_the_exact_digest_linked_package(tmp_path: Path) -> None:
+    expected = _package(tmp_path)
+
+    authority = load_qbo_admission_authority(
+        tmp_path,
+        expected_receipt_sha256=expected["receipt"],
+        expected_source_manifest_sha256=expected["manifest"],
+    )
+
+    assert authority.source_manifest_sha256 == expected["manifest"]
+    assert authority.package_receipt_sha256 == expected["receipt"]
+    assert authority.source_record_count == 1
+
+
+@pytest.mark.parametrize("field", ["manifest", "receipt"])
+def test_rejects_a_different_runtime_authority(tmp_path: Path, field: str) -> None:
+    expected = _package(tmp_path)
+    expected[field] = "f" * 64
+
+    with pytest.raises(QboAdmissionAuthorityError):
+        load_qbo_admission_authority(
+            tmp_path,
+            expected_receipt_sha256=expected["receipt"],
+            expected_source_manifest_sha256=expected["manifest"],
+        )
+
+
+def test_rejects_changed_register_even_if_receipt_is_unchanged(tmp_path: Path) -> None:
+    expected = _package(tmp_path)
+    register_path = tmp_path / "accountant-decision-register.json"
+    register = json.loads(register_path.read_text())
+    register["decision_count"] = 99
+    _write(register_path, register)
+
+    with pytest.raises(
+        QboAdmissionAuthorityError, match="accountant_register_sha256_mismatch"
+    ):
+        load_qbo_admission_authority(
+            tmp_path,
+            expected_receipt_sha256=expected["receipt"],
+            expected_source_manifest_sha256=expected["manifest"],
+        )
+
+
+def test_rejects_symlinked_package_artifact(tmp_path: Path) -> None:
+    expected = _package(tmp_path)
+    plan = tmp_path / "accounting-admission-plan.json"
+    target = tmp_path / "copied-plan.json"
+    target.write_bytes(plan.read_bytes())
+    plan.unlink()
+    plan.symlink_to(target)
+
+    with pytest.raises(QboAdmissionAuthorityError, match="package_artifact_invalid"):
+        load_qbo_admission_authority(
+            tmp_path,
+            expected_receipt_sha256=expected["receipt"],
+            expected_source_manifest_sha256=expected["manifest"],
+        )

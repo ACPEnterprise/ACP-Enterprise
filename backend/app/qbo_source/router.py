@@ -33,6 +33,11 @@ from .accounting_evidence_projection import (
     project_latest_qbo_workspace,
     unavailable_qbo_workspace,
 )
+from .admission_authority import (
+    QboAdmissionAuthority,
+    QboAdmissionAuthorityError,
+    load_qbo_admission_authority,
+)
 from .application_models import (
     QboNativeApplicationRecord,
     QboNativeReviewDecision,
@@ -138,6 +143,15 @@ class QboReviewDecisionRequest(BaseModel):
     supersedes_decision_id: UUID | None = None
 
 
+class QboNativeApplicationRequest(BaseModel):
+    source_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    admission_plan_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    admission_plan_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    accountant_register_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    accountant_register_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    package_receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 _PRODUCTION_CALLBACK_URI = (
     "https://beta.twelve-hats.com/api/v1/integrations/qbo/production/oauth/callback"
 )
@@ -178,6 +192,19 @@ def _family_count_response(item: FamilyDispositionCount) -> dict[str, object]:
     }
 
 
+def _admission_authority(source_manifest_sha256: str) -> QboAdmissionAuthority:
+    if (
+        not settings.qbo_accounting_admission_root
+        or not settings.qbo_accounting_admission_receipt_sha256
+    ):
+        raise QboAdmissionAuthorityError("admission_package_not_configured")
+    return load_qbo_admission_authority(
+        Path(settings.qbo_accounting_admission_root),
+        expected_receipt_sha256=settings.qbo_accounting_admission_receipt_sha256,
+        expected_source_manifest_sha256=source_manifest_sha256,
+    )
+
+
 def _sealed_evidence_readiness(
     authorization: AuthorizationContext,
 ) -> dict[str, object]:
@@ -207,6 +234,27 @@ def _sealed_evidence_readiness(
         families = Counter(
             envelope.native_entity_type.lower() for _, envelope in envelopes
         )
+        try:
+            authority = _admission_authority(packet.manifest_sha256)
+            if authority.source_record_count != len(envelopes):
+                raise QboAdmissionAuthorityError("bounded_source_record_count_mismatch")
+            admission: dict[str, object] = {
+                "native_admission_ready": True,
+                "admission_plan_sha256": authority.admission_plan_sha256,
+                "admission_plan_digest": authority.admission_plan_digest,
+                "accountant_register_sha256": authority.accountant_register_sha256,
+                "accountant_register_digest": authority.accountant_register_digest,
+                "package_receipt_sha256": authority.package_receipt_sha256,
+                "admission_reason": None,
+            }
+        except (OSError, ValueError):
+            admission = {
+                "native_admission_ready": False,
+                "admission_reason": (
+                    "The exact protected accounting admission package is not "
+                    "configured or failed digest validation."
+                ),
+            }
         return {
             "available": True,
             "reason": None,
@@ -219,7 +267,7 @@ def _sealed_evidence_readiness(
                 for family, total in sorted(families.items())
             ],
             "evidence_mode": "bounded_api_envelopes",
-            "native_admission_ready": True,
+            **admission,
         }
     except (KeyError, OSError, ValueError, BoundedEvidenceError):
         if settings.qbo_manual_archive_root and manual_archive_available(
@@ -234,6 +282,7 @@ def _sealed_evidence_readiness(
 
 @router.post(NATIVE_APPLICATION_PATH, name="qbo-native-clean-majority-application")
 async def apply_qbo_native_clean_majority(
+    command: QboNativeApplicationRequest,
     authorization: _Reconcile,
     factory: _ApplicationFactory,
 ) -> JSONResponse:
@@ -252,6 +301,19 @@ async def apply_qbo_native_clean_majority(
         packet = latest_bounded_evidence(Path(settings.qbo_production_evidence_root))
         if packet is None:
             raise BoundedEvidenceError("bounded_source_unavailable")
+        authority = _admission_authority(packet.manifest_sha256)
+        if command != QboNativeApplicationRequest(
+            source_manifest_sha256=authority.source_manifest_sha256,
+            admission_plan_sha256=authority.admission_plan_sha256,
+            admission_plan_digest=authority.admission_plan_digest,
+            accountant_register_sha256=authority.accountant_register_sha256,
+            accountant_register_digest=authority.accountant_register_digest,
+            package_receipt_sha256=authority.package_receipt_sha256,
+        ):
+            raise QboAdmissionAuthorityError("admission_command_digest_mismatch")
+        envelopes = load_bounded_envelopes(packet)
+        if authority.source_record_count != len(envelopes):
+            raise QboAdmissionAuthorityError("bounded_source_record_count_mismatch")
         catalog_dispositions = packet.manifest.get("catalog_dispositions", [])
         if not isinstance(catalog_dispositions, list):
             raise BoundedEvidenceError("bounded_catalog_dispositions_invalid")
@@ -282,9 +344,15 @@ async def apply_qbo_native_clean_majority(
         result = await qbo_native_application_service.apply_clean_majority(
             factory,
             context=authorization,
-            envelopes=load_bounded_envelopes(packet),
+            envelopes=envelopes,
         )
-    except (KeyError, OSError, ValueError, BoundedEvidenceError, QboApplicationError):
+    except (
+        KeyError,
+        OSError,
+        ValueError,
+        BoundedEvidenceError,
+        QboApplicationError,
+    ):
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
             content={"detail": "Sealed QBO evidence could not be applied safely."},
@@ -295,6 +363,11 @@ async def apply_qbo_native_clean_majority(
             "classification": "QBO_NATIVE_CLEAN_MAJORITY_PROCESSED",
             "source_run_id": packet.manifest.get("run_id"),
             "source_manifest_sha256": packet.manifest_sha256,
+            "admission_plan_sha256": authority.admission_plan_sha256,
+            "admission_plan_digest": authority.admission_plan_digest,
+            "accountant_register_sha256": authority.accountant_register_sha256,
+            "accountant_register_digest": authority.accountant_register_digest,
+            "package_receipt_sha256": authority.package_receipt_sha256,
             "processed": result.processed,
             "created": result.created,
             "replayed": result.replayed,

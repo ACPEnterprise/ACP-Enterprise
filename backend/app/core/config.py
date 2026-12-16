@@ -46,6 +46,10 @@ class Settings(BaseSettings):
     qbo_production_callback_uri: str | None = None
     qbo_production_runtime_root: str | None = None
     qbo_production_evidence_root: str | None = None
+    qbo_accounting_admission_root: str | None = None
+    qbo_accounting_admission_receipt_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$"
+    )
     qbo_manual_archive_root: str | None = None
     qbo_manual_archive_company_code: str | None = None
     qbo_production_acp_company_id: UUID | None = None
@@ -394,6 +398,16 @@ class Settings(BaseSettings):
                     )
         elif self.qbo_manual_archive_company_code:
             raise ValueError("QBO manual archive Company code requires an archive root")
+        if bool(self.qbo_accounting_admission_root) != bool(
+            self.qbo_accounting_admission_receipt_sha256
+        ):
+            raise ValueError(
+                "QBO accounting admission root and receipt digest are both required"
+            )
+        if self.qbo_accounting_admission_root and not Path(
+            self.qbo_accounting_admission_root
+        ).is_absolute():
+            raise ValueError("QBO accounting admission root must be absolute")
         if (
             self.hcp_source4_evidence_root
             and not Path(self.hcp_source4_evidence_root).is_absolute()

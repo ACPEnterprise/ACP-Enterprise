@@ -45,6 +45,21 @@ export function QboMigrationRoute() {
   if (ledger.isError || !ledger.data) return <Alert variant="danger">QuickBooks migration status could not be loaded. No source data was applied.</Alert>;
 
   const source = ledger.data.source_evidence;
+  const admissionAuthority = source.source_manifest_sha256
+    && source.admission_plan_sha256
+    && source.admission_plan_digest
+    && source.accountant_register_sha256
+    && source.accountant_register_digest
+    && source.package_receipt_sha256
+    ? {
+        source_manifest_sha256: source.source_manifest_sha256,
+        admission_plan_sha256: source.admission_plan_sha256,
+        admission_plan_digest: source.admission_plan_digest,
+        accountant_register_sha256: source.accountant_register_sha256,
+        accountant_register_digest: source.accountant_register_digest,
+        package_receipt_sha256: source.package_receipt_sha256,
+      }
+    : null;
   const dispositionTotal = ledger.data.families.reduce((total, item) => total + item.total_source, 0);
   const appliedTotal = ledger.data.families.reduce((total, item) => total + item.applied + item.bound, 0);
   const safePercentage = dispositionTotal ? ((appliedTotal / dispositionTotal) * 100).toFixed(2) : "0.00";
@@ -54,7 +69,7 @@ export function QboMigrationRoute() {
 
     <Card><CardHeader><CardTitle>Sealed QuickBooks source</CardTitle><CardDescription>Digest-verified evidence already acquired into protected Twelve Hats custody.</CardDescription></CardHeader><CardContent className="space-y-3">
       <div className="flex flex-wrap items-center gap-2"><Badge variant={source.available ? "success" : "warning"}>{source.available ? "Available" : "Unavailable"}</Badge>{source.acquired_at && <span className="text-sm">Acquired {new Date(source.acquired_at).toLocaleString()}</span>}</div>
-      {source.available ? <><p className="text-sm"><strong>{source.total_source_records ?? 0}</strong> source records across <strong>{source.source_families?.length ?? 0}</strong> families.</p><div className="flex flex-wrap gap-2">{source.source_families?.map((item) => <Badge key={item.source_family}>{label(item.source_family)}: {item.total_source}</Badge>)}</div>{source.native_admission_ready === false && <Alert variant="warning">The verified manual archive is visible as read-only source evidence. Native admission remains gated until an executable bounded record envelope is qualified; no source records are fabricated or posted.</Alert>}</> : <Alert variant="warning">{source.reason ?? "Sealed source evidence is unavailable."} Release must restore the protected evidence volume; do not reacquire or fabricate counts.</Alert>}
+      {source.available ? <><p className="text-sm"><strong>{source.total_source_records ?? 0}</strong> source records across <strong>{source.source_families?.length ?? 0}</strong> families.</p><div className="flex flex-wrap gap-2">{source.source_families?.map((item) => <Badge key={item.source_family}>{label(item.source_family)}: {item.total_source}</Badge>)}</div>{source.native_admission_ready === false && <Alert variant="warning">{source.admission_reason ?? "Native admission remains gated until the exact executable package is qualified."} No source records are fabricated or posted.</Alert>}</> : <Alert variant="warning">{source.reason ?? "Sealed source evidence is unavailable."} Release must restore the protected evidence volume; do not reacquire or fabricate counts.</Alert>}
     </CardContent></Card>
 
     <Card><CardHeader><CardTitle>Application status</CardTitle><CardDescription>Every processed source record has an explicit disposition. Unexplained must remain zero.</CardDescription></CardHeader><CardContent className="space-y-4">
@@ -62,7 +77,7 @@ export function QboMigrationRoute() {
       {ledger.data.families.length ? <div className="overflow-x-auto"><table className="min-w-[900px] w-full text-sm"><thead><tr className="text-left"><th>Source family</th><th>Total</th><th>Applied</th><th>Bound</th><th>Quarantined</th><th>Unavailable</th><th>Unsupported</th><th>Rejected</th><th>Unexplained</th><th>Safe %</th></tr></thead><tbody>{ledger.data.families.map((item) => <tr className="border-t border-stroke" key={item.source_family}><td className="py-2 font-medium">{label(item.source_family)}</td><td>{item.total_source}</td><td>{item.applied}</td><td>{item.bound}</td><td>{item.quarantined}</td><td>{item.provider_unavailable}</td><td>{item.unsupported}</td><td>{item.rejected}</td><td>{item.unexplained}</td><td>{item.safe_majority_applied_percentage}%</td></tr>)}</tbody></table></div> : <p className="text-sm text-content-muted">No application receipt exists yet. Source availability above is a preflight, not an application result.</p>}
       {ledger.data.last_execution.last_applied_at && <Alert variant="success">Durable receipt: {ledger.data.last_execution.total_dispositions} current dispositions, last recorded {new Date(ledger.data.last_execution.last_applied_at).toLocaleString()}.</Alert>}
       <label className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)}/><span>I understand this binds exact matches and quarantines conflicts. It does not write to QuickBooks, post Accounting, or move money.</span></label>
-      <Button disabled={!source.available || source.native_admission_ready === false || !confirmed} loading={apply.isPending} onClick={() => void apply.mutateAsync()}>Apply safe majority</Button>
+      <Button disabled={!source.available || source.native_admission_ready !== true || !admissionAuthority || !confirmed} loading={apply.isPending} onClick={() => { if (admissionAuthority) void apply.mutateAsync(admissionAuthority); }}>Apply safe majority</Button>
       {apply.isSuccess && <Alert variant="success">Execution receipt: {apply.data.processed} processed, {apply.data.created} new dispositions, {apply.data.replayed} exact replays. No QuickBooks write or Accounting posting occurred.</Alert>}
       {apply.isError && <Alert variant="danger">The safe-majority run failed closed. No QuickBooks write or Accounting posting occurred. Verify evidence custody and current authorization.</Alert>}
     </CardContent></Card>

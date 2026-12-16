@@ -117,6 +117,7 @@ Accounting posting. Retry after a lost response is idempotent.
 curl --fail-with-body --silent --show-error --request POST \
   -H "$ACP_AUTH_HEADER" \
   -H 'Content-Type: application/json' \
+  --data "$(jq '{source_manifest_sha256:.source_evidence.source_manifest_sha256,admission_plan_sha256:.source_evidence.admission_plan_sha256,admission_plan_digest:.source_evidence.admission_plan_digest,accountant_register_sha256:.source_evidence.accountant_register_sha256,accountant_register_digest:.source_evidence.accountant_register_digest,package_receipt_sha256:.source_evidence.package_receipt_sha256}' qbo-preflight-ledger.json)" \
   "$ACP_API_BASE/api/v1/accounting/source-evidence/qbo/native-application" \
   | tee qbo-safe-majority-receipt.json
 

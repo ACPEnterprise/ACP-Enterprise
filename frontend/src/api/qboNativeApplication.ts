@@ -15,6 +15,12 @@ export interface QboSourceEvidenceReadiness {
   source_families?: QboSourceFamilyAvailability[];
   evidence_mode?: "bounded_api_envelopes" | "sealed_manual_archive";
   native_admission_ready?: boolean;
+  admission_reason?: string | null;
+  admission_plan_sha256?: string;
+  admission_plan_digest?: string;
+  accountant_register_sha256?: string;
+  accountant_register_digest?: string;
+  package_receipt_sha256?: string;
 }
 
 export interface QboFamilyDisposition {
@@ -61,6 +67,11 @@ export interface QboApplicationReceipt {
   classification: string;
   source_run_id: string | null;
   source_manifest_sha256: string;
+  admission_plan_sha256: string;
+  admission_plan_digest: string;
+  accountant_register_sha256: string;
+  accountant_register_digest: string;
+  package_receipt_sha256: string;
   processed: number;
   created: number;
   replayed: number;
@@ -77,8 +88,19 @@ export const getQboApplicationLedger = async (): Promise<QboApplicationLedger> =
 export const getQboReviewQueue = async (): Promise<QboReviewItem[]> =>
   (await apiClient.get<{ items: QboReviewItem[] }>(`${root}/review-queue`)).data.items;
 
-export const applyQboSafeMajority = async (): Promise<QboApplicationReceipt> =>
-  (await apiClient.post<QboApplicationReceipt>(root)).data;
+export interface QboAdmissionAuthorityInput {
+  source_manifest_sha256: string;
+  admission_plan_sha256: string;
+  admission_plan_digest: string;
+  accountant_register_sha256: string;
+  accountant_register_digest: string;
+  package_receipt_sha256: string;
+}
+
+export const applyQboSafeMajority = async (
+  authority: QboAdmissionAuthorityInput,
+): Promise<QboApplicationReceipt> =>
+  (await apiClient.post<QboApplicationReceipt>(root, authority)).data;
 
 export interface QboReviewDecisionInput {
   action: string;

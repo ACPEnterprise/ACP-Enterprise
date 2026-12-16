@@ -55,12 +55,29 @@ It produces idempotently:
 Existing files are reused only when byte-identical. A conflicting artifact stops
 execution and is never overwritten.
 
+Laptop Master mounts that owner-only output directory read-only into the isolated
+application runtime and configures both values from protected custody:
+
+```text
+QBO_ACCOUNTING_ADMISSION_ROOT=<absolute read-only package mount>
+QBO_ACCOUNTING_ADMISSION_RECEIPT_SHA256=<sha256 of accounting-admission-package-receipt.json>
+```
+
+Both values are required together. The application revalidates the receipt, plan,
+accountant register, internal decision digests, source manifest, record count and
+all artifact links before any application-ledger write.
+
 ## Isolated application
 
 After the package receipt is retained, Laptop Master starts the application at
 the candidate SHA with the corrected evidence mount, the authorized isolated
 Company, schema `d9f5h7j1l3n5`, and no QBO write credential. An authenticated
-operator holding `company.accounting.reconcile` invokes once:
+operator holding `company.accounting.reconcile` first reads the native-application
+ledger. The UI then submits the exact manifest, plan, register and package receipt
+digests returned by that preflight. A stale or substituted package fails closed
+before provider-unavailable or record dispositions are written.
+
+The exact-digest command is submitted once to:
 
 ```text
 POST /api/v1/accounting/source-evidence/qbo/native-application
