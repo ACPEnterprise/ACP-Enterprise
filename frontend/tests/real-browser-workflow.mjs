@@ -208,6 +208,7 @@ try {
   const results = [];
   const artifacts = [];
   const payrollEntryPoints = [];
+  const payrollCycleObservations = [];
   for (const check of checks) {
     await setViewport(check.viewport);
     await navigate(check.path);
@@ -305,6 +306,56 @@ try {
       }
       return text;
     }, check.name === "qbo-historical-accounting" ? 60_000 : 20_000);
+    if (check.name === "payroll-administration" && Array.isArray(receipt.payroll_cycles)) {
+      if (receipt.payroll_cycles.length !== 6) {
+        throw new Error("payroll cycle browser input must contain exactly six cycles");
+      }
+      const registerResponse = await evaluate(`fetch('/api/v1/payroll/operations/registers', { credentials: 'same-origin' }).then(async (response) => ({ status: response.status, body: await response.json() }))`);
+      if (registerResponse?.status !== 200 || !Array.isArray(registerResponse.body)) {
+        throw new Error("authenticated payroll register readback failed");
+      }
+      for (const expected of receipt.payroll_cycles) {
+        const periodLabel = `${expected.period_start} – ${expected.period_end}`;
+        const rendered = await evaluate(`(() => {
+          const period = ${JSON.stringify(periodLabel)};
+          const heading = [...document.querySelectorAll('h3')].find((item) => item.textContent?.includes(period));
+          const section = heading?.closest('section');
+          return section ? { text: section.innerText, html: section.outerHTML } : null;
+        })()`);
+        if (!rendered?.text) throw new Error(`cycle ${expected.sequence} register is not rendered`);
+        const apiRegister = registerResponse.body.find((item) => item.run_id === expected.run_id);
+        if (!apiRegister) throw new Error(`cycle ${expected.sequence} authenticated register is unavailable`);
+        const requiredRendered = [
+          periodLabel,
+          String(expected.gross),
+          String(expected.net),
+          String(expected.employer_taxes),
+        ];
+        const missing = requiredRendered.filter((value) => !rendered.text.includes(value));
+        if (missing.length) throw new Error(`cycle ${expected.sequence} rendered register is missing ${missing.join(', ')}`);
+        const apiMemberGross = apiRegister.members.reduce((sum, member) => sum + Number(member.gross ?? 0), 0).toFixed(2);
+        const apiMemberNet = apiRegister.members.reduce((sum, member) => sum + Number(member.net_pay ?? 0), 0).toFixed(2);
+        if (apiMemberGross !== String(expected.gross) || apiMemberNet !== String(expected.net)) {
+          throw new Error(`cycle ${expected.sequence} authenticated register totals conflict`);
+        }
+        const observation = {
+          cycle: expected.sequence,
+          run_id: expected.run_id,
+          period_start: expected.period_start,
+          period_end: expected.period_end,
+          gross: String(expected.gross),
+          net: String(expected.net),
+          employer_taxes: String(expected.employer_taxes),
+          rendered: true,
+          authenticated_api: true,
+          serving_sha: servingSha,
+        };
+        payrollCycleObservations.push({
+          ...observation,
+          evidence_digest: createHash('sha256').update(JSON.stringify(observation)).digest('hex'),
+        });
+      }
+    }
     const location = await evaluate("location.pathname + location.search");
     artifacts.push(await screenshot(`${phase}-${check.name}`));
     results.push({ name: check.name, requested_path: check.path, rendered_path: location, expected_text: check.expected, text_length: body.length, status: "PASS" });
@@ -326,6 +377,7 @@ try {
     authenticated: true,
     results,
     payroll_entry_points: payrollEntryPoints,
+    payroll_cycle_observations: payrollCycleObservations,
     artifacts,
     all_county_operational_acceptance: false,
   };
