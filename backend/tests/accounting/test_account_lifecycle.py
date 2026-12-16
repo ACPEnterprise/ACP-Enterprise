@@ -8,6 +8,7 @@ from app.accounting.errors import AccountingConflict, AccountingValidation
 from app.accounting.models import Account
 from app.accounting.schemas import AccountStatusUpdate
 from app.accounting.service import AccountingService
+from app.scheduling import models as scheduling_models  # noqa: F401
 
 
 class Transaction:
