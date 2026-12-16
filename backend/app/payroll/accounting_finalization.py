@@ -7,6 +7,7 @@ from uuid import UUID
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.models import Journal
 from app.accounting.posting.contracts import PostingOutcome, PostingReceipt, PostingSide
 from app.accounting.posting.rules import PostingRuleRegistry
 from app.accounting.posting.service import AutomatedPostingService
@@ -190,6 +191,116 @@ class PayrollAccountingFinalizationService:
         )
         await session.commit()
         return receipt
+
+    async def prepare_candidate_journal(
+        self,
+        session: AsyncSession,
+        *,
+        candidate: PayrollPostingFactCandidate,
+        period_id: UUID,
+        preparer: AuthorizationContext,
+    ) -> Journal:
+        """Persist the Payroll fact and prepare its native journal for review."""
+        consumption = await self.persist_candidate(
+            session, context=preparer, candidate=candidate
+        )
+        posting = AutomatedPostingService(
+            rules=PostingRuleRegistry((candidate.posting_rule,))
+        )
+        journal = await posting.prepare(
+            session,
+            fact=candidate.fact,
+            period_id=period_id,
+            preparer=preparer,
+        )
+        value = await session.scalar(
+            select(PayrollAccountingConsumptionRecord)
+            .where(PayrollAccountingConsumptionRecord.id == consumption.id)
+            .with_for_update()
+        )
+        if value is None:
+            raise PayrollConflictError("Payroll Accounting consumption disappeared")
+        if value.journal_id not in {None, journal.id}:
+            raise PayrollConflictError("Payroll Accounting journal linkage conflicts")
+        value.journal_id = journal.id
+        value.journal_version = journal.version
+        await session.commit()
+        return journal
+
+    async def finalize_posted_candidate(
+        self,
+        session: AsyncSession,
+        *,
+        candidate: PayrollPostingFactCandidate,
+        context: AuthorizationContext,
+    ) -> PayrollAccountingConsumptionRecord:
+        """Seal consumption only after an independently posted exact-source journal."""
+        self._require(context, PayrollPermission.ACCOUNTING_PREPARE)
+        candidate.verify()
+        value = await session.scalar(
+            select(PayrollAccountingConsumptionRecord)
+            .where(
+                PayrollAccountingConsumptionRecord.company_id == context.company.id,
+                PayrollAccountingConsumptionRecord.candidate_identity
+                == candidate.candidate_identity,
+            )
+            .with_for_update()
+        )
+        if value is None or value.journal_id is None:
+            raise PayrollConflictError(
+                "prepared Payroll Accounting journal is required"
+            )
+        if value.lifecycle == "posted":
+            return value
+        journal = await session.scalar(
+            select(Journal).where(
+                Journal.company_id == context.company.id,
+                Journal.id == value.journal_id,
+                Journal.status == "posted",
+                Journal.source_type == candidate.fact.source_type,
+                Journal.source_identity == candidate.fact.source_identity,
+                Journal.source_digest == candidate.fact.canonical_digest(),
+                Journal.evidence_digest == candidate.fact.evidence_digest,
+            )
+        )
+        if journal is None or journal.posted_at is None:
+            raise PayrollConflictError(
+                "exact posted Payroll Accounting journal is required"
+            )
+        value.lifecycle = "posted"
+        value.journal_version = journal.version
+        value.posted_at = journal.posted_at
+        details: dict[str, object] = {
+            "consumption_id": str(value.id),
+            "fact_digest": value.fact_digest,
+            "journal_id": str(journal.id),
+            "recognition_event": value.recognition_event,
+            "lifecycle": value.lifecycle,
+        }
+        BusinessEventService.stage(
+            session,
+            BusinessEventCreate(
+                event_type=EventType.PAYROLL_ACCOUNTING_FACT_POSTED,
+                entity_type="payroll_accounting_consumption",
+                entity_id=value.id,
+                company_id=value.company_id,
+                user_id=context.user.id,
+                payload=details,
+            ),
+        )
+        self._audit.stage(
+            session,
+            AuditEntry(
+                action="payroll.accounting_fact.posted",
+                resource_type="payroll_accounting_consumption",
+                actor_user_id=context.user.id,
+                company_id=value.company_id,
+                resource_id=value.id,
+                details=details,
+            ),
+        )
+        await session.commit()
+        return value
 
     async def reconciliation(
         self,

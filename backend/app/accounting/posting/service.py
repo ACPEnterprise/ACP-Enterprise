@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting.errors import AccountingConflict, AccountingValidation
+from app.accounting.models import Journal
 from app.accounting.posting.contracts import (
     PostingFact,
     PostingOutcome,
@@ -127,17 +128,9 @@ class AutomatedPostingService:
             )
 
         rule = self.rules.resolve(fact)
-        data = self._journal_create(fact, rule, period_id)
-        journal = await self.accounting.create_journal(
-            session, context=preparer, data=data
+        journal = await self.prepare(
+            session, fact=fact, period_id=period_id, preparer=preparer
         )
-        if journal.status == "draft":
-            journal = await self.accounting.prepare_journal(
-                session,
-                context=preparer,
-                journal_id=journal.id,
-                expected_version=journal.version,
-            )
         if journal.status == "prepared":
             journal = await self.accounting.approve_journal(
                 session,
@@ -172,6 +165,44 @@ class AutomatedPostingService:
         if receipt_sink is not None:
             await receipt_sink.deliver(receipt)
         return receipt
+
+    async def prepare(
+        self,
+        session: AsyncSession,
+        *,
+        fact: PostingFact,
+        period_id: UUID,
+        preparer: AuthorizationContext,
+    ) -> Journal:
+        """Create and prepare an idempotent journal without bypassing approval."""
+        self._validate_fact(fact)
+        if preparer.company.id != fact.company_id:
+            raise AccountingValidation(
+                "Posting preparer must belong to the fact Company"
+            )
+        if fact.branch_id is not None and not preparer.can_access_branch(
+            fact.branch_id
+        ):
+            raise AccountingValidation("Posting preparer lacks fact Branch access")
+        if not preparer.has_permission(AccountingPermission.JOURNAL_PREPARE):
+            raise AccountingValidation(
+                "Posting preparer lacks the required Accounting permission"
+            )
+        rule = self.rules.resolve(fact)
+        data = self._journal_create(fact, rule, period_id)
+        journal = await self.accounting.create_journal(
+            session, context=preparer, data=data
+        )
+        if journal.status == "draft":
+            journal = await self.accounting.prepare_journal(
+                session,
+                context=preparer,
+                journal_id=journal.id,
+                expected_version=journal.version,
+            )
+        if journal.status not in {"prepared", "approved", "posted"}:
+            raise AccountingConflict("Accounting journal did not reach prepared state")
+        return journal
 
     async def reconciliation_required(
         self,

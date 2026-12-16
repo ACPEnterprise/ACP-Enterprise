@@ -3,12 +3,14 @@ from uuid import uuid4
 
 import pytest
 from app.accounting.models import Journal
+from app.accounting.service import AccountingService
 from app.payroll.accounting_finalization import PayrollAccountingFinalizationService
 from app.payroll.accounting_posting import (
     PayrollAccountingComponent,
     PayrollRecognitionEvent,
 )
 from app.payroll.contracts import PayrollConflictError
+from app.payroll.models import PayrollAccountingConsumptionRecord
 from app.payroll.permissions import PayrollPermission
 from app.platform.permissions.codes import AccountingPermission
 from app.platform.users.models import User
@@ -103,6 +105,94 @@ async def test_synthetic_governed_posting_is_single_consumption(
             )
             == 1
         )
+
+
+@pytest.mark.asyncio
+async def test_staged_accrual_requires_independent_approval_and_post(
+    finalization_database: tuple[async_sessionmaker[AsyncSession], dict[str, object]],
+) -> None:
+    factory, values = finalization_database
+    async with factory() as session:
+        run, _ = await approved_run(session, values)
+        components = (
+            PayrollAccountingComponent.GROSS_WAGES,
+            PayrollAccountingComponent.EMPLOYEE_TAX_WITHHOLDING,
+            PayrollAccountingComponent.EMPLOYEE_DEDUCTION_PAYABLE,
+            PayrollAccountingComponent.NET_PAY_PAYABLE,
+            PayrollAccountingComponent.EMPLOYER_CONTRIBUTION_EXPENSE,
+            PayrollAccountingComponent.EMPLOYER_CONTRIBUTION_LIABILITY,
+        )
+        adapter, _, period = await accounting_foundation(
+            session, values, components, PayrollRecognitionEvent.PAYROLL_ACCRUAL
+        )
+        preparer = FakeContext(
+            values["company_id"],
+            values["actor_id"],
+            {
+                PayrollPermission.ACCOUNTING_PREPARE,
+                AccountingPermission.JOURNAL_PREPARE,
+            },
+        )
+        approver = FakeContext(
+            values["company_id"],
+            values["reviewer_id"],
+            {AccountingPermission.FINANCE_APPROVE},
+        )
+        poster_id = uuid4()
+        session.add(
+            User(
+                id=poster_id,
+                normalized_email=f"staged-poster-{uuid4().hex}@example.test",
+                first_name="Synthetic",
+                last_name="Poster",
+                display_name="Synthetic Poster",
+                status="active",
+                authorization_version=1,
+            )
+        )
+        await session.commit()
+        poster = FakeContext(
+            values["company_id"], poster_id, {AccountingPermission.JOURNAL_POST}
+        )
+        candidate = await adapter.prepare_accrual(
+            session,
+            context=preparer,
+            payroll_run_id=run.id,
+            effective_date=date(2026, 9, 4),
+            period_id=period.id,
+        )
+        finalization = PayrollAccountingFinalizationService()
+        journal = await finalization.prepare_candidate_journal(
+            session, candidate=candidate, period_id=period.id, preparer=preparer
+        )
+        assert journal.status == "prepared"
+        consumption = await session.scalar(
+            select(PayrollAccountingConsumptionRecord).where(
+                PayrollAccountingConsumptionRecord.source_id == run.id
+            )
+        )
+        assert consumption is not None and consumption.lifecycle == "prepared"
+        accounting = AccountingService()
+        journal = await accounting.approve_journal(
+            session,
+            context=approver,
+            journal_id=journal.id,
+            expected_version=journal.version,
+            evidence_digest=candidate.fact.evidence_digest,
+            reason="Independent synthetic qualification approval",
+        )
+        journal = await accounting.post_journal(
+            session,
+            context=poster,
+            journal_id=journal.id,
+            expected_version=journal.version,
+        )
+        sealed = await finalization.finalize_posted_candidate(
+            session, candidate=candidate, context=preparer
+        )
+        assert journal.status == "posted"
+        assert sealed.lifecycle == "posted"
+        assert sealed.journal_id == journal.id
 
 
 @pytest.mark.asyncio

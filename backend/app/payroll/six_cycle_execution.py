@@ -52,11 +52,23 @@ OPERATOR_REQUIRED = frozenset(
         "COMPANY_PAYROLL_PAYMENT_INSTRUCTION_MANAGE",
         "COMPANY_PAYROLL_STATEMENT_READ",
         "COMPANY_PAYROLL_STATEMENT_MANAGE",
+        "COMPANY_PAYROLL_ACCOUNTING_POLICY_MANAGE",
+        "COMPANY_PAYROLL_ACCOUNTING_MAPPING_MANAGE",
+        "COMPANY_PAYROLL_ACCOUNTING_PREPARE",
+        "COMPANY_ACCOUNTING_JOURNAL_PREPARE",
     }
 )
-REVIEWER_REQUIRED = frozenset({"COMPANY_PAYROLL_RUN_REVIEW"})
+REVIEWER_REQUIRED = frozenset(
+    {"COMPANY_PAYROLL_RUN_REVIEW", "COMPANY_ACCOUNTING_FINANCE_APPROVE"}
+)
 APPROVER_REQUIRED = frozenset(
-    {"COMPANY_PAYROLL_RUN_APPROVE", "COMPANY_PAYROLL_RUN_READ"}
+    {
+        "COMPANY_PAYROLL_RUN_APPROVE",
+        "COMPANY_PAYROLL_RUN_READ",
+        "COMPANY_PAYROLL_ACCOUNTING_POLICY_APPROVE",
+        "COMPANY_PAYROLL_ACCOUNTING_MAPPING_APPROVE",
+        "COMPANY_ACCOUNTING_JOURNAL_POST",
+    }
 )
 PROHIBITED_PERMISSIONS = frozenset(
     {
@@ -1001,11 +1013,17 @@ class HttpEnvironmentQualificationProbe:
         clients: Mapping[str, AuthenticatedPayrollClient],
         operator: AuthenticatedPayrollClient,
         control_results: Mapping[tuple[str, int], ControlProbeResult],
+        accounting_reviewer: AuthenticatedPayrollClient | None = None,
+        accounting_poster: AuthenticatedPayrollClient | None = None,
+        accounting_period_id: str | None = None,
     ) -> None:
         self._clients = dict(clients)
         self._operator = operator
         self._controls = dict(control_results)
         self._financial_cutoffs: dict[str, datetime] = {}
+        self._accounting_reviewer = accounting_reviewer
+        self._accounting_poster = accounting_poster
+        self._accounting_period_id = accounting_period_id
 
     async def capabilities(self, *, actor_id: str) -> CapabilitySnapshot:
         client = self._clients.get(actor_id)
@@ -1033,6 +1051,69 @@ class HttpEnvironmentQualificationProbe:
     async def accounting(
         self, *, run_id: str, cycle: int, cutoff_at: datetime
     ) -> AccountingProbeResult:
+        if (
+            self._accounting_reviewer is not None
+            and self._accounting_poster is not None
+            and self._accounting_period_id is not None
+        ):
+            posting_input = {
+                "period_id": self._accounting_period_id,
+                "effective_date": cutoff_at.date().isoformat(),
+            }
+            prepared_status, prepared_body = await self._operator.request(
+                "POST",
+                f"/api/v1/payroll/operator/accounting-controls/runs/{run_id}/prepare-accrual",
+                json_body=posting_input,
+            )
+            prepared = _object(prepared_body, "prepared Payroll accrual")
+            if prepared_status != 200 or prepared.get("journal_status") not in {
+                "prepared",
+                "approved",
+                "posted",
+            }:
+                raise ExecutionFailure("native Payroll accrual preparation failed")
+            journal_id = _uuid(str(prepared.get("journal_id", "")), "Payroll journal")
+            evidence_digest = _sha(
+                str(prepared.get("evidence_digest", "")), "Payroll journal evidence"
+            )
+            version = int(prepared.get("journal_version", 0))
+            if prepared.get("journal_status") == "prepared":
+                (
+                    approved_status,
+                    approved_body,
+                ) = await self._accounting_reviewer.request(
+                    "POST",
+                    f"/api/v1/accounting/journals/{journal_id}/approve",
+                    json_body={
+                        "expected_version": version,
+                        "evidence_digest": evidence_digest,
+                        "reason": "Synthetic six-cycle Payroll accrual qualification",
+                    },
+                )
+                approved = _object(approved_body, "approved Payroll accrual")
+                if approved_status != 200 or approved.get("status") not in {
+                    "approved",
+                    "posted",
+                }:
+                    raise ExecutionFailure("native Payroll accrual approval failed")
+                version = int(approved.get("version", 0))
+            if prepared.get("journal_status") != "posted":
+                posted_status, posted_body = await self._accounting_poster.request(
+                    "POST",
+                    f"/api/v1/accounting/journals/{journal_id}/post",
+                    json_body={"expected_version": version},
+                )
+                posted = _object(posted_body, "posted Payroll accrual")
+                if posted_status != 200 or posted.get("status") != "posted":
+                    raise ExecutionFailure("native Payroll accrual posting failed")
+            finalized_status, finalized_body = await self._operator.request(
+                "POST",
+                f"/api/v1/payroll/operator/accounting-controls/runs/{run_id}/finalize-accrual",
+                json_body=posting_input,
+            )
+            finalized = _object(finalized_body, "finalized Payroll accrual")
+            if finalized_status != 200 or finalized.get("journal_status") != "posted":
+                raise ExecutionFailure("native Payroll accrual finalization failed")
         status, body = await self._operator.request(
             "GET",
             f"/api/v1/payroll/operator/accounting-controls/runs/{run_id}/qualification-evidence",

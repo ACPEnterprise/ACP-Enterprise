@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.posting.contracts import PostingSide
 from app.database.session import get_database_session
 from app.events.schemas import BusinessEventCreate
 from app.events.service import BusinessEventService
@@ -22,6 +23,14 @@ from app.events.types import EventType
 from app.payroll.accounting_controls import (
     PayrollAccountingControlProjection,
     project_payroll_run_accounting_control,
+)
+from app.payroll.accounting_finalization import PayrollAccountingFinalizationService
+from app.payroll.accounting_posting import (
+    DraftPayrollAccountingMapping,
+    DraftPayrollAccountingPolicy,
+    PayrollAccountingComponent,
+    PayrollAccountingPostingService,
+    PayrollRecognitionEvent,
 )
 from app.payroll.calculation import PayrollGrossCalculationEngine
 from app.payroll.calculation_authority import (
@@ -33,6 +42,7 @@ from app.payroll.commands import DraftPayrollPolicy
 from app.payroll.contracts import (
     CompanyPayrollPolicyDefinition,
     OvertimePolicy,
+    PayrollAuthorizationError,
     PayrollConflictError,
     SalariedTimeRequirement,
     canonical_digest,
@@ -144,6 +154,26 @@ PaymentApprove = Annotated[
 AccountingRead = Annotated[
     AuthorizationContext, Depends(require_permission(PayrollPermission.ACCOUNTING_READ))
 ]
+AccountingPrepare = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.ACCOUNTING_PREPARE)),
+]
+AccountingPolicyManage = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.ACCOUNTING_POLICY_MANAGE)),
+]
+AccountingPolicyApprove = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.ACCOUNTING_POLICY_APPROVE)),
+]
+AccountingMappingManage = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.ACCOUNTING_MAPPING_MANAGE)),
+]
+AccountingMappingApprove = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.ACCOUNTING_MAPPING_APPROVE)),
+]
 
 
 class RunMemberInput(BaseModel):
@@ -193,6 +223,36 @@ class PaperCheckMetadata(BaseModel):
     created_at: datetime
 
 
+class AccrualPostingInput(BaseModel):
+    period_id: UUID
+    effective_date: date
+
+
+class AccrualPostingProjection(BaseModel):
+    run_id: UUID
+    journal_id: UUID
+    journal_version: int
+    journal_status: str
+    evidence_digest: str
+
+
+class AccountingPolicyDraftInput(BaseModel):
+    policy_version: int = Field(ge=1)
+    effective_start: date
+    effective_end: date | None = None
+    decision_evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class AccountingMappingDraftInput(BaseModel):
+    mapping_version: int = Field(ge=1)
+    component: PayrollAccountingComponent
+    posting_side: PostingSide
+    account_id: UUID
+    effective_start: date
+    effective_end: date | None = None
+    approval_evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 @router.get(
     "/accounting-controls/runs/{run_id}",
     response_model=PayrollAccountingControlProjection,
@@ -231,6 +291,172 @@ async def payroll_qualification_evidence(
             cutoff_at=cutoff_at,
         )
     except PayrollConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/accounting-controls/policies")
+async def create_payroll_accounting_policy(
+    data: AccountingPolicyDraftInput,
+    context: AccountingPolicyManage,
+    session: Session,
+) -> dict[str, object]:
+    try:
+        value = await PayrollAccountingPostingService().create_policy(
+            session,
+            context=context,
+            draft=DraftPayrollAccountingPolicy(
+                policy_version=data.policy_version,
+                recognition_event=PayrollRecognitionEvent.PAYROLL_ACCRUAL,
+                currency="USD",
+                effective_start=data.effective_start,
+                effective_end=data.effective_end,
+                decision_evidence_digest=data.decision_evidence_digest,
+            ),
+        )
+        return {
+            "id": value.id,
+            "lifecycle": value.lifecycle,
+            "digest": value.policy_digest,
+        }
+    except (PayrollConflictError, PayrollAuthorizationError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/accounting-controls/policies/{policy_id}/approve")
+async def approve_payroll_accounting_policy(
+    policy_id: UUID,
+    context: AccountingPolicyApprove,
+    session: Session,
+) -> dict[str, object]:
+    try:
+        value = await PayrollAccountingPostingService().approve_policy(
+            session, context=context, policy_id=policy_id
+        )
+        return {
+            "id": value.id,
+            "lifecycle": value.lifecycle,
+            "digest": value.policy_digest,
+        }
+    except (PayrollConflictError, PayrollAuthorizationError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/accounting-controls/mappings")
+async def create_payroll_accounting_mapping(
+    data: AccountingMappingDraftInput,
+    context: AccountingMappingManage,
+    session: Session,
+) -> dict[str, object]:
+    try:
+        value = await PayrollAccountingPostingService().create_mapping(
+            session,
+            context=context,
+            draft=DraftPayrollAccountingMapping(
+                mapping_version=data.mapping_version,
+                recognition_event=PayrollRecognitionEvent.PAYROLL_ACCRUAL,
+                component=data.component,
+                posting_side=data.posting_side,
+                account_id=data.account_id,
+                currency="USD",
+                effective_start=data.effective_start,
+                effective_end=data.effective_end,
+                approval_evidence_digest=data.approval_evidence_digest,
+            ),
+        )
+        return {
+            "id": value.id,
+            "lifecycle": value.lifecycle,
+            "digest": value.mapping_digest,
+        }
+    except (PayrollConflictError, PayrollAuthorizationError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post("/accounting-controls/mappings/{mapping_id}/approve")
+async def approve_payroll_accounting_mapping(
+    mapping_id: UUID,
+    context: AccountingMappingApprove,
+    session: Session,
+) -> dict[str, object]:
+    try:
+        value = await PayrollAccountingPostingService().approve_mapping(
+            session, context=context, mapping_id=mapping_id
+        )
+        return {
+            "id": value.id,
+            "lifecycle": value.lifecycle,
+            "digest": value.mapping_digest,
+        }
+    except (PayrollConflictError, PayrollAuthorizationError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post(
+    "/accounting-controls/runs/{run_id}/prepare-accrual",
+    response_model=AccrualPostingProjection,
+)
+async def prepare_payroll_accrual(
+    run_id: UUID,
+    data: AccrualPostingInput,
+    context: AccountingPrepare,
+    session: Session,
+) -> AccrualPostingProjection:
+    """Prepare an exact Payroll accrual for independent Accounting approval."""
+    try:
+        candidate = await PayrollAccountingPostingService().prepare_accrual(
+            session,
+            context=context,
+            payroll_run_id=run_id,
+            effective_date=data.effective_date,
+            period_id=data.period_id,
+        )
+        journal = (
+            await PayrollAccountingFinalizationService().prepare_candidate_journal(
+                session, candidate=candidate, period_id=data.period_id, preparer=context
+            )
+        )
+        return AccrualPostingProjection(
+            run_id=run_id,
+            journal_id=journal.id,
+            journal_version=journal.version,
+            journal_status=journal.status,
+            evidence_digest=candidate.fact.evidence_digest,
+        )
+    except (PayrollConflictError, PayrollAuthorizationError) as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.post(
+    "/accounting-controls/runs/{run_id}/finalize-accrual",
+    response_model=AccrualPostingProjection,
+)
+async def finalize_payroll_accrual(
+    run_id: UUID,
+    data: AccrualPostingInput,
+    context: AccountingPrepare,
+    session: Session,
+) -> AccrualPostingProjection:
+    """Seal the Payroll consumption after an independent journal post."""
+    try:
+        candidate = await PayrollAccountingPostingService().prepare_accrual(
+            session,
+            context=context,
+            payroll_run_id=run_id,
+            effective_date=data.effective_date,
+            period_id=data.period_id,
+        )
+        value = await PayrollAccountingFinalizationService().finalize_posted_candidate(
+            session, candidate=candidate, context=context
+        )
+        assert value.journal_id is not None and value.journal_version is not None
+        return AccrualPostingProjection(
+            run_id=run_id,
+            journal_id=value.journal_id,
+            journal_version=value.journal_version,
+            journal_status="posted",
+            evidence_digest=candidate.fact.evidence_digest,
+        )
+    except (PayrollConflictError, PayrollAuthorizationError) as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
 
 

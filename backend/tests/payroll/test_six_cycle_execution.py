@@ -704,9 +704,9 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
         assert len(set(environment.actor_employee_ids)) == 3
         assert requested_permissions[0] >= OPERATOR_REQUIRED
         assert requested_permissions[0].isdisjoint(PROHIBITED_PERMISSIONS)
+        assert "COMPANY_PAYROLL_ACCOUNTING_PREPARE" in requested_permissions[0]
         assert requested_permissions[0].isdisjoint(
             {
-                "COMPANY_PAYROLL_ACCOUNTING_PREPARE",
                 "COMPANY_PAYROLL_PAYMENT_RELEASE_APPROVE",
                 "COMPANY_PAYROLL_REMITTANCE_APPROVE",
             }
