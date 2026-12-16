@@ -10,7 +10,7 @@ const authState = { activeCompany: { id: "company-1", default_branch_id: "branch
 vi.mock("../../auth", () => ({ useAuth: () => authState }));
 
 vi.mock("../../hooks/useHcpSourceHistory", () => ({
-  useHcpHistoricalCustomerSearch: (query: string) => searchHook(query),
+  useHcpHistoricalCustomerSearch: (query: string, offset: number) => searchHook(query, offset),
   useHcpCustomerSourceHistoryBySource: (sourceId: string | null) => historyHook(sourceId),
 }));
 
@@ -63,7 +63,7 @@ describe("HistoricalCustomerSearch", () => {
     fireEvent.change(screen.getByLabelText("Search historical customers"), { target: { value: "Richard" } });
     fireEvent.click(screen.getByRole("button", { name: "Search history" }));
 
-    expect(searchHook).toHaveBeenLastCalledWith("Richard");
+    expect(searchHook).toHaveBeenLastCalledWith("Richard", 0);
     expect(screen.getByText("Richard Example")).toBeVisible();
     expect(screen.getByText("OLDER HISTORY")).toBeVisible();
     expect(screen.getByText(/Older history is view-only/i)).toBeVisible();
@@ -88,6 +88,7 @@ describe("HistoricalCustomerSearch", () => {
       isError: false,
       data: sourceId ? {
         source_customer_id: sourceId,
+        historical_contact: { display_name: "Richard Example", work_number: "727-555-0101", customer_number: "82716" },
         customer_note: { content: "Customer-level access instructions", source_customer_id: sourceId, source_manifest_sha256: "a".repeat(64), source_cutoff: "2026-08-31T23:59:59Z", authority: "HCP_SOURCE_BACKED_CUSTOMER_NOTE" },
         source_manifest_sha256: "a".repeat(64),
         counts: { locations: 1, jobs: 4, appointments: 3, estimates: 2, invoices: 2, payments: 1, refunds: 0 },
@@ -137,6 +138,8 @@ describe("HistoricalCustomerSearch", () => {
     const journey = screen.getByRole("region", { name: "Historical customer journey" });
     expect(within(journey).getByText("SOURCE BACKED")).toBeVisible();
     expect(within(journey).getByRole("heading", { name: "Customer note" })).toBeVisible();
+    expect(within(journey).getByText("727-555-0101")).toBeVisible();
+    expect(within(journey).getByText("82716")).toBeVisible();
     expect(within(journey).getByText("Customer-level access instructions")).toBeVisible();
     expect(within(journey).getByText(/Source-backed Customer note/)).toBeVisible();
     expect(within(journey).getByText(/Original source Customer ID:/)).toBeVisible();
@@ -258,5 +261,22 @@ describe("HistoricalCustomerSearch", () => {
     const journey = screen.getByRole("region", { name: "Historical customer journey" });
     expect(within(journey).getByText(/source-backed earlier snapshot.*Earlier Family Name/i)).toBeVisible();
     expect(within(journey).getByText(/not substituted as current truth/i)).toBeVisible();
+  });
+
+  it("keeps paging available when all results on a page already appear above", () => {
+    searchHook.mockImplementation((_query: string, offset: number) => ({
+      data: {
+        match_count: 21, limited: offset === 0,
+        items: offset === 0
+          ? [{ source_customer_id: "old", native_customer_id: "native", display_name: "Listed" }]
+          : [{ source_customer_id: "next", display_name: "Next customer" }],
+      },
+    }));
+    render(<HistoricalCustomerSearch nativeItems={[{ id: "native" } as import("../../types/customers").CustomerSummary]} />);
+    expect(screen.queryByText("Listed")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More customers" }));
+    expect(screen.getByText("Next customer")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Previous" }));
+    expect(searchHook).toHaveBeenLastCalledWith("", 0);
   });
 });

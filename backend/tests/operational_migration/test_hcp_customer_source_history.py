@@ -2283,3 +2283,28 @@ def test_job_detail_cannot_redirect_listed_service_history(tmp_path: Path, field
     detail.write_text("{}")
     with pytest.raises(HcpCustomerSourceHistoryError, match="job_detail_custody_mismatch"):
         project_customer_source_history(root, source_customer_id="customer-1")
+
+
+def test_directory_matches_contact_channels_and_past_job_location(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    path = root / "raw/customers/page-0001.json"
+    data = json.loads(path.read_bytes())
+    data["customers"][0].update(
+        company_name="Example Plumbing", customer_number=82716, mobile_number="+1 727-555-0100",
+        home_number="(727) 555-0123", work_number="7275550144", internal_field="private",
+        first_name="Rick", last_name="Sample", addresses=[{"id": "new", "postal_code": "33123"}],
+    )
+    path.write_text(json.dumps(data))
+    for query in (
+        "example plumbing", "82716", "rick sample", "7275550100", "727 555 0123",
+        "+1 (727) 555-0144", "123 Main St, Suite 100", "33123", "RICHARD@EXAMPLE.TEST",
+    ):
+        result = search_customer_source_history(root, query=query)
+        assert [row["source_customer_id"] for row in result["items"]] == ["customer-1"]
+        assert result["items"][0]["primary_location"] == "33123"
+    assert search_customer_source_history(root, query="0100727")["items"] == []
+    contact = project_customer_source_history(root, source_customer_id="customer-1")["historical_contact"]
+    assert contact["customer_number"] == "82716"
+    assert contact["work_number"] == "7275550144"
+    assert "internal_field" not in contact
+    assert "notes" not in contact

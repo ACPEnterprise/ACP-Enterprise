@@ -18,6 +18,19 @@ export type HcpCustomerSourceHistory = {
   accepted_as_acp_accounting: false;
   mutation_authority: "none";
   source_customer_id: string;
+  historical_contact?: {
+    display_name: string;
+    first_name?: string;
+    last_name?: string;
+    company_name?: string;
+    company?: string;
+    customer_number?: string;
+    email?: string;
+    mobile_number?: string;
+    home_number?: string;
+    work_number?: string;
+    phone?: string;
+  } | null;
   customer_note?: {
     content: string;
     source_customer_id: string;

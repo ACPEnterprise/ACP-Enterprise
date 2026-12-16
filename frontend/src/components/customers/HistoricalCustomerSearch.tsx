@@ -78,9 +78,9 @@ export function HistoricalCustomerSearch({
 
       {search.isLoading && <div className="mt-4"><Spinner label="Loading customers and service history" /></div>}
       {search.isError && <div className="mt-4"><Alert variant="warning" title="Some customer history is unavailable">The source-backed history could not be loaded. Available customer records remain visible above.</Alert></div>}
-      {search.data && sourceItems.length > 0 && (
+      {search.data && (sourceItems.length > 0 || search.data.limited || stateForQuery.offset > 0) && (
         <div className="mt-4">
-          <ul className="divide-y divide-stroke rounded-lg border border-stroke">
+          {sourceItems.length === 0 ? <p className="text-sm text-content-muted">No additional customers on this page.</p> : <ul className="divide-y divide-stroke rounded-lg border border-stroke">
             {sourceItems.map((item) => (
               <li className="p-3" key={item.source_customer_id}>
                 {item.native_customer_id ? (
@@ -100,7 +100,7 @@ export function HistoricalCustomerSearch({
                 )}
               </li>
             ))}
-          </ul>
+          </ul>}
           <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-content-muted">
             <span>{search.data.match_count.toLocaleString()} source-backed customer records available</span>
             <div className="flex gap-2">

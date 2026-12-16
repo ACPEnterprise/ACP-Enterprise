@@ -1984,6 +1984,41 @@ def _source_indexes(
     }
 
 
+_PHONE_FIELDS = ("mobile_number", "home_number", "work_number", "phone")
+_ADDRESS_FIELDS = ("street", "address", "street_line_2", "city", "state", "zip", "postal_code")
+
+
+def _historical_contact(customer: Mapping[str, Any]) -> dict[str, str]:
+    """Expose only directory fields, never the raw provider payload."""
+    fields = (
+        "display_name", "first_name", "last_name", "company_name", "company",
+        "customer_number", "email", *_PHONE_FIELDS,
+    )
+    contact = {
+        key: str(customer[key]).strip()
+        for key in fields
+        if isinstance(customer.get(key), str) and customer[key].strip()
+    }
+    number = customer.get("customer_number")
+    if isinstance(number, int) and not isinstance(number, bool):
+        contact["customer_number"] = str(number)
+    if "display_name" not in contact:
+        name = " ".join(contact[key] for key in ("first_name", "last_name") if key in contact)
+        contact["display_name"] = (
+            contact.get("company_name") or contact.get("company") or name or "Name unavailable"
+        )
+    return contact
+
+
+def _directory_text(value: str) -> str:
+    return " ".join(value.casefold().replace(",", " ").split())
+
+
+def _phone_digits(value: str) -> str:
+    digits = "".join(char for char in value if char.isdecimal())
+    return digits[1:] if len(digits) == 11 and digits.startswith("1") else digits
+
+
 def project_customer_source_history(
     root: Path,
     *,
@@ -2382,6 +2417,10 @@ def project_customer_source_history(
         "accepted_as_acp_accounting": False,
         "mutation_authority": "none",
         "source_customer_id": source_customer_id,
+        "historical_contact": (
+            None if customer.get("_history_disposition") == "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"
+            else _historical_contact(customer)
+        ),
         "customer_note": customer_note,
         "customer_evidence_disposition": customer.get(
             "_history_disposition", "EXACT_SOURCE_CUSTOMER_PAYLOAD"
@@ -2436,8 +2475,12 @@ def search_customer_source_history(
     expected_company_id: str | None = None,
 ) -> dict[str, object]:
     """Search sealed source Customers without requiring native admission."""
-    normalized = " ".join(query.casefold().split())
-    if normalized and len(normalized) < 2:
+    normalized = _directory_text(query)
+    phone_query = (
+        _phone_digits(query)
+        if all(char.isdecimal() or char in " +().-" for char in query) else ""
+    )
+    if query.strip() and len(normalized) < 2:
         raise HcpCustomerSourceHistoryError("search_query_too_short")
     if not 1 <= limit <= 50:
         raise HcpCustomerSourceHistoryError("search_limit_invalid")
@@ -2484,59 +2527,29 @@ def search_customer_source_history(
             )
             if isinstance(address, Mapping)
         ]
-        display_name = (
-            customer.get("display_name")
-            or customer.get("company")
-            or " ".join(
-                str(value).strip()
-                for value in (customer.get("first_name"), customer.get("last_name"))
-                if value
+        contact = _historical_contact(customer)
+        display_name = contact["display_name"]
+        if normalized:
+            full_name = " ".join(contact.get(key, "") for key in ("first_name", "last_name"))
+            labels = [str(customer["id"]), full_name, *contact.values()]
+            if isinstance(earlier_snapshot, Mapping):
+                labels.append(str(earlier_snapshot.get("display_name") or ""))
+            name_match = any(normalized in _directory_text(label) for label in labels)
+            phone_match = len(phone_query) >= 3 and any(
+                phone_query in _phone_digits(contact.get(key, "")) for key in _PHONE_FIELDS
             )
-            or "Name unavailable"
-        )
-        searchable = " ".join(
-            [
-                str(customer.get("id") or ""),
-                str(display_name),
-                str(customer.get("email") or ""),
-                str(customer.get("mobile_number") or customer.get("phone") or ""),
-                str(
-                    earlier_snapshot.get("display_name")
-                    if isinstance(earlier_snapshot, Mapping)
-                    else ""
-                ),
-                *[
-                    " ".join(
-                        str(address.get(field) or "")
-                        for field in (
-                            "street",
-                            "address",
-                            "street_line_2",
-                            "city",
-                            "state",
-                            "zip",
-                        )
+            if not name_match and not phone_match:
+                job_addresses = (
+                    job.get("address") for job in indexes["jobs"].get(str(customer["id"]), ())
+                )
+                if not any(
+                    normalized in _directory_text(
+                        " ".join(str(address.get(key) or "") for key in _ADDRESS_FIELDS)
                     )
-                    for address in addresses
-                ],
-                *[
-                    " ".join(
-                        str(address.get(field) or "")
-                        for field in (
-                            "street",
-                            "address",
-                            "street_line_2",
-                            "city",
-                            "state",
-                            "zip",
-                        )
-                    )
-                    for address in earlier_addresses
-                ],
-            ]
-        ).casefold()
-        if normalized and normalized not in searchable:
-            continue
+                    for address in (*addresses, *earlier_addresses, *job_addresses)
+                    if isinstance(address, Mapping)
+                ):
+                    continue
         matches.append(
             {
                 "source_customer_id": str(customer["id"]),
@@ -2544,14 +2557,7 @@ def search_customer_source_history(
                 "primary_location": (
                     ", ".join(
                         str(addresses[0].get(field)).strip()
-                        for field in (
-                            "street",
-                            "address",
-                            "street_line_2",
-                            "city",
-                            "state",
-                            "zip",
-                        )
+                        for field in _ADDRESS_FIELDS
                         if addresses[0].get(field)
                     )
                     if addresses
