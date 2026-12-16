@@ -2162,3 +2162,55 @@ def test_rejects_unbound_earlier_appointment_evidence(
             source_customer_id="customer-1",
             expected_company_id="company-1",
         )
+
+
+def test_custody_reads_only_requested_bodies(tmp_path: Path, monkeypatch) -> None:
+    root = _source(tmp_path / "source")
+    for family in ("customers", "jobs"):
+        page = root / "raw" / family / "page-0001.json"
+        data = json.loads(page.read_text())
+        other = {"id": "customer-2"}
+        data[family].append(other if family == "customers" else {"id": "job-2", "customer": other})
+        page.write_text(json.dumps(data))
+    _seal_collection_pages(root)
+    _bind_company(root)
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    rows = []
+    for i, parent in enumerate((1, 1, 2)):
+        artifact = f"{i}.bin"
+        body = bytes([i])
+        (custody / artifact).write_bytes(body)
+        rows.append({
+            "source_id": f"attachment-{i}", "job_id": f"job-{parent}",
+            "customer_id": f"customer-{parent}", "artifact": artifact,
+            "status": "RECOVERED", "size_bytes": len(body),
+            "content_sha256": hashlib.sha256(body).hexdigest(),
+        })
+    manifest = _sealed_custody_manifest(rows, company_id="company-1")
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+    opened = []
+    original = Path.open
+
+    def track(path, *args, **kwargs):
+        if path.parent == custody and path.suffix == ".bin":
+            opened.append(path.name)
+        return original(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", track)
+    history = project_customer_source_history(
+        root, source_customer_id="customer-1", attachment_root=custody,
+        expected_company_id="company-1",
+    )
+    assert len(history["jobs"][0]["attachments"]) == 2
+    assert sorted(opened) == ["0.bin", "1.bin"]
+    opened.clear()
+    assert verified_source_attachment(
+        root, custody, attachment_id="attachment-1", expected_company_id="company-1",
+    ) is not None
+    assert opened == ["1.bin"]
+    opened.clear()
+    assert verified_source_attachment(
+        root, custody, attachment_id="unknown", expected_company_id="company-1",
+    ) is None
+    assert not opened

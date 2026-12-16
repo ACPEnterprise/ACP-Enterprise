@@ -1471,22 +1471,6 @@ def _appointment_rows(
     return _unique_source_rows(result, "appointment"), retrieval
 
 
-def _attachment_rows(
-    root: Path,
-    attachment_root: Path | None,
-    jobs_by_id: Mapping[str, Mapping[str, Any]],
-    *,
-    expected_company_id: str | None = None,
-) -> dict[str, tuple[dict[str, Any], ...]]:
-    by_job, _ = _validated_attachment_index(
-        root,
-        attachment_root,
-        jobs_by_id,
-        expected_company_id=expected_company_id,
-    )
-    return by_job
-
-
 def _valid_attachment_digest(value: object) -> bool:
     return (
         isinstance(value, str)
@@ -1537,6 +1521,8 @@ def _validated_attachment_index(
     attachment_root: Path | None,
     jobs_by_id: Mapping[str, Mapping[str, Any]],
     *,
+    requested_jobs: set[str] | None = None,
+    requested_id: str | None = None,
     expected_company_id: str | None = None,
 ) -> tuple[
     dict[str, tuple[dict[str, Any], ...]],
@@ -1680,14 +1666,20 @@ def _validated_attachment_index(
                 "reason": "attachment_customer_mismatch",
             }
         conflict = conflicts.get(source_id)
+        # Reconcile all declarations before narrowing live body access. A
+        # conflicting parent outside the requested scope must still hold the ID.
+        if requested_id is not None and source_id != requested_id:
+            continue
+        if requested_jobs is not None and job_id not in requested_jobs:
+            continue
         custody_candidates = custody_rows.get(source_id, [])
         custody_item = custody_candidates[0] if len(custody_candidates) == 1 else None
-        body_available = bool(
-            attachment_root
-            and conflict is None
-            and custody_item is not None
-            and verified_attachment_path(attachment_root, custody_item) is not None
+        body = (
+            verified_attachment_path(attachment_root, custody_item)
+            if attachment_root is not None and conflict is None and custody_item is not None
+            else None
         )
+        body_available = body is not None
         row = {
             "source_id": source_id,
             "file_name": item.get("file_name"),
@@ -1709,12 +1701,14 @@ def _validated_attachment_index(
         }
         if isinstance(job_id, str):
             by_job.setdefault(job_id, []).append(row)
-        if body_available and attachment_root is not None and custody_item is not None:
-            body = verified_attachment_path(attachment_root, custody_item)
-            if body is not None:
-                by_id[source_id] = (row, body)
+        if body is not None:
+            by_id[source_id] = (row, body)
     for conflict in conflicts.values():
         source_id = str(conflict["attachment_id"])
+        if requested_id is not None and source_id != requested_id:
+            continue
+        if requested_jobs is not None and conflict.get("job_id") not in requested_jobs:
+            continue
         if any(
             row.get("source_id") == source_id
             for rows in by_job.values()
@@ -1781,7 +1775,6 @@ def verified_source_attachment(
     indexes = _source_indexes(
         str(root.resolve()),
         hashlib.sha256(manifest_bytes).hexdigest(),
-        str(attachment_root.resolve()),
         True,
     )
     jobs_by_id = {
@@ -1793,6 +1786,7 @@ def verified_source_attachment(
         root,
         attachment_root,
         jobs_by_id,
+        requested_id=attachment_id,
         expected_company_id=expected_company_id,
     )
     return by_id.get(attachment_id)
@@ -1821,7 +1815,6 @@ def _rows(root: Path, family: str, *, required: bool = True) -> list[dict[str, A
 def _source_indexes(
     root_text: str,
     manifest_sha256: str,
-    attachment_root_text: str | None,
     require_page_seal: bool,
 ) -> dict[str, dict[str, tuple[dict[str, Any], ...]]]:
     # The manifest digest is intentionally part of the cache key. Deployments mount
@@ -1966,11 +1959,6 @@ def _source_indexes(
             key: tuple(value) for key, value in estimates_by_customer.items()
         },
         "invoices": {key: tuple(value) for key, value in invoices_by_customer.items()},
-        "attachments": _attachment_rows(
-            root,
-            Path(attachment_root_text) if attachment_root_text else None,
-            jobs_by_id,
-        ),
         "jobs_by_id": {key: (value,) for key, value in jobs_by_id.items()},
     }
 
@@ -2004,7 +1992,6 @@ def project_customer_source_history(
     indexes = _source_indexes(
         str(root.resolve()),
         manifest_sha256,
-        str(attachment_root.resolve()) if attachment_root else None,
         expected_company_id is not None,
     )
     customer_rows = indexes["customers"].get(source_customer_id, ())
@@ -2051,10 +2038,11 @@ def project_customer_source_history(
         for key, value in indexes["jobs_by_id"].items()
         if value
     }
-    live_attachments = _attachment_rows(
+    live_attachments, _ = _validated_attachment_index(
         root,
         attachment_root,
         indexed_jobs,
+        requested_jobs={str(job["id"]) for job in jobs},
         expected_company_id=expected_company_id,
     )
 
@@ -2452,7 +2440,6 @@ def search_customer_source_history(
     indexes = _source_indexes(
         str(root.resolve()),
         hashlib.sha256(manifest_bytes).hexdigest(),
-        None,
         expected_company_id is not None,
     )
     matches: list[dict[str, object]] = []
