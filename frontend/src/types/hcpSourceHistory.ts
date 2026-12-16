@@ -27,6 +27,7 @@ export type HcpCustomerSourceHistory = {
   locations: Array<{
     source_id: string;
     address: string | null;
+    address_line_2: string | null;
     city: string | null;
     state: string | null;
     postal_code: string | null;
@@ -44,10 +45,13 @@ export type HcpCustomerSourceHistory = {
     scheduled_end: string | null;
     service_date: string | null;
     source_location: {
+      source_id: string | null;
       address: string | null;
+      address_line_2: string | null;
       city: string | null;
       state: string | null;
       postal_code: string | null;
+      authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY";
     } | null;
     description: string | null;
     notes: Array<{ source_id: string | null; content: string | null }>;
@@ -91,6 +95,16 @@ export type HcpCustomerSourceHistory = {
     status: string | null;
     created_at: string | null;
     updated_at: string | null;
+    source_location_id: string | null;
+    source_location: {
+      source_id: string | null;
+      address: string | null;
+      address_line_2: string | null;
+      city: string | null;
+      state: string | null;
+      postal_code: string | null;
+      authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY";
+    } | null;
     options: Array<{ source_id: string; name: string | null; amount_cents: number | null }>;
     authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY";
   }>;

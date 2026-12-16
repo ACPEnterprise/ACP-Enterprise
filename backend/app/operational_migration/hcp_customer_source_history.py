@@ -602,6 +602,7 @@ def project_customer_source_history(
         {
             "source_id": item.get("id"),
             "address": item.get("street") or item.get("address"),
+            "address_line_2": item.get("street_line_2"),
             "city": item.get("city"),
             "state": item.get("state"),
             "postal_code": item.get("zip") or item.get("postal_code"),
@@ -627,12 +628,17 @@ def project_customer_source_history(
             or job.get("start_time"),
             "source_location": (
                 {
+                    "source_id": (job.get("address") or {}).get("id"),
                     "address": (job.get("address") or {}).get("street")
                     or (job.get("address") or {}).get("address"),
+                    "address_line_2": (job.get("address") or {}).get(
+                        "street_line_2"
+                    ),
                     "city": (job.get("address") or {}).get("city"),
                     "state": (job.get("address") or {}).get("state"),
                     "postal_code": (job.get("address") or {}).get("zip")
                     or (job.get("address") or {}).get("postal_code"),
+                    "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
                 }
                 if isinstance(job.get("address"), Mapping)
                 else None
@@ -698,6 +704,24 @@ def project_customer_source_history(
                 "status": estimate.get("work_status"),
                 "created_at": estimate.get("created_at"),
                 "updated_at": estimate.get("updated_at"),
+                "source_location_id": (estimate.get("address") or {}).get("id"),
+                "source_location": (
+                    {
+                        "source_id": (estimate.get("address") or {}).get("id"),
+                        "address": (estimate.get("address") or {}).get("street")
+                        or (estimate.get("address") or {}).get("address"),
+                        "address_line_2": (estimate.get("address") or {}).get(
+                            "street_line_2"
+                        ),
+                        "city": (estimate.get("address") or {}).get("city"),
+                        "state": (estimate.get("address") or {}).get("state"),
+                        "postal_code": (estimate.get("address") or {}).get("zip")
+                        or (estimate.get("address") or {}).get("postal_code"),
+                        "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
+                    }
+                    if isinstance(estimate.get("address"), Mapping)
+                    else None
+                ),
                 "options": [
                     {
                         "source_id": option.get("id"),
@@ -907,7 +931,14 @@ def search_customer_source_history(
                 *[
                     " ".join(
                         str(address.get(field) or "")
-                        for field in ("street", "address", "city", "state", "zip")
+                        for field in (
+                            "street",
+                            "address",
+                            "street_line_2",
+                            "city",
+                            "state",
+                            "zip",
+                        )
                     )
                     for address in addresses
                 ],
@@ -922,7 +953,14 @@ def search_customer_source_history(
                 "primary_location": (
                     ", ".join(
                         str(addresses[0].get(field)).strip()
-                        for field in ("street", "address", "city", "state", "zip")
+                        for field in (
+                            "street",
+                            "address",
+                            "street_line_2",
+                            "city",
+                            "state",
+                            "zip",
+                        )
                         if addresses[0].get(field)
                     )
                     if addresses

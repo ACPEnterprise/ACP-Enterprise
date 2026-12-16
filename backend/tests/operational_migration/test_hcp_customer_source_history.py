@@ -38,6 +38,7 @@ def _source(root: Path) -> Path:
                     {
                         "id": "location-1",
                         "street": "123 Main St",
+                        "street_line_2": "Suite 100",
                         "city": "Clearwater",
                         "state": "FL",
                         "zip": "33755",
@@ -54,6 +55,14 @@ def _source(root: Path) -> Path:
                 "id": "estimate-1",
                 "estimate_number": "100",
                 "customer": {"id": "customer-1"},
+                "address": {
+                    "id": "location-1",
+                    "street": "123 Main St",
+                    "street_line_2": "Suite 100",
+                    "city": "Clearwater",
+                    "state": "FL",
+                    "zip": "33755",
+                },
                 "work_status": "approved",
                 "options": [
                     {"id": "option-1", "name": "Repair", "total_amount": 12500}
@@ -73,7 +82,14 @@ def _source(root: Path) -> Path:
             {
                 "id": "job-1",
                 "customer": {"id": "customer-1"},
-                "address": {"id": "location-1"},
+                "address": {
+                    "id": "location-1",
+                    "street": "123 Main St",
+                    "street_line_2": "Suite 100",
+                    "city": "Clearwater",
+                    "state": "FL",
+                    "zip": "33755",
+                },
             },
             {"id": "job-other", "customer": {"id": "customer-other"}},
         ],
@@ -130,10 +146,14 @@ def test_projects_exact_customer_history_without_accounting_promotion(
         "refunds": 1,
     }
     assert result["locations"][0]["source_id"] == "location-1"
+    assert result["locations"][0]["address_line_2"] == "Suite 100"
     assert result["jobs"][0]["source_location_id"] == "location-1"
+    assert result["jobs"][0]["source_location"]["address_line_2"] == "Suite 100"
     assert result["accepted_as_acp_accounting"] is False
     assert result["mutation_authority"] == "none"
     assert result["estimates"][0]["source_id"] == "estimate-1"
+    assert result["estimates"][0]["source_location_id"] == "location-1"
+    assert result["estimates"][0]["source_location"]["address_line_2"] == "Suite 100"
     payment = result["invoices"][0]["payments"][0]
     assert payment["overlap_disposition"] == (
         "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION"
@@ -253,7 +273,7 @@ def test_searches_historical_customer_and_location_without_native_identity(
     assert by_name["items"][0] == {
         "source_customer_id": "customer-1",
         "display_name": "Richard Example",
-        "primary_location": "123 Main St, Clearwater, FL, 33755",
+        "primary_location": "123 Main St, Suite 100, Clearwater, FL, 33755",
         "authority": "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER",
         "accepted_as_native": False,
     }

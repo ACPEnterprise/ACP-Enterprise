@@ -28,9 +28,42 @@ function locationLabel(
 ) {
   const location = history.locations.find((item) => item.source_id === sourceLocationId);
   if (!location) return "Held relationship: source Location unavailable";
-  return [location.address, location.city, location.state, location.postal_code]
+  return [location.address, location.address_line_2, location.city, location.state, location.postal_code]
     .filter(Boolean)
     .join(", ");
+}
+
+function embeddedLocationLabel(location: {
+  source_id: string | null;
+  address: string | null;
+  address_line_2: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+  authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY";
+} | null) {
+  return location
+    ? [location.address, location.address_line_2, location.city, location.state, location.postal_code]
+      .filter(Boolean)
+      .join(", ") || "Address unavailable in source evidence"
+    : "Held relationship: source Location unavailable";
+}
+
+function sourceLocationLabel(
+  history: HcpCustomerSourceHistory,
+  sourceLocationId: string | null,
+  embedded: HcpCustomerSourceHistory["jobs"][number]["source_location"],
+) {
+  const listed = locationLabel(history, sourceLocationId);
+  const snapshot = embeddedLocationLabel(embedded);
+  if (
+    listed !== "Held relationship: source Location unavailable"
+    && snapshot !== "Held relationship: source Location unavailable"
+    && listed !== snapshot
+  ) {
+    return `Held conflicting source locations — Customer location: ${listed}; record snapshot: ${snapshot}`;
+  }
+  return listed !== "Held relationship: source Location unavailable" ? listed : snapshot;
 }
 
 function invoiceStatus(
@@ -119,11 +152,17 @@ function estimateRelationships(history: HcpCustomerSourceHistory) {
   return { byJob, heldJobs, linkedEstimateIds };
 }
 
-function EstimateDetails({ estimate, provenance }: { readonly estimate: SourceEstimate; readonly provenance: string }) {
+function EstimateDetails({ estimate, history, provenance }: { readonly estimate: SourceEstimate; readonly history: HcpCustomerSourceHistory; readonly provenance: string }) {
+  const estimateLocation = sourceLocationLabel(
+    history,
+    estimate.source_location_id,
+    estimate.source_location,
+  );
   return (
     <div className="mt-2" data-source-estimate-id={estimate.source_id}>
       <p className="text-sm"><strong>{estimate.number ? `Estimate ${estimate.number}` : "Estimate number unavailable"}</strong> · {estimate.status ?? "Status unavailable"}</p>
       <p className="mt-1 text-xs text-content-muted">{provenance} · Original source ID: {estimate.source_id}</p>
+      <p className="mt-1 text-sm">Service location: {estimateLocation}</p>
       {estimate.options.length > 0 ? <ul className="mt-1 space-y-1 text-sm">{estimate.options.map((option) => <li key={option.source_id}>{option.name ?? "Line item description unavailable"} · {money(option.amount_cents)}</li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No estimate options are present in source evidence.</p>}
     </div>
   );
@@ -242,6 +281,7 @@ export function HcpHistoryDetails({
           {history.locations.map((location) => (
             <div className="rounded-lg border border-stroke bg-surface p-3" key={location.source_id}>
               <p className="font-medium">{location.address ?? "Address unavailable in source evidence"}</p>
+              {location.address_line_2 ? <p className="text-sm">{location.address_line_2}</p> : null}
               <p className="text-sm text-content-muted">{[location.city, location.state, location.postal_code].filter(Boolean).join(", ") || "Location details unavailable"}</p>
             </div>
           ))}
@@ -252,7 +292,7 @@ export function HcpHistoryDetails({
         <section aria-label="Customer-only historical estimates" className="mt-5 rounded-lg border border-stroke bg-surface p-3">
           <h5 className="font-medium">Other historical estimates</h5>
           <p className="mt-1 text-xs text-content-muted">These source-backed estimates belong to this Customer but have no unique same-customer Job option relationship. They remain accessible without an inferred Job link.</p>
-          {customerOnlyEstimates.map((estimate) => <EstimateDetails estimate={estimate} key={estimate.source_id} provenance="Customer-only source estimate; Job relationship unavailable or held" />)}
+          {customerOnlyEstimates.map((estimate) => <EstimateDetails estimate={estimate} history={history} key={estimate.source_id} provenance="Customer-only source estimate; Job relationship unavailable or held" />)}
         </section>
       )}
       {heldEstimates.length > 0 && (
@@ -285,7 +325,7 @@ export function HcpHistoryDetails({
               </div>
               <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
                 <div><dt className="text-content-muted">Scheduled service date</dt><dd>{dateValue(job.service_date ?? job.scheduled_start)}</dd></div>
-                <div><dt className="text-content-muted">Service address</dt><dd>{locationLabel(history, job.source_location_id) !== "Held relationship: source Location unavailable" ? locationLabel(history, job.source_location_id) : job.source_location ? [job.source_location.address, job.source_location.city, job.source_location.state, job.source_location.postal_code].filter(Boolean).join(", ") || "Address unavailable in source evidence" : "Held relationship: source Location unavailable"}</dd></div>
+                <div><dt className="text-content-muted">Service address</dt><dd>{sourceLocationLabel(history, job.source_location_id, job.source_location)}</dd></div>
                 <div><dt className="text-content-muted">Invoice amount</dt><dd>{invoices.length ? invoices.map((invoice) => money(invoice.amount_cents)).join(", ") : money(null)}</dd></div>
                 <div><dt className="text-content-muted">Payment status</dt><dd>{invoices.length ? invoices.map(invoiceStatus).join(", ") : invoiceStatus(undefined)}</dd></div>
                 <div><dt className="text-content-muted">Technicians</dt><dd>{assignedEmployeeNames.length ? assignedEmployeeNames.join(", ") : assignedEmployees.length ? assignedEmployees.join(", ") : "Technician assignment unavailable in source evidence"}</dd></div>
@@ -303,7 +343,7 @@ export function HcpHistoryDetails({
                   <summary className="cursor-pointer font-medium">Estimate</summary>
                   {estimates.length ? (
                     <>
-                      {estimates.map((estimate) => <EstimateDetails estimate={estimate} key={estimate.source_id} provenance="Linked by unique original Estimate option identity" />)}
+                      {estimates.map((estimate) => <EstimateDetails estimate={estimate} history={history} key={estimate.source_id} provenance="Linked by unique original Estimate option identity" />)}
                       {estimateRelationshipHeld && <p className="mt-2 text-sm text-status-warning">Held estimate relationship: original option identity is ambiguous, outside this Customer, or unavailable.</p>}
                     </>
                   ) : <p className="mt-1 text-sm text-content-muted">No preceding estimate is linked in source evidence.</p>}

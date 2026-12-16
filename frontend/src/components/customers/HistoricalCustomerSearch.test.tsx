@@ -63,11 +63,11 @@ describe("HistoricalCustomerSearch", () => {
         source_customer_id: sourceId,
         source_manifest_sha256: "a".repeat(64),
         counts: { locations: 1, jobs: 4, appointments: 3, estimates: 2, invoices: 2, payments: 1, refunds: 0 },
-        locations: [{ source_id: "location-1", address: "123 Main St", city: "Clearwater", state: "FL", postal_code: "33755" }],
-        jobs: [{ source_id: "job-1", source_customer_id: "hcp-customer-1", source_location_id: null, number: "J-100", status: "completed", assigned_employee_source_ids: [], original_estimate_id: "option-1", original_estimate_ids: ["option-1"] }],
+        locations: [{ source_id: "location-1", address: "123 Main St", address_line_2: "Suite 100", city: "Clearwater", state: "FL", postal_code: "33755" }],
+        jobs: [{ source_id: "job-1", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: { source_id: null, address: "456 Oak St", address_line_2: "Unit B", city: "Clearwater", state: "FL", postal_code: "33755", authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }, number: "J-100", status: "completed", assigned_employee_source_ids: [], original_estimate_id: "option-1", original_estimate_ids: ["option-1"] }],
         appointments: [{ source_id: "appointment-1", source_job_id: "job-1", scheduled_start: "2026-01-01T12:00:00Z", assigned_employee_source_ids: [] }],
         estimates: [
-          { source_id: "estimate-1", source_customer_id: "hcp-customer-1", number: "E-100", status: "approved", options: [{ source_id: "option-1", name: "Repair", amount_cents: 12500 }] },
+          { source_id: "estimate-1", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: { source_id: null, address: "456 Oak St", address_line_2: "Unit B", city: "Clearwater", state: "FL", postal_code: "33755", authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }, number: "E-100", status: "approved", options: [{ source_id: "option-1", name: "Repair", amount_cents: 12500 }] },
           { source_id: "estimate-2", source_customer_id: "hcp-customer-1", number: "E-200", status: "draft", options: [] },
           { source_id: "estimate-foreign", source_customer_id: "other-customer", number: "PRIVATE", status: "draft", options: [{ source_id: "foreign-option", name: "Do not expose", amount_cents: 99999 }] },
         ],
@@ -83,6 +83,8 @@ describe("HistoricalCustomerSearch", () => {
     const journey = screen.getByRole("region", { name: "Historical customer journey" });
     expect(within(journey).getByText("SOURCE BACKED")).toBeVisible();
     expect(within(journey).getByText("123 Main St")).toBeVisible();
+    expect(within(journey).getByText("Suite 100")).toBeVisible();
+    expect(within(journey).getAllByText(/456 Oak St, Unit B/).length).toBeGreaterThan(0);
     expect(within(journey).getByText("4")).toBeVisible();
     expect(within(journey).getByText("Job J-100")).toBeVisible();
     expect(within(journey).getByText(/Original source ID: appointment-1/)).toBeVisible();
