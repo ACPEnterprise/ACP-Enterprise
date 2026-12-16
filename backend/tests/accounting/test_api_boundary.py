@@ -103,6 +103,11 @@ def test_accounting_api_is_company_authenticated_and_bounded() -> None:
         "/api/v1/accounting/opening-controls/{package_id}/exceptions",
         "/api/v1/accounting/opening-controls/{package_id}/approve",
         "/api/v1/accounting/opening-controls/{package_id}/apply",
+        "/api/v1/accounting/source-populations",
+        "/api/v1/accounting/operational-exceptions",
+        "/api/v1/accounting/operational-exceptions/{exception_id}/recommendation",
+        "/api/v1/accounting/operational-exceptions/{exception_id}/resolution",
+        "/api/v1/accounting/intelligence-evidence",
     }
     assert all(route.path.startswith("/api/v1/accounting") for route in router.routes)
 

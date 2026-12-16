@@ -166,6 +166,8 @@ def test_exact_accounting_table_boundary_and_posting_constraints() -> None:
         "accounting_source_posting_receipts",
         "accounting_source_posting_rule_versions",
         "accounting_source_posting_rule_legs",
+        "accounting_source_populations",
+        "accounting_operational_exceptions",
     }
     journal_constraints = {item.name for item in Journal.__table__.constraints}
     line_constraints = {item.name for item in JournalLine.__table__.constraints}

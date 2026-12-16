@@ -7,21 +7,37 @@ import json
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from enum import StrEnum
+from pathlib import Path
 from typing import Protocol
 from uuid import UUID
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting.models import (
+    AccountingOperationalException,
     AccountingPeriod,
     OpeningControlException,
     OpeningControlPackage,
 )
+from app.core.config import settings
+from app.financial_reporting.errors import ReportingIntegrityError, ReportingNotFound
 from app.financial_reporting.repository import financial_reporting_repository
+from app.financial_reporting.service import FinancialReportingService
+from app.payroll.models import (
+    PayrollAccountingConsumptionRecord,
+    PayrollRunCloseRecord,
+    PayrollRunRecord,
+)
 from app.platform.permissions.authorization import AuthorizationContext
 from app.qbo_source.application_models import QboNativeReviewItem
+from app.qbo_source.control_report_projection import (
+    project_registered_general_ledger_period,
+)
+from app.qbo_source.evidence import EvidenceStoreError
+from app.timekeeping.models import PayPeriod
 
 
 class ControlModel(BaseModel):
@@ -229,6 +245,356 @@ class UnavailablePayrollCloseEvidenceProvider:
     ) -> tuple[str, None]:
         del session, context, period
         return "UNAVAILABLE", None
+
+
+CANONICAL_CLOSE_REPORT_VERSION = "accounting-close-canonical/v1"
+
+
+def _close_cutoff(period: AccountingPeriod, timezone_name: str) -> datetime:
+    return datetime.combine(
+        period.end_date, datetime.max.time(), tzinfo=ZoneInfo(timezone_name)
+    )
+
+
+def _close_parameters_digest(
+    *, company_id: UUID, family: ReportFamily, period: AccountingPeriod
+) -> str:
+    return _digest(
+        {
+            "contract": CANONICAL_CLOSE_REPORT_VERSION,
+            "company_id": str(company_id),
+            "branch_id": None,
+            "family": family.value,
+            "accounting_basis": "accrual",
+            "start_date": period.start_date.isoformat(),
+            "end_date": period.end_date.isoformat(),
+        }
+    )
+
+
+class CanonicalCloseReportEvidenceProvider:
+    """Build native evidence and read digest-verified QBO controls without writes."""
+
+    def __init__(
+        self,
+        *,
+        financial_service: FinancialReportingService | None = None,
+        qbo_evidence_root: Path | None = None,
+    ) -> None:
+        self.financial_service = financial_service or FinancialReportingService()
+        self.qbo_evidence_root = qbo_evidence_root
+
+    async def evidence(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        family: ReportFamily,
+        period: AccountingPeriod,
+    ) -> tuple[CanonicalReportEvidence | None, CanonicalReportEvidence | None]:
+        try:
+            native = await self._native(
+                session, context=context, family=family, period=period
+            )
+        except (
+            ReportingIntegrityError,
+            ReportingNotFound,
+            ValueError,
+            ZoneInfoNotFoundError,
+        ):
+            native = None
+        try:
+            qbo = self._qbo(context=context, family=family, period=period)
+        except (EvidenceStoreError, OSError, ValueError, ZoneInfoNotFoundError):
+            qbo = None
+        return native, qbo
+
+    async def _native(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        family: ReportFamily,
+        period: AccountingPeriod,
+    ) -> CanonicalReportEvidence | None:
+        common = {
+            "authority": "twelvehats_native_accounting",
+            "available": True,
+            "family": family,
+            "legal_company_identity": context.company.code,
+            "company_id": context.company.id,
+            "branch_id": None,
+            "accounting_basis": "accrual",
+            "start_date": period.start_date,
+            "end_date": period.end_date,
+            "cutoff": _close_cutoff(period, context.company.timezone),
+            "timezone": context.company.timezone,
+            "parameters_digest": _close_parameters_digest(
+                company_id=context.company.id, family=family, period=period
+            ),
+            "report_version": CANONICAL_CLOSE_REPORT_VERSION,
+        }
+        if family is ReportFamily.TRIAL_BALANCE:
+            report_tb = await self.financial_service.trial_balance(
+                session,
+                context=context,
+                as_of=period.end_date,
+                start_date=period.start_date,
+                period_id=period.id,
+            )
+            return CanonicalReportEvidence(  # type: ignore[arg-type]
+                **common,  # type: ignore[arg-type]
+                currency=report_tb.manifest.currency,
+                manifest_digest=report_tb.manifest.checksum,
+                provenance=(
+                    f"native:{report_tb.manifest.report_name}:{report_tb.manifest.checksum}",
+                ),
+                total=report_tb.total_ending_balance,
+                total_debits=report_tb.total_debits,
+                total_credits=report_tb.total_credits,
+                lines=tuple(
+                    ReportLine(
+                        identity=str(row.account_id),
+                        label=f"{row.code} · {row.name}",
+                        amount=row.ending_balance,
+                        debit=row.debits,
+                        credit=row.credits,
+                        classification=row.classification,
+                        evidence_reference=f"native-account:{row.account_id}",
+                    )
+                    for row in report_tb.rows
+                ),
+            )
+        if family is ReportFamily.PROFIT_AND_LOSS:
+            report_pl = await self.financial_service.income_statement(
+                session,
+                context=context,
+                start_date=period.start_date,
+                end_date=period.end_date,
+                period_id=period.id,
+            )
+            rows = (*report_pl.revenue, *report_pl.expenses)
+            return CanonicalReportEvidence(  # type: ignore[arg-type]
+                **common,  # type: ignore[arg-type]
+                currency=report_pl.manifest.currency,
+                manifest_digest=report_pl.manifest.checksum,
+                provenance=(
+                    f"native:{report_pl.manifest.report_name}:{report_pl.manifest.checksum}",
+                ),
+                total=report_pl.net_income,
+                lines=tuple(
+                    ReportLine(
+                        identity=str(row.account_id),
+                        label=f"{row.code} · {row.name}",
+                        amount=(
+                            -row.amount
+                            if row.classification == "expense"
+                            else row.amount
+                        ),
+                        classification=row.classification,
+                        evidence_reference=f"native-account:{row.account_id}",
+                    )
+                    for row in rows
+                ),
+            )
+        if family is ReportFamily.BALANCE_SHEET:
+            report_bs = await self.financial_service.balance_sheet(
+                session,
+                context=context,
+                as_of=period.end_date,
+                period_id=period.id,
+            )
+            rows = (*report_bs.assets, *report_bs.liabilities, *report_bs.equity)
+            return CanonicalReportEvidence(  # type: ignore[arg-type]
+                **{**common, "start_date": None},  # type: ignore[arg-type]
+                currency=report_bs.manifest.currency,
+                manifest_digest=report_bs.manifest.checksum,
+                provenance=(
+                    f"native:{report_bs.manifest.report_name}:{report_bs.manifest.checksum}",
+                ),
+                total=report_bs.total_assets,
+                lines=tuple(
+                    ReportLine(
+                        identity=str(row.account_id),
+                        label=f"{row.code} · {row.name}",
+                        amount=row.amount,
+                        classification=row.classification,
+                        evidence_reference=f"native-account:{row.account_id}",
+                    )
+                    for row in rows
+                ),
+            )
+        if family is ReportFamily.GENERAL_LEDGER:
+            report_gl = await self.financial_service.general_ledger(
+                session,
+                context=context,
+                start_date=period.start_date,
+                end_date=period.end_date,
+                period_id=period.id,
+            )
+            return CanonicalReportEvidence(  # type: ignore[arg-type]
+                **common,  # type: ignore[arg-type]
+                currency=report_gl.manifest.currency,
+                manifest_digest=report_gl.manifest.checksum,
+                provenance=(
+                    f"native:{report_gl.manifest.report_name}:{report_gl.manifest.checksum}",
+                ),
+                total=report_gl.ending_balance,
+                total_debits=report_gl.total_debits,
+                total_credits=report_gl.total_credits,
+                lines=tuple(
+                    ReportLine(
+                        identity=str(row.line_id),
+                        label=f"{row.account_code} · {row.account_name}",
+                        amount=row.debit - row.credit,
+                        debit=row.debit,
+                        credit=row.credit,
+                        evidence_reference=(
+                            f"native-journal:{row.journal_id}:line:{row.line_id}"
+                        ),
+                    )
+                    for row in report_gl.rows
+                ),
+            )
+        return None
+
+    def _qbo(
+        self,
+        *,
+        context: AuthorizationContext,
+        family: ReportFamily,
+        period: AccountingPeriod,
+    ) -> CanonicalReportEvidence | None:
+        if self.qbo_evidence_root is None or family is not ReportFamily.GENERAL_LEDGER:
+            return None
+        projection = project_registered_general_ledger_period(
+            evidence_root=self.qbo_evidence_root,
+            start_date=period.start_date,
+            end_date=period.end_date,
+            basis="accrual",
+        )
+        # Registration v1 does not currently seal tenant, legal-company, currency,
+        # or timezone dimensions.  Never infer those dimensions from the requesting
+        # tenant: only a successor projection that carries the sealed scope can be
+        # compared with native evidence.
+        if (
+            projection.get("company_id") != str(context.company.id)
+            or projection.get("legal_company_identity") != context.company.code
+            or projection.get("timezone") != context.company.timezone
+        ):
+            return None
+        currency = projection.get("currency")
+        if (
+            not isinstance(currency, str)
+            or len(currency) != 3
+            or not currency.isascii()
+            or not currency.isalpha()
+            or currency != currency.upper()
+        ):
+            return None
+        raw_digest = str(projection["raw_sha256"])
+        return CanonicalReportEvidence(
+            authority="quickbooks_online_sealed_source",
+            available=True,
+            family=family,
+            legal_company_identity=context.company.code,
+            company_id=context.company.id,
+            branch_id=None,
+            currency=currency,
+            accounting_basis="accrual",
+            start_date=period.start_date,
+            end_date=period.end_date,
+            cutoff=_close_cutoff(period, context.company.timezone),
+            timezone=context.company.timezone,
+            parameters_digest=_close_parameters_digest(
+                company_id=context.company.id, family=family, period=period
+            ),
+            report_version=CANONICAL_CLOSE_REPORT_VERSION,
+            manifest_digest=raw_digest,
+            provenance=(
+                f"qbo-control:{projection['control_id']}",
+                f"qbo-registration:{projection['registration_sha256']}",
+                f"qbo-raw:{raw_digest}",
+            ),
+            total=Decimal(str(projection["source_reported_row_amount_sum"])),
+            lines=(),
+        )
+
+
+class NativePayrollCloseEvidenceProvider:
+    """Require terminal run and native payroll-accrual posting for each pay period."""
+
+    async def readiness(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        period: AccountingPeriod,
+    ) -> tuple[str, str | None]:
+        pay_periods = tuple(
+            (
+                await session.scalars(
+                    select(PayPeriod)
+                    .where(
+                        PayPeriod.company_id == context.company.id,
+                        PayPeriod.period_start <= period.end_date,
+                        PayPeriod.period_end >= period.start_date,
+                    )
+                    .order_by(PayPeriod.period_start, PayPeriod.id)
+                )
+            ).all()
+        )
+        if not pay_periods:
+            return "READY", f"payroll-not-applicable:{_digest([str(period.id)])}"
+        evidence: list[dict[str, str]] = []
+        for pay_period in pay_periods:
+            runs = tuple(
+                (
+                    await session.scalars(
+                        select(PayrollRunRecord).where(
+                            PayrollRunRecord.company_id == context.company.id,
+                            PayrollRunRecord.pay_period_id == pay_period.id,
+                            PayrollRunRecord.lifecycle == "approved",
+                        )
+                    )
+                ).all()
+            )
+            if len(runs) != 1:
+                return "NOT_READY", f"payroll-period:{pay_period.id}:approved-run"
+            run = runs[0]
+            close = await session.scalar(
+                select(PayrollRunCloseRecord).where(
+                    PayrollRunCloseRecord.company_id == context.company.id,
+                    PayrollRunCloseRecord.run_id == run.id,
+                    PayrollRunCloseRecord.close_state == "closed",
+                )
+            )
+            posting = await session.scalar(
+                select(PayrollAccountingConsumptionRecord).where(
+                    PayrollAccountingConsumptionRecord.company_id
+                    == context.company.id,
+                    PayrollAccountingConsumptionRecord.source_id == run.id,
+                    PayrollAccountingConsumptionRecord.recognition_event
+                    == "payroll_accrual",
+                    PayrollAccountingConsumptionRecord.lifecycle == "posted",
+                    PayrollAccountingConsumptionRecord.posted_at.is_not(None),
+                )
+            )
+            if close is None or posting is None:
+                return "NOT_READY", f"payroll-run:{run.id}:close-and-posting"
+            if close.prior_run_digest != run.run_digest:
+                return "CONFLICT", f"payroll-run:{run.id}:digest"
+            evidence.append(
+                {
+                    "pay_period_id": str(pay_period.id),
+                    "run_id": str(run.id),
+                    "run_digest": run.run_digest,
+                    "close_digest": close.close_digest,
+                    "posting_digest": posting.fact_digest,
+                    "journal_id": str(posting.journal_id),
+                }
+            )
+        return "READY", f"payroll-close:{_digest(evidence)}"
 
 
 def _digest(value: object) -> str:
@@ -491,6 +857,19 @@ class AccountingCloseControlService:
             .limit(1)
         )
         blockers: list[CloseBlocker] = []
+        governed_close_exceptions = tuple(
+            (
+                await session.scalars(
+                    select(AccountingOperationalException).where(
+                        AccountingOperationalException.company_id == context.company.id,
+                        AccountingOperationalException.status.in_(("open", "held", "recommended")),
+                        AccountingOperationalException.severity == "blocking",
+                        AccountingOperationalException.operation_restriction
+                        == "period_close",
+                    )
+                )
+            ).all()
+        )
         if opening is None or opening.status not in {"APPROVED", "APPLIED"}:
             blockers.append(
                 CloseBlocker(
@@ -523,6 +902,18 @@ class AccountingCloseControlService:
                     explanation=f"{len(queue.items)} governed Accounting review item(s) remain open.",
                 )
             )
+        if governed_close_exceptions:
+            blockers.append(
+                CloseBlocker(
+                    code="GOVERNED_PERIOD_CLOSE_EXCEPTIONS_OPEN",
+                    family="operational_exceptions",
+                    state="REVIEW_REQUIRED",
+                    explanation=(
+                        f"{len(governed_close_exceptions)} explicitly close-blocking "
+                        "Accounting exception(s) remain open; unrelated exceptions do not block close."
+                    ),
+                )
+            )
         payroll_state, payroll_reference = await self.payroll_provider.readiness(
             session, context=context, period=period
         )
@@ -548,6 +939,9 @@ class AccountingCloseControlService:
                 "opening": opening.evidence_digest if opening else None,
                 "comparisons": [item.evidence_digest for item in comparisons],
                 "review": [item.source_reference for item in queue.items],
+                "governed_close_exceptions": [
+                    item.exception_identity for item in governed_close_exceptions
+                ],
                 "blockers": [item.code for item in blockers],
             }
         )
@@ -589,4 +983,13 @@ class AccountingCloseControlService:
         )
 
 
-accounting_close_control_service = AccountingCloseControlService()
+accounting_close_control_service = AccountingCloseControlService(
+    provider=CanonicalCloseReportEvidenceProvider(
+        qbo_evidence_root=(
+            Path(settings.qbo_production_evidence_root)
+            if settings.qbo_production_evidence_root
+            else None
+        )
+    ),
+    payroll_provider=NativePayrollCloseEvidenceProvider(),
+)

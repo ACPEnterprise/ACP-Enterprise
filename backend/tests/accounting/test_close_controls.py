@@ -1,16 +1,19 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import ANY, AsyncMock
 from uuid import UUID
 
 import pytest
 from app.accounting.close_controls import (
     AccountingCloseControlService,
+    CanonicalCloseReportEvidenceProvider,
     CanonicalReportEvidence,
     ComparisonState,
+    NativePayrollCloseEvidenceProvider,
     ReportFamily,
     ReportLine,
+    accounting_close_control_service,
     compare_reports,
 )
 from app.accounting.router import router
@@ -201,7 +204,7 @@ async def test_period_is_ready_only_from_complete_server_owned_controls(
     )
     session = AsyncMock()
     empty = SimpleNamespace(all=list)
-    session.scalars.side_effect = [empty, empty]
+    session.scalars.side_effect = [empty, empty, empty]
     session.scalar.return_value = SimpleNamespace(
         status="APPLIED", evidence_digest="c" * 64
     )
@@ -235,7 +238,7 @@ async def test_missing_server_evidence_remains_blocking(
     )
     session = AsyncMock()
     empty = SimpleNamespace(all=list)
-    session.scalars.side_effect = [empty, empty]
+    session.scalars.side_effect = [empty, empty, empty]
     session.scalar.return_value = None
     context = SimpleNamespace(company=SimpleNamespace(id=COMPANY_ID))
     monkeypatch.setattr(
@@ -262,3 +265,192 @@ async def test_missing_server_evidence_remains_blocking(
         "cash_flow",
         "job_costing",
     }
+
+
+@pytest.mark.asyncio
+async def test_native_trial_balance_is_adapted_to_canonical_close_evidence() -> None:
+    account_id = UUID("55555555-5555-4555-8555-555555555555")
+    report = SimpleNamespace(
+        manifest=SimpleNamespace(
+            currency="USD",
+            checksum="b" * 64,
+            report_name="trial_balance",
+        ),
+        total_ending_balance=Decimal(0),
+        total_debits=Decimal("250.00"),
+        total_credits=Decimal("250.00"),
+        rows=(
+            SimpleNamespace(
+                account_id=account_id,
+                code="1000",
+                name="Cash",
+                ending_balance=Decimal("250.00"),
+                debits=Decimal("250.00"),
+                credits=Decimal(0),
+                classification="asset",
+            ),
+        ),
+    )
+    financial_service = SimpleNamespace(trial_balance=AsyncMock(return_value=report))
+    provider = CanonicalCloseReportEvidenceProvider(
+        financial_service=financial_service  # type: ignore[arg-type]
+    )
+    period = SimpleNamespace(
+        id=UUID("66666666-6666-4666-8666-666666666666"),
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 5, 31),
+    )
+    context = SimpleNamespace(
+        company=SimpleNamespace(
+            id=COMPANY_ID,
+            code="ALL_COUNTY",
+            timezone="America/New_York",
+        )
+    )
+
+    native, qbo = await provider.evidence(
+        AsyncMock(),
+        context=context,  # type: ignore[arg-type]
+        family=ReportFamily.TRIAL_BALANCE,
+        period=period,  # type: ignore[arg-type]
+    )
+
+    assert qbo is None
+    assert native is not None
+    assert native.authority == "twelvehats_native_accounting"
+    assert native.total_debits == native.total_credits == Decimal("250.00")
+    assert native.lines[0].identity == str(account_id)
+    financial_service.trial_balance.assert_awaited_once_with(
+        ANY,
+        context=context,
+        as_of=period.end_date,
+        start_date=period.start_date,
+        period_id=period.id,
+    )
+
+
+def test_registered_qbo_general_ledger_is_digest_bound(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    monkeypatch.setattr(
+        "app.accounting.close_controls.project_registered_general_ledger_period",
+        lambda **kwargs: {
+            "control_id": "qbo-gl-2026-05",
+            "registration_sha256": "c" * 64,
+            "raw_sha256": "d" * 64,
+            "source_reported_row_amount_sum": "125.50",
+            "company_id": str(COMPANY_ID),
+            "legal_company_identity": "ALL_COUNTY",
+            "timezone": "America/New_York",
+            "currency": "USD",
+        },
+    )
+    provider = CanonicalCloseReportEvidenceProvider(qbo_evidence_root=tmp_path)
+    period = SimpleNamespace(
+        id=UUID("77777777-7777-4777-8777-777777777777"),
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 5, 31),
+    )
+    context = SimpleNamespace(
+        company=SimpleNamespace(
+            id=COMPANY_ID,
+            code="ALL_COUNTY",
+            timezone="America/New_York",
+        )
+    )
+
+    evidence_row = provider._qbo(
+        context=context,  # type: ignore[arg-type]
+        family=ReportFamily.GENERAL_LEDGER,
+        period=period,  # type: ignore[arg-type]
+    )
+
+    assert evidence_row is not None
+    assert evidence_row.total == Decimal("125.50")
+    assert evidence_row.manifest_digest == "d" * 64
+    assert evidence_row.provenance == (
+        "qbo-control:qbo-gl-2026-05",
+        f"qbo-registration:{'c' * 64}",
+        f"qbo-raw:{'d' * 64}",
+    )
+
+
+def test_registered_qbo_general_ledger_without_sealed_tenant_scope_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch, tmp_path
+) -> None:
+    monkeypatch.setattr(
+        "app.accounting.close_controls.project_registered_general_ledger_period",
+        lambda **kwargs: {
+            "control_id": "qbo-gl-2026-05",
+            "registration_sha256": "c" * 64,
+            "raw_sha256": "d" * 64,
+            "source_reported_row_amount_sum": "125.50",
+        },
+    )
+    provider = CanonicalCloseReportEvidenceProvider(qbo_evidence_root=tmp_path)
+    period = SimpleNamespace(
+        id=UUID("77777777-7777-4777-8777-777777777777"),
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 5, 31),
+    )
+    context = SimpleNamespace(
+        company=SimpleNamespace(
+            id=COMPANY_ID,
+            code="ALL_COUNTY",
+            timezone="America/New_York",
+        )
+    )
+
+    evidence_row = provider._qbo(
+        context=context,  # type: ignore[arg-type]
+        family=ReportFamily.GENERAL_LEDGER,
+        period=period,  # type: ignore[arg-type]
+    )
+
+    assert evidence_row is None
+
+
+@pytest.mark.asyncio
+async def test_payroll_close_requires_terminal_run_and_posted_accrual() -> None:
+    pay_period_id = UUID("88888888-8888-4888-8888-888888888888")
+    run_id = UUID("99999999-9999-4999-8999-999999999999")
+    pay_period = SimpleNamespace(id=pay_period_id)
+    run = SimpleNamespace(id=run_id, run_digest="e" * 64)
+    close = SimpleNamespace(prior_run_digest="e" * 64, close_digest="f" * 64)
+    posting = SimpleNamespace(
+        fact_digest="1" * 64,
+        journal_id=UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+    )
+    rows = [
+        SimpleNamespace(all=lambda: [pay_period]),
+        SimpleNamespace(all=lambda: [run]),
+    ]
+    session = AsyncMock()
+    session.scalars.side_effect = rows
+    session.scalar.side_effect = [close, posting]
+    context = SimpleNamespace(company=SimpleNamespace(id=COMPANY_ID))
+    period = SimpleNamespace(
+        id=UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 5, 31),
+    )
+
+    state, reference = await NativePayrollCloseEvidenceProvider().readiness(
+        session,
+        context=context,  # type: ignore[arg-type]
+        period=period,  # type: ignore[arg-type]
+    )
+
+    assert state == "READY"
+    assert reference is not None and reference.startswith("payroll-close:")
+
+
+def test_production_close_service_uses_native_fail_closed_adapters() -> None:
+    assert isinstance(
+        accounting_close_control_service.provider,
+        CanonicalCloseReportEvidenceProvider,
+    )
+    assert isinstance(
+        accounting_close_control_service.payroll_provider,
+        NativePayrollCloseEvidenceProvider,
+    )

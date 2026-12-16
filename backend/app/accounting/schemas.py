@@ -331,3 +331,41 @@ class AccountingDashboardResponse(AccountingSchema):
     trial_balance_debits: Decimal
     trial_balance_credits: Decimal
     balanced: bool
+
+
+class SourcePopulationCreate(AccountingSchema):
+    source_system: str = Field(min_length=1, max_length=80)
+    population_key: str = Field(min_length=1, max_length=160)
+    version: int = Field(ge=1)
+    as_of: datetime
+    record_count: int = Field(ge=0)
+    manifest_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class OperationalExceptionCreate(AccountingSchema):
+    population_id: UUID
+    exception_identity: str = Field(min_length=1, max_length=200)
+    family: str = Field(min_length=1, max_length=80)
+    classification: str = Field(min_length=1, max_length=80)
+    severity: Literal["information", "warning", "blocking"]
+    operation_restriction: Literal["none", "source_identity", "family", "period_close"]
+    source_identity: str | None = Field(default=None, max_length=200)
+    native_identity: str | None = Field(default=None, max_length=200)
+    amount: Decimal | None = None
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    description: str = Field(min_length=1, max_length=4000)
+    evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ExceptionRecommendationCreate(AccountingSchema):
+    expected_version: int = Field(ge=1)
+    recommendation: str = Field(min_length=1, max_length=4000)
+    evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class ExceptionResolutionCreate(AccountingSchema):
+    expected_version: int = Field(ge=1)
+    disposition: Literal["resolved", "rejected"]
+    resolution: str = Field(min_length=1, max_length=4000)
+    evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")

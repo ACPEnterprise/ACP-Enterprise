@@ -1390,3 +1390,137 @@ class OpeningControlException(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
+
+
+class AccountingSourcePopulation(Base):
+    """Immutable, versioned manifest for an admitted accounting source population."""
+
+    __tablename__ = "accounting_source_populations"
+    __table_args__ = (
+        CheckConstraint("record_count >= 0", name="ck_accounting_source_population_count"),
+        CheckConstraint(
+            "status IN ('sealed','superseded','withdrawn')",
+            name="ck_accounting_source_population_status",
+        ),
+        CheckConstraint(
+            "manifest_digest ~ '^[0-9a-f]{64}$' AND evidence_digest ~ '^[0-9a-f]{64}$'",
+            name="ck_accounting_source_population_digests",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "source_system",
+            "population_key",
+            "version",
+            name="uq_accounting_source_population_version",
+        ),
+        UniqueConstraint("company_id", "id", name="uq_accounting_source_population_company"),
+    )
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    company_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("companies.id", ondelete="RESTRICT"), nullable=False
+    )
+    source_system: Mapped[str] = mapped_column(String(80), nullable=False)
+    population_key: Mapped[str] = mapped_column(String(160), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    as_of: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    record_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    manifest_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    evidence_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="sealed")
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class AccountingOperationalException(Base):
+    """Durable exception with an explicit, bounded operational restriction."""
+
+    __tablename__ = "accounting_operational_exceptions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "population_id"],
+            ["accounting_source_populations.company_id", "accounting_source_populations.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "status IN ('open','held','recommended','resolved','rejected')",
+            name="ck_accounting_operational_exception_status",
+        ),
+        CheckConstraint(
+            "severity IN ('information','warning','blocking')",
+            name="ck_accounting_operational_exception_severity",
+        ),
+        CheckConstraint(
+            "operation_restriction IN ('none','source_identity','family','period_close')",
+            name="ck_accounting_operational_exception_restriction",
+        ),
+        CheckConstraint(
+            "(amount IS NULL AND currency IS NULL) OR "
+            "(amount IS NOT NULL AND currency ~ '^[A-Z]{3}$')",
+            name="ck_accounting_operational_exception_money",
+        ),
+        CheckConstraint(
+            "evidence_digest ~ '^[0-9a-f]{64}$' AND "
+            "(recommendation_digest IS NULL OR recommendation_digest ~ '^[0-9a-f]{64}$') AND "
+            "(resolution_digest IS NULL OR resolution_digest ~ '^[0-9a-f]{64}$')",
+            name="ck_accounting_operational_exception_digests",
+        ),
+        CheckConstraint(
+            "(status <> 'recommended' OR recommendation IS NOT NULL) AND "
+            "(status NOT IN ('resolved','rejected') OR "
+            "(resolution IS NOT NULL AND resolution_digest IS NOT NULL AND resolved_by_user_id IS NOT NULL))",
+            name="ck_accounting_operational_exception_evidence",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "population_id",
+            "exception_identity",
+            name="uq_accounting_operational_exception_identity",
+        ),
+        Index(
+            "ix_accounting_operational_exception_open",
+            "company_id",
+            "status",
+            "family",
+        ),
+    )
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
+    company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    population_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    exception_identity: Mapped[str] = mapped_column(String(200), nullable=False)
+    family: Mapped[str] = mapped_column(String(80), nullable=False)
+    classification: Mapped[str] = mapped_column(String(80), nullable=False)
+    severity: Mapped[str] = mapped_column(String(24), nullable=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="open")
+    operation_restriction: Mapped[str] = mapped_column(String(32), nullable=False)
+    source_identity: Mapped[str | None] = mapped_column(String(200))
+    native_identity: Mapped[str | None] = mapped_column(String(200))
+    amount: Mapped[Decimal | None] = mapped_column(Numeric(20, 4))
+    currency: Mapped[str | None] = mapped_column(String(3))
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    evidence_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    recommendation: Mapped[str | None] = mapped_column(Text)
+    recommendation_digest: Mapped[str | None] = mapped_column(String(64))
+    recommended_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    resolution: Mapped[str | None] = mapped_column(Text)
+    resolution_digest: Mapped[str | None] = mapped_column(String(64))
+    resolved_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+    created_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )

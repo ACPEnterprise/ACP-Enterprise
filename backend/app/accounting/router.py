@@ -19,9 +19,16 @@ from app.accounting.errors import (
     AccountingPermissionDenied,
     AccountingValidation,
 )
+from app.accounting.exception_governance import (
+    OperationalExceptionDraft,
+    SourcePopulationDraft,
+    accounting_exception_governance_service,
+)
 from app.accounting.models import (
     AccountingOperation,
+    AccountingOperationalException,
     AccountingPeriod,
+    AccountingSourcePopulation,
     AccountingSourcePostingRuleLeg,
     AccountingSourcePostingRuleVersion,
     Journal,
@@ -61,15 +68,19 @@ from app.accounting.schemas import (
     ChartCreate,
     ChartResponse,
     ControlAssignmentCreate,
+    ExceptionRecommendationCreate,
+    ExceptionResolutionCreate,
     JournalApprove,
     JournalCreate,
     JournalLineResponse,
     JournalResponse,
     JournalTransition,
+    OperationalExceptionCreate,
     PeriodCreate,
     PeriodResponse,
     PeriodTransitionRequest,
     ReversalCreate,
+    SourcePopulationCreate,
     SourcePostingApproveRequest,
     SourcePostingFinalizeRequest,
     SourcePostingPrepareRequest,
@@ -1201,3 +1212,234 @@ async def apply_opening_state_controls(
         return OpeningControlResponse.model_validate(row)
     except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
         raise translate(error) from error
+
+
+def _population_document(row: AccountingSourcePopulation) -> dict[str, object]:
+    return {
+        "id": str(row.id),
+        "source_system": row.source_system,
+        "population_key": row.population_key,
+        "version": row.version,
+        "as_of": row.as_of.isoformat(),
+        "record_count": row.record_count,
+        "manifest_digest": row.manifest_digest,
+        "evidence_digest": row.evidence_digest,
+        "status": row.status,
+        "created_at": row.created_at.isoformat(),
+    }
+
+
+def _exception_document(row: AccountingOperationalException) -> dict[str, object]:
+    return {
+        "id": str(row.id),
+        "population_id": str(row.population_id),
+        "exception_identity": row.exception_identity,
+        "family": row.family,
+        "classification": row.classification,
+        "severity": row.severity,
+        "status": row.status,
+        "operation_restriction": row.operation_restriction,
+        "source_identity": row.source_identity,
+        "native_identity": row.native_identity,
+        "amount": str(row.amount) if row.amount is not None else None,
+        "currency": row.currency,
+        "description": row.description,
+        "evidence_digest": row.evidence_digest,
+        "recommendation": row.recommendation,
+        "recommendation_digest": row.recommendation_digest,
+        "resolution": row.resolution,
+        "resolution_digest": row.resolution_digest,
+        "version": row.version,
+        "created_at": row.created_at.isoformat(),
+        "updated_at": row.updated_at.isoformat(),
+    }
+
+
+@router.post("/source-populations", status_code=status.HTTP_201_CREATED)
+async def register_accounting_source_population(
+    data: SourcePopulationCreate,
+    context: ReconcileContext,
+    session: DatabaseSession,
+) -> dict[str, object]:
+    try:
+        async with session.begin():
+            row = await accounting_exception_governance_service.register_population(
+                session,
+                company_id=context.company.id,
+                actor_id=context.user.id,
+                draft=SourcePopulationDraft(**data.model_dump()),
+            )
+        return _population_document(row)
+    except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
+        raise translate(error) from error
+
+
+@router.get("/source-populations")
+async def list_accounting_source_populations(
+    context: ReadContext,
+    session: DatabaseSession,
+    source_system: str | None = None,
+    population_key: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> tuple[dict[str, object], ...]:
+    query = select(AccountingSourcePopulation).where(
+        AccountingSourcePopulation.company_id == context.company.id
+    )
+    if source_system is not None:
+        query = query.where(AccountingSourcePopulation.source_system == source_system)
+    if population_key is not None:
+        query = query.where(AccountingSourcePopulation.population_key == population_key)
+    rows = (
+        await session.scalars(
+            query.order_by(
+                AccountingSourcePopulation.as_of.desc(),
+                AccountingSourcePopulation.version.desc(),
+            ).limit(limit)
+        )
+    ).all()
+    return tuple(_population_document(row) for row in rows)
+
+
+@router.post("/operational-exceptions", status_code=status.HTTP_201_CREATED)
+async def record_accounting_operational_exception(
+    data: OperationalExceptionCreate,
+    context: ReconcileContext,
+    session: DatabaseSession,
+) -> dict[str, object]:
+    try:
+        async with session.begin():
+            row = await accounting_exception_governance_service.record_exception(
+                session,
+                company_id=context.company.id,
+                actor_id=context.user.id,
+                draft=OperationalExceptionDraft(**data.model_dump()),
+            )
+        return _exception_document(row)
+    except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
+        raise translate(error) from error
+
+
+@router.get("/operational-exceptions")
+async def list_accounting_operational_exceptions(
+    context: ReadContext,
+    session: DatabaseSession,
+    exception_status: str | None = Query(default=None, alias="status"),
+    family: str | None = None,
+    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+) -> tuple[dict[str, object], ...]:
+    query = select(AccountingOperationalException).where(
+        AccountingOperationalException.company_id == context.company.id
+    )
+    if exception_status is not None:
+        query = query.where(AccountingOperationalException.status == exception_status)
+    if family is not None:
+        query = query.where(AccountingOperationalException.family == family)
+    rows = (
+        await session.scalars(
+            query.order_by(
+                AccountingOperationalException.created_at.desc(),
+                AccountingOperationalException.id,
+            ).limit(limit)
+        )
+    ).all()
+    return tuple(_exception_document(row) for row in rows)
+
+
+@router.post("/operational-exceptions/{exception_id}/recommendation")
+async def recommend_accounting_exception_resolution(
+    exception_id: UUID,
+    data: ExceptionRecommendationCreate,
+    context: ReconcileContext,
+    session: DatabaseSession,
+) -> dict[str, object]:
+    try:
+        async with session.begin():
+            row = await accounting_exception_governance_service.recommend(
+                session,
+                company_id=context.company.id,
+                exception_id=exception_id,
+                actor_id=context.user.id,
+                expected_version=data.expected_version,
+                recommendation=data.recommendation,
+                evidence_digest=data.evidence_digest,
+            )
+        return _exception_document(row)
+    except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
+        raise translate(error) from error
+
+
+@router.post("/operational-exceptions/{exception_id}/resolution")
+async def resolve_accounting_operational_exception(
+    exception_id: UUID,
+    data: ExceptionResolutionCreate,
+    context: ApproveContext,
+    session: DatabaseSession,
+) -> dict[str, object]:
+    try:
+        async with session.begin():
+            row = await accounting_exception_governance_service.resolve(
+                session,
+                company_id=context.company.id,
+                exception_id=exception_id,
+                actor_id=context.user.id,
+                expected_version=data.expected_version,
+                disposition=data.disposition,
+                resolution=data.resolution,
+                evidence_digest=data.evidence_digest,
+            )
+        return _exception_document(row)
+    except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
+        raise translate(error) from error
+
+
+@router.get("/intelligence-evidence")
+async def accounting_intelligence_evidence(
+    context: ReadContext,
+    session: DatabaseSession,
+) -> dict[str, object]:
+    populations = tuple(
+        (
+            await session.scalars(
+                select(AccountingSourcePopulation)
+                .where(
+                    AccountingSourcePopulation.company_id == context.company.id,
+                    AccountingSourcePopulation.status == "sealed",
+                )
+                .order_by(
+                    AccountingSourcePopulation.source_system,
+                    AccountingSourcePopulation.population_key,
+                    AccountingSourcePopulation.version.desc(),
+                )
+            )
+        ).all()
+    )
+    exceptions = tuple(
+        (
+            await session.scalars(
+                select(AccountingOperationalException)
+                .where(
+                    AccountingOperationalException.company_id == context.company.id,
+                    AccountingOperationalException.status.in_(("open", "held", "recommended")),
+                )
+                .order_by(
+                    AccountingOperationalException.severity.desc(),
+                    AccountingOperationalException.family,
+                    AccountingOperationalException.id,
+                )
+            )
+        ).all()
+    )
+    return {
+        "contract": "twelvehats.accounting-intelligence-evidence.v1",
+        "company_id": str(context.company.id),
+        "populations": [_population_document(row) for row in populations],
+        "exceptions": [_exception_document(row) for row in exceptions],
+        "open_exception_count": len(exceptions),
+        "blocking_exception_count": sum(row.severity == "blocking" for row in exceptions),
+        "restrictions_are_bounded": True,
+        "limitations": [
+            "recommendations are not accounting adjustments",
+            "terminal resolution requires independent finance approval",
+            "unaffected source identities and families remain operational",
+        ],
+    }

@@ -16,6 +16,7 @@ from app.accounting.errors import (
 from app.accounting.models import (
     Account,
     AccountingOperation,
+    AccountingOperationalException,
     AccountingPeriod,
     Journal,
 )
@@ -351,12 +352,18 @@ class AccountingOperationService:
                 .group_by(AccountingOperation.kind)
             )
         ).all()
-        discrepancy_count = await session.scalar(
+        operation_discrepancy_count = await session.scalar(
             select(func.count(AccountingOperation.id)).where(
                 AccountingOperation.company_id == company_id,
                 AccountingOperation.provenance["classification"].astext.in_(
                     ("DISCREPANCY", "QUARANTINED", "PROVISIONAL")
                 ),
+            )
+        )
+        governed_exception_count = await session.scalar(
+            select(func.count(AccountingOperationalException.id)).where(
+                AccountingOperationalException.company_id == company_id,
+                AccountingOperationalException.status.in_(("open", "held", "recommended")),
             )
         )
         debits, credits = await accounting_repository.trial_balance(session, company_id)
@@ -365,7 +372,8 @@ class AccountingOperationService:
             "active_account_count": active_count or 0,
             "open_period_count": open_period_count or 0,
             "close_status": "OPEN" if open_period_count else "NO_OPEN_PERIOD",
-            "discrepancy_count": discrepancy_count or 0,
+            "discrepancy_count": (operation_discrepancy_count or 0)
+            + (governed_exception_count or 0),
             "operation_counts": {kind: count for kind, count in operation_rows},
             "trial_balance_debits": debits,
             "trial_balance_credits": credits,
