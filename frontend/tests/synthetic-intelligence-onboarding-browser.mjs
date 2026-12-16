@@ -323,6 +323,14 @@ try {
     if (!/^[a-f0-9]{64}$/.test(liaAskResponse.evidence_digest ?? "")) throw new Error("LIA response omitted its evidence digest");
     if (liaAskResponse.subject_domain !== "beacon" || !liaAskResponse.evidence?.some((item) => item.domain === "beacon")) throw new Error("LIA response did not preserve the Beacon context and evidence domain");
     if (!liaAskResponse.navigation?.some((item) => item.internal_path)) throw new Error("LIA response omitted a safe drilldown");
+    for (const item of liaAskResponse.navigation ?? []) {
+      if (item.available && (!item.internal_path || !item.required_permission)) {
+        throw new Error("LIA exposed an available navigation item without a server permission and destination");
+      }
+      if (!item.available && item.internal_path) {
+        throw new Error("LIA exposed a usable destination for an unavailable navigation item");
+      }
+    }
   });
   routes.push({ name: "lia-answer", renderedPath: await evaluate("location.pathname"), textLength: (await bodyText()).length, screenshot: await screenshot("lia-answer") });
   routes.push(await navigate("/onboarding?manage=1", ["Set up your company", "Tell us about your company"], "commercial-onboarding-company"));
