@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -11,6 +12,69 @@ def _page(root: Path, name: str, records: list[dict[str, object]]) -> None:
     target = root / "raw" / name
     target.mkdir(parents=True)
     (target / "page-0001.json").write_text(json.dumps({name: records}))
+
+
+def _seal_pages(root: Path) -> None:
+    collections: dict[str, object] = {}
+    for name in ("customers", "jobs", "estimates", "invoices"):
+        pages = sorted((root / "raw" / name).glob("page-*.json"))
+        count = sum(len(json.loads(path.read_text())[name]) for path in pages)
+        collections[name] = {
+            "page_sha256s": [
+                hashlib.sha256(path.read_bytes()).hexdigest() for path in pages
+            ],
+            "page_count": len(pages),
+            "record_count": count,
+        }
+    collection_path = root / "collection-manifest.json"
+    collection_path.write_text(json.dumps({"collections": collections}))
+    package_path = root / "acquisition-package-manifest.json"
+    package = json.loads(package_path.read_text())
+    package["collection_manifest_sha256"] = hashlib.sha256(
+        collection_path.read_bytes()
+    ).hexdigest()
+    package_path.write_text(json.dumps(package))
+
+
+def _register_may_report(controls: Path, *, control_id: str = "may-pnl") -> Path:
+    report = {
+        "Header": {
+            "ReportName": "ProfitAndLoss",
+            "StartPeriod": "2026-05-01",
+            "EndPeriod": "2026-05-31",
+            "ReportBasis": "Cash",
+            "Currency": "USD",
+        }
+    }
+    raw = json.dumps(report, sort_keys=True, separators=(",", ":")).encode()
+    digest = hashlib.sha256(raw).hexdigest()
+    raw_root = controls / "raw"
+    raw_root.mkdir(exist_ok=True)
+    (raw_root / f"{digest}.json").write_bytes(raw)
+    registration = {
+        "schema_version": "qbo-control-registration/v1",
+        "control_id": control_id,
+        "kind": "profit_and_loss",
+        "raw_sha256": digest,
+        "byte_size": len(raw),
+        "storage_reference": f"evidence://controls/raw/{digest}.json",
+        "report_end_date": "2026-05-31",
+        "accounting_basis": "cash",
+        "generated_at": None,
+        "safe_report_parameters": {
+            "start_date": "2026-05-01",
+            "end_date": "2026-05-31",
+            "report_name": "ProfitAndLoss",
+            "realm_id": "realm-1",
+            "company_name": "All County Plumbing and Leak",
+            "currency": "USD",
+            "acquired_at": "2026-09-15T14:00:00+00:00",
+            "provider_environment": "production",
+        },
+    }
+    path = controls / f"{control_id}.json"
+    path.write_text(json.dumps(registration))
+    return path
 
 
 def _evidence(tmp_path: Path) -> tuple[Path, Path]:
@@ -69,6 +133,7 @@ def _evidence(tmp_path: Path) -> tuple[Path, Path]:
         ("invoices", invoices),
     ):
         _page(source, name, records)
+    _seal_pages(source)
 
     controls = tmp_path / "controls"
     controls.mkdir()
@@ -167,6 +232,7 @@ def test_event_link_requires_succeeded_payment(tmp_path: Path) -> None:
     page = json.loads(path.read_text())
     page["invoices"][3]["payments"][0]["status"] = "failed"
     path.write_text(json.dumps(page))
+    _seal_pages(source)
 
     result = build_financial_reconciliation_readiness(
         source_root=source, qbo_controls_root=controls
@@ -179,3 +245,98 @@ def test_event_link_requires_succeeded_payment(tmp_path: Path) -> None:
     )
     assert customer["classification"] == "CUSTOMER_LEVEL_SOURCE_COVERAGE"
     assert customer["event_linked_relationships"] == []
+
+
+def test_accepts_only_fully_bound_may_report_registration(tmp_path: Path) -> None:
+    source, controls = _evidence(tmp_path)
+    _register_may_report(controls)
+
+    result = build_financial_reconciliation_readiness(
+        source_root=source, qbo_controls_root=controls
+    )
+
+    assert result.may_report_evidence["provider_may_profit_and_loss_registered"] is True
+    assert result.may_report_evidence["required_external_acquisition"] is None
+
+
+@pytest.mark.parametrize(
+    "mutation,error",
+    [
+        (lambda value: value.pop("raw_sha256"), "custody registration"),
+        (lambda value: value.update(report_end_date="2026-06-01"), "scope is invalid"),
+        (
+            lambda value: value["safe_report_parameters"].pop("realm_id"),
+            "scope is incomplete",
+        ),
+    ],
+)
+def test_rejects_incomplete_or_conflicting_may_registration(
+    tmp_path: Path, mutation, error: str
+) -> None:
+    source, controls = _evidence(tmp_path)
+    path = _register_may_report(controls)
+    value = json.loads(path.read_text())
+    mutation(value)
+    path.write_text(json.dumps(value))
+
+    with pytest.raises(ValueError, match=error):
+        build_financial_reconciliation_readiness(
+            source_root=source, qbo_controls_root=controls
+        )
+
+
+def test_rejects_missing_may_body_and_duplicate_control_identity(tmp_path: Path) -> None:
+    source, controls = _evidence(tmp_path)
+    path = _register_may_report(controls)
+    value = json.loads(path.read_text())
+    (controls / "raw" / f"{value['raw_sha256']}.json").unlink()
+    with pytest.raises(ValueError, match="body is unavailable"):
+        build_financial_reconciliation_readiness(
+            source_root=source, qbo_controls_root=controls
+        )
+
+    _register_may_report(controls)
+    (controls / "duplicate.json").write_text(path.read_text())
+    with pytest.raises(ValueError, match="identity is missing or duplicated"):
+        build_financial_reconciliation_readiness(
+            source_root=source, qbo_controls_root=controls
+        )
+
+
+def test_rejects_unsealed_extra_invoice_page_and_nonfinite_ar(tmp_path: Path) -> None:
+    source, controls = _evidence(tmp_path)
+    invoice = json.loads((source / "raw" / "invoices" / "page-0001.json").read_text())[
+        "invoices"
+    ][0]
+    (source / "raw" / "invoices" / "page-0002.json").write_text(
+        json.dumps({"invoices": [{**invoice, "id": "invoice-extra"}]})
+    )
+    with pytest.raises(ValueError, match="source page evidence is invalid"):
+        build_financial_reconciliation_readiness(
+            source_root=source, qbo_controls_root=controls
+        )
+
+    (source / "raw" / "invoices" / "page-0002.json").write_text(
+        json.dumps({"invoices": [invoice]})
+    )
+    _seal_pages(source)
+    with pytest.raises(ValueError, match="duplicate HCP source identity"):
+        build_financial_reconciliation_readiness(
+            source_root=source, qbo_controls_root=controls
+        )
+
+    (source / "raw" / "invoices" / "page-0002.json").unlink()
+    _seal_pages(source)
+    path = controls / "qbo-cutoff-ar-aging-control-2026-08-31-v1.json"
+    value = json.loads(path.read_text())
+    value["open_balance"] = float("nan")
+    from app.operational_migration.hcp_financial_reconciliation_readiness import _digest
+
+    value["evidence_digest"] = _digest(
+        {key: item for key, item in value.items() if key != "evidence_digest"}
+    )
+    path.write_text(json.dumps(value))
+    with pytest.raises(ValueError, match="finite decimal"):
+        build_financial_reconciliation_readiness(
+            source_root=source, qbo_controls_root=controls
+        )

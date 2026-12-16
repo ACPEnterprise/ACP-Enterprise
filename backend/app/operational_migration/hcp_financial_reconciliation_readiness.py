@@ -15,6 +15,11 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final
 
+from app.operational_migration.hcp_customer_source_history import (
+    HcpCustomerSourceHistoryError,
+    _validate_source_page_integrity,
+)
+
 CONTRACT: Final = "hcp-qbo-financial-reconciliation-readiness/v2"
 JOURNEY_COUNT: Final = 50
 
@@ -37,6 +42,23 @@ def _verified_json(path: Path) -> tuple[dict[str, Any], str]:
     raw = path.read_bytes()
     value = json.loads(raw)
     return value, hashlib.sha256(raw).hexdigest()
+
+
+def _finite_decimal(value: object, *, field: str) -> Decimal:
+    try:
+        result = Decimal(str(value))
+    except Exception as error:
+        raise ValueError(f"{field} must be a finite decimal") from error
+    if not result.is_finite():
+        raise ValueError(f"{field} must be a finite decimal")
+    return result
+
+
+def _source_cents(value: object) -> int:
+    amount = _finite_decimal(value or 0, field="HCP invoice due amount")
+    if amount != amount.to_integral_value():
+        raise ValueError("HCP invoice due amount must be integral source cents")
+    return int(amount)
 
 
 @dataclass(frozen=True)
@@ -73,6 +95,10 @@ def build_financial_reconciliation_readiness(
         raise ValueError("unsupported HCP source package")
     if manifest.get("request_methods") != ["GET"]:
         raise ValueError("HCP source package is not read-only")
+    try:
+        _validate_source_page_integrity(source_root, require_seal=True)
+    except HcpCustomerSourceHistoryError as error:
+        raise ValueError(f"HCP source page evidence is invalid: {error}") from error
 
     customers = _collection(source_root, "customers")
     jobs = _collection(source_root, "jobs")
@@ -80,8 +106,15 @@ def build_financial_reconciliation_readiness(
     invoices = _collection(source_root, "invoices")
     customer_ids = {str(item["id"]) for item in customers}
     jobs_by_id = {str(item["id"]): item for item in jobs}
-    if len(customer_ids) != len(customers) or len(jobs_by_id) != len(jobs):
-        raise ValueError("duplicate HCP Customer or Job identity")
+    estimate_ids = [str(item["id"]) for item in estimates]
+    invoice_ids = [str(item["id"]) for item in invoices]
+    if (
+        len(customer_ids) != len(customers)
+        or len(jobs_by_id) != len(jobs)
+        or len(set(estimate_ids)) != len(estimate_ids)
+        or len(set(invoice_ids)) != len(invoice_ids)
+    ):
+        raise ValueError("duplicate HCP source identity")
 
     estimates_by_customer: defaultdict[str, list[str]] = defaultdict(list)
     estimate_by_option: dict[str, tuple[str, str]] = {}
@@ -122,7 +155,7 @@ def build_financial_reconciliation_readiness(
             if customer_id in customer_ids:
                 invoices_by_customer[customer_id].append(invoice)
         if invoice.get("status") == "open":
-            hcp_open_balance_cents += int(invoice.get("due_amount") or 0)
+            hcp_open_balance_cents += _source_cents(invoice.get("due_amount"))
         for payment in invoice.get("payments", []):
             if payment.get("payment_method") == "imported_from_quickbooks":
                 qbo_overlap_payment_ids.append(str(payment["id"]))
@@ -153,9 +186,22 @@ def build_financial_reconciliation_readiness(
         raise ValueError("QBO A/R control semantic digest mismatch")
 
     type_balances = ar_control.get("type_open_balances") or {}
-    invoice_open = str(type_balances.get("Invoice") or "0")
-    payment_open = str(type_balances.get("Payment") or "0")
-    deposit_open = str(type_balances.get("Deposit") or "0")
+    invoice_open = str(
+        _finite_decimal(type_balances.get("Invoice") or "0", field="QBO Invoice open balance")
+    )
+    payment_open = str(
+        _finite_decimal(type_balances.get("Payment") or "0", field="QBO Payment open balance")
+    )
+    deposit_open = str(
+        _finite_decimal(type_balances.get("Deposit") or "0", field="QBO Deposit open balance")
+    )
+    report_open = str(
+        _finite_decimal(ar_control.get("open_balance"), field="QBO report open balance")
+    )
+    _finite_decimal(
+        ar_control.get("cutoff_to_current_variance"),
+        field="QBO cutoff-to-current variance",
+    )
     ar_readiness: dict[str, object] = {
         "gross_open_ready": True,
         "gross_open_qbo_invoice_balance": invoice_open,
@@ -168,7 +214,7 @@ def build_financial_reconciliation_readiness(
         "reconciliation_required": True,
         "qbo_payment_open_evidence": payment_open,
         "qbo_deposit_open_evidence": deposit_open,
-        "qbo_report_net_open_balance": str(ar_control["open_balance"]),
+        "qbo_report_net_open_balance": report_open,
         "reason": (
             "QBO aging supplies exact gross and negative source rows, but payment/"
             "deposit application and ledger-tie authority remain unresolved"
@@ -329,9 +375,14 @@ def _journeys(
 
 def _may_evidence(root: Path) -> dict[str, object]:
     registrations: list[dict[str, Any]] = []
+    control_ids: set[str] = set()
     for path in sorted(root.glob("*.json")):
         value = json.loads(path.read_bytes())
         if value.get("schema_version") == "qbo-control-registration/v1":
+            control_id = value.get("control_id")
+            if not isinstance(control_id, str) or not control_id or control_id in control_ids:
+                raise ValueError("QBO control registration identity is missing or duplicated")
+            control_ids.add(control_id)
             registrations.append(value)
     may_pnl = [
         item
@@ -341,6 +392,10 @@ def _may_evidence(root: Path) -> dict[str, object]:
         and (item.get("safe_report_parameters") or {}).get("end_date") == "2026-05-31"
         and item.get("accounting_basis") == "cash"
     ]
+    if len(may_pnl) > 1:
+        raise ValueError("May QBO ProfitAndLoss control registration is ambiguous")
+    if may_pnl:
+        _validate_may_registration(root, may_pnl[0])
     general_ledger = [
         item for item in registrations if item.get("kind") == "general_ledger"
     ]
@@ -356,3 +411,62 @@ def _may_evidence(root: Path) -> dict[str, object]:
         if may_pnl
         else "QBO ProfitAndLoss 2026-05-01..2026-05-31 CASH",
     }
+
+
+def _validate_may_registration(root: Path, registration: dict[str, Any]) -> None:
+    parameters = registration.get("safe_report_parameters")
+    if not isinstance(parameters, dict):
+        raise TypeError("May QBO ProfitAndLoss registration parameters are invalid")
+    required_parameters = {
+        "start_date",
+        "end_date",
+        "report_name",
+        "realm_id",
+        "company_name",
+        "currency",
+        "acquired_at",
+        "provider_environment",
+    }
+    if not required_parameters.issubset(parameters) or any(
+        not isinstance(parameters.get(key), str) or not parameters[key].strip()
+        for key in required_parameters
+    ):
+        raise ValueError("May QBO ProfitAndLoss registration scope is incomplete")
+    if (
+        registration.get("report_end_date") != "2026-05-31"
+        or parameters.get("start_date") != "2026-05-01"
+        or parameters.get("end_date") != "2026-05-31"
+        or parameters.get("report_name") != "ProfitAndLoss"
+        or parameters.get("provider_environment") != "production"
+        or str(registration.get("accounting_basis") or "").lower() != "cash"
+    ):
+        raise ValueError("May QBO ProfitAndLoss registration scope is invalid")
+    digest = registration.get("raw_sha256")
+    byte_size = registration.get("byte_size")
+    if (
+        not isinstance(digest, str)
+        or len(digest) != 64
+        or any(character not in "0123456789abcdef" for character in digest)
+        or not isinstance(byte_size, int)
+        or isinstance(byte_size, bool)
+        or byte_size < 1
+        or registration.get("storage_reference")
+        != f"evidence://controls/raw/{digest}.json"
+    ):
+        raise ValueError("May QBO ProfitAndLoss custody registration is invalid")
+    raw_path = root / "raw" / f"{digest}.json"
+    if not raw_path.is_file():
+        raise ValueError("May QBO ProfitAndLoss evidence body is unavailable")
+    raw = raw_path.read_bytes()
+    if len(raw) != byte_size or hashlib.sha256(raw).hexdigest() != digest:
+        raise ValueError("May QBO ProfitAndLoss evidence body does not match registration")
+    document = json.loads(raw)
+    header = document.get("Header") if isinstance(document, dict) else None
+    if not isinstance(header, dict) or (
+        header.get("ReportName") != "ProfitAndLoss"
+        or header.get("StartPeriod") != "2026-05-01"
+        or header.get("EndPeriod") != "2026-05-31"
+        or str(header.get("ReportBasis") or "").lower() != "cash"
+        or header.get("Currency") != parameters.get("currency")
+    ):
+        raise ValueError("May QBO ProfitAndLoss evidence body scope is invalid")
