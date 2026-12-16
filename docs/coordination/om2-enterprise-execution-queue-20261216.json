@@ -1,9 +1,9 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T18:46:56Z",
+  "generated_at": "2026-12-16T18:47:16Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "dd5e5bcae932015d5b21529956354be2f0f4dfbe588b095acca7737a37c15935",
+  "latest_om2_reviewer_receipt_sha256": "fac7040f7e61121bd6272232d0576fb8d62e8d8d240bad694941a391148260c2",
   "latest_reviewer_matrix": {
     "criteria": 58,
     "failed_controls": 6,
@@ -323,7 +323,7 @@
       "integration_owner": "LAPTOP_MASTER",
       "independent_reviewer": "OM2_REVIEWER",
       "candidate": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
-      "published_successor": "82a1f0098c72f348d45d6ea02aabb60685c21666",
+      "published_successor": "57c3337251c27801d2b84fbfb9b0f0bff5fea585",
       "database_regression_receipt": {
         "branch": "work/om2b-moab-native-payroll-6x6-01",
         "commit": "d1f9e667102cf238432b6db68c67904e68115b39",
@@ -334,7 +334,7 @@
         "lightweight_executor_tests": "42/42 execution and qualification plus 32/32 calculation tests PASS at 82a1f009",
         "runtime_cycles": "0/6",
         "authenticated_browser_cycles": "0/6",
-        "independent_successor_review": "82A1F009 EXACT POLICY AND TEST BASELINE REPRODUCED; five identity, lifecycle, replay and evidence controls remain failed under reviewer receipt 390acd348eba736ebfb8f5bf4506f6115317672c34c13c82f173aa557570c37d",
+        "independent_successor_review": "57C33372 EXACT CLOSE PREFLIGHT REPRODUCED WITH 83 FOCUSED TESTS; missing read, approval and prohibited permissions are held, but effective least-privilege and distinct-user evidence remain open and five identity, lifecycle, replay and evidence controls remain failed under reviewer receipt fac7040f7e61121bd6272232d0576fb8d62e8d8d240bad694941a391148260c2",
         "heavyweight_campaign": "DATABASE_REGRESSION_COMPLETE; RUNTIME 0/6"
       },
       "dependencies": [
