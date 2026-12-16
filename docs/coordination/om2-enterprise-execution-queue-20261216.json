@@ -105,10 +105,13 @@
   "open_required_baseline_corrections": [
     {
       "assignment": "OM2A-HCP-MEDIA-BODY-CUSTODY-02",
-      "state": "READY_FOR_DESIGNATED_HISTORY_LANE_AFTER_OWNERSHIP_RECONCILIATION",
+      "state": "PUBLISHED_BODY_CONTROLS_WITH_RESIDUAL_PLAN_AND_ORPHAN_FIX_IN_PROGRESS",
+      "designated_successor_commit": "0f7e68bc70700aab4c7ad3f1ae334eb58312ec45",
       "observed_commit": "f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e",
       "synthetic_findings": [
-        "resumed media checkpoint reports recovered metadata and identical plan digest when the output body is absent, matching, changed with the same size or truncated"
+        "resumed media checkpoint previously reported recovered metadata and identical plan digest when the output body was absent, matching, changed with the same size or truncated; 0f7e68bc now holds missing and mismatched bodies",
+        "0f7e68bc plan helper still accepts blank or malformed SHA-256 and does not bind bytes into plan identity",
+        "0f7e68bc CLI still accepts unknown checkpoint contract and can report custody complete when an out-of-scope checkpoint row lacks a verified body"
       ],
       "required_acceptance": [
         "resume reopens every claimed body without following symlinks and recomputes exact byte count and SHA-256",
