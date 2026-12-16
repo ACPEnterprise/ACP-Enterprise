@@ -56,6 +56,20 @@ ApproveContext = Annotated[
 ]
 
 
+def validate_reconciliation_snapshot(
+    data: BankReconciliationPrepare,
+    authoritative: BankReconciliationPreviewResponse,
+) -> None:
+    if not authoritative.can_close:
+        raise AccountingConflict("Bank reconciliation is not ready for preparation")
+    if (
+        data.book_balance != authoritative.book_balance
+        or data.cleared_total != authoritative.cleared_total
+        or data.outstanding_total != authoritative.outstanding_total
+    ):
+        raise AccountingConflict("Bank reconciliation snapshot changed; preview again")
+
+
 @router.get("/summary", response_model=tuple[BankAccountSummary, ...])
 async def bank_account_summary(
     context: ReadContext, session: DatabaseSession
@@ -345,6 +359,19 @@ async def prepare_bank_reconciliation(
 ) -> BankReconciliationResponse:
     try:
         async with session.begin():
+            authoritative = await banking_operator_service.reconciliation_preview(
+                session,
+                company_id=context.company.id,
+                account_id=bank_account_id,
+                request=BankReconciliationPreviewRequest(
+                    statement_identity=data.statement_identity,
+                    period_start=data.period_start,
+                    period_end=data.period_end,
+                    ending_balance=data.ending_balance,
+                    cleared_transaction_ids=data.cleared_transaction_ids,
+                ),
+            )
+            validate_reconciliation_snapshot(data, authoritative)
             row = await bank_authority_service.prepare_reconciliation(
                 session,
                 context=context,
