@@ -57,6 +57,27 @@ function CustomerDirectory() {
   });
   const mutations = useCustomerMutations();
 
+  const checkIntake = (input: CustomerInput, submit: boolean) => {
+    if (mutations.create.isPending || mutations.duplicateCheck.isPending) return;
+    const reviewed = duplicateWarnings.map((row) => row.id);
+    mutations.duplicateCheck.mutate({
+      first_name: input.first_name, last_name: input.last_name,
+      business_name: input.business_name, phone: input.primary_phone,
+      secondary_phone: input.secondary_phone, email: input.email,
+    }, {
+      onSuccess: (matches) => {
+        setDuplicateWarnings(matches);
+        if (!submit || matches.some((row) => !reviewed.includes(row.id))) return;
+        mutations.create.mutate({ ...input, reviewed_duplicate_ids: matches.map((row) => row.id) }, {
+          onSuccess: (result) => {
+            setIsCreating(false);
+            navigate(customerDetailPath(result.customer.id));
+          },
+        });
+      },
+    });
+  };
+
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
     setPage(1);
@@ -69,10 +90,12 @@ function CustomerDirectory() {
   return <div className="space-y-6">
     <section className="flex flex-col items-stretch gap-4 sm:flex-row sm:items-end sm:justify-between">
       <div className="min-w-0"><p className="text-sm font-medium text-action-primary">CRM</p><h2 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">Customers</h2><p className="mt-2 text-content-muted">Search the complete customer directory and open any customer’s service history.</p></div>
-      {canManage && <Button type="button" onClick={() => { setDuplicateWarnings([]); setIsCreating(true); }} leadingIcon={<Plus size={18} />}>New Customer</Button>}
+      {canManage && <Button disabled={isCreating} type="button" onClick={() => { setDuplicateWarnings([]); setIsCreating(true); }} leadingIcon={<Plus size={18} />}>New Customer</Button>}
     </section>
 
-    {canManage && isCreating && <Card className="p-ui-4 sm:p-ui-6"><h3 className="text-xl font-semibold">Create customer</h3><p className="mt-1 text-sm text-content-muted">Create the Customer record first, then add Service Locations and Contacts.</p><div className="mt-6"><CustomerForm duplicateWarnings={duplicateWarnings} isSaving={mutations.create.isPending} isCheckingDuplicates={mutations.duplicateCheck.isPending} error={mutations.create.error ?? mutations.duplicateCheck.error} onCancel={() => setIsCreating(false)} onCheckDuplicates={(input) => mutations.duplicateCheck.mutate({ first_name: input.first_name, last_name: input.last_name, business_name: input.business_name, phone: input.primary_phone, email: input.email }, { onSuccess: setDuplicateWarnings })} onSubmit={(input: CustomerInput) => mutations.create.mutate(input, { onSuccess: (result) => { setDuplicateWarnings(result.duplicate_warnings); setIsCreating(false); navigate(customerDetailPath(result.customer.id)); } })} /></div></Card>}
+    {canManage && isCreating && <Card className="p-ui-4 sm:p-ui-6"><h3 className="text-xl font-semibold">Create customer</h3><p className="mt-1 text-sm text-content-muted">Create the Customer record first, then add Service Locations and Contacts.</p><div className="mt-6"><CustomerForm duplicateWarnings={duplicateWarnings} isSaving={mutations.create.isPending} isCheckingDuplicates={mutations.duplicateCheck.isPending} error={mutations.create.error ?? mutations.duplicateCheck.error} onCancel={() => setIsCreating(false)} onIdentityChange={() => setDuplicateWarnings([])}
+      onCheckDuplicates={(input) => checkIntake(input, false)}
+      onSubmit={(input) => checkIntake(input, true)} /></div></Card>}
 
     <Card>
       <div className="border-b border-stroke p-ui-4 sm:p-ui-5">

@@ -574,6 +574,8 @@ class CustomerTimelineResponse(StrictSchema):
 class CustomerIntakeCreate(StrictSchema):
     """Launch intake contract translated into the authoritative aggregate."""
 
+    reviewed_duplicate_ids: set[UUID] = Field(default_factory=set)
+
     customer_type: str
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
@@ -617,6 +619,13 @@ class CustomerIntakeCreate(StrictSchema):
             optional_text(value) if isinstance(value, str) or value is None else value
         )
 
+    @field_validator("secondary_phone")
+    @classmethod
+    def validate_secondary_phone(cls, value: str | None) -> str | None:
+        if value:
+            normalize_phone(value)
+        return value
+
     @field_validator("primary_phone")
     @classmethod
     def validate_primary_phone(cls, value: str) -> str:
@@ -648,6 +657,7 @@ class DuplicateCheckRequest(StrictSchema):
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
     business_name: str | None = Field(default=None, max_length=200)
+    secondary_phone: str | None = Field(default=None, max_length=30)
     phone: str | None = Field(default=None, max_length=30)
     email: str | None = Field(default=None, max_length=320)
     address_line_1: str | None = Field(default=None, max_length=200)
@@ -655,6 +665,18 @@ class DuplicateCheckRequest(StrictSchema):
     city: str | None = Field(default=None, max_length=100)
     state: str | None = Field(default=None, max_length=100)
     postal_code: str | None = Field(default=None, max_length=20)
+
+    @field_validator("phone", "secondary_phone")
+    @classmethod
+    def validate_phone(cls, value: str | None) -> str | None:
+        if value:
+            normalize_phone(value)
+        return value
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str | None) -> str | None:
+        return normalize_email(value) if value else None
 
 
 class DuplicateMatchResponse(CustomerResponse):

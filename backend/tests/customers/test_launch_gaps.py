@@ -74,6 +74,9 @@ async def test_launch_intake_duplicate_note_consent_and_location_workflow(
         assert customer["business_name"] is None and customer["secondary_phone"] is None
         assert customer["preferred_contact"]["email"] == "avery@example.com"
 
+        repeated = await client.post("/api/v1/customers/intake", json=intake_payload)
+        assert repeated.status_code == 409
+        assert customer["display_name"] not in repeated.text
         duplicate = await client.post(
             "/api/v1/customers/duplicate-check",
             json={"phone": "(727) 555-0199", "email": "avery@example.com"},

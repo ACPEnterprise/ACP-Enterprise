@@ -1,4 +1,6 @@
 import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
+import { customerDetailPath } from "../../routing/paths";
 import { AlertTriangle, Search } from "lucide-react";
 
 import { getOperatorApiError } from "../../api/errors";
@@ -56,6 +58,7 @@ interface CustomerFormProps {
   isSaving: boolean;
   isCheckingDuplicates?: boolean;
   error?: unknown;
+  onIdentityChange?: () => void;
   onCheckDuplicates?: (input: CustomerInput) => void;
   onSubmit: (input: CustomerInput) => void;
   onCancel: () => void;
@@ -67,6 +70,7 @@ export function CustomerForm({
   isSaving,
   isCheckingDuplicates = false,
   error,
+  onIdentityChange,
   onCheckDuplicates,
   onSubmit,
   onCancel,
@@ -79,7 +83,10 @@ export function CustomerForm({
   const update = <Key extends keyof CustomerInput>(
     key: Key,
     value: CustomerInput[Key],
-  ) => setForm((current) => ({ ...current, [key]: value }));
+  ) => {
+    onIdentityChange?.();
+    setForm((current) => ({ ...current, [key]: value }));
+  };
 
   const residential = form.customer_type === "individual" || form.customer_type === "residential";
   const identityRequired = !customer || form.customer_type !== customer.customer_type;
@@ -111,13 +118,15 @@ export function CustomerForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    if (isSaving || isCheckingDuplicates) return;
     const message = validate();
     setValidationError(message);
     if (!message) onSubmit(normalizedInput());
   };
 
   return (
-    <form onSubmit={submit} className="space-y-6">
+    <form onSubmit={submit}>
+      <fieldset disabled={isSaving || isCheckingDuplicates} className="min-w-0 space-y-6">
       <div className="grid gap-4 md:grid-cols-2">
         <label className={labelClass}>
           Customer type
@@ -260,7 +269,7 @@ export function CustomerForm({
           <ul className="mt-3 space-y-2 text-sm text-amber-100">
             {duplicateWarnings.map((match) => (
               <li key={match.id}>
-                {match.business_name || `${match.first_name ?? ""} ${match.last_name ?? ""}`.trim()} · {match.primary_phone} ({match.reasons.join(", ").replaceAll("_", " ")})
+                <Link className="underline" to={customerDetailPath(match.id)}>{match.display_name || match.business_name || `${match.first_name ?? ""} ${match.last_name ?? ""}`.trim()}</Link> · {match.customer_number} ({match.reasons.join(", ").replaceAll("_", " ")})
               </li>
             ))}
           </ul>
@@ -304,9 +313,10 @@ export function CustomerForm({
           disabled={isSaving}
           className="min-h-11 rounded-lg bg-action-primary px-5 py-2 text-sm font-semibold text-content-inverse disabled:opacity-50"
         >
-          {isSaving ? "Saving…" : customer ? "Save customer" : "Create customer"}
+          {isSaving ? "Saving…" : customer ? "Save customer" : duplicateWarnings.length ? "Create separate customer" : "Create customer"}
         </button>
       </div>
+      </fieldset>
     </form>
   );
 }

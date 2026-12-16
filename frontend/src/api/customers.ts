@@ -7,6 +7,7 @@ import type {
   CustomerCreateResponse,
   CustomerDetail,
   CustomerInput,
+  CustomerIntakeInput,
   CustomerListResponse,
   CustomerNote,
   CustomerProperty,
@@ -381,7 +382,7 @@ export async function getCustomer(customerId: string): Promise<CustomerDetail> {
 }
 
 export async function createCustomer(
-  input: CustomerInput,
+  input: CustomerIntakeInput,
 ): Promise<CustomerCreateResponse> {
   const response = await apiClient.post<{
     customer: CustomerDetailResponse;

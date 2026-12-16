@@ -27,3 +27,7 @@ class CustomerStatusTransitionError(CustomerError):
 class CustomerChildNotFoundError(CustomerError):
     def __init__(self, resource: str, resource_id: UUID) -> None:
         super().__init__(f"{resource} {resource_id} was not found for this customer.")
+
+
+class CustomerDuplicateReviewRequired(CustomerError):
+    """The current intake matches have not been reviewed."""

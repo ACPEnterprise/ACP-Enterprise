@@ -1,16 +1,16 @@
 from difflib import SequenceMatcher
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from app.customers.detail import customer_detail_service
-from app.customers.errors import CustomerNotFoundError
+from app.customers.errors import CustomerDuplicateReviewRequired, CustomerNotFoundError
 from app.customers.models import (
     Customer,
     CustomerContact,
     CustomerNote,
+    ServiceLocation,
 )
 from app.customers.normalization import (
     build_normalized_address,
@@ -76,26 +76,14 @@ class CustomerLaunchService:
         data: DuplicateCheckRequest,
     ) -> DuplicateCheckResponse:
         self._validate_scope(context)
-        records = list(
-            (
-                await session.scalars(
-                    select(Customer)
-                    .where(
-                        Customer.company_id == context.company.id,
-                        Customer.archived_at.is_(None),
-                    )
-                    .options(
-                        selectinload(Customer.contacts),
-                        selectinload(Customer.locations),
-                    )
-                    .order_by(Customer.customer_number, Customer.id)
-                )
-            ).all()
-        )
         requested_name = build_normalized_name(
             data.first_name, data.last_name, data.business_name
         )
-        requested_phone = normalize_phone(data.phone) if data.phone else None
+        requested_phones = {
+            normalize_phone(value)
+            for value in (data.phone, data.secondary_phone)
+            if value
+        }
         requested_email = normalize_email(data.email) if data.email else None
         requested_address = (
             build_normalized_address(
@@ -108,41 +96,88 @@ class CustomerLaunchService:
             if data.address_line_1 and data.city and data.state and data.postal_code
             else None
         )
-        matches: list[DuplicateMatchResponse] = []
-        for customer in records:
-            reasons: list[str] = []
-            if requested_name and customer.normalized_name:
-                ratio = SequenceMatcher(
-                    None, requested_name, customer.normalized_name
-                ).ratio()
-                if ratio >= 0.8:
-                    reasons.append("name")
-            contact_phones = {
-                value
-                for contact in customer.contacts
-                for value in (
-                    contact.normalized_mobile_phone,
-                    contact.normalized_office_phone,
+        # Only materialize customer details for matches. Avoid loading the
+        # entire contact and location history while the intake lock is held.
+        scope = (
+            Customer.company_id == context.company.id,
+            Customer.archived_at.is_(None),
+        )
+        reasons: dict[UUID, list[str]] = {}
+        if requested_name:
+            names = {requested_name}
+            if data.business_name:
+                names.add(normalize_search_text(data.business_name))
+            rows = await session.execute(
+                select(Customer.id, Customer.normalized_name).where(*scope)
+            )
+            for identity, name in rows:
+                if name and any(
+                    SequenceMatcher(None, candidate, name).ratio() >= 0.8
+                    for candidate in names
+                    if candidate
+                ):
+                    reasons[identity] = ["name"]
+        if requested_phones:
+            phone_ids = await session.scalars(
+                select(Customer.id).where(
+                    *scope,
+                    or_(
+                        Customer.normalized_primary_phone.in_(requested_phones),
+                        Customer.normalized_secondary_phone.in_(requested_phones),
+                        Customer.contacts.any(
+                            or_(
+                                CustomerContact.normalized_mobile_phone.in_(
+                                    requested_phones
+                                ),
+                                CustomerContact.normalized_office_phone.in_(
+                                    requested_phones
+                                ),
+                            )
+                        ),
+                    ),
                 )
-                if value
-            }
-            contact_emails = {
-                contact.normalized_email
-                for contact in customer.contacts
-                if contact.normalized_email
-            }
-            if requested_phone and requested_phone in contact_phones:
-                reasons.append("phone")
-            if requested_email and requested_email in contact_emails:
-                reasons.append("email")
-            if requested_address and any(
-                location.normalized_address == requested_address
-                for location in customer.locations
-            ):
-                reasons.append("address")
-            if reasons:
-                customer_data = CustomerResponse.model_validate(customer).model_dump()
-                matches.append(DuplicateMatchResponse(**customer_data, reasons=reasons))
+            )
+            for identity in phone_ids:
+                reasons.setdefault(identity, []).append("phone")
+        if requested_email:
+            email_ids = await session.scalars(
+                select(Customer.id).where(
+                    *scope,
+                    or_(
+                        Customer.normalized_email == requested_email,
+                        Customer.contacts.any(
+                            CustomerContact.normalized_email == requested_email
+                        ),
+                    ),
+                )
+            )
+            for identity in email_ids:
+                reasons.setdefault(identity, []).append("email")
+        if requested_address:
+            address_ids = await session.scalars(
+                select(Customer.id).where(
+                    *scope,
+                    Customer.locations.any(
+                        ServiceLocation.normalized_address == requested_address
+                    ),
+                )
+            )
+            for identity in address_ids:
+                reasons.setdefault(identity, []).append("address")
+        if not reasons:
+            return DuplicateCheckResponse(matches=[])
+        records = await session.scalars(
+            select(Customer)
+            .where(*scope, Customer.id.in_(list(reasons)))
+            .order_by(Customer.customer_number, Customer.id)
+        )
+        matches = [
+            DuplicateMatchResponse(
+                **CustomerResponse.model_validate(customer).model_dump(),
+                reasons=reasons[customer.id],
+            )
+            for customer in records
+        ]
         return DuplicateCheckResponse(matches=matches)
 
     async def intake(
@@ -153,18 +188,6 @@ class CustomerLaunchService:
         data: CustomerIntakeCreate,
     ) -> CustomerIntakeResponse:
         self._validate_scope(context)
-        duplicates = await self.duplicate_check(
-            session,
-            context=context,
-            data=DuplicateCheckRequest(
-                first_name=data.first_name,
-                last_name=data.last_name,
-                business_name=data.business_name,
-                phone=data.primary_phone,
-                email=data.email,
-            ),
-        )
-        await session.rollback()
         display_name = data.business_name or f"{data.first_name} {data.last_name}"
         customer_type = (
             "residential"
@@ -177,6 +200,25 @@ class CustomerLaunchService:
             number = await CustomerRepository.next_customer_number(
                 session, context.company.id
             )
+            # Number allocation serializes same-company intake. Recheck after
+            # acquiring its row lock so a concurrent insert cannot bypass review.
+            duplicates = await self.duplicate_check(
+                session,
+                context=context,
+                data=DuplicateCheckRequest(
+                    first_name=data.first_name,
+                    last_name=data.last_name,
+                    business_name=data.business_name,
+                    phone=data.primary_phone,
+                    secondary_phone=data.secondary_phone,
+                    email=data.email,
+                ),
+            )
+            if any(
+                match.id not in data.reviewed_duplicate_ids
+                for match in duplicates.matches
+            ):
+                raise CustomerDuplicateReviewRequired()
             customer = Customer(
                 company_id=context.company.id,
                 customer_number=number,

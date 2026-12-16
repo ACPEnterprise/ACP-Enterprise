@@ -205,7 +205,10 @@ export interface CustomerCreateResponse {
   duplicate_warnings: DuplicateMatch[];
 }
 
+export type CustomerIntakeInput = CustomerInput & { reviewed_duplicate_ids?: string[] };
+
 export interface DuplicateCheckInput {
+  secondary_phone?: string | null;
   first_name?: string | null;
   last_name?: string | null;
   business_name?: string | null;

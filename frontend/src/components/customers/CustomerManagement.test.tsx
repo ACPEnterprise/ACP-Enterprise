@@ -78,6 +78,32 @@ describe("CustomerManagement", () => {
     );
   });
 
+  it("requires fresh duplicate review before creating a separate customer", async () => {
+    const user = userEvent.setup();
+    const create = vi.fn();
+    const check = vi.fn((_input, callbacks) => callbacks.onSuccess([
+      { id: "match", display_name: "Existing match", reasons: ["phone"] },
+    ]));
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    vi.mocked(customerHooks.useCustomerMutations).mockReturnValue({
+      create: { ...mutation, mutate: create }, duplicateCheck: { ...mutation, mutate: check },
+    } as never);
+    render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+    await user.click(screen.getByRole("button", { name: "New Customer" }));
+    await user.type(screen.getByLabelText("First name"), "Test");
+    await user.type(screen.getByLabelText("Last name"), "Name");
+    await user.type(screen.getByLabelText("Primary phone"), "7275551234");
+    await user.click(screen.getByRole("button", { name: "Create customer" }));
+    expect(create).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "Existing match" })).toHaveAttribute("href", "/customers/match");
+    await user.type(screen.getByLabelText("Last name"), "s");
+    expect(screen.queryByRole("link", { name: "Existing match" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Create customer" }));
+    expect(create).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Create separate customer" }));
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ last_name: "Names", reviewed_duplicate_ids: ["match"] }), expect.anything());
+  });
+
   it("renders phone-safe customer links to durable detail routes", () => {
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({
       isLoading: false,

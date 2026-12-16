@@ -5,7 +5,11 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.detail import customer_detail_service
-from app.customers.errors import CustomerError, CustomerStatusTransitionError
+from app.customers.errors import (
+    CustomerDuplicateReviewRequired,
+    CustomerError,
+    CustomerStatusTransitionError,
+)
 from app.customers.launch import customer_launch_service
 from app.customers.lifecycle import customer_lifecycle_service
 from app.customers.schemas import (
@@ -152,6 +156,16 @@ async def intake_customer(
 ) -> CustomerIntakeResponse:
     try:
         return await customer_launch_service.intake(session, context=context, data=data)
+    except CustomerDuplicateReviewRequired as error:
+        failure = SafeFailure(
+            FailureCode.RESOURCE_STATE_CONFLICT,
+            "Customer matches changed. Review duplicates before creating a separate record.",
+            ClientRecovery.RETRY_AFTER_REFRESH,
+            current_correlation_id(),
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=failure.detail()
+        ) from error
     except CustomerError as error:
         raise not_found(error) from error
 

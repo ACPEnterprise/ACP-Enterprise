@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCustomerDetail, useCustomerList } from "../../hooks/useCustomers";
 import { useCreateServiceRequest } from "../../hooks/useOperations";
-import { addCustomerProperty, createCustomer } from "../../api/customers";
+import { addCustomerProperty, checkCustomerDuplicates, createCustomer } from "../../api/customers";
 import { BookCustomerWorkPanel } from "./BookCustomerWorkPanel";
 
 const mutate = vi.hoisted(() => vi.fn());
@@ -16,11 +16,12 @@ vi.mock("../../auth", () => ({
 }));
 vi.mock("../../hooks/useCustomers");
 vi.mock("../../hooks/useOperations");
-vi.mock("../../api/customers", () => ({ createCustomer: vi.fn(), addCustomerProperty: vi.fn() }));
+vi.mock("../../api/customers", () => ({ checkCustomerDuplicates: vi.fn(), createCustomer: vi.fn(), addCustomerProperty: vi.fn() }));
 
 describe("BookCustomerWorkPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(checkCustomerDuplicates).mockResolvedValue([]);
     vi.mocked(useCustomerList).mockReturnValue({
       data: { items: [{ id: "customer-1", first_name: "Alex", last_name: "County", business_name: null }] },
       isError: false,
@@ -64,6 +65,28 @@ describe("BookCustomerWorkPanel", () => {
       }),
       expect.objectContaining({ onSuccess: expect.any(Function) }),
     );
+  });
+
+  it("holds both creation steps when the submitted service address matches", async () => {
+    vi.mocked(createCustomer).mockResolvedValue({
+      customer: { id: "customer-new", display_name: "Jamie New" },
+      duplicate_warnings: [],
+    } as never);
+    vi.mocked(addCustomerProperty).mockResolvedValue({ id: "location-new", customer_id: "customer-new" } as never);
+    vi.mocked(checkCustomerDuplicates).mockResolvedValue([{ id: "match", display_name: "Existing address", reasons: ["address"] }] as never);
+    render(<MemoryRouter><BookCustomerWorkPanel onClose={vi.fn()} /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "New Customer intake" }));
+    await userEvent.type(screen.getByRole("textbox", { name: /Customer name/ }), "Jamie New");
+    await userEvent.type(screen.getByRole("textbox", { name: /Phone/ }), "5551234567");
+    await userEvent.type(screen.getByRole("textbox", { name: /Service address/ }), "20 Main St");
+    await userEvent.type(screen.getByRole("textbox", { name: /City/ }), "Albany");
+    await userEvent.type(screen.getByRole("textbox", { name: /State/ }), "NY");
+    await userEvent.type(screen.getByRole("textbox", { name: /Postal code/ }), "12207");
+    expect(createCustomer).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Confirm Customer and Location" }));
+    expect(await screen.findByRole("link", { name: "Existing address" })).toHaveAttribute("href", "/customers/match");
+    expect(createCustomer).not.toHaveBeenCalled();
+    expect(addCustomerProperty).not.toHaveBeenCalled();
   });
 
   it("requires explicit confirmation before creating a new Customer and Location", async () => {
