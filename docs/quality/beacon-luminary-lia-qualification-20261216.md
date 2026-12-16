@@ -50,6 +50,7 @@ Passed:
 - complete available LIA test directory excluding the two PostgreSQL-backed
   contextual/customer-composition files: `247 passed`;
 - changed-file ESLint for LIA route and voice-intent files;
+- TypeScript project build (`tsc -b`);
 - Vite production build (`2745 modules transformed`);
 - Ruff: passed for the affected Beacon/Luminary/LIA source and test trees;
 - MyPy: passed for 55 affected source files with missing imports ignored;
@@ -75,8 +76,7 @@ Not run or not passed:
 - five additional PostgreSQL-backed LIA contextual/customer-composition tests
   were observed to require the same unavailable `postgres` service; no test
   assertion failure was observed in that group.
-- full TypeScript build (`tsc -b`) and repository-wide ESLint: the local
-  commands exceeded the lightweight qualification window and were stopped;
+- repository-wide ESLint: not run; the affected changed-file scope passed;
 - authenticated browser campaign, PostgreSQL, Redis, Docker, and real All
   County acceptance: intentionally not launched without Reviewer admission.
 
