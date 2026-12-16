@@ -29,6 +29,25 @@ runtime compatibility only. It does not establish protected QBO admission,
 native accounting report parity, real Chase connectivity, historical statement
 acceptance, or All County operational acceptance.
 
+The integrated HCP recovery paths were then qualified independently with the
+same isolated environment:
+
+```text
+backend/tests/operational_migration/test_hcp_identity_recovery_packet.py
+backend/tests/operational_migration/test_hcp_historical_population_reconciliation.py
+backend/tests/operational_migration/test_hcp_missing_payload_inventory.py
+backend/tests/source_history/test_hcp_media_recovery.py
+backend/tests/operational_migration/test_hcp_update_runtime_successor_command.py
+
+17 passed
+```
+
+This confirms that the frozen candidate retains the existing executable packet,
+population, missing-payload, media-recovery, and successor-inventory contracts.
+It is synthetic/local technical qualification only. The protected inventories
+and media bodies needed to execute those contracts were not available and no
+actual HCP identity or attachment was resolved by this run.
+
 ## Preserved blockers
 
 - Laptop Master has not supplied this workspace the corrected sealed
