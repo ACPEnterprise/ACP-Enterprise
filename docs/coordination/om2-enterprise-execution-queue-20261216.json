@@ -1,9 +1,9 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T20:33:19Z",
+  "generated_at": "2026-12-16T20:34:54Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "70e6649a179025a26ac6279fd18c12341e6d9ea53e37998496d37ed17967605d",
+  "latest_om2_reviewer_receipt_sha256": "c74a94e3792e7b96aa29c6c985d5407c7ccea202752d4ef607e798cf35790e1f",
   "latest_reviewer_matrix": {
     "criteria": 58,
     "failed_controls": 16,
@@ -92,6 +92,14 @@
     "source_manifests": {
       "sealed": "f77e3e09457efcbf6d42137be1af43be6ad0adbea8eab2c12ca320730fd96901",
       "later_acquisition": "a8d7c94592e52470a288b9b30c865b2b2c112090a40b489930e937654a15d8cd"
+    },
+    "laptop_verification_handoff": {
+      "candidate": "f14a1b749b5941dcac3cdeea955474d25b4ec89e",
+      "archive_name": "All-County-Laptop-Verification-f14a1b74.zip",
+      "archive_sha256": "90b599c170b8f060c7de6cdf6a7bc03eb50e88b904e90e41b39a57f2745299c6",
+      "entrypoint": "README455.md",
+      "reviewer_receipt_sha256": "c74a94e3792e7b96aa29c6c985d5407c7ccea202752d4ef607e798cf35790e1f",
+      "state": "SECRET_FREE_HANDOFF_DIGEST_VERIFIED_PROTECTED_EXECUTION_NOT_AUTHORIZED"
     },
     "owner_csv_control": {
       "archive_sha256": "a36214f27ced45e4752605b37b54ce5ea1a5810086c1bd979fdb9f369f530579",
