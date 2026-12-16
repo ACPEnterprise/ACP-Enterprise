@@ -1,0 +1,18 @@
+{
+  "schema": "twelvehats.golden-workflow-failure/v1",
+  "candidate_sha": "c742f253249632b171d4df369b00714353deb74f",
+  "manifest_sha256": "062b5b478fa25fbb311b813b9219eef7a0c085388096e417f56b55c4b06ae3d5",
+  "scenario_id": "gw001-024",
+  "completed_passes_before_stop": 23,
+  "required_total": 100,
+  "status": "FAIL_NO_CREDIT",
+  "failed_phase": "csr_dispatch",
+  "failure_class": "rendered_browser_timeout",
+  "failure_detail": "The Customer combobox did not become visible within the browser qualification timeout after new-customer intake.",
+  "observed_locator": "getByRole('combobox', { name: /^Customer/ })",
+  "api_setup_status": "PASS",
+  "credential_material_in_evidence": false,
+  "corrective_candidate": "b065aabc0abb1073704aad1581cfb9ab671ea022",
+  "corrective_action": "Suppress empty customer-picker requests while the search-driven picker has no query.",
+  "targeted_regression": "PASS: gw001-024 and gw001-025 rendered browser workflows"
+}
