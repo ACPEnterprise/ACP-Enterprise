@@ -29,6 +29,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, and zero-variance physical count | Rendered browser receipt and accounting-posting preview tie | IN PROGRESS |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
+| 8A | QBO bounded projection integrity | Successor `16e00072cc5f3f7fca03582d752d919ed00bdf2a` requires verified envelope bodies, exact included counts and identities, snapshot/realm/cutoff/currency parity, authoritative transaction dates and non-truncated A/R controls | Independent exact-SHA replay and protected packet reproduction | IN PROGRESS — 67 focused projection and admission tests plus Ruff PASS |
 | 9 | Full regression and exact-candidate seal | Frozen baseline passed 4,178 backend and 825 frontend tests | Successor focused and complete regressions, migration graph, build, authenticated browser receipt, and independent reviewer reproduction | PENDING |
 
 ## Coordinated source-reconciliation findings
@@ -66,6 +67,16 @@ not duplicate or preempt the source owner.
 
 ## Successor progress
 
+- QBO projection successor `16e00072cc5f3f7fca03582d752d919ed00bdf2a`
+  projects no raw row until its bounded
+  envelope body, digest, native identity, snapshot, realm, currency and
+  authoritative transaction date are verified. Duplicate identities, count
+  drift, post-cutoff transactions, missing/negative invoice balances and
+  truncated families fail closed or make the affected aggregate unavailable.
+  The archived A/R controls remain exact fixed evidence rather than caller-
+  supplied substitutes. Sixty-seven focused admission, projection and snapshot
+  policy tests plus Ruff pass. Protected packet reproduction and record-level
+  accountant decisions remain external gates.
 - Financial-report integrity successor
   `545e3654c62b91edfbe1cae286e91f6f1fc31c5d` changes both ledger cutoff and
   report checksum when monetary values, account classification, posting rule,
