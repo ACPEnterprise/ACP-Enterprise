@@ -176,6 +176,22 @@ def test_hourly_below_threshold_and_exact_minute_money() -> None:
     )
 
 
+def test_authority_effective_through_period_end_covers_the_period() -> None:
+    company_id, employee_id = uuid4(), uuid4()
+    policy_value = policy(company_id)
+    authority = compensation(
+        company_id,
+        employee_id,
+        rate=Decimal("24.00"),
+        effective_end=PERIOD_END,
+    )
+    snapshot = time_input(company_id, employee_id, 40 * 60)
+
+    result = calculate(policy_value, authority, snapshot)
+
+    assert result.gross_pay_total == Decimal("960.00")
+
+
 def test_ordinary_hourly_overtime_is_incremental_half_rate_premium() -> None:
     company_id, employee_id = uuid4(), uuid4()
     policy_value = policy(company_id)

@@ -177,7 +177,7 @@ def _covers_period(
     period: PayPeriodCalculationContext,
 ) -> bool:
     return effective_start <= period.period_start and (
-        effective_end is None or period.period_end < effective_end
+        effective_end is None or period.period_end <= effective_end
     )
 
 
