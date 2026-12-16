@@ -99,6 +99,7 @@ def test_receipt_requires_reference_and_byte_controls_for_complete_custody(
         json.dumps(
             {
                 "contract": "hcp-approved-media-get-references/v1",
+                "company_id": "company-1",
                 "expected_reference_count": 1,
                 "expected_declared_bytes": len(body),
                 "attachments": [
@@ -166,6 +167,26 @@ def test_receipt_requires_reference_and_byte_controls_for_complete_custody(
     assert receipt["custody"]["reference_count_reconciled"] is True
     assert receipt["custody"]["declared_bytes_reconciled"] is True
     assert receipt["custody"]["custody_complete"] is True
+    custody = json.loads((output / "attachment-custody-manifest.json").read_text())
+    assert custody["contract"] == "hcp-attachment-custody-manifest/v1"
+    assert custody["company_id"] == "company-1"
+    assert custody["custody_complete"] is True
+    assert custody["expected_reference_count"] == 1
+    assert custody["expected_declared_bytes"] == len(body)
+    assert custody["plan_digest"] == receipt["plan_digest"]
+    assert custody["attachments"] == [{
+        "artifact": evidence.artifact_name,
+        "content_sha256": evidence.content_sha256,
+        "customer_id": "customer-1",
+        "file_name": "photo.jpg",
+        "file_type": "image/jpeg",
+        "job_id": "job-1",
+        "size_bytes": evidence.size_bytes,
+        "source_id": identifier,
+        "source_updated_at": "2026-01-01T00:00:00Z",
+        "status": "RECOVERED",
+    }]
+    assert (output / "attachment-custody-manifest.json").stat().st_mode & 0o777 == 0o600
 
 
 def test_missing_controls_cannot_claim_complete_custody(
@@ -241,6 +262,8 @@ def test_missing_controls_cannot_claim_complete_custody(
     receipt = json.loads((output / "recovery-receipt.json").read_text())
     assert receipt["counts"]["recovered"] == 1
     assert receipt["custody"]["custody_complete"] is False
+    custody = json.loads((output / "attachment-custody-manifest.json").read_text())
+    assert custody["custody_complete"] is False
 
 
 def test_unavailable_orphan_checkpoint_body_blocks_complete_custody(

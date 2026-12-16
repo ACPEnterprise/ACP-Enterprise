@@ -32,7 +32,7 @@ from .hcp_customer_source_history import (
     HcpCustomerSourceHistoryError,
     project_customer_source_history,
     search_customer_source_history,
-    verified_attachment_path,
+    verified_source_attachment,
 )
 from .product_projection import build_migration_product_projection
 
@@ -319,30 +319,17 @@ async def hcp_source_history_attachment(
     except (OSError, ValueError, TypeError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
     custody = Path(settings.hcp_historical_attachment_root).resolve()
-    manifest_path = custody / "attachment-custody-manifest.json"
-    if not manifest_path.is_file():
-        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
     try:
-        manifest = json.loads(manifest_path.read_bytes())
-        item = next(
-            (
-                row
-                for row in manifest.get("attachments", [])
-                if isinstance(row, dict) and row.get("source_id") == attachment_id
-            ),
-            None,
+        verified = verified_source_attachment(
+            source_root,
+            custody,
+            attachment_id=attachment_id,
+            expected_company_id=str(context.company.id),
         )
-        conflicts = {
-            str(row.get("attachment_id"))
-            for row in manifest.get("conflicts", [])
-            if isinstance(row, dict) and row.get("attachment_id")
-        }
-        if not item or attachment_id in conflicts:
+        if verified is None:
             return _history_unavailable()
-        body = verified_attachment_path(custody, item)
-        if body is None:
-            return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
-    except (OSError, ValueError, TypeError):
+        item, body = verified
+    except (HcpCustomerSourceHistoryError, OSError, ValueError, TypeError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
     return FileResponse(
         body,

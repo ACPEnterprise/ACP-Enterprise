@@ -7,6 +7,7 @@ from app.operational_migration.hcp_customer_source_history import (
     HcpCustomerSourceHistoryError,
     project_customer_source_history,
     search_customer_source_history,
+    verified_source_attachment,
 )
 
 
@@ -514,6 +515,107 @@ def test_holds_attachment_when_body_no_longer_matches_custody(
     attachment = result["jobs"][0]["attachments"][0]
     assert attachment["body_available"] is False
     assert attachment["view_url"] is None
+
+
+def test_attachment_display_and_serve_share_exact_custody_relationship(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    _bind_company(root)
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    body = b"verified"
+    (custody / "body.bin").write_bytes(body)
+    manifest = {
+        "company_id": "company-1",
+        "attachments": [{
+            "source_id": "attachment-1", "job_id": "job-1",
+            "customer_id": "customer-1", "artifact": "body.bin",
+            "status": "RECOVERED", "size_bytes": len(body),
+            "content_sha256": hashlib.sha256(body).hexdigest(),
+        }],
+        "conflicts": [],
+    }
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+
+    history = project_customer_source_history(
+        root,
+        source_customer_id="customer-1",
+        attachment_root=custody,
+        expected_company_id="company-1",
+    )
+    displayed = history["jobs"][0]["attachments"][0]
+    served = verified_source_attachment(
+        root,
+        custody,
+        attachment_id="attachment-1",
+        expected_company_id="company-1",
+    )
+
+    assert displayed["body_available"] is True
+    assert served is not None
+    assert served[0]["content_sha256"] == displayed["content_sha256"]
+    assert served[1].read_bytes() == body
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "duplicate", "wrong_job", "wrong_customer", "wrong_company",
+        "source_conflict", "symlink",
+    ],
+)
+def test_attachment_custody_ambiguity_never_serves(
+    tmp_path: Path, mutation: str
+) -> None:
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    _bind_company(root)
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    body = b"verified"
+    (custody / "body.bin").write_bytes(body)
+    item = {
+        "source_id": "attachment-1", "job_id": "job-1",
+        "customer_id": "customer-1", "artifact": "body.bin",
+        "status": "RECOVERED", "size_bytes": len(body),
+        "content_sha256": hashlib.sha256(body).hexdigest(),
+    }
+    rows = [item]
+    company_id = "company-1"
+    if mutation == "duplicate":
+        rows.append({**item, "job_id": "job-other"})
+    elif mutation == "wrong_job":
+        item["job_id"] = "missing-job"
+    elif mutation == "wrong_customer":
+        item["customer_id"] = "customer-other"
+    elif mutation == "wrong_company":
+        company_id = "other-company"
+    elif mutation == "source_conflict":
+        (root / "attachment-custody-manifest.json").write_text(json.dumps({
+            "company_id": "company-1",
+            "attachments": [{**item, "content_sha256": "f" * 64}],
+            "conflicts": [],
+        }))
+    else:
+        (custody / "body-link.bin").symlink_to(custody / "body.bin")
+        item["artifact"] = "body-link.bin"
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps({
+        "company_id": company_id, "attachments": rows, "conflicts": [],
+    }))
+
+    if mutation == "wrong_company":
+        with pytest.raises(HcpCustomerSourceHistoryError, match="company_mismatch"):
+            verified_source_attachment(
+                root, custody, attachment_id="attachment-1",
+                expected_company_id="company-1",
+            )
+    else:
+        assert verified_source_attachment(
+            root, custody, attachment_id="attachment-1",
+            expected_company_id="company-1",
+        ) is None
 
 
 def test_relationship_appointment_manifest_binds_retry_bytes_to_job(tmp_path: Path) -> None:

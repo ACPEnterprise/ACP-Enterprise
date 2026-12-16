@@ -266,6 +266,72 @@ def _manifest_controls(value: object) -> tuple[int | None, int | None]:
     return expected_count, expected_bytes
 
 
+def _custody_manifest(
+    reference_manifest: object,
+    references: tuple[AttachmentReference, ...],
+    recovered: tuple[RecoveredMedia, ...],
+    *,
+    plan_digest: str,
+    reference_manifest_sha256: str,
+) -> dict[str, object]:
+    """Convert verified recovery evidence into the product custody contract."""
+    if not isinstance(reference_manifest, dict):
+        raise TypeError("reference manifest must be an object")
+    company_id = reference_manifest.get("company_id")
+    if company_id is not None and (
+        not isinstance(company_id, str) or not company_id.strip()
+    ):
+        raise ValueError("reference manifest company identity is invalid")
+    references_by_id = {row.source_attachment_id: row for row in references}
+    recovered_by_id = {row.source_attachment_id: row for row in recovered}
+    expected_reference_count, expected_declared_bytes = _manifest_controls(
+        reference_manifest
+    )
+    attachments: list[dict[str, object]] = []
+    for source_id in sorted(set(references_by_id) & set(recovered_by_id)):
+        reference = references_by_id[source_id]
+        body = recovered_by_id[source_id]
+        attachments.append(
+            {
+                "artifact": body.artifact_name,
+                "content_sha256": body.content_sha256,
+                "customer_id": reference.source_customer_id,
+                "file_name": reference.original_file_name,
+                "file_type": reference.content_type,
+                "job_id": reference.source_job_id,
+                "size_bytes": body.size_bytes,
+                "source_id": source_id,
+                "source_updated_at": reference.source_updated_at,
+                "status": "RECOVERED",
+            }
+        )
+    recovered_bytes = sum(int(row["size_bytes"]) for row in attachments)
+    custody_complete = (
+        expected_reference_count is not None
+        and expected_declared_bytes is not None
+        and expected_reference_count == len(references) == len(attachments)
+        and expected_declared_bytes == recovered_bytes
+    )
+    canonical = {
+        "attachments": attachments,
+        "company_id": company_id,
+        "conflicts": [],
+        "contract": "hcp-attachment-custody-manifest/v1",
+        "count": len(attachments),
+        "custody_complete": custody_complete,
+        "expected_declared_bytes": expected_declared_bytes,
+        "expected_reference_count": expected_reference_count,
+        "plan_digest": plan_digest,
+        "reference_count": len(references),
+        "reference_manifest_sha256": reference_manifest_sha256,
+        "total_bytes": recovered_bytes,
+    }
+    canonical["digest"] = hashlib.sha256(
+        json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return canonical
+
+
 def _download(url: str, target: Path) -> RecoveredMedia:
     digest = hashlib.sha256()
     size = 0
@@ -494,6 +560,16 @@ def main() -> int:
         json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
     _publish_receipt(args.output, receipt)
+    custody_manifest = _custody_manifest(
+        reference_manifest,
+        references,
+        recovered,
+        plan_digest=plan.plan_digest,
+        reference_manifest_sha256=hashlib.sha256(args.references.read_bytes()).hexdigest(),
+    )
+    _write_private(
+        args.output / "attachment-custody-manifest.json", custody_manifest
+    )
     print(json.dumps(receipt, sort_keys=True))
     return 0
 

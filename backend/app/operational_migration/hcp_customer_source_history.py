@@ -744,29 +744,133 @@ def _appointment_rows(
 
 
 def _attachment_rows(
-    root: Path, attachment_root: Path | None
+    root: Path,
+    attachment_root: Path | None,
+    jobs_by_id: Mapping[str, Mapping[str, Any]],
+    *,
+    expected_company_id: str | None = None,
 ) -> dict[str, tuple[dict[str, Any], ...]]:
-    manifest_path = root / "attachment-custody-manifest.json"
-    if not manifest_path.exists() and attachment_root is not None:
-        manifest_path = attachment_root / "attachment-custody-manifest.json"
-    if not manifest_path.exists():
-        return {}
-    manifest = json.loads(manifest_path.read_bytes())
-    conflicts = {
-        str(item.get("attachment_id")): item
-        for item in manifest.get("conflicts", [])
-        if isinstance(item, Mapping) and item.get("attachment_id")
-    }
-    by_job: dict[str, list[dict[str, Any]]] = {}
-    for item in manifest.get("attachments", []):
-        if not isinstance(item, Mapping) or not item.get("source_id"):
+    by_job, _ = _validated_attachment_index(
+        root,
+        attachment_root,
+        jobs_by_id,
+        expected_company_id=expected_company_id,
+    )
+    return by_job
+
+
+def _validated_attachment_index(
+    root: Path,
+    attachment_root: Path | None,
+    jobs_by_id: Mapping[str, Mapping[str, Any]],
+    *,
+    expected_company_id: str | None = None,
+) -> tuple[
+    dict[str, tuple[dict[str, Any], ...]],
+    dict[str, tuple[dict[str, Any], Path]],
+]:
+    """Build the single relationship/custody index used by display and serving."""
+    manifest_paths = [root / "attachment-custody-manifest.json"]
+    if attachment_root is not None:
+        custody_manifest = attachment_root / "attachment-custody-manifest.json"
+        if custody_manifest not in manifest_paths:
+            manifest_paths.append(custody_manifest)
+    manifests: list[Mapping[str, Any]] = []
+    custody_manifest_indexes: set[int] = set()
+    for path in manifest_paths:
+        if not path.is_file():
             continue
-        source_id = str(item["source_id"])
+        value = json.loads(path.read_bytes())
+        if not isinstance(value, Mapping):
+            raise HcpCustomerSourceHistoryError("attachment_manifest_invalid")
+        company_id = value.get("company_id")
+        is_custody_manifest = (
+            attachment_root is not None
+            and path.parent.resolve() == attachment_root.resolve()
+        )
+        if (
+            expected_company_id is not None
+            and (is_custody_manifest or company_id is not None)
+            and str(company_id) != expected_company_id
+        ):
+            raise HcpCustomerSourceHistoryError("attachment_company_mismatch")
+        manifests.append(value)
+        if is_custody_manifest:
+            custody_manifest_indexes.add(len(manifests) - 1)
+    if not manifests:
+        return {}, {}
+
+    conflicts: dict[str, dict[str, Any]] = {}
+    declarations: dict[str, list[Mapping[str, Any]]] = {}
+    custody_rows: dict[str, list[Mapping[str, Any]]] = {}
+    for manifest_index, manifest in enumerate(manifests):
+        seen_in_manifest: set[str] = set()
+        for conflict in manifest.get("conflicts", []):
+            if not isinstance(conflict, Mapping) or not conflict.get("attachment_id"):
+                continue
+            conflicts[str(conflict["attachment_id"])] = dict(conflict)
+        for item in manifest.get("attachments", []):
+            if not isinstance(item, Mapping) or not item.get("source_id"):
+                continue
+            source_id = str(item["source_id"])
+            if source_id in seen_in_manifest:
+                conflicts[source_id] = {
+                    "attachment_id": source_id,
+                    "job_id": item.get("job_id"),
+                    "reason": "duplicate_attachment_identity",
+                }
+            seen_in_manifest.add(source_id)
+            declarations.setdefault(source_id, []).append(item)
+            if manifest_index in custody_manifest_indexes:
+                custody_rows.setdefault(source_id, []).append(item)
+
+    by_job: dict[str, list[dict[str, Any]]] = {}
+    by_id: dict[str, tuple[dict[str, Any], Path]] = {}
+    for source_id, rows in declarations.items():
+        item = dict(rows[0])
+        relationship_fields = ("job_id", "customer_id", "content_sha256", "size_bytes")
+        for other in rows[1:]:
+            for field in relationship_fields:
+                left = item.get(field)
+                right = other.get(field)
+                if left is not None and right is not None and left != right:
+                    conflicts[source_id] = {
+                        "attachment_id": source_id,
+                        "job_id": item.get("job_id") or other.get("job_id"),
+                        "reason": "conflicting_attachment_declaration",
+                    }
+            for field, value in other.items():
+                if item.get(field) is None and value is not None:
+                    item[field] = value
+        job_id = item.get("job_id")
+        job = jobs_by_id.get(str(job_id)) if isinstance(job_id, str) else None
+        source_customer_id = (
+            (job.get("customer") or {}).get("id") if job is not None else None
+        )
+        if job is None or not isinstance(source_customer_id, str):
+            conflicts[source_id] = {
+                "attachment_id": source_id,
+                "job_id": job_id,
+                "reason": "attachment_source_relationship_unavailable",
+            }
+        declared_customer_id = item.get("customer_id")
+        if (
+            declared_customer_id is not None
+            and str(declared_customer_id) != str(source_customer_id)
+        ):
+            conflicts[source_id] = {
+                "attachment_id": source_id,
+                "job_id": job_id,
+                "reason": "attachment_customer_mismatch",
+            }
         conflict = conflicts.get(source_id)
+        custody_candidates = custody_rows.get(source_id, [])
+        custody_item = custody_candidates[0] if len(custody_candidates) == 1 else None
         body_available = bool(
             attachment_root
             and conflict is None
-            and verified_attachment_path(attachment_root, item) is not None
+            and custody_item is not None
+            and verified_attachment_path(attachment_root, custody_item) is not None
         )
         row = {
             "source_id": source_id,
@@ -787,9 +891,12 @@ def _attachment_rows(
                 else None
             ),
         }
-        job_id = item.get("job_id")
         if isinstance(job_id, str):
             by_job.setdefault(job_id, []).append(row)
+        if body_available and attachment_root is not None and custody_item is not None:
+            body = verified_attachment_path(attachment_root, custody_item)
+            if body is not None:
+                by_id[source_id] = (row, body)
     for conflict in conflicts.values():
         source_id = str(conflict["attachment_id"])
         if any(
@@ -813,7 +920,7 @@ def _attachment_rows(
                     "view_url": None,
                 }
             )
-    return {key: tuple(value) for key, value in by_job.items()}
+    return {key: tuple(value) for key, value in by_job.items()}, by_id
 
 
 def verified_attachment_path(
@@ -832,10 +939,47 @@ def verified_attachment_path(
     if not isinstance(size, int) or size < 0:
         return None
     root = attachment_root.resolve()
-    body = (root / artifact).resolve()
+    candidate = root / artifact
+    if candidate.is_symlink():
+        return None
+    body = candidate.resolve()
     if body.parent != root or not body.is_file() or body.stat().st_size != size:
         return None
     return body if _file_sha256(body) == digest else None
+
+
+def verified_source_attachment(
+    root: Path,
+    attachment_root: Path,
+    *,
+    attachment_id: str,
+    expected_company_id: str,
+) -> tuple[dict[str, Any], Path] | None:
+    """Resolve a body through the same tenant/relationship index used for display."""
+    manifest_path = root / "acquisition-package-manifest.json"
+    if not manifest_path.is_file():
+        manifest_path = root / "current-source-manifest.json"
+    manifest_bytes = manifest_path.read_bytes()
+    manifest = json.loads(manifest_bytes)
+    _validate_manifest_scope(manifest, expected_company_id)
+    indexes = _source_indexes(
+        str(root.resolve()),
+        hashlib.sha256(manifest_bytes).hexdigest(),
+        str(attachment_root.resolve()),
+        True,
+    )
+    jobs_by_id = {
+        key: value[0]
+        for key, value in indexes["jobs_by_id"].items()
+        if value
+    }
+    _, by_id = _validated_attachment_index(
+        root,
+        attachment_root,
+        jobs_by_id,
+        expected_company_id=expected_company_id,
+    )
+    return by_id.get(attachment_id)
 
 
 def _rows(root: Path, family: str, *, required: bool = True) -> list[dict[str, Any]]:
@@ -936,8 +1080,11 @@ def _source_indexes(
         },
         "invoices": {key: tuple(value) for key, value in invoices_by_customer.items()},
         "attachments": _attachment_rows(
-            root, Path(attachment_root_text) if attachment_root_text else None
+            root,
+            Path(attachment_root_text) if attachment_root_text else None,
+            jobs_by_id,
         ),
+        "jobs_by_id": {key: (value,) for key, value in jobs_by_id.items()},
     }
 
 
@@ -984,7 +1131,17 @@ def project_customer_source_history(
     customer = customer_rows[0]
     # Custody bodies can be removed or quarantined independently of the sealed
     # source package. Never reuse their prior availability from the source cache.
-    live_attachments = _attachment_rows(root, attachment_root)
+    indexed_jobs = {
+        key: value[0]
+        for key, value in indexes["jobs_by_id"].items()
+        if value
+    }
+    live_attachments = _attachment_rows(
+        root,
+        attachment_root,
+        indexed_jobs,
+        expected_company_id=expected_company_id,
+    )
 
     location_items = [
         {
