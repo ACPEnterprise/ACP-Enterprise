@@ -1,0 +1,331 @@
+"""Light contract tests for the disposable native Payroll executor."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from collections.abc import Mapping
+from datetime import date, datetime, timedelta, timezone
+from typing import Any
+from uuid import NAMESPACE_URL, uuid5
+
+import httpx
+import pytest
+from app.payroll.six_cycle_execution import (
+    CyclePlan,
+    ExecutionFailure,
+    HttpxAuthenticatedPayrollClient,
+    PayrollActors,
+    execute_cycle,
+    execute_six_cycles,
+)
+from app.payroll.six_cycle_qualification import QualificationFailure, qualify
+
+SHA = "8b7791d9c5ff7237423b3c242d7982e25e2e3062"
+
+
+def digest(value: object) -> str:
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+
+
+def uid(value: str) -> str:
+    return str(uuid5(NAMESPACE_URL, value))
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.value = datetime(2026, 12, 16, 12, tzinfo=timezone.utc)
+
+    def __call__(self) -> datetime:
+        self.value += timedelta(seconds=1)
+        return self.value
+
+
+class Client:
+    def __init__(self, actor_id: str, state: dict[str, Any]) -> None:
+        self.actor_id = actor_id
+        self.state = state
+
+    async def request(
+        self,
+        method: str,
+        path: str,
+        *,
+        json_body: Mapping[str, Any] | None = None,
+        query: Mapping[str, str] | None = None,
+    ) -> tuple[int, object]:
+        del query
+        self.state["calls"].append((self.actor_id, method, path))
+        if self.state.get("fail_path") == path:
+            return 409, {"detail": "synthetic forced failure"}
+        sequence = int(self.state["sequence"])
+        run_id = uid(f"run-{sequence}")
+        if path.endswith("/runs/assemble"):
+            return 200, {
+                "run_id": run_id,
+                "lifecycle": "assembled",
+                "run_digest": "a" * 64,
+            }
+        if path.endswith("/calculate"):
+            count = self.state.setdefault(f"calculate:{sequence}", 0)
+            self.state[f"calculate:{sequence}"] = count + 1
+            return 200, {
+                "run_id": run_id,
+                "status": "calculated",
+                "replayed": bool(count),
+            }
+        if path.endswith("/review/decision"):
+            return 200, {
+                "run_id": run_id,
+                "decision": "accepted",
+                "review_digest": "b" * 64,
+            }
+        if path.endswith("/review"):
+            return 200, {
+                "run_id": run_id,
+                "decision": "pending",
+                "review_digest": "c" * 64,
+            }
+        if path.endswith("/approve"):
+            return 200, {
+                "run_id": run_id,
+                "decision": "approved",
+                "review_digest": "d" * 64,
+            }
+        if path.endswith("/close"):
+            count = self.state.setdefault(f"close:{sequence}", 0)
+            self.state[f"close:{sequence}"] = count + 1
+            return 200, {
+                "run_id": run_id,
+                "status": "closed_payroll_authority",
+                "close_receipt": "e" * 64,
+                "replayed": bool(count),
+                "accounting_posted": False,
+                "payment_execution": "not_performed",
+                "tax_filing": "not_performed",
+            }
+        if path.endswith("/paper-checks") and method == "POST":
+            assert json_body is not None
+            return 200, {
+                "check_id": f"check-{sequence}-{json_body['employee_id']}",
+                "lifecycle": "issued",
+                "replayed": False,
+                "amount": "800.00",
+                "execution": "not_performed",
+            }
+        if path == "/api/v1/payroll/pay-statements":
+            return 200, [
+                {
+                    "id": f"statement-{sequence}-a",
+                    "employee_id": uid(f"employee-{sequence}-a"),
+                    "pay_period_id": uid(f"period-{sequence}"),
+                    "lifecycle": "issued",
+                    "digest": "f" * 64,
+                },
+                {
+                    "id": f"statement-{sequence}-b",
+                    "employee_id": uid(f"employee-{sequence}-b"),
+                    "pay_period_id": uid(f"period-{sequence}"),
+                    "lifecycle": "issued",
+                    "digest": "1" * 64,
+                },
+            ]
+        raise AssertionError(f"unexpected request {method} {path}")
+
+
+class Probe:
+    async def observe(self, control: str, *, run_id: str, cycle: int) -> dict[str, Any]:
+        return {
+            "control": control,
+            "run_id": run_id,
+            "cycle": cycle,
+            "observed_result": "verified",
+        }
+
+    async def accounting(
+        self, *, run_id: str, cycle: int, cutoff_at: datetime
+    ) -> dict[str, Any]:
+        source: dict[str, Any] = {
+            "source": "native_payroll_accounting_control",
+            "run_id": run_id,
+            "cutoff_at": cutoff_at.isoformat(),
+            "payroll_gross": "2000.00",
+            "payroll_net": "1600.00",
+            "total_debits": "2200.00",
+            "total_credits": "2200.00",
+        }
+        source["evidence_digest"] = digest(source)
+        return {
+            "cycle": cycle,
+            "run_id": run_id,
+            "employees": [
+                {
+                    "employee_evidence_id": uid(f"employee-{cycle}-a"),
+                    "gross": "1000.00",
+                    "net": "800.00",
+                    "variance": "0.00",
+                },
+                {
+                    "employee_evidence_id": uid(f"employee-{cycle}-b"),
+                    "gross": "1000.00",
+                    "net": "800.00",
+                    "variance": "0.00",
+                },
+            ],
+            "company_gross": "2000.00",
+            "company_net": "1600.00",
+            "accounting_variance": "0.00",
+            "accounting_source_receipt": source,
+        }
+
+    async def historical_reconciliation(
+        self, *, run_id: str, cycle: int
+    ) -> dict[str, Any]:
+        return {"run_id": run_id, "cycle": cycle, "source_backed_variance": "0.00"}
+
+
+def plan(sequence: int) -> CyclePlan:
+    start = date(2026, 10, 5) + timedelta(days=(sequence - 1) * 7)
+    return CyclePlan(
+        sequence=sequence,
+        pay_period_id=uid(f"period-{sequence}"),
+        period_start=start,
+        period_end=start + timedelta(days=6),
+        pay_date=start + timedelta(days=9),
+        employee_ids=(
+            uid(f"employee-{sequence}-a"),
+            uid(f"employee-{sequence}-b"),
+        ),
+    )
+
+
+def actors(state: dict[str, Any]) -> PayrollActors:
+    return PayrollActors(
+        Client("operator", state), Client("reviewer", state), Client("approver", state)
+    )
+
+
+@pytest.mark.asyncio
+async def test_executor_drives_real_role_separated_native_sequence_and_emits_compatible_raw_evidence() -> (
+    None
+):
+    state: dict[str, Any] = {"sequence": 1, "calls": []}
+    result = await execute_cycle(
+        candidate_sha=SHA,
+        plan=plan(1),
+        actors=actors(state),
+        probe=Probe(),
+        clock=Clock(),
+    )
+
+    assert result["run_id"] == uid("run-1")
+    assert result["reviewer_actor_id"] == "reviewer"
+    assert result["approver_actor_id"] == "approver"
+    assert (
+        result["stages"]["close"]["evidence"]["automatic_accounting_posting"]
+        == "not_performed"
+    )
+    assert (
+        result["stages"]["paper_check"]["evidence"]["money_movement"] == "not_performed"
+    )
+    assert [call[0] for call in state["calls"] if call[2].endswith("/review")] == [
+        "reviewer"
+    ]
+    assert [call[0] for call in state["calls"] if call[2].endswith("/approve")] == [
+        "approver"
+    ]
+
+
+@pytest.mark.asyncio
+async def test_six_cycle_output_can_only_be_sealed_after_separate_independent_review() -> (
+    None
+):
+    state: dict[str, Any] = {"sequence": 1, "calls": []}
+    role_clients = actors(state)
+    cycles = []
+    for sequence in range(1, 7):
+        state["sequence"] = sequence
+        cycles.append(
+            await execute_cycle(
+                candidate_sha=SHA,
+                plan=plan(sequence),
+                actors=role_clients,
+                probe=Probe(),
+                clock=Clock(),
+            )
+        )
+    raw: dict[str, Any] = {
+        "schema": "twelvehats.payroll-six-cycle-evidence/v1",
+        "candidate_sha": SHA,
+        "cycles": cycles,
+    }
+    with pytest.raises(QualificationFailure, match="independent review"):
+        qualify(raw, expected_sha=SHA)
+
+    observation = {
+        "candidate_sha": SHA,
+        "cycle_digests": [item["cycle_digest"] for item in cycles],
+    }
+    raw["independent_review"] = {
+        "reviewer_id": "independent-reviewer",
+        "status": "PASS",
+        "observed_at": "2026-12-16T15:00:00+00:00",
+        "evidence": observation,
+        "evidence_digest": digest(observation),
+    }
+    assert qualify(raw, expected_sha=SHA)["status"] == "PASS"
+
+
+@pytest.mark.asyncio
+async def test_executor_fails_closed_on_native_error_and_actor_reuse() -> None:
+    state: dict[str, Any] = {
+        "sequence": 1,
+        "calls": [],
+        "fail_path": "/api/v1/payroll/operator/runs/assemble",
+    }
+    with pytest.raises(ExecutionFailure, match="native request failed"):
+        await execute_cycle(
+            candidate_sha=SHA, plan=plan(1), actors=actors(state), probe=Probe()
+        )
+
+    reused = Client("same-actor", {"sequence": 1, "calls": []})
+    with pytest.raises(ExecutionFailure, match="must be distinct"):
+        await execute_cycle(
+            candidate_sha=SHA,
+            plan=plan(1),
+            actors=PayrollActors(reused, reused, reused),
+            probe=Probe(),
+        )
+
+
+@pytest.mark.asyncio
+async def test_six_cycle_wrapper_rejects_incomplete_plan_before_execution() -> None:
+    state: dict[str, Any] = {"sequence": 1, "calls": []}
+    with pytest.raises(ExecutionFailure, match="exactly six"):
+        await execute_six_cycles(
+            candidate_sha=SHA, plans=[plan(1)], actors=actors(state), probe=Probe()
+        )
+    assert state["calls"] == []
+
+
+@pytest.mark.asyncio
+async def test_httpx_adapter_uses_caller_owned_auth_without_exposing_it() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["x-disposable-auth"] == "in-memory-only"
+        return httpx.Response(
+            200, json={"run_id": "native-run", "status": "calculated"}
+        )
+
+    async with httpx.AsyncClient(
+        base_url="http://qualification.invalid",
+        headers={"x-disposable-auth": "in-memory-only"},
+        transport=httpx.MockTransport(handler),
+    ) as client:
+        adapter = HttpxAuthenticatedPayrollClient(actor_id="operator", client=client)
+        status, body = await adapter.request("GET", "/native")
+
+    assert status == 200
+    assert body == {"run_id": "native-run", "status": "calculated"}
+    assert "in-memory-only" not in json.dumps(body)
