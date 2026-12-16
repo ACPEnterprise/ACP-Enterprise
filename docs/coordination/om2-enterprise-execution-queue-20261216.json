@@ -57,8 +57,10 @@
   },
   "observed_hcp_reviewer_controls": {
     "state": "SANITIZED_AGGREGATE_OBSERVATION_NOT_PROTECTED_ACCEPTANCE",
-    "reviewer_receipt_sha256": "d8813f0e06a7c43e4c2e8b623bb7537570568831bd3e9e45016e8d82f99a2984",
+    "reviewer_receipt_sha256": "fa784eea2c730d41fea078dcf7a56869554d9c1cf2656de97524c14e263be7a7",
     "relations_log_sha256": "d7ee2e7744f531e5c5c1fb4a5a491384209e2d41504ef1c4df6f22528728f2c0",
+    "visit_comparison_log_sha256": "a1a1022b74e9d6b0ce2734ba7f0a7e1f8c16d0bfe154fd52127d8712641b0ab8",
+    "financial_comparison_log_sha256": "e6e4a1c20af5db97b3e5e7a3919f27d314b45e8f4a3ec220ecf147c9b1cfab47",
     "source_comparison_log_sha256": "90d50de1c9be059b11e5a29aa0ea1d9c6271d5088e45e24717dbd6a4b013707b",
     "source_manifests": {
       "sealed": "f77e3e09457efcbf6d42137be1af43be6ad0adbea8eab2c12ca320730fd96901",
@@ -72,7 +74,10 @@
       "18 current refunds lack provider ID",
       "appointment acquisition contains 3,030 successful parents, 908 initial HTTP 400 null responses and 12 retry-exhausted HTTP 400 null responses yielding 3,219 records from 3,950 targets",
       "all 920 failed appointment hashes bind sealed jobs, but none has a control-row digest or per-request timestamp; 902 reference listed customers, 18 verified-detail customers, 858 address IDs and 62 missing address IDs",
-      "later appointment evidence contains 374 response hashes and 478 unique appointment IDs but covers zero of the 920 affected jobs"
+      "later appointment evidence contains 374 response hashes and 478 unique appointment IDs but covers zero of the 920 affected jobs",
+      "4,308 shared payment IDs retain amount, status and invoice parent; 62 new payments contribute 8,721,761 original source units, with currency and admission unresolved",
+      "12 identified refunds are unchanged; 18 unlinked refunds total 1,284,250 original source units and contain the full 500,000-unit aggregate delta, without identity, currency or admission inference",
+      "5,756 shared invoices include 15 amount changes totaling -682,300 original source units; 98 new invoices total 12,753,521 original source units, requiring record-level explanation"
     ]
   },
   "open_required_baseline_corrections": [
@@ -84,12 +89,16 @@
         "report manifest checksum does not bind ledger monetary values, account or full scope evidence",
         "empty source digests are accepted",
         "only the first line's journal header totals are validated",
-        "the same automated source evidence can be replayed under new journal and line identities"
+        "the same automated source evidence can be replayed under new journal and line identities",
+        "approval, correlation, journal type, account classification and posting-rule changes do not change the checksum",
+        "same-direction entries labeled as reversals are accepted without proving economic inverse by account"
       ],
       "required_acceptance": [
         "manifest binds debit, credit, account, branch, source identity/digest, journal and line versions for every contributing row",
         "every line has nonempty valid source evidence and consistent journal header totals",
         "automated source replay is rejected across changed journal or line identities unless explicitly governed as split or reversal",
+        "manifest binds approval, correlation, journal type, account classification and posting-rule evidence",
+        "reversals prove economic inverse by account and currency while allocations have deterministic source allocation evidence",
         "synthetic probes and repository-backed tenant/scope negatives pass on the required baseline successor"
       ]
     }

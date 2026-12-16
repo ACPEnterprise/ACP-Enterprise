@@ -14,6 +14,11 @@ application change before the required baseline
 - A contradictory journal header total on a non-first line was accepted.
 - Identical automated source evidence replayed under new Journal and Line IDs
   increased Trial Balance totals without rejection.
+- Approval identity, correlation identity, Journal type and account
+  classification changes left the checksum unchanged.
+- Reuse of the same source under a different Posting Rule version was accepted.
+- A same-direction entry labeled as a Reversal with a predecessor link was
+  accepted even though it was not the economic inverse by Account.
 
 These are synthetic projection findings, not protected database reproduction.
 They invalidate use of the current manifest checksum as proof of financial
@@ -29,6 +34,13 @@ The ledger cutoff and report checksum must bind, for every contributing line:
 - effective date, debit, credit and all per-line journal header totals;
 - source system/type/identity and nonempty evidence digest;
 - correlation, approval and reversal provenance.
+
+Changing approval/correlation identity, Journal type, account classification or
+Posting Rule version must change the checksum. The same source identity/digest
+under a different Posting Rule version is a replay unless an explicit governed
+allocation or supersession proves otherwise. A Reversal must be the economic
+inverse of its predecessor by Account and currency, not merely carry a
+`reversal_of_id`.
 
 Every line in a Journal must repeat header totals consistent with the computed
 Journal debits/credits. A repeated automated source identity/digest under new
@@ -46,3 +58,9 @@ Company/Branch isolation, authenticated rendered Trial Balance, Balance Sheet,
 Profit and Loss and General Ledger navigation, and unchanged source-to-report
 totals with exactly `$0.00` unexplained variance. Laptop Reviewer must reproduce
 the exact successor SHA before Laptop Master integration.
+
+The sanitized reviewer chain covering these probes is sealed at
+`fa784eea2c730d41fea078dcf7a56869554d9c1cf2656de97524c14e263be7a7`.
+Several legacy unit fixtures generate inconsistent per-line approval/posting
+headers; successor tests must separate fixture repair from the production
+integrity change and retain positive governed split/reversal coverage.

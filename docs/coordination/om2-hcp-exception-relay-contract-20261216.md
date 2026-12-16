@@ -7,20 +7,32 @@ record-level gates.
 
 ## Evidence boundary
 
-- reviewer receipt:
-  `1c3dd9da16f92999c508d8b2a7aedfbf5388c2896316c78d081eaae9288025d5`
+- aggregate reviewer receipt:
+  `fa784eea2c730d41fea078dcf7a56869554d9c1cf2656de97524c14e263be7a7`
 - sealed acquisition manifest:
   `f77e3e09457efcbf6d42137be1af43be6ad0adbea8eab2c12ca320730fd96901`
 - later acquisition manifest:
   `a8d7c94592e52470a288b9b30c865b2b2c112090a40b489930e937654a15d8cd`
 - sanitized relationship observation:
-  `d7ee2e7744f531e5c5f1fb4a5a491384209e2d41504ef1c4df6f22528728f2c0`
+  `d7ee2e7744f531e5c5c1fb4a5a491384209e2d41504ef1c4df6f22528728f2c0`
 - sanitized source comparison:
   `90d50de1c9be059b11e5a29aa0ea1d9c6271d5088e45e24717dbd6a4b013707b`
+- sanitized visit comparison:
+  `a1a1022b74e9d6b0ce2734ba7f0a7e1f8c16d0bfe154fd52127d8712641b0ab8`
+- sanitized financial comparison:
+  `e6e4a1c20af5db97b3e5e7a3919f27d314b45e8f4a3ec220ecf147c9b1cfab47`
 
 The reviewer receipt seals aggregate reviewer evidence, not record-level
 exceptions. It proves neither native admission nor authoritative relationship
 closure.
+
+Financial deltas are preserved only in original integer source units: 4,308
+shared Payment IDs retain amount/status/Invoice parent while 62 new Payments add
+8,721,761 units; 12 identified Refunds are unchanged while 18 unlinked Refunds
+total 1,284,250 units and contain the full 500,000-unit aggregate delta; 5,756
+shared Invoices include 15 amount changes totaling -682,300 units and 98 new
+Invoices total 12,753,521 units. These controls do not establish currency,
+classification, aggregation safety, native admission or financial posting.
 
 ## Required protected receipts
 
