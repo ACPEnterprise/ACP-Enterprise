@@ -43,6 +43,7 @@ from .application_models import (
     QboNativeReviewDecision,
     QboNativeReviewItem,
 )
+from .bill_admission import QboBillAdmissionError, qbo_bill_admission_service
 from .bounded_evidence import (
     BoundedEvidenceError,
     latest_bounded_evidence,
@@ -378,6 +379,12 @@ async def apply_qbo_native_clean_majority(
             authority=authority,
             envelopes=envelopes,
         )
+        bill_result = await qbo_bill_admission_service.admit(
+            factory,
+            context=authorization,
+            authority=authority,
+            envelopes=envelopes,
+        )
         result = await qbo_native_application_service.apply_clean_majority(
             factory,
             context=authorization,
@@ -389,6 +396,7 @@ async def apply_qbo_native_clean_majority(
         ValueError,
         BoundedEvidenceError,
         QboApplicationError,
+        QboBillAdmissionError,
         QboChartAdmissionError,
         QboVendorAdmissionError,
     ):
@@ -438,6 +446,16 @@ async def apply_qbo_native_clean_majority(
                 "held": vendor_result.held,
                 "authority_digest": vendor_result.authority_digest,
                 "bill_authority": "none",
+                "posting_authority": "none",
+                "payment_authority": "none",
+            },
+            "bill_admission": {
+                "authorized": bill_result.authorized,
+                "processed": bill_result.processed,
+                "created": bill_result.created,
+                "replayed": bill_result.replayed,
+                "held": bill_result.held,
+                "authority_digest": bill_result.authority_digest,
                 "posting_authority": "none",
                 "payment_authority": "none",
             },
