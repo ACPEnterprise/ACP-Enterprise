@@ -13,7 +13,17 @@ const apMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../auth", () => ({
+  useAuth: () => ({
+    user: { id: "owner-user" },
+    activeCompany: { id: "company-1", default_branch_id: "branch-1", branches: [{ id: "branch-1", name: "Main" }] },
+  }),
   useHasPermission: (code: string) => permissions.has(code),
+}));
+vi.mock("../features/administration/hooks", () => ({
+  useMemberships: () => ({ isPending: false, isError: false, data: [] }),
+}));
+vi.mock("../hooks/useAccountingOperations", () => ({
+  useAccountingAccounts: () => ({ isPending: false, isError: false, data: [] }),
 }));
 vi.mock("../hooks/usePayroll", () => ({
   useHistoricalPayroll: () => ({ data: undefined, isPending: false, isError: false }),
@@ -62,7 +72,20 @@ vi.mock("../hooks/useWorkdayTime", () => ({
 }));
 vi.mock("../hooks/useAccountsPayable", () => ({
   useAPAging: apMocks.aging,
-  useAPMutations: () => ({ createVendor: { mutateAsync: vi.fn(), isPending: false } }),
+  useAPVendors: () => ({ isPending: false, isError: false, data: [] }),
+  useAPMappings: () => ({ isPending: false, isError: false, data: [] }),
+  useAPBills: () => ({ isPending: false, isError: false, data: [] }),
+  useAPMutations: () => ({
+    createVendor: { mutateAsync: vi.fn(), isPending: false },
+    createMapping: { mutateAsync: vi.fn(), isPending: false },
+    createBill: { mutateAsync: vi.fn(), isPending: false },
+    submitBill: { mutateAsync: vi.fn(), isPending: false },
+    approveBill: { mutateAsync: vi.fn(), isPending: false },
+    createCredit: { mutateAsync: vi.fn(), isPending: false },
+    applyCredit: { mutateAsync: vi.fn(), isPending: false },
+    recordDisbursement: { mutateAsync: vi.fn(), isPending: false },
+    applyDisbursement: { mutateAsync: vi.fn(), isPending: false },
+  }),
 }));
 vi.mock("../components/purchasing/ProcurementMatchWorkbench", () => ({
   ProcurementMatchWorkbench: apMocks.matchWorkbench,
