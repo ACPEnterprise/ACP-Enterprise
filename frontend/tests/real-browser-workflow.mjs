@@ -22,8 +22,20 @@ const profile = mkdtempSync(join(tmpdir(), "om2b-chrome-"));
 const debuggingPort = await reserveDebugPort();
 const browserExecutable = resolveBrowserExecutable();
 const servingSha = process.env.OM2B_SERVING_SHA;
-if (!servingSha) {
-  throw new Error("OM2B_SERVING_SHA is required and must identify the code served by the runtime");
+if (!/^[0-9a-f]{40}$/.test(servingSha ?? "")) {
+  throw new Error("OM2B_SERVING_SHA must be an exact lowercase Git SHA");
+}
+const healthResponse = await fetch(new URL("/backend-health", baseUrl));
+if (!healthResponse.ok) {
+  throw new Error(`runtime health request failed with HTTP ${healthResponse.status}`);
+}
+const runtimeHealth = await healthResponse.json();
+if (
+  runtimeHealth?.status !== "healthy"
+  || runtimeHealth?.version !== servingSha
+  || runtimeHealth?.environment === "production"
+) {
+  throw new Error("runtime health does not match the authorized non-production serving SHA");
 }
 const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), {
   stdio: ["ignore", "pipe", "pipe"],
@@ -147,7 +159,7 @@ try {
         name: "account-scoped-general-ledger",
         path: `/financial-reports?report=general-ledger&account=${receipt.receivable_account_id}`,
         viewport: { width: 1440, height: 1000 },
-        expected: ["Financial Reports", "General Ledger", "Account drilldown is active", "Synthetic receivable", "$125.25"],
+        expected: ["Financial reports", "General Ledger", "Account drilldown is active", "Synthetic receivable", "USD 125.25"],
       },
       {
         name: "trial-balance",
@@ -262,6 +274,11 @@ try {
   for (const check of checks) {
     await setViewport(check.viewport);
     await navigate(check.path);
+    const expectedLocation = new URL(check.path, baseUrl);
+    const renderedLocation = await evaluate("location.pathname + location.search");
+    if (renderedLocation !== expectedLocation.pathname + expectedLocation.search) {
+      throw new Error(`${check.name} rendered unexpected scope: expected ${expectedLocation.pathname + expectedLocation.search}, received ${renderedLocation}`);
+    }
     if (check.name === "payroll-administration") {
       await eventually(async () => {
         const body = await evaluate("document.body.innerText");
@@ -356,9 +373,8 @@ try {
       }
       return text;
     }, check.name === "qbo-historical-accounting" ? 60_000 : 20_000);
-    const location = await evaluate("location.pathname + location.search");
     artifacts.push(await screenshot(`${phase}-${check.name}`));
-    results.push({ name: check.name, requested_path: check.path, rendered_path: location, expected_text: check.expected, text_length: body.length, status: "PASS" });
+    results.push({ name: check.name, requested_path: check.path, rendered_path: renderedLocation, expected_text: check.expected, text_length: body.length, status: "PASS" });
   }
   const output = {
     schema: "twelvehats.om2b.real-browser-workflow.v1",
