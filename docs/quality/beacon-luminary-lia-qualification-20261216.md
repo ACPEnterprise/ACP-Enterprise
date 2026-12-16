@@ -11,8 +11,9 @@
   `dbb6bdeab8566d6e33257732cd6b3282f16f513e`,
   `fdadd3cc58cba45d8d503332cbc34e1598e196ed`,
   `6d65e34fbb4f64a652c618c44e854c73406758c5`,
-  `4f9d2b3395e9186da472f548c3571e3fe3e04f06`
-- Final published worker head: `096896de0a6ca6369c716333d524967525f4c9d8`
+  `4f9d2b3395e9186da472f548c3571e3fe3e04f06`,
+  `d6581e76bf9f5f059e4820ce0d53a8a75783323e`
+- Final published worker head: `d6581e76bf9f5f059e4820ce0d53a8a75783323e`
 - Remote/local state at evidence refresh: `0 / 0`; worktree clean.
 - Coordination snapshot: current protected `48f3911f20f8945f0fc183844363999e6d6c9d00`;
   Laptop Master `origin/integration/laptop-master` at
@@ -83,6 +84,8 @@ Passed:
   no assertion failure occurred in those cases;
 - complete configured frontend suite: `177 files / 830 tests passed`;
 - affected frontend routing/LIA contract suite: `5 files / 39 tests passed`;
+- rendered intelligence qualification harness: `node --check` passed after
+  adding fail-closed checks for available/denied LIA navigation metadata;
 - changed-file ESLint for LIA route and voice-intent files;
 - TypeScript project build (`tsc -b`);
 - Vite production build (`2745 modules transformed`);
@@ -118,6 +121,9 @@ Not run or not passed:
 - repository-wide ESLint: not run; the affected changed-file scope passed;
 - authenticated browser campaign, PostgreSQL, Redis, Docker, and real All
   County acceptance: intentionally not launched without Reviewer admission.
+- The rendered intelligence harness has not been rerun for this successor;
+  the prior synthetic receipt remains historical and is not credited to this
+  SHA.
 
 The prior exact-SHA synthetic commercial chain remains historical evidence only:
 `7ede9b64fe7e86e79c10a0f198c1680310225f17`, receipt
