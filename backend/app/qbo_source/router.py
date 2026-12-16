@@ -85,6 +85,7 @@ from .runtime import (
 )
 from .secrets import SandboxSecretStoreError
 from .source_report import project_aged_receivables, project_profit_and_loss
+from .vendor_admission import QboVendorAdmissionError, qbo_vendor_admission_service
 
 router = APIRouter(tags=["QBO Sandbox OAuth"])
 _rate_limiter = AuthenticationRateLimiter()
@@ -371,6 +372,12 @@ async def apply_qbo_native_clean_majority(
             authority=authority,
             envelopes=envelopes,
         )
+        vendor_result = await qbo_vendor_admission_service.admit(
+            factory,
+            context=authorization,
+            authority=authority,
+            envelopes=envelopes,
+        )
         result = await qbo_native_application_service.apply_clean_majority(
             factory,
             context=authorization,
@@ -383,6 +390,7 @@ async def apply_qbo_native_clean_majority(
         BoundedEvidenceError,
         QboApplicationError,
         QboChartAdmissionError,
+        QboVendorAdmissionError,
     ):
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
@@ -421,6 +429,17 @@ async def apply_qbo_native_clean_majority(
                 "authority_digest": chart_result.authority_digest,
                 "opening_balance_authority": "none",
                 "control_assignment_authority": "none",
+            },
+            "vendor_admission": {
+                "authorized": vendor_result.authorized,
+                "processed": vendor_result.processed,
+                "created": vendor_result.created,
+                "replayed": vendor_result.replayed,
+                "held": vendor_result.held,
+                "authority_digest": vendor_result.authority_digest,
+                "bill_authority": "none",
+                "posting_authority": "none",
+                "payment_authority": "none",
             },
             "qbo_write_performed": False,
             "accounting_posting_performed": False,
