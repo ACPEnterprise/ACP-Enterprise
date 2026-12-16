@@ -28,6 +28,7 @@ from app.payroll.six_cycle_execution import (
     PayrollActors,
     execute_cycle,
     execute_six_cycles,
+    execute_six_cycles_to_evidence,
     write_raw_evidence,
 )
 from app.payroll.six_cycle_qualification import QualificationFailure, qualify
@@ -350,6 +351,27 @@ async def test_six_cycle_wrapper_rejects_incomplete_plan_before_execution() -> N
         await execute_six_cycles(
             candidate_sha=SHA, plans=[plan(1)], actors=actors(state), probe=Probe()
         )
+    assert state["calls"] == []
+
+
+@pytest.mark.asyncio
+async def test_campaign_evidence_seam_invalidates_stale_receipt_on_failure(
+    tmp_path: Path,
+) -> None:
+    evidence_path = tmp_path / "raw.json"
+    evidence_path.write_text("stale", encoding="utf-8")
+    state: dict[str, Any] = {"sequence": 1, "calls": []}
+
+    with pytest.raises(ExecutionFailure, match="exactly six"):
+        await execute_six_cycles_to_evidence(
+            candidate_sha=SHA,
+            plans=[plan(1)],
+            actors=actors(state),
+            probe=Probe(),
+            evidence_path=evidence_path,
+        )
+
+    assert not evidence_path.exists()
     assert state["calls"] == []
 
 

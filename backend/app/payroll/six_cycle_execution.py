@@ -869,3 +869,30 @@ async def execute_six_cycles(
     }
     reject_secret_material(campaign)
     return campaign
+
+
+async def execute_six_cycles_to_evidence(
+    *,
+    candidate_sha: str,
+    plans: Sequence[CyclePlan],
+    actors: PayrollActors,
+    probe: QualificationProbe,
+    evidence_path: Path,
+    clock: Clock = lambda: datetime.now(timezone.utc),
+) -> dict[str, Any]:
+    """Run one bounded campaign and persist only complete unsigned evidence.
+
+    A stale receipt is invalidated before any runtime request. The caller still
+    owns authenticated clients and probe custody; this seam never reads or
+    persists their credentials.
+    """
+    evidence_path.unlink(missing_ok=True)
+    campaign = await execute_six_cycles(
+        candidate_sha=candidate_sha,
+        plans=plans,
+        actors=actors,
+        probe=probe,
+        clock=clock,
+    )
+    write_raw_evidence(evidence_path, campaign)
+    return campaign
