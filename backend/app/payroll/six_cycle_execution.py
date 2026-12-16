@@ -1056,8 +1056,6 @@ class DisposablePayrollActorProvisioner:
                     "federal_income_tax",
                     "social_security_employee",
                     "medicare_employee",
-                    "social_security_employer",
-                    "medicare_employer",
                 ):
                     authority = await governed(
                         operator,
