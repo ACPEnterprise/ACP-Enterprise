@@ -1,7 +1,7 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-16T12:38:00-05:00",
+  "last_updated": "2026-12-16T13:05:00-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "mutable": false
@@ -89,6 +89,38 @@
       "golden_workflow_gap": "disposable tenant had no financial-report evidence and accounting state was not posted",
       "runtime_project": "acp_application_acceptance_53642",
       "runtime_work_dir": "/var/folders/x6/s88q94n97mq3nv3t1h1kdc3r0000gn/T/acp-application-acceptance.wQC4bA"
+    },
+    "security_containment": {
+      "status": "PASS_FOR_ENGINEERING_QUALIFICATION",
+      "reviewed_commit": "d65adf1e1429f1f18e2ca418a713e5506ce541e6",
+      "qualified_successor": "efceffdaa953f00042078e4a36d0a4b1317a4c1d",
+      "integrated_head": "e8e22fbe357252522fb241186511c680b8fb9d9e",
+      "evidence": "docs/evidence/security/security-containment-20261216.json",
+      "quarantine_manifests": [
+        "docs/evidence/security/quarantine-20261216-49f4936d.json",
+        "docs/evidence/security/quarantine-legacy-tracked-20261216.json"
+      ],
+      "retained_runtime": {
+        "environment": "acp_application_acceptance_53642",
+        "users_contained": 4,
+        "memberships_revoked": 4,
+        "sessions_revoked": 12,
+        "active_sessions_after": 0,
+        "valid_refresh_tokens_after": 0,
+        "login_http_status_after": 401
+      },
+      "destroyed_runtime": {
+        "environment": "acp_application_acceptance_64836",
+        "completed_scenarios_quarantined": 13,
+        "surviving_processes": 0,
+        "surviving_containers": 0,
+        "surviving_volumes": 0,
+        "surviving_networks": 0,
+        "bound_ports": 0
+      },
+      "evidence_guard": "PASS",
+      "release_secret_custody_check": "PASS",
+      "laptop_reviewer_status": "PENDING_SECURITY_ACCEPTANCE"
     }
   },
   "active_work": {
@@ -108,6 +140,7 @@
     "desktop and mobile qualification",
     "exhaustive enterprise browser coverage",
     "protected-smoke embedded Golden Workflow financial-report/accounting gap",
+    "Laptop Reviewer security acceptance of efceffdaa953f00042078e4a36d0a4b1317a4c1d",
     "independent exact-SHA review",
     "zero unexplained variance across all required matrices"
   ]
