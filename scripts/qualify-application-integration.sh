@@ -298,11 +298,18 @@ if [[ "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" == "true" ]]; then
   if [[ "${GOLDEN_WORKFLOW_COMPOSITE_CUSTOMER_PATH:-false}" == "true" ]]; then
     campaign_command+=(--composite-customer-path)
   fi
-  "$PYTHON_BIN" "$ROOT_DIR/scripts/build-golden-workflow-scenario-manifest.py" \
-    --candidate "$QUALIFICATION_CANDIDATE" \
-    --base-url "http://127.0.0.1:${published_frontend_port}" \
-    --count "${GOLDEN_WORKFLOW_SCENARIO_COUNT:-100}" \
-    --output "$campaign_manifest"
+  if [[ "${GOLDEN_WORKFLOW_SKIP_MANIFEST_BUILD:-false}" == "true" ]]; then
+    if [[ ! -s "$campaign_manifest" ]]; then
+      echo "GOLDEN_WORKFLOW_SKIP_MANIFEST_BUILD=true requires a non-empty existing manifest" >&2
+      exit 1
+    fi
+  else
+    "$PYTHON_BIN" "$ROOT_DIR/scripts/build-golden-workflow-scenario-manifest.py" \
+      --candidate "$QUALIFICATION_CANDIDATE" \
+      --base-url "http://127.0.0.1:${published_frontend_port}" \
+      --count "${GOLDEN_WORKFLOW_SCENARIO_COUNT:-100}" \
+      --output "$campaign_manifest"
+  fi
   GOLDEN_REUSE_OWNER_TOKEN=true \
   GOLDEN_OWNER_TOKEN_FILE="$SMOKE_TOKEN_FILE" \
   GOLDEN_API_SESSION_BUNDLE_FILE="$OWNER_SESSION_BUNDLE_FILE" \
