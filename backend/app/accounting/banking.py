@@ -641,6 +641,10 @@ class BankAuthorityService:
         )
         if account is None:
             raise AccountingNotFound("Bank account was not found")
+        if source_evidence.get("currency") != account.currency:
+            raise AccountingValidation(
+                "Statement currency must match the selected bank account"
+            )
         monetary_evidence = {
             "ending_balance": ending_balance,
             "book_balance": book_balance,
@@ -676,6 +680,7 @@ class BankAuthorityService:
             )
         digest_payload: dict[str, Any] = {
             "account": str(bank_account_id),
+            "account_currency": account.currency,
             "statement": statement_identity,
             "period": [period_start.isoformat(), period_end.isoformat()],
             "monetary_evidence": {

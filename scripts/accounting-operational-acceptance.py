@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import secrets
 import sys
 import urllib.error
@@ -28,6 +29,31 @@ def protected_json(path: Path) -> dict[str, object]:
     if not isinstance(value, dict):
         raise AcceptanceFailure("acceptance input must be an object")
     return value
+
+
+def require_isolated_target(base_url: str, credentials: dict[str, object]) -> None:
+    target = urllib.parse.urlparse(base_url)
+    if target.scheme not in {"http", "https"} or target.hostname not in {
+        "127.0.0.1",
+        "::1",
+        "localhost",
+    }:
+        raise AcceptanceFailure("acceptance runtime must be loopback-isolated")
+    if (
+        credentials.get("environment") != "isolated_synthetic"
+        or credentials.get("allow_financial_fixture_mutation") is not True
+        or not isinstance(credentials.get("company_id"), str)
+    ):
+        raise AcceptanceFailure("synthetic mutation authorization is incomplete")
+
+
+def write_protected_json(path: Path, value: dict[str, object]) -> None:
+    if path.exists() or path.is_symlink():
+        raise AcceptanceFailure("acceptance receipt already exists")
+    descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        json.dump(value, stream, indent=2, sort_keys=True)
+        stream.write("\n")
 
 
 def call(
@@ -233,6 +259,7 @@ def main() -> int:
     args = parser.parse_args()
     try:
         credentials = protected_json(args.credential_file)
+        require_isolated_target(args.base_url, credentials)
         owner_token = login(
             args.base_url, str(credentials["email"]), str(credentials["password"])
         )
@@ -242,6 +269,8 @@ def main() -> int:
         if len(companies) != 1 or not isinstance(companies[0].get("branches"), list):
             raise AcceptanceFailure("acceptance owner is not isolated to one company")
         company_id = str(companies[0]["id"])
+        if company_id != credentials["company_id"]:
+            raise AcceptanceFailure("authenticated company does not match authorization")
         branch_id = str(companies[0]["branches"][0]["id"])  # type: ignore[index]
         suffix = uuid4().hex[:10]
         reviewer_email = f"accounting-reviewer-{suffix}@example.test"
@@ -517,10 +546,7 @@ def main() -> int:
             "external_mutations": 0,
             "all_county_operational_acceptance": False,
         }
-        args.receipt.write_text(
-            json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8"
-        )
-        args.receipt.chmod(0o600)
+        write_protected_json(args.receipt, receipt)
         print(
             json.dumps(
                 {
