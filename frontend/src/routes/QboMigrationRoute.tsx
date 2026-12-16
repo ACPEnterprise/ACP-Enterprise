@@ -7,7 +7,7 @@ import {
   useQboApplicationLedger,
   useQboReviewQueue,
 } from "../hooks/useQboNativeApplication";
-import type { QboReviewItem } from "../api/qboNativeApplication";
+import type { QboAdmissionAuthorityInput, QboReviewItem } from "../api/qboNativeApplication";
 import { Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Spinner } from "../ui";
 
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase();
@@ -33,12 +33,30 @@ function ReviewCard({ item }: { item: QboReviewItem }) {
   </article>;
 }
 
+function AdmissionExecutionControls({
+  authority,
+  disabled,
+  loading,
+  onApply,
+}: {
+  authority: QboAdmissionAuthorityInput | null;
+  disabled: boolean;
+  loading: boolean;
+  onApply: (authority: QboAdmissionAuthorityInput) => void;
+}) {
+  const [confirmed, setConfirmed] = useState(false);
+
+  return <>
+    <label className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)}/><span>I understand this binds exact matches and quarantines conflicts. It does not write to QuickBooks, post Accounting, or move money.</span></label>
+    <Button disabled={disabled || !authority || !confirmed} loading={loading} onClick={() => { if (authority) onApply(authority); }}>Apply safe majority</Button>
+  </>;
+}
+
 export function QboMigrationRoute() {
   const canReconcile = useHasPermission("COMPANY_ACCOUNTING_RECONCILE");
   const ledger = useQboApplicationLedger(canReconcile);
   const review = useQboReviewQueue(canReconcile);
   const apply = useApplyQboSafeMajority();
-  const [confirmedAuthority, setConfirmedAuthority] = useState<string | null>(null);
   const authorityFingerprint = [
     ledger.data?.source_evidence.source_manifest_sha256,
     ledger.data?.source_evidence.bounded_snapshot_sha256,
@@ -51,8 +69,6 @@ export function QboMigrationRoute() {
     ledger.data?.source_evidence.archive_controls_sha256,
     ledger.data?.source_evidence.package_receipt_sha256,
   ].join(":");
-
-  const confirmed = confirmedAuthority === authorityFingerprint;
 
   if (!canReconcile) return <Alert variant="danger">Accounting reconciliation permission is required.</Alert>;
   if (ledger.isPending) return <Spinner label="Loading QuickBooks migration evidence" />;
@@ -98,8 +114,13 @@ export function QboMigrationRoute() {
       <div className="grid gap-3 sm:grid-cols-3"><p><strong>{dispositionTotal}</strong><br/><span className="text-sm text-content-muted">records dispositioned</span></p><p><strong>{appliedTotal}</strong><br/><span className="text-sm text-content-muted">applied or bound</span></p><p><strong>{safePercentage}%</strong><br/><span className="text-sm text-content-muted">safe majority</span></p></div>
       {ledger.data.families.length ? <div className="overflow-x-auto"><table className="min-w-[900px] w-full text-sm"><thead><tr className="text-left"><th>Source family</th><th>Total</th><th>Applied</th><th>Bound</th><th>Quarantined</th><th>Unavailable</th><th>Unsupported</th><th>Rejected</th><th>Unexplained</th><th>Safe %</th></tr></thead><tbody>{ledger.data.families.map((item) => <tr className="border-t border-stroke" key={item.source_family}><td className="py-2 font-medium">{label(item.source_family)}</td><td>{item.total_source}</td><td>{item.applied}</td><td>{item.bound}</td><td>{item.quarantined}</td><td>{item.provider_unavailable}</td><td>{item.unsupported}</td><td>{item.rejected}</td><td>{item.unexplained}</td><td>{item.safe_majority_applied_percentage}%</td></tr>)}</tbody></table></div> : <p className="text-sm text-content-muted">No application receipt exists yet. Source availability above is a preflight, not an application result.</p>}
       {ledger.data.last_execution.last_applied_at && <Alert variant="success">Durable receipt: {ledger.data.last_execution.total_dispositions} current dispositions, last recorded {new Date(ledger.data.last_execution.last_applied_at).toLocaleString()}.</Alert>}
-      <label className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" checked={confirmed} onChange={(event) => setConfirmedAuthority(event.target.checked ? authorityFingerprint : null)}/><span>I understand this binds exact matches and quarantines conflicts. It does not write to QuickBooks, post Accounting, or move money.</span></label>
-      <Button disabled={!source.available || source.native_admission_ready !== true || !admissionAuthority || !confirmed} loading={apply.isPending} onClick={() => { if (admissionAuthority) void apply.mutateAsync(admissionAuthority); }}>Apply safe majority</Button>
+      <AdmissionExecutionControls
+        key={authorityFingerprint}
+        authority={admissionAuthority}
+        disabled={!source.available || source.native_admission_ready !== true}
+        loading={apply.isPending}
+        onApply={(authority) => { void apply.mutateAsync(authority); }}
+      />
       {apply.isSuccess && <Alert variant="success">Execution receipt: {apply.data.processed} processed, {apply.data.created} new dispositions, {apply.data.replayed} exact replays. No QuickBooks write or Accounting posting occurred.</Alert>}
       {apply.isError && <Alert variant="danger">The safe-majority run failed closed. No QuickBooks write or Accounting posting occurred. Verify evidence custody and current authorization.</Alert>}
     </CardContent></Card>

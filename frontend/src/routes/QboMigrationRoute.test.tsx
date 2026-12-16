@@ -70,38 +70,48 @@ describe("QboMigrationRoute", () => {
 
   it("requires a fresh confirmation when the protected package changes", () => {
     const view = render(<QboMigrationRoute />);
-    const confirmation = screen.getByRole("checkbox");
+    let confirmation = screen.getByRole("checkbox");
     fireEvent.click(confirmation);
     expect(confirmation).toBeChecked();
 
     packageReceipt = "9".repeat(64);
     view.rerender(<QboMigrationRoute />);
 
+    confirmation = screen.getByRole("checkbox");
+    expect(confirmation).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /Apply safe majority/i })).toBeDisabled();
+
+    packageReceipt = "f".repeat(64);
+    view.rerender(<QboMigrationRoute />);
+
+    confirmation = screen.getByRole("checkbox");
     expect(confirmation).not.toBeChecked();
     expect(screen.getByRole("button", { name: /Apply safe majority/i })).toBeDisabled();
   });
 
   it("requires a fresh confirmation when a linked package artifact changes", () => {
     const view = render(<QboMigrationRoute />);
-    const confirmation = screen.getByRole("checkbox");
+    let confirmation = screen.getByRole("checkbox");
     fireEvent.click(confirmation);
     expect(confirmation).toBeChecked();
 
     admissionPlanSha = "8".repeat(64);
     view.rerender(<QboMigrationRoute />);
 
+    confirmation = screen.getByRole("checkbox");
     expect(confirmation).not.toBeChecked();
   });
 
   it("requires a fresh confirmation when family authority changes", () => {
     const view = render(<QboMigrationRoute />);
-    const confirmation = screen.getByRole("checkbox");
+    let confirmation = screen.getByRole("checkbox");
     fireEvent.click(confirmation);
     expect(confirmation).toBeChecked();
 
     familyPlanDigest = "5".repeat(64);
     view.rerender(<QboMigrationRoute />);
 
+    confirmation = screen.getByRole("checkbox");
     expect(confirmation).not.toBeChecked();
   });
 });
