@@ -120,7 +120,7 @@
       },
       "evidence_guard": "PASS",
       "release_custody_check": "PASS",
-      "laptop_reviewer_status": "PENDING_SECURITY_ACCEPTANCE"
+      "laptop_reviewer_status": "PASS"
     }
   },
   "active_work": {
