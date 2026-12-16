@@ -1,13 +1,13 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T18:53:22Z",
+  "generated_at": "2026-12-16T18:56:26Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "02a63a6718d8dcc4a3d2c68149f3467949df99da7e7ec66c147c43a42ed56bae",
+  "latest_om2_reviewer_receipt_sha256": "8a5fb3751f3cc4b10180580ef69a14a5673da0b61673f42e1bab2605e84e14d1",
   "latest_reviewer_matrix": {
     "criteria": 58,
-    "failed_controls": 7,
-    "partial": 12,
+    "failed_controls": 6,
+    "partial": 13,
     "synthetic": 23,
     "awaiting": 16,
     "state": "NOT_COMPLETE_NO_PROTECTED_OR_AUTHENTICATED_ACCEPTANCE_CLAIM"
@@ -223,9 +223,11 @@
       "assignment": "OM2A-HCP-IDENTITY-RECONCILIATION-01",
       "owner": "OM2A",
       "weight": "LIGHT",
-      "status": "PUBLISHED_PAGE_INTEGRITY_ACTIVITY_SUCCESSOR_AWAITING_INDEPENDENT_REVIEW_AND_PROTECTED_SCOPE_BINDING",
+      "status": "LOCAL_TENANT_BOUND_PAGE_SEAL_SUCCESSOR_PASS_PUBLICATION_BLOCKED_AWAITING_INDEPENDENT_REVIEW_AND_PROTECTED_SCOPE_BINDING",
       "candidate": "0c944db8c6f155a5e6683553c22fb3c14735fe8a",
-      "qualification": "Identity, parent graph, custody, bridge and deterministic propagation controls passed through 6b48be07. Published successors through 67feeaf5 preserve historical details, source-location provenance and exact financial event chains. Published 0c944db8 binds exact sealed and current source-page membership, hashes and counts before projection; prevents payment-note substring contradictions; suppresses missing-record claims when any linked payment evidence exists; and renders HCP on-my-way, started and completed timestamps with explicit absence. Twenty-four backend tests, fourteen shared-view frontend tests, Ruff, TypeScript and diff checks passed. Independent exact-successor review remains pending after receipt 02a63a6718d8dcc4a3d2c68149f3467949df99da7e7ec66c147c43a42ed56bae reopened page integrity and activity controls. Protected scope and runtime review remain pending.",
+      "local_unpublished_successor": "3a710e989daa619b43c2cb7d5bbb8a7bedd1d0b8",
+      "publication_blocker": "git push failed because github.com DNS resolution was unavailable; no unchanged retry loop was started",
+      "qualification": "Identity, parent graph, custody, bridge and deterministic propagation controls passed through 6b48be07. Published successors through 67feeaf5 preserve historical details, source-location provenance and exact financial event chains. Published 0c944db8 binds exact sealed and current source-page membership, hashes and counts before projection; prevents payment-note substring contradictions; suppresses missing-record claims when any linked payment evidence exists; and renders HCP on-my-way, started and completed timestamps with explicit absence. Twenty-four backend tests, fourteen shared-view frontend tests, Ruff, TypeScript and diff checks passed; OM2 Reviewer confirmed the published bound-page and real-package validators under receipt 8a5fb3751f3cc4b10180580ef69a14a5673da0b61673f42e1bab2605e84e14d1. Local 3a710e98 additionally requires sealed page authority for every company-bound project and search, includes the seal requirement in cache identity, and passed 26 tests, Ruff and diff checks. Independent exact-successor review plus protected scope and runtime review remain pending.",
       "dependencies": [
         "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "Laptop Master approved immutable company and branch scope binding for sealed source manifest f77e3e09457efcbf6d42137be1af43be6ad0adbea8eab2c12ca320730fd96901 and later manifest a8d7c94592e52470a288b9b30c865b2b2c112090a40b489930e937654a15d8cd; provider tenant identifiers are not substitutes for ACP company or branch identity",
