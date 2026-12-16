@@ -5,13 +5,13 @@ Date opened: 2026-12-16
 ## Current exact-candidate qualification
 
 - Published branch: `work/om2b-moab-accounting-operational-acceptance-06`.
-- Exact tested candidate: `24f4d0e78a7b8603648262c58167b3ebe9d054ff`.
-- Supported isolated PostgreSQL 16 database: all 235 migrations applied at the
-  single head `n7r9t1v3x5z7`.
+- Exact tested candidate: `e84ddcdcda59902b0a7faef95c45a9603f671a93`.
+- Supported isolated PostgreSQL 16 database: all 236 migrations applied at the
+  single head `n8t0v2x4z6b8`.
 - Combined database-backed Accounting, accounting-contract, Accounting
   migration, Accounts Payable, financial-reporting, Inventory, Invoicing,
   Payments, Purchasing, QBO-source, Banking production-configuration, and
-  operational-acceptance-harness qualification: **759 passed, 11 skipped**.
+  operational-acceptance-harness qualification: **765 passed, 11 skipped**.
   Every skip names the unavailable sealed Laptop Master QBO custody package;
   none is an application or synthetic-data waiver.
 - Exact-candidate financial UI qualification: **13 files / 77 tests passed**
