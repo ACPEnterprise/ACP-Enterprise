@@ -4,12 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { QboMigrationRoute } from "./QboMigrationRoute";
 
 let allowed = true;
+let packageReceipt = "f".repeat(64);
 const mutateAsync = vi.fn();
 const decideAsync = vi.fn();
 vi.mock("../auth", () => ({ useHasPermission: () => allowed }));
 vi.mock("../hooks/useQboNativeApplication", () => ({
   useQboApplicationLedger: () => ({ isPending: false, isError: false, data: {
-    source_evidence: { available: true, acquired_at: "2026-08-31T21:00:00Z", total_source_records: 3, source_families: [{ source_family: "invoice", total_source: 3 }], native_admission_ready: true, source_manifest_sha256: "a".repeat(64), bounded_snapshot_sha256: "1".repeat(64), admission_plan_sha256: "b".repeat(64), admission_plan_digest: "c".repeat(64), accountant_register_sha256: "d".repeat(64), accountant_register_digest: "e".repeat(64), package_receipt_sha256: "f".repeat(64) },
+    source_evidence: { available: true, acquired_at: "2026-08-31T21:00:00Z", total_source_records: 3, source_families: [{ source_family: "invoice", total_source: 3 }], native_admission_ready: true, source_manifest_sha256: "a".repeat(64), bounded_snapshot_sha256: "1".repeat(64), admission_plan_sha256: "b".repeat(64), admission_plan_digest: "c".repeat(64), accountant_register_sha256: "d".repeat(64), accountant_register_digest: "e".repeat(64), package_receipt_sha256: packageReceipt },
     families: [{ source_family: "invoice", total_source: 3, applied: 1, bound: 1, quarantined: 1, provider_unavailable: 0, unsupported: 0, rejected: 0, unexplained: 0, safe_majority_applied_percentage: 66.67 }],
     last_execution: { total_dispositions: 3, last_applied_at: "2026-09-29T10:00:00Z" }, qbo_write_performed: false, accounting_posting_performed: false,
   }}),
@@ -19,7 +20,7 @@ vi.mock("../hooks/useQboNativeApplication", () => ({
 }));
 
 describe("QboMigrationRoute", () => {
-  beforeEach(() => { allowed = true; mutateAsync.mockReset(); decideAsync.mockReset(); });
+  beforeEach(() => { allowed = true; packageReceipt = "f".repeat(64); mutateAsync.mockReset(); decideAsync.mockReset(); });
 
   it("shows truthful counts and requires explicit confirmation before application", () => {
     render(<QboMigrationRoute />);
@@ -60,5 +61,18 @@ describe("QboMigrationRoute", () => {
     allowed = false;
     render(<QboMigrationRoute />);
     expect(screen.getByText(/reconciliation permission is required/i)).toBeVisible();
+  });
+
+  it("requires a fresh confirmation when the protected package changes", () => {
+    const view = render(<QboMigrationRoute />);
+    const confirmation = screen.getByRole("checkbox");
+    fireEvent.click(confirmation);
+    expect(confirmation).toBeChecked();
+
+    packageReceipt = "9".repeat(64);
+    view.rerender(<QboMigrationRoute />);
+
+    expect(confirmation).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /Apply safe majority/i })).toBeDisabled();
   });
 });

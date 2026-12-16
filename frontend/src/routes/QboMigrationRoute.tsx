@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useHasPermission } from "../auth";
 import {
@@ -39,6 +39,15 @@ export function QboMigrationRoute() {
   const review = useQboReviewQueue(canReconcile);
   const apply = useApplyQboSafeMajority();
   const [confirmed, setConfirmed] = useState(false);
+  const authorityFingerprint = [
+    ledger.data?.source_evidence.source_manifest_sha256,
+    ledger.data?.source_evidence.bounded_snapshot_sha256,
+    ledger.data?.source_evidence.admission_plan_digest,
+    ledger.data?.source_evidence.accountant_register_digest,
+    ledger.data?.source_evidence.package_receipt_sha256,
+  ].join(":");
+
+  useEffect(() => setConfirmed(false), [authorityFingerprint]);
 
   if (!canReconcile) return <Alert variant="danger">Accounting reconciliation permission is required.</Alert>;
   if (ledger.isPending) return <Spinner label="Loading QuickBooks migration evidence" />;
