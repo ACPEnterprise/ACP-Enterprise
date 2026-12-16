@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as hooks from "../hooks/useAccountingOperations";
@@ -83,6 +84,10 @@ describe("AccountingRoute", () => {
       query([]) as never,
     );
     vi.mocked(hooks.useAccountingMutations).mockReturnValue({
+      createChart: { mutateAsync: vi.fn(), isPending: false },
+      createAccount: { mutateAsync: vi.fn(), isPending: false },
+      assignControl: { mutateAsync: vi.fn(), isPending: false },
+      createPeriod: { mutateAsync: vi.fn(), isPending: false },
       createJournal: { mutateAsync: vi.fn(), isPending: false },
       createOperation: { mutateAsync: vi.fn(), isPending: false },
       status: { mutateAsync: vi.fn(), isPending: false },
@@ -123,6 +128,59 @@ describe("AccountingRoute", () => {
     );
     expect(
       screen.getByText(/not authorized to use Accounting/i),
+    ).toBeInTheDocument();
+  });
+  it("shows setup only to period-management authority", () => {
+    const { unmount } = render(
+      <MemoryRouter>
+        <AccountingRoute />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.getByRole("heading", { name: "Accounting setup" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Source company identity")).toBeRequired();
+    expect(screen.getByLabelText("Source account identity")).toBeRequired();
+
+    unmount();
+    permissions.delete("COMPANY_ACCOUNTING_PERIOD_MANAGE");
+    render(
+      <MemoryRouter>
+        <AccountingRoute />
+      </MemoryRouter>,
+    );
+    expect(
+      screen.queryByRole("heading", { name: "Accounting setup" }),
+    ).not.toBeInTheDocument();
+  });
+  it("submits exact period dates and refreshes through the mutation contract", async () => {
+    const createPeriod = vi.fn().mockResolvedValue({ id: "period-2" });
+    vi.mocked(hooks.useAccountingMutations).mockReturnValue({
+      createChart: { mutateAsync: vi.fn(), isPending: false },
+      createAccount: { mutateAsync: vi.fn(), isPending: false },
+      assignControl: { mutateAsync: vi.fn(), isPending: false },
+      createPeriod: { mutateAsync: createPeriod, isPending: false },
+      createJournal: { mutateAsync: vi.fn(), isPending: false },
+      createOperation: { mutateAsync: vi.fn(), isPending: false },
+      status: { mutateAsync: vi.fn(), isPending: false },
+    } as never);
+    const user = userEvent.setup();
+    render(
+      <MemoryRouter>
+        <AccountingRoute />
+      </MemoryRouter>,
+    );
+    await user.type(screen.getByLabelText("Period name"), "December 2026");
+    await user.type(screen.getByLabelText("Period start date"), "2026-12-01");
+    await user.type(screen.getByLabelText("Period end date"), "2026-12-31");
+    await user.click(screen.getByRole("button", { name: "Create period" }));
+    expect(createPeriod).toHaveBeenCalledWith({
+      name: "December 2026",
+      start_date: "2026-12-01",
+      end_date: "2026-12-31",
+    });
+    expect(
+      await screen.findByText("Accounting period created."),
     ).toBeInTheDocument();
   });
   it("requires finance approval authority for prepared journals", () => {

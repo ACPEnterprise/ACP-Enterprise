@@ -12,6 +12,50 @@ export interface AccountingAccount {
   effective_from: string;
   effective_to: string | null;
 }
+export interface AccountingChart {
+  id: string;
+  company_id: string;
+  name: string;
+  currency: string;
+  accounting_basis: string;
+  source_checksum: string;
+  effective_at: string;
+  version: number;
+  is_active: boolean;
+}
+export interface AccountingChartCreate {
+  name: string;
+  currency: string;
+  accounting_basis: string;
+  source_checksum: string;
+  effective_at: string;
+}
+export interface AccountingAccountCreate {
+  chart_version_id: string;
+  code: string;
+  name: string;
+  classification: "asset" | "liability" | "equity" | "revenue" | "expense";
+  normal_balance: "debit" | "credit";
+  effective_from: string;
+  source_system: string;
+  source_company_id: string;
+  source_account_id: string;
+  source_code: string;
+  source_type: string;
+  source_subtype: string | null;
+  source_checksum: string;
+}
+export interface AccountingControlAssignmentCreate {
+  account_id: string;
+  control_role: string;
+  qualifier: string;
+  effective_from: string;
+}
+export interface AccountingPeriodCreate {
+  name: string;
+  start_date: string;
+  end_date: string;
+}
 export interface AccountingPeriod {
   id: string;
   company_id: string;
@@ -88,6 +132,20 @@ export const getAccountingDashboard = async () =>
 export const getAccountingAccounts = async () =>
   (await apiClient.get<AccountingAccount[]>("/api/v1/accounting/accounts"))
     .data;
+export const createAccountingChart = async (data: AccountingChartCreate) =>
+  (await apiClient.post<AccountingChart>("/api/v1/accounting/charts", data)).data;
+export const createAccountingAccount = async (data: AccountingAccountCreate) =>
+  (await apiClient.post<AccountingAccount>("/api/v1/accounting/accounts", data))
+    .data;
+export const assignAccountingControl = async (
+  data: AccountingControlAssignmentCreate,
+) =>
+  (
+    await apiClient.post<{ id: string }>(
+      "/api/v1/accounting/control-accounts",
+      data,
+    )
+  ).data;
 export const updateAccountingAccountStatus = async (
   id: string,
   status: "active" | "archived",
@@ -100,6 +158,9 @@ export const updateAccountingAccountStatus = async (
   ).data;
 export const getAccountingPeriods = async () =>
   (await apiClient.get<AccountingPeriod[]>("/api/v1/accounting/periods")).data;
+export const createAccountingPeriod = async (data: AccountingPeriodCreate) =>
+  (await apiClient.post<AccountingPeriod>("/api/v1/accounting/periods", data))
+    .data;
 export const getAccountingJournals = async () =>
   (await apiClient.get<AccountingJournal[]>("/api/v1/accounting/journals"))
     .data;

@@ -175,6 +175,43 @@ export function AccountingRoute() {
     b: "",
     c: "",
   });
+  const [chartSetup, setChartSetup] = useState({
+    name: "",
+    currency: "USD",
+    accounting_basis: "accrual",
+    effective_at: `${today}T00:00:00.000Z`,
+  });
+  const [accountSetup, setAccountSetup] = useState({
+    chart_version_id: "",
+    code: "",
+    name: "",
+    classification: "asset" as
+      | "asset"
+      | "liability"
+      | "equity"
+      | "revenue"
+      | "expense",
+    normal_balance: "debit" as "debit" | "credit",
+    effective_from: today,
+    source_system: "operator_import",
+    source_company_id: "",
+    source_account_id: "",
+    source_code: "",
+    source_type: "",
+    source_subtype: "",
+  });
+  const [controlSetup, setControlSetup] = useState({
+    account_id: "",
+    control_role: "",
+    qualifier: "",
+    effective_from: today,
+  });
+  const [periodSetup, setPeriodSetup] = useState({
+    name: "",
+    start_date: "",
+    end_date: "",
+  });
+  const [setupNotice, setSetupNotice] = useState("");
   const [actionError, setActionError] = useState("");
   if (!canRead)
     return (
@@ -286,6 +323,80 @@ export function AccountingRoute() {
       );
     }
   };
+  const submitChart = async (e: FormEvent) => {
+    e.preventDefault();
+    setActionError("");
+    setSetupNotice("");
+    try {
+      const created = await mutations.createChart.mutateAsync({
+        ...chartSetup,
+        source_checksum: await evidenceDigest(
+          `chart:${chartSetup.name}:${chartSetup.currency}:${chartSetup.accounting_basis}:${chartSetup.effective_at}`,
+        ),
+      });
+      setAccountSetup({ ...accountSetup, chart_version_id: created.id });
+      setSetupNotice(`Chart ${created.name} created. Add its accounts next.`);
+    } catch {
+      setActionError(
+        "Chart setup was rejected. Verify currency, basis, effective time, and existing active-chart authority.",
+      );
+    }
+  };
+  const submitAccount = async (e: FormEvent) => {
+    e.preventDefault();
+    setActionError("");
+    setSetupNotice("");
+    try {
+      await mutations.createAccount.mutateAsync({
+        ...accountSetup,
+        source_subtype: accountSetup.source_subtype || null,
+        source_checksum: await evidenceDigest(
+          `account:${accountSetup.source_system}:${accountSetup.source_company_id}:${accountSetup.source_account_id}:${accountSetup.source_code}:${accountSetup.source_type}:${accountSetup.source_subtype}`,
+        ),
+      });
+      setAccountSetup({
+        ...accountSetup,
+        code: "",
+        name: "",
+        source_account_id: "",
+        source_code: "",
+        source_type: "",
+        source_subtype: "",
+      });
+      setSetupNotice("Account created with its exact source identity.");
+    } catch {
+      setActionError(
+        "Account setup was rejected. Verify the chart, account classification, provenance, and effective date.",
+      );
+    }
+  };
+  const submitControl = async (e: FormEvent) => {
+    e.preventDefault();
+    setActionError("");
+    setSetupNotice("");
+    try {
+      await mutations.assignControl.mutateAsync(controlSetup);
+      setSetupNotice("Control-account assignment recorded.");
+    } catch {
+      setActionError(
+        "Control assignment was rejected. Verify the active account, role, qualifier, and effective date.",
+      );
+    }
+  };
+  const submitPeriod = async (e: FormEvent) => {
+    e.preventDefault();
+    setActionError("");
+    setSetupNotice("");
+    try {
+      await mutations.createPeriod.mutateAsync(periodSetup);
+      setPeriodSetup({ name: "", start_date: "", end_date: "" });
+      setSetupNotice("Accounting period created.");
+    } catch {
+      setActionError(
+        "Period setup was rejected. Verify its dates do not overlap existing periods.",
+      );
+    }
+  };
   const transition = async (
     value: AccountingJournal,
     action: "prepare" | "approve" | "post",
@@ -325,6 +436,7 @@ export function AccountingRoute() {
         </p>
       </header>
       {actionError && <Alert variant="danger">{actionError}</Alert>}
+      {setupNotice && <Alert variant="success">{setupNotice}</Alert>}
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Card>
           <CardContent>
@@ -359,6 +471,55 @@ export function AccountingRoute() {
           </CardContent>
         </Card>
       </section>
+      {canManage && (
+        <Card>
+            <CardHeader>
+              <CardTitle>Accounting setup</CardTitle>
+              <CardDescription>
+                Initialize the native chart, accounts, control assignments, and
+                periods with explicit source provenance. Setup never posts a
+                journal.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="grid gap-4 lg:grid-cols-2">
+              <form className="grid gap-2" onSubmit={(e) => void submitChart(e)}>
+                <strong>Create chart</strong>
+                <Input aria-label="Chart name" required value={chartSetup.name} onChange={(e) => setChartSetup({ ...chartSetup, name: e.target.value })} />
+                <Input aria-label="Chart currency" required pattern="[A-Z]{3}" value={chartSetup.currency} onChange={(e) => setChartSetup({ ...chartSetup, currency: e.target.value.toUpperCase() })} />
+                <Select aria-label="Accounting basis" value={chartSetup.accounting_basis} onChange={(e) => setChartSetup({ ...chartSetup, accounting_basis: e.target.value })}><option value="accrual">Accrual</option><option value="cash">Cash</option></Select>
+                <Input aria-label="Chart effective date" type="date" required value={chartSetup.effective_at.slice(0, 10)} onChange={(e) => setChartSetup({ ...chartSetup, effective_at: `${e.target.value}T00:00:00.000Z` })} />
+                <Button type="submit" loading={mutations.createChart.isPending}>Create chart</Button>
+              </form>
+              <form className="grid gap-2" onSubmit={(e) => void submitPeriod(e)}>
+                <strong>Create period</strong>
+                <Input aria-label="Period name" required value={periodSetup.name} onChange={(e) => setPeriodSetup({ ...periodSetup, name: e.target.value })} />
+                <Input aria-label="Period start date" type="date" required value={periodSetup.start_date} onChange={(e) => setPeriodSetup({ ...periodSetup, start_date: e.target.value })} />
+                <Input aria-label="Period end date" type="date" required min={periodSetup.start_date || undefined} value={periodSetup.end_date} onChange={(e) => setPeriodSetup({ ...periodSetup, end_date: e.target.value })} />
+                <Button type="submit" loading={mutations.createPeriod.isPending}>Create period</Button>
+              </form>
+              <form className="grid gap-2" onSubmit={(e) => void submitAccount(e)}>
+                <strong>Create account</strong>
+                <Input aria-label="Chart version ID" required value={accountSetup.chart_version_id} onChange={(e) => setAccountSetup({ ...accountSetup, chart_version_id: e.target.value })} />
+                <div className="grid grid-cols-2 gap-2"><Input aria-label="Account code" required value={accountSetup.code} onChange={(e) => setAccountSetup({ ...accountSetup, code: e.target.value })} /><Input aria-label="Account name" required value={accountSetup.name} onChange={(e) => setAccountSetup({ ...accountSetup, name: e.target.value })} /></div>
+                <div className="grid grid-cols-2 gap-2"><Select aria-label="Account classification" value={accountSetup.classification} onChange={(e) => setAccountSetup({ ...accountSetup, classification: e.target.value as typeof accountSetup.classification })}>{["asset", "liability", "equity", "revenue", "expense"].map((value) => <option key={value} value={value}>{value}</option>)}</Select><Select aria-label="Account normal balance" value={accountSetup.normal_balance} onChange={(e) => setAccountSetup({ ...accountSetup, normal_balance: e.target.value as "debit" | "credit" })}><option value="debit">Debit</option><option value="credit">Credit</option></Select></div>
+                <Input aria-label="Account effective date" type="date" required value={accountSetup.effective_from} onChange={(e) => setAccountSetup({ ...accountSetup, effective_from: e.target.value })} />
+                <Input aria-label="Source system" required value={accountSetup.source_system} onChange={(e) => setAccountSetup({ ...accountSetup, source_system: e.target.value })} />
+                <Input aria-label="Source company identity" required value={accountSetup.source_company_id} onChange={(e) => setAccountSetup({ ...accountSetup, source_company_id: e.target.value })} />
+                <div className="grid grid-cols-2 gap-2"><Input aria-label="Source account identity" required value={accountSetup.source_account_id} onChange={(e) => setAccountSetup({ ...accountSetup, source_account_id: e.target.value })} /><Input aria-label="Source account code" required value={accountSetup.source_code} onChange={(e) => setAccountSetup({ ...accountSetup, source_code: e.target.value })} /></div>
+                <div className="grid grid-cols-2 gap-2"><Input aria-label="Source account type" required value={accountSetup.source_type} onChange={(e) => setAccountSetup({ ...accountSetup, source_type: e.target.value })} /><Input aria-label="Source account subtype" value={accountSetup.source_subtype} onChange={(e) => setAccountSetup({ ...accountSetup, source_subtype: e.target.value })} /></div>
+                <Button type="submit" loading={mutations.createAccount.isPending}>Create account</Button>
+              </form>
+              <form className="grid gap-2" onSubmit={(e) => void submitControl(e)}>
+                <strong>Assign control account</strong>
+                <Select aria-label="Control account" required value={controlSetup.account_id} onChange={(e) => setControlSetup({ ...controlSetup, account_id: e.target.value })}><option value="">Select active account</option>{activeAccounts.map((account) => <option key={account.id} value={account.id}>{account.code} · {account.name}</option>)}</Select>
+                <Input aria-label="Control role" required value={controlSetup.control_role} onChange={(e) => setControlSetup({ ...controlSetup, control_role: e.target.value })} />
+                <Input aria-label="Control qualifier" value={controlSetup.qualifier} onChange={(e) => setControlSetup({ ...controlSetup, qualifier: e.target.value })} />
+                <Input aria-label="Control effective date" type="date" required value={controlSetup.effective_from} onChange={(e) => setControlSetup({ ...controlSetup, effective_from: e.target.value })} />
+                <Button type="submit" loading={mutations.assignControl.isPending}>Assign control</Button>
+              </form>
+            </CardContent>
+        </Card>
+      )}
       <Card>
         <CardHeader>
           <CardTitle>Accounting workspaces</CardTitle>

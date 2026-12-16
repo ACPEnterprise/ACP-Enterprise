@@ -1,7 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  assignAccountingControl,
+  createAccountingAccount,
+  createAccountingChart,
   createAccountingJournal,
   createAccountingOperation,
+  createAccountingPeriod,
   getAccountingAccounts,
   getAccountingDashboard,
   getAccountingJournals,
@@ -39,6 +43,22 @@ export function useAccountingMutations() {
   const client = useQueryClient(),
     refresh = () => client.invalidateQueries({ queryKey: ["accounting"] });
   return {
+    createChart: useMutation({
+      mutationFn: createAccountingChart,
+      onSuccess: refresh,
+    }),
+    createAccount: useMutation({
+      mutationFn: createAccountingAccount,
+      onSuccess: refresh,
+    }),
+    assignControl: useMutation({
+      mutationFn: assignAccountingControl,
+      onSuccess: refresh,
+    }),
+    createPeriod: useMutation({
+      mutationFn: createAccountingPeriod,
+      onSuccess: refresh,
+    }),
     createJournal: useMutation({
       mutationFn: createAccountingJournal,
       onSuccess: refresh,
