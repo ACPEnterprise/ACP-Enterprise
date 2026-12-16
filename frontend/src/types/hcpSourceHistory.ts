@@ -238,6 +238,16 @@ export type HcpCustomerSourceHistory = {
     }>;
     authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY";
   }>;
+  earlier_invoice_versions?: Array<{
+    source_id: string;
+    source_job_id: string;
+    source_customer_id: string;
+    source_cutoff: string;
+    original_source_manifest_sha256: string;
+    source_body_sha256: string;
+    disposition: "EARLIER_CHANGED_VERSION" | "HELD_PARENT_CHANGED";
+    invoice?: HcpCustomerSourceHistory["invoices"][number];
+  }>;
   invoices: Array<{
     source_id: string;
     source_job_id: string;

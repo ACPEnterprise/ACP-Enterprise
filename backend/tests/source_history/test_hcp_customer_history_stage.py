@@ -50,11 +50,31 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         },
     )
     job_page = put(old / "raw/jobs/page-0001.json", {"jobs": jobs})
+    invoice_page = put(
+        old / "raw/invoices/page-0001.json",
+        {
+            "invoices": [
+                {
+                    "id": "invoice",
+                    "job_id": "one",
+                    "amount": 300,
+                    "due_amount": 0,
+                    "payments": [
+                        {"id": "receipt", "status": "succeeded", "amount": 300}
+                    ],
+                    "items": [{"id": "line", "amount": 300}],
+                }
+            ]
+        },
+    )
     collection = put(
         old / "collection-manifest.json",
         {
             "acquisition_completed_at": "2026-01-01T00:00:00Z",
-            "collections": {"jobs": {"page_sha256s": [job_page]}},
+            "collections": {
+                "invoices": {"page_sha256s": [invoice_page]},
+                "jobs": {"page_sha256s": [job_page]},
+            },
         },
     )
     artifacts = []
@@ -148,6 +168,8 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "invoices": 1,
             "jobs": 3,
             "earlier_jobs": 3,
+            "earlier_invoices": 1,
+            "changed_invoices": 1,
             "earlier_customers": 1,
             "current_visit_parents": 1,
             "earlier_visit_parents": 1,
@@ -193,6 +215,11 @@ def test_stage_replays_earlier_records_and_keeps_failure_separate(
     known = project_customer_source_history(
         out, source_customer_id="known", expected_company_id=company
     )
+    (version,) = known["earlier_invoice_versions"]
+    assert version["disposition"] == "EARLIER_CHANGED_VERSION"
+    assert version["invoice"]["amount_cents"] == 300
+    assert version["invoice"]["payments"][0]["source_id"] == "receipt"
+    assert len(known["invoices"]) == 1 and not known["invoices"][0]["payments"]
     assert known["appointments"][0]["source_id"] == "current"
     assert known["earlier_appointment_versions"][0]["source_id"] == "prior"
     assert known["held_appointment_attempts"][0]["source_job_id"] == "three"
@@ -275,3 +302,40 @@ def test_cli_requires_scoped_fresh_output_and_matching_application(
     with pytest.raises(ValueError, match="fresh output"):
         stage.main()
     assert out.stat().st_mode & 0o777 == 0o700
+
+
+def test_reassigned_invoice_withholds_earlier_payment(tmp_path, inputs, monkeypatch):
+    old, current, authority = inputs
+    page = current / "raw/jobs/page-0001.json"
+    data = json.loads(page.read_bytes())
+    data["jobs"][0]["customer"] = {"id": "absent"}
+    manifest = current / "current-source-manifest.json"
+    latest = json.loads(manifest.read_bytes())
+    latest["families"]["jobs"]["pages"][0]["sha256"] = put(page, data)
+    monkeypatch.setattr(stage, "CURRENT", put(manifest, latest))
+    stage.EXPECTED["held_invoice_parents"] = stage.EXPECTED.pop("changed_invoices")
+    out = tmp_path / "projection"
+    stage.stage(old, current, out, authority)
+
+    def read(owner):
+        return project_customer_source_history(
+            out, source_customer_id=owner, expected_company_id=authority["company_id"]
+        )
+
+    (held,) = read("known")["earlier_invoice_versions"]
+    assert held["disposition"] == "HELD_PARENT_CHANGED" and "invoice" not in held
+    assert not read("absent")["earlier_invoice_versions"]
+    assert "receipt" not in json.dumps(read("absent")["invoices"])
+
+
+def test_earlier_invoice_tamper(tmp_path, inputs):
+    old, current, authority = inputs
+    out = tmp_path / "projection"
+    stage.stage(old, current, out, authority)
+    next((out / "raw/earlier-invoices").glob("*.json")).write_text("{}")
+    with pytest.raises(
+        HcpCustomerSourceHistoryError, match="earlier_invoice_evidence_mismatch"
+    ):
+        project_customer_source_history(
+            out, source_customer_id="known", expected_company_id=authority["company_id"]
+        )

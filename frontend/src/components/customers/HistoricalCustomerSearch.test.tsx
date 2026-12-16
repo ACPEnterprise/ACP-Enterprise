@@ -88,6 +88,11 @@ describe("HistoricalCustomerSearch", () => {
       isError: false,
       data: sourceId ? {
         source_customer_id: sourceId,
+        earlier_invoice_versions: [
+          { source_id: "invoice-1", source_job_id: "job-1", source_customer_id: sourceId, source_cutoff: "2025-01-01T00:00:00Z", disposition: "EARLIER_CHANGED_VERSION",
+            invoice: { source_id: "invoice-1", source_job_id: "job-1", number: "I-OLD", amount_cents: 7500, balance_cents: 1000, payments: [], refunds: [] } },
+          { source_id: "invoice-old", source_job_id: "job-other", source_customer_id: sourceId, disposition: "HELD_PARENT_CHANGED" },
+        ],
         held_appointment_attempts: [
           { source_job_id: "job-earlier", source_customer_id: sourceId, source_cutoff: "2026-01-01T00:00:00Z", http_status: 400, retry_response_sha256: "b".repeat(64) },
         ],
@@ -184,6 +189,10 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getByText(/Jan 1, 2026, 4:00 PM UTC/)).toBeVisible();
     expect(within(journey).getByText(/Jan 2, 2026, 10:00 AM UTC/)).toBeVisible();
     expect(within(journey).getByText(/Estimate E-100/)).toBeVisible();
+    const archived = within(screen.getByRole("region", { name: "Earlier invoice versions" }));
+    expect(archived.getByText("Invoice I-OLD")).toBeVisible();
+    expect(archived.getByText(/Earlier invoice held/)).toBeVisible();
+    expect(archived.queryByText(/Collectible balance/)).toBeNull();
     expect(within(journey).getByText(/Estimate E-200/)).toBeVisible();
     expect(within(journey).getByText(/1 estimate record\(s\) have missing or conflicting/)).toBeVisible();
     expect(within(journey).queryByText("PRIVATE")).not.toBeInTheDocument();

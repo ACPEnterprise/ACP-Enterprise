@@ -467,6 +467,23 @@ export function RecoveredAttachment({
   );
 }
 
+function HistoricalInvoice({ invoice, archived = false }: {
+  readonly invoice: HcpCustomerSourceHistory["invoices"][number];
+  readonly archived?: boolean;
+}) {
+  return (
+    <div className="mt-2 border-b border-stroke pb-2 last:border-b-0"><p className="text-sm"><strong>Invoice {invoice.number ?? "number unavailable"}</strong> · {dateValue(invoice.invoice_date)} · {invoiceStatus(invoice)}</p><p className="mt-1 text-sm">Invoice total {money(invoice.amount_cents)}</p><p className="mt-1 text-sm">Historical source due: {money(invoice.balance_cents)}</p>{!archived && <p className="mt-1 text-sm">Collectible balance: {collectibleBalance(invoice)}</p>}{(invoice.line_items ?? []).length > 0 && <ul className="mt-2 space-y-1 text-sm">{invoice.line_items.map((line) => <li key={line.source_evidence_identity}>{line.description ?? "Line item description unavailable"}<span className="block">Source item amount: {money(line.source_amount_cents)}</span><span className="block">Invoiced amount: {money(line.invoiced_amount_cents)}</span><span className="block">Source item total: {money(line.source_total_cents)}</span><span className="block break-all text-xs text-content-muted">Source item ID: {line.source_id ?? "source identity unavailable"} · Invoice {line.source_invoice_id} · Job {line.source_job_id}</span></li>)}</ul>}{invoice.payments.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.payments.map((payment) => <li key={payment.source_id}>Payment {payment.source_id} · {dateValue(payment.date)} · {money(payment.amount_cents)} · Source status: {payment.status} · {payment.overlap_disposition} · {payment.authority}
+                        {payment.payment_method && <span className="block">Method {payment.payment_method}</span>}
+                        {payment.surcharge_cents != null && <span className="block">Payment surcharge {money(payment.surcharge_cents)}</span>}
+                        {payment.source_note && <span className="block">Source-backed payment note: {payment.source_note.content} · {payment.source_note.authority} · This note is not transaction authority.</span>}</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No payment records in source evidence.</p>}{invoice.refunds.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.refunds.map((refund, index) => <li key={refund.source_id ?? refund.source_evidence_identity ?? `${invoice.source_id}-refund-${index}`}>Refund {refund.source_id ?? "source identity unavailable"} · {dateValue(refund.date)} · {money(refund.amount_cents)} · Source status: {refund.status} · {refund.identity_disposition} · {refund.authority} · Historical refund evidence; not an accounting posting.
+                        {refund.source_payment_id && <span className="block">Original payment {refund.source_payment_id}</span>}
+                        {refund.payment_method && <span className="block">Method {refund.payment_method}</span>}
+                        {refund.surcharge_cents != null && <span className="block">Refund surcharge {money(refund.surcharge_cents)}</span>}
+                        {refund.tip_cents != null && <span className="block">Refund tip {money(refund.tip_cents)}</span>}
+                      </li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No refund records in source evidence.</p>}</div>
+  );
+}
+
 export function HcpHistoryDetails({
   history,
   compact = false,
@@ -476,6 +493,9 @@ export function HcpHistoryDetails({
 }) {
   const jobs = [...history.jobs].sort((left, right) =>
     jobDate(right).localeCompare(jobDate(left)),
+  );
+  const priorInvoices = history.earlier_invoice_versions?.filter(
+    (version) => version.source_customer_id === history.source_customer_id,
   );
   const estimateLinks = estimateRelationships(history);
   const customerOnlyEstimates = history.estimates.filter(
@@ -582,6 +602,28 @@ export function HcpHistoryDetails({
         </div>
       )}
 
+      {!!priorInvoices?.length && (
+        <section aria-label="Earlier invoice versions" className="mt-4 rounded-lg border border-stroke p-3">
+          <h4 className="font-semibold">Earlier invoice versions</h4>
+          <p className="text-sm">These snapshots are excluded from current balances and payment counts.</p>
+          {priorInvoices.map((version) => {
+            const invoice = version.invoice;
+            const linked = version.disposition === "EARLIER_CHANGED_VERSION"
+              && invoice?.source_id === version.source_id
+              && invoice.source_job_id === version.source_job_id
+              && jobs.some((job) => job.source_id === version.source_job_id && job.source_customer_id === version.source_customer_id)
+              && history.invoices.some((row) => row.source_id === version.source_id && row.source_job_id === version.source_job_id);
+            return (
+              <article key={version.source_id} className="mt-3 text-sm">
+                <p>Invoice {version.source_id} · Job {version.source_job_id} · As of {version.source_cutoff}</p>
+                {linked && invoice
+                  ? <HistoricalInvoice invoice={invoice} archived />
+                  : <p>Earlier invoice held for job and customer verification.</p>}
+              </article>
+            );
+          })}
+        </section>
+      )}
       {customerOnlyEstimates.length > 0 && (
         <section aria-label="Customer-only historical estimates" className="mt-5 rounded-lg border border-stroke bg-surface p-3">
           <h5 className="font-medium">Other historical estimates</h5>
@@ -712,15 +754,7 @@ export function HcpHistoryDetails({
                   <summary className="cursor-pointer font-medium">Invoice and payments</summary>
                   {invoices.length ? (
                     <>
-                      {invoices.map((invoice) => <div key={invoice.source_id} className="mt-2 border-b border-stroke pb-2 last:border-b-0"><p className="text-sm"><strong>Invoice {invoice.number ?? "number unavailable"}</strong> · {dateValue(invoice.invoice_date)} · {invoiceStatus(invoice)}</p><p className="mt-1 text-sm">Invoice total {money(invoice.amount_cents)}</p><p className="mt-1 text-sm">Historical source due: {money(invoice.balance_cents)}</p><p className="mt-1 text-sm">Collectible balance: {collectibleBalance(invoice)}</p>{(invoice.line_items ?? []).length > 0 && <ul className="mt-2 space-y-1 text-sm">{invoice.line_items.map((line) => <li key={line.source_evidence_identity}>{line.description ?? "Line item description unavailable"}<span className="block">Source item amount: {money(line.source_amount_cents)}</span><span className="block">Invoiced amount: {money(line.invoiced_amount_cents)}</span><span className="block">Source item total: {money(line.source_total_cents)}</span><span className="block break-all text-xs text-content-muted">Source item ID: {line.source_id ?? "source identity unavailable"} · Invoice {line.source_invoice_id} · Job {line.source_job_id}</span></li>)}</ul>}{invoice.payments.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.payments.map((payment) => <li key={payment.source_id}>Payment {payment.source_id} · {dateValue(payment.date)} · {money(payment.amount_cents)} · Source status: {payment.status} · {payment.overlap_disposition} · {payment.authority}
-                        {payment.payment_method && <span className="block">Method {payment.payment_method}</span>}
-                        {payment.surcharge_cents != null && <span className="block">Payment surcharge {money(payment.surcharge_cents)}</span>}
-                        {payment.source_note && <span className="block">Source-backed payment note: {payment.source_note.content} · {payment.source_note.authority} · This note is not transaction authority.</span>}</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No payment records in source evidence.</p>}{invoice.refunds.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.refunds.map((refund, index) => <li key={refund.source_id ?? refund.source_evidence_identity ?? `${invoice.source_id}-refund-${index}`}>Refund {refund.source_id ?? "source identity unavailable"} · {dateValue(refund.date)} · {money(refund.amount_cents)} · Source status: {refund.status} · {refund.identity_disposition} · {refund.authority} · Historical refund evidence; not an accounting posting.
-                        {refund.source_payment_id && <span className="block">Original payment {refund.source_payment_id}</span>}
-                        {refund.payment_method && <span className="block">Method {refund.payment_method}</span>}
-                        {refund.surcharge_cents != null && <span className="block">Refund surcharge {money(refund.surcharge_cents)}</span>}
-                        {refund.tip_cents != null && <span className="block">Refund tip {money(refund.tip_cents)}</span>}
-                      </li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No refund records in source evidence.</p>}</div>)}
+                      {invoices.map((invoice) => <HistoricalInvoice key={invoice.source_id} invoice={invoice} />)}
                       {paymentDisclosure && <p className="mt-2 rounded-md bg-status-warning/10 p-2 text-sm text-status-warning">Source note: “{paymentDisclosure}”. This note is preserved but is not counted as a payment transaction because source evidence contains no payment record.</p>}
                     </>
                   ) : <p className="mt-1 text-sm text-content-muted">No invoice is linked in source evidence.</p>}

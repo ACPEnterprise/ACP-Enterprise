@@ -34,6 +34,10 @@ EXPECTED = {
     "failed_direct": 908,
     "failed_retry": 12,
     "invoices_without_job": 154,
+    "earlier_invoices": 5756,
+    "earlier_invoices_without_job": 153,
+    "changed_invoices": 36,
+    "held_invoice_parents": 2,
 }
 
 
@@ -137,6 +141,9 @@ def stage(
     listed: set[str] = set()
     parents: set[str] = set()
     current_jobs: set[str] = set()
+    owners: dict[str, str] = {}
+    invoices: dict[str, tuple[str, str]] = {}
+    unresolved: list[dict[str, str]] = []
     for family in ("customers", "jobs", "estimates", "invoices"):
         info = latest["families"][family]
         require(
@@ -163,8 +170,21 @@ def stage(
                     providers.add(row["company_id"])
                 if family in ("jobs", "estimates"):
                     parents.add(row["customer"]["id"])
-                if family == "invoices" and row.get("job_id") not in current_jobs:
-                    counts["invoices_without_job"] += 1
+                if family == "jobs":
+                    owners[key] = row["customer"]["id"]
+                if family == "invoices":
+                    job = row["job_id"]
+                    invoices[key] = (job, sha(encode(row)))
+                    if job not in current_jobs:
+                        counts["invoices_without_job"] += 1
+                        unresolved.append(
+                            {
+                                "id": key,
+                                "job_id": job,
+                                "row_sha256": invoices[key][1],
+                                "source_manifest_sha256": CURRENT,
+                            }
+                        )
             pages.append(dict(entry, file=name))
             emit(relative, body)
         counts[family] = len(ids)
@@ -268,6 +288,53 @@ def stage(
             }
     counts["earlier_jobs"] = len(jobs)
     require(len(providers) == 1 and all(providers), "provider mismatch")
+    versions = []
+    seen_invoices: set[str] = set()
+    for n, pin in enumerate(collection["collections"]["invoices"]["page_sha256s"], 1):
+        page, _ = read(old / f"raw/invoices/page-{n:04d}.json", pin)
+        for invoice in page["invoices"]:
+            key, parent = invoice["id"], invoice["job_id"]
+            require(
+                key not in seen_invoices and key in invoices,
+                "earlier Invoice membership",
+            )
+            seen_invoices.add(key)
+            parent_job = jobs.get(sha(parent.encode()))
+            original = encode(invoice)
+            if parent_job is None:
+                counts["earlier_invoices_without_job"] += 1
+                unresolved.append(
+                    {
+                        "id": key,
+                        "job_id": parent,
+                        "row_sha256": sha(original),
+                        "source_manifest_sha256": EARLIER,
+                    }
+                )
+                continue
+            prior_customer = parent_job["source_customer_id"]
+            current_parent, current_pin = invoices[key]
+            changed_parent = (
+                current_parent != parent or owners.get(current_parent) != prior_customer
+            )
+            if not changed_parent and current_pin == sha(original):
+                continue
+            counts[
+                "held_invoice_parents" if changed_parent else "changed_invoices"
+            ] += 1
+            body_pin = emit(
+                "raw/earlier-invoices/" + sha(key.encode()) + ".json", original
+            )
+            versions.append(
+                {
+                    "id": key,
+                    "job_id": parent,
+                    "customer_id": prior_customer,
+                    "body_sha256": body_pin,
+                    "current_sha256": current_pin,
+                }
+            )
+    counts["earlier_invoices"] = len(seen_invoices)
     prior_visits, _ = read(
         old / "relationship-appointments-manifest.json",
         earlier["appointments_manifest_sha256"],
@@ -334,6 +401,21 @@ def stage(
         original_source_manifest_sha256=CURRENT,
         application_sha=authority["application_sha"],
         authority_digest=sha(encode(authority)),
+    )
+    active["earlier_invoice_index_sha256"] = emit(
+        "reconciliation/earlier-invoices.json",
+        encode(
+            {
+                **scope,
+                "contract": "hcp-earlier-invoices/v1",
+                "original_source_manifest_sha256": EARLIER,
+                "acquisition_cutoff": cutoff,
+                "entries": versions,
+            }
+        ),
+    )
+    active["unlinked_invoice_index_sha256"] = emit(
+        "reconciliation/unlinked-invoices.json", encode(unresolved)
     )
     customers = dict(
         scope,

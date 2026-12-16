@@ -628,6 +628,241 @@ def _earlier_appointment_versions(
     return earlier_by_customer, held_by_customer
 
 
+def _project_invoices(
+    invoices: tuple[dict[str, Any], ...],
+) -> tuple[list[dict[str, Any]], int, int]:
+    payment_count = 0
+    refund_count = 0
+    invoice_items = []
+    payment_evidence: dict[str, tuple[str, Mapping[str, Any]]] = {}
+    refund_evidence: dict[str, tuple[str, Mapping[str, Any]]] = {}
+    for invoice in sorted(invoices, key=lambda row: str(row.get("id"))):
+        invoice_id = str(invoice.get("id"))
+        raw_payments = invoice.get("payments")
+        payments = raw_payments if isinstance(raw_payments, list) else []
+        payment_items = []
+        for payment in payments:
+            if not isinstance(payment, Mapping):
+                continue
+            payment_id = payment.get("id")
+            if not isinstance(payment_id, str) or not payment_id:
+                raise HcpCustomerSourceHistoryError("missing_payment_identity")
+            prior_payment = payment_evidence.get(payment_id)
+            if prior_payment is not None:
+                if prior_payment != (invoice_id, payment):
+                    raise HcpCustomerSourceHistoryError(
+                        "conflicting_payment_identity"
+                    )
+                continue
+            payment_evidence[payment_id] = (invoice_id, payment)
+            payment_count += 1
+            imported_qbo = payment.get("payment_method") == "imported_from_quickbooks"
+            payment_items.append(
+                {
+                    "source_id": payment.get("id"),
+                    "source_invoice_id": invoice_id,
+                    "source_job_id": invoice.get("job_id"),
+                    "surcharge_cents": payment.get("surcharge_fee_amount"),
+                    "status": payment.get("status"),
+                    "amount_cents": payment.get("amount"),
+                    "date": payment.get("paid_at") or payment.get("created_at"),
+                    "payment_method": payment.get("payment_method"),
+                    "source_note": (
+                        {
+                            "content": payment["note"],
+                            "authority": "HCP_SOURCE_BACKED_PAYMENT_NOTE_NOT_TRANSACTION_AUTHORITY",
+                        }
+                        if isinstance(payment.get("note"), str)
+                        and payment["note"].strip()
+                        else None
+                    ),
+                    "overlap_disposition": (
+                        "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION"
+                        if imported_qbo
+                        else "HCP_ONLY_SOURCE_EVIDENCE"
+                    ),
+                    "authority": "HCP_SOURCE_BACKED_PAYMENT_EVIDENCE_NOT_ACCOUNTING_POSTING",
+                }
+            )
+        raw_refunds = invoice.get("refunds")
+        refunds = raw_refunds if isinstance(raw_refunds, list) else []
+        refund_items = []
+        for refund_index, refund in enumerate(refunds):
+            if not isinstance(refund, Mapping):
+                continue
+            refund_id = refund.get("id")
+            if isinstance(refund_id, str) and refund_id:
+                prior_refund = refund_evidence.get(refund_id)
+                if prior_refund is not None:
+                    if prior_refund != (invoice_id, refund):
+                        raise HcpCustomerSourceHistoryError(
+                            "conflicting_refund_identity"
+                        )
+                    continue
+                refund_evidence[refund_id] = (invoice_id, refund)
+            refund_count += 1
+            refund_items.append(
+                {
+                    "source_id": refund.get("id") or None,
+                    "source_invoice_id": invoice_id,
+                    "source_job_id": invoice.get("job_id"),
+                    "source_payment_id": refund.get("payment_id"),
+                    "surcharge_cents": refund.get("surcharge_fee_amount"),
+                    "tip_cents": refund.get("tip_amount"),
+                    "source_evidence_identity": hashlib.sha256(
+                        json.dumps(
+                            {
+                                "invoice_id": invoice.get("id"),
+                                "position": refund_index,
+                                "refund": refund,
+                            },
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ).encode()
+                    ).hexdigest(),
+                    "status": refund.get("status"),
+                    "amount_cents": refund.get("amount"),
+                    "date": refund.get("refunded_at"),
+                    "payment_method": refund.get("payment_method"),
+                    "identity_disposition": (
+                        "EXACT_PROVIDER_REFUND_ID"
+                        if refund.get("id")
+                        else "SOURCE_BACKED_UNLINKED_REFUND"
+                    ),
+                    "aggregation_safe": False,
+                    "authority": "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING",
+                }
+            )
+        raw_line_items = _invoice_line_rows(invoice)
+        line_items = []
+        identified_line_items: set[str] = set()
+        if isinstance(raw_line_items, list):
+            for line_index, line_item in enumerate(raw_line_items):
+                if not isinstance(line_item, Mapping):
+                    continue
+                line_id = line_item.get("id")
+                if isinstance(line_id, str) and line_id:
+                    if line_id in identified_line_items:
+                        # Identical identified duplicates were validated globally above.
+                        continue
+                    identified_line_items.add(line_id)
+                line_items.append(
+                    {
+                        "source_id": line_id if isinstance(line_id, str) and line_id else None,
+                        "source_evidence_identity": hashlib.sha256(
+                            json.dumps(
+                                {
+                                    "invoice_id": invoice_id,
+                                    "job_id": invoice.get("job_id"),
+                                    "position": line_index,
+                                    "line_item": line_item,
+                                },
+                                sort_keys=True,
+                                separators=(",", ":"),
+                            ).encode()
+                        ).hexdigest(),
+                        "source_invoice_id": invoice_id,
+                        "source_job_id": invoice.get("job_id"),
+                        "description": line_item.get("description")
+                        or line_item.get("name"),
+                        "source_amount_cents": line_item.get("amount"),
+                        "invoiced_amount_cents": line_item.get("invoiced_amount"),
+                        "source_total_cents": line_item.get("total"),
+                    }
+                )
+        invoice_items.append(
+            {
+                "source_id": invoice.get("id"),
+                "source_job_id": invoice.get("job_id"),
+                "number": invoice.get("invoice_number"),
+                "status": invoice.get("status"),
+                "amount_cents": invoice.get("amount"),
+                "balance_cents": invoice.get("due_amount"),
+                "invoice_date": invoice.get("invoice_date"),
+                "service_date": invoice.get("service_date"),
+                "line_items": line_items,
+                "payments": payment_items,
+                "refunds": refund_items,
+                "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
+            }
+        )
+
+    return invoice_items, payment_count, refund_count
+
+
+def _earlier_invoice_versions(
+    root: Path,
+    active: Mapping[str, Any],
+    jobs: Mapping[str, Mapping[str, Any]],
+    invoices: list[dict[str, Any]],
+) -> dict[str, tuple[dict[str, Any], ...]]:
+    expected = active.get("earlier_invoice_index_sha256")
+    path = root / "reconciliation/earlier-invoices.json"
+    if expected is None and not path.exists():
+        return {}
+
+    def checked(file: Path, digest: object) -> dict[str, Any]:
+        if not _valid_sha256(digest) or file.is_symlink() or not file.is_file():
+            raise HcpCustomerSourceHistoryError("earlier_invoice_evidence_invalid")
+        raw = file.read_bytes()
+        value = json.loads(raw)
+        if not isinstance(value, dict) or hashlib.sha256(raw).hexdigest() != digest:
+            raise HcpCustomerSourceHistoryError("earlier_invoice_evidence_mismatch")
+        return value
+
+    index = checked(path, expected)
+    prior = checked(root / "reconciliation/earlier-job-snapshot-index.json",
+                    active.get("earlier_job_snapshot_index_sha256"))
+    if (
+        index.get("contract") != "hcp-earlier-invoices/v1"
+        or any(index.get(key) != active.get(key) for key in ("company_id", "branch_id", "provider_company_id"))
+        or index.get("original_source_manifest_sha256") != prior["original_source_manifest_sha256"]
+        or index.get("acquisition_cutoff") != prior["earlier_acquisition_cutoff"]
+        or not isinstance(index.get("entries"), list)
+    ):
+        raise HcpCustomerSourceHistoryError("earlier_invoice_scope_mismatch")
+    owners = {row["source_job_id"]: row["source_customer_id"] for row in prior["entries"]}
+    by_id = {row["id"]: row for row in invoices}
+    seen: set[str] = set()
+    versions: dict[str, list[dict[str, Any]]] = {}
+    for entry in index["entries"]:
+        if not isinstance(entry, dict):
+            raise HcpCustomerSourceHistoryError("earlier_invoice_invalid")
+        key = entry.get("id")
+        if not isinstance(key, str) or key not in by_id or key in seen:
+            raise HcpCustomerSourceHistoryError("earlier_invoice_membership_mismatch")
+        seen.add(key)
+        name = hashlib.sha256(key.encode()).hexdigest() + ".json"
+        body = checked(root / "raw/earlier-invoices" / name, entry.get("body_sha256"))
+        current = by_id[key]
+        current_bytes = json.dumps(current, sort_keys=True, separators=(",", ":")).encode()
+        parent = body.get("job_id")
+        owner = owners.get(parent) if isinstance(parent, str) else None
+        if (
+            body.get("id") != key or not owner or entry.get("customer_id") != owner
+            or entry.get("job_id") != parent
+            or hashlib.sha256(current_bytes).hexdigest() != entry.get("current_sha256")
+        ):
+            raise HcpCustomerSourceHistoryError("earlier_invoice_parent_mismatch")
+        current_owner = (jobs.get(str(parent), {}).get("customer") or {}).get("id")
+        evidence = {
+            "source_id": key, "source_job_id": parent, "source_customer_id": owner,
+            "source_cutoff": index["acquisition_cutoff"],
+            "original_source_manifest_sha256": index["original_source_manifest_sha256"],
+            "source_body_sha256": entry["body_sha256"],
+        }
+        if current.get("job_id") != parent or owner != current_owner:
+            evidence["disposition"] = "HELD_PARENT_CHANGED"
+        elif current != body:
+            _validate_invoice_child_provenance([body], jobs)
+            evidence["disposition"] = "EARLIER_CHANGED_VERSION"
+            evidence["invoice"] = _project_invoices((body,))[0][0]
+        else:
+            raise HcpCustomerSourceHistoryError("earlier_invoice_unchanged")
+        versions.setdefault(owner, []).append(evidence)
+    return {key: tuple(values) for key, values in versions.items()}
+
+
 def _held_appointment_attempts(
     root: Path, active: Mapping[str, Any],
 ) -> dict[str, tuple[dict[str, Any], ...]]:
@@ -2047,6 +2282,7 @@ def _source_indexes(
         if isinstance(customer_id, str):
             invoices_by_customer.setdefault(customer_id, []).append(invoice)
     return {
+        "earlier_invoice_versions": _earlier_invoice_versions(root, active_manifest, jobs_by_id, invoice_rows),
         "held_appointment_attempts": held_attempts,
         "customers": {key: (value,) for key, value in customers_by_id.items()},
         "jobs": {key: tuple(value) for key, value in jobs_by_customer.items()},
@@ -2357,161 +2593,7 @@ def project_customer_source_history(
             }
         )
 
-    payment_count = 0
-    refund_count = 0
-    invoice_items = []
-    payment_evidence: dict[str, tuple[str, Mapping[str, Any]]] = {}
-    refund_evidence: dict[str, tuple[str, Mapping[str, Any]]] = {}
-    for invoice in sorted(invoices, key=lambda row: str(row.get("id"))):
-        invoice_id = str(invoice.get("id"))
-        raw_payments = invoice.get("payments")
-        payments = raw_payments if isinstance(raw_payments, list) else []
-        payment_items = []
-        for payment in payments:
-            if not isinstance(payment, Mapping):
-                continue
-            payment_id = payment.get("id")
-            if not isinstance(payment_id, str) or not payment_id:
-                raise HcpCustomerSourceHistoryError("missing_payment_identity")
-            prior_payment = payment_evidence.get(payment_id)
-            if prior_payment is not None:
-                if prior_payment != (invoice_id, payment):
-                    raise HcpCustomerSourceHistoryError(
-                        "conflicting_payment_identity"
-                    )
-                continue
-            payment_evidence[payment_id] = (invoice_id, payment)
-            payment_count += 1
-            imported_qbo = payment.get("payment_method") == "imported_from_quickbooks"
-            payment_items.append(
-                {
-                    "source_id": payment.get("id"),
-                    "source_invoice_id": invoice_id,
-                    "source_job_id": invoice.get("job_id"),
-                    "surcharge_cents": payment.get("surcharge_fee_amount"),
-                    "status": payment.get("status"),
-                    "amount_cents": payment.get("amount"),
-                    "date": payment.get("paid_at") or payment.get("created_at"),
-                    "payment_method": payment.get("payment_method"),
-                    "source_note": (
-                        {
-                            "content": payment["note"],
-                            "authority": "HCP_SOURCE_BACKED_PAYMENT_NOTE_NOT_TRANSACTION_AUTHORITY",
-                        }
-                        if isinstance(payment.get("note"), str)
-                        and payment["note"].strip()
-                        else None
-                    ),
-                    "overlap_disposition": (
-                        "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION"
-                        if imported_qbo
-                        else "HCP_ONLY_SOURCE_EVIDENCE"
-                    ),
-                    "authority": "HCP_SOURCE_BACKED_PAYMENT_EVIDENCE_NOT_ACCOUNTING_POSTING",
-                }
-            )
-        raw_refunds = invoice.get("refunds")
-        refunds = raw_refunds if isinstance(raw_refunds, list) else []
-        refund_items = []
-        for refund_index, refund in enumerate(refunds):
-            if not isinstance(refund, Mapping):
-                continue
-            refund_id = refund.get("id")
-            if isinstance(refund_id, str) and refund_id:
-                prior_refund = refund_evidence.get(refund_id)
-                if prior_refund is not None:
-                    if prior_refund != (invoice_id, refund):
-                        raise HcpCustomerSourceHistoryError(
-                            "conflicting_refund_identity"
-                        )
-                    continue
-                refund_evidence[refund_id] = (invoice_id, refund)
-            refund_count += 1
-            refund_items.append(
-                {
-                    "source_id": refund.get("id") or None,
-                    "source_invoice_id": invoice_id,
-                    "source_job_id": invoice.get("job_id"),
-                    "source_payment_id": refund.get("payment_id"),
-                    "surcharge_cents": refund.get("surcharge_fee_amount"),
-                    "tip_cents": refund.get("tip_amount"),
-                    "source_evidence_identity": hashlib.sha256(
-                        json.dumps(
-                            {
-                                "invoice_id": invoice.get("id"),
-                                "position": refund_index,
-                                "refund": refund,
-                            },
-                            sort_keys=True,
-                            separators=(",", ":"),
-                        ).encode()
-                    ).hexdigest(),
-                    "status": refund.get("status"),
-                    "amount_cents": refund.get("amount"),
-                    "date": refund.get("refunded_at"),
-                    "payment_method": refund.get("payment_method"),
-                    "identity_disposition": (
-                        "EXACT_PROVIDER_REFUND_ID"
-                        if refund.get("id")
-                        else "SOURCE_BACKED_UNLINKED_REFUND"
-                    ),
-                    "aggregation_safe": False,
-                    "authority": "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING",
-                }
-            )
-        raw_line_items = _invoice_line_rows(invoice)
-        line_items = []
-        identified_line_items: set[str] = set()
-        if isinstance(raw_line_items, list):
-            for line_index, line_item in enumerate(raw_line_items):
-                if not isinstance(line_item, Mapping):
-                    continue
-                line_id = line_item.get("id")
-                if isinstance(line_id, str) and line_id:
-                    if line_id in identified_line_items:
-                        # Identical identified duplicates were validated globally above.
-                        continue
-                    identified_line_items.add(line_id)
-                line_items.append(
-                    {
-                        "source_id": line_id if isinstance(line_id, str) and line_id else None,
-                        "source_evidence_identity": hashlib.sha256(
-                            json.dumps(
-                                {
-                                    "invoice_id": invoice_id,
-                                    "job_id": invoice.get("job_id"),
-                                    "position": line_index,
-                                    "line_item": line_item,
-                                },
-                                sort_keys=True,
-                                separators=(",", ":"),
-                            ).encode()
-                        ).hexdigest(),
-                        "source_invoice_id": invoice_id,
-                        "source_job_id": invoice.get("job_id"),
-                        "description": line_item.get("description")
-                        or line_item.get("name"),
-                        "source_amount_cents": line_item.get("amount"),
-                        "invoiced_amount_cents": line_item.get("invoiced_amount"),
-                        "source_total_cents": line_item.get("total"),
-                    }
-                )
-        invoice_items.append(
-            {
-                "source_id": invoice.get("id"),
-                "source_job_id": invoice.get("job_id"),
-                "number": invoice.get("invoice_number"),
-                "status": invoice.get("status"),
-                "amount_cents": invoice.get("amount"),
-                "balance_cents": invoice.get("due_amount"),
-                "invoice_date": invoice.get("invoice_date"),
-                "service_date": invoice.get("service_date"),
-                "line_items": line_items,
-                "payments": payment_items,
-                "refunds": refund_items,
-                "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
-            }
-        )
+    invoice_items, payment_count, refund_count = _project_invoices(invoices)
 
     return {
         "contract": CONTRACT,
@@ -2566,6 +2648,7 @@ def project_customer_source_history(
         "held_earlier_job_versions": list(held_earlier_job_versions),
         "estimates": estimate_items,
         "invoices": invoice_items,
+        "earlier_invoice_versions": list(indexes["earlier_invoice_versions"].get(source_customer_id, ())),
     }
 
 
