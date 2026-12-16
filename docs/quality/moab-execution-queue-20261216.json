@@ -7,7 +7,7 @@
     "mutable": false
   },
   "tooling_successor": {
-    "sha": "962acb45619609eca64eac8b852061b5a6c35b87",
+    "sha": "630b4bdfd09de4a56016c5bf8b62cab115933ccc",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -58,7 +58,7 @@
     },
     "payroll_six_cycle_contract_successor": {
       "status": "IMPLEMENTED_NOT_OPERATIONALLY_QUALIFIED",
-      "candidate": "962acb45619609eca64eac8b852061b5a6c35b87",
+      "candidate": "630b4bdfd09de4a56016c5bf8b62cab115933ccc",
       "contract_tests_passed": 42,
       "full_payroll_harness_tests_passed": 262,
       "database": "DISPOSABLE_LOOPBACK_POSTGRESQL_16",
@@ -140,7 +140,7 @@
       "laptop_reviewer_status": "PASS",
       "final_review_receipt": "docs/evidence/security/security-containment-final-review-20261216.json",
       "blocking_requirements": [
-        "reissue exact-SHA security successor review for 962acb45619609eca64eac8b852061b5a6c35b87"
+        "reissue exact-SHA security successor review for 630b4bdfd09de4a56016c5bf8b62cab115933ccc"
       ]
     }
   },
