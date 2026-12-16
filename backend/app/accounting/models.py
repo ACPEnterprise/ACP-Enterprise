@@ -247,14 +247,16 @@ class AccountingSourcePostingRuleVersion(Base):
         CheckConstraint(
             "source_type IN ('invoice','invoice_manual_payment',"
             "'inventory_material_issue','payroll_commission_earning_authority',"
-            "'timekeeping_job_labor','bill')",
+            "'timekeeping_job_labor','bill','vendor_credit','disbursement')",
             name="ck_accounting_source_rule_source_type",
         ),
         CheckConstraint(
             "event_type IN ('invoice.issued','invoice.manual_payment_recorded',"
             "'inventory.material_issued','payroll.commission_earning_approved',"
             "'timekeeping.job_work_clock_recorded',"
-            "'accounts_payable.bill_approved')",
+            "'accounts_payable.bill_approved',"
+            "'accounts_payable.vendor_credit_issued',"
+            "'accounts_payable.disbursement_applied')",
             name="ck_accounting_source_rule_event_type",
         ),
         CheckConstraint(
@@ -268,7 +270,11 @@ class AccountingSourcePostingRuleVersion(Base):
             "(source_type = 'timekeeping_job_labor' AND "
             "event_type = 'timekeeping.job_work_clock_recorded') OR "
             "(source_type = 'bill' AND "
-            "event_type = 'accounts_payable.bill_approved')",
+            "event_type = 'accounts_payable.bill_approved') OR "
+            "(source_type = 'vendor_credit' AND "
+            "event_type = 'accounts_payable.vendor_credit_issued') OR "
+            "(source_type = 'disbursement' AND "
+            "event_type = 'accounts_payable.disbursement_applied')",
             name="ck_accounting_source_rule_pair",
         ),
         CheckConstraint(

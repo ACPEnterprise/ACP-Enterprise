@@ -1109,6 +1109,20 @@ class AccountsPayableService:
                     actor_user_id=actor_id,
                 )
             )
+            self._event(
+                session,
+                EventType.ACCOUNTS_PAYABLE_DISBURSEMENT_APPLIED,
+                row.id,
+                company_id,
+                actor_id,
+                {
+                    "disbursement_application_id": str(row.id),
+                    "disbursement_id": str(disbursement.id),
+                    "bill_id": str(bill.id),
+                    "amount": str(amount),
+                    "currency": bill.currency,
+                },
+            )
         return row
 
     async def reverse_disbursement(

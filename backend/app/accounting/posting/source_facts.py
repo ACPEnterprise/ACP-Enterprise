@@ -22,7 +22,10 @@ from app.accounts_payable.models import (
     APSubledgerEntry,
     BillLine,
     BillRevision,
+    Disbursement,
+    DisbursementApplication,
     VendorBill,
+    VendorCredit,
 )
 from app.events.models import BusinessEvent
 from app.events.types import EventType
@@ -59,6 +62,11 @@ AP_BILL_SOURCE_TYPE = "bill"
 AP_BILL_EVENT_TYPE = EventType.ACCOUNTS_PAYABLE_BILL_APPROVED.value
 AP_BILL_COMPONENT_CONTROL = "accounts_payable_control"
 AP_BILL_MAPPING_COMPONENT_PREFIX = "expense_mapping:"
+AP_VENDOR_CREDIT_SOURCE_TYPE = "vendor_credit"
+AP_VENDOR_CREDIT_EVENT_TYPE = EventType.ACCOUNTS_PAYABLE_VENDOR_CREDIT_ISSUED.value
+AP_DISBURSEMENT_SOURCE_TYPE = "disbursement"
+AP_DISBURSEMENT_EVENT_TYPE = EventType.ACCOUNTS_PAYABLE_DISBURSEMENT_APPLIED.value
+AP_DISBURSEMENT_COMPONENT_CLEARING = "cash_disbursement_clearing"
 COMMISSION_COMPONENT = "commission"
 COMMISSION_COMPONENT_LIABILITY = "payroll_liability"
 # Descriptive aliases keep the source contract easy to consume without
@@ -216,6 +224,124 @@ def approved_bill_fact(
         currency=bill.currency,
         components=components,
         evidence_digest=revision.canonical_digest,
+    )
+
+
+def vendor_credit_fact(
+    *, credit: VendorCredit, entry: APSubledgerEntry, event: BusinessEvent
+) -> PostingFact:
+    if event.event_type != AP_VENDOR_CREDIT_EVENT_TYPE:
+        raise AccountingValidation(
+            "Credit source event is not accounts_payable.vendor_credit_issued"
+        )
+    if (
+        event.company_id != credit.company_id
+        or event.entity_type != "accounts_payable"
+        or event.entity_id != credit.id
+        or event.user_id != credit.created_by_user_id
+        or entry.company_id != credit.company_id
+        or entry.source_id != credit.id
+        or entry.actor_user_id != credit.created_by_user_id
+    ):
+        raise AccountingConflict("Vendor credit evidence is not bound to the credit")
+    if (
+        entry.entry_type != "credit"
+        or entry.currency != credit.currency
+        or entry.effective_date != credit.credit_date
+        or entry.amount != -credit.amount
+        or entry.evidence_digest != credit.source_digest
+    ):
+        raise AccountingConflict("Vendor credit subledger evidence is contradictory")
+    _require_payload_match(event.payload, "credit_id", credit.id)
+    _require_payload_match(event.payload, "amount", credit.amount)
+    amount = _decimal(credit.amount, "credit_amount")
+    if amount <= 0:
+        raise AccountingValidation("Vendor credit amount must be positive")
+    return PostingFact(
+        schema_version=FACT_SCHEMA_VERSION,
+        company_id=credit.company_id,
+        branch_id=None,
+        source_event_id=event.id,
+        source_type=AP_VENDOR_CREDIT_SOURCE_TYPE,
+        source_id=credit.id,
+        event_type=event.event_type,
+        effective_date=credit.credit_date,
+        occurred_at=event.occurred_at,
+        currency=credit.currency,
+        components={
+            AP_BILL_COMPONENT_CONTROL: amount,
+            f"{AP_BILL_MAPPING_COMPONENT_PREFIX}{credit.mapping_id}": amount,
+        },
+        evidence_digest=credit.source_digest,
+    )
+
+
+def disbursement_application_fact(
+    *,
+    application: DisbursementApplication,
+    disbursement: Disbursement,
+    bill: VendorBill,
+    entry: APSubledgerEntry,
+    event: BusinessEvent,
+) -> PostingFact:
+    if event.event_type != AP_DISBURSEMENT_EVENT_TYPE:
+        raise AccountingValidation(
+            "Disbursement source event is not accounts_payable.disbursement_applied"
+        )
+    if (
+        application.company_id != disbursement.company_id
+        or application.company_id != bill.company_id
+        or application.disbursement_id != disbursement.id
+        or application.bill_id != bill.id
+        or disbursement.vendor_id != bill.vendor_id
+        or disbursement.currency != bill.currency
+    ):
+        raise AccountingConflict("Disbursement application crosses source boundaries")
+    if (
+        event.company_id != application.company_id
+        or event.entity_type != "accounts_payable"
+        or event.entity_id != application.id
+        or event.user_id != application.actor_user_id
+        or entry.company_id != application.company_id
+        or entry.source_id != application.id
+        or entry.actor_user_id != application.actor_user_id
+    ):
+        raise AccountingConflict("Disbursement evidence is not bound to the application")
+    if (
+        application.status != "applied"
+        or entry.entry_type != "disbursement"
+        or entry.branch_id != bill.branch_id
+        or entry.currency != bill.currency
+        or entry.effective_date != disbursement.effective_date
+        or entry.amount != -application.amount
+        or entry.evidence_digest != disbursement.evidence_digest
+    ):
+        raise AccountingConflict("Disbursement subledger evidence is contradictory")
+    payload = event.payload
+    _require_payload_match(payload, "disbursement_application_id", application.id)
+    _require_payload_match(payload, "disbursement_id", disbursement.id)
+    _require_payload_match(payload, "bill_id", bill.id)
+    _require_payload_match(payload, "amount", application.amount)
+    _require_payload_match(payload, "currency", bill.currency)
+    amount = _decimal(application.amount, "disbursement_amount")
+    if amount <= 0:
+        raise AccountingValidation("Disbursement application amount must be positive")
+    return PostingFact(
+        schema_version=FACT_SCHEMA_VERSION,
+        company_id=application.company_id,
+        branch_id=bill.branch_id,
+        source_event_id=event.id,
+        source_type=AP_DISBURSEMENT_SOURCE_TYPE,
+        source_id=application.id,
+        event_type=event.event_type,
+        effective_date=disbursement.effective_date,
+        occurred_at=event.occurred_at,
+        currency=bill.currency,
+        components={
+            AP_BILL_COMPONENT_CONTROL: amount,
+            AP_DISBURSEMENT_COMPONENT_CLEARING: amount,
+        },
+        evidence_digest=disbursement.evidence_digest,
     )
 
 
@@ -787,6 +913,80 @@ async def derive_approved_bill_fact(
         raise AccountingNotFound("Authoritative bill subledger evidence was not found")
     return approved_bill_fact(
         bill=bill, revision=revision, lines=lines, entry=entry, event=event
+    )
+
+
+async def derive_vendor_credit_fact(
+    session: AsyncSession, *, company_id: UUID, credit_id: UUID, source_event_id: UUID
+) -> PostingFact:
+    credit = await session.scalar(
+        select(VendorCredit).where(
+            VendorCredit.company_id == company_id, VendorCredit.id == credit_id
+        )
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id, BusinessEvent.id == source_event_id
+        )
+    )
+    entry = await session.scalar(
+        select(APSubledgerEntry).where(
+            APSubledgerEntry.company_id == company_id,
+            APSubledgerEntry.entry_type == "credit",
+            APSubledgerEntry.source_id == credit_id,
+        )
+    )
+    if credit is None or event is None or entry is None:
+        raise AccountingNotFound("Authoritative vendor credit evidence was not found")
+    return vendor_credit_fact(credit=credit, entry=entry, event=event)
+
+
+async def derive_disbursement_application_fact(
+    session: AsyncSession,
+    *,
+    company_id: UUID,
+    application_id: UUID,
+    source_event_id: UUID,
+) -> PostingFact:
+    application = await session.scalar(
+        select(DisbursementApplication).where(
+            DisbursementApplication.company_id == company_id,
+            DisbursementApplication.id == application_id,
+        )
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id, BusinessEvent.id == source_event_id
+        )
+    )
+    entry = await session.scalar(
+        select(APSubledgerEntry).where(
+            APSubledgerEntry.company_id == company_id,
+            APSubledgerEntry.entry_type == "disbursement",
+            APSubledgerEntry.source_id == application_id,
+        )
+    )
+    if application is None or event is None or entry is None:
+        raise AccountingNotFound("Authoritative disbursement application was not found")
+    disbursement = await session.scalar(
+        select(Disbursement).where(
+            Disbursement.company_id == company_id,
+            Disbursement.id == application.disbursement_id,
+        )
+    )
+    bill = await session.scalar(
+        select(VendorBill).where(
+            VendorBill.company_id == company_id, VendorBill.id == application.bill_id
+        )
+    )
+    if disbursement is None or bill is None:
+        raise AccountingNotFound("Disbursement source relationships were not found")
+    return disbursement_application_fact(
+        application=application,
+        disbursement=disbursement,
+        bill=bill,
+        entry=entry,
+        event=event,
     )
 
 

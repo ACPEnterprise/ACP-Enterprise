@@ -8,6 +8,7 @@ from app.accounting.errors import AccountingConflict, AccountingValidation
 from app.accounting.posting.source_facts import (
     AP_BILL_COMPONENT_CONTROL,
     AP_BILL_MAPPING_COMPONENT_PREFIX,
+    AP_DISBURSEMENT_COMPONENT_CLEARING,
     COMMISSION_COMPONENT,
     COMMISSION_COMPONENT_LIABILITY,
     COMMISSION_EVENT_TYPE,
@@ -17,13 +18,84 @@ from app.accounting.posting.source_facts import (
     INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
     approved_bill_fact,
     commission_earning_fact,
+    disbursement_application_fact,
     invoice_issued_fact,
     manual_payment_fact,
     material_issue_fact,
+    vendor_credit_fact,
 )
 from app.events.types import EventType
 
 NOW = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+
+
+def test_vendor_credit_fact_binds_source_digest_and_mapping() -> None:
+    company_id, credit_id, actor_id, mapping_id = uuid4(), uuid4(), uuid4(), uuid4()
+    credit = SimpleNamespace(
+        id=credit_id, company_id=company_id, created_by_user_id=actor_id,
+        currency="USD", credit_date=date(2026, 12, 14), amount=Decimal("25.00"),
+        source_digest="a" * 64, mapping_id=mapping_id,
+    )
+    entry = SimpleNamespace(
+        company_id=company_id, source_id=credit_id, actor_user_id=actor_id,
+        entry_type="credit", currency="USD", effective_date=credit.credit_date,
+        amount=Decimal("-25.00"), evidence_digest="a" * 64,
+    )
+    event = SimpleNamespace(
+        id=uuid4(), event_type=EventType.ACCOUNTS_PAYABLE_VENDOR_CREDIT_ISSUED.value,
+        company_id=company_id, entity_type="accounts_payable", entity_id=credit_id,
+        user_id=actor_id, occurred_at=NOW,
+        payload={"credit_id": str(credit_id), "amount": "25.00"},
+    )
+    fact = vendor_credit_fact(credit=credit, entry=entry, event=event)
+    assert fact.components == {
+        AP_BILL_COMPONENT_CONTROL: Decimal("25.00"),
+        f"{AP_BILL_MAPPING_COMPONENT_PREFIX}{mapping_id}": Decimal("25.00"),
+    }
+
+
+def test_disbursement_fact_requires_applied_relationship_and_evidence() -> None:
+    company_id, branch_id, application_id, disbursement_id, bill_id, actor_id = (
+        uuid4(), uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
+    )
+    vendor_id = uuid4()
+    application = SimpleNamespace(
+        id=application_id, company_id=company_id, disbursement_id=disbursement_id,
+        bill_id=bill_id, actor_user_id=actor_id, status="applied",
+        amount=Decimal("40.00"),
+    )
+    disbursement = SimpleNamespace(
+        id=disbursement_id, company_id=company_id, vendor_id=vendor_id,
+        currency="USD", effective_date=date(2026, 12, 14), evidence_digest="b" * 64,
+    )
+    bill = SimpleNamespace(
+        id=bill_id, company_id=company_id, vendor_id=vendor_id,
+        branch_id=branch_id, currency="USD",
+    )
+    entry = SimpleNamespace(
+        company_id=company_id, source_id=application_id, actor_user_id=actor_id,
+        entry_type="disbursement", branch_id=branch_id, currency="USD",
+        effective_date=disbursement.effective_date, amount=Decimal("-40.00"),
+        evidence_digest="b" * 64,
+    )
+    event = SimpleNamespace(
+        id=uuid4(), event_type=EventType.ACCOUNTS_PAYABLE_DISBURSEMENT_APPLIED.value,
+        company_id=company_id, entity_type="accounts_payable",
+        entity_id=application_id, user_id=actor_id, occurred_at=NOW,
+        payload={
+            "disbursement_application_id": str(application_id),
+            "disbursement_id": str(disbursement_id), "bill_id": str(bill_id),
+            "amount": "40.00", "currency": "USD",
+        },
+    )
+    fact = disbursement_application_fact(
+        application=application, disbursement=disbursement, bill=bill,
+        entry=entry, event=event,
+    )
+    assert fact.components == {
+        AP_BILL_COMPONENT_CONTROL: Decimal("40.00"),
+        AP_DISBURSEMENT_COMPONENT_CLEARING: Decimal("40.00"),
+    }
 
 
 def test_approved_bill_fact_reconciles_frozen_lines_to_payable_control() -> None:

@@ -36,6 +36,10 @@ from app.accounting.posting.service import AutomatedPostingService
 from app.accounting.posting.source_facts import (
     AP_BILL_EVENT_TYPE,
     AP_BILL_SOURCE_TYPE,
+    AP_DISBURSEMENT_EVENT_TYPE,
+    AP_DISBURSEMENT_SOURCE_TYPE,
+    AP_VENDOR_CREDIT_EVENT_TYPE,
+    AP_VENDOR_CREDIT_SOURCE_TYPE,
     COMMISSION_EVENT_TYPE,
     COMMISSION_SOURCE_TYPE,
     INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
@@ -45,10 +49,12 @@ from app.accounting.posting.source_facts import (
     MANUAL_PAYMENT_SOURCE_TYPE,
     derive_approved_bill_fact,
     derive_commission_fact,
+    derive_disbursement_application_fact,
     derive_invoice_issued_fact,
     derive_job_labor_fact,
     derive_manual_payment_fact,
     derive_material_issue_fact,
+    derive_vendor_credit_fact,
     record_posted_source_receipt,
 )
 from app.accounting.repository import accounting_repository
@@ -61,6 +67,8 @@ from app.platform.permissions.codes import AccountingPermission
 
 SOURCE_RULE_PAIRS = {
     (AP_BILL_SOURCE_TYPE, AP_BILL_EVENT_TYPE),
+    (AP_VENDOR_CREDIT_SOURCE_TYPE, AP_VENDOR_CREDIT_EVENT_TYPE),
+    (AP_DISBURSEMENT_SOURCE_TYPE, AP_DISBURSEMENT_EVENT_TYPE),
     (INVOICE_SOURCE_TYPE, "invoice.issued"),
     (MANUAL_PAYMENT_SOURCE_TYPE, "invoice.manual_payment_recorded"),
     (INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE, "inventory.material_issued"),
@@ -374,6 +382,20 @@ class SourcePostingAuthority:
                 session,
                 company_id=preparer.company.id,
                 bill_id=source_id,
+                source_event_id=source_event_id,
+            )
+        elif source_type == AP_VENDOR_CREDIT_SOURCE_TYPE:
+            fact = await derive_vendor_credit_fact(
+                session,
+                company_id=preparer.company.id,
+                credit_id=source_id,
+                source_event_id=source_event_id,
+            )
+        elif source_type == AP_DISBURSEMENT_SOURCE_TYPE:
+            fact = await derive_disbursement_application_fact(
+                session,
+                company_id=preparer.company.id,
+                application_id=source_id,
                 source_event_id=source_event_id,
             )
         elif source_type == INVOICE_SOURCE_TYPE:
@@ -729,6 +751,20 @@ class SourcePostingAuthority:
                 session,
                 company_id=company_id,
                 bill_id=source_id,
+                source_event_id=source_event_id,
+            )
+        if source_type == AP_VENDOR_CREDIT_SOURCE_TYPE:
+            return await derive_vendor_credit_fact(
+                session,
+                company_id=company_id,
+                credit_id=source_id,
+                source_event_id=source_event_id,
+            )
+        if source_type == AP_DISBURSEMENT_SOURCE_TYPE:
+            return await derive_disbursement_application_fact(
+                session,
+                company_id=company_id,
+                application_id=source_id,
                 source_event_id=source_event_id,
             )
         if source_type == INVOICE_SOURCE_TYPE:
