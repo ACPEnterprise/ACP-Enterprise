@@ -271,6 +271,7 @@ def main() -> int:
                 "COMPANY_ACCOUNTING_FINANCE_APPROVE",
                 "COMPANY_ACCOUNTING_JOURNAL_POST",
                 "COMPANY_ACCOUNTS_PAYABLE_BILL_APPROVE",
+                "COMPANY_PURCHASING_APPROVE",
             ),
             suffix=suffix,
         )
@@ -523,6 +524,294 @@ def main() -> int:
             raise AcceptanceFailure("approved AP bill was absent from readback")
         if not any(item.get("bill_id") == ap_bill["id"] for item in ap_aging):
             raise AcceptanceFailure("approved AP bill was absent from aging")
+        inventory_item = object_call(
+            args.base_url,
+            "PUT",
+            f"/api/v1/inventory/items/SYN-{suffix.upper()}",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "name": f"Synthetic valuation item {suffix}",
+                "stocking_unit": "each",
+                "allow_fractional": False,
+            },
+        )
+        inventory_location = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/inventory/locations",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "branch_id": branch_id,
+                "code": f"SYN{suffix[:8].upper()}",
+                "name": f"Synthetic valuation warehouse {suffix}",
+                "location_type": "warehouse",
+            },
+        )
+        purchasing_vendor = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/purchasing/vendors",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "code": f"PV-{suffix.upper()}",
+                "display_name": f"Synthetic Materials {suffix}",
+                "legal_name": f"Synthetic Materials {suffix}",
+                "provenance_reference": f"synthetic://purchasing/vendor/{suffix}",
+                "idempotency_key": f"purchasing-vendor-{suffix}",
+            },
+        )
+        purchase_order = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/purchasing/purchase-orders",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "branch_id": branch_id,
+                "vendor_id": purchasing_vendor["id"],
+                "po_number": f"SYN-PO-{suffix.upper()}",
+                "currency": "USD",
+                "expected_date": today.isoformat(),
+                "idempotency_key": f"purchase-order-{suffix}",
+            },
+        )
+        purchase_order_line = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/purchasing/purchase-orders/{purchase_order['id']}/lines",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "expected_po_version": purchase_order["version"],
+                "inventory_item_id": inventory_item["id"],
+                "description": "Synthetic valuation receipt",
+                "quantity": "4",
+                "unit": "each",
+                "unit_cost": "12.34",
+                "expected_date": today.isoformat(),
+                "idempotency_key": f"purchase-order-line-{suffix}",
+            },
+        )
+        purchase_order = object_call(
+            args.base_url,
+            "GET",
+            f"/api/v1/purchasing/purchase-orders/{purchase_order['id']}",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        purchase_order = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/purchasing/purchase-orders/{purchase_order['id']}/submit",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "expected_version": purchase_order["version"],
+                "reason": "Synthetic valuation qualification",
+                "idempotency_key": f"purchase-order-submit-{suffix}",
+            },
+        )
+        purchase_order = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/purchasing/purchase-orders/{purchase_order['id']}/approve",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "expected_version": purchase_order["version"],
+                "reason": "Independent synthetic approval",
+                "idempotency_key": f"purchase-order-approve-{suffix}",
+            },
+        )
+        purchase_order = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/purchasing/purchase-orders/{purchase_order['id']}/issue",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "expected_version": purchase_order["version"],
+                "reason": "Synthetic receipt qualification",
+                "idempotency_key": f"purchase-order-issue-{suffix}",
+            },
+        )
+        receipt_body = {
+            "expected_po_version": purchase_order["version"],
+            "receiving_event_identity": f"synthetic-receipt-{suffix}",
+            "received_at": datetime.now(timezone.utc).isoformat(),
+            "effective_date": today.isoformat(),
+            "source_reference": f"synthetic://purchasing/receipt/{suffix}",
+            "receiving_location_id": inventory_location["id"],
+            "idempotency_key": f"purchase-order-receipt-{suffix}",
+            "lines": [
+                {
+                    "purchase_order_line_id": purchase_order_line["id"],
+                    "accepted_quantity": "4",
+                    "rejected_quantity": "0",
+                }
+            ],
+        }
+        purchase_receipt = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/purchasing/purchase-orders/{purchase_order['id']}/receipts",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=receipt_body,
+        )
+        receipt_replay = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/purchasing/purchase-orders/{purchase_order['id']}/receipts",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=receipt_body,
+        )
+        if receipt_replay.get("id") != purchase_receipt.get("id"):
+            raise AcceptanceFailure("inventory receipt replay created a duplicate")
+        purchasing_workspace = object_call(
+            args.base_url,
+            "GET",
+            "/api/v1/purchasing",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        valuation_policy = next(
+            (
+                item
+                for item in purchasing_workspace["policies"]
+                if item.get("branch_id") == branch_id
+                and item.get("policy_type") == "valuation"
+            ),
+            None,
+        )
+        if not (
+            valuation_policy
+            and valuation_policy.get("status") == "active"
+            and valuation_policy.get("configuration") == {"method": "weighted_average"}
+        ):
+            policy_body: dict[str, object] = {
+                "branch_id": branch_id,
+                "policy_type": "valuation",
+                "status": "active",
+                "configuration": {"method": "weighted_average"},
+                "readiness_reason": "Synthetic weighted-average valuation qualification",
+                "idempotency_key": f"valuation-policy-{suffix}",
+            }
+            if valuation_policy:
+                policy_body["expected_version"] = valuation_policy["version"]
+            valuation_policy = object_call(
+                args.base_url,
+                "PUT",
+                "/api/v1/purchasing/supply-chain-policies",
+                token=owner_token,
+                company_id=company_id,
+                branch_id=branch_id,
+                body=policy_body,
+            )
+        inventory_overview = object_call(
+            args.base_url,
+            "GET",
+            f"/api/v1/inventory/overview?branch_id={branch_id}",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        cost_readiness = object_call(
+            args.base_url,
+            "GET",
+            "/api/v1/inventory/cost-readiness",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        quantity = next(
+            (
+                item
+                for item in inventory_overview["quantities"]
+                if item.get("item_id") == inventory_item["id"]
+                and item.get("location_id") == inventory_location["id"]
+            ),
+            None,
+        )
+        valuation = next(
+            (
+                item
+                for item in cost_readiness["readiness"]
+                if item.get("inventory_item_id") == inventory_item["id"]
+            ),
+            None,
+        )
+        if quantity is None or valuation is None:
+            raise AcceptanceFailure(
+                "inventory quantity or valuation readback is missing"
+            )
+        independently_valued = decimal(quantity["on_hand"]) * Decimal("12.34")
+        if (
+            decimal(quantity["on_hand"]) != Decimal(4)
+            or decimal(valuation["inventory_value"]) != independently_valued
+            or valuation.get("readiness_state") != "READY"
+        ):
+            raise AcceptanceFailure("inventory valuation did not tie independently")
+        cycle_count = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/inventory/cycle-counts",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "branch_id": branch_id,
+                "location_id": inventory_location["id"],
+                "name": f"Synthetic zero-variance count {suffix}",
+                "idempotency_key": f"cycle-count-{suffix}",
+            },
+        )
+        count_entry = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/inventory/cycle-counts/{cycle_count['id']}/entries",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "item_id": inventory_item["id"],
+                "counted_quantity": "4",
+                "counted_at": datetime.now(timezone.utc).isoformat(),
+                "idempotency_key": f"cycle-count-entry-{suffix}",
+            },
+        )
+        completed_count = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/inventory/cycle-counts/{cycle_count['id']}/complete",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": cycle_count["version"]},
+        )
+        if (
+            decimal(count_entry["variance"]) != 0
+            or completed_count.get("status") != "completed"
+        ):
+            raise AcceptanceFailure(
+                "inventory physical count did not close at zero variance"
+            )
         key = f"synthetic-sale-{suffix}"
         journal_body = {
             "period_id": period["id"],
@@ -950,6 +1239,21 @@ def main() -> int:
                 "statement_replay_count": replay_confirm["replay_count"],
                 "provider_mutations": 0,
                 "money_movement": 0,
+            },
+            "inventory": {
+                "item_id": inventory_item["id"],
+                "item_name": inventory_item["name"],
+                "location_id": inventory_location["id"],
+                "purchase_order_id": purchase_order["id"],
+                "receipt_id": purchase_receipt["id"],
+                "receipt_replay_single_authority": True,
+                "on_hand_quantity": quantity["on_hand"],
+                "valuation_method": valuation["valuation_method"],
+                "valuation_unit_cost": valuation["valuation_unit_cost"],
+                "inventory_value": valuation["inventory_value"],
+                "currency": valuation["valuation_currency"],
+                "cycle_count_id": completed_count["id"],
+                "cycle_count_variance": count_entry["variance"],
             },
             "distinct_preparer_and_approver": prepared["prepared_by_user_id"]
             != approved["approved_by_user_id"],
