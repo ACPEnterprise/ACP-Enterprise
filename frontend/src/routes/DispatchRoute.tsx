@@ -27,11 +27,12 @@ import { Alert } from "../ui";
 
 export function DispatchRoute() {
   const { activeCompany } = useAuth();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedDate = searchParams.get("date");
   const canRead = useHasPermission("COMPANY_DISPATCH_READ");
   const canManage = useHasPermission("COMPANY_DISPATCH_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
-  const [date, setDate] = useState(() => {
+  const [selectedDate, setSelectedDate] = useState(() => {
     const requested = searchParams.get("date");
     return /^\d{4}-\d{2}-\d{2}$/.test(requested ?? "")
       ? requested!
@@ -43,6 +44,9 @@ export function DispatchRoute() {
   const [search, setSearch] = useState("");
   const [technician, setTechnician] = useState("");
   const [selectedAppointmentId, setSelectedAppointmentId] = useState<string | null>(null);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate ?? "")
+    ? requestedDate as string
+    : selectedDate;
   const range = dayRange(date);
   const dispatch = useDispatchBoard(
     range.startAt,
@@ -87,7 +91,12 @@ export function DispatchRoute() {
       <Alert variant="danger">You are not authorized to view Dispatch.</Alert>
     );
   const changeDate = (value: string) => {
-    setDate(value);
+    setSelectedDate(value);
+    setSearchParams((current) => {
+      const next = new URLSearchParams(current);
+      next.set("date", value);
+      return next;
+    });
     setSelectedAppointmentId(null);
   };
   const changeBranch = (value: string) => {

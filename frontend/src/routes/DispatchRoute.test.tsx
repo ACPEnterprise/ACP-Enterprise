@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useNavigate } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useDispatchBoard, useDispatchMutations, useDispatchRecommendation, useEligibleTechnicians } from "../hooks/useDispatch";
@@ -156,6 +156,25 @@ describe("DispatchRoute", () => {
     expect(useDispatchBoard).toHaveBeenCalledWith(
       "2026-08-05T04:00:00.000Z",
       "2026-08-06T04:00:00.000Z",
+      undefined,
+      true,
+    );
+  });
+  it("updates the dispatch scope when navigation changes the requested date", () => {
+    function NavigateToRequestedDate() {
+      const navigate = useNavigate();
+      return <button onClick={() => navigate("/dispatch?date=2026-08-06&view=day")}>Navigate to date</button>;
+    }
+    render(
+      <MemoryRouter initialEntries={["/dispatch?date=2026-08-05&view=day"]}>
+        <NavigateToRequestedDate />
+        <DispatchRoute />
+      </MemoryRouter>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Navigate to date" }));
+    expect(useDispatchBoard).toHaveBeenLastCalledWith(
+      "2026-08-06T04:00:00.000Z",
+      "2026-08-07T04:00:00.000Z",
       undefined,
       true,
     );
