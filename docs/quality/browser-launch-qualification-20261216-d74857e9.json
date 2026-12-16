@@ -1,0 +1,12 @@
+{
+  "schema": "twelvehats.browser-launch-qualification.v1",
+  "candidate_sha": "d74857e9ad3820a3a05bb85ac402f45438b84a28",
+  "launcher": "scripts/qualify-browser-launch-infrastructure.mjs",
+  "browser": "Playwright pinned Chromium",
+  "mock_keychain": true,
+  "loopback_only": true,
+  "sequential_launches": 100,
+  "concurrent_launches": 4,
+  "unique_debugging_ports": 104,
+  "status": "PASS"
+}
