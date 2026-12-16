@@ -59,6 +59,23 @@ class AccountingService:
         self.repository = repository or accounting_repository
 
     @staticmethod
+    def journal_lines_visible(
+        context: AuthorizationContext, lines: tuple[LineLike, ...]
+    ) -> bool:
+        """Return whether every line is inside the reader's explicit branch scope."""
+        if not lines:
+            return False
+        company_wide = context.active_branch is None
+        return all(
+            (line.branch_id is None and company_wide)
+            or (
+                line.branch_id is not None
+                and line.branch_id in context.authorized_branch_ids
+            )
+            for line in lines
+        )
+
+    @staticmethod
     def validate_lines(lines: tuple[LineLike, ...]) -> tuple[Decimal, Decimal]:
         if len(lines) < 2:
             raise AccountingValidation("A journal requires at least two lines")

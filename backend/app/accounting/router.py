@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import select
+from sqlalchemy import exists, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting.ap_reconciliation import (
@@ -48,6 +48,7 @@ from app.accounting.models import (
     AccountingSourcePostingRuleVersion,
     ChartVersion,
     Journal,
+    JournalLine,
     OpeningControlException,
     OpeningControlPackage,
 )
@@ -999,22 +1000,31 @@ async def list_journals(
     session: DatabaseSession,
     limit: int = Query(default=100, ge=1, le=500),
 ) -> tuple[JournalResponse, ...]:
+    line_scope = JournalLine.branch_id.in_(context.authorized_branch_ids)
+    if context.active_branch is None:
+        line_scope = or_(JournalLine.branch_id.is_(None), line_scope)
     rows = (
         await session.scalars(
             select(Journal)
-            .where(Journal.company_id == context.company.id)
+            .where(
+                Journal.company_id == context.company.id,
+                exists(
+                    select(JournalLine.id).where(
+                        JournalLine.company_id == context.company.id,
+                        JournalLine.journal_id == Journal.id,
+                        line_scope,
+                    )
+                ),
+            )
             .order_by(Journal.effective_date.desc(), Journal.created_at.desc())
             .limit(limit)
         )
     ).all()
     items: list[JournalResponse] = []
     for row in rows:
-        items.append(
-            response(
-                row,
-                await accounting_repository.lines(session, context.company.id, row.id),
-            )
-        )
+        lines = await accounting_repository.lines(session, context.company.id, row.id)
+        if accounting_service.journal_lines_visible(context, lines):
+            items.append(response(row, lines))
     return tuple(items)
 
 
@@ -1025,9 +1035,10 @@ async def journal_detail(
     row = await accounting_repository.journal(session, context.company.id, journal_id)
     if row is None:
         raise translate(AccountingNotFound("Accounting journal was not found"))
-    return response(
-        row, await accounting_repository.lines(session, context.company.id, row.id)
-    )
+    lines = await accounting_repository.lines(session, context.company.id, row.id)
+    if not accounting_service.journal_lines_visible(context, lines):
+        raise translate(AccountingNotFound("Accounting journal was not found"))
+    return response(row, lines)
 
 
 @router.post("/journals/{journal_id}/prepare", response_model=JournalResponse)
