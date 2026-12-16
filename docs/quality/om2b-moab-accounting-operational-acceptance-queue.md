@@ -2,6 +2,34 @@
 
 Date opened: 2026-12-16
 
+## Current exact-candidate qualification
+
+- Published branch: `work/om2b-moab-accounting-operational-acceptance-06`.
+- Exact tested candidate: `24f4d0e78a7b8603648262c58167b3ebe9d054ff`.
+- Supported isolated PostgreSQL 16 database: all 235 migrations applied at the
+  single head `n7r9t1v3x5z7`.
+- Combined database-backed Accounting, accounting-contract, Accounting
+  migration, Accounts Payable, financial-reporting, Inventory, Invoicing,
+  Payments, Purchasing, QBO-source, Banking production-configuration, and
+  operational-acceptance-harness qualification: **759 passed, 11 skipped**.
+  Every skip names the unavailable sealed Laptop Master QBO custody package;
+  none is an application or synthetic-data waiver.
+- Exact-candidate financial UI qualification: **13 files / 77 tests passed**
+  across Accounting, close control, Financial Reports, Banking, Accounts
+  Payable, Inventory, QBO source/cutover/migration, API clients, and permission
+  boundaries.
+- Node `24.22.3` TypeScript/Vite production build: **PASS**, 2,746 modules
+  transformed. The only diagnostic is the known nonfatal ineffective dynamic
+  import warning for `AccessAgreementRoute`.
+- The database suite proves synthetic tenant isolation, negative permission
+  behavior, deterministic replay, contradiction rejection, correction lineage,
+  exact decimal calculations, and source-to-ledger controls. It does not claim
+  protected All County QBO or bank-statement acceptance.
+- Remaining mandatory gates: authenticated rendered exact-candidate receipt,
+  independent exact-candidate reproduction, and authorized sealed QBO/bank
+  custody comparison. No duplicate application runtime was started to obtain
+  those receipts; the preserved Payroll runtime remains unchanged.
+
 ## Candidate boundary
 
 - Authoritative application baseline: `8b7791d9c5ff7237423b3c242d7982e25e2e3062`.
