@@ -420,3 +420,16 @@ def test_preserves_distinct_unlinked_refund_occurrences(tmp_path: Path) -> None:
     assert len(refunds) == 2
     assert refunds[0]["source_evidence_identity"] != refunds[1]["source_evidence_identity"]
     assert all(row["source_id"] is None for row in refunds)
+
+
+def test_holds_child_identity_conflict_outside_requested_customer(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    invoice_path = root / "raw" / "invoices" / "page-0001.json"
+    page = json.loads(invoice_path.read_text())
+    page["invoices"][1]["payments"] = [{
+        "id": "payment-1", "status": "succeeded", "amount": 12500,
+        "payment_method": "imported_from_quickbooks",
+    }]
+    invoice_path.write_text(json.dumps(page))
+    with pytest.raises(HcpCustomerSourceHistoryError, match="conflicting_payment_identity"):
+        project_customer_source_history(root, source_customer_id="customer-1")

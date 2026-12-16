@@ -31,6 +31,44 @@ def _unique_source_rows(
     return list(unique.values())
 
 
+def _validate_invoice_child_provenance(
+    invoices: list[dict[str, Any]], jobs_by_id: Mapping[str, Mapping[str, Any]]
+) -> None:
+    """Reject child identities claimed by conflicting Invoice/Customer parents."""
+    payments: dict[str, tuple[str, str | None, Mapping[str, Any]]] = {}
+    refunds: dict[str, tuple[str, str | None, Mapping[str, Any]]] = {}
+    for invoice in invoices:
+        invoice_id = str(invoice["id"])
+        job = jobs_by_id.get(str(invoice.get("job_id")))
+        customer_id = (
+            str((job.get("customer") or {}).get("id"))
+            if job and (job.get("customer") or {}).get("id") is not None
+            else None
+        )
+        for payment in invoice.get("payments") or []:
+            if not isinstance(payment, Mapping):
+                continue
+            identity = payment.get("id")
+            if not isinstance(identity, str) or not identity:
+                raise HcpCustomerSourceHistoryError("missing_payment_identity")
+            claim = (invoice_id, customer_id, payment)
+            prior = payments.get(identity)
+            if prior is not None and prior != claim:
+                raise HcpCustomerSourceHistoryError("conflicting_payment_identity")
+            payments.setdefault(identity, claim)
+        for refund in invoice.get("refunds") or []:
+            if not isinstance(refund, Mapping):
+                continue
+            identity = refund.get("id")
+            if not isinstance(identity, str) or not identity:
+                continue
+            claim = (invoice_id, customer_id, refund)
+            prior = refunds.get(identity)
+            if prior is not None and prior != claim:
+                raise HcpCustomerSourceHistoryError("conflicting_refund_identity")
+            refunds.setdefault(identity, claim)
+
+
 def _validate_manifest_scope(
     manifest: Mapping[str, Any], expected_company_id: str | None
 ) -> None:
@@ -492,7 +530,9 @@ def _source_indexes(
         if isinstance(customer_id, str):
             appointments_by_customer.setdefault(customer_id, []).append(appointment)
     invoices_by_customer: dict[str, list[dict[str, Any]]] = {}
-    for invoice in _unique_source_rows(_rows(root, "invoices"), "invoice"):
+    invoice_rows = _unique_source_rows(_rows(root, "invoices"), "invoice")
+    _validate_invoice_child_provenance(invoice_rows, jobs_by_id)
+    for invoice in invoice_rows:
         parent_job = jobs_by_id.get(str(invoice.get("job_id")))
         customer_id = (
             (parent_job.get("customer") or {}).get("id") if parent_job else None
