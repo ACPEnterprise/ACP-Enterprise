@@ -987,6 +987,11 @@ class Journal(Base):
             "status <> 'posted' OR (total_debits > 0 AND total_debits = total_credits AND approved_by_user_id IS NOT NULL AND posted_at IS NOT NULL)",
             name="ck_accounting_journal_posted_balanced",
         ),
+        CheckConstraint(
+            "reversal_evidence_digest IS NULL OR "
+            "(journal_type = 'reversal' AND reversal_evidence_digest ~ '^[0-9a-f]{64}$')",
+            name="ck_accounting_journal_reversal_evidence",
+        ),
         UniqueConstraint("company_id", "id", name="uq_accounting_journal_company_id"),
         UniqueConstraint(
             "company_id",
@@ -1022,6 +1027,7 @@ class Journal(Base):
     source_type: Mapped[str] = mapped_column(String(80), nullable=False)
     source_identity: Mapped[str] = mapped_column(String(200), nullable=False)
     source_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    reversal_evidence_digest: Mapped[str | None] = mapped_column(String(64))
     posting_rule_version: Mapped[str] = mapped_column(String(80), nullable=False)
     client_idempotency_key: Mapped[str] = mapped_column(String(160), nullable=False)
     prepared_by_user_id: Mapped[UUID] = mapped_column(

@@ -54,16 +54,16 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | --- | --- | --- | --- | --- |
 | 1 | Chart-to-General-Ledger traceability | The Accounting link supplied report and account query parameters, but the report route discarded them | The rendered report opens General Ledger with the selected account filter; API request retains account, Branch, and date scope across reload and browser navigation | COMPLETE — focused UI/API reload regression, lint, and production build PASS |
 | 1A | Journal approval separation | Approval incorrectly depended on journal-post authority and the UI reused the posting flag | Finance approval requires `COMPANY_ACCOUNTING_FINANCE_APPROVE`; posting remains independently gated by `COMPANY_ACCOUNTING_JOURNAL_POST` | COMPLETE — backend dependency and rendered-control regressions PASS |
-| 2 | Native GL and financial statements | The synthetic authenticated API harness posts a journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance | Authenticated rendered browser qualification and independent reviewer reproduction | IN PROGRESS |
+| 2 | Native GL and financial statements | The synthetic authenticated API harness posts a journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance. Successor `b502494c67c83ad75b92db4244610ecfe739af86` also delivers a finalized Invoice or manual-payment posting receipt back to its source domain, preventing a posted journal from leaving source `accounting_status` pending | PostgreSQL-backed source-status readback, authenticated rendered browser qualification and independent reviewer reproduction | IN PROGRESS — 55 focused posting, receipt-routing and API-boundary tests plus Ruff PASS |
 | 2A | Financial-report evidence integrity | Successor `85a6506b463bbefb0ba1fdb64272603da06300d4` binds complete line economics, rendered account identity and name, account and Branch scope, unique journal/line identity and ordinal, explicit immutable line-version proof, approval/correlation, matched PostingSource evidence, descriptions, source and reversal provenance; malformed digests, header drift, source replay and non-inverse reversals fail closed | Repository-backed Company/Branch replay and independent authenticated rendered report reproduction | IN PROGRESS — 14 focused integrity and report service/API regressions PASS |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
-| 4 | Accounts payable | Repeatable authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, aging, vendor-credit application, and separately authorized synthetic disbursement-evidence application with zero external money movement; operator UI exposes bill create/submit/approve, credit application, and evidence-only settlement application | Rendered browser receipt and independent reviewer reproduction (never payment release) | IN PROGRESS |
-| 5 | Banking synchronization and reconciliation | Successor `9133c583e7db8b5b79b3693cc3ac73dff46e7a87` retains OFX/QFX institution, account, currency, original period, opening/ledger balances and raw-source digest; persists original statement scope independently of transaction and custody timestamps; validates exact replay and complete governed membership; and blocks legacy imports without original scope from reconciliation | Authenticated rendered browser receipt; independent exact-candidate reproduction; authorized protected statement comparison | QUALIFIED LOCALLY / PROTECTED ACCEPTANCE OPEN — 72 focused backend and 17 frontend controls, Ruff, diff checks and production build PASS; no provider, posting, money movement or protected action |
+| 4 | Accounts payable | Repeatable authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, aging, vendor-credit application, and separately authorized synthetic disbursement-evidence application with zero external money movement; operator UI exposes bill create/submit/approve, credit application, and evidence-only settlement application | A governed AP source-fact and posting-rule path to native GL, posting receipt readback, rendered browser receipt and independent reviewer reproduction (never payment release) | IN PROGRESS — the receipt sink supports AP receipts, but the source-posting API currently exposes no AP source fact; AP workflow acceptance must not be represented as native-GL posting acceptance |
+| 5 | Banking synchronization and reconciliation | OM2-B `9133c583e7db8b5b79b3693cc3ac73dff46e7a87` retains self-contained original scope and stable replay; Enterprise `690c4c91b7a9f097b6f6595db56a2c2642d9aae2` binds complete normalized statement provenance. The convergence handoff requires both controls in one versioned authority and rejects partial file integration | Exact integrated successor and mandatory replay matrix; authenticated rendered browser receipt; independent reproduction; authorized protected statement comparison | INTEGRATION CONTRACT SEALED / PROTECTED ACCEPTANCE OPEN — direct patch check confirms backend semantic conflicts; no provider, posting, money movement or protected action |
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, and zero-variance physical count | Rendered browser receipt and accounting-posting preview tie | IN PROGRESS |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
 | 8A | QBO bounded projection integrity | Successor `16e00072cc5f3f7fca03582d752d919ed00bdf2a` requires verified envelope bodies, exact included counts and identities, snapshot/realm/cutoff/currency parity, authoritative transaction dates and non-truncated A/R controls | Independent exact-SHA replay and protected packet reproduction | IN PROGRESS — 67 focused projection and admission tests plus Ruff PASS |
-| 8B | QBO exact-package execution authority | Successor `60b1306bafe1214dea6ebd0932382ca81275ddd1` preserves unresolved provider-version conflicts and binds the complete ten-artifact command: both bounded identities, plan SHA and digest, family plan, accountant-register SHA and digest, reconciliation register, archive controls and package receipt before any application-ledger write; operator confirmation resets whenever any authority artifact changes | PostgreSQL-backed replay, authenticated rendered execution on an authorized isolated copy, and independent reviewer reproduction | QUALIFIED LOCALLY — 14 focused backend authority/package controls, 6 focused frontend API/UI controls, Ruff, ESLint and exact-current 2,746-module production build PASS |
+| 8B | QBO exact-package execution authority | Successors `60b1306bafe1214dea6ebd0932382ca81275ddd1` and `2f4f406ec4802c244548b24e6f49ae8ee0a91b65` preserve unresolved provider-version conflicts; bind the complete ten-artifact command before any application-ledger write; and require fresh operator confirmation after every authority transition, including A→B→A | PostgreSQL-backed replay, authenticated rendered execution on an authorized isolated copy, and independent reviewer reproduction | QUALIFIED LOCALLY — 14 focused backend authority/package controls, 6 focused frontend API/UI controls, Ruff, ESLint, exact-current 180-file/864-test frontend regression and 2,746-module production build PASS |
 | 9 | Full regression and exact-candidate seal | Successor through `54bb64d5dfa6a87cce11259021d0c190bc65ad2b` passes the complete serialized frontend regression (180 files / 863 tests), 271 database-independent accounting-domain tests, the production build, and a 235-revision single-head migration graph | Database-backed regression on the designated isolated PostgreSQL runtime, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS — configured `postgres` hostname unavailable on this host; no database acceptance inferred |
 
 ## Coordinated source-reconciliation findings
@@ -147,6 +147,19 @@ semantics. Custody times remain in the exact confirmation preview digest.
 
 ## Successor progress
 
+- Source-to-ledger successor `b502494c67c83ad75b92db4244610ecfe739af86`
+  wires the production source-finalization endpoint to the existing domain receipt
+  sink. Issued Invoice and `invoice_manual_payment` receipts now update their
+  owning domain after the posted journal and generic Accounting receipt are
+  revalidated. Exact replay remains resumable; a source-domain contradiction is
+  translated to a safe Accounting conflict. Inventory, Payroll and Timekeeping
+  source types retain only their existing generic source receipt because they do
+  not expose a separate domain posting-receipt seam. Fifty-five focused posting,
+  routing and API-boundary tests plus Ruff pass. PostgreSQL-backed source-status
+  readback remains open. Accounts Payable has a receipt seam but still lacks an
+  admitted AP source fact in the source-posting API, so AP-to-GL is explicitly
+  retained as incomplete rather than inferred from subledger workflow tests.
+
 - QBO execution successors `5a5b4433257874f80bfd6d977020719243c425b8`
   through `60b1306bafe1214dea6ebd0932382ca81275ddd1` keep an unresolved
   same-provider-version content conflict quarantined across exact replay, exclude
@@ -160,7 +173,12 @@ semantics. Custody times remain in the exact confirmation preview digest.
   receipt after changing any family-plan, accountant-register, reconciliation-
   register or archive-control identity fails closed. A later valid packet cannot
   silently replace the approved package, and a changed authority clears the
-  operator confirmation. No protected execution credit is claimed.
+  operator confirmation. The exact-current serialized frontend regression passes
+  180 files / 864 tests. The exact-current QBO evidence suite excluding the
+  PostgreSQL native-application file passes 254 tests with 11 explicit skips;
+  that file passes its two non-database cases and stops nine database cases at
+  setup because `postgres` is unresolved. No protected execution credit is
+  claimed.
 - QBO projection successor `16e00072cc5f3f7fca03582d752d919ed00bdf2a`
   projects no raw row until its bounded
   envelope body, digest, native identity, snapshot, realm, currency and
@@ -346,6 +364,27 @@ semantics. Custody times remain in the exact confirmation preview digest.
   units received at 12.34 independently tie to 49.36 under weighted average;
   receipt replay remains singular and the physical count closes at zero
   variance.
+- Native journal reversals now persist the separately supplied correction
+  evidence digest on the journal itself and require it to match on exact
+  idempotent replay. A changed correction-evidence digest under the same
+  command key is rejected instead of silently replaying the earlier reversal.
+  Migration `n8t0v2x4z6b8` is nullable for preexisting historical journals and
+  preserves a single Alembic head; new reversals always populate a canonical
+  lowercase SHA-256 digest. Static compilation, Ruff, Alembic head, and diff
+  checks pass. The PostgreSQL-backed concurrency/reversal test collected but
+  could not execute because this isolated host cannot resolve the configured
+  `postgres` service, so database-runtime and authenticated acceptance remain
+  explicitly open.
+- The isolated operational-acceptance harness now creates and posts a synthetic
+  correction, prepares its reversal under separately granted reversal
+  authority, requires independent approval, posts the exact inverse, proves
+  replay is singular, and requires changed correction evidence to return a
+  conflict. Independent report arithmetic distinguishes the additional gross
+  Trial Balance activity from the zero-net Balance Sheet and Profit & Loss
+  effect. The protected receipt records both journal identities and the inverse,
+  replay, contradiction, and actor controls. Nine harness contract tests,
+  Python compilation, Ruff, and diff checks pass; this remains synthetic
+  qualification pending Laptop Master's authenticated isolated runtime.
 ## Coordination seams
 
 - OM2-A: protected QBO/HCP evidence custody, manifests, source definitions, and

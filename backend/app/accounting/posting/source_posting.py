@@ -27,6 +27,7 @@ from app.accounting.posting.contracts import (
     PostingLeg,
     PostingOutcome,
     PostingReceipt,
+    PostingReceiptSink,
     PostingRule,
     PostingSide,
 )
@@ -49,6 +50,9 @@ from app.accounting.posting.source_facts import (
 )
 from app.accounting.repository import accounting_repository
 from app.accounting.service import accounting_service
+from app.accounts_payable.errors import AccountsPayableError
+from app.invoicing.errors import InvoiceError
+from app.payments.errors import PaymentError
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import AccountingPermission
 
@@ -521,6 +525,7 @@ class SourcePostingAuthority:
         source_event_id: UUID,
         journal_id: UUID,
         context: AuthorizationContext,
+        receipt_sink: PostingReceiptSink | None = None,
     ) -> AccountingSourcePostingReceipt:
         """Bind a posted existing journal to its source fact exactly once."""
         fact = await self._fact(
@@ -592,12 +597,20 @@ class SourcePostingAuthority:
             effective_date=fact.effective_date,
             posted_at=posted_at,
         )
-        return await record_posted_source_receipt(
+        recorded = await record_posted_source_receipt(
             session,
             fact=fact,
             receipt=receipt,
             recorded_by_user_id=context.user.id,
         )
+        if receipt_sink is not None:
+            try:
+                await receipt_sink.deliver(receipt)
+            except (InvoiceError, PaymentError, AccountsPayableError) as error:
+                raise AccountingConflict(
+                    "Source domain rejected the Accounting posting receipt"
+                ) from error
+        return recorded
 
     async def approve_source(
         self,

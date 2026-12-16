@@ -10,8 +10,14 @@ from app.accounting.errors import (
     AccountingPermissionDenied,
     AccountingValidation,
 )
-from app.accounting.router import approve_reopen, close_period, router, translate
-from app.accounting.schemas import PeriodTransitionRequest
+from app.accounting.router import (
+    approve_reopen,
+    close_period,
+    finalize_source_posting,
+    router,
+    translate,
+)
+from app.accounting.schemas import PeriodTransitionRequest, SourcePostingFinalizeRequest
 from app.platform.permissions.codes import AccountingPermission
 from fastapi import HTTPException
 
@@ -99,6 +105,55 @@ def test_accounting_api_is_company_authenticated_and_bounded() -> None:
         "/api/v1/accounting/opening-controls/{package_id}/apply",
     }
     assert all(route.path.startswith("/api/v1/accounting") for route in router.routes)
+
+
+@pytest.mark.asyncio
+async def test_source_finalization_wires_the_domain_receipt_sink(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import app.accounting.router as accounting_router
+
+    company_id, branch_id, source_id, event_id, journal_id = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
+    recorded = SimpleNamespace(
+        id=uuid4(),
+        company_id=company_id,
+        branch_id=branch_id,
+        source_event_id=event_id,
+        source_type="invoice",
+        source_id=source_id,
+        source_identity=f"invoice:{source_id}:{event_id}",
+        journal_id=journal_id,
+        journal_version=4,
+        posting_rule_version="invoice-v1",
+        effective_date=date(2026, 12, 16),
+        posted_at=SimpleNamespace(isoformat=lambda: "2026-12-16T12:00:00+00:00"),
+        status="posted",
+    )
+    finalize = AsyncMock(return_value=recorded)
+    monkeypatch.setattr(
+        accounting_router.source_posting_authority, "finalize_source", finalize
+    )
+
+    await finalize_source_posting(
+        SourcePostingFinalizeRequest(
+            source_type="invoice",
+            source_id=source_id,
+            source_event_id=event_id,
+            journal_id=journal_id,
+        ),
+        SimpleNamespace(),  # type: ignore[arg-type]
+        SimpleNamespace(),  # type: ignore[arg-type]
+    )
+
+    sink = finalize.await_args.kwargs["receipt_sink"]
+    assert sink is not None
+    assert sink.supports("invoice")
 
 
 @pytest.mark.asyncio

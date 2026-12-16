@@ -44,6 +44,7 @@ from app.accounting.opening_controls import (
 from app.accounting.opening_source_adapter import SealedOpeningPackageAdapter
 from app.accounting.operations import accounting_operation_service
 from app.accounting.posting.contracts import PostingSide
+from app.accounting.posting.receipts import DomainPostingReceiptSink
 from app.accounting.posting.source_posting import (
     SourcePostingRuleDraft,
     SourcePostingRuleLegDraft,
@@ -78,8 +79,11 @@ from app.accounting.schemas import (
     TrialBalanceResponse,
 )
 from app.accounting.service import accounting_service
+from app.accounts_payable.service import accounts_payable_service
 from app.core.config import settings
 from app.database.session import get_database_session
+from app.invoicing.service import invoice_service
+from app.payments.service import payment_service
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import AccountingPermission
 from app.platform.permissions.dependencies import require_permission
@@ -725,6 +729,12 @@ async def finalize_source_posting(
 ) -> dict[str, str | int]:
     """Record the immutable source receipt after separate journal posting."""
     try:
+        receipt_sink = DomainPostingReceiptSink(
+            session,
+            invoices=invoice_service,
+            payments=payment_service,
+            accounts_payable=accounts_payable_service,
+        )
         receipt = await source_posting_authority.finalize_source(
             session,
             source_type=data.source_type,
@@ -732,6 +742,9 @@ async def finalize_source_posting(
             source_event_id=data.source_event_id,
             journal_id=data.journal_id,
             context=context,
+            receipt_sink=(
+                receipt_sink if receipt_sink.supports(data.source_type) else None
+            ),
         )
         return {
             "id": str(receipt.id),

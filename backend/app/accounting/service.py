@@ -609,6 +609,7 @@ class AccountingService:
                     or replay.period_id != data.period_id
                     or replay.effective_date != data.effective_date
                     or replay.source_digest != data.source_digest
+                    or replay.reversal_evidence_digest != data.evidence_digest
                     or replay.description != data.reason.strip()
                 ):
                     raise AccountingConflict(
@@ -650,6 +651,7 @@ class AccountingService:
                 source_type="journal_reversal",
                 source_identity=str(original.id),
                 source_digest=data.source_digest,
+                reversal_evidence_digest=data.evidence_digest,
                 posting_rule_version="core-reversal-v1",
                 client_idempotency_key=data.client_idempotency_key.strip(),
                 prepared_by_user_id=context.user.id,

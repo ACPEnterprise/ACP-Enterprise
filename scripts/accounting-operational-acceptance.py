@@ -389,6 +389,34 @@ def require_ledger_trace(
         raise AcceptanceFailure("fixture journal trace is contradictory")
 
 
+def require_exact_inverse(
+    original: dict[str, object], reversal: dict[str, object]
+) -> None:
+    original_lines = original.get("lines")
+    reversal_lines = reversal.get("lines")
+    if (
+        original.get("status") != "posted"
+        or reversal.get("status") != "posted"
+        or reversal.get("reversal_of_id") != original.get("id")
+        or not isinstance(original_lines, list)
+        or not isinstance(reversal_lines, list)
+        or len(original_lines) != len(reversal_lines)
+        or any(not isinstance(line, dict) for line in original_lines)
+        or any(not isinstance(line, dict) for line in reversal_lines)
+        or any(
+            original_line.get("ordinal") != reversal_line.get("ordinal")
+            or original_line.get("account_id") != reversal_line.get("account_id")
+            or original_line.get("branch_id") != reversal_line.get("branch_id")
+            or decimal(original_line.get("debit"))
+            != decimal(reversal_line.get("credit"))
+            or decimal(original_line.get("credit"))
+            != decimal(reversal_line.get("debit"))
+            for original_line, reversal_line in zip(original_lines, reversal_lines)
+        )
+    ):
+        raise AcceptanceFailure("financial correction reversal is not an exact inverse")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
@@ -440,6 +468,7 @@ def main() -> int:
             permission_codes=(
                 "COMPANY_ACCOUNTING_FINANCE_APPROVE",
                 "COMPANY_ACCOUNTING_JOURNAL_POST",
+                "COMPANY_ACCOUNTING_JOURNAL_REVERSE",
                 "COMPANY_ACCOUNTS_PAYABLE_BILL_APPROVE",
                 "COMPANY_ACCOUNTS_PAYABLE_DISBURSEMENT_RECORD",
                 "COMPANY_PURCHASING_APPROVE",
@@ -1218,6 +1247,145 @@ def main() -> int:
             branch_id=branch_id,
             body={"expected_version": approved["version"]},
         )
+        correction_key = f"synthetic-correction-{suffix}"
+        correction = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/journals",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "period_id": period["id"],
+                "journal_type": "corrective",
+                "effective_date": today.isoformat(),
+                "currency": "USD",
+                "description": "Synthetic historical correction control",
+                "source_system": "synthetic_acceptance",
+                "source_type": "financial_correction",
+                "source_identity": correction_key,
+                "source_digest": digest(correction_key),
+                "posting_rule_version": "synthetic-correction-v1",
+                "client_idempotency_key": correction_key,
+                "evidence_digest": digest(f"correction-control:{correction_key}"),
+                "control_override_reason": "Synthetic correction qualification",
+                "lines": [
+                    {
+                        "account_id": accounts["expense"]["id"],
+                        "branch_id": branch_id,
+                        "debit": "3.00",
+                        "credit": "0",
+                        "description": "Synthetic correction expense",
+                    },
+                    {
+                        "account_id": accounts["payable"]["id"],
+                        "branch_id": branch_id,
+                        "debit": "0",
+                        "credit": "3.00",
+                        "description": "Synthetic correction payable",
+                    },
+                ],
+            },
+        )
+        correction_prepared = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{correction['id']}/prepare",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": correction["version"]},
+        )
+        correction_approved = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{correction['id']}/approve",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "expected_version": correction_prepared["version"],
+                "evidence_digest": digest(f"approval:{correction['id']}"),
+                "reason": "Independent synthetic correction review",
+            },
+        )
+        require_distinct_actors(correction_prepared, correction_approved)
+        correction_posted = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{correction['id']}/post",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": correction_approved["version"]},
+        )
+        reversal_key = f"synthetic-reversal-{suffix}"
+        reversal_body = {
+            "effective_date": today.isoformat(),
+            "period_id": period["id"],
+            "client_idempotency_key": reversal_key,
+            "source_digest": digest(reversal_key),
+            "evidence_digest": digest(f"reversal-evidence:{correction_key}"),
+            "reason": "Reverse synthetic historical correction",
+        }
+        reversal = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{correction['id']}/reversals",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=reversal_body,
+        )
+        reversal_replay = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{correction['id']}/reversals",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=reversal_body,
+        )
+        if reversal_replay.get("id") != reversal.get("id"):
+            raise AcceptanceFailure("exact correction reversal created a duplicate")
+        conflicting_reversal = dict(reversal_body)
+        conflicting_reversal["evidence_digest"] = digest(
+            f"contradictory-reversal:{correction_key}"
+        )
+        call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{correction['id']}/reversals",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=conflicting_reversal,
+            expected={409},
+        )
+        reversal_approved = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{reversal['id']}/approve",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "expected_version": reversal["version"],
+                "evidence_digest": digest(f"approval:{reversal['id']}"),
+                "reason": "Independent synthetic reversal review",
+            },
+        )
+        require_distinct_actors(reversal, reversal_approved)
+        reversal_posted = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{reversal['id']}/post",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": reversal_approved["version"]},
+        )
+        require_exact_inverse(correction_posted, reversal_posted)
         cash_key = f"synthetic-bank-cash-{suffix}"
         cash_journal = object_call(
             args.base_url,
@@ -1521,7 +1689,8 @@ def main() -> int:
                 reconciliation=reconciliation,
             )
         fixture_amount = Decimal("125.25")
-        total_posted_amount = Decimal("175.25")
+        net_posted_amount = Decimal("175.25")
+        trial_posted_amount = Decimal("181.25")
         require_ledger_trace(
             ledger.get("rows"),
             journal_id=posted.get("id"),
@@ -1538,26 +1707,26 @@ def main() -> int:
             - decimal(trial["total_credits"]),
             "trial_debit_delta": decimal(trial["total_debits"])
             - decimal(trial_before["total_debits"])
-            - total_posted_amount,
+            - trial_posted_amount,
             "trial_credit_delta": decimal(trial["total_credits"])
             - decimal(trial_before["total_credits"])
-            - total_posted_amount,
+            - trial_posted_amount,
             "balance_sheet": decimal(balance["total_assets"])
             - decimal(balance["liabilities_equity_and_current_earnings"]),
             "asset_delta": decimal(balance["total_assets"])
             - decimal(balance_before["total_assets"])
-            - total_posted_amount,
+            - net_posted_amount,
             "liability_equity_delta": decimal(
                 balance["liabilities_equity_and_current_earnings"]
             )
             - decimal(balance_before["liabilities_equity_and_current_earnings"])
-            - total_posted_amount,
+            - net_posted_amount,
             "income": decimal(income["net_income"])
             - decimal(income_before["net_income"])
-            - total_posted_amount,
+            - net_posted_amount,
             "revenue_delta": decimal(income["total_revenue"])
             - decimal(income_before["total_revenue"])
-            - total_posted_amount,
+            - net_posted_amount,
             "general_ledger_debit": decimal(ledger["total_debits"]) - fixture_amount,
             "general_ledger_credit": decimal(ledger["total_credits"]),
             "general_ledger": decimal(ledger["ending_balance"]) - fixture_amount,
@@ -1631,6 +1800,16 @@ def main() -> int:
                 "currency": valuation["valuation_currency"],
                 "cycle_count_id": completed_count["id"],
                 "cycle_count_variance": count_entry["variance"],
+            },
+            "financial_correction": {
+                "original_journal_id": correction_posted["id"],
+                "reversal_journal_id": reversal_posted["id"],
+                "reversal_of_id": reversal_posted["reversal_of_id"],
+                "amount": "3.00",
+                "exact_inverse": True,
+                "exact_replay_single_authority": True,
+                "contradictory_evidence_rejected": True,
+                "distinct_preparer_and_approver": True,
             },
             "distinct_preparer_and_approver": True,
             "exact_replay_single_authority": True,

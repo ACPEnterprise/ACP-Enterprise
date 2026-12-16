@@ -25,6 +25,7 @@ from app.accounting.posting.source_posting import (
     SourcePostingRuleLegDraft,
     _posting_rule,
 )
+from app.invoicing.errors import InvoiceConflict
 from app.platform.permissions.codes import AccountingPermission
 from app.scheduling import models as scheduling_models  # noqa: F401
 
@@ -369,6 +370,125 @@ async def test_post_source_invokes_core_and_records_receipt_with_same_fact(
     assert core.post.call_args.kwargs["preparer"] is actors[0]
     assert core.post.call_args.kwargs["approver"] is actors[1]
     assert core.post.call_args.kwargs["poster"] is actors[2]
+
+
+@pytest.mark.asyncio
+async def test_finalize_source_delivers_the_exact_posted_receipt_to_domain_sink(
+    monkeypatch,
+) -> None:
+    from app.accounting.posting import source_posting
+
+    fact = _fact()
+    posted_at = datetime(2026, 12, 14, 13, tzinfo=timezone.utc)
+    journal = SimpleNamespace(
+        id=uuid4(),
+        version=4,
+        status="posted",
+        posted_at=posted_at,
+        source_type=fact.source_type,
+        source_identity=fact.source_identity,
+        source_digest=fact.canonical_digest(),
+        posting_rule_version="golden-invoice-v1",
+    )
+    rule, _ = _rule_and_legs(fact)
+    rule.id = uuid4()
+    recorded = SimpleNamespace(id=uuid4())
+    sink = SimpleNamespace(deliver=AsyncMock())
+    session = TransactionSession((rule,))
+    session.rollback = AsyncMock()
+    session.scalars = AsyncMock(return_value=SimpleNamespace(all=lambda: ()))
+    monkeypatch.setattr(
+        source_posting.accounting_repository,
+        "journal",
+        AsyncMock(return_value=journal),
+    )
+    monkeypatch.setattr(source_posting, "_posting_rule", lambda *args: None)
+    monkeypatch.setattr(
+        source_posting,
+        "record_posted_source_receipt",
+        AsyncMock(return_value=recorded),
+    )
+    authority = SourcePostingAuthority()
+    authority._fact = AsyncMock(return_value=fact)
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=fact.company_id),
+        user=SimpleNamespace(id=uuid4()),
+        can_access_branch=lambda branch_id: branch_id == fact.branch_id,
+    )
+
+    result = await authority.finalize_source(
+        session,
+        source_type=fact.source_type,
+        source_id=fact.source_id,
+        source_event_id=fact.source_event_id,
+        journal_id=journal.id,
+        context=context,
+        receipt_sink=sink,
+    )
+
+    assert result is recorded
+    delivered = sink.deliver.await_args.args[0]
+    assert delivered.source_event_id == fact.source_event_id
+    assert delivered.source_type == fact.source_type
+    assert delivered.source_id == fact.source_id
+    assert delivered.journal_id == journal.id
+    assert delivered.journal_version == journal.version
+
+
+@pytest.mark.asyncio
+async def test_finalize_source_translates_domain_receipt_conflict(
+    monkeypatch,
+) -> None:
+    from app.accounting.posting import source_posting
+
+    fact = _fact()
+    journal = SimpleNamespace(
+        id=uuid4(),
+        version=4,
+        status="posted",
+        posted_at=datetime(2026, 12, 14, 13, tzinfo=timezone.utc),
+        source_type=fact.source_type,
+        source_identity=fact.source_identity,
+        source_digest=fact.canonical_digest(),
+        posting_rule_version="golden-invoice-v1",
+    )
+    rule, _ = _rule_and_legs(fact)
+    rule.id = uuid4()
+    session = TransactionSession((rule,))
+    session.rollback = AsyncMock()
+    session.scalars = AsyncMock(return_value=SimpleNamespace(all=lambda: ()))
+    monkeypatch.setattr(
+        source_posting.accounting_repository,
+        "journal",
+        AsyncMock(return_value=journal),
+    )
+    monkeypatch.setattr(source_posting, "_posting_rule", lambda *args: None)
+    monkeypatch.setattr(
+        source_posting,
+        "record_posted_source_receipt",
+        AsyncMock(return_value=SimpleNamespace(id=uuid4())),
+    )
+    authority = SourcePostingAuthority()
+    authority._fact = AsyncMock(return_value=fact)
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=fact.company_id),
+        user=SimpleNamespace(id=uuid4()),
+        can_access_branch=lambda branch_id: branch_id == fact.branch_id,
+    )
+    sink = SimpleNamespace(
+        deliver=AsyncMock(side_effect=InvoiceConflict("protected source detail"))
+    )
+
+    with pytest.raises(AccountingConflict, match="Source domain rejected"):
+        await authority.finalize_source(
+            session,
+            source_type=fact.source_type,
+            source_id=fact.source_id,
+            source_event_id=fact.source_event_id,
+            journal_id=journal.id,
+            context=context,
+            receipt_sink=sink,
+        )
 
 
 @pytest.mark.asyncio
