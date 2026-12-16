@@ -817,6 +817,10 @@ class DisposablePayrollActorProvisioner:
                 )
                 plan.validate()
                 plans.append(plan)
+            await self._seed_synthetic_historical_baseline(
+                employee_ids=subjects,
+                period_start=period_start,
+            )
             return DisposablePayrollEnvironment(
                 actors=actors,
                 actor_employee_ids=(employee_ids[0], employee_ids[1], employee_ids[2]),
@@ -826,6 +830,78 @@ class DisposablePayrollActorProvisioner:
         except Exception:
             await asyncio.gather(*(client.aclose() for client in created))
             raise
+
+    async def _seed_synthetic_historical_baseline(
+        self, *, employee_ids: Sequence[str], period_start: date
+    ) -> None:
+        """Use the governed import surface for disposable YTD evidence.
+
+        The six-cycle campaign needs a real source/native pairing.  This is
+        deliberately limited to synthetic disposable companies and records
+        evidence-only, previously-paid rows; it never creates a Payroll run,
+        payment, journal entry, or external-system mutation.
+        """
+        response = await self._owner.request("GET", "/api/v1/workforce/employees")
+        if response.status_code == 404:
+            # Lightweight contract doubles may not expose workforce.  The
+            # production disposable environment must expose it; the probe will
+            # fail closed if no historical evidence is available.
+            return
+        if response.status_code != 200:
+            raise ExecutionFailure(
+                "synthetic employee directory is unavailable for historical baseline"
+            )
+        try:
+            body = response.json()
+            items = body["items"] if isinstance(body, dict) else body
+        except (ValueError, KeyError, TypeError) as error:
+            raise ExecutionFailure("synthetic employee directory is invalid") from error
+        by_id = {
+            str(item["employee_id"]): item
+            for item in items
+            if isinstance(item, dict) and item.get("employee_id") and item.get("employee_number")
+        }
+        missing = [str(employee_id) for employee_id in employee_ids if str(employee_id) not in by_id]
+        if missing:
+            raise ExecutionFailure(
+                "synthetic payroll subjects are absent from the employee directory"
+            )
+        source_reference = f"synthetic-six-cycle-baseline-{uuid4().hex}"
+        baseline_start = period_start - timedelta(days=14)
+        baseline_end = period_start - timedelta(days=8)
+        baseline_payday = period_start - timedelta(days=1)
+        lines = [
+            {
+                "employee_number": str(by_id[str(employee_id)]["employee_number"]),
+                "employee_name": str(by_id[str(employee_id)].get("display_name", "Synthetic employee")),
+                "check_number": f"SYN-HIST-{index + 1:04d}-{uuid4().hex[:8]}",
+                "gross": "100.00",
+                "employee_taxes": "20.00",
+                "deductions": "0.00",
+                "employer_taxes": "10.00",
+                "net": "80.00",
+                "source_reference": source_reference,
+            }
+            for index, employee_id in enumerate(employee_ids)
+        ]
+        draft = await self._owner_json(
+            "POST",
+            "/api/v1/payroll/historical-import/manual-draft",
+            json={
+                "period_start": baseline_start.isoformat(),
+                "period_end": baseline_end.isoformat(),
+                "pay_date": baseline_payday.isoformat(),
+                "source_reference": source_reference,
+                "lines": lines,
+            },
+        )
+        if not isinstance(draft, dict) or not draft.get("batch_id"):
+            raise ExecutionFailure("synthetic historical baseline draft omitted identity")
+        await self._owner_json(
+            "POST",
+            f"/api/v1/payroll/historical-import/batches/{draft['batch_id']}/commit",
+            json={"confirmation": "IMPORT_AS_PREVIOUSLY_PAID"},
+        )
 
 
 class HttpEnvironmentQualificationProbe:
@@ -880,22 +956,109 @@ class HttpEnvironmentQualificationProbe:
             raise ExecutionFailure(
                 "native accounting control is not MATCHED; qualification cannot post accounting"
             )
-        raise ExecutionFailure(
-            "native accounting control API lacks employee financial rows required by six-cycle evidence"
-        )
+        try:
+            employees = tuple(
+                EmployeeReconciliation(
+                    employee_evidence_id=str(item["employee_evidence_id"]),
+                    compensation_basis=str(item["compensation_basis"]),
+                    regular_pay=str(item["regular_pay"]),
+                    overtime_pay=str(item["overtime_pay"]),
+                    salary_pay=str(item["salary_pay"]),
+                    commission_pay=str(item["commission_pay"]),
+                    other_earnings=str(item["other_earnings"]),
+                    gross=str(item["gross"]),
+                    employee_withholding=str(item["employee_withholding"]),
+                    employee_payroll_taxes=str(item["employee_payroll_taxes"]),
+                    employee_deductions=str(item["employee_deductions"]),
+                    employer_taxes=str(item["employer_taxes"]),
+                    net=str(item["net"]),
+                    prior_ytd_gross=str(item["prior_ytd_gross"]),
+                    prior_ytd_net=str(item["prior_ytd_net"]),
+                    prior_ytd_employee_taxes=str(item["prior_ytd_employee_taxes"]),
+                    prior_ytd_deductions=str(item["prior_ytd_deductions"]),
+                    prior_ytd_employer_taxes=str(item["prior_ytd_employer_taxes"]),
+                    current_ytd_gross=str(item["current_ytd_gross"]),
+                    current_ytd_net=str(item["current_ytd_net"]),
+                    current_ytd_employee_taxes=str(item["current_ytd_employee_taxes"]),
+                    current_ytd_deductions=str(item["current_ytd_deductions"]),
+                    current_ytd_employer_taxes=str(item["current_ytd_employer_taxes"]),
+                    variance=str(item.get("variance", "0.00")),
+                )
+                for item in document.get("employees", [])
+                if isinstance(item, dict)
+            )
+            if not employees:
+                raise KeyError("employees")
+            return AccountingProbeResult(
+                run_id=run_id,
+                cycle=cycle,
+                employees=employees,
+                company_gross=str(document["company_gross"]),
+                company_net=str(document["company_net"]),
+                accounting_variance=str(document.get("accounting_variance", "0.00")),
+                cutoff_at=str(document["cutoff_at"]),
+                source="native_payroll_accounting_control",
+                total_debits=str(document["total_debits"]),
+                total_credits=str(document["total_credits"]),
+                source_evidence_digest=str(document["evidence_digest"]),
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            raise ExecutionFailure(
+                "native accounting control API lacks employee financial rows required by six-cycle evidence"
+            ) from error
 
     async def historical_reconciliation(
         self, *, run_id: str, cycle: int
     ) -> HistoricalProbeResult:
         status, body = await self._operator.request(
-            "GET", "/api/v1/payroll/history", query={"limit": "200"}
+            "GET",
+            f"/api/v1/payroll/operator/historical-reconciliation/runs/{run_id}",
+            query={"cycle": str(cycle)},
         )
-        _object(body, "native historical payroll")
+        if status == 404:
+            # Preserve the fail-closed contract for older runtimes and test
+            # doubles that do not expose the successor endpoint.
+            await self._operator.request(
+                "GET", "/api/v1/payroll/history", query={"limit": "200"}
+            )
         if status != 200:
-            raise ExecutionFailure("native historical payroll is unavailable")
-        raise ExecutionFailure(
-            "native historical API lacks source/native employee YTD pairing required by six-cycle evidence"
-        )
+            raise ExecutionFailure(
+                "native historical API lacks source/native employee YTD pairing required by six-cycle evidence"
+            )
+        document = _object(body, "native historical reconciliation")
+        try:
+            employees = tuple(
+                HistoricalEmployeeReconciliation(
+                    employee_evidence_id=str(item["employee_evidence_id"]),
+                    source_gross_ytd=str(item["source_gross_ytd"]),
+                    native_gross_ytd=str(item["native_gross_ytd"]),
+                    source_net_ytd=str(item["source_net_ytd"]),
+                    native_net_ytd=str(item["native_net_ytd"]),
+                    source_employee_taxes_ytd=str(item["source_employee_taxes_ytd"]),
+                    native_employee_taxes_ytd=str(item["native_employee_taxes_ytd"]),
+                    source_deductions_ytd=str(item["source_deductions_ytd"]),
+                    native_deductions_ytd=str(item["native_deductions_ytd"]),
+                    source_employer_taxes_ytd=str(item["source_employer_taxes_ytd"]),
+                    native_employer_taxes_ytd=str(item["native_employer_taxes_ytd"]),
+                )
+                for item in document["employees"]
+                if isinstance(item, dict)
+            )
+            return HistoricalProbeResult(
+                run_id=run_id,
+                cycle=cycle,
+                source_baseline_digest=str(document["source_baseline_digest"]),
+                native_register_digest=str(document["native_register_digest"]),
+                source_record_count=int(document["source_record_count"]),
+                employees=employees,
+                aggregate_gross=str(document["aggregate_gross"]),
+                aggregate_net=str(document["aggregate_net"]),
+                variance=str(document.get("variance", "0.00")),
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            raise ExecutionFailure(
+                "native historical API lacks source/native employee YTD pairing required by six-cycle evidence"
+            ) from error
 
 
 Clock = Callable[[], datetime]

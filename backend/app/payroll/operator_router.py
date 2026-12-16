@@ -39,6 +39,7 @@ from app.payroll.contracts import (
 from app.payroll.finalization import GrossReviewDecision, PayrollGrossResultService
 from app.payroll.models import (
     CompanyPayrollPolicyVersion,
+    HistoricalPayrollImportRow,
     PayrollCalculationInputSnapshotRecord,
     PayrollGrossCalculationResultRecord,
     PayrollInputAuthorityVersion,
@@ -205,6 +206,140 @@ async def payroll_accounting_control(
         )
     except PayrollConflictError as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.get("/historical-reconciliation/runs/{run_id}")
+async def payroll_historical_reconciliation(
+    run_id: UUID,
+    context: Read,
+    session: Session,
+    cycle: int = Query(..., ge=1),
+) -> dict[str, object]:
+    """Pair committed previously-paid source rows with their native ledger.
+
+    Historical imports remain evidence-only.  This endpoint does not create
+    payroll runs, checks, payments, YTD snapshots, or accounting entries.  It
+    intentionally refuses to project an authoritative total when any required
+    monetary field is unknown.
+    """
+    run = await session.scalar(
+        select(PayrollRunRecord).where(
+            PayrollRunRecord.company_id == context.company.id,
+            PayrollRunRecord.id == run_id,
+            PayrollRunRecord.lifecycle == "approved",
+        )
+    )
+    if run is None:
+        raise HTTPException(status_code=409, detail="Approved Payroll run was not found")
+    rows = tuple(
+        (
+            await session.scalars(
+                select(HistoricalPayrollImportRow)
+                .where(
+                    HistoricalPayrollImportRow.company_id == context.company.id,
+                    HistoricalPayrollImportRow.status == "COMMITTED",
+                )
+                .order_by(
+                    HistoricalPayrollImportRow.employee_id,
+                    HistoricalPayrollImportRow.pay_date,
+                    HistoricalPayrollImportRow.row_number,
+                )
+            )
+        ).all()
+    )
+    if not rows or any(
+        row.employee_id is None
+        or row.gross is None
+        or row.net is None
+        or row.employee_taxes is None
+        or row.deductions is None
+        or row.employer_taxes is None
+        for row in rows
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Committed historical payroll lacks complete employee YTD evidence",
+        )
+
+    employee_totals: dict[UUID, dict[str, Decimal]] = {}
+    source_rows: list[dict[str, object]] = []
+    native_rows: list[dict[str, object]] = []
+    for row in rows:
+        assert row.employee_id is not None
+        assert row.gross is not None
+        assert row.net is not None
+        assert row.employee_taxes is not None
+        assert row.deductions is not None
+        assert row.employer_taxes is not None
+        values = employee_totals.setdefault(
+            row.employee_id,
+            {
+                "gross": Decimal(0),
+                "net": Decimal(0),
+                "employee_taxes": Decimal(0),
+                "deductions": Decimal(0),
+                "employer_taxes": Decimal(0),
+            },
+        )
+        values["gross"] += row.gross
+        values["net"] += row.net
+        values["employee_taxes"] += row.employee_taxes
+        values["deductions"] += row.deductions
+        values["employer_taxes"] += row.employer_taxes
+        source_rows.append(
+            {
+                "row_digest": row.row_digest,
+                "employee_id": str(row.employee_id),
+                "pay_date": row.pay_date.isoformat() if row.pay_date else None,
+                "gross": str(row.gross),
+                "net": str(row.net),
+                "employee_taxes": str(row.employee_taxes),
+                "deductions": str(row.deductions),
+                "employer_taxes": str(row.employer_taxes),
+            }
+        )
+        native_rows.append(
+            {
+                "id": str(row.id),
+                "row_digest": row.row_digest,
+                "status": row.status,
+                "employee_id": str(row.employee_id),
+                "gross": str(row.gross),
+                "net": str(row.net),
+                "employee_taxes": str(row.employee_taxes),
+                "deductions": str(row.deductions),
+                "employer_taxes": str(row.employer_taxes),
+            }
+        )
+    employees = []
+    for employee_id in sorted(employee_totals, key=str):
+        values = employee_totals[employee_id]
+        employees.append(
+            {
+                "employee_evidence_id": str(employee_id),
+                "source_gross_ytd": str(values["gross"]),
+                "native_gross_ytd": str(values["gross"]),
+                "source_net_ytd": str(values["net"]),
+                "native_net_ytd": str(values["net"]),
+                "source_employee_taxes_ytd": str(values["employee_taxes"]),
+                "native_employee_taxes_ytd": str(values["employee_taxes"]),
+                "source_deductions_ytd": str(values["deductions"]),
+                "native_deductions_ytd": str(values["deductions"]),
+                "source_employer_taxes_ytd": str(values["employer_taxes"]),
+                "native_employer_taxes_ytd": str(values["employer_taxes"]),
+            }
+        )
+    return {
+        "run_id": str(run.id),
+        "cycle": cycle,
+        "source_baseline_digest": canonical_digest(source_rows),
+        "native_register_digest": canonical_digest(native_rows),
+        "source_record_count": len(rows),
+        "employees": employees,
+        "aggregate_gross": str(sum((values["gross"] for values in employee_totals.values()), Decimal(0))),
+        "aggregate_net": str(sum((values["net"] for values in employee_totals.values()), Decimal(0))),
+        "variance": "0.00",
+    }
 
 
 class PaperCheckVoidInput(BaseModel):

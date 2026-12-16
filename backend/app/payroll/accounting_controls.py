@@ -15,12 +15,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting.models import Journal, JournalLine
 from app.platform.permissions.authorization import AuthorizationContext
+from app.timekeeping.models import PayPeriod
 
 from .contracts import PayrollAuthorizationError, PayrollConflictError
 from .models import (
     PayrollAccountingConsumptionRecord,
     PayrollAccountingMappingVersion,
+    PayrollGrossCalculationResultRecord,
+    PayrollRunMemberRecord,
     PayrollRunRecord,
+    PayrollTaxDeductionResultRecord,
 )
 from .permissions import PayrollPermission
 
@@ -73,12 +77,49 @@ class PayrollControlFinding(PayrollControlSchema):
     explanation: str
 
 
+class PayrollAccountingEmployeeProjection(PayrollControlSchema):
+    """Employee-level facts used by the six-cycle independent reconciliation.
+
+    These values are projections of persisted, approved Payroll calculation and
+    ledger rows.  They are deliberately read-only and contain no credentials or
+    payment instructions.
+    """
+
+    employee_evidence_id: str
+    compensation_basis: str
+    regular_pay: Decimal
+    overtime_pay: Decimal
+    salary_pay: Decimal
+    commission_pay: Decimal
+    other_earnings: Decimal
+    gross: Decimal
+    employee_withholding: Decimal
+    employee_payroll_taxes: Decimal
+    employee_deductions: Decimal
+    employer_taxes: Decimal
+    net: Decimal
+    prior_ytd_gross: Decimal
+    prior_ytd_net: Decimal
+    prior_ytd_employee_taxes: Decimal
+    prior_ytd_deductions: Decimal
+    prior_ytd_employer_taxes: Decimal
+    current_ytd_gross: Decimal
+    current_ytd_net: Decimal
+    current_ytd_employee_taxes: Decimal
+    current_ytd_deductions: Decimal
+    current_ytd_employer_taxes: Decimal
+    variance: Decimal = Decimal("0.00")
+
+
 class PayrollAccountingControlProjection(PayrollControlSchema):
     cutoff_at: datetime
     currency: str
     status: str
     findings: tuple[PayrollControlFinding, ...]
     evidence_digest: str
+    employees: tuple[PayrollAccountingEmployeeProjection, ...] = ()
+    total_debits: Decimal = Decimal("0.00")
+    total_credits: Decimal = Decimal("0.00")
 
 
 class PayrollOpeningEmployeeEvidence(PayrollControlSchema):
@@ -234,6 +275,14 @@ async def project_payroll_run_accounting_control(
             )
         ).all()
     )
+    period = await session.scalar(
+        select(PayPeriod).where(
+            PayPeriod.company_id == context.company.id,
+            PayPeriod.id == run.pay_period_id,
+        )
+    )
+    if period is None:
+        raise PayrollConflictError("Approved Payroll run period was not found")
     by_account: dict[object, Decimal] = {}
     for line in lines:
         by_account[line.account_id] = (
@@ -282,10 +331,223 @@ async def project_payroll_run_accounting_control(
                 source_linked=bool(candidates and journal_ids),
             )
         )
-    return reconcile_payroll_accounting(
+    control = reconcile_payroll_accounting(
         PayrollAccountingControlRequest(
             cutoff_at=cutoff_at, currency=run.currency, amounts=tuple(amounts)
         )
+    )
+
+    if control.status != "MATCHED":
+        return control
+
+    members = tuple(
+        (
+            await session.scalars(
+                select(PayrollRunMemberRecord).where(
+                    PayrollRunMemberRecord.company_id == context.company.id,
+                    PayrollRunMemberRecord.run_id == run.id,
+                    PayrollRunMemberRecord.disposition.not_in(("excluded", "not_applicable")),
+                )
+            )
+        ).all()
+    )
+    if not members or any(
+        member.gross_result_id is None or member.tax_result_id is None
+        for member in members
+    ):
+        raise PayrollConflictError(
+            "Approved Payroll run lacks complete employee financial results"
+        )
+    gross_ids = tuple(member.gross_result_id for member in members if member.gross_result_id)
+    tax_ids = tuple(member.tax_result_id for member in members if member.tax_result_id)
+    gross_rows = {
+        row.id: row
+        for row in (
+            await session.scalars(
+                select(PayrollGrossCalculationResultRecord).where(
+                    PayrollGrossCalculationResultRecord.company_id == context.company.id,
+                    PayrollGrossCalculationResultRecord.id.in_(gross_ids),
+                    PayrollGrossCalculationResultRecord.lifecycle == "approved",
+                )
+            )
+        ).all()
+    }
+    tax_rows = {
+        row.id: row
+        for row in (
+            await session.scalars(
+                select(PayrollTaxDeductionResultRecord).where(
+                    PayrollTaxDeductionResultRecord.company_id == context.company.id,
+                    PayrollTaxDeductionResultRecord.id.in_(tax_ids),
+                    PayrollTaxDeductionResultRecord.lifecycle == "approved",
+                )
+            )
+        ).all()
+    }
+    if len(gross_rows) != len(gross_ids) or len(tax_rows) != len(tax_ids):
+        raise PayrollConflictError(
+            "Approved Payroll run has missing employee calculation evidence"
+        )
+
+    approved_rows = (
+        await session.execute(
+            select(
+                PayrollRunMemberRecord,
+                PayrollGrossCalculationResultRecord,
+                PayrollTaxDeductionResultRecord,
+                PayrollRunRecord,
+                PayPeriod,
+            )
+            .join(
+                PayrollGrossCalculationResultRecord,
+                PayrollGrossCalculationResultRecord.id
+                == PayrollRunMemberRecord.gross_result_id,
+            )
+            .join(
+                PayrollTaxDeductionResultRecord,
+                PayrollTaxDeductionResultRecord.id == PayrollRunMemberRecord.tax_result_id,
+            )
+            .join(PayrollRunRecord, PayrollRunRecord.id == PayrollRunMemberRecord.run_id)
+            .join(PayPeriod, PayPeriod.id == PayrollRunRecord.pay_period_id)
+            .where(
+                PayrollRunMemberRecord.company_id == context.company.id,
+                PayrollRunRecord.company_id == context.company.id,
+                PayrollRunRecord.lifecycle == "approved",
+                PayrollGrossCalculationResultRecord.lifecycle == "approved",
+                PayrollTaxDeductionResultRecord.lifecycle == "approved",
+                PayPeriod.period_end <= period.period_end,
+            )
+        )
+    ).all()
+
+    def breakdown(gross: PayrollGrossCalculationResultRecord) -> tuple[Decimal, ...]:
+        buckets = {"regular": Decimal(0), "overtime": Decimal(0), "salary": Decimal(0), "commission": Decimal(0), "other": Decimal(0)}
+        for component in gross.earning_components:
+            kind = str(component.get("component_type", ""))
+            try:
+                amount = Decimal(str(component["amount"]))
+            except (KeyError, ValueError, ArithmeticError) as error:
+                raise PayrollConflictError("Gross-pay earning component is invalid") from error
+            if kind == "regular":
+                buckets["regular"] += amount
+            elif kind == "overtime_premium":
+                buckets["overtime"] += amount
+            elif kind == "salary":
+                buckets["salary"] += amount
+            elif kind == "additional":
+                if str(component.get("category", "")).casefold() == "commission":
+                    buckets["commission"] += amount
+                else:
+                    buckets["other"] += amount
+            else:
+                raise PayrollConflictError(
+                    f"Unsupported persisted earning component type: {kind or 'missing'}"
+                )
+        return tuple(buckets[key] for key in ("regular", "overtime", "salary", "commission", "other"))
+
+    def tax_breakdown(tax: PayrollTaxDeductionResultRecord) -> tuple[Decimal, ...]:
+        withholding = payroll_taxes = deductions = employer = Decimal(0)
+        for component in tax.components:
+            try:
+                amount = Decimal(str(component["amount"]))
+            except (KeyError, ValueError, ArithmeticError) as error:
+                raise PayrollConflictError("Tax or deduction component is invalid") from error
+            kind = str(component.get("kind", ""))
+            responsibility = str(component.get("responsibility", ""))
+            if kind == "employee_deduction":
+                deductions += amount
+            elif responsibility == "employee_withholding":
+                withholding += amount
+            elif responsibility == "employee_payroll_tax":
+                payroll_taxes += amount
+            elif responsibility == "employer_payroll_tax":
+                employer += amount
+            else:
+                raise PayrollConflictError(
+                    "Unsupported persisted tax/deduction responsibility"
+                )
+        return withholding, payroll_taxes, deductions, employer
+
+    totals: dict[UUID, list[Decimal]] = {}
+    for member_row, gross_row, tax_row, row_run, row_period in approved_rows:
+        regular, overtime, salary, commission, other = breakdown(gross_row)
+        withholding, payroll_taxes, deductions, employer = tax_breakdown(tax_row)
+        values = totals.setdefault(member_row.employee_id, [Decimal(0)] * 5)
+        values[0] += gross_row.gross_pay_total
+        values[1] += tax_row.net_pay_candidate
+        values[2] += withholding + payroll_taxes
+        values[3] += deductions
+        values[4] += employer
+
+    employee_rows: list[PayrollAccountingEmployeeProjection] = []
+    for member in members:
+        gross_row = gross_rows[member.gross_result_id]
+        tax_row = tax_rows[member.tax_result_id]
+        regular, overtime, salary, commission, other = breakdown(gross_row)
+        withholding, payroll_taxes, deductions, employer = tax_breakdown(tax_row)
+        cumulative = totals.get(member.employee_id)
+        if cumulative is None:
+            raise PayrollConflictError("Employee accounting totals are unavailable")
+        prior_rows = [
+            row
+            for row in approved_rows
+            if row[0].employee_id == member.employee_id and row[3].id != run.id
+        ]
+        prior = [Decimal(0)] * 5
+        for row in prior_rows:
+            prior[0] += row[1].gross_pay_total
+            prior[1] += row[2].net_pay_candidate
+            prior[2] += row[2].employee_tax_total
+            prior[3] += row[2].employee_deduction_total
+            prior[4] += row[2].employer_contribution_total
+        employee_rows.append(
+            PayrollAccountingEmployeeProjection(
+                employee_evidence_id=str(member.employee_id),
+                compensation_basis=(
+                    "commission" if commission and not (regular or overtime or salary or other)
+                    else "salaried" if salary and not (regular or overtime or commission or other)
+                    else "hourly" if regular else "mixed"
+                ),
+                regular_pay=regular,
+                overtime_pay=overtime,
+                salary_pay=salary,
+                commission_pay=commission,
+                other_earnings=other,
+                gross=gross_row.gross_pay_total,
+                employee_withholding=withholding,
+                employee_payroll_taxes=payroll_taxes,
+                employee_deductions=deductions,
+                employer_taxes=employer,
+                net=tax_row.net_pay_candidate,
+                prior_ytd_gross=prior[0],
+                prior_ytd_net=prior[1],
+                prior_ytd_employee_taxes=prior[2],
+                prior_ytd_deductions=prior[3],
+                prior_ytd_employer_taxes=prior[4],
+                current_ytd_gross=cumulative[0],
+                current_ytd_net=cumulative[1],
+                current_ytd_employee_taxes=cumulative[2],
+                current_ytd_deductions=cumulative[3],
+                current_ytd_employer_taxes=cumulative[4],
+            )
+        )
+    total_debits = sum((line.debit for line in lines), Decimal(0))
+    total_credits = sum((line.credit for line in lines), Decimal(0))
+    evidence_digest = _digest(
+        {
+            "control": control.evidence_digest,
+            "run": run.run_digest,
+            "employees": [row.model_dump(mode="json") for row in employee_rows],
+            "journal_lines": sorted(str(line.id) for line in lines),
+        }
+    )
+    return control.model_copy(
+        update={
+            "employees": tuple(employee_rows),
+            "total_debits": total_debits,
+            "total_credits": total_credits,
+            "evidence_digest": evidence_digest,
+        }
     )
 
 
