@@ -366,6 +366,14 @@ def main() -> int:
                 "liability",
                 "credit",
             ),
+            ("inventory", f"12{suffix[:6]}", "Synthetic inventory", "asset", "debit"),
+            (
+                "inventory_accrual",
+                f"21{suffix[:6]}",
+                "Synthetic inventory accrual",
+                "liability",
+                "credit",
+            ),
             ("revenue", f"40{suffix[:6]}", "Synthetic revenue", "revenue", "credit"),
             (
                 "expense",
@@ -904,6 +912,108 @@ def main() -> int:
             or valuation.get("readiness_state") != "READY"
         ):
             raise AcceptanceFailure("inventory valuation did not tie independently")
+        valuation_amount = decimal(valuation["inventory_value"])
+        valuation_reference = f"synthetic-inventory-valuation-{suffix}"
+        valuation_operation_body = {
+            "kind": "inventory_valuation",
+            "reference": valuation_reference,
+            "effective_date": today.isoformat(),
+            "amount": str(valuation_amount),
+            "currency": "USD",
+            "payload": {
+                "valuation_method": "weighted_average",
+                "inventory_item_id": inventory_item["id"],
+                "on_hand_quantity": quantity["on_hand"],
+                "unit_cost": valuation["valuation_unit_cost"],
+            },
+            "provenance": {
+                "source": "synthetic_purchase_receipt",
+                "evidence_reference": purchase_receipt["id"],
+                "receipt_replay_single_authority": True,
+            },
+            "journal": {
+                "period_id": period["id"],
+                "journal_type": "manual",
+                "effective_date": today.isoformat(),
+                "currency": "USD",
+                "description": "Synthetic weighted-average inventory valuation preview",
+                "source_system": "synthetic_acceptance",
+                "source_type": "inventory_valuation",
+                "source_identity": valuation_reference,
+                "source_digest": digest(valuation_reference),
+                "posting_rule_version": "synthetic-inventory-valuation-v1",
+                "client_idempotency_key": valuation_reference,
+                "lines": [
+                    {
+                        "account_id": accounts["inventory"]["id"],
+                        "branch_id": branch_id,
+                        "debit": str(valuation_amount),
+                        "credit": "0",
+                        "description": "Synthetic inventory asset preview",
+                    },
+                    {
+                        "account_id": accounts["inventory_accrual"]["id"],
+                        "branch_id": branch_id,
+                        "debit": "0",
+                        "credit": str(valuation_amount),
+                        "description": "Synthetic inventory accrual preview",
+                    },
+                ],
+            },
+        }
+        valuation_operation = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/operations",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=valuation_operation_body,
+        )
+        valuation_operation_replay = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/operations",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=valuation_operation_body,
+        )
+        if valuation_operation_replay.get("id") != valuation_operation.get("id"):
+            raise AcceptanceFailure(
+                "inventory valuation accounting preview replay created a duplicate"
+            )
+        valuation_operation_contradiction = dict(valuation_operation_body)
+        valuation_operation_contradiction["provenance"] = {
+            **valuation_operation_body["provenance"],
+            "evidence_reference": f"contradiction:{purchase_receipt['id']}",
+        }
+        call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/operations",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=valuation_operation_contradiction,
+            expected={409},
+        )
+        valuation_operations = list_call(
+            args.base_url,
+            "GET",
+            "/api/v1/accounting/operations?kind=inventory_valuation",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        if not any(
+            item.get("id") == valuation_operation["id"]
+            and item.get("journal_status") == "draft"
+            for item in valuation_operations
+        ):
+            raise AcceptanceFailure(
+                "inventory valuation accounting preview was absent from readback"
+            )
         cycle_count = object_call(
             args.base_url,
             "POST",
@@ -1482,6 +1592,15 @@ def main() -> int:
                 "valuation_method": valuation["valuation_method"],
                 "valuation_unit_cost": valuation["valuation_unit_cost"],
                 "inventory_value": valuation["inventory_value"],
+                "accounting_operation_id": valuation_operation["id"],
+                "accounting_journal_id": valuation_operation["journal_id"],
+                "accounting_preview_status": valuation_operation["journal_status"],
+                "accounting_preview_debits": str(valuation_amount),
+                "accounting_preview_credits": str(valuation_amount),
+                "accounting_preview_balanced": True,
+                "accounting_preview_posted": False,
+                "accounting_preview_replay_single_authority": True,
+                "accounting_preview_contradiction_rejected": True,
                 "currency": valuation["valuation_currency"],
                 "cycle_count_id": completed_count["id"],
                 "cycle_count_variance": count_entry["variance"],
