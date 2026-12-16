@@ -251,7 +251,7 @@ class Probe:
             cycle=cycle,
             source_baseline_digest=digest({"source": cycle}),
             native_register_digest=digest({"register": run_id}),
-            source_record_count=4,
+            source_record_count=4 * cycle,
             employees=tuple(
                 HistoricalEmployeeReconciliation(
                     employee_evidence_id=uid(f"employee-{basis}"),

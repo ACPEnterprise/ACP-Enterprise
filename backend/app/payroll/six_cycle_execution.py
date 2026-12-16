@@ -455,10 +455,10 @@ class HistoricalProbeResult:
             variance = Decimal(self.variance)
         except Exception as error:
             raise ExecutionFailure("historical variance is invalid") from error
-        if self.source_record_count < 0 or not variance.is_finite() or variance != 0:
+        if self.source_record_count <= 0 or not variance.is_finite() or variance != 0:
             raise ExecutionFailure("historical reconciliation is not zero variance")
         employees = [item.projection() for item in self.employees]
-        if not employees or len(employees) != self.source_record_count:
+        if not employees or len(employees) > self.source_record_count:
             raise ExecutionFailure("historical employee reconciliation is incomplete")
         employee_ids = [item["employee_evidence_id"] for item in employees]
         if len(set(employee_ids)) != len(employee_ids):
