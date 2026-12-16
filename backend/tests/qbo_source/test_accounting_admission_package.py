@@ -20,18 +20,26 @@ SNAPSHOT = SnapshotIdentity(
 )
 
 
-def _payment(identity: str, amount: str, *, linked: bool = False) -> QboSourceEnvelope:
+def _payment(
+    identity: str,
+    amount: str,
+    *,
+    linked: bool = False,
+    overrides: dict[str, object] | None = None,
+) -> QboSourceEnvelope:
     payload: dict[str, object] = {
         "Id": identity,
         "TxnDate": "2026-01-02",
         "TotalAmt": amount,
         "UnappliedAmt": amount,
+        "CurrencyRef": {"value": "USD"},
         "CustomerRef": {"value": f"customer-{identity}", "name": "Synthetic"},
     }
     if linked:
         payload["Line"] = [
             {"LinkedTxn": [{"TxnType": "Invoice", "TxnId": "invoice-1"}]}
         ]
+    payload.update(overrides or {})
     return QboSourceEnvelope.from_native(
         snapshot=SNAPSHOT,
         native_entity_type="payment",
@@ -100,3 +108,82 @@ def test_family_plan_separates_exact_bindings_from_contract_holds() -> None:
 
 def test_linked_payment_needs_no_unlinked_decision() -> None:
     assert payment_decision_record("a" * 64, _payment("1", "20", linked=True)) is None
+
+
+def test_register_rejects_duplicate_payment_provider_identity() -> None:
+    duplicate = _payment("same-provider-id", "1.00")
+    with pytest.raises(ValueError, match="duplicate_qbo_payment_provider_identity"):
+        build_accountant_register(
+            (("a" * 64, duplicate), ("b" * 64, duplicate)),
+            invoice_open_balance=Decimal("500584.34"),
+            balance_sheet_ar=Decimal("399782.43"),
+            provider_unapplied_amount=Decimal("87544.91"),
+        )
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [("TotalAmt", None), ("TotalAmt", "NaN"), ("UnappliedAmt", None)],
+)
+def test_payment_decision_rejects_missing_or_invalid_amount(
+    field: str, value: object
+) -> None:
+    payment = _payment("invalid-amount", "1.00", overrides={field: value})
+    with pytest.raises(ValueError, match="qbo_payment_amount_invalid"):
+        payment_decision_record("a" * 64, payment)
+
+
+@pytest.mark.parametrize(
+    "currency,error",
+    [
+        (None, "qbo_payment_currency_invalid"),
+        ({"value": "EU"}, "qbo_payment_currency_invalid"),
+        ({"value": "EUR"}, "qbo_payment_currency_unsupported"),
+    ],
+)
+def test_payment_decision_rejects_missing_invalid_or_unsupported_currency(
+    currency: object, error: str
+) -> None:
+    payment = _payment("invalid-currency", "1.00", overrides={"CurrencyRef": currency})
+    with pytest.raises(ValueError, match=error):
+        payment_decision_record("a" * 64, payment)
+
+
+def test_payment_decision_rejects_empty_invoice_link() -> None:
+    payment = _payment(
+        "empty-link",
+        "1.00",
+        overrides={"Line": [{"LinkedTxn": [{"TxnType": "Invoice", "TxnId": ""}]}]},
+    )
+    with pytest.raises(ValueError, match="qbo_payment_invoice_link_invalid"):
+        payment_decision_record("a" * 64, payment)
+
+
+def test_linked_payment_does_not_bypass_amount_or_currency_validation() -> None:
+    payment = _payment(
+        "linked-invalid",
+        "1.00",
+        linked=True,
+        overrides={"TotalAmt": None},
+    )
+    with pytest.raises(ValueError, match="qbo_payment_amount_invalid"):
+        payment_decision_record("a" * 64, payment)
+
+
+def test_zero_unapplied_amount_is_valid_payment_evidence() -> None:
+    payment = _payment(
+        "fully-applied", "1.00", linked=True, overrides={"UnappliedAmt": "0.00"}
+    )
+    assert payment_decision_record("a" * 64, payment) is None
+
+
+def test_payment_decision_rejects_sub_cent_precision() -> None:
+    payment = _payment("sub-cent", "1.005")
+    with pytest.raises(ValueError, match="qbo_payment_amount_invalid"):
+        payment_decision_record("a" * 64, payment)
+
+
+def test_payment_decision_rejects_unapplied_amount_above_total() -> None:
+    payment = _payment("over-unapplied", "1.00", overrides={"UnappliedAmt": "2.00"})
+    with pytest.raises(ValueError, match="qbo_payment_unapplied_exceeds_total"):
+        payment_decision_record("a" * 64, payment)

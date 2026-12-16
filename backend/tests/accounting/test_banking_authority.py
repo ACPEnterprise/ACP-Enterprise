@@ -7,6 +7,7 @@ from app.accounting.banking import (
     CanonicalMatchCandidate,
     MatchState,
     NormalizedBankEvidence,
+    _digest,
     control_integrity,
     deterministic_match,
     grouped_deposit_candidate,
@@ -18,6 +19,12 @@ from app.accounting.banking import (
 from app.accounting.errors import AccountingConflict, AccountingValidation
 from app.accounting.models import BankAccount, BankReconciliation, BankTransaction
 from app.main import app
+
+
+def test_outer_evidence_digest_canonicalizes_equivalent_decimals() -> None:
+    assert _digest({"amount": Decimal(125)}) == _digest({"amount": Decimal("125.00")})
+
+
 from fastapi.testclient import TestClient
 
 NOW = datetime(2026, 10, 2, tzinfo=timezone.utc)

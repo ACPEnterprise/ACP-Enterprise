@@ -274,8 +274,8 @@ class CashFlowResponse(BaseModel):
     period_end: date
     basis: str
     cutoff: date
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     completeness: str
-    currency: str | None
     beginning_cash: Decimal
     operating_activities: CashFlowSection
     investing_activities: CashFlowSection

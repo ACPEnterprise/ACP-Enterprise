@@ -16,7 +16,7 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting.errors import (
@@ -31,6 +31,8 @@ from app.accounting.models import (
     BankTransaction,
     BankTransactionMatch,
     ControlAccountAssignment,
+    Journal,
+    JournalLine,
 )
 from app.platform.audit.service import AuditEntry, AuditService
 from app.platform.permissions.authorization import AuthorizationContext
@@ -115,9 +117,38 @@ def source_transition(
 
 
 def _digest(value: object) -> str:
+    def canonical_json_value(item: object) -> str:
+        if isinstance(item, Decimal):
+            return format(item.normalize(), "f")
+        return str(item)
+
     return hashlib.sha256(
-        json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
+        json.dumps(
+            value,
+            sort_keys=True,
+            separators=(",", ":"),
+            default=canonical_json_value,
+        ).encode()
     ).hexdigest()
+
+
+def _money_digest_value(value: Decimal) -> str:
+    return format(value.quantize(Decimal("0.01")), "f")
+
+
+def statement_binding_prefix(statement_identity: str) -> str:
+    identity_digest = hashlib.sha256(statement_identity.encode()).hexdigest()
+    return f"statement:{identity_digest}:"
+
+
+def _canonical_outstanding_items(
+    outstanding_total: Decimal, items: list[dict[str, object]]
+) -> list[dict[str, object]]:
+    if outstanding_total != 0 or items:
+        raise AccountingValidation(
+            "Outstanding reconciliation items require persisted authoritative coverage"
+        )
+    return []
 
 
 def normalize_evidence(evidence: NormalizedBankEvidence) -> NormalizedBankEvidence:
@@ -301,6 +332,46 @@ def reconciliation_preview(
     )
 
 
+def _reconciliation_source_evidence(
+    *,
+    company_id: UUID,
+    bank_account_id: UUID,
+    statement_identity: str,
+    period_start: date,
+    period_end: date,
+    beginning_balance: Decimal,
+    ending_balance: Decimal,
+    book_balance: Decimal,
+    cleared_total: Decimal,
+    outstanding_total: Decimal,
+    difference: Decimal,
+    currency: str,
+    transaction_sources: list[tuple[str, str, str, str]],
+) -> dict[str, object]:
+    sources = sorted(transaction_sources)
+    return {
+        "source_digest": _digest(
+            {
+                "company_id": str(company_id),
+                "bank_account_id": str(bank_account_id),
+                "statement_identity": statement_identity,
+                "period_start": period_start.isoformat(),
+                "period_end": period_end.isoformat(),
+                "beginning_balance": _money_digest_value(beginning_balance),
+                "ending_balance": _money_digest_value(ending_balance),
+                "book_balance": _money_digest_value(book_balance),
+                "cleared_total": _money_digest_value(cleared_total),
+                "outstanding_total": _money_digest_value(outstanding_total),
+                "difference": _money_digest_value(difference),
+                "currency": currency,
+                "transactions": sources,
+            }
+        ),
+        "currency": currency,
+        "persisted_transaction_sources": sources,
+    }
+
+
 class BankAuthorityService:
     async def match_transaction(
         self,
@@ -410,6 +481,13 @@ class BankAuthorityService:
             opening_balance_date is None or not opening_balance_provenance
         ):
             raise AccountingValidation("Opening balance requires dated provenance")
+        if (
+            opening_balance is not None
+            and opening_balance_provenance.get("currency") != currency
+        ):
+            raise AccountingValidation(
+                "Opening balance currency must match the bank account currency"
+            )
         existing = await session.scalar(
             select(BankAccount).where(
                 BankAccount.company_id == context.company.id,
@@ -625,13 +703,28 @@ class BankAuthorityService:
         outstanding_items: list[dict[str, object]],
         source_evidence: dict[str, object],
     ) -> BankReconciliation:
-        statement_source_digest = source_evidence.get("source_digest")
-        if (
-            not isinstance(statement_source_digest, str)
-            or re.fullmatch(r"[0-9a-f]{64}", statement_source_digest) is None
+        request_amounts = (
+            ending_balance,
+            book_balance,
+            cleared_total,
+            outstanding_total,
+        )
+        if any(
+            not value.is_finite()
+            or value.as_tuple().exponent < -2
+            or abs(value) >= Decimal(10000000000000000)
+            for value in request_amounts
         ):
             raise AccountingValidation(
-                "Statement source evidence requires a SHA-256 digest"
+                "Reconciliation amounts require exact cents within Numeric(18,2)"
+            )
+        supplied_digest = source_evidence.get("source_digest")
+        if supplied_digest is not None and (
+            not isinstance(supplied_digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", supplied_digest) is None
+        ):
+            raise AccountingValidation(
+                "Statement source evidence requires a lowercase SHA-256 digest"
             )
         account = await session.scalar(
             select(BankAccount).where(
@@ -641,52 +734,157 @@ class BankAuthorityService:
         )
         if account is None:
             raise AccountingNotFound("Bank account was not found")
-        if source_evidence.get("currency") != account.currency:
+        if (
+            account.opening_balance is not None
+            and account.opening_balance_provenance.get("currency") != account.currency
+        ):
             raise AccountingValidation(
-                "Statement currency must match the selected bank account"
+                "Opening balance currency must match the bank account currency"
             )
-        monetary_evidence = {
-            "ending_balance": ending_balance,
-            "book_balance": book_balance,
-            "cleared_total": cleared_total,
-            "outstanding_total": outstanding_total,
-        }
-        cent = Decimal("0.01")
-        if any(value != value.quantize(cent) for value in monetary_evidence.values()):
+        selected = tuple(
+            (
+                await session.scalars(
+                    select(BankTransaction).where(
+                        BankTransaction.company_id == context.company.id,
+                        BankTransaction.bank_account_id == bank_account_id,
+                        BankTransaction.id.in_(cleared_transaction_ids),
+                        BankTransaction.state == "posted",
+                        BankTransaction.posted_date.between(period_start, period_end),
+                    )
+                )
+            ).all()
+        )
+        if len(cleared_transaction_ids) != len(set(cleared_transaction_ids)):
             raise AccountingValidation(
-                "Bank reconciliation monetary evidence must resolve to cents"
+                "Cleared transaction identities must not be repeated"
             )
-        preview = reconciliation_preview(
+        if len(selected) != len(cleared_transaction_ids):
+            raise AccountingConflict(
+                "Cleared transaction is not posted in the reconciliation scope"
+            )
+        if not selected:
+            raise AccountingValidation(
+                "Reconciliation requires persisted statement transaction evidence"
+            )
+        if any(row.currency != account.currency for row in selected):
+            raise AccountingConflict(
+                "Cleared transaction currency differs from the bank account"
+            )
+        if any(
+            re.fullmatch(r"[0-9a-f]{64}", row.source_digest) is None for row in selected
+        ):
+            raise AccountingValidation(
+                "Persisted transaction evidence requires a lowercase SHA-256 digest"
+            )
+        statement_prefix = statement_binding_prefix(statement_identity)
+        statement_bindings = {getattr(row, "group_key", None) for row in selected}
+        statement_binding = next(iter(statement_bindings), None)
+        if (
+            len(statement_bindings) != 1
+            or not isinstance(statement_binding, str)
+            or re.fullmatch(
+                rf"{re.escape(statement_prefix)}[0-9a-f]{{64}}", statement_binding
+            )
+            is None
+        ):
+            raise AccountingValidation(
+                "Reconciliation transactions are not bound to authoritative statement evidence"
+            )
+        journal_rows = tuple(
+            (
+                await session.execute(
+                    select(Journal, JournalLine)
+                    .join(JournalLine, JournalLine.journal_id == Journal.id)
+                    .where(
+                        Journal.company_id == context.company.id,
+                        Journal.status == "posted",
+                        Journal.effective_date <= period_end,
+                        JournalLine.company_id == context.company.id,
+                        JournalLine.account_id == account.ledger_account_id,
+                    )
+                )
+            ).all()
+        )
+        if any(journal.currency != account.currency for journal, _ in journal_rows):
+            raise AccountingValidation(
+                "Cash journal currency differs from the bank account currency"
+            )
+        book_balance = sum(
+            (line.debit - line.credit for _, line in journal_rows), Decimal(0)
+        )
+        prior = await session.scalar(
+            select(BankReconciliation)
+            .where(
+                BankReconciliation.company_id == context.company.id,
+                BankReconciliation.bank_account_id == bank_account_id,
+                BankReconciliation.status == "closed",
+                BankReconciliation.period_end < period_start,
+            )
+            .order_by(BankReconciliation.period_end.desc())
+            .limit(1)
+        )
+        beginning_balance = (
+            prior.ending_balance
+            if prior is not None
+            else (account.opening_balance or Decimal(0))
+        )
+        cleared_total = sum(
+            (
+                row.amount if row.direction == "inflow" else -row.amount
+                for row in selected
+            ),
+            Decimal(0),
+        )
+        outstanding_total = book_balance - beginning_balance - cleared_total
+        outstanding_items = _canonical_outstanding_items(
+            outstanding_total, outstanding_items
+        )
+        difference = ending_balance - book_balance
+        preview = ReconciliationPreview(
+            book_balance=book_balance,
+            cleared_total=cleared_total,
+            outstanding_total=outstanding_total,
+            difference=difference,
+            status=(
+                "ready_to_close"
+                if difference == 0
+                and not any(
+                    item.get("state") != "explained" for item in outstanding_items
+                )
+                else "review_required"
+            ),
+        )
+        authoritative_sources = sorted(
+            (
+                row.source_system,
+                row.external_transaction_id,
+                row.source_digest,
+                row.currency,
+            )
+            for row in selected
+        )
+        source_evidence = _reconciliation_source_evidence(
+            company_id=context.company.id,
+            bank_account_id=bank_account_id,
+            statement_identity=statement_identity,
+            period_start=period_start,
+            period_end=period_end,
+            beginning_balance=beginning_balance,
             ending_balance=ending_balance,
             book_balance=book_balance,
             cleared_total=cleared_total,
             outstanding_total=outstanding_total,
-            unresolved_count=sum(
-                1 for item in outstanding_items if item.get("state") != "explained"
-            ),
+            difference=difference,
+            currency=account.currency,
+            transaction_sources=authoritative_sources,
         )
-        transaction_count = await session.scalar(
-            select(func.count(BankTransaction.id)).where(
-                BankTransaction.company_id == context.company.id,
-                BankTransaction.bank_account_id == bank_account_id,
-                BankTransaction.id.in_(cleared_transaction_ids),
-                BankTransaction.state == "posted",
-                BankTransaction.posted_date <= period_end,
-            )
-        )
-        if transaction_count != len(cleared_transaction_ids):
-            raise AccountingConflict(
-                "Cleared transaction is not posted in the reconciliation scope"
-            )
+        source_evidence["statement_binding"] = statement_binding
         digest_payload: dict[str, Any] = {
             "account": str(bank_account_id),
             "account_currency": account.currency,
             "statement": statement_identity,
             "period": [period_start.isoformat(), period_end.isoformat()],
-            "monetary_evidence": {
-                key: format(value.quantize(cent), "f")
-                for key, value in sorted(monetary_evidence.items())
-            },
+            "ending_balance": _money_digest_value(ending_balance),
             "cleared": sorted(str(value) for value in cleared_transaction_ids),
             "outstanding": outstanding_items,
             "source": source_evidence,

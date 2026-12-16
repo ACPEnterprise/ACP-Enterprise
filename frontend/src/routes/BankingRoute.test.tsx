@@ -3,11 +3,18 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BankingRoute } from "./BankingRoute";
+import { BankingRoute, money } from "./BankingRoute";
 import * as banking from "../api/banking";
 
 let currentUserId = "preparer-user";
 let deniedPermission = "";
+let accountCurrency = "USD";
+
+it("formats Numeric(18,2) currency without Number precision loss", () => {
+  expect(money("9007199254740991.19", "USD")).toBe(
+    "$9,007,199,254,740,991.19",
+  );
+});
 vi.mock("../auth", () => ({
   useHasPermission: (permission: string) => permission !== deniedPermission,
   useAuth: () => ({ user: { id: currentUserId } }),
@@ -111,6 +118,7 @@ describe("BankingRoute", () => {
   beforeEach(() => {
     currentUserId = "preparer-user";
     deniedPermission = "";
+    accountCurrency = "USD";
     vi.clearAllMocks();
     vi.mocked(banking.getBankProviderConnections).mockResolvedValue([]);
     vi.mocked(banking.getBankingSummary).mockResolvedValue([
@@ -121,7 +129,7 @@ describe("BankingRoute", () => {
           account_name: "Operating",
           account_type: "checking",
           masked_identity: "•••• 4321",
-          currency: "USD",
+          currency: accountCurrency,
           status: "active",
           source_system: "statement_import",
           source_version: "1",
@@ -165,6 +173,7 @@ describe("BankingRoute", () => {
       period_end: "2026-09-30",
       basis: "posted_cash_movement",
       cutoff: "2026-09-30T23:59:59Z",
+      currency: accountCurrency,
       completeness: "PARTIAL",
       currency: "USD",
       beginning_cash: "1000.00",
@@ -359,7 +368,7 @@ describe("BankingRoute", () => {
     fireEvent.change(screen.getByLabelText("Statement reference"), { target: { value: "September statement" } });
     fireEvent.change(screen.getByLabelText("Statement ending balance"), { target: { value: "1125.00" } });
     fireEvent.click(screen.getByRole("button", { name: "Calculate difference" }));
-    await screen.findAllByText("USD 0.00");
+    await screen.findAllByText("$0.00");
     fireEvent.click(screen.getByRole("button", { name: "Prepare reconciliation" }));
 
     expect(await screen.findByText("Ready to submit")).toBeVisible();
@@ -367,7 +376,7 @@ describe("BankingRoute", () => {
     expect(banking.prepareReconciliation).toHaveBeenCalledWith(
       "bank-1",
       expect.objectContaining({
-        source_evidence: expect.objectContaining({ currency: "USD" }),
+        source_evidence: {},
       }),
     );
     const prepared = vi.mocked(banking.prepareReconciliation).mock.calls[0]?.[1];
@@ -456,8 +465,8 @@ describe("BankingRoute", () => {
       target: { value: "1125.00" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Calculate difference" }));
-    expect(await screen.findByText("EUR 1,125.00")).toBeVisible();
-    expect(screen.queryByText("USD 1,125.00")).not.toBeInTheDocument();
+    expect((await screen.findAllByText("€1,125.00")).length).toBeGreaterThan(0);
+    expect(screen.queryByText("$1,125.00")).not.toBeInTheDocument();
   });
 
   it("renders formal partial cash flow without turning missing authority into completeness", async () => {
@@ -466,9 +475,59 @@ describe("BankingRoute", () => {
 
     expect(await screen.findByText("Statement of Cash Flows")).toBeVisible();
     expect(await screen.findByText("Partial")).toBeVisible();
-    expect(screen.getByText("USD 1,000.00")).toBeVisible();
-    expect(screen.getByText("USD 1,250.00")).toBeVisible();
-    expect(screen.getByText(/needs classification/i)).toHaveTextContent("USD 25.00");
+    expect(screen.getByText("$1,000.00")).toBeVisible();
+    expect(screen.getByText("$1,250.00")).toBeVisible();
+    expect(screen.getByText(/needs classification/i)).toHaveTextContent("$25.00");
     await waitFor(() => expect(banking.getCashFlow).toHaveBeenCalled());
+  });
+
+  it("renders every reconciliation amount in the selected account currency", async () => {
+    const summary = await banking.getBankingSummary();
+    vi.mocked(banking.getBankingSummary).mockResolvedValue(
+      summary.map((item) => ({
+        ...item,
+        account: { ...item.account, currency: "EUR" },
+      })),
+    );
+    vi.mocked(banking.previewReconciliation).mockResolvedValue(zeroPreview);
+    renderRoute();
+    fireEvent.click(await screen.findByRole("button", { name: "Reconcile" }));
+    fireEvent.change(screen.getByLabelText("Statement reference"), {
+      target: { value: "September statement" },
+    });
+    fireEvent.change(screen.getByLabelText("Statement ending balance"), {
+      target: { value: "1125.00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Calculate difference" }));
+    expect(await screen.findByText("€1,000.00")).toBeVisible();
+    expect(screen.getByText("Book balance").parentElement).toHaveTextContent(
+      "€1,125.00",
+    );
+    expect(screen.getByText("Statement balance").parentElement).toHaveTextContent(
+      "€1,125.00",
+    );
+    expect(screen.getAllByText("€125.00").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("€0.00").length).toBeGreaterThan(0);
+  });
+
+  it("invalidates a calculated preview when reconciliation inputs change", async () => {
+    vi.mocked(banking.previewReconciliation).mockResolvedValue(zeroPreview);
+    renderRoute();
+    fireEvent.click(await screen.findByRole("button", { name: "Reconcile" }));
+    fireEvent.change(screen.getByLabelText("Statement reference"), {
+      target: { value: "September statement" },
+    });
+    fireEvent.change(screen.getByLabelText("Statement ending balance"), {
+      target: { value: "1125.00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Calculate difference" }));
+    expect(await screen.findByText("Book balance")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Statement ending balance"), {
+      target: { value: "1126.00" },
+    });
+    expect(screen.queryByText("Book balance")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Prepare reconciliation" }),
+    ).not.toBeInTheDocument();
   });
 });
