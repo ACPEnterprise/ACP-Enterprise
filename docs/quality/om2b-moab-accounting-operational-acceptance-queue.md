@@ -27,7 +27,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
 | 4 | Accounts payable | Authenticated API acceptance covers bounded Company/Branch readback, vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, and aging with zero money movement; the operator UI exposes governed create/submit/approve workflows | Rendered browser receipt, credit workflow, and disbursement preview with no money movement | IN PROGRESS |
 | 5 | Banking synchronization and reconciliation | Repeatable authenticated offline acceptance proves governed cash posting, statement preview/confirm, singular replay, transaction readback, zero-difference preparation, preparer submission, distinct reviewer close, and immutable history with no provider mutation or money movement | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
-| 6 | Inventory valuation | Inventory ledger, receiving, adjustments, counts, and valuation operations exist | Rendered receipts/issues/counts and independently recomputed quantity and value controls tie to accounting preview | READY |
+| 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, and zero-variance physical count | Rendered browser receipt and accounting-posting preview tie | IN PROGRESS |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
 | 9 | Full regression and exact-candidate seal | Frozen baseline passed 4,178 backend and 825 frontend tests | Successor focused and complete regressions, migration graph, build, authenticated browser receipt, and independent reviewer reproduction | PENDING |
@@ -128,6 +128,11 @@ not duplicate or preempt the source owner.
   closes at zero difference under a distinct reviewer, and reads the closed
   reconciliation from immutable history. Provider calls and money movement are
   explicitly zero.
+- Inventory valuation remains fail-closed without actual receipt cost and an
+  active supported valuation policy. With isolated synthetic authority, four
+  units received at 12.34 independently tie to 49.36 under weighted average;
+  receipt replay remains singular and the physical count closes at zero
+  variance.
 ## Coordination seams
 
 - OM2-A: protected QBO/HCP evidence custody, manifests, source definitions, and

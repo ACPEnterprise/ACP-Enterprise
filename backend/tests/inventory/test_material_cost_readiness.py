@@ -3,6 +3,7 @@ from uuid import uuid4
 import pytest
 from app.inventory.costing import MaterialCostingService
 from app.inventory.models import InventoryItem, StockLocation
+from app.purchasing.schemas import SupplyChainPolicyWrite
 from app.purchasing.service import PurchasingService
 
 from tests.purchasing.test_purchasing_foundation import (
@@ -76,3 +77,28 @@ async def test_actual_receipt_cost_is_evidence_but_valuation_policy_remains_requ
     assert readiness.actual_receipt_cost_available is True
     assert readiness.on_hand_quantity == 4
     assert readiness.blockers == ("VALUATION_METHOD_POLICY_REQUIRED",)
+
+    async with factory() as session:
+        await purchasing.configure_supply_chain_policy(
+            session,
+            context=preparer,
+            payload=SupplyChainPolicyWrite(
+                branch_id=branch.id,
+                policy_type="valuation",
+                status="active",
+                configuration={"method": "weighted_average"},
+                readiness_reason="Synthetic weighted-average qualification",
+                idempotency_key=f"valuation-ready-{uuid4()}",
+            ),
+        )
+    async with factory() as session:
+        valued = await MaterialCostingService().readiness(session, context=approver)
+    valued_item = next(
+        row for row in valued.readiness if row.inventory_item_id == item_id
+    )
+    assert valued_item.readiness_state == "READY"
+    assert valued_item.blockers == ()
+    assert valued_item.valuation_method == "weighted_average"
+    assert valued_item.valuation_unit_cost == 4
+    assert valued_item.valuation_currency == "USD"
+    assert valued_item.inventory_value == 16
