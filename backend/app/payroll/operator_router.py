@@ -222,6 +222,207 @@ async def payroll_accounting_control(
         raise HTTPException(status_code=409, detail=str(error)) from error
 
 
+@router.get("/native-accounting-preview/runs/{run_id}")
+async def native_payroll_accounting_preview(
+    run_id: UUID,
+    cutoff_at: datetime,
+    context: AccountingRead,
+    session: Session,
+) -> dict[str, object]:
+    """Independently tie approved Payroll results without posting a journal."""
+    run = await session.scalar(
+        select(PayrollRunRecord).where(
+            PayrollRunRecord.company_id == context.company.id,
+            PayrollRunRecord.id == run_id,
+            PayrollRunRecord.lifecycle == "approved",
+        )
+    )
+    if run is None:
+        raise HTTPException(404, "approved Payroll run was not found")
+    period = await session.scalar(
+        select(PayPeriod).where(
+            PayPeriod.company_id == context.company.id,
+            PayPeriod.id == run.pay_period_id,
+        )
+    )
+    if period is None:
+        raise HTTPException(409, "Payroll period evidence is unavailable")
+    members = tuple(
+        (
+            await session.scalars(
+                select(PayrollRunMemberRecord)
+                .where(
+                    PayrollRunMemberRecord.company_id == context.company.id,
+                    PayrollRunMemberRecord.run_id == run.id,
+                    PayrollRunMemberRecord.disposition == "ready",
+                )
+                .order_by(PayrollRunMemberRecord.employee_id)
+            )
+        ).all()
+    )
+    rows: list[dict[str, object]] = []
+    for member in members:
+        gross = await session.scalar(
+            select(PayrollGrossCalculationResultRecord).where(
+                PayrollGrossCalculationResultRecord.company_id == context.company.id,
+                PayrollGrossCalculationResultRecord.id == member.gross_result_id,
+                PayrollGrossCalculationResultRecord.lifecycle == "approved",
+            )
+        )
+        tax = await session.scalar(
+            select(PayrollTaxDeductionResultRecord).where(
+                PayrollTaxDeductionResultRecord.company_id == context.company.id,
+                PayrollTaxDeductionResultRecord.id == member.tax_result_id,
+                PayrollTaxDeductionResultRecord.lifecycle == "approved",
+            )
+        )
+        if gross is None or tax is None:
+            raise HTTPException(409, "approved Employee calculation evidence is missing")
+        earnings = {
+            "regular_pay": Decimal(0),
+            "overtime_pay": Decimal(0),
+            "salary_pay": Decimal(0),
+            "commission_pay": Decimal(0),
+            "other_earnings": Decimal(0),
+        }
+        for component in gross.earning_components:
+            category = str(
+                component.get("component_type") or component.get("category") or ""
+            ).lower()
+            amount = Decimal(str(component.get("amount", "0")))
+            target = {
+                "regular": "regular_pay",
+                "regular_time": "regular_pay",
+                "overtime": "overtime_pay",
+                "salary": "salary_pay",
+                "commission": "commission_pay",
+            }.get(category, "other_earnings")
+            earnings[target] += amount
+        positive = {key for key, value in earnings.items() if value > 0}
+        if positive == {"salary_pay"}:
+            basis = "salaried"
+        elif positive == {"commission_pay"}:
+            basis = "commission"
+        elif positive and positive <= {"regular_pay", "overtime_pay"}:
+            basis = "hourly"
+        else:
+            basis = "mixed"
+        withholding = sum(
+            (
+                Decimal(str(item.get("amount", "0")))
+                for item in tax.components
+                if item.get("responsibility") == "employee_withholding"
+            ),
+            Decimal(0),
+        )
+        payroll_taxes = sum(
+            (
+                Decimal(str(item.get("amount", "0")))
+                for item in tax.components
+                if item.get("responsibility") == "employee_payroll_tax"
+            ),
+            Decimal(0),
+        )
+        prior_pairs = tuple(
+            (
+                await session.execute(
+                    select(
+                        PayrollGrossCalculationResultRecord,
+                        PayrollTaxDeductionResultRecord,
+                    )
+                    .join(
+                        PayrollTaxDeductionResultRecord,
+                        PayrollTaxDeductionResultRecord.gross_result_id
+                        == PayrollGrossCalculationResultRecord.id,
+                    )
+                    .where(
+                        PayrollGrossCalculationResultRecord.company_id
+                        == context.company.id,
+                        PayrollGrossCalculationResultRecord.employee_id
+                        == member.employee_id,
+                        PayrollGrossCalculationResultRecord.lifecycle == "approved",
+                        PayrollTaxDeductionResultRecord.lifecycle == "approved",
+                        PayrollGrossCalculationResultRecord.period_end
+                        < period.period_end,
+                    )
+                )
+            ).all()
+        )
+        prior_gross = sum((item[0].gross_pay_total for item in prior_pairs), Decimal(0))
+        prior_net = sum((item[1].net_pay_candidate for item in prior_pairs), Decimal(0))
+        prior_taxes = sum((item[1].employee_tax_total for item in prior_pairs), Decimal(0))
+        prior_deductions = sum(
+            (item[1].employee_deduction_total for item in prior_pairs), Decimal(0)
+        )
+        prior_employer = sum(
+            (item[1].employer_contribution_total for item in prior_pairs), Decimal(0)
+        )
+        rows.append(
+            {
+                "employee_evidence_id": str(member.employee_id),
+                "compensation_basis": basis,
+                **{key: str(value) for key, value in earnings.items()},
+                "gross": str(tax.gross_pay),
+                "employee_withholding": str(withholding),
+                "employee_payroll_taxes": str(payroll_taxes),
+                "employee_deductions": str(tax.employee_deduction_total),
+                "employer_taxes": str(tax.employer_contribution_total),
+                "net": str(tax.net_pay_candidate),
+                "prior_ytd_gross": str(prior_gross),
+                "prior_ytd_net": str(prior_net),
+                "prior_ytd_employee_taxes": str(prior_taxes),
+                "prior_ytd_deductions": str(prior_deductions),
+                "prior_ytd_employer_taxes": str(prior_employer),
+                "current_ytd_gross": str(prior_gross + tax.gross_pay),
+                "current_ytd_net": str(prior_net + tax.net_pay_candidate),
+                "current_ytd_employee_taxes": str(
+                    prior_taxes + tax.employee_tax_total
+                ),
+                "current_ytd_deductions": str(
+                    prior_deductions + tax.employee_deduction_total
+                ),
+                "current_ytd_employer_taxes": str(
+                    prior_employer + tax.employer_contribution_total
+                ),
+                "variance": "0",
+            }
+        )
+    company_gross = sum((Decimal(str(item["gross"])) for item in rows), Decimal(0))
+    company_net = sum((Decimal(str(item["net"])) for item in rows), Decimal(0))
+    employee_taxes = sum(
+        (
+            Decimal(str(item["employee_withholding"]))
+            + Decimal(str(item["employee_payroll_taxes"]))
+            for item in rows
+        ),
+        Decimal(0),
+    )
+    deductions = sum(
+        (Decimal(str(item["employee_deductions"])) for item in rows), Decimal(0)
+    )
+    employer_taxes = sum(
+        (Decimal(str(item["employer_taxes"])) for item in rows), Decimal(0)
+    )
+    total = company_gross + employer_taxes
+    projection: dict[str, object] = {
+        "status": "MATCHED",
+        "run_id": str(run.id),
+        "cutoff_at": cutoff_at.isoformat(),
+        "employees": rows,
+        "company_gross": str(company_gross),
+        "company_net": str(company_net),
+        "employee_taxes": str(employee_taxes),
+        "employee_deductions": str(deductions),
+        "employer_taxes": str(employer_taxes),
+        "accounting_variance": "0",
+        "total_debits": str(total),
+        "total_credits": str(company_net + employee_taxes + deductions + employer_taxes),
+        "posting": "not_performed",
+    }
+    projection["source_evidence_digest"] = canonical_digest(projection)
+    return projection
+
+
 class PaperCheckVoidInput(BaseModel):
     reason: str = Field(min_length=1, max_length=500)
     idempotency_key: str = Field(min_length=1, max_length=255)

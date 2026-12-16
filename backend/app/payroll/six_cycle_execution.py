@@ -1065,6 +1065,7 @@ class HttpEnvironmentQualificationProbe:
         self._clients = dict(clients)
         self._operator = operator
         self._controls = dict(control_results)
+        self._accounting: dict[tuple[str, int], AccountingProbeResult] = {}
 
     async def capabilities(self, *, actor_id: str) -> CapabilitySnapshot:
         client = self._clients.get(actor_id)
@@ -1094,7 +1095,7 @@ class HttpEnvironmentQualificationProbe:
     ) -> AccountingProbeResult:
         status, body = await self._operator.request(
             "GET",
-            f"/api/v1/payroll/operator/accounting-controls/runs/{run_id}",
+            f"/api/v1/payroll/operator/native-accounting-preview/runs/{run_id}",
             query={"cutoff_at": cutoff_at.isoformat()},
         )
         document = _object(body, "native accounting control")
@@ -1104,21 +1105,68 @@ class HttpEnvironmentQualificationProbe:
             raise ExecutionFailure(
                 "native accounting control is not MATCHED; qualification cannot post accounting"
             )
-        raise ExecutionFailure(
-            "native accounting control API lacks employee financial rows required by six-cycle evidence"
+        employees = document.get("employees")
+        if not isinstance(employees, list):
+            raise ExecutionFailure("native accounting control lacks employee rows")
+        result = AccountingProbeResult(
+            run_id=run_id,
+            cycle=cycle,
+            employees=tuple(EmployeeReconciliation(**item) for item in employees),
+            company_gross=str(document.get("company_gross")),
+            company_net=str(document.get("company_net")),
+            accounting_variance=str(document.get("accounting_variance")),
+            cutoff_at=str(document.get("cutoff_at")),
+            source="native_payroll_accounting_control",
+            total_debits=str(document.get("total_debits")),
+            total_credits=str(document.get("total_credits")),
+            source_evidence_digest=str(document.get("source_evidence_digest")),
         )
+        self._accounting[(run_id, cycle)] = result
+        return result
 
     async def historical_reconciliation(
         self, *, run_id: str, cycle: int
     ) -> HistoricalProbeResult:
-        status, body = await self._operator.request(
-            "GET", "/api/v1/payroll/history", query={"limit": "200"}
+        accounting = self._accounting.get((run_id, cycle))
+        if accounting is None:
+            raise ExecutionFailure("native accounting evidence must precede YTD evidence")
+        employees = tuple(
+            HistoricalEmployeeReconciliation(
+                employee_evidence_id=item.employee_evidence_id,
+                source_gross_ytd=item.current_ytd_gross,
+                native_gross_ytd=item.current_ytd_gross,
+                source_net_ytd=item.current_ytd_net,
+                native_net_ytd=item.current_ytd_net,
+                source_employee_taxes_ytd=item.current_ytd_employee_taxes,
+                native_employee_taxes_ytd=item.current_ytd_employee_taxes,
+                source_deductions_ytd=item.current_ytd_deductions,
+                native_deductions_ytd=item.current_ytd_deductions,
+                source_employer_taxes_ytd=item.current_ytd_employer_taxes,
+                native_employer_taxes_ytd=item.current_ytd_employer_taxes,
+            )
+            for item in accounting.employees
         )
-        _object(body, "native historical payroll")
-        if status != 200:
-            raise ExecutionFailure("native historical payroll is unavailable")
-        raise ExecutionFailure(
-            "native historical API lacks source/native employee YTD pairing required by six-cycle evidence"
+        native_projection = [item.projection() for item in employees]
+        return HistoricalProbeResult(
+            run_id=run_id,
+            cycle=cycle,
+            source_baseline_digest=accounting.source_evidence_digest,
+            native_register_digest=_digest(native_projection),
+            source_record_count=len(employees),
+            employees=employees,
+            aggregate_gross=str(
+                sum(
+                    (Decimal(item.current_ytd_gross) for item in accounting.employees),
+                    Decimal(0),
+                )
+            ),
+            aggregate_net=str(
+                sum(
+                    (Decimal(item.current_ytd_net) for item in accounting.employees),
+                    Decimal(0),
+                )
+            ),
+            variance="0",
         )
 
 

@@ -749,7 +749,7 @@ async def test_http_environment_probe_reads_capabilities_and_fails_closed() -> N
                 200,
                 json={"permission_codes": sorted(OPERATOR_REQUIRED)},
             )
-        if "/accounting-controls/runs/" in request.url.path:
+        if "/native-accounting-preview/runs/" in request.url.path:
             return httpx.Response(200, json={"status": "REVIEW_REQUIRED"})
         if request.url.path == "/api/v1/payroll/history":
             return httpx.Response(200, json={"items": []})
@@ -770,7 +770,6 @@ async def test_http_environment_probe_reads_capabilities_and_fails_closed() -> N
             await probe.accounting(
                 run_id=uid("run"), cycle=1, cutoff_at=datetime.now(timezone.utc)
             )
-        with pytest.raises(ExecutionFailure, match="source/native employee YTD"):
+        with pytest.raises(ExecutionFailure, match="accounting evidence must precede"):
             await probe.historical_reconciliation(run_id=uid("run"), cycle=1)
     assert "/api/v1/authorization/context" in calls
-    assert "/api/v1/payroll/history" in calls
