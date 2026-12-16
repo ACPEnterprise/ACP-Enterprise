@@ -50,6 +50,7 @@ export function AccountsPayableRoute() {
   const canReadMemberships = useHasPermission("COMPANY_MEMBERSHIP_READ");
   const canRead = canReadAP || canReadReports;
   const [asOf, setAsOf] = useState(today());
+  const [agingOffset, setAgingOffset] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const [vendor, setVendor] = useState({
@@ -81,7 +82,7 @@ export function AccountsPayableRoute() {
   });
   const [credit, setCredit] = useState({ bill_id: "", mapping_id: "", credit_number: "", credit_date: today(), amount: "", reason: "" });
   const [settlement, setSettlement] = useState({ bill_id: "", approver_user_id: "", amount: "", effective_date: today(), method_category: "check_evidence", external_reference: "" });
-  const aging = useAPAging(asOf, canReadReports);
+  const aging = useAPAging(asOf, agingOffset, canReadReports);
   const vendors = useAPVendors(canReadAP);
   const mappings = useAPMappings(canReadAP);
   const bills = useAPBills(canReadAP);
@@ -270,7 +271,7 @@ export function AccountsPayableRoute() {
       )}
 
       {canReadReports && (
-        <Card><CardHeader><CardTitle>Open-item aging inputs</CardTitle><CardDescription>Rows preserve bill and due-date evidence; missing evidence is not zero.</CardDescription></CardHeader><CardContent><label className="mb-3 block text-sm">As of <Input aria-label="Aging as of" type="date" value={asOf} onChange={(event) => setAsOf(event.target.value)} /></label>{aging.isPending ? <Spinner label="Loading AP aging" /> : aging.isError ? <Alert variant="danger">AP aging could not be loaded.</Alert> : aging.data?.length ? <ul className="space-y-2">{aging.data.map((row) => <li className="flex flex-wrap justify-between gap-2 rounded-lg border border-stroke p-3" key={row.bill_id}><span>{row.bill_number}</span><span>{row.open_amount} {row.currency} · {row.days_past_due} days past due · {row.status}</span></li>)}</ul> : <p className="text-content-muted">No conventional AP open items are recorded for this date. Missing evidence is never reported as zero.</p>}</CardContent></Card>
+        <Card><CardHeader><CardTitle>Open-item aging inputs</CardTitle><CardDescription>Rows preserve effective-dated bill and settlement evidence; missing evidence is never reported as zero.</CardDescription></CardHeader><CardContent><label className="mb-3 block text-sm">As of <Input aria-label="Aging as of" type="date" value={asOf} onChange={(event) => { setAsOf(event.target.value); setAgingOffset(0); }} /></label>{aging.isPending ? <Spinner label="Loading AP aging" /> : aging.isError ? <Alert variant="danger">AP aging could not be loaded.</Alert> : aging.data ? <div className="space-y-3">{aging.data.completeness === "partial" && <Alert variant="warning">Some balances require evidence review. They are disclosed below and are not treated as zero.</Alert>}{aging.data.items.length ? <ul className="space-y-2">{aging.data.items.map((row) => <li className="flex flex-wrap justify-between gap-2 rounded-lg border border-stroke p-3" key={row.bill_id}><span>{row.bill_number}</span><span>{row.open_amount ?? "Unavailable"} {row.currency} · {row.days_past_due} days past due · {row.status}{row.evidence_status !== "complete" ? ` · ${row.evidence_status.replace("_", " ")}` : ""}</span></li>)}</ul> : <p className="text-content-muted">No conventional AP open items are recorded for this date. Missing evidence is never reported as zero.</p>}<div className="flex items-center justify-between gap-3 text-sm"><span>Showing {aging.data.items.length ? aging.data.offset + 1 : 0}–{Math.min(aging.data.offset + aging.data.items.length, aging.data.total)} of {aging.data.total}</span><div className="flex gap-2"><Button type="button" disabled={aging.data.offset === 0} onClick={() => setAgingOffset(Math.max(0, aging.data.offset - aging.data.limit))}>Previous</Button><Button type="button" disabled={aging.data.next_offset === null} onClick={() => setAgingOffset(aging.data?.next_offset ?? 0)}>Next</Button></div></div></div> : null}</CardContent></Card>
       )}
 
       <div className="grid gap-6 lg:grid-cols-2">

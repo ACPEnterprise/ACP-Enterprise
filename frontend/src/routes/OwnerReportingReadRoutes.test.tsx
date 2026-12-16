@@ -7,7 +7,7 @@ import { PayrollRoute } from "./PayrollRoute";
 
 let permissions = new Set<string>();
 const apMocks = vi.hoisted(() => ({
-  aging: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
+  aging: vi.fn(() => ({ isPending: false, isError: false, data: { as_of: "2026-12-16", items: [], total: 0, limit: 100, offset: 0, next_offset: null, completeness: "complete", issues: [] } })),
   vendors: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
   mappings: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
   bills: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
@@ -115,7 +115,7 @@ describe("owner reporting read routes", () => {
     permissions.add("COMPANY_ACCOUNTS_PAYABLE_REPORT_READ");
     render(<AccountsPayableRoute />);
     expect(screen.getByRole("heading", { name: "Accounts Payable" })).toBeVisible();
-    expect(apMocks.aging).toHaveBeenCalledWith(expect.any(String), true);
+    expect(apMocks.aging).toHaveBeenCalledWith(expect.any(String), 0, true);
     expect(apMocks.matchWorkbench).not.toHaveBeenCalled();
     expect(apMocks.vendors).toHaveBeenCalledWith(false);
     expect(apMocks.bills).toHaveBeenCalledWith(false);
@@ -125,7 +125,7 @@ describe("owner reporting read routes", () => {
     permissions.add("COMPANY_ACCOUNTS_PAYABLE_READ");
     render(<AccountsPayableRoute />);
     expect(screen.getByRole("heading", { name: "Accounts Payable" })).toBeVisible();
-    expect(apMocks.aging).toHaveBeenCalledWith(expect.any(String), false);
+    expect(apMocks.aging).toHaveBeenCalledWith(expect.any(String), 0, false);
     expect(apMocks.matchWorkbench).toHaveBeenCalled();
     expect(apMocks.matchWorkbench.mock.calls[0]?.[0]).toEqual(
       expect.objectContaining({ canReview: false }),

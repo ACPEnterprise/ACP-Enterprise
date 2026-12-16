@@ -1,7 +1,7 @@
 import { apiClient } from "./client";
-import type { APAccountMapping, APAgingItem, APBill, AccountingVendor, ApplyAPCreditInput, ApplyAPDisbursementInput, CreateAPBillInput, CreateAPCreditInput, CreateAPMappingInput, CreateVendorInput, RecordAPDisbursementEvidenceInput } from "../types/accountsPayable";
+import type { APAccountMapping, APAgingPage, APBill, AccountingVendor, ApplyAPCreditInput, ApplyAPDisbursementInput, CreateAPBillInput, CreateAPCreditInput, CreateAPMappingInput, CreateVendorInput, RecordAPDisbursementEvidenceInput } from "../types/accountsPayable";
 const root = "/api/v1/accounts-payable";
-export const getAPAging = async (asOf: string): Promise<APAgingItem[]> => (await apiClient.get<APAgingItem[]>(`${root}/aging`, { params: { as_of: asOf } })).data;
+export const getAPAging = async (asOf: string, offset = 0, limit = 100): Promise<APAgingPage> => (await apiClient.get<APAgingPage>(`${root}/aging`, { params: { as_of: asOf, offset, limit } })).data;
 export const getAPVendors = async (): Promise<AccountingVendor[]> => (await apiClient.get<AccountingVendor[]>(`${root}/vendors`)).data;
 export const getAPMappings = async (): Promise<APAccountMapping[]> => (await apiClient.get<APAccountMapping[]>(`${root}/account-mappings`)).data;
 export const getAPBills = async (): Promise<APBill[]> => (await apiClient.get<APBill[]>(`${root}/bills`)).data;

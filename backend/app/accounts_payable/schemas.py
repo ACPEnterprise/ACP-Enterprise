@@ -170,7 +170,20 @@ class AgingItem(APSchema):
     bill_date: date
     due_date: date
     original_amount: Decimal
-    open_amount: Decimal
+    open_amount: Decimal | None
     currency: str
     days_past_due: int
     status: str
+    evidence_status: str
+    evidence_issues: list[str] = Field(default_factory=list)
+
+
+class AgingPage(APSchema):
+    as_of: date
+    items: list[AgingItem]
+    total: int
+    limit: int
+    offset: int
+    next_offset: int | None
+    completeness: str
+    issues: list[str] = Field(default_factory=list)

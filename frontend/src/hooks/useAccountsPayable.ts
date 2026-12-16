@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as api from "../api/accountsPayable";
-export const apKeys = { all: ["accounts-payable"] as const, vendors: ["accounts-payable", "vendors"] as const, mappings: ["accounts-payable", "mappings"] as const, bills: ["accounts-payable", "bills"] as const, aging: (asOf: string) => ["accounts-payable", "aging", asOf] as const };
-export const useAPAging = (asOf: string, enabled = true) => useQuery({ queryKey: apKeys.aging(asOf), queryFn: () => api.getAPAging(asOf), enabled });
+export const apKeys = { all: ["accounts-payable"] as const, vendors: ["accounts-payable", "vendors"] as const, mappings: ["accounts-payable", "mappings"] as const, bills: ["accounts-payable", "bills"] as const, aging: (asOf: string, offset: number) => ["accounts-payable", "aging", asOf, offset] as const };
+export const useAPAging = (asOf: string, offset = 0, enabled = true) => useQuery({ queryKey: apKeys.aging(asOf, offset), queryFn: () => api.getAPAging(asOf, offset), enabled });
 export const useAPVendors = (enabled = true) => useQuery({ queryKey: apKeys.vendors, queryFn: api.getAPVendors, enabled });
 export const useAPMappings = (enabled = true) => useQuery({ queryKey: apKeys.mappings, queryFn: api.getAPMappings, enabled });
 export const useAPBills = (enabled = true) => useQuery({ queryKey: apKeys.bills, queryFn: api.getAPBills, enabled });

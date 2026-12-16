@@ -16,7 +16,7 @@ from app.accounts_payable.errors import AccountsPayableError, APConflict, APNotF
 from app.accounts_payable.schemas import (
     AccountMappingInput,
     AccountMappingItem,
-    AgingItem,
+    AgingPage,
     BillCreate,
     BillItem,
     CreditApplyInput,
@@ -440,22 +440,20 @@ async def reverse_disbursement(
         raise _error(exc) from exc
 
 
-@router.get("/aging", response_model=list[AgingItem])
+@router.get("/aging", response_model=AgingPage)
 async def aging(
     as_of: Annotated[date, Query()],
     context: ReportRead,
     session: Session,
     limit: Annotated[int, Query(ge=1, le=200)] = 100,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> list[AgingItem]:
-    return [
-        AgingItem.model_validate(row)
-        for row in await accounts_payable_service.aging(
-            session,
-            context.company.id,
-            as_of,
-            context.authorized_branch_ids,
-            limit=limit,
-            offset=offset,
-        )
-    ]
+) -> AgingPage:
+    result = await accounts_payable_service.aging(
+        session,
+        context.company.id,
+        as_of,
+        context.authorized_branch_ids,
+        limit=limit,
+        offset=offset,
+    )
+    return AgingPage.model_validate(result)

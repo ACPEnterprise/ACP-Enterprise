@@ -13,7 +13,7 @@ describe("accounts payable API", () => {
   it("requests immutable aging inputs at an explicit cutoff", async () => {
     vi.mocked(apiClient.get).mockResolvedValue({ data: [] });
     await getAPAging("2026-08-26");
-    expect(apiClient.get).toHaveBeenCalledWith("/api/v1/accounts-payable/aging", { params: { as_of: "2026-08-26" } });
+    expect(apiClient.get).toHaveBeenCalledWith("/api/v1/accounts-payable/aging", { params: { as_of: "2026-08-26", offset: 0, limit: 100 } });
   });
   it("creates accounting vendor identity without sensitive fields", async () => {
     vi.mocked(apiClient.post).mockResolvedValue({ data: { id: "v" } });

@@ -6,7 +6,7 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import func, select, text
+from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting.models import (
@@ -16,6 +16,13 @@ from app.accounting.models import (
     ControlAccountAssignment,
 )
 from app.accounting.operational_holds import active_operational_hold
+from app.accounts_payable.aging import (
+    AgingApplicationFact,
+    AgingBillFact,
+    AgingEntryFact,
+    entries_for_bill_scope,
+    reconstruct_bill_open_amount,
+)
 from app.accounts_payable.contracts import (
     BillSpec,
     CreditSpec,
@@ -1381,37 +1388,174 @@ class AccountsPayableService:
         *,
         limit: int = 100,
         offset: int = 0,
-    ) -> list[dict[str, object]]:
+    ) -> dict[str, object]:
         self._validate_page(limit, offset)
-        rows = (
+        bills = tuple(
             await session.scalars(
                 select(VendorBill)
                 .where(
                     VendorBill.company_id == company_id,
                     VendorBill.branch_id.in_(branch_ids),
                     VendorBill.bill_date <= as_of,
-                    VendorBill.open_amount > 0,
+                    VendorBill.status.in_(
+                        {
+                            "approved",
+                            "posted",
+                            "partially_paid",
+                            "paid",
+                            "credited",
+                            "reversed",
+                        }
+                    ),
                 )
                 .order_by(VendorBill.due_date, VendorBill.bill_number, VendorBill.id)
-                .limit(limit)
-                .offset(offset)
             )
-        ).all()
-        return [
-            {
-                "vendor_id": row.vendor_id,
-                "bill_id": row.id,
-                "bill_number": row.bill_number,
-                "bill_date": row.bill_date,
-                "due_date": row.due_date,
-                "original_amount": row.total_amount,
-                "open_amount": row.open_amount,
-                "currency": row.currency,
-                "days_past_due": max(0, (as_of - row.due_date).days),
-                "status": row.status,
+        )
+        if not bills:
+            return {
+                "as_of": as_of,
+                "items": [],
+                "total": 0,
+                "limit": limit,
+                "offset": offset,
+                "next_offset": None,
+                "completeness": "complete",
+                "issues": [],
             }
-            for row in rows
-        ]
+
+        bill_ids = tuple(bill.id for bill in bills)
+        entries = tuple(
+            (
+                await session.scalars(
+                    select(APSubledgerEntry).where(
+                        APSubledgerEntry.company_id == company_id,
+                        APSubledgerEntry.effective_date <= as_of,
+                        or_(
+                            APSubledgerEntry.branch_id.in_(branch_ids),
+                            APSubledgerEntry.branch_id.is_(None),
+                        ),
+                        APSubledgerEntry.entry_type.in_(
+                            {
+                                "bill",
+                                "bill_reversal",
+                                "credit_application",
+                                "credit_unapplication",
+                                "disbursement",
+                                "disbursement_reversal",
+                                "correction",
+                            }
+                        ),
+                    )
+                )
+            ).all()
+        )
+        credit_apps = tuple(
+            (
+                await session.scalars(
+                    select(CreditApplication).where(
+                        CreditApplication.company_id == company_id,
+                        CreditApplication.bill_id.in_(bill_ids),
+                    )
+                )
+            ).all()
+        )
+        disbursement_apps = tuple(
+            (
+                await session.scalars(
+                    select(DisbursementApplication).where(
+                        DisbursementApplication.company_id == company_id,
+                        DisbursementApplication.bill_id.in_(bill_ids),
+                    )
+                )
+            ).all()
+        )
+
+        entry_facts = tuple(
+            AgingEntryFact(
+                entry_type=row.entry_type,
+                source_id=row.source_id,
+                effective_date=row.effective_date,
+                amount=row.amount,
+                vendor_id=row.vendor_id,
+                branch_id=row.branch_id,
+                currency=row.currency,
+            )
+            for row in entries
+        )
+        today = datetime.now(timezone.utc).date()
+        items: list[dict[str, object]] = []
+        page_issues: set[str] = set()
+        for bill in bills:
+            balance = reconstruct_bill_open_amount(
+                bill=AgingBillFact(
+                    id=bill.id,
+                    total_amount=bill.total_amount,
+                    current_open_amount=bill.open_amount,
+                ),
+                entries=entries_for_bill_scope(
+                    entry_facts,
+                    vendor_id=bill.vendor_id,
+                    branch_id=bill.branch_id,
+                    currency=bill.currency,
+                ),
+                credit_applications=tuple(
+                    AgingApplicationFact(
+                        id=row.id,
+                        bill_id=row.bill_id,
+                        amount=row.amount,
+                        occurred_date=row.occurred_at.date(),
+                    )
+                    for row in credit_apps
+                    if row.bill_id == bill.id
+                ),
+                disbursement_applications=tuple(
+                    AgingApplicationFact(
+                        id=row.id,
+                        bill_id=row.bill_id,
+                        amount=row.amount,
+                        occurred_date=row.occurred_at.date(),
+                        disbursement_id=row.disbursement_id,
+                    )
+                    for row in disbursement_apps
+                    if row.bill_id == bill.id
+                ),
+                as_of=as_of,
+                current_date=today,
+            )
+            # A zero balance with complete evidence is not an open item.  Held or
+            # unavailable evidence remains visible instead of being reported as zero.
+            if balance.open_amount == 0 and balance.evidence_status == "complete":
+                continue
+            page_issues.update(balance.evidence_issues)
+            items.append(
+                {
+                    "vendor_id": bill.vendor_id,
+                    "bill_id": bill.id,
+                    "bill_number": bill.bill_number,
+                    "bill_date": bill.bill_date,
+                    "due_date": bill.due_date,
+                    "original_amount": bill.total_amount,
+                    "open_amount": balance.open_amount,
+                    "currency": bill.currency,
+                    "days_past_due": max(0, (as_of - bill.due_date).days),
+                    "status": bill.status,
+                    "evidence_status": balance.evidence_status,
+                    "evidence_issues": list(balance.evidence_issues),
+                }
+            )
+        total = len(items)
+        page = items[offset : offset + limit]
+        next_offset = offset + limit if offset + limit < total else None
+        return {
+            "as_of": as_of,
+            "items": page,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "next_offset": next_offset,
+            "completeness": "partial" if page_issues else "complete",
+            "issues": sorted(page_issues),
+        }
 
     async def _transition(
         self,

@@ -52,7 +52,7 @@ describe("AccountsPayableRoute", () => {
     applyCredit.mockReset();
     recordDisbursement.mockReset().mockResolvedValue({ id: "disbursement-1" });
     applyDisbursement.mockReset();
-    vi.mocked(ap.useAPAging).mockReturnValue(query([]) as never);
+    vi.mocked(ap.useAPAging).mockReturnValue(query({ as_of: "2026-12-16", items: [], total: 0, limit: 100, offset: 0, next_offset: null, completeness: "complete", issues: [] }) as never);
     vi.mocked(ap.useAPVendors).mockReturnValue(query([
       { id: "vendor-1", display_name: "Synthetic Supply", status: "active" },
     ]) as never);
@@ -107,6 +107,25 @@ describe("AccountsPayableRoute", () => {
     expect(screen.getByText("No action")).toBeVisible();
     expect(screen.queryByText("Create account mapping")).not.toBeInTheDocument();
     expect(screen.getByText("Enter vendor bill")).toBeVisible();
+  });
+
+  it("discloses aging pagination and evidence review instead of truncating", () => {
+    vi.mocked(ap.useAPAging).mockReturnValue(query({
+      as_of: "2026-12-16",
+      items: [{
+        vendor_id: "vendor-1", bill_id: "bill-review", bill_number: "BILL-REVIEW",
+        bill_date: "2026-01-01", due_date: "2026-01-31", original_amount: "50.00",
+        open_amount: null, currency: "USD", days_past_due: 319, status: "posted",
+        evidence_status: "unavailable", evidence_issues: ["authoritative_bill_obligation_missing"],
+      }],
+      total: 101, limit: 100, offset: 0, next_offset: 100,
+      completeness: "partial", issues: ["authoritative_bill_obligation_missing"],
+    }) as never);
+    render(<AccountsPayableRoute />);
+    expect(screen.getByText(/Some balances require evidence review/)).toBeVisible();
+    expect(screen.getByText(/Showing 1–1 of 101/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Next" })).toBeEnabled();
+    expect(screen.getByText(/Unavailable USD/)).toBeVisible();
   });
 
   it("applies credit evidence and records settlement evidence without payment controls", async () => {
