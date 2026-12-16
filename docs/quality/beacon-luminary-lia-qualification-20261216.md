@@ -13,8 +13,9 @@
   `6d65e34fbb4f64a652c618c44e854c73406758c5`,
   `4f9d2b3395e9186da472f548c3571e3fe3e04f06`,
   `d6581e76bf9f5f059e4820ce0d53a8a75783323e`,
-  `944ae673fd54b43b266ec789e04a96dd0f83c974`
-- Final published implementation head: `944ae673fd54b43b266ec789e04a96dd0f83c974`
+  `944ae673fd54b43b266ec789e04a96dd0f83c974`,
+  `7801644fe2aa66cbf3b921e3850ded24df72be65`
+- Final published implementation head: `7801644fe2aa66cbf3b921e3850ded24df72be65`
 - Remote/local state at evidence refresh: `0 / 0`; worktree clean.
 - Coordination snapshot: current protected `48f3911f20f8945f0fc183844363999e6d6c9d00`;
   Laptop Master `origin/integration/laptop-master` at
@@ -65,6 +66,10 @@ and source metadata for Price Book, Estimates, Financial Reports, Invoice, and
 Time & Attendance. This prevents route inference from collapsing the shared
 `/employees` path to the broader Workforce permission.
 
+The shared sanitizer also requires a non-empty internal path before an action
+can remain available, preventing an explicitly permitted but pathless action
+from reaching Web or Mobile as usable navigation.
+
 ## Qualification evidence
 
 Passed:
@@ -112,6 +117,9 @@ Passed:
 - direct destination metadata correction was statically compiled and covered by
   the added route-collision regression; Python test execution is unavailable in
   this checkout because no compatible pytest environment is installed.
+- empty-destination fail-closed correction was statically compiled and covered
+  by an added action-metadata regression; Python test execution remains
+  unavailable in this checkout.
 
 The broader suite and the focused Employee-safe contract suite were rerun after
 the latest implementation correction. The final published head is the exact
