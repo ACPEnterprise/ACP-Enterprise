@@ -3,13 +3,13 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "a5e6a31492ac248195b761a7e273709e54b0492b8f91cd6e601a4f60792b4c16",
+  "latest_om2_reviewer_receipt_sha256": "5b8577014ad1a9500a94100de84916f1335b2e267baf763a7ea8bfa904160b19",
   "latest_reviewer_matrix": {
     "criteria": 58,
     "failed_controls": 5,
-    "partial": 13,
+    "partial": 14,
     "synthetic": 23,
-    "awaiting": 17,
+    "awaiting": 16,
     "state": "NOT_COMPLETE_NO_PROTECTED_OR_AUTHENTICATED_ACCEPTANCE_CLAIM"
   },
   "controlling_plan": {
@@ -224,8 +224,8 @@
       "owner": "OM2A",
       "weight": "LIGHT",
       "status": "PUBLISHED_EXACT_INDEPENDENT_SYNTHETIC_PASS_AWAITING_PROTECTED_REVIEW",
-      "candidate": "6b48be073dfb98b8b58c157fc5b9c66f0ffeab94",
-      "qualification": "2c298ca4: 42 focused tests passed; 0e45b347: 19 focused parent-graph and custody tests passed; e0a80f2a: 53 focused packet-parent and deterministic propagation tests passed; all Ruff, MyPy and diff checks passed. OM2 Reviewer independently replayed the exact e0a80f2a 417 command, 13 authority negatives, six deterministic hash seeds, valid job-only appointment, six relationship mismatch holds and custody negatives.",
+      "candidate": "5988f6acf45a6f4ae616d3f5aee4d24d31d8fc76",
+      "qualification": "Identity, parent graph, custody, bridge and deterministic propagation controls passed through 6b48be07. 5988f6ac adds source-history detail integrity, global payment/refund parent binding, canceled/void status, refund provenance, estimate linking, appointment layouts, referenced-customer closure and media body revalidation. OM2 Reviewer independently passed 14 tests, both synthetic SSR entry views, cache refresh, exact 5,296/5,381 customer payloads and exact 3,219/478 appointment payloads and parents under receipt 5b8577014ad1a9500a94100de84916f1335b2e267baf763a7ea8bfa904160b19.",
       "dependencies": [
         "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "sanitized hcp-update-runtime-successor-inventory/v1 for 417 bindings",
@@ -248,8 +248,8 @@
       "assignment": "OM2A-HCP-MEDIA-APPOINTMENT-RECONCILIATION-01",
       "owner": "OM2A",
       "weight": "LIGHT",
-      "status": "READY_AFTER_HISTORY_OWNERSHIP_AND_WAITING_PROTECTED_EVIDENCE",
-      "candidate": "6c79c8db2b5c64c192399e8bd108cd8b8f6a6bb9",
+      "status": "PUBLISHED_EXACT_INDEPENDENT_SYNTHETIC_PASS_AWAITING_PROTECTED_EVIDENCE",
+      "candidate": "5988f6acf45a6f4ae616d3f5aee4d24d31d8fc76",
       "supporting_candidates": [
         "84e56aa453cf9ce7b6ef241e9b2a79e6a5de32ac",
         "6b629e4c3fdd7bf9e47671b93271f8fdac7c2e1a"
