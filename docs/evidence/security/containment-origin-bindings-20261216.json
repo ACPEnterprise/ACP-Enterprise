@@ -37,7 +37,7 @@
     },
     {
       "path": "docs/evidence/security/quarantine-legacy-tracked-20261216.json",
-      "sha256": "8b4d7f4276a8f10d905b4af309dc694214ab10ba0245fabbc18fb20fd454d4fe",
+      "sha256": "823c57cd68023dd358c8ad6f7eabc9735905c2893ee55675bd6d868f567b901d",
       "bindings": [
         {
           "origin_environment_id": "legacy-tracked-evidence-20261216",
