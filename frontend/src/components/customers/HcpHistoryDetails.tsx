@@ -79,6 +79,34 @@ function sourceLocationLabel(
   return listed !== "Held relationship: source Location unavailable" ? listed : snapshot;
 }
 
+function appointmentRetrievalLabel(
+  retrieval: HcpCustomerSourceHistory["jobs"][number]["appointment_retrieval"],
+) {
+  if (!retrieval) {
+    return "No appointment retrieval request is present in source evidence; appointment absence is not confirmed.";
+  }
+  const requestEvidence = retrieval.request_timestamp
+    ? `Request recorded ${timestampValue(retrieval.request_timestamp)}.`
+    : "Request timestamp unavailable in source evidence.";
+  const responseEvidence = retrieval.response_sha256
+    ? "Response evidence digest verified."
+    : "Response body evidence unavailable in source evidence.";
+  switch (retrieval.disposition) {
+    case "AVAILABLE":
+      return `Appointment retrieval succeeded; linked source records are shown. ${requestEvidence} ${responseEvidence}`;
+    case "EMPTY_SUCCESS":
+      return `Appointment retrieval succeeded with zero returned records. ${requestEvidence} ${responseEvidence}`;
+    case "RETRIEVAL_FAILED":
+      return `Appointment retrieval failed${retrieval.http_status ? ` with HTTP ${retrieval.http_status}` : ""}; appointment absence is not confirmed. ${requestEvidence} ${responseEvidence}`;
+    case "RETRY_EXHAUSTED":
+      return `Appointment retrieval retry was exhausted${retrieval.http_status ? ` with HTTP ${retrieval.http_status}` : ""}; appointment absence is not confirmed. ${requestEvidence} ${responseEvidence}`;
+    case "HELD_INVALID_EVIDENCE":
+      return "Appointment retrieval evidence is missing or conflicting and is held; appointment absence is not confirmed.";
+    case "NOT_REQUESTED":
+      return "No appointment retrieval request is present in source evidence; appointment absence is not confirmed.";
+  }
+}
+
 function invoiceStatus(
   invoice: HcpCustomerSourceHistory["invoices"][number] | undefined,
 ) {
@@ -280,7 +308,7 @@ export function HcpHistoryDetails({
         <div>
           <h4 className="font-semibold">Service history</h4>
           <p className="mt-1 text-xs text-content-muted">
-            Complete source-backed history, newest service date first. Historical records are read-only.
+            Available source-backed history, newest service date first. Retrieval gaps and held evidence are shown per record. Historical records are read-only.
           </p>
         </div>
         <Badge variant="information">SOURCE BACKED</Badge>
@@ -367,6 +395,7 @@ export function HcpHistoryDetails({
               <details open className="mt-4 rounded-lg border border-stroke p-3">
                 <summary className="cursor-pointer font-medium">Appointments</summary>
                 {appointments.length > 0 ? <ul className="mt-2 space-y-2 text-sm">{appointments.map((appointment) => <li key={appointment.source_id}><strong>{dateValue(appointment.scheduled_start)}</strong>{appointment.scheduled_end ? ` – ${dateValue(appointment.scheduled_end)}` : ""} · Assigned source employees: {appointment.assigned_employee_source_ids.length ? appointment.assigned_employee_source_ids.join(", ") : "unavailable"}<span className="block break-all text-xs text-content-muted">Original source ID: {appointment.source_id} · {appointment.authority}</span></li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No appointments are linked in source evidence.</p>}
+                <p className="mt-2 text-xs text-content-muted">{appointmentRetrievalLabel(job.appointment_retrieval)}</p>
               </details>
 
               <div className="mt-4 grid gap-3 lg:grid-cols-2">

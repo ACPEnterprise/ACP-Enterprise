@@ -318,9 +318,56 @@ def _customers_with_job_snapshots(root: Path) -> list[dict[str, Any]]:
 
 def _appointment_rows(
     root: Path, jobs_by_id: Mapping[str, Mapping[str, Any]]
-) -> list[dict[str, Any]]:
-    """Load only appointment bytes with a manifest-bound Job parent."""
+) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+    """Load manifest-bound visits and preserve per-Job retrieval disposition."""
     result: list[dict[str, Any]] = []
+    retrieval: dict[str, dict[str, Any]] = {}
+
+    def set_retrieval(
+        job_id: str,
+        *,
+        disposition: str,
+        http_status: int | None,
+        request_timestamp: object = None,
+        response_sha256: object = None,
+    ) -> None:
+        row = {
+            "source_job_id": job_id,
+            "disposition": disposition,
+            "http_status": http_status,
+            "request_timestamp": (
+                request_timestamp if isinstance(request_timestamp, str) else None
+            ),
+            "response_sha256": (
+                response_sha256 if isinstance(response_sha256, str) else None
+            ),
+            "authority": "HCP_SOURCE_BACKED_APPOINTMENT_RETRIEVAL_EVIDENCE",
+        }
+        prior = retrieval.get(job_id)
+        if prior is not None and prior != row:
+            retrieval[job_id] = {
+                **row,
+                "disposition": "HELD_INVALID_EVIDENCE",
+                "http_status": None,
+                "request_timestamp": None,
+                "response_sha256": None,
+            }
+            return
+        retrieval[job_id] = row
+
+    def failure_disposition(artifact: Mapping[str, Any]) -> str:
+        retry_markers = (
+            "retry_http_status",
+            "effective_retry_http_status",
+            "retry_attempted",
+            "retry_response_sha256",
+            "effective_retry_sha256",
+        )
+        return (
+            "RETRY_EXHAUSTED"
+            if any(artifact.get(field) is not None for field in retry_markers)
+            else "RETRIEVAL_FAILED"
+        )
     relationship_path = root / "relationship-appointments-manifest.json"
     package_path = root / "acquisition-package-manifest.json"
     package = json.loads(package_path.read_bytes()) if package_path.exists() else {}
@@ -349,16 +396,60 @@ def _appointment_rows(
         attempted_relationship_jobs: set[str] = set()
         for artifact in artifacts:
             if not isinstance(artifact, Mapping):
-                continue
+                raise HcpCustomerSourceHistoryError(
+                    "appointment_manifest_layout_invalid"
+                )
             job_id = jobs_by_hash.get(str(artifact.get("job_identity_sha256")))
             if job_id is None:
                 raise HcpCustomerSourceHistoryError(
                     "appointment_parent_evidence_missing"
                 )
             if job_id in attempted_relationship_jobs:
-                raise HcpCustomerSourceHistoryError("duplicate_appointment_artifact")
+                set_retrieval(
+                    job_id,
+                    disposition="HELD_INVALID_EVIDENCE",
+                    http_status=None,
+                )
+                continue
             attempted_relationship_jobs.add(job_id)
-            if artifact.get("http_status") != 200:
+            http_status = artifact.get("http_status")
+            if not isinstance(http_status, int):
+                set_retrieval(
+                    job_id,
+                    disposition="HELD_INVALID_EVIDENCE",
+                    http_status=None,
+                )
+                continue
+            if http_status != 200:
+                declared_digests = [
+                    artifact.get(field)
+                    for field in (
+                        "response_sha256",
+                        "retry_response_sha256",
+                        "effective_retry_sha256",
+                    )
+                    if artifact.get(field) is not None
+                ]
+                valid_digests = all(
+                    isinstance(digest, str)
+                    and len(digest) == 64
+                    and digest in files
+                    for digest in declared_digests
+                )
+                set_retrieval(
+                    job_id,
+                    disposition=(
+                        failure_disposition(artifact)
+                        if valid_digests
+                        else "HELD_INVALID_EVIDENCE"
+                    ),
+                    http_status=http_status,
+                    request_timestamp=artifact.get("request_timestamp")
+                    or artifact.get("requested_at"),
+                    response_sha256=artifact.get("effective_retry_sha256")
+                    or artifact.get("retry_response_sha256")
+                    or artifact.get("response_sha256"),
+                )
                 continue
             digest = artifact.get("effective_retry_sha256") or artifact.get(
                 "response_sha256"
@@ -383,6 +474,14 @@ def _appointment_rows(
                 raise HcpCustomerSourceHistoryError(
                     "appointment_parent_evidence_missing"
                 )
+            set_retrieval(
+                job_id,
+                disposition="AVAILABLE" if rows else "EMPTY_SUCCESS",
+                http_status=http_status,
+                request_timestamp=artifact.get("request_timestamp")
+                or artifact.get("requested_at"),
+                response_sha256=digest,
+            )
             result.extend(
                 {**row, "_parent_job_id": job_id}
                 for row in rows
@@ -421,13 +520,60 @@ def _appointment_rows(
         if not isinstance(results, list):
             raise HcpCustomerSourceHistoryError("appointment_manifest_layout_invalid")
         seen_current_jobs: set[str] = set()
+        attempted_current_jobs: set[str] = set()
         for row in results:
-            if not isinstance(row, Mapping) or row.get("status") != 200:
-                continue
+            if not isinstance(row, Mapping):
+                raise HcpCustomerSourceHistoryError(
+                    "appointment_manifest_layout_invalid"
+                )
             job_id = row.get("job_id")
+            if not isinstance(job_id, str) or job_id not in jobs_by_id:
+                raise HcpCustomerSourceHistoryError(
+                    "appointment_parent_evidence_missing"
+                )
+            if job_id in attempted_current_jobs:
+                set_retrieval(
+                    job_id,
+                    disposition="HELD_INVALID_EVIDENCE",
+                    http_status=None,
+                )
+                continue
+            attempted_current_jobs.add(job_id)
+            status = row.get("status")
+            if status != 200:
+                failure_digest = (
+                    row.get("effective_retry_sha256")
+                    or row.get("retry_response_sha256")
+                    or row.get("sha256")
+                )
+                failure_file = direct_root / Path(str(row.get("file") or "")).name
+                failure_digest_valid = (
+                    failure_digest is None
+                    or (
+                        isinstance(failure_digest, str)
+                        and len(failure_digest) == 64
+                        and failure_file.is_file()
+                        and _file_sha256(failure_file) == failure_digest
+                    )
+                )
+                set_retrieval(
+                    job_id,
+                    disposition=(
+                        failure_disposition(row)
+                        if isinstance(status, int) and failure_digest_valid
+                        else "HELD_INVALID_EVIDENCE"
+                    ),
+                    http_status=status if isinstance(status, int) else None,
+                    request_timestamp=row.get("request_timestamp")
+                    or row.get("requested_at"),
+                    response_sha256=failure_digest,
+                )
+                if failure_digest is not None and failure_digest_valid:
+                    current_files.add(failure_file)
+                continue
             file_name = Path(str(row.get("file") or "")).name
             expected_name = f"job-{job_id}.json"
-            if not isinstance(job_id, str) or file_name != expected_name:
+            if file_name != expected_name:
                 raise HcpCustomerSourceHistoryError("appointment_parent_evidence_missing")
             if job_id in seen_current_jobs:
                 raise HcpCustomerSourceHistoryError("duplicate_appointment_artifact")
@@ -449,6 +595,14 @@ def _appointment_rows(
                 {**item, "_parent_job_id": job_id}
                 for item in rows
                 if isinstance(item, dict)
+            )
+            set_retrieval(
+                job_id,
+                disposition="AVAILABLE" if rows else "EMPTY_SUCCESS",
+                http_status=200,
+                request_timestamp=row.get("request_timestamp")
+                or row.get("requested_at"),
+                response_sha256=row.get("sha256"),
             )
             current_files.add(path)
         if family.get("object_count") is not None and family.get("object_count") != (
@@ -478,7 +632,13 @@ def _appointment_rows(
             for row in rows
             if isinstance(row, dict)
         )
-    return _unique_source_rows(result, "appointment")
+        set_retrieval(
+            job_id,
+            disposition="AVAILABLE" if rows else "EMPTY_SUCCESS",
+            http_status=200,
+            response_sha256=_file_sha256(path),
+        )
+    return _unique_source_rows(result, "appointment"), retrieval
 
 
 def _attachment_rows(
@@ -641,7 +801,8 @@ def _source_indexes(
         if isinstance(customer_id, str):
             estimates_by_customer.setdefault(customer_id, []).append(estimate)
     appointments_by_customer: dict[str, list[dict[str, Any]]] = {}
-    for appointment in _appointment_rows(root, jobs_by_id):
+    appointment_rows, appointment_retrieval = _appointment_rows(root, jobs_by_id)
+    for appointment in appointment_rows:
         parent_job_id = appointment.get("_parent_job_id")
         parent_job = jobs_by_id.get(str(parent_job_id))
         customer_id = (
@@ -664,6 +825,9 @@ def _source_indexes(
         "jobs": {key: tuple(value) for key, value in jobs_by_customer.items()},
         "appointments": {
             key: tuple(value) for key, value in appointments_by_customer.items()
+        },
+        "appointment_retrieval": {
+            key: (value,) for key, value in appointment_retrieval.items()
         },
         "estimates": {
             key: tuple(value) for key, value in estimates_by_customer.items()
@@ -710,6 +874,7 @@ def project_customer_source_history(
     customer_rows = indexes["customers"].get(source_customer_id, ())
     jobs = indexes["jobs"].get(source_customer_id, ())
     appointments = indexes["appointments"].get(source_customer_id, ())
+    appointment_retrieval = indexes["appointment_retrieval"]
     estimates = indexes["estimates"].get(source_customer_id, ())
     invoices = indexes["invoices"].get(source_customer_id, ())
     if len(customer_rows) != 1:
@@ -774,6 +939,16 @@ def project_customer_source_history(
                 if isinstance(note, Mapping)
             ],
             "work_timestamps": job.get("work_timestamps") or {},
+            "appointment_retrieval": (
+                appointment_retrieval.get(str(job.get("id")), ({
+                    "source_job_id": str(job.get("id")),
+                    "disposition": "NOT_REQUESTED",
+                    "http_status": None,
+                    "request_timestamp": None,
+                    "response_sha256": None,
+                    "authority": "HCP_SOURCE_BACKED_APPOINTMENT_RETRIEVAL_EVIDENCE",
+                },))[0]
+            ),
             "original_estimate_id": job.get("original_estimate_id"),
             "original_estimate_ids": list(job.get("original_estimate_uuids") or []),
             "invoice_number": job.get("invoice_number"),

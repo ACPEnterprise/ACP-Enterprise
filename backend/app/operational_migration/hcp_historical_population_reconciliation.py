@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 DOMAINS = ("customer", "location", "job", "appointment")
 EXCLUDED_DISPOSITIONS = frozenset({"EXCLUDED", "HELD", "QUARANTINED"})
+HEX_DIGITS = frozenset("0123456789abcdef")
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,13 +54,92 @@ class HistoricalPopulationReconciliation:
 def _validate(snapshot: PopulationSnapshot) -> None:
     if not snapshot.snapshot_id or not snapshot.acquired_at:
         raise ValueError("snapshot identity and acquisition time are required")
-    if len(snapshot.provenance_digest) != 64:
+    if not _is_sha256(snapshot.provenance_digest):
         raise ValueError("snapshot provenance digest is invalid")
+    records_by_key = {
+        f"{row.domain}:{row.source_id}": row for row in snapshot.records
+    }
     for row in snapshot.records:
         if row.domain not in DOMAINS or not row.source_id:
             raise ValueError("snapshot record identity is invalid")
-        if len(row.source_digest) != 64:
+        if not _is_sha256(row.source_digest):
             raise ValueError("snapshot record digest is invalid")
+        if len(set(row.parent_source_keys)) != len(row.parent_source_keys):
+            raise ValueError("snapshot record parents are duplicated")
+        if any(not _valid_parent_key(parent) for parent in row.parent_source_keys):
+            raise ValueError("snapshot record parent identity is invalid")
+        _validate_required_parents(row)
+    _validate_relationship_graph(records_by_key)
+
+
+def _is_sha256(value: str) -> bool:
+    return len(value) == 64 and all(character in HEX_DIGITS for character in value)
+
+
+def _valid_parent_key(value: str) -> bool:
+    domain, separator, source_id = value.partition(":")
+    return bool(separator and domain in DOMAINS and source_id.strip())
+
+
+def _parents(row: SnapshotRecord, domain: str) -> tuple[str, ...]:
+    prefix = f"{domain}:"
+    return tuple(parent for parent in row.parent_source_keys if parent.startswith(prefix))
+
+
+def _validate_required_parents(row: SnapshotRecord) -> None:
+    required = {
+        "customer": (),
+        "location": ("customer",),
+        "job": ("customer", "location"),
+        "appointment": ("job",),
+    }[row.domain]
+    for domain in required:
+        if len(_parents(row, domain)) != 1:
+            raise ValueError(
+                f"{row.domain} record requires exactly one {domain} parent"
+            )
+
+
+def _validate_relationship_graph(records: dict[str, SnapshotRecord]) -> None:
+    for row in records.values():
+        if row.domain == "job":
+            customer_parent = _parents(row, "customer")[0]
+            location = records.get(_parents(row, "location")[0])
+            if location is not None and _parents(location, "customer")[0] != customer_parent:
+                raise ValueError("job and location customer parents conflict")
+        elif row.domain == "appointment":
+            job = records.get(_parents(row, "job")[0])
+            if job is None:
+                continue
+            for domain in ("customer", "location"):
+                appointment_parents = _parents(row, domain)
+                if appointment_parents and appointment_parents != _parents(job, domain):
+                    raise ValueError(f"appointment and job {domain} parents conflict")
+
+
+def _record_commitment(snapshot: PopulationSnapshot) -> str:
+    records = [
+        {
+            "domain": row.domain,
+            "source_id": row.source_id,
+            "target_id": row.target_id,
+            "parent_source_keys": sorted(row.parent_source_keys),
+            "source_digest": row.source_digest,
+            "admission_disposition": row.admission_disposition,
+            "merged_into_source_id": row.merged_into_source_id,
+        }
+        for row in snapshot.records
+    ]
+    records.sort(
+        key=lambda row: (
+            str(row["domain"]),
+            str(row["source_id"]),
+            json.dumps(row, sort_keys=True, separators=(",", ":")),
+        )
+    )
+    return hashlib.sha256(
+        json.dumps(records, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
 
 
 def _index(
@@ -167,6 +247,10 @@ def reconcile_historical_population(
     evidence = {
         "previous_snapshot_id": previous.snapshot_id,
         "current_snapshot_id": current.snapshot_id,
+        "previous_provenance_digest": previous.provenance_digest,
+        "current_provenance_digest": current.provenance_digest,
+        "previous_record_commitment": _record_commitment(previous),
+        "current_record_commitment": _record_commitment(current),
         "previous_counts": previous_counts,
         "current_counts": current_counts,
         "missing_identities": missing,

@@ -60,6 +60,14 @@ export type HcpCustomerSourceHistory = {
       completed_at?: string | null;
       on_my_way_at?: string | null;
     };
+    appointment_retrieval?: {
+      source_job_id: string;
+      disposition: "AVAILABLE" | "EMPTY_SUCCESS" | "RETRIEVAL_FAILED" | "RETRY_EXHAUSTED" | "NOT_REQUESTED" | "HELD_INVALID_EVIDENCE";
+      http_status: number | null;
+      request_timestamp: string | null;
+      response_sha256: string | null;
+      authority: "HCP_SOURCE_BACKED_APPOINTMENT_RETRIEVAL_EVIDENCE";
+    };
     original_estimate_id: string | null;
     original_estimate_ids: string[];
     invoice_number: string | null;

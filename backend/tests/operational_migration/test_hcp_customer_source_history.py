@@ -211,6 +211,9 @@ def test_projects_exact_customer_history_without_accounting_promotion(
     assert result["locations"][0]["address_line_2"] == "Suite 100"
     assert result["jobs"][0]["source_location_id"] == "location-1"
     assert result["jobs"][0]["source_location"]["address_line_2"] == "Suite 100"
+    assert result["jobs"][0]["appointment_retrieval"]["disposition"] == (
+        "NOT_REQUESTED"
+    )
     assert result["accepted_as_acp_accounting"] is False
     assert result["mutation_authority"] == "none"
     assert result["estimates"][0]["source_id"] == "estimate-1"
@@ -533,6 +536,127 @@ def test_relationship_appointment_manifest_binds_retry_bytes_to_job(tmp_path: Pa
     package_path.write_text(json.dumps(package))
     result = project_customer_source_history(root, source_customer_id="customer-1")
     assert result["appointments"][0]["source_job_id"] == "job-1"
+    assert result["jobs"][0]["appointment_retrieval"]["disposition"] == "AVAILABLE"
+
+
+@pytest.mark.parametrize(
+    ("artifact", "expected"),
+    [
+        ({"http_status": 400}, "RETRIEVAL_FAILED"),
+        ({"http_status": 400, "retry_attempted": True}, "RETRY_EXHAUSTED"),
+        (
+            {"http_status": 400, "response_sha256": "f" * 64},
+            "HELD_INVALID_EVIDENCE",
+        ),
+        ({"http_status": None}, "HELD_INVALID_EVIDENCE"),
+    ],
+)
+def test_preserves_failed_appointment_retrieval_disposition(
+    tmp_path: Path, artifact: dict[str, object], expected: str
+) -> None:
+    root = _source(tmp_path)
+    relationship_path = root / "relationship-appointments-manifest.json"
+    relationship_path.write_text(
+        json.dumps(
+            {
+                "artifacts": [
+                    {
+                        **artifact,
+                        "job_identity_sha256": hashlib.sha256(b"job-1").hexdigest(),
+                    }
+                ]
+            }
+        )
+    )
+    package_path = root / "acquisition-package-manifest.json"
+    package = json.loads(package_path.read_text())
+    package["appointments_manifest_sha256"] = hashlib.sha256(
+        relationship_path.read_bytes()
+    ).hexdigest()
+    package_path.write_text(json.dumps(package))
+
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+    retrieval = result["jobs"][0]["appointment_retrieval"]
+
+    assert retrieval["disposition"] == expected
+    assert retrieval["request_timestamp"] is None
+    if artifact.get("response_sha256") is None:
+        assert retrieval["response_sha256"] is None
+
+
+def test_distinguishes_empty_success_from_not_requested(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    folder = root / "raw" / "job-appointments-2023-plus"
+    folder.mkdir(parents=True)
+    page = folder / "empty.json"
+    page.write_text(json.dumps({"appointments": []}))
+    relationship_path = root / "relationship-appointments-manifest.json"
+    relationship_path.write_text(
+        json.dumps(
+            {
+                "artifacts": [
+                    {
+                        "http_status": 200,
+                        "job_identity_sha256": hashlib.sha256(b"job-1").hexdigest(),
+                        "response_sha256": hashlib.sha256(page.read_bytes()).hexdigest(),
+                    }
+                ]
+            }
+        )
+    )
+    package_path = root / "acquisition-package-manifest.json"
+    package = json.loads(package_path.read_text())
+    package["appointments_manifest_sha256"] = hashlib.sha256(
+        relationship_path.read_bytes()
+    ).hexdigest()
+    package_path.write_text(json.dumps(package))
+
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+    retrieval = {
+        job["source_id"]: job["appointment_retrieval"]
+        for job in result["jobs"]
+    }
+
+    assert retrieval["job-1"]["disposition"] == "EMPTY_SUCCESS"
+
+
+def test_conflicting_appointment_envelope_holds_without_erasing_visits(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    folder = root / "raw" / "job-appointments-2023-plus"
+    folder.mkdir(parents=True)
+    page = folder / "one.json"
+    page.write_text(json.dumps({"appointments": [{"id": "appointment-1"}]}))
+    relationship_path = root / "relationship-appointments-manifest.json"
+    job_hash = hashlib.sha256(b"job-1").hexdigest()
+    relationship_path.write_text(
+        json.dumps(
+            {
+                "artifacts": [
+                    {
+                        "http_status": 200,
+                        "job_identity_sha256": job_hash,
+                        "response_sha256": hashlib.sha256(page.read_bytes()).hexdigest(),
+                    },
+                    {"http_status": 400, "job_identity_sha256": job_hash},
+                ]
+            }
+        )
+    )
+    package_path = root / "acquisition-package-manifest.json"
+    package = json.loads(package_path.read_text())
+    package["appointments_manifest_sha256"] = hashlib.sha256(
+        relationship_path.read_bytes()
+    ).hexdigest()
+    package_path.write_text(json.dumps(package))
+
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+
+    assert [row["source_id"] for row in result["appointments"]] == ["appointment-1"]
+    assert result["jobs"][0]["appointment_retrieval"]["disposition"] == (
+        "HELD_INVALID_EVIDENCE"
+    )
 
 
 def test_attachment_availability_is_reverified_after_projection_cache(tmp_path: Path) -> None:
