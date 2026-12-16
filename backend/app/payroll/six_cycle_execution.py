@@ -826,7 +826,7 @@ class DisposablePayrollActorProvisioner:
                     "policy_version": 1,
                     "effective_start": period_start.isoformat(),
                     "pay_frequency": "weekly",
-                    "schedule_definition_id": "synthetic.weekly.v1",
+                    "schedule_definition_id": "office.weekly.v1",
                     "schedule_version": 1,
                     "regular_earning_categories": ["salary"],
                     "break_treatment": "synthetic_not_applicable",

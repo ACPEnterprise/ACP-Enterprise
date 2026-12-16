@@ -14,6 +14,7 @@ from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 import pytest
+
 from app.payroll.six_cycle_execution import (
     APPROVER_REQUIRED,
     OPERATOR_REQUIRED,
@@ -597,6 +598,7 @@ def test_builds_exactly_six_contiguous_synthetic_plans() -> None:
 @pytest.mark.asyncio
 async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> None:
     requested_permissions: list[set[str]] = []
+    policy_drafts: list[dict[str, object]] = []
     permission_codes = sorted(
         OPERATOR_REQUIRED
         | REVIEWER_REQUIRED
@@ -659,6 +661,7 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
                 json={"id": uid(f"pay-period-{payload['period_start']}")},
             )
         if request.url.path == "/api/v1/payroll/operator/policy/draft":
+            policy_drafts.append(json.loads(request.content))
             return httpx.Response(200, json={"id": uid("synthetic-policy")})
         if request.url.path.endswith("/approve"):
             return httpx.Response(200, json={"lifecycle": "approved"})
@@ -704,6 +707,7 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
         )
         assert requested_permissions[1] == REVIEWER_REQUIRED
         assert requested_permissions[2] >= APPROVER_REQUIRED
+        assert policy_drafts[0]["schedule_definition_id"] == "office.weekly.v1"
         await environment.aclose()
 
 
