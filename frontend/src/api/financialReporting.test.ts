@@ -28,6 +28,7 @@ describe("financial reporting API", () => {
       startDate: "2026-01-01",
       endDate: "2026-08-27",
       branchId: "branch-1",
+      accountId: "account-1",
     });
     expect(apiClient.get).toHaveBeenCalledWith(
       "/api/v1/accounting/reports/general-ledger",
@@ -36,6 +37,7 @@ describe("financial reporting API", () => {
           start_date: "2026-01-01",
           end_date: "2026-08-27",
           branch_id: "branch-1",
+          account_id: "account-1",
         },
       },
     );

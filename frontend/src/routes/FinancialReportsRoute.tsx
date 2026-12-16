@@ -1,5 +1,5 @@
 import { isAxiosError } from "axios";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useState } from "react";
 
 import {
@@ -199,7 +199,17 @@ function ReportBody({ report }: { report: FinancialReport }) {
 export function FinancialReportsRoute() {
   const { activeCompany } = useAuth();
   const canRead = useHasPermission("COMPANY_ACCOUNTING_REPORT_READ");
-  const [reportName, setReportName] = useState<ReportName>("trial-balance");
+  const [searchParams] = useSearchParams();
+  const requestedReport = searchParams.get("report");
+  const initialReport: ReportName =
+    requestedReport === "general-ledger" ||
+    requestedReport === "trial-balance" ||
+    requestedReport === "balance-sheet" ||
+    requestedReport === "income-statement"
+      ? requestedReport
+      : "trial-balance";
+  const accountId = searchParams.get("account") ?? "";
+  const [reportName, setReportName] = useState<ReportName>(initialReport);
   const [startDate, setStartDate] = useState(yearStart);
   const [endDate, setEndDate] = useState(today);
   const [branchId, setBranchId] = useState("");
@@ -208,6 +218,7 @@ export function FinancialReportsRoute() {
     startDate,
     endDate,
     branchId: "",
+    accountId: initialReport === "general-ledger" ? accountId : "",
   });
   const invalidPeriod = !endDate || Boolean(startDate && startDate > endDate);
   const report = useFinancialReport(request, canRead);
@@ -282,6 +293,7 @@ export function FinancialReportsRoute() {
                   startDate,
                   endDate,
                   branchId,
+                  accountId: reportName === "general-ledger" ? accountId : "",
                 });
               }}
             >
@@ -327,6 +339,24 @@ export function FinancialReportsRoute() {
             {invalidPeriod ? (
               <p className="mt-3 text-sm text-status-danger" role="alert">
                 Choose a start date on or before the end date. No financial report was requested.
+              </p>
+            ) : null}
+            {request.report === "general-ledger" && request.accountId ? (
+              <p className="mt-3 text-sm text-content-muted">
+                Account drilldown is active for the selected Chart of Accounts
+                record.{" "}
+                <Link
+                  className="font-semibold text-action-primary"
+                  to="/financial-reports?report=general-ledger"
+                  onClick={() =>
+                    setRequest((current) => ({
+                      ...current,
+                      accountId: "",
+                    }))
+                  }
+                >
+                  Clear account filter
+                </Link>
               </p>
             ) : null}
           </CardContent>

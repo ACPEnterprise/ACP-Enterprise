@@ -1,0 +1,52 @@
+# OM2-B MOAB accounting operational acceptance queue
+
+Date opened: 2026-12-16
+
+## Candidate boundary
+
+- Frozen application baseline: `989e89d08046083067fc345862a124b8ba5557bb`.
+- Frozen review packet: `28a1abe7c5b715812d19d71538155fe6e7d237bf`.
+- Successor branch: `work/om2b-moab-accounting-operational-acceptance-01`.
+- Environment: isolated non-production qualification only.
+- External mutation authority: none. QBO writes, bank activation, financial
+  posting outside the disposable runtime, money movement, and deployment are
+  prohibited.
+
+This queue does not supersede Laptop Master's Golden Workflow campaign. It is
+limited to the accounting, source reconciliation, banking, reporting, and
+inventory acceptance gaps recorded in the frozen MOAB capability register.
+
+## Execution queue
+
+| Order | Capability | Current evidence | Required acceptance | State |
+| --- | --- | --- | --- | --- |
+| 1 | Chart-to-General-Ledger traceability | The Accounting link supplied report and account query parameters, but the report route discarded them | The rendered report opens General Ledger with the selected account filter; API request retains that account identity | COMPLETE — focused UI/API regression, lint, and production build PASS |
+| 2 | Native GL and financial statements | Backend contracts and component tests exist | Authenticated rendered Trial Balance, Balance Sheet, Profit & Loss, and General Ledger; independently recomputed totals; zero unexplained variance | READY |
+| 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | READY |
+| 4 | Accounts payable | AP contracts and route tests exist | Rendered vendor, bill, duplicate review, approval, aging, credit, and disbursement-preview workflows with no money movement | READY |
+| 5 | Banking synchronization and reconciliation | Import, matching, separation-of-duties, cash-flow, and immutable-history contracts exist | Rendered disconnected/import state, deterministic matching, exception review, prepare/submit/distinct close, replay readback, and zero-difference control | READY |
+| 6 | Inventory valuation | Inventory ledger, receiving, adjustments, counts, and valuation operations exist | Rendered receipts/issues/counts and independently recomputed quantity and value controls tie to accounting preview | READY |
+| 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
+| 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
+| 9 | Full regression and exact-candidate seal | Frozen baseline passed 4,178 backend and 825 frontend tests | Successor focused and complete regressions, migration graph, build, authenticated browser receipt, and independent reviewer reproduction | PENDING |
+
+## Protected source controls that must not be hidden
+
+- Historical QBO source is not native TwelveHats Accounting until separately
+  admitted and reconciled.
+- The archived gross open-invoice balance, provider A/R control, unapplied
+  payments, and remaining crosswalk difference retain their disclosed source
+  definitions until authorized evidence resolves them.
+- Pending bank-feed rows remain unposted evidence. Similar or repeated rows are
+  never deleted or posted automatically.
+- Synthetic qualification can prove calculation and workflow behavior; it is
+  not actual All County financial acceptance.
+
+## Coordination seams
+
+- OM2-A: protected QBO/HCP evidence custody, manifests, source definitions, and
+  historical relationship crosswalks.
+- OM1/payroll lane: only accepted payroll posting previews and liabilities;
+  this branch does not change payroll calculation or execution.
+- OM2 Enterprise and Laptop Master: integration baseline, Golden Workflow
+  non-overlap, independent browser review, and all deployment decisions.
