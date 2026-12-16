@@ -197,7 +197,12 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         raise QualificationFailure(f"cycle {index} has no employee reconciliation")
     employee_gross = Decimal(0)
     employee_net = Decimal(0)
+    employee_taxes = Decimal(0)
+    employee_deductions = Decimal(0)
+    employer_taxes = Decimal(0)
     employee_ids: set[str] = set()
+    compensation_bases: set[str] = set()
+    employee_ytd: dict[str, dict[str, str]] = {}
     for employee_index, employee in enumerate(employees):
         item = _object(employee, f"cycle {index} employee {employee_index}")
         employee_id = _nonempty(
@@ -206,12 +211,104 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         if employee_id in employee_ids:
             raise QualificationFailure(f"cycle {index} has duplicate employee evidence")
         employee_ids.add(employee_id)
+        compensation_basis = _nonempty(
+            item.get("compensation_basis"), "employee compensation basis"
+        )
+        if compensation_basis not in {"hourly", "salaried", "commission", "mixed"}:
+            raise QualificationFailure(
+                f"cycle {index} has unsupported compensation basis"
+            )
+        compensation_bases.add(compensation_basis)
+        earning_components = {
+            field: _decimal(item.get(field), f"employee {field}")
+            for field in (
+                "regular_pay",
+                "overtime_pay",
+                "salary_pay",
+                "commission_pay",
+                "other_earnings",
+            )
+        }
+        earnings = sum(earning_components.values(), Decimal(0))
         gross = _decimal(item.get("gross"), "employee gross")
         net = _decimal(item.get("net"), "employee net")
+        withholding = _decimal(
+            item.get("employee_withholding"), "employee withholding"
+        )
+        payroll_taxes = _decimal(
+            item.get("employee_payroll_taxes"), "employee payroll taxes"
+        )
+        deductions = _decimal(item.get("employee_deductions"), "employee deductions")
+        employer_tax = _decimal(item.get("employer_taxes"), "employer taxes")
         if gross < 0 or net < 0:
             raise QualificationFailure(f"cycle {index} has negative monetary totals")
+        if min(withholding, payroll_taxes, deductions, employer_tax) < 0:
+            raise QualificationFailure(f"cycle {index} has negative payroll components")
+        if earnings != gross:
+            raise QualificationFailure(f"cycle {index} earnings do not tie to gross")
+        if compensation_basis == "hourly" and (
+            earning_components["regular_pay"] <= 0
+            or earning_components["overtime_pay"] <= 0
+            or earning_components["salary_pay"] != 0
+        ):
+            raise QualificationFailure(
+                f"cycle {index} hourly/overtime evidence is incomplete"
+            )
+        if compensation_basis == "salaried" and (
+            earning_components["salary_pay"] <= 0
+            or earning_components["regular_pay"] != 0
+        ):
+            raise QualificationFailure(f"cycle {index} salary evidence is incomplete")
+        if compensation_basis == "commission" and (
+            earning_components["commission_pay"] <= 0
+            or earnings != earning_components["commission_pay"]
+        ):
+            raise QualificationFailure(
+                f"cycle {index} commission evidence is incomplete"
+            )
+        if compensation_basis == "mixed" and sum(
+            value > 0 for value in earning_components.values()
+        ) < 2:
+            raise QualificationFailure(
+                f"cycle {index} mixed compensation evidence is incomplete"
+            )
+        if gross - withholding - payroll_taxes - deductions != net:
+            raise QualificationFailure(f"cycle {index} gross-to-net does not tie")
+        movements = {
+            "gross": gross,
+            "net": net,
+            "employee_taxes": withholding + payroll_taxes,
+            "deductions": deductions,
+            "employer_taxes": employer_tax,
+        }
+        for field, movement in movements.items():
+            prior = _decimal(item.get(f"prior_ytd_{field}"), f"prior YTD {field}")
+            current = _decimal(
+                item.get(f"current_ytd_{field}"), f"current YTD {field}"
+            )
+            if prior < 0 or current - prior != movement:
+                raise QualificationFailure(
+                    f"cycle {index} employee YTD movement does not tie"
+                )
+        employee_ytd[employee_id] = {
+            **{
+                f"prior_{field}": str(
+                    _decimal(item.get(f"prior_ytd_{field}"), f"prior YTD {field}")
+                )
+                for field in movements
+            },
+            **{
+                f"current_{field}": str(
+                    _decimal(item.get(f"current_ytd_{field}"), f"current YTD {field}")
+                )
+                for field in movements
+            },
+        }
         employee_gross += gross
         employee_net += net
+        employee_taxes += withholding + payroll_taxes
+        employee_deductions += deductions
+        employer_taxes += employer_tax
         if _decimal(item.get("variance"), "employee variance") != 0:
             raise QualificationFailure(f"cycle {index} has employee variance")
 
@@ -226,6 +323,65 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         raise QualificationFailure(f"cycle {index} employee/company totals do not tie")
     if accounting_variance != 0:
         raise QualificationFailure(f"cycle {index} has unexplained accounting variance")
+    for field, expected in (
+        ("employee_taxes", employee_taxes),
+        ("employee_deductions", employee_deductions),
+        ("employer_taxes", employer_taxes),
+    ):
+        if _decimal(reconciliation.get(field), f"company {field}") != expected:
+            raise QualificationFailure(f"cycle {index} company {field} does not tie")
+
+    historical_stage = _object(
+        stages["historical_reconciliation"],
+        f"cycle {index} historical reconciliation stage",
+    )
+    historical = _object(
+        historical_stage.get("evidence"),
+        f"cycle {index} historical reconciliation evidence",
+    )
+    historical_employees = historical.get("employees")
+    if not isinstance(historical_employees, list) or len(historical_employees) != len(
+        employee_ytd
+    ):
+        raise QualificationFailure(
+            f"cycle {index} historical employee reconciliation is incomplete"
+        )
+    historical_ids: set[str] = set()
+    for historical_row in historical_employees:
+        row = _object(historical_row, "historical employee reconciliation")
+        employee_id = _nonempty(
+            row.get("employee_evidence_id"), "historical employee evidence id"
+        )
+        if employee_id in historical_ids or employee_id not in employee_ytd:
+            raise QualificationFailure(
+                f"cycle {index} historical employee identity does not tie"
+            )
+        historical_ids.add(employee_id)
+        for field in (
+            "gross",
+            "net",
+            "employee_taxes",
+            "deductions",
+            "employer_taxes",
+        ):
+            source = _decimal(row.get(f"source_{field}_ytd"), f"source {field} YTD")
+            native = _decimal(row.get(f"native_{field}_ytd"), f"native {field} YTD")
+            expected = _decimal(
+                employee_ytd[employee_id][f"current_{field}"],
+                f"current {field} YTD",
+            )
+            if source != native or native != expected:
+                raise QualificationFailure(
+                    f"cycle {index} historical employee YTD does not tie"
+                )
+    if historical_ids != set(employee_ytd):
+        raise QualificationFailure(
+            f"cycle {index} historical employee population does not tie"
+        )
+    if _decimal(historical.get("variance"), "historical variance") != 0:
+        raise QualificationFailure(
+            f"cycle {index} historical reconciliation has variance"
+        )
 
     source_receipt = _object(
         reconciliation.get("accounting_source_receipt"),
@@ -241,18 +397,44 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         )
     source_gross = _decimal(source_receipt.get("payroll_gross"), "source payroll gross")
     source_net = _decimal(source_receipt.get("payroll_net"), "source payroll net")
+    source_employee_taxes = _decimal(
+        source_receipt.get("employee_taxes"), "source employee taxes"
+    )
+    source_employee_deductions = _decimal(
+        source_receipt.get("employee_deductions"), "source employee deductions"
+    )
+    source_employer_taxes = _decimal(
+        source_receipt.get("employer_taxes"), "source employer taxes"
+    )
     source_debits = _decimal(source_receipt.get("total_debits"), "source total debits")
     source_credits = _decimal(
         source_receipt.get("total_credits"), "source total credits"
     )
-    if min(source_gross, source_net, source_debits, source_credits) < 0:
+    if min(
+        source_gross,
+        source_net,
+        source_employee_taxes,
+        source_employee_deductions,
+        source_employer_taxes,
+        source_debits,
+        source_credits,
+    ) < 0:
         raise QualificationFailure(
             f"cycle {index} accounting receipt has negative totals"
         )
     if source_gross != company_gross or source_net != company_net:
         raise QualificationFailure(f"cycle {index} accounting source totals do not tie")
     if (
+        source_employee_taxes != employee_taxes
+        or source_employee_deductions != employee_deductions
+        or source_employer_taxes != employer_taxes
+    ):
+        raise QualificationFailure(f"cycle {index} accounting component totals do not tie")
+    if (
         source_debits != source_credits
+        or source_debits != company_gross + employer_taxes
+        or source_credits
+        != company_net + employee_taxes + employee_deductions + employer_taxes
         or source_debits - source_credits != accounting_variance
     ):
         raise QualificationFailure(
@@ -272,6 +454,8 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         "cycle_digest": cycle_digest,
         "reviewer_actor_id": reviewer_id,
         "approver_actor_id": approver_id,
+        "compensation_bases": sorted(compensation_bases),
+        "employee_ytd": employee_ytd,
         "latest_observed_at": max((*stage_times, *control_times)).isoformat(),
     }
 
@@ -310,6 +494,31 @@ def qualify(payload: object, *, expected_sha: str) -> dict[str, Any]:
             raise QualificationFailure("pay periods must be contiguous")
         if (current_pay_date - previous_pay_date).days != 7:
             raise QualificationFailure("pay dates must be consecutive weekly dates")
+        if set(previous["employee_ytd"]) != set(current["employee_ytd"]):
+            raise QualificationFailure(
+                "employee population must remain stable across six-cycle qualification"
+            )
+        for employee_id, prior_cycle in previous["employee_ytd"].items():
+            current_cycle = current["employee_ytd"][employee_id]
+            for field in (
+                "gross",
+                "net",
+                "employee_taxes",
+                "deductions",
+                "employer_taxes",
+            ):
+                if prior_cycle[f"current_{field}"] != current_cycle[f"prior_{field}"]:
+                    raise QualificationFailure(
+                        "employee YTD continuity does not tie across cycles"
+                    )
+    observed_bases = {
+        basis for item in summaries for basis in item["compensation_bases"]
+    }
+    required_bases = {"hourly", "salaried", "commission", "mixed"}
+    if observed_bases != required_bases:
+        raise QualificationFailure(
+            "six-cycle evidence must cover hourly, salaried, commission, and mixed compensation"
+        )
 
     final_review = _object(evidence.get("independent_review"), "independent review")
     reviewer_id = _nonempty(final_review.get("reviewer_id"), "independent reviewer_id")

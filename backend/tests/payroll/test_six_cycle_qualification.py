@@ -8,6 +8,7 @@ import os
 from collections.abc import Callable
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
@@ -52,10 +53,19 @@ def cycle(sequence: int) -> dict[str, Any]:
         "source": "payroll_subledger_to_gl_control",
         "payroll_gross": "1500.00",
         "payroll_net": "1200.00",
-        "total_debits": "1700.00",
-        "total_credits": "1700.00",
+        "employee_taxes": "225.00",
+        "employee_deductions": "75.00",
+        "employer_taxes": "150.00",
+        "total_debits": "1650.00",
+        "total_credits": "1650.00",
     }
     source_receipt["evidence_digest"] = digest(source_receipt)
+    employees = [
+        employee_row(sequence, "a", "hourly", "600.00", "480.00"),
+        employee_row(sequence, "b", "salaried", "400.00", "320.00"),
+        employee_row(sequence, "c", "commission", "300.00", "240.00"),
+        employee_row(sequence, "d", "mixed", "200.00", "160.00"),
+    ]
     value: dict[str, Any] = {
         "sequence": sequence,
         "serving_sha": SHA,
@@ -97,28 +107,99 @@ def cycle(sequence: int) -> dict[str, Any]:
             )
         },
         "reconciliation": {
-            "employees": [
-                {
-                    "employee_evidence_id": f"employee-{sequence}-a",
-                    "gross": "1000.00",
-                    "net": "800.00",
-                    "variance": "0.00",
-                },
-                {
-                    "employee_evidence_id": f"employee-{sequence}-b",
-                    "gross": "500.00",
-                    "net": "400.00",
-                    "variance": "0.00",
-                },
-            ],
+            "employees": employees,
             "company_gross": "1500.00",
             "company_net": "1200.00",
+            "employee_taxes": "225.00",
+            "employee_deductions": "75.00",
+            "employer_taxes": "150.00",
             "accounting_variance": "0.00",
             "accounting_source_receipt": source_receipt,
         },
     }
+    historical_observation = {
+        "employees": [
+            {
+                "employee_evidence_id": item["employee_evidence_id"],
+                **{
+                    f"{side}_{field}_ytd": item[f"current_ytd_{field}"]
+                    for side in ("source", "native")
+                    for field in (
+                        "gross",
+                        "net",
+                        "employee_taxes",
+                        "deductions",
+                        "employer_taxes",
+                    )
+                },
+                "variance": "0",
+            }
+            for item in employees
+        ],
+        "aggregate_gross": str(sum(Decimal(item["current_ytd_gross"]) for item in employees)),
+        "aggregate_net": str(sum(Decimal(item["current_ytd_net"]) for item in employees)),
+        "variance": "0",
+    }
+    value["stages"]["historical_reconciliation"] = {
+        "status": "PASS",
+        "observed_at": datetime(
+            2026, 12, 16, 12, 9, tzinfo=timezone.utc
+        ).isoformat(),
+        "ordinal": 9,
+        "evidence": historical_observation,
+        "evidence_digest": digest(historical_observation),
+    }
     value["cycle_digest"] = digest(value)
     return value
+
+
+def employee_row(
+    sequence: int, suffix: str, basis: str, gross: str, net: str
+) -> dict[str, str]:
+    gross_value = Decimal(gross)
+    withholding = gross_value * Decimal("0.10")
+    payroll_tax = gross_value * Decimal("0.05")
+    deduction = gross_value * Decimal("0.05")
+    employer_tax = gross_value * Decimal("0.10")
+    earnings = {
+        "regular_pay": (
+            str(gross_value - Decimal("100.00"))
+            if basis in {"hourly", "mixed"}
+            else "0.00"
+        ),
+        "overtime_pay": "100.00" if basis == "hourly" else "0.00",
+        "salary_pay": gross if basis == "salaried" else "0.00",
+        "commission_pay": (
+            gross
+            if basis == "commission"
+            else "100.00" if basis == "mixed" else "0.00"
+        ),
+        "other_earnings": "0.00",
+    }
+    return {
+        "employee_evidence_id": f"employee-{suffix}",
+        "compensation_basis": basis,
+        **earnings,
+        "gross": gross,
+        "employee_withholding": str(withholding),
+        "employee_payroll_taxes": str(payroll_tax),
+        "employee_deductions": str(deduction),
+        "employer_taxes": str(employer_tax),
+        "net": net,
+        "prior_ytd_gross": str(gross_value * (sequence - 1)),
+        "prior_ytd_net": str(Decimal(net) * (sequence - 1)),
+        "prior_ytd_employee_taxes": str(
+            (withholding + payroll_tax) * (sequence - 1)
+        ),
+        "prior_ytd_deductions": str(deduction * (sequence - 1)),
+        "prior_ytd_employer_taxes": str(employer_tax * (sequence - 1)),
+        "current_ytd_gross": str(gross_value * sequence),
+        "current_ytd_net": str(Decimal(net) * sequence),
+        "current_ytd_employee_taxes": str((withholding + payroll_tax) * sequence),
+        "current_ytd_deductions": str(deduction * sequence),
+        "current_ytd_employer_taxes": str(employer_tax * sequence),
+        "variance": "0.00",
+    }
 
 
 def evidence() -> dict[str, Any]:
@@ -236,6 +317,53 @@ def test_rejects_incomplete_or_inconsistent_evidence(
         resign(item)
 
     with pytest.raises(QualificationFailure, match=message):
+        qualify(payload, expected_sha=SHA)
+
+
+@pytest.mark.parametrize(
+    ("mutate", "message"),
+    [
+        (
+            lambda value: value["cycles"][0]["reconciliation"]["employees"][0].update(
+                regular_pay="600.00", overtime_pay="0.00"
+            ),
+            "hourly/overtime evidence is incomplete",
+        ),
+        (
+            lambda value: value["cycles"][0]["reconciliation"]["employees"][1].update(
+                employee_withholding="39.99"
+            ),
+            "gross-to-net does not tie",
+        ),
+        (
+            lambda value: value["cycles"][1]["reconciliation"]["employees"][2].update(
+                prior_ytd_gross="0.00", current_ytd_gross="300.00"
+            ),
+            "(historical employee YTD|YTD continuity) does not tie",
+        ),
+    ],
+)
+def test_rejects_unproven_compensation_tax_or_ytd_controls(
+    mutate: Callable[[dict[str, Any]], None], message: str
+) -> None:
+    payload = evidence()
+    mutate(payload)
+    for item in payload["cycles"]:
+        resign(item)
+
+    with pytest.raises(QualificationFailure, match=message):
+        qualify(payload, expected_sha=SHA)
+
+
+def test_rejects_historical_employee_ytd_mismatch_even_when_resigned() -> None:
+    payload = evidence()
+    cycle_value = payload["cycles"][0]
+    stage = cycle_value["stages"]["historical_reconciliation"]
+    stage["evidence"]["employees"][0]["source_gross_ytd"] = "599.99"
+    stage["evidence_digest"] = digest(stage["evidence"])
+    resign(cycle_value)
+
+    with pytest.raises(QualificationFailure, match="historical employee YTD does not tie"):
         qualify(payload, expected_sha=SHA)
 
 
