@@ -112,6 +112,24 @@ class ReviewDecisionCommand:
     supersedes_decision_id: UUID | None = None
 
 
+def _is_exact_decision_replay(
+    current: QboNativeReviewDecision,
+    *,
+    command: ReviewDecisionCommand,
+    action: str,
+    reason: str,
+) -> bool:
+    """Match the command that created the current decision."""
+    return (
+        command.supersedes_decision_id == current.supersedes_decision_id
+        and current.action == action
+        and current.target_native_id == command.target_native_id
+        and current.reason == reason
+        and current.evidence_reference
+        == ((command.evidence_reference or "").strip() or None)
+    )
+
+
 _ACTION_AUTHORITY = {
     "BIND_EXISTING": "OWNER",
     "MAP_CUSTOMER": "OWNER",
@@ -370,14 +388,11 @@ class QboNativeApplicationService:
                 )
                 .with_for_update()
             )
-            if (
-                current_decision is not None
-                and command.supersedes_decision_id is None
-                and current_decision.action == action
-                and current_decision.target_native_id == command.target_native_id
-                and current_decision.reason == reason
-                and current_decision.evidence_reference
-                == ((command.evidence_reference or "").strip() or None)
+            if current_decision is not None and _is_exact_decision_replay(
+                current_decision,
+                command=command,
+                action=action,
+                reason=reason,
             ):
                 return current_decision
             if item.state != "OPEN":

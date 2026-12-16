@@ -38,13 +38,26 @@ export function QboMigrationRoute() {
   const ledger = useQboApplicationLedger(canReconcile);
   const review = useQboReviewQueue(canReconcile);
   const apply = useApplyQboSafeMajority();
-  const [confirmed, setConfirmed] = useState(false);
+  const [confirmedAuthorityKey, setConfirmedAuthorityKey] = useState<string | null>(null);
 
   if (!canReconcile) return <Alert variant="danger">Accounting reconciliation permission is required.</Alert>;
   if (ledger.isPending) return <Spinner label="Loading QuickBooks migration evidence" />;
   if (ledger.isError || !ledger.data) return <Alert variant="danger">QuickBooks migration status could not be loaded. No source data was applied.</Alert>;
 
   const source = ledger.data.source_evidence;
+  const authorityKey = JSON.stringify({
+    source_run_id: source.source_run_id ?? null,
+    source_manifest_sha256: source.source_manifest_sha256 ?? null,
+    bounded_snapshot_sha256: source.bounded_snapshot_sha256 ?? null,
+    evidence_mode: source.evidence_mode ?? null,
+    total_source_records: source.total_source_records ?? null,
+    source_families: [...(source.source_families ?? [])]
+      .map((item) => [item.source_family, item.total_source] as const)
+      .sort(([left], [right]) => left.localeCompare(right)),
+    available: source.available,
+    native_admission_ready: source.native_admission_ready ?? null,
+  });
+  const confirmed = confirmedAuthorityKey === authorityKey;
   const dispositionTotal = ledger.data.families.reduce((total, item) => total + item.total_source, 0);
   const appliedTotal = ledger.data.families.reduce((total, item) => total + item.applied + item.bound, 0);
   const safePercentage = dispositionTotal ? ((appliedTotal / dispositionTotal) * 100).toFixed(2) : "0.00";
@@ -61,7 +74,7 @@ export function QboMigrationRoute() {
       <div className="grid gap-3 sm:grid-cols-3"><p><strong>{dispositionTotal}</strong><br/><span className="text-sm text-content-muted">records dispositioned</span></p><p><strong>{appliedTotal}</strong><br/><span className="text-sm text-content-muted">applied or bound</span></p><p><strong>{safePercentage}%</strong><br/><span className="text-sm text-content-muted">safe majority</span></p></div>
       {ledger.data.families.length ? <div className="overflow-x-auto"><table className="min-w-[900px] w-full text-sm"><thead><tr className="text-left"><th>Source family</th><th>Total</th><th>Applied</th><th>Bound</th><th>Quarantined</th><th>Unavailable</th><th>Unsupported</th><th>Rejected</th><th>Unexplained</th><th>Safe %</th></tr></thead><tbody>{ledger.data.families.map((item) => <tr className="border-t border-stroke" key={item.source_family}><td className="py-2 font-medium">{label(item.source_family)}</td><td>{item.total_source}</td><td>{item.applied}</td><td>{item.bound}</td><td>{item.quarantined}</td><td>{item.provider_unavailable}</td><td>{item.unsupported}</td><td>{item.rejected}</td><td>{item.unexplained}</td><td>{item.safe_majority_applied_percentage}%</td></tr>)}</tbody></table></div> : <p className="text-sm text-content-muted">No application receipt exists yet. Source availability above is a preflight, not an application result.</p>}
       {ledger.data.last_execution.last_applied_at && <Alert variant="success">Durable receipt: {ledger.data.last_execution.total_dispositions} current dispositions, last recorded {new Date(ledger.data.last_execution.last_applied_at).toLocaleString()}.</Alert>}
-      <label className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)}/><span>I understand this binds exact matches and quarantines conflicts. It does not write to QuickBooks, post Accounting, or move money.</span></label>
+      <label className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" checked={confirmed} onChange={(event) => setConfirmedAuthorityKey(event.target.checked ? authorityKey : null)}/><span>I understand this binds exact matches and quarantines conflicts. It does not write to QuickBooks, post Accounting, or move money.</span></label>
       <Button disabled={!source.available || source.native_admission_ready === false || !source.source_manifest_sha256 || !source.bounded_snapshot_sha256 || !confirmed} loading={apply.isPending} onClick={() => source.source_manifest_sha256 && source.bounded_snapshot_sha256 ? void apply.mutateAsync({ expected_source_manifest_sha256: source.source_manifest_sha256, expected_bounded_snapshot_sha256: source.bounded_snapshot_sha256 }) : undefined}>Apply safe majority</Button>
       {apply.isSuccess && <Alert variant="success">Execution receipt: {apply.data.processed} processed, {apply.data.created} new dispositions, {apply.data.replayed} exact replays. No QuickBooks write or Accounting posting occurred.</Alert>}
       {apply.isError && <Alert variant="danger">The safe-majority run failed closed. No QuickBooks write or Accounting posting occurred. Verify evidence custody and current authorization.</Alert>}

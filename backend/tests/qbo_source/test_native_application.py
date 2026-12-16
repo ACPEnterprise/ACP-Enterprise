@@ -27,6 +27,7 @@ from app.qbo_source.native_application import (
     QboNativeApplicationService,
     ReviewDecisionCommand,
     _display_evidence,
+    _is_exact_decision_replay,
 )
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import (
@@ -160,6 +161,53 @@ def test_display_evidence_preserves_numeric_zero_precedence() -> None:
     assert (
         _display_evidence({"TotalAmt": "0.00", "Balance": 99})["source_amount"]
         == "0.00"
+    )
+
+
+def test_replacement_decision_exact_replay_uses_original_predecessor() -> None:
+    predecessor_id = uuid4()
+    current = QboNativeReviewDecision(
+        action="HOLD_FOR_ACCOUNTANT",
+        target_native_id=None,
+        reason="Accountant evidence remains pending.",
+        evidence_reference="sealed-control-v2",
+        supersedes_decision_id=predecessor_id,
+    )
+    exact = ReviewDecisionCommand(
+        action="HOLD_FOR_ACCOUNTANT",
+        reason="Accountant evidence remains pending.",
+        evidence_reference="sealed-control-v2",
+        supersedes_decision_id=predecessor_id,
+    )
+    assert _is_exact_decision_replay(
+        current,
+        command=exact,
+        action=exact.action,
+        reason=exact.reason,
+    )
+    wrong_predecessor = ReviewDecisionCommand(
+        action=exact.action,
+        reason=exact.reason,
+        evidence_reference=exact.evidence_reference,
+        supersedes_decision_id=uuid4(),
+    )
+    assert not _is_exact_decision_replay(
+        current,
+        command=wrong_predecessor,
+        action=wrong_predecessor.action,
+        reason=wrong_predecessor.reason,
+    )
+    changed = ReviewDecisionCommand(
+        action=exact.action,
+        reason="Different evidence.",
+        evidence_reference=exact.evidence_reference,
+        supersedes_decision_id=predecessor_id,
+    )
+    assert not _is_exact_decision_replay(
+        current,
+        command=changed,
+        action=changed.action,
+        reason=changed.reason,
     )
 
 

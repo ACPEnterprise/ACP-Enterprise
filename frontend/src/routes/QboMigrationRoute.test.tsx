@@ -6,10 +6,12 @@ import { QboMigrationRoute } from "./QboMigrationRoute";
 let allowed = true;
 const mutateAsync = vi.fn();
 const decideAsync = vi.fn();
+const sourceEvidence = () => ({ available: true, source_run_id: "run-a", source_manifest_sha256: "a".repeat(64), bounded_snapshot_sha256: "b".repeat(64), acquired_at: "2026-08-31T21:00:00Z", total_source_records: 3, source_families: [{ source_family: "invoice", total_source: 3 }] });
+let currentSourceEvidence = sourceEvidence();
 vi.mock("../auth", () => ({ useHasPermission: () => allowed }));
 vi.mock("../hooks/useQboNativeApplication", () => ({
   useQboApplicationLedger: () => ({ isPending: false, isError: false, data: {
-    source_evidence: { available: true, source_manifest_sha256: "a".repeat(64), bounded_snapshot_sha256: "b".repeat(64), acquired_at: "2026-08-31T21:00:00Z", total_source_records: 3, source_families: [{ source_family: "invoice", total_source: 3 }] },
+    source_evidence: currentSourceEvidence,
     families: [{ source_family: "invoice", total_source: 3, applied: 1, bound: 1, quarantined: 1, provider_unavailable: 0, unsupported: 0, rejected: 0, unexplained: 0, safe_majority_applied_percentage: 66.67 }],
     last_execution: { total_dispositions: 3, last_applied_at: "2026-09-29T10:00:00Z" }, qbo_write_performed: false, accounting_posting_performed: false,
   }}),
@@ -19,7 +21,7 @@ vi.mock("../hooks/useQboNativeApplication", () => ({
 }));
 
 describe("QboMigrationRoute", () => {
-  beforeEach(() => { allowed = true; mutateAsync.mockReset(); decideAsync.mockReset(); });
+  beforeEach(() => { allowed = true; currentSourceEvidence = sourceEvidence(); mutateAsync.mockReset(); decideAsync.mockReset(); });
 
   it("shows truthful counts and requires explicit confirmation before application", () => {
     render(<QboMigrationRoute />);
@@ -55,5 +57,36 @@ describe("QboMigrationRoute", () => {
     allowed = false;
     render(<QboMigrationRoute />);
     expect(screen.getByText(/reconciliation permission is required/i)).toBeVisible();
+  });
+
+  it("requires renewed confirmation when the exact source authority changes", () => {
+    const view = render(<QboMigrationRoute />);
+    const checkbox = screen.getByRole("checkbox");
+    const button = screen.getByRole("button", { name: /Apply safe majority/i });
+    fireEvent.click(checkbox);
+    expect(checkbox).toBeChecked();
+    expect(button).toBeEnabled();
+
+    currentSourceEvidence = {
+      ...sourceEvidence(),
+      source_run_id: "run-b",
+      source_manifest_sha256: "c".repeat(64),
+      bounded_snapshot_sha256: "d".repeat(64),
+      total_source_records: 2,
+      source_families: [{ source_family: "invoice", total_source: 2 }],
+    };
+    view.rerender(<QboMigrationRoute />);
+
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /Apply safe majority/i })).toBeDisabled();
+    expect(mutateAsync).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("checkbox"));
+    fireEvent.click(screen.getByRole("button", { name: /Apply safe majority/i }));
+    expect(mutateAsync).toHaveBeenCalledTimes(1);
+    expect(mutateAsync).toHaveBeenCalledWith({
+      expected_source_manifest_sha256: "c".repeat(64),
+      expected_bounded_snapshot_sha256: "d".repeat(64),
+    });
   });
 });
