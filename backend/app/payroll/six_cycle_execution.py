@@ -785,6 +785,10 @@ class DisposablePayrollActorProvisioner:
             )
             actors.validate()
             subjects = tuple(payroll_employee_ids) or tuple(employee_ids)
+            await self._prepare_synthetic_payroll_authorities(
+                employee_ids=subjects,
+                period_start=period_start,
+            )
             plans: list[CyclePlan] = []
             for offset in range(6):
                 start = period_start + timedelta(days=offset * 7)
@@ -902,6 +906,117 @@ class DisposablePayrollActorProvisioner:
             f"/api/v1/payroll/historical-import/batches/{draft['batch_id']}/commit",
             json={"confirmation": "IMPORT_AS_PREVIOUSLY_PAID"},
         )
+
+    async def _prepare_synthetic_payroll_authorities(
+        self, *, employee_ids: Sequence[str], period_start: date
+    ) -> None:
+        """Configure the disposable tenant through ordinary authority APIs."""
+        policy_response = await self._owner.request(
+            "GET", "/api/v1/payroll/operator/policy"
+        )
+        if policy_response.status_code == 404:
+            # Compatibility with the lightweight provisioning contract tests.
+            return
+        if policy_response.status_code != 200:
+            raise ExecutionFailure("synthetic Payroll policy endpoint is unavailable")
+        policy = policy_response.json()
+        if not isinstance(policy, dict) or not policy.get("configured"):
+            draft = await self._owner_json(
+                "POST",
+                "/api/v1/payroll/operator/policy/draft",
+                json={
+                    "policy_version": 1,
+                    "effective_start": period_start.isoformat(),
+                    "pay_frequency": "weekly",
+                    "schedule_definition_id": "synthetic-weekly-saturday-friday",
+                    "schedule_version": 1,
+                    "regular_earning_categories": ["regular_wages"],
+                    "overtime": {
+                        "weekly_threshold_minutes": 2400,
+                        "daily_threshold_minutes": None,
+                        "multiplier": "1.5",
+                        "double_time_threshold_minutes": None,
+                        "double_time_multiplier": None,
+                        "workweek_start_day": 5,
+                        "workweek_start_time": "00:00",
+                        "included_earning_categories": ["regular_wages"],
+                        "excluded_earning_categories": [],
+                    },
+                    "break_treatment": "recorded_only",
+                    "salaried_time_requirement": "not_required",
+                    "pre_finalization_correction_treatment": "review_and_recalculate",
+                    "post_finalization_adjustment_treatment": "separate_adjustment",
+                    "post_payment_adjustment_treatment": "separate_correction",
+                    "cutoff_rule": "end_of_period",
+                    "required_time_approvals": 1,
+                    "compensation_authority_required": True,
+                    "audit_reason": "Synthetic six-cycle qualification policy",
+                },
+            )
+            if not isinstance(draft, dict) or not draft.get("id"):
+                raise ExecutionFailure("synthetic Payroll policy draft omitted identity")
+            await self._owner_json(
+                "POST",
+                f"/api/v1/payroll/operator/policy/{draft['id']}/approve",
+                json={},
+            )
+
+        protected_values = {
+            "filing_status": "single_or_married_filing_separately",
+            "step_2_checked": False,
+            "step_3_credits": "0",
+            "step_4a_other_income": "0",
+            "step_4b_deductions": "0",
+            "step_4c_extra_withholding": "0",
+            "social_security_wages_ytd": "0",
+            "medicare_wages_ytd": "0",
+        }
+        for employee_id in employee_ids:
+            compensation = await self._owner_json(
+                "POST",
+                f"/api/v1/payroll/setup/employees/{employee_id}/compensations",
+                json={
+                    "effective_start": period_start.isoformat(),
+                    "compensation_type": "hourly",
+                    "hourly_rate": "25.00",
+                    "additional_earning_types": [],
+                    "audit_reason": "Synthetic six-cycle qualification compensation",
+                },
+            )
+            if not isinstance(compensation, dict) or not compensation.get("id"):
+                raise ExecutionFailure("synthetic compensation authority omitted identity")
+            await self._owner_json(
+                "POST",
+                f"/api/v1/payroll/setup/compensations/{compensation['id']}/approve",
+                json={},
+            )
+            for authority_key in (
+                "federal_income_tax",
+                "social_security_employee",
+                "medicare_employee",
+            ):
+                authority = await self._owner_json(
+                    "POST",
+                    f"/api/v1/payroll/setup/employees/{employee_id}/inputs",
+                    json={
+                        "domain": "tax",
+                        "authority_key": authority_key,
+                        "applicability": "required",
+                        "effective_start": period_start.isoformat(),
+                        "jurisdiction_reference": "US-FL",
+                        "calculation_basis": "synthetic-federal-2026",
+                        "public_parameters": {},
+                        "protected_values": protected_values,
+                        "audit_reason": "Synthetic six-cycle qualification tax authority",
+                    },
+                )
+                if not isinstance(authority, dict) or not authority.get("id"):
+                    raise ExecutionFailure("synthetic tax authority omitted identity")
+                await self._owner_json(
+                    "POST",
+                    f"/api/v1/payroll/setup/inputs/{authority['id']}/approve",
+                    json={},
+                )
 
 
 class HttpEnvironmentQualificationProbe:

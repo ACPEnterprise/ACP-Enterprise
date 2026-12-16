@@ -143,6 +143,13 @@ class EmployeeReadinessProjection(BaseModel):
 
 
 _SUPPORTED_INPUT_KEYS = {
+    # These are the persisted component authorities consumed by the federal
+    # calculation adapter.  They are distinct from the protected W-4/YTD
+    # payload fields below and must be admitted through the same governed
+    # draft/approve workflow.
+    "federal_income_tax",
+    "social_security_employee",
+    "medicare_employee",
     "w4_filing_status",
     "w4_step_2",
     "w4_step_3",
