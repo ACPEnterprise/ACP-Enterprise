@@ -129,6 +129,59 @@ def _source(root: Path) -> Path:
     return root
 
 
+def _seal_collection_pages(root: Path) -> None:
+    collections = {}
+    for family in ("customers", "jobs", "estimates", "invoices"):
+        pages = sorted((root / "raw" / family).glob("*.json"))
+        collections[family] = {
+            "page_count": len(pages),
+            "record_count": sum(
+                len(json.loads(path.read_text())[family]) for path in pages
+            ),
+            "page_sha256s": [
+                hashlib.sha256(path.read_bytes()).hexdigest() for path in pages
+            ],
+        }
+    collection = root / "collection-manifest.json"
+    collection.write_text(json.dumps({"collections": collections}))
+    package = root / "acquisition-package-manifest.json"
+    value = json.loads(package.read_text())
+    value["collection_manifest_sha256"] = hashlib.sha256(
+        collection.read_bytes()
+    ).hexdigest()
+    package.write_text(json.dumps(value))
+
+
+def _replace_with_current_page_manifest(root: Path) -> None:
+    families = {}
+    for family in ("customers", "jobs", "estimates", "invoices"):
+        pages = sorted((root / "raw" / family).glob("*.json"))
+        families[family] = {
+            "object_count": sum(
+                len(json.loads(path.read_text())[family]) for path in pages
+            ),
+            "page_count": len(pages),
+            "pages": [
+                {
+                    "count": len(json.loads(path.read_text())[family]),
+                    "file": f"/custody/{path.name}",
+                    "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+                }
+                for path in pages
+            ],
+        }
+    (root / "acquisition-package-manifest.json").unlink()
+    (root / "current-source-manifest.json").write_text(
+        json.dumps(
+            {
+                "contract": "hcp-current-provider-acquisition/v1",
+                "policy": "GET_ONLY",
+                "families": families,
+            }
+        )
+    )
+
+
 def test_projects_exact_customer_history_without_accounting_promotion(
     tmp_path: Path,
 ) -> None:
@@ -176,6 +229,82 @@ def test_rejects_non_read_only_source_package(tmp_path: Path) -> None:
 
     with pytest.raises(HcpCustomerSourceHistoryError, match="not_read_only"):
         project_customer_source_history(root, source_customer_id="customer-1")
+
+
+@pytest.mark.parametrize("tamper", ["digest", "extra_page", "missing_page", "count"])
+def test_sealed_collection_pages_fail_closed(tmp_path: Path, tamper: str) -> None:
+    root = _source(tmp_path)
+    _seal_collection_pages(root)
+    if tamper == "digest":
+        path = root / "raw" / "invoices" / "page-0001.json"
+        value = json.loads(path.read_text())
+        value["invoices"][0]["amount"] = 99999
+        path.write_text(json.dumps(value))
+    elif tamper == "extra_page":
+        (root / "raw" / "invoices" / "page-0002.json").write_text(
+            json.dumps({"invoices": []})
+        )
+    elif tamper == "missing_page":
+        (root / "raw" / "invoices" / "page-0001.json").unlink()
+    else:
+        collection = root / "collection-manifest.json"
+        value = json.loads(collection.read_text())
+        value["collections"]["invoices"]["record_count"] += 1
+        collection.write_text(json.dumps(value))
+        package = root / "acquisition-package-manifest.json"
+        package_value = json.loads(package.read_text())
+        package_value["collection_manifest_sha256"] = hashlib.sha256(
+            collection.read_bytes()
+        ).hexdigest()
+        package.write_text(json.dumps(package_value))
+
+    with pytest.raises(
+        HcpCustomerSourceHistoryError,
+        match="source_(page|collection)",
+    ):
+        project_customer_source_history(root, source_customer_id="customer-1")
+
+
+@pytest.mark.parametrize("tamper", ["digest", "extra_page", "missing_page", "count"])
+def test_current_family_pages_fail_closed(tmp_path: Path, tamper: str) -> None:
+    root = _source(tmp_path)
+    _replace_with_current_page_manifest(root)
+    if tamper == "digest":
+        path = root / "raw" / "invoices" / "page-0001.json"
+        value = json.loads(path.read_text())
+        value["invoices"][0]["amount"] = 99999
+        path.write_text(json.dumps(value))
+    elif tamper == "extra_page":
+        (root / "raw" / "invoices" / "page-0002.json").write_text(
+            json.dumps({"invoices": []})
+        )
+    elif tamper == "missing_page":
+        (root / "raw" / "invoices" / "page-0001.json").unlink()
+    else:
+        manifest = root / "current-source-manifest.json"
+        value = json.loads(manifest.read_text())
+        value["families"]["invoices"]["object_count"] += 1
+        manifest.write_text(json.dumps(value))
+
+    with pytest.raises(HcpCustomerSourceHistoryError, match="source_page"):
+        project_customer_source_history(root, source_customer_id="customer-1")
+
+
+@pytest.mark.parametrize("layout", ["sealed", "current"])
+def test_manifest_bound_source_pages_project_when_exact(
+    tmp_path: Path, layout: str
+) -> None:
+    root = _source(tmp_path)
+    if layout == "sealed":
+        _seal_collection_pages(root)
+    else:
+        _replace_with_current_page_manifest(root)
+
+    result = project_customer_source_history(
+        root, source_customer_id="customer-1"
+    )
+
+    assert result["counts"]["invoices"] == 1
 
 
 def test_projects_incomplete_job_facts_and_recovered_attachments_as_history(

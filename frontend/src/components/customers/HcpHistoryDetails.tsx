@@ -18,6 +18,19 @@ function dateValue(value: string | null | undefined) {
     : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
+function timestampValue(value: string) {
+  const timestamp = new Date(value);
+  return Number.isNaN(timestamp.getTime())
+    ? `Unparseable source timestamp: ${value}`
+    : timestamp.toLocaleString(undefined, {
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+    });
+}
+
 function jobDate(job: HcpCustomerSourceHistory["jobs"][number]) {
   return job.service_date ?? job.scheduled_start ?? job.created_at ?? "";
 }
@@ -100,8 +113,15 @@ function collectibleBalance(
   return "Not established by historical source evidence";
 }
 
-function paymentNoteDisclosure(notes: Array<{ content: string | null }>) {
-  const note = notes.find((item) => /paid|payment|ach|check|card/i.test(item.content ?? ""));
+function paymentNoteDisclosure(
+  notes: Array<{ content: string | null }>,
+  invoices: HcpCustomerSourceHistory["invoices"],
+) {
+  // Notes remain source narrative, never transaction evidence.  If any linked
+  // Invoice carries a Payment row (including failed or QBO-overlap evidence),
+  // claiming that the source contains no Payment record would be contradictory.
+  if (invoices.some((invoice) => invoice.payments.length > 0)) return null;
+  const note = notes.find((item) => /\b(?:paid|payment|ach|check|card)\b/i.test(item.content ?? ""));
   return note?.content ?? null;
 }
 
@@ -310,9 +330,15 @@ export function HcpHistoryDetails({
           const assignedEmployees = job.assigned_employee_source_ids ?? [];
           const assignedEmployeeNames = job.assigned_employee_names ?? [];
           const estimates = estimateLinks.byJob.get(job.source_id) ?? [];
+          const paymentDisclosure = paymentNoteDisclosure(notes, invoices);
           const appointments = history.appointments.filter(
             (appointment) => appointment.source_job_id === job.source_id,
           );
+          const workActivity = [
+            ["On my way", job.work_timestamps?.on_my_way_at],
+            ["Work started", job.work_timestamps?.started_at],
+            ["Work completed", job.work_timestamps?.completed_at],
+          ].filter((item): item is [string, string] => typeof item[1] === "string" && item[1].length > 0);
           const estimateRelationshipHeld = estimateLinks.heldJobs.has(job.source_id);
           return (
             <article className="rounded-xl border-2 border-[#c01529] bg-surface p-4" key={job.source_id}>
@@ -334,6 +360,11 @@ export function HcpHistoryDetails({
               <p className="mt-3 whitespace-pre-wrap text-sm">{job.description || "Job description unavailable in source evidence"}</p>
 
               <details open className="mt-4 rounded-lg border border-stroke p-3">
+                <summary className="cursor-pointer font-medium">Work activity history</summary>
+                {workActivity.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{workActivity.map(([label, value]) => <li key={label}><strong>{label}</strong> · {timestampValue(value)} · HCP source timestamp</li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No work activity timestamps are present in source evidence.</p>}
+              </details>
+
+              <details open className="mt-4 rounded-lg border border-stroke p-3">
                 <summary className="cursor-pointer font-medium">Appointments</summary>
                 {appointments.length > 0 ? <ul className="mt-2 space-y-2 text-sm">{appointments.map((appointment) => <li key={appointment.source_id}><strong>{dateValue(appointment.scheduled_start)}</strong>{appointment.scheduled_end ? ` – ${dateValue(appointment.scheduled_end)}` : ""} · Assigned source employees: {appointment.assigned_employee_source_ids.length ? appointment.assigned_employee_source_ids.join(", ") : "unavailable"}<span className="block break-all text-xs text-content-muted">Original source ID: {appointment.source_id} · {appointment.authority}</span></li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No appointments are linked in source evidence.</p>}
               </details>
@@ -353,7 +384,7 @@ export function HcpHistoryDetails({
                   {invoices.length ? (
                     <>
                       {invoices.map((invoice) => <div key={invoice.source_id} className="mt-2 border-b border-stroke pb-2 last:border-b-0"><p className="text-sm"><strong>Invoice {invoice.number ?? "number unavailable"}</strong> · {dateValue(invoice.invoice_date)} · {invoiceStatus(invoice)}</p><p className="mt-1 text-sm">Historical source due: {money(invoice.balance_cents)}</p><p className="mt-1 text-sm">Collectible balance: {collectibleBalance(invoice)}</p>{(invoice.line_items ?? []).length > 0 && <ul className="mt-2 space-y-1 text-sm">{invoice.line_items.map((line, index) => <li key={`${invoice.source_id}-line-${index}`}>{line.description ?? "Line item description unavailable"} · {money(line.amount_cents)}</li>)}</ul>}{invoice.payments.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.payments.map((payment) => <li key={payment.source_id}>Payment {payment.source_id} · {dateValue(payment.date)} · {money(payment.amount_cents)} · Source status: {payment.status} · {payment.overlap_disposition} · {payment.authority}</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No payment records in source evidence.</p>}{invoice.refunds.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.refunds.map((refund, index) => <li key={refund.source_id ?? refund.source_evidence_identity ?? `${invoice.source_id}-refund-${index}`}>Refund {refund.source_id ?? "source identity unavailable"} · {dateValue(refund.date)} · {money(refund.amount_cents)} · Source status: {refund.status} · {refund.identity_disposition} · {refund.authority} · Historical refund evidence; not an accounting posting.</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No refund records in source evidence.</p>}</div>)}
-                      {paymentNoteDisclosure(notes) && <p className="mt-2 rounded-md bg-status-warning/10 p-2 text-sm text-status-warning">Source note: “{paymentNoteDisclosure(notes)}”. This note is preserved but is not counted as a payment transaction because source evidence contains no payment record.</p>}
+                      {paymentDisclosure && <p className="mt-2 rounded-md bg-status-warning/10 p-2 text-sm text-status-warning">Source note: “{paymentDisclosure}”. This note is preserved but is not counted as a payment transaction because source evidence contains no payment record.</p>}
                     </>
                   ) : <p className="mt-1 text-sm text-content-muted">No invoice is linked in source evidence.</p>}
                 </details>

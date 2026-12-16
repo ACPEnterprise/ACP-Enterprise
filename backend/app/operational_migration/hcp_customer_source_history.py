@@ -94,6 +94,118 @@ def _file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+_COLLECTION_FAMILIES: Final = ("customers", "jobs", "estimates", "invoices")
+
+
+def _page_row_count(path: Path, family: str) -> int:
+    value = json.loads(path.read_bytes())
+    rows = value.get(family) if isinstance(value, Mapping) else None
+    if not isinstance(rows, list):
+        raise HcpCustomerSourceHistoryError(f"invalid_{family}_page")
+    return len(rows)
+
+
+def _validate_declared_page_counts(
+    declaration: Mapping[str, Any], *, family: str, pages: list[Path]
+) -> None:
+    row_count = sum(_page_row_count(path, family) for path in pages)
+    for field in ("record_count", "object_count"):
+        declared = declaration.get(field)
+        if declared is not None and declared != row_count:
+            raise HcpCustomerSourceHistoryError("source_page_count_mismatch")
+    declared_pages = declaration.get("page_count")
+    if declared_pages is not None and declared_pages != len(pages):
+        raise HcpCustomerSourceHistoryError("source_page_count_mismatch")
+
+
+def _validate_collection_pages(root: Path, package: Mapping[str, Any]) -> None:
+    expected_collection = package.get("collection_manifest_sha256")
+    if expected_collection is None:
+        return
+    collection_path = root / "collection-manifest.json"
+    if (
+        not isinstance(expected_collection, str)
+        or not collection_path.is_file()
+        or _file_sha256(collection_path) != expected_collection
+    ):
+        raise HcpCustomerSourceHistoryError("source_collection_manifest_mismatch")
+    collection = json.loads(collection_path.read_bytes())
+    declarations = collection.get("collections") if isinstance(collection, Mapping) else None
+    if not isinstance(declarations, Mapping):
+        raise HcpCustomerSourceHistoryError("source_collection_manifest_invalid")
+    for family in _COLLECTION_FAMILIES:
+        declaration = declarations.get(family)
+        if not isinstance(declaration, Mapping):
+            raise HcpCustomerSourceHistoryError("source_collection_manifest_invalid")
+        expected = declaration.get("page_sha256s")
+        if not isinstance(expected, list) or not all(
+            isinstance(value, str) and len(value) == 64 for value in expected
+        ):
+            raise HcpCustomerSourceHistoryError("source_collection_manifest_invalid")
+        pages = sorted((root / "raw" / family).glob("*.json"))
+        if [path.name for path in pages] != [f"page-{index:04d}.json" for index in range(1, len(pages) + 1)]:
+            raise HcpCustomerSourceHistoryError("source_page_membership_mismatch")
+        if [_file_sha256(path) for path in pages] != expected:
+            raise HcpCustomerSourceHistoryError("source_page_digest_mismatch")
+        _validate_declared_page_counts(declaration, family=family, pages=pages)
+
+
+def _validate_current_pages(root: Path, manifest: Mapping[str, Any]) -> None:
+    families = manifest.get("families")
+    if not isinstance(families, Mapping):
+        raise HcpCustomerSourceHistoryError("source_page_manifest_invalid")
+    for family in _COLLECTION_FAMILIES:
+        declaration = families.get(family)
+        if not isinstance(declaration, Mapping):
+            raise HcpCustomerSourceHistoryError("source_page_manifest_invalid")
+        entries = declaration.get("pages")
+        if not isinstance(entries, list) or not all(
+            isinstance(entry, Mapping) for entry in entries
+        ):
+            raise HcpCustomerSourceHistoryError("source_page_manifest_invalid")
+        declared_by_name: dict[str, Mapping[str, Any]] = {}
+        for entry in entries:
+            file_value = entry.get("file")
+            digest = entry.get("sha256")
+            name = Path(str(file_value or "")).name
+            if (
+                not name
+                or name in declared_by_name
+                or not isinstance(digest, str)
+                or len(digest) != 64
+            ):
+                raise HcpCustomerSourceHistoryError("source_page_manifest_invalid")
+            declared_by_name[name] = entry
+        pages = sorted((root / "raw" / family).glob("*.json"))
+        if set(declared_by_name) != {path.name for path in pages}:
+            raise HcpCustomerSourceHistoryError("source_page_membership_mismatch")
+        for path in pages:
+            entry = declared_by_name[path.name]
+            if _file_sha256(path) != entry.get("sha256"):
+                raise HcpCustomerSourceHistoryError("source_page_digest_mismatch")
+            declared_rows = entry.get("count")
+            if declared_rows is not None and declared_rows != _page_row_count(path, family):
+                raise HcpCustomerSourceHistoryError("source_page_count_mismatch")
+        _validate_declared_page_counts(declaration, family=family, pages=pages)
+
+
+def _validate_source_page_integrity(root: Path) -> None:
+    package_path = root / "acquisition-package-manifest.json"
+    if package_path.exists():
+        package = json.loads(package_path.read_bytes())
+        if not isinstance(package, Mapping):
+            raise HcpCustomerSourceHistoryError("source_collection_manifest_invalid")
+        _validate_collection_pages(root, package)
+        return
+    current_path = root / "current-source-manifest.json"
+    if not current_path.is_file():
+        raise HcpCustomerSourceHistoryError("source_page_manifest_missing")
+    current = json.loads(current_path.read_bytes())
+    if not isinstance(current, Mapping):
+        raise HcpCustomerSourceHistoryError("source_page_manifest_invalid")
+    _validate_current_pages(root, current)
+
+
 def _custody_artifacts(root: Path) -> dict[str, Mapping[str, Any]]:
     result: dict[str, Mapping[str, Any]] = {}
     for name in (
@@ -487,6 +599,7 @@ def _source_indexes(
     # this evidence read-only; a newly sealed package receives a new digest.
     del manifest_sha256
     root = Path(root_text)
+    _validate_source_page_integrity(root)
     customers_by_id = {
         str(row["id"]): row
         for row in _unique_source_rows(
