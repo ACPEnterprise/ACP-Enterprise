@@ -339,13 +339,21 @@
       "execution_identity": "OM2B_ON_OM2_ENTERPRISE_IMAC19_1",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY",
-      "status": "6X6_CAMPAIGN_RUNNING_CYCLE_1_FIXTURE_RECONCILIATION",
+      "status": "6X6_CAMPAIGN_HELD_EXCLUSIVE_RUNTIME_OWNERSHIP_RESTORATION",
       "automated_claims_blocked": true,
       "registration_authority": "OWNER_DIRECTIVE_2026-12-16",
       "integration_owner": "LAPTOP_MASTER",
       "independent_reviewer": "OM2_REVIEWER",
       "candidate": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
-      "published_successor": "57c3337251c27801d2b84fbfb9b0f0bff5fea585",
+      "published_successor": "75b292080e50eba33a770108317879958702a08e",
+      "exclusive_runtime_contract": {
+        "branch": "work/om2b-moab-native-payroll-6x6-01",
+        "compose_project": "om2b_payroll_815e010a",
+        "owner": "OM2B",
+        "other_branch_writers": "PROHIBITED_UNTIL_CAMPAIGN_RELEASE",
+        "other_compose_rebuild_or_recreate": "PROHIBITED_UNTIL_CAMPAIGN_RELEASE",
+        "interference_evidence": "shared backend was recreated from image sha256:78e91e while candidate image sha256:72852c was required; resulting run is invalid"
+      },
       "database_regression_receipt": {
         "branch": "work/om2b-moab-native-payroll-6x6-01",
         "commit": "d1f9e667102cf238432b6db68c67904e68115b39",
