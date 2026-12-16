@@ -30,7 +30,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
 | 8A | QBO bounded projection integrity | Successor `16e00072cc5f3f7fca03582d752d919ed00bdf2a` requires verified envelope bodies, exact included counts and identities, snapshot/realm/cutoff/currency parity, authoritative transaction dates and non-truncated A/R controls | Independent exact-SHA replay and protected packet reproduction | IN PROGRESS — 67 focused projection and admission tests plus Ruff PASS |
-| 8B | QBO exact-package execution authority | Successor `60b1306bafe1214dea6ebd0932382ca81275ddd1` preserves unresolved provider-version conflicts and binds the complete ten-artifact command: both bounded identities, plan SHA and digest, family plan, accountant-register SHA and digest, reconciliation register, archive controls and package receipt before any application-ledger write; operator confirmation resets whenever any authority artifact changes | PostgreSQL-backed replay, authenticated rendered execution on an authorized isolated copy, and independent reviewer reproduction | QUALIFIED LOCALLY — 14 focused backend authority/package controls, 6 focused frontend API/UI controls, Ruff, ESLint, exact-current 180-file/864-test frontend regression and 2,746-module production build PASS |
+| 8B | QBO exact-package execution authority | Successors `60b1306bafe1214dea6ebd0932382ca81275ddd1` and `2f4f406ec4802c244548b24e6f49ae8ee0a91b65` preserve unresolved provider-version conflicts; bind the complete ten-artifact command before any application-ledger write; and require fresh operator confirmation after every authority transition, including A→B→A | PostgreSQL-backed replay, authenticated rendered execution on an authorized isolated copy, and independent reviewer reproduction | QUALIFIED LOCALLY — 14 focused backend authority/package controls, 6 focused frontend API/UI controls, Ruff, ESLint, exact-current 180-file/864-test frontend regression and 2,746-module production build PASS |
 | 9 | Full regression and exact-candidate seal | Successor through `54bb64d5dfa6a87cce11259021d0c190bc65ad2b` passes the complete serialized frontend regression (180 files / 863 tests), 271 database-independent accounting-domain tests, the production build, and a 235-revision single-head migration graph | Database-backed regression on the designated isolated PostgreSQL runtime, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS — configured `postgres` hostname unavailable on this host; no database acceptance inferred |
 
 ## Coordinated source-reconciliation findings
@@ -128,7 +128,11 @@ semantics. Custody times remain in the exact confirmation preview digest.
   register or archive-control identity fails closed. A later valid packet cannot
   silently replace the approved package, and a changed authority clears the
   operator confirmation. The exact-current serialized frontend regression passes
-  180 files / 864 tests. No protected execution credit is claimed.
+  180 files / 864 tests. The exact-current QBO evidence suite excluding the
+  PostgreSQL native-application file passes 254 tests with 11 explicit skips;
+  that file passes its two non-database cases and stops nine database cases at
+  setup because `postgres` is unresolved. No protected execution credit is
+  claimed.
 - QBO projection successor `16e00072cc5f3f7fca03582d752d919ed00bdf2a`
   projects no raw row until its bounded
   envelope body, digest, native identity, snapshot, realm, currency and
