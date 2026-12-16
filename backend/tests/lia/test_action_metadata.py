@@ -1,7 +1,8 @@
+from datetime import datetime, timezone
 from uuid import uuid4
 
-from app.lia.contracts import NavigationSuggestion
-from app.lia.service import LiaService, _authorize_navigation
+from app.lia.contracts import EvidenceReference, NavigationSuggestion
+from app.lia.service import LiaService, _authorize_navigation, _evidence_navigation
 
 
 class _Context:
@@ -99,3 +100,37 @@ def test_server_drops_explicit_next_action_when_all_destinations_are_denied() ->
 
     assert response.navigation[0].available is False
     assert response.safe_next_action is None
+
+
+def test_readiness_and_audit_destinations_use_canonical_audit_permission() -> None:
+    observed_at = datetime.now(timezone.utc)
+    navigation = (
+        _evidence_navigation(
+            EvidenceReference(
+                domain="launch-readiness",
+                label="launch readiness",
+                authority="ACP_READINESS_POLICY_AND_EVIDENCE",
+                observed_at=observed_at,
+                freshness="CURRENT_QUERY",
+                evidence_digest="a" * 64,
+            )
+        ),
+        _evidence_navigation(
+            EvidenceReference(
+                domain="audit",
+                label="audit history",
+                authority="ACP_AUDIT",
+                observed_at=observed_at,
+                freshness="CURRENT_QUERY",
+                evidence_digest="b" * 64,
+            )
+        ),
+    )
+
+    authorized = _authorize_navigation(_Context("COMPANY_AUDIT_READ"), navigation)
+
+    assert all(item.available for item in authorized)
+    assert all(item.required_permission == "COMPANY_AUDIT_READ" for item in authorized)
+
+    denied = _authorize_navigation(_Context(), navigation)
+    assert all(not item.available and item.internal_path == "" for item in denied)
