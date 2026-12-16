@@ -97,6 +97,61 @@
     "production_mutation": false,
     "provider_action": false
   },
+  "manual_reservations": [
+    {
+      "assignment_id": "OM2-B-NATIVE-PAYROLL-QUAL-20261216",
+      "registered_at": "2026-12-16T16:05:00Z",
+      "registration_authority": "OWNER_DIRECTIVE_2026-12-16",
+      "coordination_owner": "OM2_ENTERPRISE",
+      "execution_owner": "OM2B",
+      "integration_owner": "LAPTOP_MASTER",
+      "independent_reviewer": "OM2_REVIEWER",
+      "baseline_sha": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+      "branch": "work/moab-om2-enterprise-browser-20261216",
+      "status": "REGISTERED_CAPACITY_HELD",
+      "objective": "Reuse and complete native payroll, then qualify six consecutive synthetic payroll cycles with exact-SHA accounting and authenticated browser evidence.",
+      "allowed_paths": [
+        "backend/app/payroll/**",
+        "backend/tests/payroll/**",
+        "backend/tests/timekeeping/**",
+        "backend/app/business_economics/payroll_adapter.py",
+        "backend/tests/business_economics/test_payroll_adapter.py",
+        "backend/app/lia/payroll_guidance.py",
+        "backend/tests/lia/test_payroll_readiness_guidance.py",
+        "frontend/src/api/payroll*.ts",
+        "frontend/src/hooks/usePayroll.ts",
+        "frontend/src/routes/PayrollRoute*.tsx",
+        "frontend/src/components/payroll/**",
+        "scripts/qualify-backend-tests",
+        "scripts/qualify-application-integration.sh",
+        "scripts/qualification/real-browser-workflow.mjs",
+        "docs/quality/**"
+      ],
+      "required_gates": [
+        "supported disposable PostgreSQL 16 and Redis 7 ACL topology",
+        "six consecutive complete synthetic payroll cycles",
+        "distinct reviewer and approver",
+        "per-employee and company gross-to-net reconciliation",
+        "zero unexplained accounting variance",
+        "idempotent replay and concurrency controls",
+        "tenant isolation and permission negatives",
+        "authenticated rendered browser and restart persistence",
+        "independent exact-successor reproduction"
+      ],
+      "exclusions": [
+        "protected employee or payroll mutation",
+        "payment or money movement",
+        "tax filing or remittance",
+        "provider activation",
+        "automatic accounting posting",
+        "production deployment",
+        "Worker Control lease fabrication"
+      ],
+      "laptop_master_active_assignment_claimed": false,
+      "automated_claim": false,
+      "heavyweight_slot": "SOLE_SLOT_WHEN_CAPACITY_GATE_PASSES"
+    }
+  ],
   "preserved": [
     "all existing OM2A, OM2B and OM2 Enterprise worktrees",
     "frozen candidates and published evidence",
