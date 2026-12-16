@@ -123,13 +123,21 @@ def _validate_manifest_scope(
 
 def _job_details(root: Path) -> dict[str, dict[str, Any]]:
     details: dict[str, dict[str, Any]] = {}
+    artifacts = _custody_artifacts(root)
     for path in sorted((root / "raw" / "job-details").glob("*.json")):
-        value = json.loads(path.read_bytes())
-        if isinstance(value, dict) and isinstance(value.get("id"), str):
-            prior = details.get(value["id"])
-            if prior is not None and prior != value:
-                raise HcpCustomerSourceHistoryError("conflicting_job_detail_identity")
-            details[value["id"]] = value
+        artifact = artifacts.get(path.relative_to(root).as_posix())
+        if artifact is None:
+            # An unlisted file has no authority over the sealed collection.
+            continue
+        body = path.read_bytes()
+        if path.is_symlink() or hashlib.sha256(body).hexdigest() != artifact.get("sha256"):
+            raise HcpCustomerSourceHistoryError("job_detail_custody_mismatch")
+        value = json.loads(body)
+        if not isinstance(value, dict) or not isinstance(value.get("id"), str) or not value["id"]:
+            raise HcpCustomerSourceHistoryError("missing_job_detail_identity")
+        prior = details.setdefault(value["id"], value)
+        if prior != value:
+            raise HcpCustomerSourceHistoryError("conflicting_job_detail_identity")
     return details
 
 
@@ -967,7 +975,9 @@ def _is_custody_verified(
     return isinstance(expected, str) and expected == _file_sha256(path)
 
 
-def _customers_with_job_snapshots(root: Path) -> list[dict[str, Any]]:
+def _customers_with_job_snapshots(
+    root: Path, details: Mapping[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
     """Include exact provider Customer snapshots embedded in Job details.
 
     HCP can return a Job whose Customer is absent from the paginated Customer
@@ -989,11 +999,7 @@ def _customers_with_job_snapshots(root: Path) -> list[dict[str, Any]]:
 
     for row in _rows(root, "customers"):
         add_customer(row)
-    artifacts = _custody_artifacts(root)
-    for path in sorted((root / "raw" / "job-details").glob("*.json")):
-        if not _is_custody_verified(root, path, artifacts):
-            continue
-        detail = json.loads(path.read_bytes())
+    for detail in details.values():
         customer = detail.get("customer")
         if (
             isinstance(customer, Mapping)
@@ -1833,29 +1839,32 @@ def _source_indexes(
     # this evidence read-only; a newly sealed package receives a new digest.
     root = Path(root_text)
     _validate_source_page_integrity(root, require_seal=require_page_seal)
+    details = _job_details(root)
     customers_by_id = {
         str(row["id"]): row
         for row in _unique_source_rows(
-            _customers_with_job_snapshots(root), "customer"
+            _customers_with_job_snapshots(root, details), "customer"
         )
     }
     jobs_by_customer: dict[str, list[dict[str, Any]]] = {}
     jobs_by_id: dict[str, dict[str, Any]] = {}
-    details = _job_details(root)
     for source_job in _unique_source_rows(_rows(root, "jobs"), "job"):
         job_id = str(source_job["id"])
-        merged_job = {**source_job, **details.get(job_id, {})}
+        detail = details.get(job_id, {})
+        merged_job = {**source_job, **detail}
+        for key in ("customer", "address"):
+            original = source_job.get(key)
+            if key not in detail or not isinstance(original, Mapping) or not original.get("id"):
+                continue
+            expanded = detail[key]
+            if not isinstance(expanded, Mapping) or expanded.get("id") != original["id"]:
+                raise HcpCustomerSourceHistoryError(f"conflicting_job_{key}_identity")
         jobs_by_id[job_id] = merged_job
         customer_id = (merged_job.get("customer") or {}).get("id")
         if isinstance(customer_id, str):
             jobs_by_customer.setdefault(customer_id, []).append(merged_job)
-    custody = _custody_artifacts(root)
-    for path in sorted((root / "raw" / "job-details").glob("*.json")):
-        if not _is_custody_verified(root, path, custody):
-            continue
-        detail = json.loads(path.read_bytes())
-        job_id = detail.get("id")
-        if not isinstance(job_id, str) or job_id in jobs_by_id:
+    for job_id, detail in details.items():
+        if job_id in jobs_by_id:
             continue
         customer_id = (detail.get("customer") or {}).get("id")
         if isinstance(customer_id, str):

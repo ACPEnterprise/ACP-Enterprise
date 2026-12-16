@@ -593,6 +593,10 @@ def test_projects_incomplete_job_facts_and_recovered_attachments_as_history(
     }))
     package_path = root / "acquisition-package-manifest.json"
     package = json.loads(package_path.read_text())
+    package["artifacts"] = [{
+        "artifact": "raw/job-details/job-detail-1.json",
+        "sha256": hashlib.sha256((details / "job-detail-1.json").read_bytes()).hexdigest(),
+    }]
     package["current_source_manifest_sha256"] = hashlib.sha256(current_manifest_path.read_bytes()).hexdigest()
     package_path.write_text(json.dumps(package))
     attachment_root = tmp_path / "attachments"
@@ -2256,3 +2260,26 @@ def test_foreign_or_unscoped_custody_fails_before_body_access(
         verified_source_attachment(
             root, custody, attachment_id="attachment-1", expected_company_id="company-1",
         )
+
+
+@pytest.mark.parametrize("field", ["customer", "address"])
+def test_job_detail_cannot_redirect_listed_service_history(tmp_path: Path, field: str) -> None:
+    root = _source(tmp_path)
+    detail = root / "raw/job-details/job-1.json"
+    detail.parent.mkdir()
+    detail.write_text(json.dumps({"id": "job-1", field: {"id": "other"}, "description": "unlisted"}))
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+    assert result["jobs"][0]["source_id"] == "job-1"
+    assert result["jobs"][0]["description"] != "unlisted"
+    manifest = root / "acquisition-package-manifest.json"
+    package = json.loads(manifest.read_bytes())
+    package["artifacts"] = [{
+        "artifact": detail.relative_to(root).as_posix(),
+        "sha256": hashlib.sha256(detail.read_bytes()).hexdigest(),
+    }]
+    manifest.write_text(json.dumps(package))
+    with pytest.raises(HcpCustomerSourceHistoryError, match=f"conflicting_job_{field}_identity"):
+        project_customer_source_history(root, source_customer_id="customer-1")
+    detail.write_text("{}")
+    with pytest.raises(HcpCustomerSourceHistoryError, match="job_detail_custody_mismatch"):
+        project_customer_source_history(root, source_customer_id="customer-1")
