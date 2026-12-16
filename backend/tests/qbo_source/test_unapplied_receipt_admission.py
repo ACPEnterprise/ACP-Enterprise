@@ -1,6 +1,7 @@
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -16,6 +17,20 @@ from app.qbo_source.unapplied_receipt_admission import (
     receipt_evidence_digest,
     unapplied_receipt_draft,
 )
+
+
+def test_unapplied_receipt_tables_are_created_with_forced_tenant_rls() -> None:
+    migration = (
+        Path(__file__).parents[2]
+        / "alembic"
+        / "versions"
+        / "q7c9e1g3i5k7_govern_qbo_unapplied_receipts.py"
+    ).read_text(encoding="utf-8")
+    assert 'ENABLE ROW LEVEL SECURITY' in migration
+    assert 'FORCE ROW LEVEL SECURITY' in migration
+    assert 'CREATE POLICY "acp_tenant_isolation"' in migration
+    assert "company_id = acp_rls_company_id()" in migration
+    assert "acp_rls_branch_allowed(branch_id)" in migration
 
 SNAPSHOT = SnapshotIdentity(
     snapshot_id="all-county-payments-2026-11-19",

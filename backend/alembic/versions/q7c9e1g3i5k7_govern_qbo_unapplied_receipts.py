@@ -17,6 +17,18 @@ U = postgresql.UUID(as_uuid=True)
 TZ = sa.DateTime(timezone=True)
 
 
+def _secure(table: str) -> None:
+    op.execute(f'ALTER TABLE "{table}" ENABLE ROW LEVEL SECURITY')
+    op.execute(f'ALTER TABLE "{table}" FORCE ROW LEVEL SECURITY')
+    op.execute(
+        f'CREATE POLICY "acp_tenant_isolation" ON "{table}" '
+        "USING (company_id = acp_rls_company_id() "
+        "AND acp_rls_branch_allowed(branch_id)) "
+        "WITH CHECK (company_id = acp_rls_company_id() "
+        "AND acp_rls_branch_allowed(branch_id))"
+    )
+
+
 def upgrade() -> None:
     op.create_table(
         "qbo_unapplied_receipt_decisions",
@@ -164,8 +176,17 @@ def upgrade() -> None:
             "company_id", "receipt_evidence_id", name="uq_qbo_receipt_mapping_native"
         ),
     )
+    _secure("qbo_unapplied_receipt_decisions")
+    _secure("qbo_payment_receipt_source_mappings")
 
 
 def downgrade() -> None:
+    for table in (
+        "qbo_payment_receipt_source_mappings",
+        "qbo_unapplied_receipt_decisions",
+    ):
+        op.execute(f'DROP POLICY IF EXISTS "acp_tenant_isolation" ON "{table}"')
+        op.execute(f'ALTER TABLE "{table}" NO FORCE ROW LEVEL SECURITY')
+        op.execute(f'ALTER TABLE "{table}" DISABLE ROW LEVEL SECURITY')
     op.drop_table("qbo_payment_receipt_source_mappings")
     op.drop_table("qbo_unapplied_receipt_decisions")
