@@ -356,17 +356,74 @@ def _appointment_rows(
         retrieval[job_id] = row
 
     def failure_disposition(artifact: Mapping[str, Any]) -> str:
-        retry_markers = (
-            "retry_http_status",
-            "effective_retry_http_status",
-            "retry_attempted",
-            "retry_response_sha256",
-            "effective_retry_sha256",
+        retry_evidence = (
+            artifact.get("retry_attempted") is True
+            or artifact.get("retry_http_status") is not None
+            or artifact.get("effective_retry_http_status") is not None
+            or artifact.get("retry_response_sha256") is not None
+            or artifact.get("effective_retry_sha256") is not None
+        )
+        return "RETRY_EXHAUSTED" if retry_evidence else "RETRIEVAL_FAILED"
+
+    def verified_failure_envelope(
+        artifact: Mapping[str, Any],
+        *,
+        job_id: str,
+        declared_status: int,
+        files_by_digest: Mapping[str, Path],
+    ) -> tuple[bool, str | None, str | None, int]:
+        retry_attempted = artifact.get("retry_attempted")
+        retry_fields_present = any(
+            artifact.get(field) is not None
+            for field in (
+                "retry_http_status",
+                "effective_retry_http_status",
+                "retry_response_sha256",
+                "effective_retry_sha256",
+            )
+        )
+        if retry_attempted is False and retry_fields_present:
+            return False, None, None, declared_status
+        effective_status = (
+            artifact.get("effective_retry_http_status")
+            or artifact.get("retry_http_status")
+            or declared_status
+        )
+        if not isinstance(effective_status, int):
+            return False, None, None, declared_status
+        digest = (
+            artifact.get("effective_retry_sha256")
+            or artifact.get("retry_response_sha256")
+            or artifact.get("response_sha256")
+            or artifact.get("sha256")
+        )
+        if not isinstance(digest, str) or len(digest) != 64:
+            return False, None, None, effective_status
+        selected = files_by_digest.get(digest)
+        if selected is None:
+            return False, digest, None, effective_status
+        envelope = json.loads(selected.read_bytes())
+        if not isinstance(envelope, Mapping):
+            return False, digest, None, effective_status
+        envelope_job_id = envelope.get("native_job_id") or envelope.get("job_id")
+        envelope_status = envelope.get("http_status")
+        request_timestamp = (
+            artifact.get("request_timestamp")
+            or artifact.get("requested_at")
+            or envelope.get("request_timestamp")
+            or envelope.get("requested_at")
+        )
+        valid = (
+            envelope_job_id == job_id
+            and envelope_status == effective_status
+            and isinstance(request_timestamp, str)
+            and bool(request_timestamp.strip())
         )
         return (
-            "RETRY_EXHAUSTED"
-            if any(artifact.get(field) is not None for field in retry_markers)
-            else "RETRIEVAL_FAILED"
+            valid,
+            digest,
+            request_timestamp if isinstance(request_timestamp, str) else None,
+            effective_status,
         )
     relationship_path = root / "relationship-appointments-manifest.json"
     package_path = root / "acquisition-package-manifest.json"
@@ -421,34 +478,27 @@ def _appointment_rows(
                 )
                 continue
             if http_status != 200:
-                declared_digests = [
-                    artifact.get(field)
-                    for field in (
-                        "response_sha256",
-                        "retry_response_sha256",
-                        "effective_retry_sha256",
-                    )
-                    if artifact.get(field) is not None
-                ]
-                valid_digests = all(
-                    isinstance(digest, str)
-                    and len(digest) == 64
-                    and digest in files
-                    for digest in declared_digests
+                (
+                    valid_failure,
+                    failure_digest,
+                    request_timestamp,
+                    effective_status,
+                ) = verified_failure_envelope(
+                    artifact,
+                    job_id=job_id,
+                    declared_status=http_status,
+                    files_by_digest=files,
                 )
                 set_retrieval(
                     job_id,
                     disposition=(
                         failure_disposition(artifact)
-                        if valid_digests
+                        if valid_failure
                         else "HELD_INVALID_EVIDENCE"
                     ),
-                    http_status=http_status,
-                    request_timestamp=artifact.get("request_timestamp")
-                    or artifact.get("requested_at"),
-                    response_sha256=artifact.get("effective_retry_sha256")
-                    or artifact.get("retry_response_sha256")
-                    or artifact.get("response_sha256"),
+                    http_status=effective_status,
+                    request_timestamp=request_timestamp,
+                    response_sha256=failure_digest,
                 )
                 continue
             digest = artifact.get("effective_retry_sha256") or artifact.get(
@@ -541,34 +591,41 @@ def _appointment_rows(
             attempted_current_jobs.add(job_id)
             status = row.get("status")
             if status != 200:
-                failure_digest = (
-                    row.get("effective_retry_sha256")
-                    or row.get("retry_response_sha256")
-                    or row.get("sha256")
-                )
                 failure_file = direct_root / Path(str(row.get("file") or "")).name
-                failure_digest_valid = (
-                    failure_digest is None
-                    or (
-                        isinstance(failure_digest, str)
-                        and len(failure_digest) == 64
-                        and failure_file.is_file()
-                        and _file_sha256(failure_file) == failure_digest
-                    )
+                failure_files = (
+                    {_file_sha256(failure_file): failure_file}
+                    if failure_file.is_file()
+                    else {}
                 )
+                if isinstance(status, int):
+                    (
+                        valid_failure,
+                        failure_digest,
+                        request_timestamp,
+                        effective_status,
+                    ) = verified_failure_envelope(
+                        row,
+                        job_id=job_id,
+                        declared_status=status,
+                        files_by_digest=failure_files,
+                    )
+                else:
+                    valid_failure = False
+                    failure_digest = None
+                    request_timestamp = None
+                    effective_status = None
                 set_retrieval(
                     job_id,
                     disposition=(
                         failure_disposition(row)
-                        if isinstance(status, int) and failure_digest_valid
+                        if valid_failure
                         else "HELD_INVALID_EVIDENCE"
                     ),
-                    http_status=status if isinstance(status, int) else None,
-                    request_timestamp=row.get("request_timestamp")
-                    or row.get("requested_at"),
+                    http_status=effective_status,
+                    request_timestamp=request_timestamp,
                     response_sha256=failure_digest,
                 )
-                if failure_digest is not None and failure_digest_valid:
+                if failure_file.is_file():
                     current_files.add(failure_file)
                 continue
             file_name = Path(str(row.get("file") or "")).name

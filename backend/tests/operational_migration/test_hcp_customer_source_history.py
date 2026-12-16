@@ -540,21 +540,76 @@ def test_relationship_appointment_manifest_binds_retry_bytes_to_job(tmp_path: Pa
 
 
 @pytest.mark.parametrize(
-    ("artifact", "expected"),
+    ("artifact", "envelope", "digest_field", "expected"),
     [
-        ({"http_status": 400}, "RETRIEVAL_FAILED"),
-        ({"http_status": 400, "retry_attempted": True}, "RETRY_EXHAUSTED"),
         (
-            {"http_status": 400, "response_sha256": "f" * 64},
+            {"http_status": 400, "requested_at": "2026-08-31T12:00:00Z"},
+            {"native_job_id": "job-1", "http_status": 400},
+            "response_sha256",
+            "RETRIEVAL_FAILED",
+        ),
+        (
+            {
+                "http_status": 400,
+                "retry_attempted": True,
+                "retry_http_status": 400,
+                "requested_at": "2026-08-31T12:00:00Z",
+            },
+            {"native_job_id": "job-1", "http_status": 400},
+            "retry_response_sha256",
+            "RETRY_EXHAUSTED",
+        ),
+        (
+            {"http_status": 400, "requested_at": "2026-08-31T12:00:00Z"},
+            {"native_job_id": "job-other", "http_status": 400},
+            "response_sha256",
             "HELD_INVALID_EVIDENCE",
         ),
-        ({"http_status": None}, "HELD_INVALID_EVIDENCE"),
+        (
+            {"http_status": 400, "requested_at": "2026-08-31T12:00:00Z"},
+            {"native_job_id": "job-1", "http_status": 200},
+            "response_sha256",
+            "HELD_INVALID_EVIDENCE",
+        ),
+        (
+            {
+                "http_status": 400,
+                "retry_attempted": False,
+                "retry_http_status": 400,
+                "requested_at": "2026-08-31T12:00:00Z",
+            },
+            {"native_job_id": "job-1", "http_status": 400},
+            "retry_response_sha256",
+            "HELD_INVALID_EVIDENCE",
+        ),
+        (
+            {"http_status": 400, "requested_at": "2026-08-31T12:00:00Z"},
+            None,
+            None,
+            "HELD_INVALID_EVIDENCE",
+        ),
+        (
+            {"http_status": 400},
+            {"native_job_id": "job-1", "http_status": 400},
+            "response_sha256",
+            "HELD_INVALID_EVIDENCE",
+        ),
     ],
 )
 def test_preserves_failed_appointment_retrieval_disposition(
-    tmp_path: Path, artifact: dict[str, object], expected: str
+    tmp_path: Path,
+    artifact: dict[str, object],
+    envelope: dict[str, object] | None,
+    digest_field: str | None,
+    expected: str,
 ) -> None:
     root = _source(tmp_path)
+    if envelope is not None and digest_field is not None:
+        folder = root / "raw" / "job-appointments-retry"
+        folder.mkdir(parents=True)
+        failure = folder / "failure.json"
+        failure.write_text(json.dumps(envelope))
+        artifact[digest_field] = hashlib.sha256(failure.read_bytes()).hexdigest()
     relationship_path = root / "relationship-appointments-manifest.json"
     relationship_path.write_text(
         json.dumps(
@@ -579,8 +634,9 @@ def test_preserves_failed_appointment_retrieval_disposition(
     retrieval = result["jobs"][0]["appointment_retrieval"]
 
     assert retrieval["disposition"] == expected
-    assert retrieval["request_timestamp"] is None
-    if artifact.get("response_sha256") is None:
+    if expected in {"RETRIEVAL_FAILED", "RETRY_EXHAUSTED"}:
+        assert retrieval["request_timestamp"] == "2026-08-31T12:00:00Z"
+    if digest_field is None:
         assert retrieval["response_sha256"] is None
 
 
@@ -667,7 +723,9 @@ def test_current_manifest_failure_digest_is_held_as_retrieval_evidence(
     direct = root / "raw" / "appointments"
     direct.mkdir(parents=True)
     failure = direct / "job-job-1.json"
-    failure.write_text(json.dumps({"error": "provider rejected request"}))
+    failure.write_text(
+        json.dumps({"native_job_id": "job-1", "http_status": 400})
+    )
     current = root / "current-source-manifest.json"
     manifest = json.loads(current.read_text())
     manifest["families"]["appointments"] = {
@@ -677,6 +735,7 @@ def test_current_manifest_failure_digest_is_held_as_retrieval_evidence(
                 "status": 400,
                 "file": str(failure),
                 "sha256": hashlib.sha256(failure.read_bytes()).hexdigest(),
+                "requested_at": "2026-10-03T12:00:00Z",
             }
         ]
     }
@@ -687,6 +746,7 @@ def test_current_manifest_failure_digest_is_held_as_retrieval_evidence(
     retrieval = result["jobs"][0]["appointment_retrieval"]
     assert retrieval["disposition"] == "RETRIEVAL_FAILED"
     assert retrieval["http_status"] == 400
+    assert retrieval["request_timestamp"] == "2026-10-03T12:00:00Z"
     assert retrieval["response_sha256"] == hashlib.sha256(
         failure.read_bytes()
     ).hexdigest()
