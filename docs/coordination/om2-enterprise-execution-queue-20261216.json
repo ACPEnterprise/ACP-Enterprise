@@ -1,9 +1,9 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T18:39:55Z",
+  "generated_at": "2026-12-16T18:41:48Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "c2f7278a14c50547912c61267a79a60fd120feffe6cb883fde95d8f7830d9c99",
+  "latest_om2_reviewer_receipt_sha256": "390acd348eba736ebfb8f5bf4506f6115317672c34c13c82f173aa557570c37d",
   "latest_reviewer_matrix": {
     "criteria": 58,
     "failed_controls": 5,
@@ -331,10 +331,10 @@
         "result": "288/288 PASS; PostgreSQL 16, Redis 7 ACL, Alembic head and teardown PASS"
       },
       "qualification_state": {
-        "lightweight_executor_tests": "39/39 focused and 182/182 dependency-free payroll regressions PASS",
+        "lightweight_executor_tests": "42/42 execution and qualification plus 32/32 calculation tests PASS at 82a1f009",
         "runtime_cycles": "0/6",
         "authenticated_browser_cycles": "0/6",
-        "independent_successor_review": "9EB782E1 PENDING EXACT-SUCCESSOR REPRODUCTION",
+        "independent_successor_review": "82A1F009 EXACT POLICY AND TEST BASELINE REPRODUCED; five identity, lifecycle, replay and evidence controls remain failed under reviewer receipt 390acd348eba736ebfb8f5bf4506f6115317672c34c13c82f173aa557570c37d",
         "heavyweight_campaign": "DATABASE_REGRESSION_COMPLETE; RUNTIME 0/6"
       },
       "dependencies": [
