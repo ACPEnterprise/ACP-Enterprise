@@ -162,3 +162,20 @@ def test_route_like_next_action_cannot_name_a_denied_destination() -> None:
         navigation=navigation,
         available_navigation=available,
     ) == "Review the evidence before deciding."
+
+
+def test_known_route_cannot_downgrade_to_a_supplied_permission() -> None:
+    authorized = _authorize_navigation(
+        _Context("COMPANY_JOB_READ"),
+        (
+            NavigationSuggestion(
+                label="Open Payroll",
+                internal_path="/payroll",
+                required_permission="COMPANY_JOB_READ",
+            ),
+        ),
+    )
+
+    assert authorized[0].available is False
+    assert authorized[0].internal_path == ""
+    assert authorized[0].required_permission == "COMPANY_PAYROLL_READ"
