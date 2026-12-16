@@ -153,6 +153,11 @@ semantics. Custody times remain in the exact confirmation preview digest.
   ordinal, journal version and the complete rendered/economic evidence as the
   line-version proof. The repository rejects any mismatch between Journal and PostingSource
   system, type, identity, digest or posting-rule evidence.
+- Enterprise successor `cfb1fd6e323eb4de481db8100527b4be6a90d455`
+  and this candidate now have AST-identical `_line_evidence`, `_manifest`, and
+  `_digest` implementations under the same nested `ledger-line-evidence/v1`
+  contract. The prior flat proof shape was an intermediate Enterprise commit
+  and is not the current convergence target.
 - The combined banking, QBO admission, payroll-accounting dependency and
   financial-reporting focused suite passes 117 tests. The complete frontend
   regression now passes 180 files / 860 tests after the banking provenance and
@@ -162,6 +167,13 @@ semantics. Custody times remain in the exact confirmation preview digest.
   ineffective dynamic-import warning for `AccessAgreementRoute`. These results
   are isolated technical qualification, not protected-source or actual All
   County financial acceptance.
+- Tenant-scoped historical customer search successor
+  `db669ab79aadcbb1782b6400785de9cc5d0ab8ab` includes the active Company in
+  every HCP history query key and clears the selected source identity
+  synchronously on Company change. The complete frontend regression passes 180
+  files / 863 tests and the 2,746-module production build passes. This prevents
+  cross-tenant source retrieval in the synthetic rendered contract; it is not
+  protected-customer acceptance.
 - Authoritative-baseline compatibility implementation through
   `44d61360379250924ee6a9168889a282bb1daa61` passes the complete frontend
   regression (179 files / 847 tests), the production frontend build, Ruff,
