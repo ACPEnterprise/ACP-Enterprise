@@ -91,7 +91,7 @@
       "runtime_work_dir": "/var/folders/x6/s88q94n97mq3nv3t1h1kdc3r0000gn/T/acp-application-acceptance.wQC4bA"
     },
     "security_containment": {
-      "status": "PASS_FOR_ENGINEERING_QUALIFICATION",
+      "status": "PASS",
       "reviewed_commit": "d65adf1e1429f1f18e2ca418a713e5506ce541e6",
       "qualified_successor": "efceffdaa953f00042078e4a36d0a4b1317a4c1d",
       "integrated_head": "e8e22fbe357252522fb241186511c680b8fb9d9e",
@@ -140,7 +140,6 @@
     "desktop and mobile qualification",
     "exhaustive enterprise browser coverage",
     "protected-smoke embedded Golden Workflow financial-report/accounting gap",
-    "Laptop Reviewer security acceptance of efceffdaa953f00042078e4a36d0a4b1317a4c1d",
     "independent exact-SHA review",
     "zero unexplained variance across all required matrices"
   ]
