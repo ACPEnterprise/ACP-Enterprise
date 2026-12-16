@@ -67,7 +67,7 @@ not duplicate or preempt the source owner.
 ## Successor progress
 
 - Authoritative-baseline compatibility implementation through
-  `44d613603cf9d7c63f7fa03a53c419bc27d058c7` passes the complete frontend
+  `44d61360379250924ee6a9168889a282bb1daa61` passes the complete frontend
   regression (179 files / 847 tests), the production frontend build, Ruff,
   eight fail-closed acceptance-harness tests, and 48 focused accounting,
   banking, A/P, inventory, invoicing, and release tests. One additional
