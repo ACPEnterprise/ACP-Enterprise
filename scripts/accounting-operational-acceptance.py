@@ -1657,7 +1657,12 @@ def main() -> int:
                     "net_income": format(decimal(income["net_income"]), ".2f"),
                 },
                 "general_ledger": {
+                    "account_code": str(accounts["receivable"]["code"]),
+                    "account_name": str(accounts["receivable"]["name"]),
+                    "source_type": "service_sale",
+                    "source_identity": key,
                     "fixture_debit": format(fixture_amount, ".2f"),
+                    "fixture_credit": "0.00",
                     "total_debits": format(decimal(ledger["total_debits"]), ".2f"),
                     "total_credits": format(decimal(ledger["total_credits"]), ".2f"),
                     "ending_balance": format(decimal(ledger["ending_balance"]), ".2f"),

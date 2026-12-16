@@ -64,6 +64,12 @@ export function requireAccountingAuthorization(credentials, receipt, health, ser
 export function requireFinancialReportEvidence(receipt) {
   const reports = receipt?.financial_reports;
   const currency = reports?.currency;
+  const ledgerIdentity = {
+    accountCode: reports?.general_ledger?.account_code,
+    accountName: reports?.general_ledger?.account_name,
+    sourceType: reports?.general_ledger?.source_type,
+    sourceIdentity: reports?.general_ledger?.source_identity,
+  };
   const values = {
     trialDebits: reports?.trial_balance?.total_debits,
     trialCredits: reports?.trial_balance?.total_credits,
@@ -73,8 +79,13 @@ export function requireFinancialReportEvidence(receipt) {
     totalExpenses: reports?.income_statement?.total_expenses,
     netIncome: reports?.income_statement?.net_income,
     ledgerFixtureDebit: reports?.general_ledger?.fixture_debit,
+    ledgerFixtureCredit: reports?.general_ledger?.fixture_credit,
   };
-  if (!/^[A-Z]{3}$/.test(currency ?? "") || Object.values(values).some((value) => !/^-?\d+\.\d{2}$/.test(value ?? ""))) {
+  if (
+    !/^[A-Z]{3}$/.test(currency ?? "")
+    || Object.values(values).some((value) => !/^-?\d+\.\d{2}$/.test(value ?? ""))
+    || Object.values(ledgerIdentity).some((value) => typeof value !== "string" || value.length === 0)
+  ) {
     throw new Error("accounting fixture receipt lacks exact rendered financial-report evidence");
   }
   const money = (value) => {
@@ -85,9 +96,20 @@ export function requireFinancialReportEvidence(receipt) {
   };
   return {
     ...values,
+    ...ledgerIdentity,
     currency,
     rendered: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, money(value)])),
   };
+}
+
+export function requireRenderedEvidence(actual, expected, context) {
+  for (const item of expected) {
+    const observed = actual.find((candidate) => candidate.label === item.label);
+    if (!observed || observed.count !== 1 || observed.visible !== true || observed.text !== item.text) {
+      throw new Error(`${context} evidence mismatch for ${item.label}`);
+    }
+  }
+  return true;
 }
 
 export function requireRenderedLocation(actual, requestedPath, baseUrl, context) {

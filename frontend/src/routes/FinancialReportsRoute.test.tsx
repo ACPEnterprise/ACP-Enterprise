@@ -156,7 +156,8 @@ describe("FinancialReportsRoute", () => {
     expect(screen.getByText("USD 125.50")).toBeVisible();
     expect(screen.getByText("USD 140.50")).toBeVisible();
     expect(screen.getByText("Total")).toBeVisible();
-    expect(screen.getAllByText("USD 0.00")).toHaveLength(2);
+    expect(screen.getByLabelText("Trial Balance total debits")).toHaveTextContent("USD 0.00");
+    expect(screen.getByLabelText("Trial Balance total credits")).toHaveTextContent("USD 0.00");
     expect(
       screen.getByRole("link", { name: "Open Cash Flow" }),
     ).toHaveAttribute("href", "/accounting/banking?section=cash-flow");
@@ -192,6 +193,101 @@ describe("FinancialReportsRoute", () => {
     expect(screen.getByText("Total expenses")).toBeVisible();
     expect(screen.getAllByText("USD 175.25")).toHaveLength(3);
     expect(screen.getByText("USD 0.00")).toBeVisible();
+    expect(screen.getByLabelText("Profit and Loss total revenue")).toHaveTextContent("USD 175.25");
+    expect(screen.getByLabelText("Profit and Loss total expenses")).toHaveTextContent("USD 0.00");
+    expect(screen.getByLabelText("Profit and Loss net income")).toHaveTextContent("USD 175.25");
+  });
+
+  it("labels the two Balance Sheet control totals independently", () => {
+    allowed = true;
+    reportOverride = {
+      scope: { scope_label: "Main Branch", branch_id: "branch-1", includes_company_unassigned: false },
+      manifest: {
+        report_name: "balance_sheet",
+        definition_version: "acc-rpt-1.1",
+        currency: "USD",
+        accounting_basis: "accrual",
+        ledger_cutoff: "a".repeat(64),
+        checksum: "b".repeat(64),
+      },
+      quality: {
+        integrity: "passed",
+        completeness: "complete",
+        freshness: "current",
+        reconciliation: "reconciled",
+        review: "unreviewed",
+      },
+      assets: [{ account_id: "asset-1", code: "1100", name: "Receivable", classification: "asset", amount: "175.25" }],
+      liabilities: [],
+      equity: [],
+      total_assets: "175.25",
+      total_liabilities: "0.00",
+      total_equity: "0.00",
+      current_earnings: "175.25",
+      liabilities_equity_and_current_earnings: "175.25",
+    };
+    renderFinancialReports("/financial-reports?report=balance-sheet&branch=branch-1");
+    expect(screen.getByLabelText("Balance Sheet total assets")).toHaveTextContent("USD 175.25");
+    expect(screen.getByLabelText("Balance Sheet liabilities, equity, and current earnings")).toHaveTextContent("USD 175.25");
+  });
+
+  it("labels General Ledger account, source, debit, and credit on the same row", () => {
+    allowed = true;
+    reportOverride = {
+      scope: { scope_label: "Main Branch", branch_id: "branch-1", includes_company_unassigned: false },
+      manifest: {
+        report_name: "general_ledger",
+        definition_version: "acc-rpt-1.1",
+        currency: "USD",
+        accounting_basis: "accrual",
+        ledger_cutoff: "a".repeat(64),
+        checksum: "b".repeat(64),
+      },
+      quality: {
+        integrity: "passed",
+        completeness: "complete",
+        freshness: "current",
+        reconciliation: "not_applicable",
+        review: "unreviewed",
+      },
+      beginning_balance: "0.00",
+      total_debits: "135.25",
+      total_credits: "0.00",
+      ending_balance: "135.25",
+      rows: [
+        {
+          line_id: "line-1",
+          journal_id: "journal-1",
+          account_code: "1100",
+          account_name: "Synthetic receivable",
+          effective_date: "2026-12-16",
+          debit: "125.25",
+          credit: "0.00",
+          running_balance: "125.25",
+          source_type: "service_sale",
+          source_identity: "fixture-1",
+          reversal_of_id: null,
+        },
+        {
+          line_id: "line-2",
+          journal_id: "journal-2",
+          account_code: "1100",
+          account_name: "Synthetic receivable",
+          effective_date: "2026-12-16",
+          debit: "10.00",
+          credit: "0.00",
+          running_balance: "135.25",
+          source_type: "service_sale",
+          source_identity: "unrelated-fixture",
+          reversal_of_id: null,
+        },
+      ],
+    };
+    renderFinancialReports("/financial-reports?report=general-ledger&account=account-1&branch=branch-1");
+    expect(screen.getByLabelText("Account for 1100 source fixture-1")).toHaveTextContent("1100 · Synthetic receivable");
+    expect(screen.getByLabelText("Source for 1100 source fixture-1")).toHaveTextContent("service_sale · fixture-1");
+    expect(screen.getByLabelText("Debit for 1100 source fixture-1")).toHaveTextContent("USD 125.25");
+    expect(screen.getByLabelText("Credit for 1100 source fixture-1")).toHaveTextContent("USD 0.00");
   });
 
   it("honors the Chart of Accounts General Ledger drilldown", () => {

@@ -5,6 +5,7 @@ import {
   requireFixtureScope,
   requireFinancialReportEvidence,
   requireRenderedLocation,
+  requireRenderedEvidence,
   requireServingSha,
 } from "./real-browser-workflow-contract.mjs";
 
@@ -101,7 +102,14 @@ describe("real browser workflow evidence contract", () => {
         trial_balance: { total_debits: "1175.25", total_credits: "1175.25" },
         balance_sheet: { total_assets: "175.25", liabilities_equity_and_current_earnings: "175.25" },
         income_statement: { total_revenue: "175.25", total_expenses: "0.00", net_income: "175.25" },
-        general_ledger: { fixture_debit: "125.25" },
+        general_ledger: {
+          account_code: "1100",
+          account_name: "Synthetic receivable",
+          source_type: "service_sale",
+          source_identity: "fixture-1",
+          fixture_debit: "125.25",
+          fixture_credit: "0.00",
+        },
       },
     };
     expect(requireFinancialReportEvidence(receipt).rendered).toMatchObject({
@@ -122,5 +130,28 @@ describe("real browser workflow evidence contract", () => {
         trial_balance: { total_debits: "175.2", total_credits: "175.25" },
       },
     })).toThrow(/exact rendered/);
+  });
+
+  it("rejects swapped, duplicated, or misplaced labeled values", () => {
+    const expected = [
+      { label: "Trial Balance total debits", text: "USD 125.25" },
+      { label: "Trial Balance total credits", text: "USD 0.00" },
+    ];
+    expect(requireRenderedEvidence([
+      { label: "Trial Balance total debits", text: "USD 125.25", count: 1, visible: true },
+      { label: "Trial Balance total credits", text: "USD 0.00", count: 1, visible: true },
+    ], expected, "trial balance")).toBe(true);
+    expect(() => requireRenderedEvidence([
+      { label: "Trial Balance total debits", text: "USD 0.00", count: 1, visible: true },
+      { label: "Trial Balance total credits", text: "USD 125.25", count: 1, visible: true },
+    ], expected, "trial balance")).toThrow(/total debits/);
+    expect(() => requireRenderedEvidence([
+      { label: "Trial Balance total debits", text: "USD 125.25", count: 2, visible: true },
+      { label: "Trial Balance total credits", text: "USD 0.00", count: 1, visible: true },
+    ], expected, "trial balance")).toThrow(/total debits/);
+    expect(() => requireRenderedEvidence([
+      { label: "Trial Balance total debits", text: "USD 125.25", count: 1, visible: false },
+      { label: "Trial Balance total credits", text: "USD 0.00", count: 1, visible: true },
+    ], expected, "trial balance")).toThrow(/total debits/);
   });
 });

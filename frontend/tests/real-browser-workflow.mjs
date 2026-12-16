@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
-import { requireAccountingAuthorization, requireAuthorizedRuntimeHealth, requireFinancialReportEvidence, requireFixtureScope, requireRenderedLocation, requireServingSha } from "./real-browser-workflow-contract.mjs";
+import { requireAccountingAuthorization, requireAuthorizedRuntimeHealth, requireFinancialReportEvidence, requireFixtureScope, requireRenderedEvidence, requireRenderedLocation, requireServingSha } from "./real-browser-workflow-contract.mjs";
 
 const [baseUrl, credentialPath, receiptPath, outputPath, phase = "initial"] = process.argv.slice(2);
 if (!baseUrl || !credentialPath || !receiptPath || !outputPath) {
@@ -162,25 +162,44 @@ try {
         name: "account-scoped-general-ledger",
         path: `/financial-reports?report=general-ledger&account=${receipt.receivable_account_id}&branch=${receipt.branch_id}`,
         viewport: { width: 1440, height: 1000 },
-        expected: ["Financial reports", "General Ledger", "Account drilldown is active", "Synthetic receivable", financialReportEvidence.rendered.ledgerFixtureDebit],
+        expected: ["Financial reports", "General Ledger", "Account drilldown is active", "Synthetic receivable"],
+        evidence: [
+          { label: `Account for ${financialReportEvidence.accountCode} source ${financialReportEvidence.sourceIdentity}`, text: `${financialReportEvidence.accountCode} · ${financialReportEvidence.accountName}` },
+          { label: `Source for ${financialReportEvidence.accountCode} source ${financialReportEvidence.sourceIdentity}`, text: `${financialReportEvidence.sourceType} · ${financialReportEvidence.sourceIdentity}` },
+          { label: `Debit for ${financialReportEvidence.accountCode} source ${financialReportEvidence.sourceIdentity}`, text: financialReportEvidence.rendered.ledgerFixtureDebit },
+          { label: `Credit for ${financialReportEvidence.accountCode} source ${financialReportEvidence.sourceIdentity}`, text: financialReportEvidence.rendered.ledgerFixtureCredit },
+        ],
       },
       {
         name: "trial-balance",
         path: `/financial-reports?report=trial-balance&branch=${receipt.branch_id}`,
         viewport: { width: 1440, height: 1000 },
-        expected: ["Financial reports", "Trial Balance", "Integrity: passed", "Reconciliation: reconciled", "Debits", "Credits", financialReportEvidence.rendered.trialDebits, financialReportEvidence.rendered.trialCredits],
+        expected: ["Financial reports", "Trial Balance", "Integrity: passed", "Reconciliation: reconciled", "Debits", "Credits"],
+        evidence: [
+          { label: "Trial Balance total debits", text: financialReportEvidence.rendered.trialDebits },
+          { label: "Trial Balance total credits", text: financialReportEvidence.rendered.trialCredits },
+        ],
       },
       {
         name: "balance-sheet",
         path: `/financial-reports?report=balance-sheet&branch=${receipt.branch_id}`,
         viewport: { width: 1440, height: 1000 },
-        expected: ["Financial reports", "Balance Sheet", "Assets", "Liabilities", "Total assets", "Liabilities, equity, and current earnings", financialReportEvidence.rendered.totalAssets, financialReportEvidence.rendered.totalLiabilitiesEquity],
+        expected: ["Financial reports", "Balance Sheet", "Assets", "Liabilities", "Total assets", "Liabilities, equity, and current earnings"],
+        evidence: [
+          { label: "Balance Sheet total assets", text: financialReportEvidence.rendered.totalAssets },
+          { label: "Balance Sheet liabilities, equity, and current earnings", text: financialReportEvidence.rendered.totalLiabilitiesEquity },
+        ],
       },
       {
         name: "profit-and-loss",
         path: `/financial-reports?report=income-statement&branch=${receipt.branch_id}`,
         viewport: { width: 1440, height: 1000 },
-        expected: ["Financial reports", "Profit & Loss", "Revenue", "Expenses", "Total revenue", "Total expenses", "Net income", "Integrity: passed", financialReportEvidence.rendered.totalRevenue, financialReportEvidence.rendered.totalExpenses, financialReportEvidence.rendered.netIncome],
+        expected: ["Financial reports", "Profit & Loss", "Revenue", "Expenses", "Total revenue", "Total expenses", "Net income", "Integrity: passed"],
+        evidence: [
+          { label: "Profit and Loss total revenue", text: financialReportEvidence.rendered.totalRevenue },
+          { label: "Profit and Loss total expenses", text: financialReportEvidence.rendered.totalExpenses },
+          { label: "Profit and Loss net income", text: financialReportEvidence.rendered.netIncome },
+        ],
       },
       {
         name: "accounts-payable",
@@ -373,6 +392,31 @@ try {
       }
       return text;
     }, check.name === "qbo-historical-accounting" ? 60_000 : 20_000);
+    if (check.evidence) {
+      const labels = check.evidence.map((item) => item.label);
+      const observedEvidence = await evaluate(`(() => {
+        const labels = ${JSON.stringify(labels)};
+        return labels.map((label) => {
+          const nodes = [...document.querySelectorAll('[aria-label]')]
+            .filter((node) => node.getAttribute('aria-label') === label);
+          const node = nodes[0];
+          const rect = node?.getBoundingClientRect();
+          let visibleAncestors = Boolean(node);
+          for (let current = node; current; current = current.parentElement) {
+            const style = getComputedStyle(current);
+            if (current.hidden || style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0') {
+              visibleAncestors = false;
+              break;
+            }
+          }
+          const visible = Boolean(node && rect && visibleAncestors
+            && rect.width > 0
+            && rect.height > 0);
+          return { label, count: nodes.length, visible, text: node?.innerText?.trim() ?? null };
+        });
+      })()`);
+      requireRenderedEvidence(observedEvidence, check.evidence, check.name);
+    }
     if (check.name !== "payroll-administration") {
       renderedLocation = await evaluate("location.pathname + location.search");
       requireRenderedLocation(renderedLocation, check.path, baseUrl, `${check.name} left its requested scope after rendering`);

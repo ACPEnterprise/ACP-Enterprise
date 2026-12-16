@@ -120,8 +120,8 @@ function ReportBody({ report }: { report: FinancialReport }) {
           <tr className="border-t-2 border-stroke font-bold">
             <th className="py-2 text-left">Total</th>
             <td />
-            <td>{formatAmount(report.total_debits, report.manifest.currency)}</td>
-            <td>{formatAmount(report.total_credits, report.manifest.currency)}</td>
+            <td aria-label="Trial Balance total debits">{formatAmount(report.total_debits, report.manifest.currency)}</td>
+            <td aria-label="Trial Balance total credits">{formatAmount(report.total_credits, report.manifest.currency)}</td>
             <td />
           </tr>
         </tfoot>
@@ -144,13 +144,13 @@ function ReportBody({ report }: { report: FinancialReport }) {
         </div>
         <p className="font-bold">
           Total assets{" "}
-          <span className="float-right tabular-nums">
+          <span aria-label="Balance Sheet total assets" className="float-right tabular-nums">
             {formatAmount(report.total_assets, report.manifest.currency)}
           </span>
         </p>
         <p className="font-bold">
           Liabilities, equity, and current earnings{" "}
-          <span className="float-right tabular-nums">
+          <span aria-label="Balance Sheet liabilities, equity, and current earnings" className="float-right tabular-nums">
             {formatAmount(report.liabilities_equity_and_current_earnings, report.manifest.currency)}
           </span>
         </p>
@@ -164,15 +164,15 @@ function ReportBody({ report }: { report: FinancialReport }) {
         <StatementSection title="Expenses" rows={report.expenses} currency={report.manifest.currency} />
         <p className="font-semibold">
           Total revenue{" "}
-          <span className="float-right tabular-nums">{formatAmount(report.total_revenue, report.manifest.currency)}</span>
+          <span aria-label="Profit and Loss total revenue" className="float-right tabular-nums">{formatAmount(report.total_revenue, report.manifest.currency)}</span>
         </p>
         <p className="font-semibold">
           Total expenses{" "}
-          <span className="float-right tabular-nums">{formatAmount(report.total_expenses, report.manifest.currency)}</span>
+          <span aria-label="Profit and Loss total expenses" className="float-right tabular-nums">{formatAmount(report.total_expenses, report.manifest.currency)}</span>
         </p>
         <p className="font-bold">
           Net income{" "}
-          <span className="float-right tabular-nums">{formatAmount(report.net_income, report.manifest.currency)}</span>
+          <span aria-label="Profit and Loss net income" className="float-right tabular-nums">{formatAmount(report.net_income, report.manifest.currency)}</span>
         </p>
       </div>
     );
@@ -197,14 +197,14 @@ function ReportBody({ report }: { report: FinancialReport }) {
         {ledger.rows.map((row) => (
           <tr className="border-b border-stroke" key={row.line_id}>
             <td className="py-2">{row.effective_date}</td>
-            <td>
+            <td aria-label={`Account for ${row.account_code} source ${row.source_identity}`}>
               {row.account_code} · {row.account_name}
             </td>
-            <td>
+            <td aria-label={`Source for ${row.account_code} source ${row.source_identity}`}>
               {row.source_type} · {row.source_identity}
             </td>
-            <td>{formatAmount(row.debit, report.manifest.currency)}</td>
-            <td>{formatAmount(row.credit, report.manifest.currency)}</td>
+            <td aria-label={`Debit for ${row.account_code} source ${row.source_identity}`}>{formatAmount(row.debit, report.manifest.currency)}</td>
+            <td aria-label={`Credit for ${row.account_code} source ${row.source_identity}`}>{formatAmount(row.credit, report.manifest.currency)}</td>
             <td>{formatAmount(row.running_balance, report.manifest.currency)}</td>
           </tr>
         ))}
