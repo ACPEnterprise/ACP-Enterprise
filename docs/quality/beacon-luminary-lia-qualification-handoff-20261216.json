@@ -1,0 +1,27 @@
+{
+  "schema": "twelvehats.beacon-luminary-lia.qualification-handoff.v1",
+  "status": "READY_FOR_REVIEWER_RUNTIME_ADMISSION",
+  "candidate_sha": "ed570af7de78c693b35d02fc67cdd209b162ed59",
+  "published_predecessor_sha": "a5c944fba4031fe0d8cdfe3edbf8a4eb36e577fa",
+  "protected_sha": "48f3911f20f8945f0fc183844363999e6d6c9d00",
+  "protected_ancestor": true,
+  "protected_ahead_behind": {"behind": 0, "ahead": 760},
+  "laptop_master_sha": "3d415c07f4438bbb0cdd93bbf7c6a78f3798457c",
+  "reviewer_ref_sha": "28a1abe7c5b715812d19d71538155fe6e7d237bf",
+  "moab_browser_ref_sha": "45ea8d39100919e0631fe76c2623356de86a1e3c",
+  "scope": ["beacon", "luminary", "lia", "tenant_isolation", "permissions", "evidence_provenance"],
+  "qualification": {
+    "lightweight_frontend_and_static": "RECORDED_PASS",
+    "exact_pinned_backend": "BLOCKED_APPROVED_ARTIFACT_UNAVAILABLE",
+    "authenticated_browser": "PENDING_REVIEWER_RUNTIME_ADMISSION",
+    "postgresql_redis": "PENDING_REVIEWER_RUNTIME_ADMISSION",
+    "commercial_acceptance": "NOT_CLAIMED",
+    "all_county_acceptance": "NOT_CLAIMED"
+  },
+  "dependency_pins_unavailable": ["fastapi==0.141.1", "python-multipart==0.0.31", "mypy==1.20.2"],
+  "docker": {
+    "84548": {"frontend": "running_healthy", "backend": "exited_137", "postgres": "running_healthy", "redis": "running", "lifecycle_action_taken": false, "authorized_to_stop": false},
+    "71283": {"frontend": "running_healthy", "backend": "exited_137", "postgres": "running_healthy", "redis": "running", "lifecycle_action_taken": false, "authorized_to_stop": false}
+  },
+  "required_acceptance": ["exact_sha_receipt", "beacon_exception", "luminary_analysis", "lia_authorized_workflows", "beacon_luminary_lia_chain", "permission_enforcement", "tenant_isolation", "financial_fidelity", "reviewer_independent_signoff", "product_a_signoff"]
+}
