@@ -58,6 +58,7 @@ from app.payroll.payment_release import (
     PaymentReleaseReviewDecision,
     PayrollPaymentReleaseService,
 )
+from app.payroll.paystatement import PayrollPayStatementService
 from app.payroll.permissions import PayrollPermission
 from app.payroll.run_finalization import (
     PayrollPopulationEvidence,
@@ -142,6 +143,10 @@ PaymentApprove = Annotated[
 AccountingRead = Annotated[
     AuthorizationContext, Depends(require_permission(PayrollPermission.ACCOUNTING_READ))
 ]
+StatementManage = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(PayrollPermission.STATEMENT_MANAGE)),
+]
 
 
 class RunMemberInput(BaseModel):
@@ -173,6 +178,10 @@ class PaperCheckIssueInput(BaseModel):
     check_number: str = Field(min_length=1, max_length=80)
     issue_date: date
     idempotency_key: str = Field(min_length=1, max_length=255)
+
+
+class PayStatementPrepareInput(BaseModel):
+    employee_id: UUID
 
 
 class PaperCheckMetadata(BaseModel):
@@ -1654,6 +1663,39 @@ async def issue_paper_check(
         "replayed": False,
         "amount": str(value.amount),
         "execution": "not_performed",
+    }
+
+
+@router.post("/runs/{run_id}/pay-statements")
+async def prepare_pay_statement(
+    run_id: UUID,
+    payload: PayStatementPrepareInput,
+    context: StatementManage,
+    session: Session,
+) -> dict[str, object]:
+    """Create and issue one immutable statement without executing payment."""
+    service = PayrollPayStatementService()
+    try:
+        statement = await service.create(
+            session,
+            context=context,
+            run_id=run_id,
+            employee_id=payload.employee_id,
+        )
+        issued = await service.issue(
+            session,
+            context=context,
+            statement_id=statement.id,
+        )
+    except PayrollConflictError as error:
+        raise HTTPException(409, str(error)) from error
+    return {
+        "statement_id": issued.id,
+        "employee_id": issued.employee_id,
+        "pay_period_id": issued.pay_period_id,
+        "lifecycle": issued.lifecycle,
+        "digest": issued.statement_digest,
+        "payment_execution": "not_performed",
     }
 
 

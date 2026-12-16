@@ -51,6 +51,7 @@ OPERATOR_REQUIRED = frozenset(
         "COMPANY_PAYROLL_TAX_RESULT_REVIEW",
         "COMPANY_PAYROLL_PAYMENT_INSTRUCTION_MANAGE",
         "COMPANY_PAYROLL_STATEMENT_READ",
+        "COMPANY_PAYROLL_STATEMENT_MANAGE",
     }
 )
 REVIEWER_REQUIRED = frozenset({"COMPANY_PAYROLL_RUN_REVIEW"})
@@ -1478,6 +1479,24 @@ async def execute_cycle(
         clock=clock,
         ordinal=6,
     )
+
+    for employee_id in plan.employee_ids:
+        prepared = _object(
+            await _success(
+                actors.operator,
+                "POST",
+                f"/api/v1/payroll/operator/runs/{run_id}/pay-statements",
+                body={"employee_id": employee_id},
+            ),
+            "pay statement preparation",
+        )
+        _required(prepared, "lifecycle", "issued", "pay statement preparation")
+        _required(
+            prepared,
+            "payment_execution",
+            "not_performed",
+            "pay statement preparation",
+        )
 
     statements_value = await _success(
         actors.operator,

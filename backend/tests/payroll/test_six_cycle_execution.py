@@ -178,6 +178,18 @@ class Client:
                 "amount": self.state.get("paper_check_amount", "400.00"),
                 "execution": "not_performed",
             }
+        if path.endswith("/pay-statements") and method == "POST":
+            assert json_body is not None
+            return 200, {
+                "statement_id": f"statement-{sequence}-{json_body['employee_id']}",
+                "employee_id": json_body["employee_id"],
+                "pay_period_id": uid(f"period-{sequence}"),
+                "lifecycle": "issued",
+                "digest": digest(
+                    {"sequence": sequence, "employee_id": json_body["employee_id"]}
+                ),
+                "payment_execution": "not_performed",
+            }
         if path == "/api/v1/payroll/pay-statements":
             return 200, [
                 {
