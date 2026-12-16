@@ -994,6 +994,13 @@ class BankAuthorityService:
             if prior is not None
             else (account.opening_balance or Decimal(0))
         )
+        if (
+            persisted_statement.opening_balance is not None
+            and persisted_statement.opening_balance != beginning_balance
+        ):
+            raise AccountingConflict(
+                "Opening balance must equal persisted statement evidence"
+            )
         cleared_total = sum(
             (
                 row.amount if row.direction == "inflow" else -row.amount

@@ -1,4 +1,4 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -21,6 +21,7 @@ from app.accounting.banking_operator import (
     _covered_reconciled_cash,
     _reconciliation_scope_blockers,
     _require_cash_journal_currency,
+    _statement_binding_for_request,
 )
 from app.accounting.banking_schemas import (
     BankImportConfirmRequest,
@@ -838,6 +839,7 @@ def test_reconciliation_preview_blocks_empty_duplicate_and_foreign_scope() -> No
         statement_identity="statement",
         period_start=date(2026, 1, 1),
         period_end=date(2026, 1, 31),
+        beginning_balance=Decimal(0),
         ending_balance=Decimal(0),
         outstanding_total=Decimal(0),
     )
@@ -848,6 +850,7 @@ def test_reconciliation_preview_blocks_empty_duplicate_and_foreign_scope() -> No
         statement_identity="statement",
         period_start=date(2026, 1, 1),
         period_end=date(2026, 1, 31),
+        beginning_balance=Decimal(0),
         ending_balance=Decimal(0),
         outstanding_total=Decimal("5.00"),
     )
@@ -880,9 +883,52 @@ def test_reconciliation_preview_accepts_only_valid_same_statement_binding() -> N
         statement_identity="statement",
         period_start=date(2026, 1, 1),
         period_end=date(2026, 1, 31),
+        beginning_balance=Decimal(0),
         ending_balance=Decimal("100.00"),
         outstanding_total=Decimal(0),
     )
+    wrong_opening = reconciliation_binding(
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 31),
+        opening_balance=Decimal("50.00"),
+        ending_balance=Decimal("100.00"),
+    )
+    blockers = _reconciliation_scope_blockers(
+        (SimpleNamespace(**(selected[0].__dict__ | {"group_key": wrong_opening})),),
+        (transaction_id,),
+        account_currency="USD",
+        statement_identity="statement",
+        period_start=date(2026, 1, 1),
+        period_end=date(2026, 1, 31),
+        beginning_balance=Decimal(0),
+        ending_balance=Decimal("100.00"),
+        outstanding_total=Decimal(0),
+    )
+    assert "STATEMENT_OPENING_BALANCE_MISMATCH" in blockers
+
+
+def test_statement_binding_is_stable_across_reacquisition_time() -> None:
+    first = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="checking.ofx",
+            format="ofx",
+            content=complete_ofx(),
+        )
+    )
+    later = first.model_copy(
+        update={
+            "transactions": tuple(
+                row.model_copy(
+                    update={
+                        "acquired_at": row.acquired_at + timedelta(days=1),
+                        "source_as_of": row.source_as_of + timedelta(days=1),
+                    }
+                )
+                for row in first.transactions
+            )
+        }
+    )
+    assert _statement_binding_for_request(first) == _statement_binding_for_request(later)
 
 
 @pytest.mark.asyncio

@@ -150,8 +150,32 @@ def _validate_statement_provenance(
 
 
 def _statement_binding_for_request(
-    request: BankImportPreviewRequest, preview_digest: str
+    request: BankImportPreviewRequest,
 ) -> str:
+    # Acquisition timestamps prove custody timing but are not statement
+    # semantics. Exact re-acquisition of the same provider evidence must retain
+    # the same persisted binding, while any provenance or row digest change
+    # produces a distinct binding.
+    evidence_digest = _digest(
+        {
+            "statement_identity": request.statement_identity,
+            "period_start": request.period_start.isoformat(),
+            "period_end": request.period_end.isoformat(),
+            "opening_balance": request.opening_balance,
+            "ending_balance": request.ending_balance,
+            "source_evidence": request.source_evidence,
+            "transactions": [
+                {
+                    "source_system": row.source_system,
+                    "external_transaction_id": row.external_transaction_id,
+                    "related_identity": row.related_identity,
+                    "source_version": row.source_version,
+                    "source_digest": row.source_digest,
+                }
+                for row in request.transactions
+            ],
+        }
+    )
     ledger_date_raw = request.source_evidence.get("ledger_balance_as_of")
     ledger_date = (
         date.fromisoformat(str(ledger_date_raw))
@@ -160,7 +184,7 @@ def _statement_binding_for_request(
     )
     return statement_binding_key(
         statement_identity=request.statement_identity,
-        preview_digest=preview_digest,
+        preview_digest=evidence_digest,
         period_start=request.period_start,
         period_end=request.period_end,
         opening_balance=request.opening_balance,
@@ -280,6 +304,7 @@ def _reconciliation_scope_blockers(
     statement_identity: str,
     period_start: date,
     period_end: date,
+    beginning_balance: Decimal,
     ending_balance: Decimal,
     outstanding_total: Decimal,
 ) -> list[str]:
@@ -320,6 +345,11 @@ def _reconciliation_scope_blockers(
             blockers.append("STATEMENT_PERIOD_MISMATCH")
         if statement_evidence.ending_balance != ending_balance:
             blockers.append("STATEMENT_ENDING_BALANCE_MISMATCH")
+        if (
+            statement_evidence.opening_balance is not None
+            and statement_evidence.opening_balance != beginning_balance
+        ):
+            blockers.append("STATEMENT_OPENING_BALANCE_MISMATCH")
     if outstanding_total != 0:
         blockers.append("OUTSTANDING_EVIDENCE_UNAVAILABLE")
     return blockers
@@ -533,9 +563,7 @@ class BankingOperatorService:
             "company_id": str(company_id),
         }
         preview_digest = _digest(payload)
-        expected_statement_binding = _statement_binding_for_request(
-            request, preview_digest
-        )
+        expected_statement_binding = _statement_binding_for_request(request)
         query_identities = {
             identity
             for row in request.transactions
@@ -687,9 +715,7 @@ class BankingOperatorService:
             (row.source_system, row.source_identity): row
             for row in preview.dispositions
         }
-        statement_binding = _statement_binding_for_request(
-            preview_request, preview.preview_digest
-        )
+        statement_binding = _statement_binding_for_request(preview_request)
         for row in request.transactions:
             disposition = by_identity[(row.source_system, row.external_transaction_id)]
             if disposition.disposition in {"conflict", "duplicate", "invalid"}:
@@ -843,6 +869,7 @@ class BankingOperatorService:
             statement_identity=request.statement_identity,
             period_start=request.period_start,
             period_end=request.period_end,
+            beginning_balance=beginning,
             ending_balance=request.ending_balance,
             outstanding_total=outstanding,
         )
