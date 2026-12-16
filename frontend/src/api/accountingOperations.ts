@@ -126,6 +126,54 @@ export interface AccountingDashboard {
   balanced: boolean;
 }
 
+export interface AccountingSourcePopulation {
+  id: string;
+  source_system: string;
+  population_key: string;
+  version: number;
+  as_of: string;
+  record_count: number;
+  manifest_digest: string;
+  evidence_digest: string;
+  status: "sealed" | "superseded" | "withdrawn";
+  created_at: string;
+}
+
+export interface AccountingOperationalException {
+  id: string;
+  population_id: string;
+  exception_identity: string;
+  family: string;
+  classification: string;
+  severity: "information" | "warning" | "blocking";
+  status: "open" | "held" | "recommended" | "resolved" | "rejected";
+  operation_restriction: "none" | "source_identity" | "family" | "period_close";
+  source_identity: string | null;
+  native_identity: string | null;
+  amount: string | null;
+  currency: string | null;
+  description: string;
+  evidence_digest: string;
+  recommendation: string | null;
+  recommendation_digest: string | null;
+  resolution: string | null;
+  resolution_digest: string | null;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AccountingIntelligenceEvidence {
+  contract: "twelvehats.accounting-intelligence-evidence.v1";
+  company_id: string;
+  populations: AccountingSourcePopulation[];
+  exceptions: AccountingOperationalException[];
+  open_exception_count: number;
+  blocking_exception_count: number;
+  restrictions_are_bounded: boolean;
+  limitations: string[];
+}
+
 export const getAccountingDashboard = async () =>
   (await apiClient.get<AccountingDashboard>("/api/v1/accounting/dashboard"))
     .data;
@@ -167,6 +215,69 @@ export const getAccountingJournals = async () =>
 export const getAccountingOperations = async () =>
   (await apiClient.get<AccountingOperation[]>("/api/v1/accounting/operations"))
     .data;
+export const getAccountingSourcePopulations = async () =>
+  (
+    await apiClient.get<AccountingSourcePopulation[]>(
+      "/api/v1/accounting/source-populations",
+    )
+  ).data;
+export const getAccountingOperationalExceptions = async () =>
+  (
+    await apiClient.get<AccountingOperationalException[]>(
+      "/api/v1/accounting/operational-exceptions",
+    )
+  ).data;
+export const getAccountingIntelligenceEvidence = async () =>
+  (
+    await apiClient.get<AccountingIntelligenceEvidence>(
+      "/api/v1/accounting/intelligence-evidence",
+    )
+  ).data;
+export const recommendAccountingException = async ({
+  id,
+  expectedVersion,
+  recommendation,
+  evidenceDigest: digest,
+}: {
+  id: string;
+  expectedVersion: number;
+  recommendation: string;
+  evidenceDigest: string;
+}) =>
+  (
+    await apiClient.post<AccountingOperationalException>(
+      `/api/v1/accounting/operational-exceptions/${id}/recommendation`,
+      {
+        expected_version: expectedVersion,
+        recommendation,
+        evidence_digest: digest,
+      },
+    )
+  ).data;
+export const resolveAccountingException = async ({
+  id,
+  expectedVersion,
+  disposition,
+  resolution,
+  evidenceDigest: digest,
+}: {
+  id: string;
+  expectedVersion: number;
+  disposition: "resolved" | "rejected";
+  resolution: string;
+  evidenceDigest: string;
+}) =>
+  (
+    await apiClient.post<AccountingOperationalException>(
+      `/api/v1/accounting/operational-exceptions/${id}/resolution`,
+      {
+        expected_version: expectedVersion,
+        disposition,
+        resolution,
+        evidence_digest: digest,
+      },
+    )
+  ).data;
 export const createAccountingJournal = async (data: Record<string, unknown>) =>
   (await apiClient.post<AccountingJournal>("/api/v1/accounting/journals", data))
     .data;

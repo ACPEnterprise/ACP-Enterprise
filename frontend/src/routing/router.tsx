@@ -376,6 +376,15 @@ export const appRoutes: RouteObject[] = [
             }),
           },
           {
+            path: "accounting/exceptions",
+            handle: accountingHandle,
+            lazy: async () => ({
+              Component: (
+                await import("../routes/AccountingExceptionsRoute")
+              ).AccountingExceptionsRoute,
+            }),
+          },
+          {
             path: "business-economics",
             handle: businessEconomicsHandle,
             lazy: async () => ({

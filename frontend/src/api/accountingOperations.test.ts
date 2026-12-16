@@ -5,6 +5,11 @@ import {
   createAccountingAccount,
   createAccountingChart,
   createAccountingPeriod,
+  getAccountingIntelligenceEvidence,
+  getAccountingOperationalExceptions,
+  getAccountingSourcePopulations,
+  recommendAccountingException,
+  resolveAccountingException,
 } from "./accountingOperations";
 import { apiClient } from "./client";
 
@@ -16,6 +21,49 @@ describe("accounting setup API", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(apiClient.post).mockResolvedValue({ data: { id: "created" } });
+  });
+
+  it("uses governed source evidence and exception transition endpoints", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: [] });
+    await getAccountingSourcePopulations();
+    await getAccountingOperationalExceptions();
+    await getAccountingIntelligenceEvidence();
+    await recommendAccountingException({
+      id: "exception-1",
+      expectedVersion: 2,
+      recommendation: "Retain on hold pending exact source evidence.",
+      evidenceDigest: "a".repeat(64),
+    });
+    await resolveAccountingException({
+      id: "exception-1",
+      expectedVersion: 3,
+      disposition: "resolved",
+      resolution: "Approved against immutable evidence.",
+      evidenceDigest: "b".repeat(64),
+    });
+
+    expect(apiClient.get).toHaveBeenNthCalledWith(1, "/api/v1/accounting/source-populations");
+    expect(apiClient.get).toHaveBeenNthCalledWith(2, "/api/v1/accounting/operational-exceptions");
+    expect(apiClient.get).toHaveBeenNthCalledWith(3, "/api/v1/accounting/intelligence-evidence");
+    expect(apiClient.post).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/accounting/operational-exceptions/exception-1/recommendation",
+      {
+        expected_version: 2,
+        recommendation: "Retain on hold pending exact source evidence.",
+        evidence_digest: "a".repeat(64),
+      },
+    );
+    expect(apiClient.post).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/accounting/operational-exceptions/exception-1/resolution",
+      {
+        expected_version: 3,
+        disposition: "resolved",
+        resolution: "Approved against immutable evidence.",
+        evidence_digest: "b".repeat(64),
+      },
+    );
   });
 
   it("preserves exact chart and account provenance request shapes", async () => {

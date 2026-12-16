@@ -58,6 +58,7 @@ const links = [
   ["Payroll accounting", "/payroll"],
   ["Financial statements", "/financial-reports"],
   ["Period close", "/accounting/close"],
+  ["Source exceptions", "/accounting/exceptions"],
   ["Beacon provenance", "/audit"],
   ["Luminary findings", "/luminary"],
   ["LIA discrepancy review", "/lia?contextDomain=accounting"],
