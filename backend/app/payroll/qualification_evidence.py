@@ -12,6 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.platform.permissions.authorization import AuthorizationContext
+from app.timekeeping.models import PayPeriod
 
 from .accounting_controls import project_payroll_run_accounting_control
 from .contracts import PayrollConflictError, canonical_digest
@@ -192,7 +193,12 @@ async def project_six_cycle_financial_evidence(
                         tuple(row.employee_id for row in members)
                     ),
                     PayrollTaxDeductionResultRecord.lifecycle == "approved",
-                    PayrollTaxDeductionResultRecord.calculated_at <= cutoff_at,
+                    PayrollTaxDeductionResultRecord.pay_period_id.in_(
+                        select(PayPeriod.id).where(
+                            PayPeriod.company_id == context.company.id,
+                            PayPeriod.payday <= cutoff_at.date(),
+                        )
+                    ),
                 )
             )
         ).all()
