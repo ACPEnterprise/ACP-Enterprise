@@ -1,7 +1,7 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-16T11:30:00-05:00",
+  "last_updated": "2026-12-16T12:05:00-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "mutable": false
@@ -43,9 +43,11 @@
   "active_work": {
     "commercial_onboarding": {
       "required": 10,
-      "completed": 3,
-      "status": "RUNNING",
-      "output": "/tmp/commercial-onboarding-qualification-20261216-current"
+      "completed": 10,
+      "status": "PASS",
+      "serving_sha": "b387240188b3366ffd0c3586bd1cc7738c6dec1f",
+      "output": "/tmp/commercial-onboarding-qualification-20261216-current/aggregate.json",
+      "network_cleanup": "PASS"
     }
   },
   "open_gates": [
