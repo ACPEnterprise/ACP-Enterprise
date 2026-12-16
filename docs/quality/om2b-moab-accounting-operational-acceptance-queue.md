@@ -12,7 +12,7 @@ Date opened: 2026-12-16
   `work/moab-baseline-8b7791d9-20261216`.
 - GitHub's authoritative comparison reports this successor and the consolidated
   baseline as diverged from common ancestor
-  `989e89d08046083067fc345862a124b8ba5557bb`: this successor is 9 commits ahead
+  `989e89d08046083067fc345862a124b8ba5557bb`: this successor is 15 commits ahead
   and 247 commits behind. Direct integration of this lineage is prohibited;
   accepted deltas require selective transplant and requalification on an
   isolated `8b7791d9` successor.
@@ -111,8 +111,9 @@ silently redefined by competing patches.
   or unresolved previews cannot be prepared; stale snapshots fail closed. The
   immutable evidence digest includes cent-normalized ending, book, cleared, and
   outstanding values and requires a lowercase hexadecimal SHA-256 source
-  digest. Posted transaction and bank-ledger currencies must match the selected
-  account.
+  digest. It also binds the statement/account currency even when the statement
+  selects no transactions. Statement evidence, posted transactions, and
+  bank-ledger entries must match the selected account currency.
 - Accounts Payable now exposes authorized vendor and bill readback, ordered
   deterministically and Branch-scoped. The rendered queue supports draft
   submission and independent approval only when the corresponding permission
@@ -138,6 +139,15 @@ silently redefined by competing patches.
   preparation, authority, and router tests plus Ruff and MyPy. The acceptance
   harness and browser workflow hooks pass syntax/compile validation; actual
   authenticated browser execution remains a separate gate.
+- Currency-bound isolated-acceptance successor
+  `12ac1e03e6037119e1c18a848c24ad0c75afdfec` passes 32 focused banking,
+  authority, router, and acceptance-harness tests; 11 rendered Banking tests;
+  Ruff, MyPy, ESLint, script syntax checks; the production frontend build; and
+  the complete frontend regression of 178 files / 838 tests. The harness now
+  refuses non-loopback targets, requires explicit synthetic fixture-mutation
+  authority and the expected company identity, and creates its mode-0600
+  receipt exclusively without overwriting an existing path. These controls do
+  not constitute authenticated rendered or protected All County acceptance.
 - Journal approval requires Finance approval authority; journal posting remains
   a separately permissioned action.
 - `scripts/accounting-operational-acceptance.py` exercises an isolated synthetic
