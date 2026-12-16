@@ -170,8 +170,26 @@ _SUPPORTED_INPUT_KEYS = {
     "state_local_tax_table",
     "tax_table_source_version",
     "tax_table_effective_date",
+    "federal_income_tax",
+    "social_security_employee",
+    "medicare_employee",
 }
 _SUPPORTED_PROTECTED_FIELDS = {"value"}
+_NATIVE_CALCULATION_TAX_KEYS = {
+    "federal_income_tax",
+    "social_security_employee",
+    "medicare_employee",
+}
+_NATIVE_CALCULATION_PROTECTED_FIELDS = {
+    "filing_status",
+    "step_2_checked",
+    "step_3_credits",
+    "step_4a_other_income",
+    "step_4b_deductions",
+    "step_4c_extra_withholding",
+    "social_security_wages_ytd",
+    "medicare_wages_ytd",
+}
 _DEDUCTION_INPUT_KEYS = {
     "deduction_configuration",
     "deduction_tax_treatment",
@@ -657,6 +675,17 @@ async def draft_input(
         raise HTTPException(
             422, "Payroll input key is not supported by this operating contract."
         )
+    if body.authority_key in _NATIVE_CALCULATION_TAX_KEYS and (
+        body.domain != "tax"
+        or body.applicability != "required"
+        or not body.jurisdiction_reference
+        or body.protected_values is None
+        or set(body.protected_values) != _NATIVE_CALCULATION_PROTECTED_FIELDS
+    ):
+        raise HTTPException(
+            422,
+            "Native calculation tax authority requires exact protected election, YTD, jurisdiction, and required applicability fields.",
+        )
     expected_domain = (
         "deduction" if body.authority_key in _DEDUCTION_INPUT_KEYS else "tax"
     )
@@ -664,8 +693,13 @@ async def draft_input(
         raise HTTPException(
             422, "Payroll input key does not match its authoritative domain."
         )
+    allowed_protected_fields = (
+        _NATIVE_CALCULATION_PROTECTED_FIELDS
+        if body.authority_key in _NATIVE_CALCULATION_TAX_KEYS
+        else _SUPPORTED_PROTECTED_FIELDS
+    )
     if body.protected_values and not set(body.protected_values).issubset(
-        _SUPPORTED_PROTECTED_FIELDS
+        allowed_protected_fields
     ):
         raise HTTPException(422, "Protected Payroll input contains unsupported fields.")
     domain = PayrollInputDomain(body.domain)

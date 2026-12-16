@@ -699,11 +699,24 @@ class DisposablePayrollActorProvisioner:
                         "COMPANY_PAYROLL_RUN_READ",
                         "COMPANY_PAYROLL_ACCOUNTING_READ",
                         "COMPANY_PAYROLL_REPORTING_READ",
+                        "COMPANY_PAYROLL_POLICY_MANAGE",
+                        "COMPANY_PAYROLL_COMPENSATION_MANAGE",
+                        "COMPANY_PAYROLL_TAX_AUTHORITY_MANAGE",
                     }
                 ),
             ),
             ("reviewer", REVIEWER_REQUIRED),
-            ("approver", APPROVER_REQUIRED),
+            (
+                "approver",
+                APPROVER_REQUIRED
+                | frozenset(
+                    {
+                        "COMPANY_PAYROLL_POLICY_APPROVE",
+                        "COMPANY_PAYROLL_COMPENSATION_APPROVE",
+                        "COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE",
+                    }
+                ),
+            ),
         )
         created: list[httpx.AsyncClient] = []
         adapters: dict[str, HttpxAuthenticatedPayrollClient] = {}
@@ -784,6 +797,119 @@ class DisposablePayrollActorProvisioner:
                 approver=adapters["approver"],
             )
             actors.validate()
+            operator = actors.operator
+            approver = actors.approver
+
+            async def governed(
+                client: AuthenticatedPayrollClient,
+                method: str,
+                path: str,
+                body: Mapping[str, Any],
+                label: str,
+            ) -> dict[str, Any]:
+                status, response = await client.request(method, path, json_body=body)
+                if status not in {200, 201} or not isinstance(response, dict):
+                    raise ExecutionFailure(
+                        f"synthetic {label} provisioning failed with status {status}"
+                    )
+                return response
+
+            policy = await governed(
+                operator,
+                "POST",
+                "/api/v1/payroll/operator/policy/draft",
+                {
+                    "policy_version": 1,
+                    "effective_start": period_start.isoformat(),
+                    "pay_frequency": "weekly",
+                    "schedule_definition_id": "synthetic.weekly.v1",
+                    "schedule_version": 1,
+                    "regular_earning_categories": ["salary"],
+                    "break_treatment": "synthetic_not_applicable",
+                    "salaried_time_requirement": "not_required",
+                    "pre_finalization_correction_treatment": "append_only_reapproval",
+                    "post_finalization_adjustment_treatment": "append_only_adjustment",
+                    "post_payment_adjustment_treatment": "append_only_adjustment",
+                    "cutoff_rule": "synthetic_period_end",
+                    "required_time_approvals": 1,
+                    "compensation_authority_required": True,
+                    "audit_reason": "Synthetic six-cycle qualification policy",
+                },
+                "policy draft",
+            )
+            policy_id = _uuid(str(policy.get("id")), "policy")
+            await governed(
+                approver,
+                "POST",
+                f"/api/v1/payroll/operator/policy/{policy_id}/approve",
+                {},
+                "policy approval",
+            )
+
+            protected_tax_values = {
+                "filing_status": "single",
+                "step_2_checked": False,
+                "step_3_credits": "0.00",
+                "step_4a_other_income": "0.00",
+                "step_4b_deductions": "0.00",
+                "step_4c_extra_withholding": "0.00",
+                "social_security_wages_ytd": "0.00",
+                "medicare_wages_ytd": "0.00",
+            }
+            for employee_id in employee_ids:
+                compensation = await governed(
+                    operator,
+                    "POST",
+                    f"/api/v1/payroll/setup/employees/{employee_id}/compensations",
+                    {
+                        "effective_start": period_start.isoformat(),
+                        "compensation_type": "salaried",
+                        "salary_amount": "1000.00",
+                        "salary_frequency": "weekly",
+                        "audit_reason": "Synthetic six-cycle qualification compensation",
+                    },
+                    "compensation draft",
+                )
+                compensation_id = _uuid(
+                    str(compensation.get("id")), "compensation authority"
+                )
+                await governed(
+                    approver,
+                    "POST",
+                    f"/api/v1/payroll/setup/compensations/{compensation_id}/approve",
+                    {},
+                    "compensation approval",
+                )
+                for authority_key in (
+                    "federal_income_tax",
+                    "social_security_employee",
+                    "medicare_employee",
+                ):
+                    authority = await governed(
+                        operator,
+                        "POST",
+                        f"/api/v1/payroll/setup/employees/{employee_id}/inputs",
+                        {
+                            "domain": "tax",
+                            "authority_key": authority_key,
+                            "applicability": "required",
+                            "effective_start": period_start.isoformat(),
+                            "jurisdiction_reference": "US-FEDERAL",
+                            "calculation_basis": "federal-2026-synthetic",
+                            "public_parameters": {},
+                            "protected_values": dict(protected_tax_values),
+                            "audit_reason": "Synthetic six-cycle qualification tax authority",
+                        },
+                        "tax authority draft",
+                    )
+                    authority_id = _uuid(str(authority.get("id")), "tax authority")
+                    await governed(
+                        approver,
+                        "POST",
+                        f"/api/v1/payroll/setup/inputs/{authority_id}/approve",
+                        {},
+                        "tax authority approval",
+                    )
             subjects = tuple(payroll_employee_ids) or tuple(employee_ids)
             plans: list[CyclePlan] = []
             for offset in range(6):

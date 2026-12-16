@@ -604,6 +604,12 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
             "COMPANY_PAYROLL_RUN_READ",
             "COMPANY_PAYROLL_ACCOUNTING_READ",
             "COMPANY_PAYROLL_REPORTING_READ",
+            "COMPANY_PAYROLL_POLICY_MANAGE",
+            "COMPANY_PAYROLL_COMPENSATION_MANAGE",
+            "COMPANY_PAYROLL_TAX_AUTHORITY_MANAGE",
+            "COMPANY_PAYROLL_POLICY_APPROVE",
+            "COMPANY_PAYROLL_COMPENSATION_APPROVE",
+            "COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE",
         }
     )
     permission_id_to_code = {
@@ -651,6 +657,20 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
                 201,
                 json={"id": uid(f"pay-period-{payload['period_start']}")},
             )
+        if request.url.path == "/api/v1/payroll/operator/policy/draft":
+            return httpx.Response(200, json={"id": uid("synthetic-policy")})
+        if request.url.path.endswith("/approve"):
+            return httpx.Response(200, json={"lifecycle": "approved"})
+        if request.url.path.endswith("/compensations"):
+            return httpx.Response(201, json={"id": uid(f"comp-{request.url.path}")})
+        if request.url.path.endswith("/inputs"):
+            payload = json.loads(request.content)
+            return httpx.Response(
+                201,
+                json={
+                    "id": uid(f"input-{request.url.path}-{payload['authority_key']}")
+                },
+            )
         return httpx.Response(404, json={})
 
     transport = httpx.MockTransport(handler)
@@ -674,7 +694,7 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
         assert len(set(environment.actor_employee_ids)) == 3
         assert requested_permissions[0] >= OPERATOR_REQUIRED
         assert requested_permissions[1] == REVIEWER_REQUIRED
-        assert requested_permissions[2] == APPROVER_REQUIRED
+        assert requested_permissions[2] >= APPROVER_REQUIRED
         await environment.aclose()
 
 
