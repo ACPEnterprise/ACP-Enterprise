@@ -9,6 +9,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 
+from .bounded_evidence import authoritative_transaction_date
 from .contracts import QboSourceEnvelope
 
 EXACT_BINDING_FAMILIES = frozenset(
@@ -17,6 +18,9 @@ EXACT_BINDING_FAMILIES = frozenset(
 TRANSACTION_CONTRACT_HOLDS = frozenset(
     {"invoice", "payment", "purchase", "deposit", "transfer"}
 )
+EXPECTED_INVOICE_OPEN_BALANCE = Decimal("500584.34")
+EXPECTED_BALANCE_SHEET_AR = Decimal("399782.43")
+EXPECTED_PROVIDER_UNAPPLIED = Decimal("87544.91")
 
 
 def _digest(value: object) -> str:
@@ -40,6 +44,19 @@ def _money(value: object, *, allow_zero: bool = False) -> Decimal:
         or (not allow_zero and amount == 0)
     ):
         raise ValueError("qbo_payment_amount_invalid")
+    return amount
+
+
+def _archive_money(value: object) -> Decimal:
+    if value is None or isinstance(value, bool):
+        raise ValueError("qbo_archive_control_invalid")
+    try:
+        raw = Decimal(str(value))
+        amount = raw.quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError) as error:
+        raise ValueError("qbo_archive_control_invalid") from error
+    if not amount.is_finite() or raw != amount or amount < 0:
+        raise ValueError("qbo_archive_control_invalid")
     return amount
 
 
@@ -101,6 +118,11 @@ def payment_decision_record(
     if unapplied > amount:
         raise ValueError("qbo_payment_unapplied_exceeds_total")
     currency = _currency(payload)
+    transaction_date_field, transaction_date = authoritative_transaction_date(
+        envelope.native_entity_type, payload
+    )
+    if transaction_date > envelope.snapshot.accounting_date_cutoff:
+        raise ValueError("qbo_payment_transaction_date_after_cutoff")
     if _invoice_links(payload):
         return None
     record: dict[str, object] = {
@@ -108,7 +130,8 @@ def payment_decision_record(
         "family": "payment",
         "provider_transaction_id": envelope.native_id,
         "provider_version": envelope.sync_token,
-        "transaction_date": payload.get("TxnDate"),
+        "transaction_date": transaction_date.isoformat(),
+        "transaction_date_field": transaction_date_field,
         "reference": payload.get("PaymentRefNum") or payload.get("DocNumber"),
         "customer": _reference(payload.get("CustomerRef")),
         "deposit_account": _reference(payload.get("DepositToAccountRef")),
@@ -170,6 +193,16 @@ def build_accountant_register(
     expected_unlinked_count: int = 73,
     expected_unlinked_total: Decimal = Decimal("85414.91"),
 ) -> dict[str, object]:
+    invoice_open_balance = _archive_money(invoice_open_balance)
+    balance_sheet_ar = _archive_money(balance_sheet_ar)
+    provider_unapplied_amount = _archive_money(provider_unapplied_amount)
+    expected_unlinked_total = _archive_money(expected_unlinked_total)
+    if (
+        invoice_open_balance != EXPECTED_INVOICE_OPEN_BALANCE
+        or balance_sheet_ar != EXPECTED_BALANCE_SHEET_AR
+        or provider_unapplied_amount != EXPECTED_PROVIDER_UNAPPLIED
+    ):
+        raise ValueError("qbo_archive_control_mismatch")
     payment_identities = [
         envelope.native_id
         for _, envelope in envelopes
