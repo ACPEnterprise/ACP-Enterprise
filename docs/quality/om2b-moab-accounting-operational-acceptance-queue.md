@@ -18,6 +18,11 @@ Date opened: 2026-12-16
   across Accounting, close control, Financial Reports, Banking, Accounts
   Payable, Inventory, QBO source/cutover/migration, API clients, and permission
   boundaries.
+- Complete exact-candidate frontend regression: **180 files / 864 tests
+  passed** under Node `24.22.3` with the configured `America/New_York`
+  operating timezone. A diagnostic UTC-container run correctly produced UTC
+  Dispatch boundaries and was not credited because two existing assertions
+  explicitly require New York local-day boundaries.
 - Node `24.22.3` TypeScript/Vite production build: **PASS**, 2,746 modules
   transformed. The only diagnostic is the known nonfatal ineffective dynamic
   import warning for `AccessAgreementRoute`.
