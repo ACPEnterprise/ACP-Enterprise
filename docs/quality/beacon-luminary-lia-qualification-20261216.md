@@ -63,6 +63,7 @@ Passed:
   contextual/customer-composition files: `251 passed`;
 - Beacon and Luminary test directories excluding the PostgreSQL-backed
   evaluation-history file: `197 passed`;
+- complete configured frontend suite: `177 files / 830 tests passed`;
 - changed-file ESLint for LIA route and voice-intent files;
 - TypeScript project build (`tsc -b`);
 - Vite production build (`2745 modules transformed`);
