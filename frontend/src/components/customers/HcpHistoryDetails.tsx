@@ -337,6 +337,8 @@ export function RecoveredAttachment({
     scopeIdentity,
     sourceId: attachment.source_id,
     viewUrl: attachment.view_url,
+    fileType: attachment.file_type,
+    fileName: attachment.file_name,
     contentSha256: attachment.content_sha256,
     sizeBytes: attachment.size_bytes,
     status: attachment.status,
@@ -355,12 +357,17 @@ export function RecoveredAttachment({
     && typeof expectedSize === "number"
     && Number.isSafeInteger(expectedSize)
     && expectedSize >= 0;
-  const objectUrl = loaded?.version === version ? loaded.objectUrl : null;
+  const mediaType = attachment.file_type?.trim().toLowerCase() ?? "";
+  const image = ["image/jpeg", "image/png", "image/gif", "image/webp"].includes(mediaType);
+  const preview = image || mediaType === "application/pdf";
+  const fileName = (attachment.file_name || attachment.source_id).split(/[\\/]/).pop()?.trim() || "attachment";
+  const objectUrl = validEvidence && loaded?.version === version ? loaded.objectUrl : null;
   const error = !validEvidence || failedVersion === version;
 
   useEffect(() => {
     const node = host.current;
     if (!node || !attachment.view_url) return;
+    if (typeof IntersectionObserver === "undefined") { setVisible(true); return; }
     const observer = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) {
         setVisible(true);
@@ -374,9 +381,10 @@ export function RecoveredAttachment({
   useEffect(() => {
     if (!visible || !attachment.view_url) return;
     if (!validEvidence || typeof expectedDigest !== "string" || typeof expectedSize !== "number") return;
+    const controller = new AbortController();
     let disposed = false;
     let createdObjectUrl: string | null = null;
-    void apiClient.get<Blob>(attachment.view_url, { responseType: "blob" })
+    void apiClient.get<Blob>(attachment.view_url, { responseType: "blob", signal: controller.signal })
       .then(async (response) => {
         const body = response.data;
         if (body.size !== expectedSize || !globalThis.crypto?.subtle) {
@@ -390,7 +398,10 @@ export function RecoveredAttachment({
           throw new Error("Recovered media body does not match source evidence");
         }
         if (disposed) return;
-        createdObjectUrl = URL.createObjectURL(body);
+        const safeType = preview ? mediaType : "application/octet-stream";
+        createdObjectUrl = URL.createObjectURL(
+          body.type === safeType ? body : body.slice(0, body.size, safeType),
+        );
         if (disposed) {
           URL.revokeObjectURL(createdObjectUrl);
           createdObjectUrl = null;
@@ -403,25 +414,38 @@ export function RecoveredAttachment({
       });
     return () => {
       disposed = true;
+      controller.abort();
       if (createdObjectUrl) URL.revokeObjectURL(createdObjectUrl);
     };
   }, [
     attachment.view_url,
     expectedDigest,
     expectedSize,
+    mediaType,
+    preview,
     validEvidence,
     version,
     visible,
   ]);
 
-  const image = attachment.file_type?.startsWith("image/");
+  const download = () => {
+    if (!objectUrl) return;
+    const link = document.createElement("a");
+    link.href = objectUrl;
+    link.download = fileName;
+    link.click();
+  };
   return (
     <div ref={host} className="min-w-0 rounded-lg border border-stroke bg-surface-subtle p-2">
       {objectUrl ? (
-        <a className="block text-action-primary underline" href={objectUrl} target="_blank" rel="noreferrer">
-          {image ? <img className="aspect-[4/3] w-full rounded-md object-cover" src={objectUrl} alt={attachment.file_name ?? "Recovered historical photograph"} /> : <span className="block p-2">Open {attachment.file_name ?? "recovered document"}</span>}
-          <span className="mt-1 block truncate text-xs">{attachment.file_name ?? attachment.source_id}</span>
-        </a>
+        <>
+          {preview && <a className="block text-action-primary underline" href={objectUrl} target="_blank" rel="noreferrer">
+            {image ? <img className="aspect-[4/3] w-full rounded-md object-cover" src={objectUrl} alt={fileName} /> : <span className="block p-2">Open {fileName}</span>}
+          </a>}
+          <button type="button" onClick={download} className="mt-1 min-h-11 w-full truncate text-left text-sm text-action-primary underline">
+            Download {fileName}
+          </button>
+        </>
       ) : error ? (
         <p className="p-2 text-sm text-status-danger">Recovered media could not be opened in this authenticated session.</p>
       ) : (

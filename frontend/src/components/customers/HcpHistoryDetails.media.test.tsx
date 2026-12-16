@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "../../api/client";
@@ -139,5 +139,26 @@ describe("RecoveredAttachment source evidence integrity", () => {
     expect(await screen.findByText(/could not be opened/i)).toBeVisible();
     expect(get).not.toHaveBeenCalled();
     expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it("downloads only the verified body with its own filename and no active preview", async () => {
+    const body = bytes(6, 7, 8);
+    const evidence = await attachment(body, { file_name: "old/report.html", file_type: "text/html" });
+    get.mockResolvedValueOnce({ data: body } as never);
+    vi.mocked(URL.createObjectURL).mockReturnValue("blob:verified");
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      const view = render(<RecoveredAttachment attachment={evidence} scopeIdentity="tenant:customer:job" />);
+      fireEvent.click(await screen.findByRole("button", { name: "Download report.html" }));
+      expect(clicked).toHaveBeenCalledTimes(1);
+      expect(clicked.mock.contexts[0]).toMatchObject({ href: "blob:verified", download: "report.html" });
+      expect(screen.queryByRole("link")).toBeNull();
+      expect(URL.createObjectURL).toHaveBeenCalledWith(expect.objectContaining({ type: "application/octet-stream" }));
+      view.rerender(<RecoveredAttachment attachment={{ ...evidence, body_available: false }} scopeIdentity="tenant:customer:job" />);
+      expect(screen.queryByRole("button")).toBeNull();
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:verified");
+    } finally {
+      clicked.mockRestore();
+    }
   });
 });

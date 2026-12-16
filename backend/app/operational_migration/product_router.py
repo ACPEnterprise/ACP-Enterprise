@@ -6,6 +6,7 @@ import tempfile
 from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Annotated, cast
+from urllib.parse import quote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
@@ -141,12 +142,21 @@ def _immutable_attachment_response(
         finally:
             snapshot.close()
 
+    media_type = str(item.get("file_type") or "").strip().lower()
+    preview = media_type in {
+        "image/jpeg", "image/png", "image/gif", "image/webp", "application/pdf",
+    }
+    filename = str(item.get("file_name") or item.get("source_id") or "attachment")
+    filename = filename.replace(chr(92), "/").split("/")[-1]
+    filename = "".join(char for char in filename if char.isprintable()).strip(" .") or "attachment"
+    disposition = "inline" if preview else "attachment"
     return StreamingResponse(
         content(),
-        media_type=str(item.get("file_type") or "application/octet-stream"),
+        media_type=media_type if preview else "application/octet-stream",
         headers={
             "Cache-Control": "private, no-store",
-            "Content-Disposition": "inline",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f"{disposition}; filename*=UTF-8''{quote(filename, safe='')}",
             "Content-Length": str(size),
         },
     )

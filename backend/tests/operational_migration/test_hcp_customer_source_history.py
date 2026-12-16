@@ -2308,3 +2308,29 @@ def test_directory_matches_contact_channels_and_past_job_location(tmp_path: Path
     assert contact["work_number"] == "7275550144"
     assert "internal_field" not in contact
     assert "notes" not in contact
+
+
+@pytest.mark.parametrize("mime, disposition", [
+    ("text/html", "attachment"), ("image/svg+xml", "attachment"),
+    ("image/jpeg", "inline"), ("application/pdf", "inline"),
+])
+def test_attachment_response_names_exact_body_without_active_inline_content(
+    tmp_path: Path, mime: str, disposition: str,
+) -> None:
+    body = tmp_path / "fixture.bin"
+    body.write_bytes(b"file")
+    response = _immutable_attachment_response({
+        "file_name": "../old/heat pump #2.JPG", "size_bytes": 4, "file_type": mime,
+        "content_sha256": hashlib.sha256(b"file").hexdigest(),
+    }, body)
+    assert response is not None
+    assert response.headers["content-disposition"] == (
+        f"{disposition}; filename*=UTF-8''heat%20pump%20%232.JPG"
+    )
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert response.media_type == (mime if disposition == "inline" else "application/octet-stream")
+
+    async def consume() -> bytes:
+        return b"".join([chunk async for chunk in response.body_iterator])
+
+    assert asyncio.run(consume()) == b"file"
