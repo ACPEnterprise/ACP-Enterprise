@@ -3,13 +3,13 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "3b7ce7da9133e1f60e70cabeaaf29d9f327cd9c6024eb718f1cca1fa46939b2a",
+  "latest_om2_reviewer_receipt_sha256": "4f52a77fcfa75a031afba338a6416315a490337837d91b581e4f06717bc085cf",
   "latest_reviewer_matrix": {
     "criteria": 58,
-    "failed_controls": 6,
-    "partial": 12,
-    "synthetic": 19,
-    "awaiting": 21,
+    "failed_controls": 5,
+    "partial": 13,
+    "synthetic": 20,
+    "awaiting": 20,
     "state": "NOT_COMPLETE_NO_PROTECTED_OR_AUTHENTICATED_ACCEPTANCE_CLAIM"
   },
   "controlling_plan": {
@@ -219,7 +219,7 @@
       "owner": "OM2A",
       "weight": "LIGHT",
       "status": "PUBLISHED_EXACT_INDEPENDENT_SYNTHETIC_PASS_AWAITING_PROTECTED_REVIEW",
-      "candidate": "a438fbddbeecf4f35f3e3e0eb88766cff3592a3c",
+      "candidate": "6b48be073dfb98b8b58c157fc5b9c66f0ffeab94",
       "qualification": "2c298ca4: 42 focused tests passed; 0e45b347: 19 focused parent-graph and custody tests passed; e0a80f2a: 53 focused packet-parent and deterministic propagation tests passed; all Ruff, MyPy and diff checks passed. OM2 Reviewer independently replayed the exact e0a80f2a 417 command, 13 authority negatives, six deterministic hash seeds, valid job-only appointment, six relationship mismatch holds and custody negatives.",
       "dependencies": [
         "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
