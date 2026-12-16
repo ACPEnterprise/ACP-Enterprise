@@ -231,6 +231,7 @@ class EmployeeSafeLiaService:
                 limitations=("Prior assignment context was not silently reused.",),
             )
         answer = _answer_for(projection.assignments, projection.business_date)
+        field_execution_available = context.has_permission(JobPermission.EXECUTE)
         return self._response(
             context=context,
             request=request,
@@ -243,8 +244,14 @@ class EmployeeSafeLiaService:
             navigation=(
                 NavigationSuggestion(
                     label="Open My Day",
-                    internal_path="/my-day",
-                    required_permission="COMPANY_EMPLOYEE_OPERATIONS_OWN_LIA_READ",
+                    internal_path="/technician" if field_execution_available else "",
+                    required_permission=JobPermission.EXECUTE,
+                    available=field_execution_available,
+                    unavailable_reason=(
+                        None
+                        if field_execution_available
+                        else "Field execution access is required to open My Day."
+                    ),
                     action_category="EMPLOYEE_WORKFLOW",
                     entity_type="employee_day",
                     source_identity=EMPLOYEE_DAY_AUTHORITY,
@@ -342,6 +349,7 @@ class EmployeeSafeLiaService:
             + ", ".join(item.replace("_", " ") for item in state.missing_requirements)
             + "."
         )
+        field_execution_available = context.has_permission(JobPermission.EXECUTE)
         return self._response(
             context=context,
             request=request,
@@ -352,8 +360,14 @@ class EmployeeSafeLiaService:
             navigation=(
                 NavigationSuggestion(
                     label="Open assigned Job",
-                    internal_path=f"/jobs/{job_id}",
-                    required_permission=JobPermission.READ,
+                    internal_path=(f"/technician/jobs/{job_id}" if field_execution_available else ""),
+                    required_permission=JobPermission.EXECUTE,
+                    available=field_execution_available,
+                    unavailable_reason=(
+                        None
+                        if field_execution_available
+                        else "Field execution access is required to open the assigned Job workspace."
+                    ),
                     action_category="EMPLOYEE_WORKFLOW",
                     entity_type="job",
                     entity_id=job_id,
@@ -417,7 +431,10 @@ class EmployeeSafeLiaService:
             missing_evidence=tuple(
                 item for evidence_item in evidence for item in evidence_item.limitations
             ),
-            safe_next_action=navigation[0].label
+            safe_next_action=next(
+                (item.label for item in navigation if item.available),
+                None,
+            )
             if navigation
             else "Ask about your own assigned work",
             as_of=max((item.observed_at for item in evidence), default=now),

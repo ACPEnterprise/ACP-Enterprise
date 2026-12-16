@@ -26,7 +26,11 @@ MEMBERSHIP_ID = UUID("30000000-0000-0000-0000-000000000001")
 
 def context(*, mobile: bool = True, permitted: bool = True):
     permission = EmployeeOperationsPermission.OWN_LIA_READ
-    permissions = {permission, JobPermission.READ} if permitted else set()
+    permissions = (
+        {permission, JobPermission.READ, JobPermission.EXECUTE}
+        if permitted
+        else set()
+    )
     return SimpleNamespace(
         user=SimpleNamespace(id=uuid4()),
         company=SimpleNamespace(id=COMPANY_ID, timezone="America/New_York"),
@@ -143,7 +147,34 @@ async def test_allowed_query_is_self_and_active_branch_scoped_with_provenance() 
     assert result.evidence[0].authorization_version == 7
     assert result.evidence[0].period_start == date(2026, 9, 17)
     assert "JOB-100001" in result.answer
+    assert result.navigation[0].internal_path == "/technician"
+    assert result.navigation[0].required_permission == JobPermission.EXECUTE
+    assert result.navigation[0].available is True
     assert day.day.await_args.kwargs["authorized_branch_ids"] == frozenset({BRANCH_ID})
+
+
+@pytest.mark.asyncio
+async def test_employee_day_action_is_unavailable_without_field_execution_permission() -> None:
+    day = AsyncMock()
+    day.day.return_value = projected_day()
+    employee_context = context()
+    employee_context.permission_codes = frozenset(
+        {EmployeeOperationsPermission.OWN_LIA_READ, JobPermission.READ}
+    )
+    employee_context.has_permission = lambda code: code in employee_context.permission_codes
+
+    result = await EmployeeSafeLiaService(day_service=day).ask(
+        AsyncMock(),
+        context=employee_context,
+        request=LiaRequest(question="What's my next job?"),
+    )
+
+    assert result.classification is TruthClassification.KNOWN
+    assert result.navigation[0].internal_path == ""
+    assert result.navigation[0].required_permission == JobPermission.EXECUTE
+    assert result.navigation[0].available is False
+    assert "field execution" in (result.navigation[0].unavailable_reason or "").casefold()
+    assert result.safe_next_action is None
 
 
 @pytest.mark.asyncio
@@ -224,6 +255,8 @@ async def test_assigned_job_context_revalidates_and_returns_safe_provenance() ->
     assert result.evidence[0].authority == "FIELD.JOB.STATE.v1"
     assert result.subject_id == job_id
     assert "work summary" in result.answer
+    assert result.navigation[0].internal_path == f"/technician/jobs/{job_id}"
+    assert result.navigation[0].required_permission == JobPermission.EXECUTE
     field.state.assert_awaited_once()
     day.day.assert_not_awaited()
 
