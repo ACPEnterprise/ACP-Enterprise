@@ -6,6 +6,7 @@ import hashlib
 import json
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from datetime import datetime
 
 DOMAINS = ("customer", "location", "job", "appointment")
 EXCLUDED_DISPOSITIONS = frozenset({"EXCLUDED", "HELD", "QUARANTINED"})
@@ -41,6 +42,8 @@ class HistoricalPopulationReconciliation:
     added_identities: tuple[str, ...]
     duplicate_customer_targets: tuple[tuple[str, tuple[str, ...]], ...]
     merged_customers: tuple[tuple[str, str], ...]
+    unsafe_customer_merges: tuple[tuple[str, str, str], ...]
+    conflicting_duplicate_identities: tuple[str, ...]
     missing_locations: tuple[str, ...]
     orphaned_jobs: tuple[str, ...]
     orphaned_appointments: tuple[str, ...]
@@ -56,9 +59,7 @@ def _validate(snapshot: PopulationSnapshot) -> None:
         raise ValueError("snapshot identity and acquisition time are required")
     if not _is_sha256(snapshot.provenance_digest):
         raise ValueError("snapshot provenance digest is invalid")
-    records_by_key = {
-        f"{row.domain}:{row.source_id}": row for row in snapshot.records
-    }
+    _acquisition_time(snapshot.acquired_at)
     for row in snapshot.records:
         if row.domain not in DOMAINS or not row.source_id:
             raise ValueError("snapshot record identity is invalid")
@@ -69,6 +70,12 @@ def _validate(snapshot: PopulationSnapshot) -> None:
         if any(not _valid_parent_key(parent) for parent in row.parent_source_keys):
             raise ValueError("snapshot record parent identity is invalid")
         _validate_required_parents(row)
+    grouped: dict[str, list[SnapshotRecord]] = defaultdict(list)
+    for row in snapshot.records:
+        grouped[f"{row.domain}:{row.source_id}"].append(row)
+    records_by_key = {
+        key: min(rows, key=_record_sort_key) for key, rows in grouped.items()
+    }
     _validate_relationship_graph(records_by_key)
 
 
@@ -142,14 +149,113 @@ def _record_commitment(snapshot: PopulationSnapshot) -> str:
     ).hexdigest()
 
 
+def _acquisition_time(value: str) -> datetime:
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError("snapshot acquisition time is invalid") from error
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise ValueError("snapshot acquisition time must be timezone-aware")
+    return parsed
+
+
+def _record_sort_key(row: SnapshotRecord) -> str:
+    return json.dumps(
+        {
+            "domain": row.domain,
+            "source_id": row.source_id,
+            "target_id": row.target_id,
+            "parent_source_keys": sorted(row.parent_source_keys),
+            "source_digest": row.source_digest,
+            "admission_disposition": row.admission_disposition,
+            "merged_into_source_id": row.merged_into_source_id,
+        },
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+
+
 def _index(
     snapshot: PopulationSnapshot,
-) -> tuple[dict[str, SnapshotRecord], tuple[str, ...]]:
+) -> tuple[dict[str, SnapshotRecord], tuple[str, ...], tuple[str, ...]]:
     grouped: dict[str, list[SnapshotRecord]] = defaultdict(list)
     for row in snapshot.records:
         grouped[f"{row.domain}:{row.source_id}"].append(row)
     duplicates = tuple(sorted(key for key, rows in grouped.items() if len(rows) > 1))
-    return {key: rows[0] for key, rows in grouped.items()}, duplicates
+    conflicts = tuple(
+        sorted(
+            key
+            for key, rows in grouped.items()
+            if len({_record_sort_key(row) for row in rows}) > 1
+        )
+    )
+    # Canonical selection is used only to keep the aggregate report deterministic;
+    # every conflicting identity remains explicitly held in ``conflicts``.
+    return (
+        {key: min(rows, key=_record_sort_key) for key, rows in grouped.items()},
+        duplicates,
+        conflicts,
+    )
+
+
+def _customer_merges(
+    rows: tuple[SnapshotRecord, ...],
+) -> tuple[tuple[tuple[str, str], ...], tuple[tuple[str, str, str], ...]]:
+    customer_ids = {row.source_id for row in rows if row.domain == "customer"}
+    destinations: dict[str, set[str]] = defaultdict(set)
+    for row in rows:
+        if row.domain == "customer" and row.merged_into_source_id:
+            destinations[row.source_id].add(row.merged_into_source_id)
+
+    cycle_nodes: set[str] = set()
+    for start in destinations:
+        path: list[str] = []
+        positions: dict[str, int] = {}
+        current = start
+        while len(destinations.get(current, ())) == 1:
+            if current in positions:
+                cycle_nodes.update(path[positions[current] :])
+                break
+            positions[current] = len(path)
+            path.append(current)
+            current = next(iter(destinations[current]))
+
+    valid: list[tuple[str, str]] = []
+    unsafe: list[tuple[str, str, str]] = []
+    for source_id, target_ids in sorted(destinations.items()):
+        for target_id in sorted(target_ids):
+            if len(target_ids) > 1:
+                reason = "CONFLICTING_DESTINATION"
+            elif source_id == target_id:
+                reason = "SELF_MERGE"
+            elif source_id in cycle_nodes:
+                reason = "MERGE_CYCLE"
+            elif target_id not in customer_ids:
+                reason = "DESTINATION_MISSING"
+            else:
+                downstream = target_id
+                reason = ""
+                visited = {source_id}
+                while True:
+                    if downstream not in customer_ids:
+                        reason = "DOWNSTREAM_DESTINATION_MISSING"
+                        break
+                    if downstream in visited or downstream in cycle_nodes:
+                        reason = "DOWNSTREAM_MERGE_CYCLE"
+                        break
+                    visited.add(downstream)
+                    downstream_targets = destinations.get(downstream, set())
+                    if len(downstream_targets) > 1:
+                        reason = "DOWNSTREAM_CONFLICTING_DESTINATION"
+                        break
+                    if not downstream_targets:
+                        valid.append((source_id, target_id))
+                        break
+                    downstream = next(iter(downstream_targets))
+                if not reason:
+                    continue
+            unsafe.append((source_id, target_id, reason))
+    return tuple(valid), tuple(unsafe)
 
 
 def reconcile_historical_population(
@@ -157,8 +263,12 @@ def reconcile_historical_population(
 ) -> HistoricalPopulationReconciliation:
     _validate(previous)
     _validate(current)
-    previous_index, previous_duplicates = _index(previous)
-    current_index, current_duplicates = _index(current)
+    previous_time = _acquisition_time(previous.acquired_at)
+    current_time = _acquisition_time(current.acquired_at)
+    if previous_time >= current_time:
+        raise ValueError("snapshot acquisition chronology is invalid")
+    previous_index, previous_duplicates, previous_conflicts = _index(previous)
+    current_index, current_duplicates, current_conflicts = _index(current)
 
     previous_keys = set(previous_index)
     current_keys = set(current_index)
@@ -166,14 +276,12 @@ def reconcile_historical_population(
     added = tuple(sorted(current_keys - previous_keys))
 
     customer_targets: dict[str, set[str]] = defaultdict(set)
-    merged: list[tuple[str, str]] = []
     for row in current.records:
         if row.domain != "customer":
             continue
         if row.target_id:
             customer_targets[row.target_id].add(row.source_id)
-        if row.merged_into_source_id:
-            merged.append((row.source_id, row.merged_into_source_id))
+    merged, unsafe_merges = _customer_merges(current.records)
     duplicate_targets = tuple(
         sorted(
             (target, tuple(sorted(source_ids)))
@@ -241,12 +349,19 @@ def reconcile_historical_population(
         provenance.append("acquired_at_changed")
     provenance.extend(f"previous_duplicate:{key}" for key in previous_duplicates)
     provenance.extend(f"current_duplicate:{key}" for key in current_duplicates)
+    provenance.extend(f"previous_conflict:{key}" for key in previous_conflicts)
+    provenance.extend(f"current_conflict:{key}" for key in current_conflicts)
+    conflicting_duplicates = tuple(
+        sorted(set(previous_conflicts) | set(current_conflicts))
+    )
 
     previous_counts = dict(Counter(row.domain for row in previous.records))
     current_counts = dict(Counter(row.domain for row in current.records))
     evidence = {
         "previous_snapshot_id": previous.snapshot_id,
         "current_snapshot_id": current.snapshot_id,
+        "previous_acquired_at": previous.acquired_at,
+        "current_acquired_at": current.acquired_at,
         "previous_provenance_digest": previous.provenance_digest,
         "current_provenance_digest": current.provenance_digest,
         "previous_record_commitment": _record_commitment(previous),
@@ -256,7 +371,9 @@ def reconcile_historical_population(
         "missing_identities": missing,
         "added_identities": added,
         "duplicate_customer_targets": duplicate_targets,
-        "merged_customers": sorted(merged),
+        "merged_customers": merged,
+        "unsafe_customer_merges": unsafe_merges,
+        "conflicting_duplicate_identities": conflicting_duplicates,
         "missing_locations": missing_locations,
         "orphaned_jobs": orphaned_jobs,
         "orphaned_appointments": orphaned_appointments,
@@ -275,7 +392,9 @@ def reconcile_historical_population(
         missing,
         added,
         duplicate_targets,
-        tuple(sorted(merged)),
+        merged,
+        unsafe_merges,
+        conflicting_duplicates,
         missing_locations,
         orphaned_jobs,
         orphaned_appointments,

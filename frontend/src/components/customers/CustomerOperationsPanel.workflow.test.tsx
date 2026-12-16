@@ -45,6 +45,7 @@ describe("CustomerOperationsPanel office workflow", () => {
       accepted_as_acp_accounting: false,
       mutation_authority: "none",
       source_customer_id: "source-customer-1",
+      customer_note: { content: "Current customer-level note", source_customer_id: "source-customer-1", source_manifest_sha256: "a".repeat(64), source_cutoff: null, authority: "HCP_SOURCE_BACKED_CUSTOMER_NOTE" },
       source_manifest_sha256: "digest",
       counts: { locations: 1, jobs: 1, appointments: 2, estimates: 1, invoices: 1, payments: 1, refunds: 1 },
       locations: [],
@@ -59,6 +60,11 @@ describe("CustomerOperationsPanel office workflow", () => {
 
     render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
     expect(screen.getByText("Audit & evidence")).toBeInTheDocument();
+    expect(screen.getByText("Current customer-level note")).toBeInTheDocument();
+    expect(screen.getByText(/Source-backed Customer note/)).toBeInTheDocument();
+    expect(screen.getByText(/Original source Customer ID:/)).toBeInTheDocument();
+    expect(screen.getByText(/Source manifest:/)).toBeInTheDocument();
+    expect(screen.getByText(/Source cutoff unavailable/)).toBeInTheDocument();
     expect(screen.getAllByText("Source status: Void").length).toBeGreaterThan(0);
     expect(screen.getByText("Historical source due: $100.00")).toBeInTheDocument();
     expect(screen.getByText(/Collectible balance: Not collectible — void/)).toBeInTheDocument();

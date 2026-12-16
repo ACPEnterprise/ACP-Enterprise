@@ -88,6 +88,7 @@ describe("HistoricalCustomerSearch", () => {
       isError: false,
       data: sourceId ? {
         source_customer_id: sourceId,
+        customer_note: { content: "Customer-level access instructions", source_customer_id: sourceId, source_manifest_sha256: "a".repeat(64), source_cutoff: "2026-08-31T23:59:59Z", authority: "HCP_SOURCE_BACKED_CUSTOMER_NOTE" },
         source_manifest_sha256: "a".repeat(64),
         counts: { locations: 1, jobs: 4, appointments: 3, estimates: 2, invoices: 2, payments: 1, refunds: 0 },
         locations: [{ source_id: "location-1", address: "123 Main St", address_line_2: "Suite 100", city: "Clearwater", state: "FL", postal_code: "33755" }],
@@ -121,6 +122,12 @@ describe("HistoricalCustomerSearch", () => {
 
     const journey = screen.getByRole("region", { name: "Historical customer journey" });
     expect(within(journey).getByText("SOURCE BACKED")).toBeVisible();
+    expect(within(journey).getByRole("heading", { name: "Customer note" })).toBeVisible();
+    expect(within(journey).getByText("Customer-level access instructions")).toBeVisible();
+    expect(within(journey).getByText(/Source-backed Customer note/)).toBeVisible();
+    expect(within(journey).getByText(/Original source Customer ID:/)).toBeVisible();
+    expect(within(journey).getByText(/Source manifest:/)).toBeVisible();
+    expect(within(journey).getByText(/Source cutoff: 2026-08-31T23:59:59Z/)).toBeVisible();
     expect(within(journey).getByText(/Available source-backed history/)).toBeVisible();
     expect(within(journey).queryByText(/Complete source-backed history/)).not.toBeInTheDocument();
     expect(within(journey).getByText("123 Main St")).toBeVisible();

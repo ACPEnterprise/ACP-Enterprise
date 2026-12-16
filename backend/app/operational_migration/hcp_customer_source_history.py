@@ -388,6 +388,34 @@ def _validate_source_page_integrity(root: Path, *, require_seal: bool = False) -
     _validate_current_pages(root, current)
 
 
+def _source_cutoff(
+    root: Path, manifest: Mapping[str, Any]
+) -> str | None:
+    """Return the cutoff from the manifest that actually seals source pages."""
+    expected_collection = manifest.get("collection_manifest_sha256")
+    if expected_collection is not None:
+        collection_path = root / "collection-manifest.json"
+        if (
+            not _valid_sha256(expected_collection)
+            or not collection_path.is_file()
+            or _file_sha256(collection_path) != expected_collection
+        ):
+            raise HcpCustomerSourceHistoryError("source_collection_manifest_mismatch")
+        collection = json.loads(collection_path.read_bytes())
+        cutoff = (
+            collection.get("acquisition_completed_at")
+            if isinstance(collection, Mapping)
+            else None
+        )
+        return cutoff.strip() if isinstance(cutoff, str) and cutoff.strip() else None
+
+    for key in ("completed_at", "acquisition_cutoff", "acquired_at", "generated_at"):
+        cutoff = manifest.get(key)
+        if isinstance(cutoff, str) and cutoff.strip():
+            return cutoff.strip()
+    return None
+
+
 def _custody_artifacts(root: Path) -> dict[str, Mapping[str, Any]]:
     result: dict[str, Mapping[str, Any]] = {}
     for name in (
@@ -1422,6 +1450,22 @@ def project_customer_source_history(
     if len(customer_rows) != 1:
         raise HcpCustomerSourceHistoryError("exact_source_customer_unavailable")
     customer = customer_rows[0]
+    raw_customer_note = customer.get("notes")
+    source_cutoff = _source_cutoff(root, manifest)
+    customer_note = (
+        {
+            "content": raw_customer_note,
+            "source_customer_id": source_customer_id,
+            "source_manifest_sha256": manifest_sha256,
+            "source_cutoff": source_cutoff,
+            "authority": "HCP_SOURCE_BACKED_CUSTOMER_NOTE",
+        }
+        if customer.get("_history_disposition")
+        != "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"
+        and isinstance(raw_customer_note, str)
+        and raw_customer_note.strip()
+        else None
+    )
     # Custody bodies can be removed or quarantined independently of the sealed
     # source package. Never reuse their prior availability from the source cache.
     indexed_jobs = {
@@ -1706,6 +1750,7 @@ def project_customer_source_history(
         "accepted_as_acp_accounting": False,
         "mutation_authority": "none",
         "source_customer_id": source_customer_id,
+        "customer_note": customer_note,
         "customer_evidence_disposition": customer.get(
             "_history_disposition", "EXACT_SOURCE_CUSTOMER_PAYLOAD"
         ),

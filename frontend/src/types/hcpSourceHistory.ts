@@ -14,6 +14,13 @@ export type HcpCustomerSourceHistory = {
   accepted_as_acp_accounting: false;
   mutation_authority: "none";
   source_customer_id: string;
+  customer_note?: {
+    content: string;
+    source_customer_id: string;
+    source_manifest_sha256: string;
+    source_cutoff: string | null;
+    authority: "HCP_SOURCE_BACKED_CUSTOMER_NOTE";
+  } | null;
   customer_evidence_disposition?: "EXACT_SOURCE_CUSTOMER_PAYLOAD" | "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE";
   customer_reference_domains?: string[];
   earlier_history_substituted?: false;

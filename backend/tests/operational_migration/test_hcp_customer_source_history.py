@@ -37,6 +37,7 @@ def _source(root: Path) -> Path:
                 "id": "customer-1",
                 "display_name": "Richard Example",
                 "email": "richard@example.test",
+                "notes": "Customer-level access instructions",
                 "addresses": [
                     {
                         "id": "location-1",
@@ -132,7 +133,9 @@ def _source(root: Path) -> Path:
     return root
 
 
-def _seal_collection_pages(root: Path) -> None:
+def _seal_collection_pages(
+    root: Path, *, acquisition_completed_at: str | None = None
+) -> None:
     collections = {}
     for family in ("customers", "jobs", "estimates", "invoices"):
         pages = sorted((root / "raw" / family).glob("*.json"))
@@ -146,7 +149,18 @@ def _seal_collection_pages(root: Path) -> None:
             ],
         }
     collection = root / "collection-manifest.json"
-    collection.write_text(json.dumps({"collections": collections}))
+    collection.write_text(
+        json.dumps(
+            {
+                "collections": collections,
+                **(
+                    {"acquisition_completed_at": acquisition_completed_at}
+                    if acquisition_completed_at is not None
+                    else {}
+                ),
+            }
+        )
+    )
     package = root / "acquisition-package-manifest.json"
     value = json.loads(package.read_text())
     value["collection_manifest_sha256"] = hashlib.sha256(
@@ -454,9 +468,44 @@ def test_projects_incomplete_job_facts_and_recovered_attachments_as_history(
     assert job["service_date"] == "2026-05-20T12:00:00Z"
     assert job["description"] == "Historical leak repair"
     assert job["notes"][0]["content"] == "Technician note"
+    assert result["customer_note"] == {
+        "content": "Customer-level access instructions",
+        "source_customer_id": "customer-1",
+        "source_manifest_sha256": result["source_manifest_sha256"],
+        "source_cutoff": None,
+        "authority": "HCP_SOURCE_BACKED_CUSTOMER_NOTE",
+    }
     assert job["assigned_employee_source_ids"] == ["employee-1"]
     assert result["counts"]["appointments"] == 1
     assert job["attachments"][0]["body_available"] is True
+
+
+def test_does_not_substitute_missing_or_earlier_customer_note(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    customers_path = root / "raw" / "customers" / "page-0001.json"
+    page = json.loads(customers_path.read_text())
+    page["customers"][0]["notes"] = "   "
+    customers_path.write_text(json.dumps(page))
+
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+
+    assert result["customer_note"] is None
+
+
+def test_customer_note_uses_digest_bound_collection_cutoff(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    _seal_collection_pages(
+        root, acquisition_completed_at="2026-08-31T23:59:59Z"
+    )
+    _bind_company(root)
+
+    result = project_customer_source_history(
+        root,
+        source_customer_id="customer-1",
+        expected_company_id="company-1",
+    )
+
+    assert result["customer_note"]["source_cutoff"] == "2026-08-31T23:59:59Z"
 
 
 def test_searches_historical_customer_and_location_without_native_identity(

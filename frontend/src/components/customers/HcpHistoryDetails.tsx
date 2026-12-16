@@ -355,6 +355,14 @@ export function HcpHistoryDetails({
         </div>
       )}
 
+      {history.customer_note && (
+        <section aria-label="Source-backed customer note" className="mt-4 rounded-lg border border-stroke bg-surface p-3">
+          <h5 className="font-medium">Customer note</h5>
+          <p className="mt-1 whitespace-pre-wrap text-sm">{history.customer_note.content}</p>
+          <p className="mt-1 text-xs text-content-muted">Source-backed Customer note · {history.customer_note.authority} · Original source Customer ID: {history.customer_note.source_customer_id} · Source manifest: {history.customer_note.source_manifest_sha256}{history.customer_note.source_cutoff ? ` · Source cutoff: ${history.customer_note.source_cutoff}` : " · Source cutoff unavailable"}</p>
+        </section>
+      )}
+
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
         <div><dt className="text-content-muted">Locations</dt><dd className="font-semibold">{history.counts.locations}</dd></div>
         <div><dt className="text-content-muted">Jobs</dt><dd className="font-semibold">{history.counts.jobs}</dd></div>

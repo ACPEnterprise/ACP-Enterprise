@@ -188,3 +188,115 @@ def test_job_customer_must_match_location_customer() -> None:
         assert "customer parents conflict" in str(error)
     else:
         raise AssertionError("conflicting job parent was accepted")
+
+
+def test_acquisition_times_are_bound_and_chronological() -> None:
+    records = (row("customer", "c-1"),)
+    baseline = reconcile_historical_population(
+        PopulationSnapshot("old", "2026-11-25T00:00:00-05:00", "1" * 64, records),
+        PopulationSnapshot("new", "2026-11-27T00:00:00-05:00", "2" * 64, records),
+    )
+    changed_time = reconcile_historical_population(
+        PopulationSnapshot("old", "2026-11-24T23:59:59-05:00", "1" * 64, records),
+        PopulationSnapshot("new", "2026-11-27T00:00:00-05:00", "2" * 64, records),
+    )
+    assert changed_time.digest != baseline.digest
+
+    invalid_pairs = (
+        ("not-a-time", "2026-11-27T00:00:00Z"),
+        ("2026-11-25T00:00:00", "2026-11-27T00:00:00Z"),
+        ("2026-11-27T00:00:00Z", "2026-11-27T00:00:00Z"),
+        ("2026-11-28T00:00:00Z", "2026-11-27T00:00:00Z"),
+    )
+    for previous_time, current_time in invalid_pairs:
+        try:
+            reconcile_historical_population(
+                PopulationSnapshot("old", previous_time, "1" * 64, records),
+                PopulationSnapshot("new", current_time, "2" * 64, records),
+            )
+        except ValueError as error:
+            assert "acquisition" in str(error)
+        else:
+            raise AssertionError(f"invalid chronology accepted: {previous_time}")
+
+
+def test_conflicting_duplicate_targets_are_order_independent_and_held() -> None:
+    previous = snapshot("25", (row("customer", "c-1", target="native-old"),), "1" * 64)
+    first = row("customer", "c-1", target="native-a")
+    second = row("customer", "c-1", target="native-b")
+    forward = reconcile_historical_population(
+        previous, snapshot("27", (first, second), "2" * 64)
+    )
+    reverse = reconcile_historical_population(
+        previous, snapshot("27", (second, first), "2" * 64)
+    )
+
+    assert forward == reverse
+    assert forward.conflicting_duplicate_identities == ("customer:c-1",)
+    assert "current_conflict:customer:c-1" in forward.provenance_differences
+
+
+def test_unsafe_merge_edges_are_separate_from_valid_merges() -> None:
+    records = (
+        row("customer", "a", merged_into="b"),
+        row("customer", "b", merged_into="a"),
+        row("customer", "self", merged_into="self"),
+        row("customer", "missing", merged_into="absent"),
+        row("customer", "conflict", merged_into="d"),
+        row("customer", "conflict", merged_into="e"),
+        row("customer", "d"),
+        row("customer", "e"),
+        row("customer", "valid", merged_into="d"),
+    )
+    result = reconcile_historical_population(
+        snapshot("25", (), "1" * 64), snapshot("27", records, "2" * 64)
+    )
+
+    assert result.merged_customers == (("valid", "d"),)
+    assert result.unsafe_customer_merges == (
+        ("a", "b", "MERGE_CYCLE"),
+        ("b", "a", "MERGE_CYCLE"),
+        ("conflict", "d", "CONFLICTING_DESTINATION"),
+        ("conflict", "e", "CONFLICTING_DESTINATION"),
+        ("missing", "absent", "DESTINATION_MISSING"),
+        ("self", "self", "SELF_MERGE"),
+    )
+    assert result.conflicting_duplicate_identities == ("customer:conflict",)
+
+
+def test_merge_requires_an_unambiguous_terminal_successor() -> None:
+    records = (
+        row("customer", "cycle-inbound", merged_into="cycle-a"),
+        row("customer", "cycle-a", merged_into="cycle-b"),
+        row("customer", "cycle-b", merged_into="cycle-a"),
+        row("customer", "missing-inbound", merged_into="missing-hop"),
+        row("customer", "missing-hop", merged_into="absent"),
+        row("customer", "conflict-inbound", merged_into="conflict-hop"),
+        row("customer", "conflict-hop", merged_into="terminal-a"),
+        row("customer", "conflict-hop", merged_into="terminal-b"),
+        row("customer", "terminal-a"),
+        row("customer", "terminal-b"),
+        row("customer", "valid-inbound", merged_into="valid-hop"),
+        row("customer", "valid-hop", merged_into="terminal-a"),
+    )
+    result = reconcile_historical_population(
+        snapshot("25", (), "1" * 64), snapshot("27", records, "2" * 64)
+    )
+
+    assert ("valid-inbound", "valid-hop") in result.merged_customers
+    assert ("valid-hop", "terminal-a") in result.merged_customers
+    assert (
+        "cycle-inbound",
+        "cycle-a",
+        "DOWNSTREAM_MERGE_CYCLE",
+    ) in result.unsafe_customer_merges
+    assert (
+        "missing-inbound",
+        "missing-hop",
+        "DOWNSTREAM_DESTINATION_MISSING",
+    ) in result.unsafe_customer_merges
+    assert (
+        "conflict-inbound",
+        "conflict-hop",
+        "DOWNSTREAM_CONFLICTING_DESTINATION",
+    ) in result.unsafe_customer_merges
