@@ -63,7 +63,7 @@ const response = (): LiaResponse => ({
   response_mode: "NORMAL",
   evidence: [],
   limitations: [],
-  navigation: [{ label: "Open Scheduling", internal_path: "/scheduling" }],
+  navigation: [{ label: "Open Scheduling", internal_path: "/scheduling", required_permission: "COMPANY_SCHEDULING_READ" }],
   proposals: [],
   completeness: "COMPLETE_FOR_AUTHORIZED_ADAPTERS",
   freshness: "CURRENT_QUERY",

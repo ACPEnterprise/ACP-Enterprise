@@ -16,8 +16,16 @@ describe("LIA voice intent safety", () => {
 
   it("navigates only through a matching server-authorized destination", () => {
     const navigation = [
-      { label: "Open Payroll", internal_path: "/payroll" },
-      { label: "Open Workforce", internal_path: "/employees" },
+      {
+        label: "Open Payroll",
+        internal_path: "/payroll",
+        required_permission: "COMPANY_PAYROLL_READ",
+      },
+      {
+        label: "Open Workforce",
+        internal_path: "/employees",
+        required_permission: "COMPANY_WORKFORCE_READ",
+      },
     ];
     expect(matchingAuthorizedNavigation("Open Payroll", navigation)).toEqual(
       navigation[0],
@@ -25,11 +33,21 @@ describe("LIA voice intent safety", () => {
     expect(matchingAuthorizedNavigation("Open Dispatch", navigation)).toBeUndefined();
     expect(
       matchingAuthorizedNavigation("Open Payroll", [
-        { label: "Open Payroll", internal_path: "", available: false },
+        {
+          label: "Open Payroll",
+          internal_path: "",
+          required_permission: "COMPANY_PAYROLL_READ",
+          available: false,
+        },
       ]),
     ).toBeUndefined();
     expect(
       matchingAuthorizedNavigation("Move this appointment", navigation),
+    ).toBeUndefined();
+    expect(
+      matchingAuthorizedNavigation("Open Payroll", [
+        { label: "Open Payroll", internal_path: "/payroll" },
+      ]),
     ).toBeUndefined();
   });
 
