@@ -232,7 +232,7 @@ async def test_action_intent_is_refused_and_navigable_without_mutation() -> None
     retrieval = AsyncMock(spec=GovernedRetrievalService)
     result = await LiaService(retrieval=retrieval).ask(
         AsyncMock(),
-        context=_context(),
+        context=_context("COMPANY_SCHEDULING_READ"),
         request=LiaRequest(
             question="Move this job to tomorrow",
             context=LiaContext(domain="jobs", entity_id=uuid4()),
