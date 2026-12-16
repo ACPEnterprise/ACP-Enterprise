@@ -48,12 +48,29 @@ function formatAmount(value: string, currency: string): string {
   if (!/^-?(?:0|[1-9]\d{0,15})\.\d{2}$/.test(value) || value === "-0.00") {
     return "Unavailable";
   }
+  let formatter: Intl.NumberFormat;
+  try {
+    formatter = new Intl.NumberFormat("en-US", { style: "currency", currency });
+  } catch {
+    return "Unavailable";
+  }
+  const options = formatter.resolvedOptions();
+  if (options.minimumFractionDigits !== 2 || options.maximumFractionDigits !== 2) {
+    return "Unavailable";
+  }
   const negative = value.startsWith("-");
   const [integer, fraction] = (negative ? value.slice(1) : value).split(".");
   const grouped = BigInt(integer).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const parts = new Intl.NumberFormat("en-US", { style: "currency", currency }).formatToParts(negative ? -0 : 0);
+  const parts = formatter.formatToParts(negative ? -0 : 0);
   const integerIndex = parts.findIndex((part) => part.type === "integer");
+  const decimalIndex = parts.findIndex((part) => part.type === "decimal");
   const fractionIndex = parts.findIndex((part) => part.type === "fraction");
+  if (
+    integerIndex < 0 || decimalIndex !== integerIndex + 1 || fractionIndex !== decimalIndex + 1 ||
+    parts[fractionIndex]?.value.length !== 2 || parts.filter((part) => part.type === "currency").length !== 1
+  ) {
+    return "Unavailable";
+  }
   const prefix = parts.slice(0, integerIndex).map((part) => part.value).join("");
   const suffix = parts.slice(fractionIndex + 1).map((part) => part.value).join("");
   return `${prefix}${grouped}.${fraction}${suffix}`;

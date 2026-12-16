@@ -16,6 +16,7 @@ function renderFinancialReports(initialEntry = "/financial-reports") {
 let allowed = false;
 let reportRows: Array<Record<string, string>> = [];
 let reportErrorStatus: number | null = null;
+let reportCurrency = "USD";
 vi.mock("../auth", () => ({
   useHasPermission: () => allowed,
   useAuth: () => ({
@@ -39,7 +40,7 @@ vi.mock("../hooks/useFinancialReporting", () => ({
             manifest: {
               report_name: "trial_balance",
               definition_version: "acc-rpt-1.0",
-              currency: "USD",
+              currency: reportCurrency,
               accounting_basis: "accrual",
               ledger_cutoff: "a".repeat(64),
               checksum: "b".repeat(64),
@@ -109,17 +110,18 @@ describe("FinancialReportsRoute", () => {
   beforeEach(() => {
     allowed = false;
     reportErrorStatus = null;
+    reportCurrency = "USD";
     reportRows = [
       {
         account_id: "account-1",
         code: "1100",
         name: "Accounts Receivable",
         classification: "asset",
-        beginning_balance: "125.5",
-        debits: "20",
-        credits: "5",
-        ending_balance: "140.5",
-        display_balance: "140.5",
+        beginning_balance: "125.50",
+        debits: "20.00",
+        credits: "5.00",
+        ending_balance: "140.50",
+        display_balance: "140.50",
       },
     ];
   });
@@ -165,6 +167,32 @@ describe("FinancialReportsRoute", () => {
       screen.getByRole("link", { name: "Open Cash Flow" }),
     ).toHaveAttribute("href", "/accounting/banking?section=cash-flow");
   });
+
+  it("renders supported two-decimal currencies with one exact affix", () => {
+    allowed = true;
+    reportCurrency = "EUR";
+    renderFinancialReports();
+    expect(screen.getByText("€125.50")).toBeVisible();
+    expect(screen.queryByText(/€125\.50€/)).not.toBeInTheDocument();
+  });
+
+  it.each(["JPY", "BHD"])(
+    "fails closed for %s because the native currency is not fixed-cent",
+    (currency) => {
+      allowed = true;
+      reportCurrency = currency;
+      reportRows[0] = {
+        ...reportRows[0],
+        beginning_balance: "40.00",
+        debits: "40.00",
+        credits: "40.00",
+        ending_balance: "40.00",
+      };
+      renderFinancialReports();
+      expect(screen.getAllByText("Unavailable").length).toBeGreaterThan(0);
+      expect(screen.queryByText(/40\.00|¥40/)).not.toBeInTheDocument();
+    },
+  );
 
   it("rejects reversed report periods before changing the authoritative request", () => {
     allowed = true;

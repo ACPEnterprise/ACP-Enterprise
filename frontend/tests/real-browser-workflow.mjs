@@ -372,9 +372,23 @@ try {
             const negative = raw.startsWith('-');
             const [integer, fraction] = (negative ? raw.slice(1) : raw).split('.');
             const grouped = BigInt(integer).toString().replace(/\\B(?=(\\d{3})+(?!\\d))/g, ',');
-            const parts = new Intl.NumberFormat('en-US', { style: 'currency', currency }).formatToParts(negative ? -0 : 0);
+            let formatter;
+            try {
+              formatter = new Intl.NumberFormat('en-US', { style: 'currency', currency });
+            } catch {
+              throw new Error('financial report currency is invalid');
+            }
+            const options = formatter.resolvedOptions();
+            if (options.minimumFractionDigits !== 2 || options.maximumFractionDigits !== 2) {
+              throw new Error('financial report currency is unsupported by fixed-cent reporting');
+            }
+            const parts = formatter.formatToParts(negative ? -0 : 0);
             const integerIndex = parts.findIndex((part) => part.type === 'integer');
+            const decimalIndex = parts.findIndex((part) => part.type === 'decimal');
             const fractionIndex = parts.findIndex((part) => part.type === 'fraction');
+            if (integerIndex < 0 || decimalIndex !== integerIndex + 1 || fractionIndex !== decimalIndex + 1 || parts[fractionIndex]?.value.length !== 2 || parts.filter((part) => part.type === 'currency').length !== 1) {
+              throw new Error('financial report currency affix contract is invalid');
+            }
             return parts.slice(0, integerIndex).map((part) => part.value).join('') + grouped + '.' + fraction + parts.slice(fractionIndex + 1).map((part) => part.value).join('');
           };
           const requireVisibleTextContributors = (element) => {

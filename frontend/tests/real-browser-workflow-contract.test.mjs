@@ -231,6 +231,34 @@ test("Numeric(18,2) formatting preserves cents beyond Number safe integer", () =
     "$9,007,199,254,740,992.01",
   );
   assert.equal(formatExactFinancialAmount("-125.25", "USD"), "-$125.25");
+  assert.equal(formatExactFinancialAmount("1234.56", "EUR"), "€1,234.56");
+  for (const currency of ["JPY", "BHD"]) {
+    assert.throws(
+      () => formatExactFinancialAmount("40.00", currency),
+      /unsupported by fixed-cent reporting/,
+    );
+  }
+  assert.throws(
+    () => requireVisibleFinancialValue(
+      { raw: "40.00", text: "$40.00$", visible: true },
+      "USD",
+    ),
+    /raw amount and currency/,
+  );
+  assert.throws(
+    () => requireVisibleFinancialValue(
+      { raw: "40.00", text: "40.00€", visible: true },
+      "EUR",
+    ),
+    /raw amount and currency/,
+  );
+  assert.throws(
+    () => requireVisibleFinancialValue(
+      { raw: "40.00", text: "¥40.00¥0", visible: true },
+      "JPY",
+    ),
+    /unsupported by fixed-cent reporting/,
+  );
   for (const invalid of ["", " 1.00", "1", "1.0", "01.00", "+1.00", "1e2", "-0.00", "10000000000000000.00"]) {
     assert.throws(
       () => requireCanonicalFinancialDecimal(invalid),
