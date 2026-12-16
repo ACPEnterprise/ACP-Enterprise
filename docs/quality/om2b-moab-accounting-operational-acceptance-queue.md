@@ -4,9 +4,8 @@ Date opened: 2026-12-16
 
 ## Candidate boundary
 
-- Frozen application baseline: `989e89d08046083067fc345862a124b8ba5557bb`.
-- Frozen review packet: `28a1abe7c5b715812d19d71538155fe6e7d237bf`.
-- Successor branch: `work/om2b-moab-accounting-operational-acceptance-01`.
+- Authoritative application baseline: `8b7791d9c5ff7237423b3c242d7982e25e2e3062`.
+- Successor branch: `work/om2b-moab-accounting-8b7791d9-compat-01`.
 - Environment: isolated non-production qualification only.
 - External mutation authority: none. QBO writes, bank activation, financial
   posting outside the disposable runtime, money movement, and deployment are
@@ -25,7 +24,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 2 | Native GL and financial statements | The synthetic authenticated API harness posts a journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance | Authenticated rendered browser qualification and independent reviewer reproduction | IN PROGRESS |
 | 2A | Financial-report evidence integrity | Independent synthetic projection review reproduced a ledger-cutoff collision when monetary values change without line identity/version/digest changes; malformed source digests, inconsistent per-line journal headers, and automated-source replay are not yet fully rejected | Bind economic values, account/scope and provenance into the evidence checksum; validate every projected header/digest; prove replay prevention while retaining explicitly authorized reversal/split semantics | BLOCKED — consolidated baseline and single implementation owner required |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
-| 4 | Accounts payable | Repeatable authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, aging, vendor-credit application, and separately authorized synthetic disbursement-evidence application with zero external money movement; operator UI exposes the bill queue and governed create/submit/approve workflow | Rendered browser receipt and operator controls for credit and synthetic disbursement evidence (never payment release) | IN PROGRESS |
+| 4 | Accounts payable | Repeatable authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, aging, vendor-credit application, and separately authorized synthetic disbursement-evidence application with zero external money movement; operator UI exposes bill create/submit/approve, credit application, and evidence-only settlement application | Rendered browser receipt and independent reviewer reproduction (never payment release) | IN PROGRESS |
 | 5 | Banking synchronization and reconciliation | Repeatable authenticated offline acceptance proves governed cash posting, statement preview/confirm, singular replay, transaction readback, zero-difference preparation, preparer submission, distinct reviewer close, and immutable history with no provider mutation or money movement | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, and zero-variance physical count | Rendered browser receipt and accounting-posting preview tie | IN PROGRESS |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
@@ -125,7 +124,9 @@ not duplicate or preempt the source owner.
   and contradiction controls, applies a vendor credit, and records separately
   authorized synthetic disbursement evidence to close the disposable bill.
   The receipt explicitly records zero external money movement; this evidence
-  workflow does not release or represent an actual payment.
+  workflow does not release or represent an actual payment. Permission-gated
+  operator forms preserve the same boundary, require a separate named approver,
+  and collect no banking credentials.
 - Offline Banking acceptance uses only a disposable statement fixture. It ties
   a posted cash journal to a mapped bank account, proves safe import replay,
   closes at zero difference under a distinct reviewer, and reads the closed

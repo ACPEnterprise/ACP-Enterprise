@@ -7,6 +7,7 @@ import { AccountsPayableRoute } from "./AccountsPayableRoute";
 let permissions = new Set<string>();
 vi.mock("../auth", () => ({
   useAuth: () => ({
+    user: { id: "owner-user" },
     activeCompany: {
       id: "company-1",
       default_branch_id: "branch-1",
@@ -14,6 +15,11 @@ vi.mock("../auth", () => ({
     },
   }),
   useHasPermission: (code: string) => permissions.has(code),
+}));
+vi.mock("../features/administration/hooks", () => ({
+  useMemberships: () => query([
+    { id: "membership-2", user_id: "approver-user", status: "active", display_name: "Finance Reviewer" },
+  ]),
 }));
 vi.mock("../hooks/useAccountsPayable");
 vi.mock("../hooks/useAccountingOperations", () => ({
@@ -26,6 +32,10 @@ vi.mock("../components/purchasing/ProcurementMatchWorkbench", () => ({
 const query = (data: unknown) => ({ data, isPending: false, isError: false });
 const submitBill = vi.fn();
 const approveBill = vi.fn();
+const createCredit = vi.fn();
+const applyCredit = vi.fn();
+const recordDisbursement = vi.fn();
+const applyDisbursement = vi.fn();
 
 describe("AccountsPayableRoute", () => {
   beforeEach(() => {
@@ -38,6 +48,10 @@ describe("AccountsPayableRoute", () => {
     ]);
     submitBill.mockReset();
     approveBill.mockReset();
+    createCredit.mockReset().mockResolvedValue({ id: "credit-1" });
+    applyCredit.mockReset();
+    recordDisbursement.mockReset().mockResolvedValue({ id: "disbursement-1" });
+    applyDisbursement.mockReset();
     vi.mocked(ap.useAPAging).mockReturnValue(query([]) as never);
     vi.mocked(ap.useAPVendors).mockReturnValue(query([
       { id: "vendor-1", display_name: "Synthetic Supply", status: "active" },
@@ -48,6 +62,8 @@ describe("AccountsPayableRoute", () => {
     vi.mocked(ap.useAPBills).mockReturnValue(query([
       {
         id: "bill-1",
+        branch_id: "branch-1",
+        vendor_id: "vendor-1",
         bill_number: "BILL-000001",
         vendor_document_number: "INV-100",
         due_date: "2026-12-31",
@@ -67,6 +83,10 @@ describe("AccountsPayableRoute", () => {
       createBill: { mutateAsync: vi.fn(), isPending: false },
       submitBill: { mutateAsync: submitBill, isPending: false },
       approveBill: { mutateAsync: approveBill, isPending: false },
+      createCredit: { mutateAsync: createCredit, isPending: false },
+      applyCredit: { mutateAsync: applyCredit, isPending: false },
+      recordDisbursement: { mutateAsync: recordDisbursement, isPending: false },
+      applyDisbursement: { mutateAsync: applyDisbursement, isPending: false },
     } as never);
   });
 
@@ -87,5 +107,29 @@ describe("AccountsPayableRoute", () => {
     expect(screen.getByText("No action")).toBeVisible();
     expect(screen.queryByText("Create account mapping")).not.toBeInTheDocument();
     expect(screen.getByText("Enter vendor bill")).toBeVisible();
+  });
+
+  it("applies credit evidence and records settlement evidence without payment controls", async () => {
+    permissions.add("COMPANY_ACCOUNTS_PAYABLE_CREDIT_MANAGE");
+    permissions.add("COMPANY_ACCOUNTS_PAYABLE_DISBURSEMENT_RECORD");
+    permissions.add("COMPANY_MEMBERSHIP_READ");
+    render(<AccountsPayableRoute />);
+
+    fireEvent.change(screen.getByLabelText("Credit bill"), { target: { value: "bill-1" } });
+    fireEvent.change(screen.getByLabelText("Credit account mapping"), { target: { value: "mapping-1" } });
+    fireEvent.change(screen.getByLabelText("Vendor credit number"), { target: { value: "CM-100" } });
+    fireEvent.change(screen.getByLabelText("Vendor credit amount"), { target: { value: "25.25" } });
+    fireEvent.change(screen.getByLabelText("Vendor credit reason"), { target: { value: "Returned supplies" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record and apply credit" }));
+    await waitFor(() => expect(applyCredit).toHaveBeenCalledWith(expect.objectContaining({ creditId: "credit-1", bill_id: "bill-1", amount: "25.25" })));
+    expect(screen.getByText(/No payment or money movement occurred/)).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText("Settlement bill"), { target: { value: "bill-1" } });
+    fireEvent.change(screen.getByLabelText("Settlement approver"), { target: { value: "approver-user" } });
+    fireEvent.change(screen.getByLabelText("Settlement amount"), { target: { value: "100.00" } });
+    fireEvent.change(screen.getByLabelText("Settlement reference"), { target: { value: "CHECK-100" } });
+    fireEvent.click(screen.getByRole("button", { name: "Record and apply evidence" }));
+    await waitFor(() => expect(applyDisbursement).toHaveBeenCalledWith(expect.objectContaining({ disbursementId: "disbursement-1", bill_id: "bill-1", amount: "100.00" })));
+    expect(screen.getByText(/did not send money or contact a provider/)).toBeVisible();
   });
 });
