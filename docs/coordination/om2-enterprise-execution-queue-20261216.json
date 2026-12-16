@@ -1,13 +1,13 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T18:41:48Z",
+  "generated_at": "2026-12-16T18:46:56Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "390acd348eba736ebfb8f5bf4506f6115317672c34c13c82f173aa557570c37d",
+  "latest_om2_reviewer_receipt_sha256": "dd5e5bcae932015d5b21529956354be2f0f4dfbe588b095acca7737a37c15935",
   "latest_reviewer_matrix": {
     "criteria": 58,
-    "failed_controls": 5,
-    "partial": 14,
+    "failed_controls": 6,
+    "partial": 13,
     "synthetic": 23,
     "awaiting": 16,
     "state": "NOT_COMPLETE_NO_PROTECTED_OR_AUTHENTICATED_ACCEPTANCE_CLAIM"
@@ -223,7 +223,7 @@
       "assignment": "OM2A-HCP-IDENTITY-RECONCILIATION-01",
       "owner": "OM2A",
       "weight": "LIGHT",
-      "status": "PUBLISHED_FINANCIAL_JOURNEY_PROVENANCE_SUCCESSOR_PASS_AWAITING_PROTECTED_SCOPE_BINDING_AND_REVIEW",
+      "status": "PUBLISHED_FINANCIAL_JOURNEY_SUCCESSOR_HCP_CONTROL_6_REOPENED_AWAITING_EXACT_DEFECT_AND_PROTECTED_SCOPE_BINDING",
       "candidate": "67feeaf557e76fa3972a46078fc589673a9f97bc",
       "qualification": "Identity, parent graph, custody, bridge and deterministic propagation controls passed through 6b48be07. 5988f6ac adds source-history detail integrity, global payment/refund parent binding, canceled/void status, refund provenance, estimate linking, appointment layouts, referenced-customer closure and media body revalidation. Published 4bee0bc2 preserves source location second lines and embedded job/estimate location provenance, holds listed-versus-snapshot divergence, and passed 14 backend plus 14 frontend tests, TypeScript, Ruff and diff checks; OM2 Reviewer independently replayed those controls. Published 67feeaf5 distinguishes exact Estimate-option to Job to Invoice to succeeded-Payment event chains from customer-level source coverage, preserves deterministic unidentified-refund occurrence identities and passed six focused tests, Ruff and diff checks. OM2 Reviewer independently confirmed 25 linked and 25 customer-level records plus all 40 unique selected event tuples per cutoff under receipt c2f7278a14c50547912c61267a79a60fd120feffe6cb883fde95d8f7830d9c99. Protected scope and runtime review remain pending.",
       "dependencies": [
