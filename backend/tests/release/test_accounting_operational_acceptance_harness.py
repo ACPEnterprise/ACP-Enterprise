@@ -1,4 +1,5 @@
 import importlib.util
+from decimal import Decimal
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ def authorization(company_id: str = "synthetic-company") -> dict[str, object]:
         "environment": "isolated_synthetic",
         "allow_financial_fixture_mutation": True,
         "company_id": company_id,
+        "branch_id": "synthetic-branch",
         "expected_serving_sha": "a" * 40,
         "expected_runtime_environment": "isolated-acceptance",
     }
@@ -63,11 +65,79 @@ def test_report_checksums_must_be_nonempty_sha256_values() -> None:
 def test_report_scope_must_match_authenticated_company_and_branch() -> None:
     report = {
         "scope": {"company_id": "company-1", "branch_id": "branch-1"},
-        "manifest": {"company_id": "company-1", "branch_id": "branch-1"},
+        "manifest": {
+            "company_id": "company-1",
+            "branch_id": "branch-1",
+            "currency": "USD",
+        },
     }
-    MODULE.require_report_scope(report, company_id="company-1", branch_id="branch-1")
+    MODULE.require_report_scope(
+        report, company_id="company-1", branch_id="branch-1", currency="USD"
+    )
     report["manifest"] = {"company_id": "company-2", "branch_id": "branch-1"}
     with pytest.raises(MODULE.AcceptanceFailure, match="authorized scope"):
         MODULE.require_report_scope(
-            report, company_id="company-1", branch_id="branch-1"
+            report,
+            company_id="company-1",
+            branch_id="branch-1",
+            currency="USD",
+        )
+    report["manifest"] = {
+        "company_id": "company-1",
+        "branch_id": "branch-1",
+        "currency": "EUR",
+    }
+    with pytest.raises(MODULE.AcceptanceFailure, match="currency"):
+        MODULE.require_report_scope(
+            report,
+            company_id="company-1",
+            branch_id="branch-1",
+            currency="USD",
+        )
+
+
+def test_authorized_branch_is_selected_by_identity_not_list_order() -> None:
+    company, branch = MODULE.select_authorized_scope(
+        [
+            {
+                "id": "company-1",
+                "branches": [{"id": "wrong"}, {"id": "branch-1"}],
+            }
+        ],
+        company_id="company-1",
+        branch_id="branch-1",
+    )
+    assert company["id"] == "company-1"
+    assert branch["id"] == "branch-1"
+
+
+def test_general_ledger_trace_rejects_duplicate_and_collapsed_actor_rows() -> None:
+    row = {
+        "journal_id": "journal-1",
+        "account_id": "account-1",
+        "branch_id": "branch-1",
+        "source_system": "synthetic_acceptance",
+        "source_identity": "fixture-1",
+        "source_digest": "a" * 64,
+        "prepared_by_user_id": "preparer",
+        "approved_by_user_id": "reviewer",
+        "debit": "125.25",
+        "credit": "0",
+    }
+    arguments = {
+        "journal_id": "journal-1",
+        "account_id": "account-1",
+        "branch_id": "branch-1",
+        "source_identity": "fixture-1",
+        "source_digest": "a" * 64,
+        "prepared_by_user_id": "preparer",
+        "approved_by_user_id": "reviewer",
+        "amount": Decimal("125.25"),
+    }
+    MODULE.require_ledger_trace([row], **arguments)
+    with pytest.raises(MODULE.AcceptanceFailure, match="not unique"):
+        MODULE.require_ledger_trace([row, {**row, "debit": "1.00"}], **arguments)
+    with pytest.raises(MODULE.AcceptanceFailure, match="contradictory"):
+        MODULE.require_ledger_trace(
+            [{**row, "approved_by_user_id": "preparer"}], **arguments
         )

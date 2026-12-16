@@ -56,6 +56,7 @@ def require_isolated_target(base_url: str, credentials: dict[str, object]) -> No
         credentials.get("environment") != "isolated_synthetic"
         or credentials.get("allow_financial_fixture_mutation") is not True
         or not isinstance(credentials.get("company_id"), str)
+        or not isinstance(credentials.get("branch_id"), str)
         or FULL_GIT_SHA.fullmatch(str(credentials.get("expected_serving_sha", "")))
         is None
         or not isinstance(credentials.get("expected_runtime_environment"), str)
@@ -296,7 +297,7 @@ def require_distinct_actors(
 
 
 def require_report_scope(
-    value: dict[str, object], *, company_id: str, branch_id: str
+    value: dict[str, object], *, company_id: str, branch_id: str, currency: str
 ) -> None:
     scope = value.get("scope")
     manifest = value.get("manifest")
@@ -307,6 +308,65 @@ def require_report_scope(
             or evidence.get("branch_id") != branch_id
         ):
             raise AcceptanceFailure("financial report escaped the authorized scope")
+    if manifest.get("currency") != currency:
+        raise AcceptanceFailure("financial report currency is not authorized")
+
+
+def select_authorized_scope(
+    companies: list[dict[str, object]], *, company_id: str, branch_id: str
+) -> tuple[dict[str, object], dict[str, object]]:
+    if len(companies) != 1 or companies[0].get("id") != company_id:
+        raise AcceptanceFailure("acceptance owner is not isolated to one company")
+    branches = companies[0].get("branches")
+    if not isinstance(branches, list):
+        raise AcceptanceFailure("acceptance company branches are unavailable")
+    matching = [
+        branch
+        for branch in branches
+        if isinstance(branch, dict) and branch.get("id") == branch_id
+    ]
+    if len(matching) != 1:
+        raise AcceptanceFailure("authorized acceptance Branch is unavailable")
+    return companies[0], matching[0]
+
+
+def require_ledger_trace(
+    rows: object,
+    *,
+    journal_id: object,
+    account_id: object,
+    branch_id: str,
+    source_identity: str,
+    source_digest: str,
+    prepared_by_user_id: str,
+    approved_by_user_id: str,
+    amount: Decimal,
+) -> None:
+    matching = (
+        [
+            row
+            for row in rows
+            if isinstance(row, dict)
+            and row.get("journal_id") == journal_id
+            and row.get("account_id") == account_id
+        ]
+        if isinstance(rows, list)
+        else []
+    )
+    if len(matching) != 1:
+        raise AcceptanceFailure("fixture journal is not unique in General Ledger")
+    row = matching[0]
+    if (
+        row.get("branch_id") != branch_id
+        or row.get("source_system") != "synthetic_acceptance"
+        or row.get("source_identity") != source_identity
+        or row.get("source_digest") != source_digest
+        or row.get("prepared_by_user_id") != prepared_by_user_id
+        or row.get("approved_by_user_id") != approved_by_user_id
+        or decimal(row.get("debit")) != amount
+        or decimal(row.get("credit")) != 0
+    ):
+        raise AcceptanceFailure("fixture journal trace is contradictory")
 
 
 def main() -> int:
@@ -333,14 +393,9 @@ def main() -> int:
         companies = list_call(
             args.base_url, "GET", "/api/v1/authorization/companies", token=owner_token
         )
-        if len(companies) != 1 or not isinstance(companies[0].get("branches"), list):
-            raise AcceptanceFailure("acceptance owner is not isolated to one company")
-        company_id = str(companies[0]["id"])
-        if company_id != credentials["company_id"]:
-            raise AcceptanceFailure(
-                "authenticated company does not match authorization"
-            )
-        branch_id = str(companies[0]["branches"][0]["id"])  # type: ignore[index]
+        company_id = str(credentials["company_id"])
+        branch_id = str(credentials["branch_id"])
+        select_authorized_scope(companies, company_id=company_id, branch_id=branch_id)
         suffix = uuid4().hex[:10]
         reviewer_email = f"accounting-reviewer-{suffix}@example.test"
         reviewer_password = secrets.token_urlsafe(24)
@@ -593,30 +648,23 @@ def main() -> int:
             ledger,
         ):
             require_report_scope(
-                financial_report, company_id=company_id, branch_id=branch_id
+                financial_report,
+                company_id=company_id,
+                branch_id=branch_id,
+                currency="USD",
             )
         fixture_amount = Decimal("125.25")
-        ledger_rows = ledger.get("rows")
-        traced_rows = (
-            [
-                row
-                for row in ledger_rows
-                if isinstance(row, dict)
-                and row.get("journal_id") == posted.get("id")
-                and row.get("account_id") == accounts["receivable"]["id"]
-                and row.get("branch_id") == branch_id
-                and row.get("source_identity") == key
-                and row.get("source_digest") == digest(key)
-                and decimal(row.get("debit")) == fixture_amount
-                and decimal(row.get("credit")) == 0
-            ]
-            if isinstance(ledger_rows, list)
-            else []
+        require_ledger_trace(
+            ledger.get("rows"),
+            journal_id=posted.get("id"),
+            account_id=accounts["receivable"]["id"],
+            branch_id=branch_id,
+            source_identity=key,
+            source_digest=digest(key),
+            prepared_by_user_id=str(prepared["prepared_by_user_id"]),
+            approved_by_user_id=str(approved["approved_by_user_id"]),
+            amount=fixture_amount,
         )
-        if len(traced_rows) != 1:
-            raise AcceptanceFailure(
-                "fixture journal is not traceable in General Ledger"
-            )
         variance = {
             "trial_balance": decimal(trial["total_debits"])
             - decimal(trial["total_credits"]),
