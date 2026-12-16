@@ -91,11 +91,12 @@
       "runtime_work_dir": "/var/folders/x6/s88q94n97mq3nv3t1h1kdc3r0000gn/T/acp-application-acceptance.wQC4bA"
     },
     "security_containment": {
-      "status": "PASS",
+      "status": "PASS_WITH_DECLARED_LEGACY_ORIGIN_GAP",
       "reviewed_commit": "d65adf1e1429f1f18e2ca418a713e5506ce541e6",
       "qualified_successor": "efceffdaa953f00042078e4a36d0a4b1317a4c1d",
       "integrated_head": "e8e22fbe357252522fb241186511c680b8fb9d9e",
       "evidence": "docs/evidence/security/security-containment-20261216.json",
+      "independent_verification": "docs/evidence/security/containment-independent-verification-20261216.json",
       "quarantine_manifests": [
         "docs/evidence/security/quarantine-20261216-49f4936d.json",
         "docs/evidence/security/quarantine-legacy-tracked-20261216.json"
@@ -120,7 +121,10 @@
       },
       "evidence_guard": "PASS",
       "release_custody_check": "PASS",
-      "laptop_reviewer_status": "PASS"
+      "laptop_reviewer_status": "FAIL_CLOSED_LEGACY_ORIGIN_GAP",
+      "blocking_requirements": [
+        "Identify the originating runtime or authoritative expiration/identity-store evidence for the legacy tracked 6b0b8b47 batch before security qualification can be PASS."
+      ]
     }
   },
   "active_work": {

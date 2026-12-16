@@ -30,6 +30,8 @@ from app.platform.auth.services import AuthenticationService
 from app.platform.company.membership_models import Membership
 from app.platform.company.models import Company
 from app.platform.employees.models import Employee
+from app.platform.permissions.codes import AdministrationPermission
+from app.platform.permissions.models import MembershipRole, Permission, Role, RolePermission
 from app.platform.users.models import User, UserCredential
 
 
@@ -61,6 +63,34 @@ async def contain(*, company_id: UUID, actor_user_id: UUID, environment_id: str)
             actor = await session.scalar(select(User).where(User.id == actor_user_id))
             if actor is None:
                 raise SystemExit("containment actor was not found")
+            actor_membership = await session.scalar(
+                select(Membership)
+                .where(
+                    Membership.company_id == company_id,
+                    Membership.user_id == actor_user_id,
+                    Membership.status == "active",
+                )
+                .with_for_update()
+            )
+            if actor_membership is None:
+                raise SystemExit("containment actor is not an active member of the target company")
+            actor_is_admin = await session.scalar(
+                select(Permission.id)
+                .join(RolePermission, RolePermission.permission_id == Permission.id)
+                .join(Role, Role.id == RolePermission.role_id)
+                .join(MembershipRole, MembershipRole.role_id == Role.id)
+                .where(
+                    MembershipRole.membership_id == actor_membership.id,
+                    MembershipRole.company_id == company_id,
+                    MembershipRole.revoked_at.is_(None),
+                    Role.company_id == company_id,
+                    Role.status == "active",
+                    Permission.code == AdministrationPermission.COMPANY_ADMINISTER,
+                    Permission.status == "active",
+                )
+            )
+            if actor_is_admin is None:
+                raise SystemExit("containment actor lacks COMPANY_ADMINISTER in the target company")
             rows = (
                 await session.execute(
                     select(User, Membership)

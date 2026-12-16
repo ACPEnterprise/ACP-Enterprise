@@ -1,0 +1,88 @@
+{
+  "schema": "twelvehats.security-containment-verification/v1",
+  "status": "VERIFIED_WITH_LEGACY_GAP",
+  "verified_at": "2026-12-16T14:46:46-05:00",
+  "reviewed_candidate_sha": "d65adf1e1429f1f18e2ca418a713e5506ce541e6",
+  "qualified_successor_sha": "efceffdaa953f00042078e4a36d0a4b1317a4c1d",
+  "integrated_containment_tree_sha": "e8e22fbe357252522fb241186511c680b8fb9d9e",
+  "successor_review_basis": {
+    "successor_tree_matches_integrated_tree": true,
+    "diff_command": "git diff --exit-code efceffdaa953f00042078e4a36d0a4b1317a4c1d e8e22fbe357252522fb241186511c680b8fb9d9e -- scripts backend/tests/platform docs/evidence/security",
+    "application_candidate_preserved": true,
+    "frozen_review_candidate_preserved": "989e89d08046083067fc345862a124b8ba5557bb"
+  },
+  "origin_trace": [
+    {
+      "environment_id": "acp_application_acceptance_64836",
+      "candidate_sha": "49f4936dae84c00efec903d29d7282ab6f496243",
+      "source_manifest": "docs/evidence/security/quarantine-20261216-49f4936d.json",
+      "quarantined_identity_artifact_pairs": 13,
+      "quarantined_session_artifact_pairs": 13,
+      "runtime_frontend_port": 51618,
+      "current_containment_observation": {
+        "containers": 0,
+        "volumes": 0,
+        "networks": 0,
+        "bound_tcp_listener": false,
+        "runtime_custody_worktree": "absent"
+      },
+      "usability_basis": "teardown_isolation_and_unreachable_runtime; no secret value was read or recorded"
+    },
+    {
+      "environment_id": "acp_application_acceptance_53642",
+      "candidate_sha": "49f4936dae84c00efec903d29d7282ab6f496243",
+      "source_evidence": "docs/evidence/security/security-containment-20261216.json",
+      "company_reference": "hash-only:9b7d89972bafb9bfca68027e4beb528e",
+      "users_contained": 4,
+      "memberships_revoked": 4,
+      "identity_version_counters_invalidated": 4,
+      "sessions_revoked": 12,
+      "prior_post_containment_login_http_status": 401,
+      "current_read_only_database_observation": {
+        "active_memberships": 0,
+        "active_sessions": 0,
+        "valid_refresh_tokens": 0,
+        "backend_container_state": "stopped",
+        "database_runtime": "retained_isolated_review_runtime"
+      },
+      "usability_basis": "membership_revocation_identity_invalidation_session_revocation_and_401_login_verification"
+    }
+  ],
+  "origin_binding_evidence": "docs/evidence/security/containment-origin-bindings-20261216.json",
+  "origin_binding_status": "PARTIAL_FAIL_CLOSED_LEGACY_RUNTIME_NOT_RETAINED",
+  "disposable_compose_isolation": {
+    "compose_file": "docker-compose.application-acceptance.yml",
+    "compose_file_sha256": "a7360a8b550685d97abd052096cd8d83b89e99900924f4036fcd6cfd9da8e94c",
+    "database_storage": "per-project named acceptance-postgres volume",
+    "network": "per-project internal acceptance network",
+    "authentication_store": "runtime-local PostgreSQL; no external identity store configured",
+    "token_signing": "disposable runtime environment variables",
+    "destruction_basis": "project teardown removes application, database, Redis, network and custody volumes"
+  },
+  "quarantine_manifests": [
+    {
+      "path": "docs/evidence/security/quarantine-20261216-49f4936d.json",
+      "sha256": "8cba99fb189181b7fefdff363fe31ff82182e60423b3def49c317b875c22fa7b",
+      "publishable": false,
+      "content": "hash-only",
+      "current_mode": "0600"
+    },
+    {
+      "path": "docs/evidence/security/quarantine-legacy-tracked-20261216.json",
+      "sha256": "2166a181bc5513962a923214e44f333951e60ab48e3b2a6fdf7eacd541c18b92",
+      "publishable": false,
+      "content": "hash-only",
+      "current_mode": "0600"
+    }
+  ],
+  "future_release_evidence_controls": {
+    "evidence_guard": "PASS",
+    "release_custody_check": "PASS",
+    "targeted_guard_tests": "5 passed",
+    "credential_values_or_tokens_published": false,
+    "production_credentials_rotated": false,
+    "unrelated_environments_terminated": false,
+    "git_history_rewritten": false
+  },
+  "verification_scope": "read_only_host_process_container_port_and_database-state checks; no credential values, password hashes, tokens or production secrets inspected"
+}

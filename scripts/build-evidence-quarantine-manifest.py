@@ -46,6 +46,11 @@ def main() -> int:
         help="Private runtime custody file or directory to inventory by hash only.",
     )
     parser.add_argument("--environment-id", default=None)
+    parser.add_argument(
+        "--origin-environment-id",
+        default=None,
+        help="Origin environment for every supplied private custody path.",
+    )
     parser.add_argument("--identity-invalidation", default="NOT_VERIFIED")
     parser.add_argument("--session-revocation", default="NOT_VERIFIED")
     parser.add_argument("--environment-teardown", default="NOT_VERIFIED")
@@ -100,6 +105,11 @@ def main() -> int:
                     "publishable": False,
                     "content_preserved_by_hash_only": True,
                     "custody_origin": "private_runtime_custody",
+                    **(
+                        {"origin_environment_id": args.origin_environment_id}
+                        if args.origin_environment_id
+                        else {}
+                    ),
                 }
             )
 

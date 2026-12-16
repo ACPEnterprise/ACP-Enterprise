@@ -70,3 +70,13 @@ def test_guard_rejects_token_custody_filename(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "smoke-token" in result.stdout
+
+
+def test_guard_rejects_unquoted_secret_assignment(tmp_path: Path) -> None:
+    receipt = tmp_path / "receipt.txt"
+    receipt.write_text("password=unquoted-secret-value\n", encoding="utf-8")
+
+    result = _run(receipt)
+
+    assert result.returncode == 1
+    assert "receipt.txt" in result.stdout

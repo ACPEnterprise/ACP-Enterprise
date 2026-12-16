@@ -31,6 +31,10 @@ FORBIDDEN_TEXT = (
     re.compile(rb"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{20,}"),
     re.compile(rb"(?i)(?:refresh[_-]?token|access[_-]?token|password|secret|"
                rb"client[_-]?secret|api[_-]?key)\s*[:=]\s*[\"'][^\"']+"),
+    re.compile(rb"(?i)(?:refresh[_-]?token|access[_-]?token|password|secret|"
+               rb"client[_-]?secret|api[_-]?key)\s*[:=]\s*"
+               rb"(?!(?:unavailable|none|false|null|redacted|not[_ -]?verified)\b)"
+               rb"[A-Za-z0-9._~+/=-]{8,}"),
     re.compile(rb"\beyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b"),
 )
 

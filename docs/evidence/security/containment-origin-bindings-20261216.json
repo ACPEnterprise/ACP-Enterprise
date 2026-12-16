@@ -1,0 +1,55 @@
+{
+  "schema": "twelvehats.security-containment-origin-bindings/v1",
+  "status": "PARTIAL_FAIL_CLOSED",
+  "created_at": "2026-12-16T14:46:46-05:00",
+  "quarantine_manifests": [
+    {
+      "path": "docs/evidence/security/quarantine-20261216-49f4936d.json",
+      "sha256": "8cba99fb189181b7fefdff363fe31ff82182e60423b3def49c317b875c22fa7b",
+      "bindings": [
+        {
+          "origin_environment_id": "acp_application_acceptance_64836",
+          "path_prefix": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/",
+          "artifact_types": ["technician-credentials.json", "technician-session-bundle.json"],
+          "artifact_count": 26,
+          "origin_trace": "exact-head Golden Workflow campaign; candidate 49f4936dae84c00efec903d29d7282ab6f496243"
+        },
+        {
+          "origin_environment_id": "acp_application_acceptance_53642",
+          "path_prefix": "/private/var/folders/x6/s88q94n97mq3nv3t1h1kdc3r0000gn/T/acp-application-acceptance.wQC4bA/",
+          "artifact_types": ["api-owner-session-bundle.json", "owner-credentials.json", "smoke-token", "technician-credentials.json"],
+          "artifact_count": 4,
+          "origin_trace": "retained protected smoke acceptance runtime; compose project identity is bound in Docker labels and source evidence"
+        },
+        {
+          "origin_environment_id": "legacy-tracked-evidence-20261216",
+          "path_prefix": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/",
+          "artifact_types": ["technician-credentials.json", "technician-session-bundle.json"],
+          "artifact_count": 200,
+          "origin_trace": "candidate 6b0b8b479e2bba855607a5a1d458fb91479d0ab9; physical origin runtime was not retained",
+          "usability_basis": "no matching identity in four inspected running acceptance databases",
+          "status": "ORIGIN_RUNTIME_NOT_RETAINED; DO_NOT_TREAT_AS_FULL_INVALIDATION"
+        }
+      ]
+    },
+    {
+      "path": "docs/evidence/security/quarantine-legacy-tracked-20261216.json",
+      "sha256": "2166a181bc5513962a923214e44f333951e60ab48e3b2a6fdf7eacd541c18b92",
+      "bindings": [
+        {
+          "origin_environment_id": "legacy-tracked-evidence-20261216",
+          "path_prefix": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/",
+          "artifact_types": ["technician-credentials.json", "technician-session-bundle.json"],
+          "artifact_count": 200,
+          "origin_trace": "duplicate hash-only quarantine view of the legacy tracked batch",
+          "status": "ORIGIN_RUNTIME_NOT_RETAINED; DO_NOT_TREAT_AS_FULL_INVALIDATION"
+        }
+      ]
+    }
+  ],
+  "legacy_batch_limitations": [
+    "The legacy tracked batch has no retained Compose project identifier or runtime custody record.",
+    "The four-database no-match check and absent known listeners reduce risk but do not prove invalidation against an unknown external authentication store.",
+    "A final security PASS requires either a retained origin/runtime teardown receipt or documented expiration/identity-store evidence for this batch."
+  ]
+}

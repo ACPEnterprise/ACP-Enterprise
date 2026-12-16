@@ -34,6 +34,8 @@ def test_manifest_hashes_explicit_private_runtime_paths_without_copying_content(
             "a" * 40,
             "--environment-id",
             "acp_application_acceptance_test",
+            "--origin-environment-id",
+            "acp_application_acceptance_test",
             "--path",
             str(custody),
             "--output",
@@ -52,3 +54,4 @@ def test_manifest_hashes_explicit_private_runtime_paths_without_copying_content(
     ).hexdigest()
     assert secret not in rendered
     assert payload["files"][0]["publishable"] is False
+    assert payload["files"][0]["origin_environment_id"] == "acp_application_acceptance_test"
