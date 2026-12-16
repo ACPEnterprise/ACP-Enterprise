@@ -56,7 +56,7 @@ def test_prepare_requires_current_authoritative_preview() -> None:
         cleared_total=Decimal("25.00"),
         outstanding_total=Decimal(0),
         cleared_transaction_ids=(),
-        source_evidence={"source_digest": "a" * 64},
+        source_evidence={"source_digest": "a" * 64, "currency": "USD"},
     )
     authoritative = BankReconciliationPreviewResponse(
         bank_account_id=account_id,
@@ -94,7 +94,9 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
     actor = context()
     account_id = uuid4()
     session = SimpleNamespace(
-        scalar=AsyncMock(side_effect=[SimpleNamespace(id=account_id), 0, None]),
+        scalar=AsyncMock(
+            side_effect=[SimpleNamespace(id=account_id, currency="USD"), 0, None]
+        ),
         flush=AsyncMock(),
         add=Mock(),
     )
@@ -111,7 +113,7 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
         outstanding_total=Decimal(0),
         cleared_transaction_ids=(),
         outstanding_items=[],
-        source_evidence={"source_digest": "a" * 64},
+        source_evidence={"source_digest": "a" * 64, "currency": "USD"},
     )
     assert row.preparer_user_id == actor.user.id
     assert row.preparer_membership_id == actor.membership.id
@@ -124,9 +126,21 @@ async def test_prepare_digest_binds_money_and_rejects_invalid_evidence() -> None
     actor = context()
     account_id = uuid4()
 
-    async def prepare(book: str, *, source_digest: str = "a" * 64):
+    async def prepare(
+        book: str,
+        *,
+        source_digest: str = "a" * 64,
+        account_currency: str = "USD",
+        source_currency: str = "USD",
+    ):
         session = SimpleNamespace(
-            scalar=AsyncMock(side_effect=[SimpleNamespace(id=account_id), 0, None]),
+            scalar=AsyncMock(
+                side_effect=[
+                    SimpleNamespace(id=account_id, currency=account_currency),
+                    0,
+                    None,
+                ]
+            ),
             flush=AsyncMock(),
             add=Mock(),
         )
@@ -143,12 +157,19 @@ async def test_prepare_digest_binds_money_and_rejects_invalid_evidence() -> None
             outstanding_total=Decimal(0),
             cleared_transaction_ids=(),
             outstanding_items=[],
-            source_evidence={"source_digest": source_digest},
+            source_evidence={
+                "source_digest": source_digest,
+                "currency": source_currency,
+            },
         )
 
     tied = await prepare("125.00")
     changed = await prepare("120.00")
     assert tied.evidence_digest != changed.evidence_digest
+    eur = await prepare("125.00", account_currency="EUR", source_currency="EUR")
+    assert tied.evidence_digest != eur.evidence_digest
+    with pytest.raises(AccountingValidation, match="Statement currency"):
+        await prepare("125.00", source_currency="EUR")
     with pytest.raises(AccountingValidation, match="SHA-256"):
         await prepare("125.00", source_digest="z" * 64)
     with pytest.raises(AccountingValidation, match="resolve to cents"):

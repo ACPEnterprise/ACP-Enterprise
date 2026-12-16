@@ -366,8 +366,12 @@ describe("BankingRoute", () => {
     expect(screen.getByText("Pat Preparer")).toBeVisible();
     expect(banking.prepareReconciliation).toHaveBeenCalledWith(
       "bank-1",
-      expect.not.objectContaining({ preparer_user_id: expect.anything(), reviewer_user_id: expect.anything() }),
+      expect.objectContaining({
+        source_evidence: expect.objectContaining({ currency: "USD" }),
+      }),
     );
+    const prepared = vi.mocked(banking.prepareReconciliation).mock.calls[0]?.[1];
+    expect(prepared).not.toEqual(expect.objectContaining({ preparer_user_id: expect.anything(), reviewer_user_id: expect.anything() }));
     fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
     expect(await screen.findByText("Submitted for review")).toBeVisible();
     expect(screen.getByText(/Waiting for review by another authorized finance user/i)).toBeVisible();
