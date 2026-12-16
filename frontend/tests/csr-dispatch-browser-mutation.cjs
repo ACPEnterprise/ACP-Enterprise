@@ -351,6 +351,19 @@ async function assertTechnicianReadback(browser, state) {
       receipt.technician_display_name,
     );
     if (!technicianValue) throw new Error("qualified technician was absent from Dispatch selection");
+    const selectedOptionState = await technicianSelect.locator("option").evaluateAll(
+      (options, displayName) => options
+        .filter((option) => option.textContent.includes(displayName))
+        .map((option) => ({ value: option.value, label: option.textContent, disabled: option.disabled })),
+      receipt.technician_display_name,
+    );
+    if (selectedOptionState.some((option) => option.disabled)) {
+      throw new Error(
+        `qualified technician option was disabled; option_state=${JSON.stringify(selectedOptionState)}; ` +
+        `eligible_technician_responses=${JSON.stringify(eligibleTechnicianResponses)}; ` +
+        `page_errors=${JSON.stringify(pageErrors)}`,
+      );
+    }
     await technicianSelect.selectOption(technicianValue);
     const overrideReason = page.getByLabel("Scheduling override reason", { exact: true });
     if (await overrideReason.count()) {

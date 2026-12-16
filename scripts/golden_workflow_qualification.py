@@ -523,6 +523,13 @@ def run_harness(
                 composite_dir.mkdir(parents=True, exist_ok=True)
                 composite_dir.chmod(0o700)
                 composite_receipt = composite_dir / "composite-browser-receipt.json"
+                # The API setup creates a fresh disposable technician identity
+                # on every non-resumed attempt.  A prior failed attempt may
+                # have left a session bundle for a different technician; that
+                # token must never be reused for the new fixture.  Resume only
+                # reuses a fully validated PASS receipt, so this cleanup is
+                # limited to the current scenario's owned custody file.
+                technician_session_bundle.unlink(missing_ok=True)
                 browser_env = {
                     **_scenario_environment(os.environ, scenario),
                     "OM2B_SERVING_SHA": manifest.candidate_sha,

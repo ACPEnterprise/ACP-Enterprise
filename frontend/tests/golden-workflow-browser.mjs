@@ -57,6 +57,7 @@ let lastApiRequest = null;
 const requestMetadata = new Map();
 const inventoryMaterialResponses = [];
 const jobClockResponses = [];
+const paymentResponses = [];
 const networkFailures = [];
 let loginRateLimitRetryAt = 0;
 let inventoryIssueId = null;
@@ -322,12 +323,20 @@ try {
           .catch(() => undefined);
       }
       if (response?.url?.includes("/api/v1/invoices/") && response.url.includes("/manual-payments") && message.params.requestId && response.status === 201) {
+        const paymentResponse = { status: response.status, url: response.url, body: null };
         void command("Network.getResponseBody", { requestId: message.params.requestId })
           .then((body) => {
             try {
               const result = JSON.parse(body.body);
               paymentId = result?.payment?.id ?? result?.id ?? null;
+              paymentResponse.body = {
+                id: result?.payment?.id ?? result?.id ?? null,
+                invoice_id: result?.payment?.invoice_id ?? result?.invoice_id ?? null,
+                invoice_status: result?.payment?.invoice_status ?? result?.invoice_status ?? null,
+                open_amount: result?.payment?.open_amount ?? result?.open_amount ?? null,
+              };
             } catch { paymentId = null; }
+            paymentResponses.push(paymentResponse);
           })
           .catch(() => undefined);
       }
@@ -576,7 +585,12 @@ try {
     await setSelect('select[aria-label="Manual payment method"]', "cash");
     await setInput('input[aria-label="Payment reference"]', `Golden-${process.env.GOLDEN_SCENARIO_ID ?? "scenario"}`);
     await clickButton("Record and apply payment");
-    await eventually(async () => { if (!/paid/i.test(await bodyText())) throw new Error("manual payment status did not read back as paid"); });
+    await eventually(async () => {
+      const rendered = await bodyText();
+      if (!/paid/i.test(rendered)) {
+        throw new Error(`manual payment status did not read back as paid; payment_responses=${JSON.stringify(paymentResponses)}; rendered_tail=${JSON.stringify(rendered.slice(-1200))}`);
+      }
+    });
     await eventually(async () => {
       if (!paymentId) throw new Error("manual payment response is not available");
     });
