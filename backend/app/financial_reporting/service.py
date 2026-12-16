@@ -36,7 +36,7 @@ from app.financial_reporting.repository import (
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import AccountingPermission
 
-DEFINITION_VERSION = "acc-rpt-1.0"
+DEFINITION_VERSION = "acc-rpt-1.1"
 ZERO = Decimal(0)
 
 
@@ -320,14 +320,38 @@ class FinancialReportingService:
         lines: tuple[LedgerLineFact, ...], context: ReportingContextFact
     ) -> None:
         journals: dict[UUID, list[LedgerLineFact]] = defaultdict(list)
-        source_digests: dict[tuple[str, str, str], str] = {}
+        source_journals: dict[tuple[str, str, str, str], UUID] = {}
+        source_identities: dict[tuple[str, str, str], str] = {}
+        line_ids: set[UUID] = set()
+        journal_ordinals: set[tuple[UUID, int]] = set()
         for line in lines:
+            if line.line_id in line_ids:
+                raise ReportingIntegrityError("duplicate_ledger_line_identity")
+            line_ids.add(line.line_id)
+            ordinal_key = (line.journal_id, line.ordinal)
+            if ordinal_key in journal_ordinals:
+                raise ReportingIntegrityError("duplicate_journal_line_ordinal")
+            journal_ordinals.add(ordinal_key)
             if line.company_id != context.company_id:
                 raise ReportingIntegrityError("cross_company_ledger_evidence")
             if line.journal_status != "posted" or line.posted_at is None:
                 raise ReportingIntegrityError("invalid_posted_journal_state")
             if line.approved_by_user_id is None or line.correlation_id is None:
                 raise ReportingIntegrityError("missing_posting_provenance")
+            if len(line.source_digest) != 64 or any(
+                character not in "0123456789abcdef" for character in line.source_digest
+            ):
+                raise ReportingIntegrityError("invalid_source_evidence_digest")
+            if not all(
+                value.strip()
+                for value in (
+                    line.source_system,
+                    line.source_type,
+                    line.source_identity,
+                    line.posting_rule_version,
+                )
+            ):
+                raise ReportingIntegrityError("missing_source_provenance")
             if line.currency != context.currency:
                 raise ReportingIntegrityError("contradictory_functional_currency")
             if line.classification not in {
@@ -356,22 +380,117 @@ class FinancialReportingService:
                 line.source_system,
                 line.source_type,
                 line.source_identity,
+                line.source_digest,
             )
-            prior_digest = source_digests.setdefault(source_key, line.source_digest)
-            if prior_digest != line.source_digest and line.journal_type != "reversal":
+            prior_journal = source_journals.setdefault(source_key, line.journal_id)
+            if prior_journal != line.journal_id:
+                raise ReportingIntegrityError("replayed_source_evidence")
+            identity_key = (
+                line.source_system,
+                line.source_type,
+                line.source_identity,
+            )
+            prior_digest = source_identities.setdefault(
+                identity_key, line.source_digest
+            )
+            if prior_digest != line.source_digest:
                 raise ReportingIntegrityError("contradictory_source_evidence")
             journals[line.journal_id].append(line)
-        for journal_lines in journals.values():
+        reversed_journals: set[UUID] = set()
+        for journal_id, journal_lines in journals.items():
             debits = sum((line.debit for line in journal_lines), ZERO)
             credits = sum((line.credit for line in journal_lines), ZERO)
             first = journal_lines[0]
+            header = FinancialReportingService._journal_header(first)
             if (
                 len(journal_lines) < 2
                 or debits != credits
                 or debits != first.journal_total_debits
                 or credits != first.journal_total_credits
+                or any(
+                    FinancialReportingService._journal_header(line) != header
+                    for line in journal_lines[1:]
+                )
             ):
                 raise ReportingIntegrityError("journal_balance_evidence_conflict")
+            if first.journal_type == "reversal":
+                if first.reversal_of_id in reversed_journals:
+                    raise ReportingIntegrityError("duplicate_journal_reversal")
+                FinancialReportingService._validate_reversal(
+                    journal_id, journal_lines, journals
+                )
+                if first.reversal_of_id is not None:
+                    reversed_journals.add(first.reversal_of_id)
+            elif first.reversal_of_id is not None:
+                raise ReportingIntegrityError("invalid_reversal_provenance")
+
+    @staticmethod
+    def _journal_header(line: LedgerLineFact) -> tuple[object, ...]:
+        return (
+            line.company_id,
+            line.period_id,
+            line.period_name,
+            line.period_start_date,
+            line.period_end_date,
+            line.period_status,
+            line.journal_type,
+            line.journal_status,
+            line.effective_date,
+            line.currency,
+            line.journal_description,
+            line.journal_total_debits,
+            line.journal_total_credits,
+            line.prepared_by_user_id,
+            line.approved_by_user_id,
+            line.posted_at,
+            line.source_system,
+            line.source_type,
+            line.source_identity,
+            line.source_digest,
+            line.posting_rule_version,
+            line.correlation_id,
+            line.reversal_of_id,
+            line.journal_version,
+        )
+
+    @staticmethod
+    def _validate_reversal(
+        journal_id: UUID,
+        reversal_lines: list[LedgerLineFact],
+        journals: dict[UUID, list[LedgerLineFact]],
+    ) -> None:
+        predecessor_id = reversal_lines[0].reversal_of_id
+        if predecessor_id is None or predecessor_id == journal_id:
+            raise ReportingIntegrityError("invalid_reversal_provenance")
+        predecessor = journals.get(predecessor_id)
+        if predecessor is None:
+            raise ReportingIntegrityError("missing_reversal_predecessor")
+        if reversal_lines[0].currency != predecessor[0].currency:
+            raise ReportingIntegrityError("reversal_currency_conflict")
+        first = reversal_lines[0]
+        if (
+            predecessor[0].journal_type == "reversal"
+            or first.source_system != "accounting"
+            or first.source_type != "journal_reversal"
+            or first.source_identity != str(predecessor_id)
+            or first.posting_rule_version != "core-reversal-v1"
+        ):
+            raise ReportingIntegrityError("invalid_reversal_provenance")
+
+        def net_by_account(
+            rows: list[LedgerLineFact],
+        ) -> dict[tuple[UUID, UUID | None], Decimal]:
+            result: dict[tuple[UUID, UUID | None], Decimal] = defaultdict(lambda: ZERO)
+            for row in rows:
+                result[(row.account_id, row.branch_id)] += row.debit - row.credit
+            return dict(result)
+
+        original = net_by_account(predecessor)
+        inverse = net_by_account(reversal_lines)
+        if set(original) != set(inverse) or any(
+            inverse[account_id] != -amount for account_id, amount in original.items()
+        ):
+            raise ReportingIntegrityError("reversal_not_economic_inverse")
 
     @staticmethod
     def _balances(
@@ -506,15 +625,7 @@ class FinancialReportingService:
         period: PeriodFact | None,
     ) -> ReportManifest:
         ordered = tuple(lines)
-        cutoff_document = [
-            {
-                "journal_id": str(line.journal_id),
-                "journal_version": line.journal_version,
-                "line_id": str(line.line_id),
-                "source_digest": line.source_digest,
-            }
-            for line in ordered
-        ]
+        cutoff_document = [cls._line_evidence(line) for line in ordered]
         ledger_cutoff = cls._digest(cutoff_document)
         canonical = {
             "accounting_basis": report_context.accounting_basis,
@@ -524,6 +635,7 @@ class FinancialReportingService:
             "currency": report_context.currency,
             "definition_version": DEFINITION_VERSION,
             "ledger_cutoff": ledger_cutoff,
+            "contributing_lines": cutoff_document,
             "period_id": str(period.id) if period else None,
             "report_name": report_name,
             "start_date": start_date.isoformat() if start_date else None,
@@ -546,6 +658,46 @@ class FinancialReportingService:
             requested_by_user_id=context.user.id,
             checksum=cls._digest(canonical),
         )
+
+    @staticmethod
+    def _line_evidence(line: LedgerLineFact) -> dict[str, object]:
+        return {
+            "account": {
+                "classification": line.classification,
+                "code": line.account_code,
+                "id": str(line.account_id),
+                "normal_balance": line.normal_balance,
+                "status": line.account_status,
+            },
+            "approved_by_user_id": str(line.approved_by_user_id),
+            "branch_id": str(line.branch_id) if line.branch_id else None,
+            "company_id": str(line.company_id),
+            "correlation_id": str(line.correlation_id),
+            "credit": format(line.credit, "f"),
+            "currency": line.currency,
+            "debit": format(line.debit, "f"),
+            "effective_date": line.effective_date.isoformat(),
+            "journal_id": str(line.journal_id),
+            "journal_description": line.journal_description,
+            "journal_total_credits": format(line.journal_total_credits, "f"),
+            "journal_total_debits": format(line.journal_total_debits, "f"),
+            "journal_type": line.journal_type,
+            "journal_version": line.journal_version,
+            "line_id": str(line.line_id),
+            "line_description": line.line_description,
+            "ordinal": line.ordinal,
+            "period_id": str(line.period_id),
+            "posted_at": line.posted_at.isoformat() if line.posted_at else None,
+            "posting_rule_version": line.posting_rule_version,
+            "prepared_by_user_id": str(line.prepared_by_user_id),
+            "reversal_of_id": (
+                str(line.reversal_of_id) if line.reversal_of_id else None
+            ),
+            "source_digest": line.source_digest,
+            "source_identity": line.source_identity,
+            "source_system": line.source_system,
+            "source_type": line.source_type,
+        }
 
     @staticmethod
     def _digest(value: object) -> str:

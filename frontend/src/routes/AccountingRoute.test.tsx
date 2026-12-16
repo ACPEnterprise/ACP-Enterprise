@@ -21,6 +21,7 @@ describe("AccountingRoute", () => {
     permissions = new Set([
       "COMPANY_ACCOUNTING_READ",
       "COMPANY_ACCOUNTING_JOURNAL_PREPARE",
+      "COMPANY_ACCOUNTING_FINANCE_APPROVE",
       "COMPANY_ACCOUNTING_JOURNAL_POST",
       "COMPANY_ACCOUNTING_PERIOD_MANAGE",
     ]);

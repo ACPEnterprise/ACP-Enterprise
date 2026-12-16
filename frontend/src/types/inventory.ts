@@ -190,6 +190,10 @@ export interface MaterialValuationReadiness {
   currencies: readonly string[];
   readiness_state: string;
   blockers: readonly string[];
+  valuation_method: string | null;
+  valuation_unit_cost: string | null;
+  valuation_currency: string | null;
+  inventory_value: string | null;
 }
 export interface MaterialCostReadiness {
   evidence: readonly MaterialCostEvidence[];

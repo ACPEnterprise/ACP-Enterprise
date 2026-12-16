@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -10,7 +11,20 @@ from app.qbo_source.accounting_evidence_projection import (
     project_latest_qbo_workspace,
     unavailable_qbo_workspace,
 )
-from app.qbo_source.snapshot_policy import SNAPSHOT_POLICY_VERSION
+from app.qbo_source.snapshot_policy import (
+    SNAPSHOT_POLICY_VERSION,
+    TRANSACTION_DATE_FIELDS,
+)
+
+_SNAPSHOT = {
+    "environment": "production",
+    "snapshot_id": "run-1",
+    "realm_id": "realm-1",
+    "api_minor_version": 75,
+    "accounting_date_cutoff": "2026-09-10",
+    "cutoff_timezone": "America/New_York",
+    "started_at": "2026-09-10T19:00:00+00:00",
+}
 
 
 def _write_json(path: Path, value: object) -> bytes:
@@ -20,18 +34,102 @@ def _write_json(path: Path, value: object) -> bytes:
     return content
 
 
-def _source(root: Path, kind: str, row: dict[str, object]) -> dict[str, str]:
+def _reseal_bounded(root: Path) -> None:
+    bounded_path = root / "runs" / "run-1" / "bounded-manifest.json"
+    manifest_path = root / "runs" / "run-1" / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["bounded_snapshot_sha256"] = hashlib.sha256(
+        bounded_path.read_bytes()
+    ).hexdigest()
+    _write_json(manifest_path, manifest)
+
+
+def _source(
+    root: Path,
+    kind: str,
+    row: dict[str, object],
+    *,
+    envelope_native_id: str | None = None,
+) -> dict[str, str]:
     content = json.dumps(row, sort_keys=True, separators=(",", ":")).encode()
     digest = hashlib.sha256(content).hexdigest()
     path = root / "blobs" / digest[:2] / digest
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(content)
-    return {"entity_kind": kind, "native_id": str(row["Id"]), "raw_sha256": digest}
+    currency_ref = row.get("CurrencyRef")
+    currency = currency_ref.get("value") if isinstance(currency_ref, dict) else None
+    native_id = envelope_native_id or str(row["Id"])
+    envelope = {
+        "schema_version": "qbo-source-envelope/v1",
+        "provider": "quickbooks_online",
+        "snapshot": _SNAPSHOT,
+        "native_entity_type": kind,
+        "native_id": native_id,
+        "sync_token": row.get("SyncToken"),
+        "source_created_at": None,
+        "source_updated_at": None,
+        "acquired_at": "2026-09-10T19:30:00+00:00",
+        "raw_sha256": digest,
+        "relationship_ids": [],
+        "currency": currency,
+        "source_status": None,
+        "source_accounting_meaning": {},
+    }
+    envelope_bytes = json.dumps(
+        envelope, sort_keys=True, separators=(",", ":")
+    ).encode()
+    envelope_digest = hashlib.sha256(envelope_bytes).hexdigest()
+    _write_json(root / "envelopes" / f"{envelope_digest}.json", envelope)
+    record = {
+        "entity_kind": kind,
+        "native_id": native_id,
+        "raw_sha256": digest,
+        "envelope_sha256": envelope_digest,
+        "source_identity_digest": hashlib.sha256(
+            f"{kind}:{native_id}".encode()
+        ).hexdigest(),
+    }
+    fields = TRANSACTION_DATE_FIELDS.get(kind)
+    if fields is not None:
+        value = next(
+            (row[field] for field in fields if row.get(field) is not None), None
+        )
+        if value is not None:
+            record["authoritative_transaction_date"] = str(value)
+    return record
 
 
-def _evidence_root(tmp_path: Path) -> tuple[Path, Path]:
+def _evidence_root(
+    tmp_path: Path,
+    *,
+    invoice_count: int = 1,
+    duplicate_invoice: bool = False,
+    invoice_balance_missing: bool = False,
+    invoice_balance: str = "2.00",
+    payment_overrides: dict[str, object] | None = None,
+    payment_envelope_native_id: str | None = None,
+) -> tuple[Path, Path]:
     root = tmp_path / "protected"
     runtime = tmp_path / "runtime"
+    invoice: dict[str, object] = {
+        "Id": "i-1",
+        "DocNumber": "1001",
+        "TxnDate": "2026-09-01",
+        "TotalAmt": "12.00",
+        "Balance": invoice_balance,
+        "CustomerRef": {"value": "c-1", "name": "Customer label"},
+        "CurrencyRef": {"value": "USD"},
+    }
+    if invoice_balance_missing:
+        invoice.pop("Balance")
+    payment: dict[str, object] = {
+        "Id": "p-1",
+        "TxnDate": "2026-09-02",
+        "TotalAmt": "10.00",
+        "CurrencyRef": {"value": "USD"},
+        "Line": [{"LinkedTxn": [{"TxnId": "i-1"}]}],
+    }
+    payment.update(payment_overrides or {})
     entities = [
         _source(
             root,
@@ -49,29 +147,12 @@ def _evidence_root(tmp_path: Path) -> tuple[Path, Path]:
                 "CurrencyRef": {"value": "USD"},
             },
         ),
-        _source(
-            root,
-            "invoice",
-            {
-                "Id": "i-1",
-                "DocNumber": "1001",
-                "TxnDate": "2026-09-01",
-                "TotalAmt": "12.00",
-                "Balance": "2.00",
-                "CustomerRef": {"value": "c-1", "name": "Customer label"},
-                "CurrencyRef": {"value": "USD"},
-            },
-        ),
+        *([_source(root, "invoice", invoice)] if invoice_count else []),
         _source(
             root,
             "payment",
-            {
-                "Id": "p-1",
-                "TxnDate": "2026-09-02",
-                "TotalAmt": "10.00",
-                "CurrencyRef": {"value": "USD"},
-                "Line": [{"LinkedTxn": [{"TxnId": "i-1"}]}],
-            },
+            payment,
+            envelope_native_id=payment_envelope_native_id,
         ),
         _source(
             root, "vendor", {"Id": "v-1", "DisplayName": "Vendor label", "Active": True}
@@ -91,6 +172,31 @@ def _evidence_root(tmp_path: Path) -> tuple[Path, Path]:
             },
         ),
     ]
+    for index in range(2, invoice_count + 1):
+        entities.append(
+            _source(
+                root,
+                "invoice",
+                {
+                    **invoice,
+                    "Id": f"i-{index}",
+                    "DocNumber": str(1000 + index),
+                },
+            )
+        )
+    if duplicate_invoice:
+        entities.append(
+            _source(
+                root,
+                "invoice",
+                {
+                    **invoice,
+                    "DocNumber": "duplicate",
+                    "TotalAmt": "99.00",
+                    "Balance": "99.00",
+                },
+            )
+        )
     bounded = {
         "schema_version": "qbo-bounded-accounting-snapshot/v1",
         "state": "BOUNDED_COMPLETE",
@@ -99,10 +205,22 @@ def _evidence_root(tmp_path: Path) -> tuple[Path, Path]:
         "realm_id": "realm-1",
         "environment": "production",
         "accounting_date_cutoff": "2026-09-10",
+        "included_counts": dict(Counter(item["entity_kind"] for item in entities)),
         "included_entities": [
             {
                 "entity_kind": item["entity_kind"],
                 "raw_sha256": item["raw_sha256"],
+                "envelope_sha256": item["envelope_sha256"],
+                "source_identity_digest": item["source_identity_digest"],
+                **(
+                    {
+                        "authoritative_transaction_date": item[
+                            "authoritative_transaction_date"
+                        ]
+                    }
+                    if "authoritative_transaction_date" in item
+                    else {}
+                ),
             }
             for item in entities
         ],
@@ -118,21 +236,14 @@ def _evidence_root(tmp_path: Path) -> tuple[Path, Path]:
             "ended_at": "2026-09-10T20:00:00+00:00",
             "snapshot_policy_version": SNAPSHOT_POLICY_VERSION,
             "bounded_snapshot_sha256": hashlib.sha256(bounded_bytes).hexdigest(),
-            "snapshot": {
-                "environment": "production",
-                "snapshot_id": "run-1",
-                "realm_id": "realm-1",
-                "api_minor_version": 75,
-                "accounting_date_cutoff": "2026-09-10",
-                "cutoff_timezone": "America/New_York",
-            },
+            "snapshot": _SNAPSHOT,
             "company_name": "All County Example",
             "entities": entities,
             "entity_counts": {
                 "account": 1,
                 "bill": 1,
                 "company_info": 1,
-                "invoice": 1,
+                "invoice": invoice_count + int(duplicate_invoice),
                 "payment": 1,
                 "vendor": 1,
             },
@@ -232,6 +343,127 @@ def test_projection_matches_om2b_contract_without_promoting_accounting_truth(
         "accepted_as_acp_accounting": False,
     }
     assert "qbo_source_reported_not_posted_acp_ledger" in result["limitations"]
+
+
+def test_projection_preserves_payment_date_fallback(tmp_path: Path) -> None:
+    root, runtime = _evidence_root(
+        tmp_path,
+        payment_overrides={"TxnDate": None, "PaymentDate": "2026-09-02"},
+    )
+    result = project_latest_qbo_workspace(
+        evidence_root=root, runtime_root=runtime, basis="cash"
+    )
+    assert result["payments"][0]["transaction_date"] == "2026-09-02"
+
+
+@pytest.mark.parametrize(
+    ("payment_overrides", "envelope_native_id", "error"),
+    [
+        ({"TxnDate": "2026-09-11"}, None, "transaction_date_conflict"),
+        ({"TxnDate": "not-a-date"}, None, "transaction_date_invalid"),
+        ({"TxnDate": None, "Date": "2026-09-02"}, None, "transaction_date_missing"),
+        ({"CurrencyRef": {"value": "EUR"}}, None, "currency_conflict"),
+        ({}, "different-payment", "native_identity_conflict"),
+    ],
+)
+def test_projection_rejects_untrusted_envelope_evidence(
+    tmp_path: Path,
+    payment_overrides: dict[str, object],
+    envelope_native_id: str | None,
+    error: str,
+) -> None:
+    root, runtime = _evidence_root(
+        tmp_path,
+        payment_overrides=payment_overrides,
+        payment_envelope_native_id=envelope_native_id,
+    )
+    with pytest.raises(QboEvidenceProjectionError, match=error):
+        project_latest_qbo_workspace(
+            evidence_root=root, runtime_root=runtime, basis="cash"
+        )
+
+
+def test_projection_rejects_corrupt_included_blob(tmp_path: Path) -> None:
+    root, runtime = _evidence_root(tmp_path)
+    bounded = json.loads(
+        (root / "runs" / "run-1" / "bounded-manifest.json").read_text()
+    )
+    payment = next(
+        row for row in bounded["included_entities"] if row["entity_kind"] == "payment"
+    )
+    digest = payment["raw_sha256"]
+    (root / "blobs" / digest[:2] / digest).write_bytes(b"{}")
+    with pytest.raises(QboEvidenceProjectionError, match="source_blob_digest_conflict"):
+        project_latest_qbo_workspace(
+            evidence_root=root, runtime_root=runtime, basis="cash"
+        )
+
+
+def test_projection_rejects_duplicate_invoice_identity(tmp_path: Path) -> None:
+    root, runtime = _evidence_root(tmp_path, duplicate_invoice=True)
+    with pytest.raises(QboEvidenceProjectionError, match="duplicate_identity"):
+        project_latest_qbo_workspace(
+            evidence_root=root, runtime_root=runtime, basis="cash"
+        )
+
+
+def test_missing_or_negative_invoice_balance_holds_ar_total(tmp_path: Path) -> None:
+    missing_root, missing_runtime = _evidence_root(
+        tmp_path / "missing", invoice_balance_missing=True
+    )
+    missing = project_latest_qbo_workspace(
+        evidence_root=missing_root, runtime_root=missing_runtime, basis="cash"
+    )
+    assert missing["ar"]["total_open"]["state"] == "unavailable"
+    assert missing["ar"]["closed_invoice_count"] == 0
+    assert "invoice_balance_evidence_incomplete" in missing["limitations"]
+
+    negative_root, negative_runtime = _evidence_root(
+        tmp_path / "negative", invoice_balance="-2.00"
+    )
+    negative = project_latest_qbo_workspace(
+        evidence_root=negative_root, runtime_root=negative_runtime, basis="cash"
+    )
+    assert negative["ar"]["total_open"]["state"] == "unavailable"
+    assert negative["ar"]["irregular_invoice_count"] == 1
+    assert negative["invoices"][0]["balance_disposition"] == (
+        "held_negative_source_balance"
+    )
+    assert "negative_invoice_balance_held" in negative["limitations"]
+
+
+def test_projection_sums_complete_invoice_population(tmp_path: Path) -> None:
+    root, runtime = _evidence_root(tmp_path, invoice_count=2, invoice_balance="10.00")
+    result = project_latest_qbo_workspace(
+        evidence_root=root, runtime_root=runtime, basis="cash"
+    )
+    assert result["ar"]["total_open"]["amount"] == "20.00"
+
+
+def test_truncated_invoice_population_never_reports_complete_total(
+    tmp_path: Path,
+) -> None:
+    root, runtime = _evidence_root(tmp_path, invoice_count=2001)
+    result = project_latest_qbo_workspace(
+        evidence_root=root, runtime_root=runtime, basis="cash"
+    )
+    assert result["completeness"] == "partial"
+    assert result["ar"]["total_open"]["state"] == "unavailable"
+    assert result["ar"]["invoice_evidence_count"] == 2000
+    assert "response_family_limit_reached_2000" in result["limitations"]
+
+
+def test_projection_rejects_bounded_included_count_mismatch(tmp_path: Path) -> None:
+    root, runtime = _evidence_root(tmp_path, invoice_count=2)
+    bounded_path = root / "runs" / "run-1" / "bounded-manifest.json"
+    bounded = json.loads(bounded_path.read_text())
+    bounded["included_counts"]["invoice"] = 3
+    _write_json(bounded_path, bounded)
+    _reseal_bounded(root)
+    with pytest.raises(QboEvidenceProjectionError, match="included_counts_conflict"):
+        project_latest_qbo_workspace(
+            evidence_root=root, runtime_root=runtime, basis="cash"
+        )
 
 
 def test_nonproduction_snapshot_is_rejected(tmp_path: Path) -> None:

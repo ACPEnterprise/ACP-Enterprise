@@ -1,5 +1,5 @@
 import { isAxiosError } from "axios";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { useState } from "react";
 
 import {
@@ -199,19 +199,62 @@ function ReportBody({ report }: { report: FinancialReport }) {
 export function FinancialReportsRoute() {
   const { activeCompany } = useAuth();
   const canRead = useHasPermission("COMPANY_ACCOUNTING_REPORT_READ");
-  const [reportName, setReportName] = useState<ReportName>("trial-balance");
-  const [startDate, setStartDate] = useState(yearStart);
-  const [endDate, setEndDate] = useState(today);
-  const [branchId, setBranchId] = useState("");
-  const [request, setRequest] = useState({
-    report: reportName,
-    startDate,
-    endDate,
-    branchId: "",
-  });
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedReport = searchParams.get("report");
+  const initialReport: ReportName =
+    requestedReport === "general-ledger" ||
+    requestedReport === "trial-balance" ||
+    requestedReport === "balance-sheet" ||
+    requestedReport === "income-statement"
+      ? requestedReport
+      : "trial-balance";
+  const accountId = searchParams.get("account") ?? "";
+  const committedStartDate = searchParams.get("start") ?? yearStart;
+  const committedEndDate = searchParams.get("end") ?? today;
+  const committedBranchId = searchParams.get("branch") ?? "";
+  const [reportName, setReportName] = useState<ReportName>(initialReport);
+  const [startDate, setStartDate] = useState(committedStartDate);
+  const [endDate, setEndDate] = useState(committedEndDate);
+  const [branchId, setBranchId] = useState(committedBranchId);
+  const committedScope = [
+    initialReport,
+    committedStartDate,
+    committedEndDate,
+    committedBranchId,
+  ].join("\u0000");
+  const [renderedScope, setRenderedScope] = useState(committedScope);
+  if (renderedScope !== committedScope) {
+    setRenderedScope(committedScope);
+    setReportName(initialReport);
+    setStartDate(committedStartDate);
+    setEndDate(committedEndDate);
+    setBranchId(committedBranchId);
+  }
+  const request = {
+    report: initialReport,
+    startDate: committedStartDate,
+    endDate: committedEndDate,
+    branchId: committedBranchId,
+    accountId: initialReport === "general-ledger" ? accountId : "",
+  };
+  const effectiveRequest = accountId
+    ? { ...request, report: "general-ledger" as const, accountId }
+    : request;
   const invalidPeriod = !endDate || Boolean(startDate && startDate > endDate);
-  const report = useFinancialReport(request, canRead);
+  const invalidCommittedPeriod =
+    !committedEndDate ||
+    Boolean(committedStartDate && committedStartDate > committedEndDate);
+  const report = useFinancialReport(
+    effectiveRequest,
+    canRead && !invalidCommittedPeriod,
+  );
+  const selectedAccountHasNoActivity =
+    Boolean(effectiveRequest.accountId) &&
+    report.isError &&
+    isAxiosError(report.error) &&
+    report.error.response?.status === 404;
   const nativeEvidenceNotAdmitted =
+    !selectedAccountHasNoActivity &&
     report.isError &&
     isAxiosError(report.error) &&
     report.error.response?.status === 404;
@@ -277,20 +320,30 @@ export function FinancialReportsRoute() {
               onSubmit={(event) => {
                 event.preventDefault();
                 if (invalidPeriod) return;
-                setRequest({
+                const next = new URLSearchParams({
                   report: reportName,
-                  startDate,
-                  endDate,
-                  branchId,
+                  start: startDate,
+                  end: endDate,
                 });
+                if (branchId) next.set("branch", branchId);
+                if (reportName === "general-ledger" && accountId) {
+                  next.set("account", accountId);
+                }
+                setSearchParams(next);
               }}
             >
               <Select
                 aria-label="Report"
-                value={reportName}
-                onChange={(event) =>
-                  setReportName(event.target.value as ReportName)
-                }
+                value={accountId ? "general-ledger" : reportName}
+                onChange={(event) => {
+                  setReportName(event.target.value as ReportName);
+                  if (accountId) {
+                    const next = new URLSearchParams(searchParams);
+                    next.set("report", event.target.value);
+                    next.delete("account");
+                    setSearchParams(next);
+                  }
+                }}
               >
                 <option value="trial-balance">Trial Balance</option>
                 <option value="balance-sheet">Balance Sheet</option>
@@ -327,6 +380,23 @@ export function FinancialReportsRoute() {
             {invalidPeriod ? (
               <p className="mt-3 text-sm text-status-danger" role="alert">
                 Choose a start date on or before the end date. No financial report was requested.
+              </p>
+            ) : null}
+            {request.report === "general-ledger" && request.accountId ? (
+              <p className="mt-3 text-sm text-content-muted">
+                Account drilldown is active for the selected Chart of Accounts
+                record.{" "}
+                <Link
+                  className="font-semibold text-action-primary"
+                  to={`/financial-reports?${(() => {
+                    const next = new URLSearchParams(searchParams);
+                    next.set("report", "general-ledger");
+                    next.delete("account");
+                    return next.toString();
+                  })()}`}
+                >
+                  Clear account filter
+                </Link>
               </p>
             ) : null}
           </CardContent>

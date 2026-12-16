@@ -7,6 +7,7 @@ from app.accounting.banking import (
     CanonicalMatchCandidate,
     MatchState,
     NormalizedBankEvidence,
+    _digest,
     control_integrity,
     deterministic_match,
     grouped_deposit_candidate,
@@ -18,6 +19,12 @@ from app.accounting.banking import (
 from app.accounting.errors import AccountingConflict, AccountingValidation
 from app.accounting.models import BankAccount, BankReconciliation, BankTransaction
 from app.main import app
+
+
+def test_outer_evidence_digest_canonicalizes_equivalent_decimals() -> None:
+    assert _digest({"amount": Decimal(125)}) == _digest({"amount": Decimal("125.00")})
+
+
 from fastapi.testclient import TestClient
 
 NOW = datetime(2026, 10, 2, tzinfo=timezone.utc)
@@ -169,7 +176,7 @@ def test_company_bank_transfer_is_balance_sheet_neutral() -> None:
 def test_reconciliation_closes_only_at_zero_with_explained_cutoff_items() -> None:
     ready = reconciliation_preview(
         ending_balance=Decimal(1000),
-        book_balance=Decimal(900),
+        book_balance=Decimal(1000),
         cleared_total=Decimal(125),
         outstanding_total=Decimal(25),
         unresolved_count=0,
@@ -179,7 +186,7 @@ def test_reconciliation_closes_only_at_zero_with_explained_cutoff_items() -> Non
     assert (
         reconciliation_preview(
             ending_balance=Decimal(1001),
-            book_balance=Decimal(900),
+            book_balance=Decimal(1000),
             cleared_total=Decimal(125),
             outstanding_total=Decimal(25),
             unresolved_count=0,
@@ -189,13 +196,25 @@ def test_reconciliation_closes_only_at_zero_with_explained_cutoff_items() -> Non
     assert (
         reconciliation_preview(
             ending_balance=Decimal(1000),
-            book_balance=Decimal(900),
+            book_balance=Decimal(1000),
             cleared_total=Decimal(125),
             outstanding_total=Decimal(25),
             unresolved_count=1,
         ).status
         == "review_required"
     )
+
+
+def test_reconciliation_does_not_double_count_cleared_statement_activity() -> None:
+    preview = reconciliation_preview(
+        ending_balance=Decimal("150.00"),
+        book_balance=Decimal("150.00"),
+        cleared_total=Decimal("50.00"),
+        outstanding_total=Decimal("0.00"),
+        unresolved_count=0,
+    )
+    assert preview.difference == 0
+    assert preview.status == "ready_to_close"
 
 
 def test_bank_models_encode_company_scope_and_immutable_close_controls() -> None:

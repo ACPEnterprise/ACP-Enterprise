@@ -18,6 +18,7 @@ from app.purchasing.models import (
     PurchaseOrderLine,
     PurchaseOrderReceipt,
     PurchaseOrderReceiptLine,
+    SupplyChainPolicy,
 )
 
 
@@ -113,7 +114,11 @@ class MaterialCostingService:
         quantity_rows = (
             (
                 await session.execute(
-                    select(InventoryQuantity.item_id, InventoryQuantity.on_hand).where(
+                    select(
+                        InventoryQuantity.item_id,
+                        InventoryQuantity.branch_id,
+                        InventoryQuantity.on_hand,
+                    ).where(
                         InventoryQuantity.company_id == context.company.id,
                         InventoryQuantity.branch_id.in_(branches),
                     )
@@ -123,8 +128,33 @@ class MaterialCostingService:
             else []
         )
         on_hand_by_item: dict[UUID, Decimal] = defaultdict(Decimal)
-        for item_id, quantity in quantity_rows:
+        item_branches: dict[UUID, set[UUID]] = defaultdict(set)
+        for item_id, branch_id, quantity in quantity_rows:
             on_hand_by_item[item_id] += Decimal(quantity)
+            if Decimal(quantity) != 0:
+                item_branches[item_id].add(branch_id)
+        policy_rows = (
+            (
+                await session.scalars(
+                    select(SupplyChainPolicy).where(
+                        SupplyChainPolicy.company_id == context.company.id,
+                        SupplyChainPolicy.branch_id.in_(branches),
+                        SupplyChainPolicy.policy_type == "valuation",
+                        SupplyChainPolicy.status == "active",
+                    )
+                )
+            ).all()
+            if branches
+            else []
+        )
+        valuation_method_by_branch = {
+            row.branch_id: (
+                row.configuration.get("method")
+                if isinstance(row.configuration.get("method"), str)
+                else None
+            )
+            for row in policy_rows
+        }
         item_ids = set(on_hand_by_item) | set(costs_by_item)
         readiness: list[MaterialValuationReadinessResponse] = []
         for item_id in sorted(item_ids, key=str):
@@ -135,8 +165,37 @@ class MaterialCostingService:
                 blockers.append("UNVALUED_STOCK")
             if len(currencies) > 1:
                 blockers.append("CURRENCY_MISMATCH")
-            if on_hand_by_item[item_id] > 0:
+            methods = {
+                valuation_method_by_branch.get(branch_id)
+                for branch_id in item_branches[item_id]
+            }
+            if on_hand_by_item[item_id] > 0 and (not methods or None in methods):
                 blockers.append("VALUATION_METHOD_POLICY_REQUIRED")
+            supported_method = (
+                next(iter(methods))
+                if len(methods) == 1 and None not in methods
+                else None
+            )
+            if supported_method not in {None, "weighted_average"}:
+                blockers.append("VALUATION_METHOD_NOT_SUPPORTED")
+            valuation_unit_cost: Decimal | None = None
+            inventory_value: Decimal | None = None
+            valuation_currency = currencies[0] if len(currencies) == 1 else None
+            if not blockers and supported_method == "weighted_average":
+                total_quantity = sum(
+                    (row.accepted_quantity for row in costs), Decimal(0)
+                )
+                if total_quantity > 0:
+                    valuation_unit_cost = (
+                        sum(
+                            (row.accepted_quantity * row.unit_cost for row in costs),
+                            Decimal(0),
+                        )
+                        / total_quantity
+                    ).quantize(Decimal("0.0001"))
+                    inventory_value = (
+                        on_hand_by_item[item_id] * valuation_unit_cost
+                    ).quantize(Decimal("0.01"))
             readiness.append(
                 MaterialValuationReadinessResponse(
                     inventory_item_id=item_id,
@@ -147,6 +206,10 @@ class MaterialCostingService:
                     if not blockers
                     else "POLICY_OR_SOURCE_REQUIRED",
                     blockers=tuple(blockers),
+                    valuation_method=supported_method,
+                    valuation_unit_cost=valuation_unit_cost,
+                    valuation_currency=valuation_currency,
+                    inventory_value=inventory_value,
                 )
             )
         return MaterialCostReadinessResponse(

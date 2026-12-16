@@ -12,13 +12,15 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.bank_statement_import import legacy_statement_source_digest
 from app.accounting.banking import (
     NormalizedBankEvidence,
     bank_authority_service,
     normalize_evidence,
+    statement_binding_prefix,
 )
 from app.accounting.banking_schemas import (
     BankAccountResponse,
@@ -33,6 +35,7 @@ from app.accounting.banking_schemas import (
     BankReconciliationPreviewRequest,
     BankReconciliationPreviewResponse,
     BankReconciliationResponse,
+    BankTransactionIngest,
     BankTransactionResponse,
     CashFlowResponse,
     CashFlowSection,
@@ -63,6 +66,63 @@ def _digest(value: object) -> str:
 
 def _signed(direction: str, amount: Decimal) -> Decimal:
     return amount if direction == "inflow" else -amount
+
+
+def _legacy_statement_semantics_match(
+    prior: BankTransaction, row: BankTransactionIngest
+) -> bool:
+    fields = (
+        "posted_date",
+        "amount",
+        "currency",
+        "direction",
+        "description",
+        "memo",
+    )
+    return all(hasattr(prior, field) for field in fields) and all(
+        getattr(prior, field) == getattr(row, field) for field in fields
+    )
+
+
+def _reconciliation_scope_blockers(
+    selected: tuple[BankTransaction, ...],
+    requested_ids: tuple[UUID, ...],
+    *,
+    account_currency: str,
+    statement_identity: str,
+    outstanding_total: Decimal,
+) -> list[str]:
+    blockers: list[str] = []
+    if not selected:
+        blockers.append("PERSISTED_STATEMENT_EVIDENCE_REQUIRED")
+    if len(requested_ids) != len(set(requested_ids)):
+        blockers.append("DUPLICATE_CLEARED_TRANSACTION")
+    if len(selected) != len(set(requested_ids)):
+        blockers.append("CLEARED_TRANSACTION_SCOPE_MISMATCH")
+    if any(row.currency != account_currency for row in selected):
+        blockers.append("CLEARED_TRANSACTION_CURRENCY_MISMATCH")
+    if any(
+        not isinstance(getattr(row, "source_digest", None), str)
+        or len(row.source_digest) != 64
+        or any(character not in "0123456789abcdef" for character in row.source_digest)
+        for row in selected
+    ):
+        blockers.append("PERSISTED_TRANSACTION_EVIDENCE_INVALID")
+    prefix = statement_binding_prefix(statement_identity)
+    bindings = {getattr(row, "group_key", None) for row in selected}
+    binding = next(iter(bindings), None)
+    suffix = binding.removeprefix(prefix) if isinstance(binding, str) else ""
+    if selected and (
+        len(bindings) != 1
+        or not isinstance(binding, str)
+        or not binding.startswith(prefix)
+        or len(suffix) != 64
+        or any(character not in "0123456789abcdef" for character in suffix)
+    ):
+        blockers.append("STATEMENT_EVIDENCE_UNBOUND")
+    if outstanding_total != 0:
+        blockers.append("OUTSTANDING_EVIDENCE_UNAVAILABLE")
+    return blockers
 
 
 @dataclass(frozen=True)
@@ -266,12 +326,19 @@ class BankingOperatorService:
         account_id: UUID,
         request: BankImportPreviewRequest,
     ) -> BankImportPreviewResponse:
-        await self._account(session, company_id, account_id)
-        identities = [
-            (row.source_system, row.external_transaction_id)
+        account = await self._account(session, company_id, account_id)
+        query_identities = {
+            identity
             for row in request.transactions
-        ]
-        duplicates = Counter(identities)
+            for identity in (row.external_transaction_id, row.related_identity)
+            if identity is not None
+        }
+        alias_counts = Counter(
+            (row.source_system, alias)
+            for row in request.transactions
+            for alias in {row.external_transaction_id, row.related_identity}
+            if alias is not None
+        )
         existing = {
             (row.source_system, row.external_transaction_id): row
             for row in (
@@ -280,7 +347,7 @@ class BankingOperatorService:
                         BankTransaction.company_id == company_id,
                         BankTransaction.bank_account_id == account_id,
                         BankTransaction.external_transaction_id.in_(
-                            tuple(identity for _, identity in identities)
+                            tuple(query_identities)
                         ),
                     )
                 )
@@ -289,18 +356,56 @@ class BankingOperatorService:
         dispositions: list[BankImportDisposition] = []
         for row in request.transactions:
             disposition, reason = "new", "New source identity."
-            try:
-                normalize_evidence(
-                    NormalizedBankEvidence(**row.model_dump(exclude={"source_system"}))
+            account_binding = (
+                f"statement-account:"
+                f"{hashlib.sha256(account.source_account_id.encode()).hexdigest()}"
+                if getattr(account, "source_account_id", None)
+                else None
+            )
+            if (
+                row.group_key
+                and row.group_key.startswith("statement-account:")
+                and (account_binding is None or row.group_key != account_binding)
+            ):
+                disposition, reason = (
+                    "invalid",
+                    "Statement account differs from selected bank account.",
                 )
-            except AccountingValidation as error:
-                disposition, reason = "invalid", str(error)
+            elif row.currency != account.currency:
+                disposition, reason = (
+                    "invalid",
+                    "Transaction currency differs from bank account.",
+                )
             else:
+                try:
+                    normalize_evidence(
+                        NormalizedBankEvidence(
+                            **row.model_dump(exclude={"source_system"})
+                        )
+                    )
+                except AccountingValidation as error:
+                    disposition, reason = "invalid", str(error)
+            if disposition != "invalid":
                 identity = (row.source_system, row.external_transaction_id)
-                prior = existing.get(identity)
-                if duplicates[identity] > 1:
+                prior = existing.get(identity) or (
+                    existing.get((row.source_system, row.related_identity))
+                    if row.related_identity
+                    else None
+                )
+                if any(
+                    alias_counts[(row.source_system, alias)] > 1
+                    for alias in {row.external_transaction_id, row.related_identity}
+                    if alias is not None
+                ):
                     disposition, reason = "duplicate", "Repeated in this batch."
-                elif prior and prior.source_digest == row.source_digest:
+                elif prior and (
+                    prior.source_digest == row.source_digest
+                    or (
+                        getattr(prior, "source_version", None) == "chase.statement.v1"
+                        and prior.source_digest == legacy_statement_source_digest(row)
+                        and _legacy_statement_semantics_match(prior, row)
+                    )
+                ):
                     disposition, reason = (
                         "replay",
                         "Identical evidence is already stored.",
@@ -364,19 +469,28 @@ class BankingOperatorService:
                 quarantined += 1
                 dispositions.append(disposition)
                 continue
+            if disposition.disposition == "replay":
+                replayed += 1
+                dispositions.append(disposition)
+                continue
             await bank_authority_service.ingest(
                 session,
                 context=context,
                 bank_account_id=account_id,
                 source_system=row.source_system,
                 evidence=NormalizedBankEvidence(
-                    **row.model_dump(exclude={"source_system"})
+                    **(
+                        row.model_dump(exclude={"source_system", "group_key"})
+                        | {
+                            "group_key": (
+                                f"{statement_binding_prefix(request.statement_identity)}"
+                                f"{preview.preview_digest}"
+                            )
+                        }
+                    )
                 ),
             )
-            if disposition.disposition == "replay":
-                replayed += 1
-            else:
-                persisted += 1
+            persisted += 1
             dispositions.append(disposition)
         return BankImportConfirmResponse(
             preview_digest=preview.preview_digest,
@@ -457,6 +571,14 @@ class BankingOperatorService:
         beginning = (
             prior.ending_balance if prior else (account.opening_balance or Decimal(0))
         )
+        if (
+            prior is None
+            and account.opening_balance is not None
+            and account.opening_balance_provenance.get("currency") != account.currency
+        ):
+            raise AccountingValidation(
+                "Opening balance currency must match the bank account currency"
+            )
         selected = tuple(
             (
                 await session.scalars(
@@ -476,13 +598,21 @@ class BankingOperatorService:
             (_signed(row.direction, row.amount) for row in selected), Decimal(0)
         )
         book = await self._book_cash_balance(
-            session, company_id, account.ledger_account_id, request.period_end
+            session,
+            company_id,
+            account.ledger_account_id,
+            request.period_end,
+            account.currency,
         )
         outstanding = book - beginning - cleared
         difference = request.ending_balance - book
-        blockers: list[str] = []
-        if len(selected) != len(set(request.cleared_transaction_ids)):
-            blockers.append("CLEARED_TRANSACTION_SCOPE_MISMATCH")
+        blockers = _reconciliation_scope_blockers(
+            selected,
+            request.cleared_transaction_ids,
+            account_currency=account.currency,
+            statement_identity=request.statement_identity,
+            outstanding_total=outstanding,
+        )
         unresolved = sum(
             1
             for row in await self.review_queue(
@@ -516,19 +646,25 @@ class BankingOperatorService:
         company_id: UUID,
         ledger_account_id: UUID,
         cutoff: date,
+        currency: str,
     ) -> Decimal:
-        value = await session.scalar(
-            select(func.coalesce(func.sum(JournalLine.debit - JournalLine.credit), 0))
-            .join(Journal, Journal.id == JournalLine.journal_id)
-            .where(
-                Journal.company_id == company_id,
-                Journal.status == "posted",
-                Journal.effective_date <= cutoff,
-                JournalLine.company_id == company_id,
-                JournalLine.account_id == ledger_account_id,
-            )
+        rows = tuple(
+            (
+                await session.execute(
+                    select(Journal, JournalLine)
+                    .join(Journal, Journal.id == JournalLine.journal_id)
+                    .where(
+                        Journal.company_id == company_id,
+                        Journal.status == "posted",
+                        Journal.effective_date <= cutoff,
+                        JournalLine.company_id == company_id,
+                        JournalLine.account_id == ledger_account_id,
+                    )
+                )
+            ).all()
         )
-        return Decimal(value or 0)
+        _require_cash_journal_currency(rows, currency)
+        return sum((line.debit - line.credit for _, line in rows), Decimal(0))
 
     async def history(
         self, session: AsyncSession, *, company_id: UUID, account_id: UUID
@@ -621,6 +757,7 @@ class BankingOperatorService:
                 )
             ).all()
         )
+        currency = _cash_currency(accounts)
         ledger_ids = tuple(row.ledger_account_id for row in accounts)
         rows = (
             tuple(
@@ -641,6 +778,7 @@ class BankingOperatorService:
             if ledger_ids
             else ()
         )
+        _require_cash_journal_currency(rows, currency)
         sections: dict[str, list[tuple[UUID, Decimal]]] = {
             "operating": [],
             "investing": [],
@@ -664,9 +802,10 @@ class BankingOperatorService:
             "loan_proceeds",
             "loan_payment",
         }
+        controlled_transfers = _controlled_cash_transfer_journals(rows, set(ledger_ids))
         for journal, line in rows:
             amount = line.debit - line.credit
-            if journal.source_type == "bank_transfer":
+            if journal.id in controlled_transfers:
                 continue
             section_name = (
                 "operating"
@@ -679,12 +818,21 @@ class BankingOperatorService:
             )
             sections[section_name].append((journal.id, amount))
         beginning = Decimal(0)
+        ending_by_account: dict[UUID, Decimal] = {}
         for account in accounts:
             beginning += await self._book_cash_balance(
                 session,
                 company_id,
                 account.ledger_account_id,
                 date.fromordinal(period_start.toordinal() - 1),
+                account.currency,
+            )
+            ending_by_account[account.id] = await self._book_cash_balance(
+                session,
+                company_id,
+                account.ledger_account_id,
+                period_end,
+                account.currency,
             )
 
         def build_section(name: str) -> CashFlowSection:
@@ -709,6 +857,7 @@ class BankingOperatorService:
                                 tuple(a.id for a in accounts)
                             ),
                             BankReconciliation.period_end == period_end,
+                            BankReconciliation.period_start == period_start,
                             BankReconciliation.status == "closed",
                         )
                     )
@@ -717,10 +866,12 @@ class BankingOperatorService:
             if accounts
             else ()
         )
-        canonical = (
-            sum((row.ending_balance for row in reconciliations), Decimal(0))
-            if len(reconciliations) == len(accounts) and accounts
-            else None
+        canonical = _covered_reconciled_cash(
+            accounts,
+            reconciliations,
+            period_start=period_start,
+            period_end=period_end,
+            book_cash_by_account=ending_by_account,
         )
         difference = ending - canonical if canonical is not None else None
         completeness = (
@@ -735,6 +886,7 @@ class BankingOperatorService:
             period_end=period_end,
             basis=basis,
             cutoff=period_end,
+            currency=currency,
             completeness=completeness,
             beginning_cash=beginning,
             operating_activities=op,
@@ -753,6 +905,76 @@ class BankingOperatorService:
                 if difference is not None
                 else "UNAVAILABLE"
             ),
+        )
+
+
+def _covered_reconciled_cash(
+    accounts: tuple[BankAccount, ...],
+    reconciliations: tuple[BankReconciliation, ...],
+    *,
+    period_start: date,
+    period_end: date,
+    book_cash_by_account: dict[UUID, Decimal],
+) -> Decimal | None:
+    """Return cash only for exact one-to-one account and statement-period coverage."""
+
+    if not accounts:
+        return None
+    account_ids = Counter(account.id for account in accounts)
+    reconciliation_ids = Counter(row.bank_account_id for row in reconciliations)
+    if account_ids != reconciliation_ids or any(
+        count != 1 for count in account_ids.values()
+    ):
+        return None
+    if any(
+        row.period_start != period_start or row.period_end != period_end
+        for row in reconciliations
+    ):
+        return None
+    if any(
+        book_cash_by_account.get(row.bank_account_id) != row.ending_balance
+        for row in reconciliations
+    ):
+        return None
+    return sum((row.ending_balance for row in reconciliations), Decimal(0))
+
+
+def _controlled_cash_transfer_journals(
+    rows: tuple[tuple[Journal, JournalLine], ...], ledger_ids: set[UUID]
+) -> set[UUID]:
+    grouped: dict[UUID, list[JournalLine]] = {}
+    for journal, line in rows:
+        if journal.source_type == "bank_transfer":
+            grouped.setdefault(journal.id, []).append(line)
+    controlled: set[UUID] = set()
+    for journal_id, lines in grouped.items():
+        amounts = [line.debit - line.credit for line in lines]
+        if (
+            len(lines) == 2
+            and len({line.account_id for line in lines}) == 2
+            and all(line.account_id in ledger_ids for line in lines)
+            and amounts[0] == -amounts[1]
+            and amounts[0] != 0
+        ):
+            controlled.add(journal_id)
+    return controlled
+
+
+def _cash_currency(accounts: tuple[BankAccount, ...]) -> str | None:
+    currencies = {account.currency for account in accounts}
+    if len(currencies) > 1:
+        raise AccountingConflict(
+            "Cash Flow cannot aggregate currencies without governed FX evidence"
+        )
+    return next(iter(currencies), None)
+
+
+def _require_cash_journal_currency(
+    rows: tuple[tuple[Journal, JournalLine], ...], currency: str | None
+) -> None:
+    if any(journal.currency != currency for journal, _ in rows):
+        raise AccountingConflict(
+            "Cash Flow cannot aggregate journal currency without governed FX evidence"
         )
 
 

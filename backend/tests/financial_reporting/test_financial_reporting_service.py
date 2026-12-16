@@ -15,6 +15,7 @@ from app.financial_reporting.repository import (
     LedgerLineFact,
     PeriodFact,
     ReportingContextFact,
+    posting_source_matches_journal,
 )
 from app.financial_reporting.service import FinancialReportingService
 from app.platform.permissions.authorization import AuthorizationContext
@@ -120,15 +121,15 @@ def _line(
         credit=credit,
         journal_total_debits=journal_total,
         journal_total_credits=journal_total,
-        prepared_by_user_id=uuid4(),
-        approved_by_user_id=uuid4(),
-        posted_at=datetime(2026, 8, ordinal, tzinfo=timezone.utc),
+        prepared_by_user_id=journal_id,
+        approved_by_user_id=journal_id,
+        posted_at=datetime(2026, 8, 1, tzinfo=timezone.utc),
         source_system="acp_enterprise",
         source_type="test_fact",
         source_identity=str(journal_id),
         source_digest=journal_id.hex * 2,
         posting_rule_version="test-v1",
-        correlation_id=uuid4(),
+        correlation_id=journal_id,
         reversal_of_id=None,
         journal_version=4,
     )
@@ -292,6 +293,241 @@ async def test_manifest_checksum_is_reproducible_for_same_cutoff() -> None:
     )
     assert first.manifest.ledger_cutoff == second.manifest.ledger_cutoff
     assert first.manifest.checksum == second.manifest.checksum
+
+
+@pytest.mark.asyncio
+async def test_manifest_binds_economic_values_and_reporting_provenance() -> None:
+    service, repository, context, _, _ = _runtime()
+    original = await service.trial_balance(
+        cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+    )
+    first_journal = repository.lines[0].journal_id
+    repository.lines = tuple(
+        replace(
+            line,
+            debit=Decimal("19752.00") if line.debit else Decimal(0),
+            credit=Decimal("19752.00") if line.credit else Decimal(0),
+            journal_total_debits=Decimal("19752.00"),
+            journal_total_credits=Decimal("19752.00"),
+        )
+        if line.journal_id == first_journal
+        else line
+        for line in repository.lines
+    )
+    changed = await service.trial_balance(
+        cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+    )
+    assert changed.manifest.ledger_cutoff != original.manifest.ledger_cutoff
+    assert changed.manifest.checksum != original.manifest.checksum
+
+    repository.lines = tuple(
+        replace(line, posting_rule_version="test-v2")
+        if line.journal_id == first_journal
+        else line
+        for line in repository.lines
+    )
+    provenance_changed = await service.trial_balance(
+        cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+    )
+    assert provenance_changed.manifest.checksum != changed.manifest.checksum
+
+    repository.lines = tuple(
+        replace(line, line_description="Changed audit description")
+        if line.journal_id == first_journal
+        else line
+        for line in repository.lines
+    )
+    description_changed = await service.trial_balance(
+        cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+    )
+    assert description_changed.manifest.checksum != provenance_changed.manifest.checksum
+
+
+@pytest.mark.asyncio
+async def test_empty_digest_header_drift_and_source_replay_fail_closed() -> None:
+    service, repository, context, _, _ = _runtime()
+    repository.lines = (
+        replace(repository.lines[0], source_digest=""),
+        *repository.lines[1:],
+    )
+    with pytest.raises(ReportingIntegrityError, match="source_evidence_digest"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
+
+    service, repository, context, _, _ = _runtime()
+    repository.lines = (
+        repository.lines[0],
+        replace(repository.lines[1], approved_by_user_id=uuid4()),
+        *repository.lines[2:],
+    )
+    with pytest.raises(ReportingIntegrityError, match="journal_balance_evidence"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
+
+    service, repository, context, _, _ = _runtime()
+    original_id = repository.lines[0].journal_id
+    replay_id = uuid4()
+    replay = tuple(
+        replace(
+            line,
+            line_id=uuid4(),
+            journal_id=replay_id,
+            prepared_by_user_id=replay_id,
+            approved_by_user_id=replay_id,
+            correlation_id=replay_id,
+        )
+        for line in repository.lines
+        if line.journal_id == original_id
+    )
+    repository.lines = (*repository.lines, *replay)
+    with pytest.raises(ReportingIntegrityError, match="replayed_source_evidence"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
+
+    service, repository, context, _, _ = _runtime()
+    original_id = repository.lines[0].journal_id
+    replay_id = uuid4()
+    changed_evidence = tuple(
+        replace(
+            line,
+            line_id=uuid4(),
+            journal_id=replay_id,
+            source_digest=replay_id.hex * 2,
+            prepared_by_user_id=replay_id,
+            approved_by_user_id=replay_id,
+            correlation_id=replay_id,
+        )
+        for line in repository.lines
+        if line.journal_id == original_id
+    )
+    repository.lines = (*repository.lines, *changed_evidence)
+    with pytest.raises(ReportingIntegrityError, match="contradictory_source_evidence"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
+
+    service, repository, context, _, _ = _runtime()
+    repository.lines = (
+        replace(repository.lines[0], posting_rule_version=""),
+        *repository.lines[1:],
+    )
+    with pytest.raises(ReportingIntegrityError, match="missing_source_provenance"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
+
+    service, repository, context, _, _ = _runtime()
+    repository.lines = (
+        repository.lines[0],
+        replace(repository.lines[1], line_id=repository.lines[0].line_id),
+        *repository.lines[2:],
+    )
+    with pytest.raises(ReportingIntegrityError, match="duplicate_ledger_line_identity"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
+
+    service, repository, context, _, _ = _runtime()
+    repository.lines = (
+        repository.lines[0],
+        replace(repository.lines[1], ordinal=repository.lines[0].ordinal),
+        *repository.lines[2:],
+    )
+    with pytest.raises(ReportingIntegrityError, match="duplicate_journal_line_ordinal"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
+
+
+def test_posting_source_must_exactly_match_journal_provenance() -> None:
+    journal_id, company_id = uuid4(), uuid4()
+    journal = SimpleNamespace(
+        id=journal_id,
+        company_id=company_id,
+        source_system="acp_enterprise",
+        source_type="invoice",
+        source_identity="invoice-1",
+        source_digest="a" * 64,
+        posting_rule_version="invoice-v1",
+    )
+    posting_source = SimpleNamespace(**journal.__dict__)
+    posting_source.journal_id = posting_source.id
+    assert posting_source_matches_journal(cast(Any, posting_source), cast(Any, journal))
+    posting_source.source_digest = "b" * 64
+    assert not posting_source_matches_journal(
+        cast(Any, posting_source), cast(Any, journal)
+    )
+
+
+@pytest.mark.asyncio
+async def test_reversal_must_be_economic_inverse_by_account() -> None:
+    service, repository, context, _, _ = _runtime()
+    original_id = repository.lines[0].journal_id
+    reversal_id = uuid4()
+    reversal = tuple(
+        replace(
+            line,
+            line_id=uuid4(),
+            journal_id=reversal_id,
+            journal_type="reversal",
+            effective_date=date(2026, 3, 1),
+            debit=line.credit,
+            credit=line.debit,
+            prepared_by_user_id=reversal_id,
+            approved_by_user_id=reversal_id,
+            posted_at=datetime(2026, 3, 1, tzinfo=timezone.utc),
+            source_system="accounting",
+            source_type="journal_reversal",
+            source_identity=str(original_id),
+            source_digest=reversal_id.hex * 2,
+            posting_rule_version="core-reversal-v1",
+            correlation_id=reversal_id,
+            reversal_of_id=original_id,
+        )
+        for line in repository.lines
+        if line.journal_id == original_id
+    )
+    repository.lines = (*repository.lines, *reversal)
+    await service.trial_balance(
+        cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+    )
+
+    same_direction = tuple(
+        replace(row, debit=original.debit, credit=original.credit)
+        for row, original in zip(
+            reversal,
+            (line for line in repository.lines if line.journal_id == original_id),
+            strict=True,
+        )
+    )
+    repository.lines = (*repository.lines[:-2], *same_direction)
+    with pytest.raises(ReportingIntegrityError, match="reversal_not_economic_inverse"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
+
+    repository.lines = (
+        *repository.lines[:-2],
+        replace(reversal[0], branch_id=uuid4()),
+        reversal[1],
+    )
+    with pytest.raises(ReportingIntegrityError, match="reversal_not_economic_inverse"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
+
+    repository.lines = (
+        *repository.lines[:-2],
+        replace(reversal[0], source_identity="wrong-predecessor"),
+        replace(reversal[1], source_identity="wrong-predecessor"),
+    )
+    with pytest.raises(ReportingIntegrityError, match="invalid_reversal_provenance"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
 
 
 @pytest.mark.asyncio

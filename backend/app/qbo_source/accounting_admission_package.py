@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 
+from .bounded_evidence import authoritative_transaction_date
 from .contracts import QboSourceEnvelope
 
 EXACT_BINDING_FAMILIES = frozenset(
@@ -16,6 +18,9 @@ EXACT_BINDING_FAMILIES = frozenset(
 TRANSACTION_CONTRACT_HOLDS = frozenset(
     {"invoice", "payment", "purchase", "deposit", "transfer"}
 )
+EXPECTED_INVOICE_OPEN_BALANCE = Decimal("500584.34")
+EXPECTED_BALANCE_SHEET_AR = Decimal("399782.43")
+EXPECTED_PROVIDER_UNAPPLIED = Decimal("87544.91")
 
 
 def _digest(value: object) -> str:
@@ -24,11 +29,35 @@ def _digest(value: object) -> str:
     ).hexdigest()
 
 
-def _money(value: object) -> Decimal:
+def _money(value: object, *, allow_zero: bool = False) -> Decimal:
+    if value is None or isinstance(value, bool):
+        raise ValueError("qbo_payment_amount_invalid")
     try:
-        return Decimal(str(value or "0")).quantize(Decimal("0.01"))
+        raw_amount = Decimal(str(value))
+        amount = raw_amount.quantize(Decimal("0.01"))
     except (InvalidOperation, ValueError) as error:
         raise ValueError("qbo_payment_amount_invalid") from error
+    if (
+        not amount.is_finite()
+        or raw_amount != amount
+        or amount < 0
+        or (not allow_zero and amount == 0)
+    ):
+        raise ValueError("qbo_payment_amount_invalid")
+    return amount
+
+
+def _archive_money(value: object) -> Decimal:
+    if value is None or isinstance(value, bool):
+        raise ValueError("qbo_archive_control_invalid")
+    try:
+        raw = Decimal(str(value))
+        amount = raw.quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError) as error:
+        raise ValueError("qbo_archive_control_invalid") from error
+    if not amount.is_finite() or raw != amount or amount < 0:
+        raise ValueError("qbo_archive_control_invalid")
+    return amount
 
 
 def _reference(value: object) -> dict[str, str] | None:
@@ -49,10 +78,11 @@ def _invoice_links(payload: Mapping[str, object]) -> tuple[str, ...]:
 
     def visit(value: object) -> None:
         if isinstance(value, Mapping):
-            if value.get("TxnType") == "Invoice" and isinstance(
-                value.get("TxnId"), str
-            ):
-                links.add(str(value["TxnId"]))
+            if value.get("TxnType") == "Invoice":
+                identity = value.get("TxnId")
+                if not isinstance(identity, str) or not identity.strip():
+                    raise ValueError("qbo_payment_invoice_link_invalid")
+                links.add(identity.strip())
             for child in value.values():
                 visit(child)
         elif isinstance(value, Sequence) and not isinstance(
@@ -65,6 +95,16 @@ def _invoice_links(payload: Mapping[str, object]) -> tuple[str, ...]:
     return tuple(sorted(links))
 
 
+def _currency(payload: Mapping[str, object]) -> str:
+    reference = _reference(payload.get("CurrencyRef"))
+    currency = (reference or {}).get("provider_id")
+    if not currency or not re.fullmatch(r"[A-Z]{3}", currency):
+        raise ValueError("qbo_payment_currency_invalid")
+    if currency != "USD":
+        raise ValueError("qbo_payment_currency_unsupported")
+    return currency
+
+
 def payment_decision_record(
     envelope_digest: str, envelope: QboSourceEnvelope
 ) -> dict[str, object] | None:
@@ -73,24 +113,31 @@ def payment_decision_record(
     if envelope.native_entity_type != "payment":
         return None
     payload = envelope.raw_payload
+    amount = _money(payload.get("TotalAmt"))
+    unapplied = _money(payload.get("UnappliedAmt"), allow_zero=True)
+    if unapplied > amount:
+        raise ValueError("qbo_payment_unapplied_exceeds_total")
+    currency = _currency(payload)
+    transaction_date_field, transaction_date = authoritative_transaction_date(
+        envelope.native_entity_type, payload
+    )
+    if transaction_date > envelope.snapshot.accounting_date_cutoff:
+        raise ValueError("qbo_payment_transaction_date_after_cutoff")
     if _invoice_links(payload):
         return None
-    amount = _money(payload.get("TotalAmt"))
-    unapplied = _money(payload.get("UnappliedAmt"))
     record: dict[str, object] = {
         "decision_id": f"QBO-PAYMENT-{envelope.native_id}",
         "family": "payment",
         "provider_transaction_id": envelope.native_id,
         "provider_version": envelope.sync_token,
-        "transaction_date": payload.get("TxnDate"),
+        "transaction_date": transaction_date.isoformat(),
+        "transaction_date_field": transaction_date_field,
         "reference": payload.get("PaymentRefNum") or payload.get("DocNumber"),
         "customer": _reference(payload.get("CustomerRef")),
         "deposit_account": _reference(payload.get("DepositToAccountRef")),
         "amount": format(amount, "f"),
         "provider_unapplied_amount": format(unapplied, "f"),
-        "currency": str(
-            (_reference(payload.get("CurrencyRef")) or {}).get("provider_id", "USD")
-        ),
+        "currency": currency,
         "source_evidence": {
             "envelope_sha256": envelope_digest,
             "raw_sha256": envelope.raw_sha256,
@@ -146,6 +193,26 @@ def build_accountant_register(
     expected_unlinked_count: int = 73,
     expected_unlinked_total: Decimal = Decimal("85414.91"),
 ) -> dict[str, object]:
+    invoice_open_balance = _archive_money(invoice_open_balance)
+    balance_sheet_ar = _archive_money(balance_sheet_ar)
+    provider_unapplied_amount = _archive_money(provider_unapplied_amount)
+    expected_unlinked_total = _archive_money(expected_unlinked_total)
+    if (
+        invoice_open_balance != EXPECTED_INVOICE_OPEN_BALANCE
+        or balance_sheet_ar != EXPECTED_BALANCE_SHEET_AR
+        or provider_unapplied_amount != EXPECTED_PROVIDER_UNAPPLIED
+    ):
+        raise ValueError("qbo_archive_control_mismatch")
+    payment_identities = [
+        envelope.native_id
+        for _, envelope in envelopes
+        if envelope.native_entity_type == "payment"
+    ]
+    duplicate_identities = sorted(
+        identity for identity, count in Counter(payment_identities).items() if count > 1
+    )
+    if duplicate_identities:
+        raise ValueError("duplicate_qbo_payment_provider_identity")
     payments = tuple(
         record
         for digest, envelope in envelopes

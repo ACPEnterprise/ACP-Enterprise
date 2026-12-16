@@ -5,9 +5,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useFinancialReport } from "../hooks/useFinancialReporting";
 import { FinancialReportsRoute } from "./FinancialReportsRoute";
 
-function renderFinancialReports() {
+function renderFinancialReports(initialEntry = "/financial-reports") {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[initialEntry]}>
       <FinancialReportsRoute />
     </MemoryRouter>,
   );
@@ -152,6 +152,61 @@ describe("FinancialReportsRoute", () => {
     ).toHaveAttribute("href", "/accounting/banking?section=cash-flow");
   });
 
+  it("honors the Chart of Accounts General Ledger drilldown", () => {
+    allowed = true;
+    renderFinancialReports(
+      "/financial-reports?report=general-ledger&account=account-1",
+    );
+    expect(screen.getByRole("combobox", { name: "Report" })).toHaveValue(
+      "general-ledger",
+    );
+    expect(useFinancialReport).toHaveBeenCalledWith(
+      expect.objectContaining({
+        report: "general-ledger",
+        accountId: "account-1",
+      }),
+      true,
+    );
+    expect(screen.getByText(/Account drilldown is active/i)).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Clear account filter" }),
+    ).toHaveAttribute("href", "/financial-reports?report=general-ledger");
+    fireEvent.click(screen.getByRole("link", { name: "Clear account filter" }));
+    expect(useFinancialReport).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        report: "general-ledger",
+        accountId: "",
+      }),
+      true,
+    );
+  });
+
+  it("restores generated General Ledger scope from a reloadable URL", () => {
+    allowed = true;
+    renderFinancialReports(
+      "/financial-reports?report=general-ledger&account=account-1&start=2026-02-10&end=2026-03-20&branch=branch-1",
+    );
+    expect(screen.getByLabelText("Start date")).toHaveValue("2026-02-10");
+    expect(screen.getByLabelText("End date")).toHaveValue("2026-03-20");
+    expect(screen.getByLabelText("Branch")).toHaveValue("branch-1");
+    expect(useFinancialReport).toHaveBeenLastCalledWith(
+      {
+        report: "general-ledger",
+        accountId: "account-1",
+        startDate: "2026-02-10",
+        endDate: "2026-03-20",
+        branchId: "branch-1",
+      },
+      true,
+    );
+    expect(
+      screen.getByRole("link", { name: "Clear account filter" }),
+    ).toHaveAttribute(
+      "href",
+      "/financial-reports?report=general-ledger&start=2026-02-10&end=2026-03-20&branch=branch-1",
+    );
+  });
+
   it("rejects reversed report periods before changing the authoritative request", () => {
     allowed = true;
     renderFinancialReports();
@@ -168,6 +223,23 @@ describe("FinancialReportsRoute", () => {
     );
     expect(vi.mocked(useFinancialReport).mock.calls.at(-1)?.[0]).toEqual(
       requestBefore,
+    );
+  });
+
+  it("does not execute a reversed report period supplied by URL", () => {
+    allowed = true;
+    renderFinancialReports(
+      "/financial-reports?report=general-ledger&start=2026-09-20&end=2026-09-10",
+    );
+    expect(useFinancialReport).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        startDate: "2026-09-20",
+        endDate: "2026-09-10",
+      }),
+      false,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Choose a start date on or before the end date",
     );
   });
 

@@ -22,8 +22,22 @@ const profile = mkdtempSync(join(tmpdir(), "om2b-chrome-"));
 const debuggingPort = await reserveDebugPort();
 const browserExecutable = resolveBrowserExecutable();
 const servingSha = process.env.OM2B_SERVING_SHA;
-if (!servingSha) {
-  throw new Error("OM2B_SERVING_SHA is required and must identify the code served by the runtime");
+if (!/^[0-9a-f]{40}$/.test(servingSha ?? "")) {
+  throw new Error("OM2B_SERVING_SHA must be an exact lowercase Git SHA");
+}
+const healthResponse = await fetch(new URL("/backend-health", baseUrl), { redirect: "error" });
+if (!healthResponse.ok) {
+  throw new Error(`runtime health request failed with HTTP ${healthResponse.status}`);
+}
+const runtimeHealth = await healthResponse.json();
+if (
+  runtimeHealth?.status !== "healthy"
+  || runtimeHealth?.version !== servingSha
+  || typeof runtimeHealth?.environment !== "string"
+  || runtimeHealth.environment.length === 0
+  || runtimeHealth?.environment === "production"
+) {
+  throw new Error("runtime health does not match the authorized non-production serving SHA");
 }
 const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), chromiumSpawnOptions());
 const browserDiagnostics = attachDiagnostics(chrome);
@@ -133,7 +147,58 @@ try {
   });
 
   const revenue = receipt.revenue_cycle;
-  const checks = process.env.PAYROLL_ACCEPTANCE === "true"
+  const checks = process.env.ACCOUNTING_ACCEPTANCE === "true"
+    ? [
+      {
+        name: "accounting-command-center",
+        path: "/accounting",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Accounting command center", "Chart of Accounts", "Journal detail and workflow", "Trial Balance", "inventory valuation", receipt.inventory.accounting_operation_reference, "Reverse synthetic accepted service for correction qualification"],
+      },
+      {
+        name: "account-scoped-general-ledger",
+        path: `/financial-reports?report=general-ledger&account=${receipt.receivable_account_id}`,
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Financial reports", "General Ledger", "Account drilldown is active", "Synthetic receivable", "USD 125.25"],
+      },
+      {
+        name: "trial-balance",
+        path: "/financial-reports?report=trial-balance",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Financial reports", "Trial Balance", "Integrity: passed", "Reconciliation: reconciled", "Debits", "Credits"],
+      },
+      {
+        name: "balance-sheet",
+        path: "/financial-reports?report=balance-sheet",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Financial reports", "Balance Sheet", "Assets", "Liabilities", "Total assets", "Liabilities, equity, and current earnings"],
+      },
+      {
+        name: "profit-and-loss",
+        path: "/financial-reports?report=income-statement",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Financial reports", "Profit & Loss", "Revenue", "Expenses", "Net income", "Integrity: passed"],
+      },
+      {
+        name: "accounts-payable",
+        path: "/accounts-payable",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Accounts Payable", "Bill review queue", "Enter vendor bill", "Apply vendor credit", "Record settlement evidence", "AP is fail-closed", receipt.accounts_payable.bill_number],
+      },
+      {
+        name: "banking",
+        path: "/accounting/banking",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Banking", "Import statements", "Reconciliation", receipt.banking.account_name],
+      },
+      {
+        name: "inventory",
+        path: "/inventory",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Inventory control", "Material cost and valuation readiness", receipt.inventory.item_name, `${receipt.inventory.inventory_value} ${receipt.inventory.currency}`],
+      },
+    ]
+    : process.env.PAYROLL_ACCEPTANCE === "true"
     ? [{
       name: "payroll-administration",
       path: "/payroll",
@@ -209,6 +274,11 @@ try {
   for (const check of checks) {
     await setViewport(check.viewport);
     await navigate(check.path);
+    const expectedLocation = new URL(check.path, baseUrl);
+    let renderedLocation = await evaluate("location.pathname + location.search");
+    if (renderedLocation !== expectedLocation.pathname + expectedLocation.search) {
+      throw new Error(`${check.name} rendered unexpected scope: expected ${expectedLocation.pathname + expectedLocation.search}, received ${renderedLocation}`);
+    }
     if (check.name === "payroll-administration") {
       await eventually(async () => {
         const body = await evaluate("document.body.innerText");
@@ -303,9 +373,14 @@ try {
       }
       return text;
     }, check.name === "qbo-historical-accounting" ? 60_000 : 20_000);
-    const location = await evaluate("location.pathname + location.search");
+    if (check.name !== "payroll-administration") {
+      renderedLocation = await evaluate("location.pathname + location.search");
+      if (renderedLocation !== expectedLocation.pathname + expectedLocation.search) {
+        throw new Error(`${check.name} left its requested scope after rendering: expected ${expectedLocation.pathname + expectedLocation.search}, received ${renderedLocation}`);
+      }
+    }
     artifacts.push(await screenshot(`${phase}-${check.name}`));
-    results.push({ name: check.name, requested_path: check.path, rendered_path: location, expected_text: check.expected, text_length: body.length, status: "PASS" });
+    results.push({ name: check.name, requested_path: check.path, rendered_path: renderedLocation, expected_text: check.expected, text_length: body.length, status: "PASS" });
   }
   const output = {
     schema: "twelvehats.om2b.real-browser-workflow.v1",
@@ -314,7 +389,9 @@ try {
     base_url: baseUrl,
     serving_sha: servingSha,
     scenario_id: process.env.GOLDEN_SCENARIO_ID ?? null,
-    fixture: process.env.PAYROLL_ACCEPTANCE === "true"
+    fixture: process.env.ACCOUNTING_ACCEPTANCE === "true"
+      ? "SYNTHETIC_DISPOSABLE_ACCOUNTING"
+      : process.env.PAYROLL_ACCEPTANCE === "true"
       ? "SYNTHETIC_DISPOSABLE_PAYROLL"
       : process.env.QBO_HISTORICAL_ACCEPTANCE === "true"
       ? "ISOLATED_QBO_HISTORICAL_CUSTODY"
