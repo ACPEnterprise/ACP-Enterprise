@@ -7,8 +7,9 @@
 - Implementation commits: `0f579dcec539b7273bc72ed7907053d16cf6f532`,
   `bad04bf92c2beed9618ecab65725ac67f7d12e14`,
   `421cce6ada0cc4dd7deba958d8f714c2e089bb27`,
-  `9c35b2055ed93bd0c6e2c7493314df9f3ac18c6f`
-- Final published worker head: `9c35b2055ed93bd0c6e2c7493314df9f3ac18c6f`
+  `9c35b2055ed93bd0c6e2c7493314df9f3ac18c6f`,
+  `dbb6bdeab8566d6e33257732cd6b3282f16f513e`
+- Final published worker head: `dbb6bdeab8566d6e33257732cd6b3282f16f513e`
 - Remote/local state at evidence refresh: `0 / 0`; worktree clean.
 - Deployment: none
 - Production or Beta mutation: none
@@ -47,7 +48,7 @@ Passed:
 - broader owner-intelligence web suite: `9 files, 77 tests` covering Beacon,
   Command Center, Luminary, Business Economics, LIA, and spoken delivery;
 - backend Beacon/Luminary/LIA suite under Python 3.12 compatibility venv:
-  `281 passed`; this includes all selected non-database intelligence tests;
+  `282 passed`; this includes all selected non-database intelligence tests;
 - complete available LIA test directory excluding the two PostgreSQL-backed
   contextual/customer-composition files: `247 passed`;
 - changed-file ESLint for LIA route and voice-intent files;
@@ -58,7 +59,8 @@ Passed:
 - Python compilation for `backend/app` and `backend/tests`;
 - `git diff --check`;
 - focused server contract regression added for authorized and unauthorized
-  navigation and unauthorized explicit next-action suppression.
+  navigation, unauthorized explicit next-action suppression, and canonical
+  audit/readiness route permission binding.
 
 The broader suite was rerun after the latest implementation correction. The
 final published head is the exact SHA to review and integrate; no post-
