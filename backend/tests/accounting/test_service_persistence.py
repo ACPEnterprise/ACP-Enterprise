@@ -6,6 +6,9 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from app.accounting.errors import AccountingConflict
 from app.accounting.models import (
     Account,
@@ -18,6 +21,11 @@ from app.accounting.schemas import JournalCreate, JournalLineCreate, ReversalCre
 from app.accounting.service import AccountingService
 from app.core.config import settings
 from app.customers import models as customer_models  # noqa: F401
+from app.database.session import apply_database_tenant_context
+from app.database.tenant_context import (
+    clear_database_tenant_context,
+    set_database_tenant_context,
+)
 from app.events.models import BusinessEvent
 from app.platform.audit import models as audit_models  # noqa: F401
 from app.platform.branch.models import Branch
@@ -26,12 +34,11 @@ from app.platform.company.models import Company
 from app.platform.permissions import models as permission_models  # noqa: F401
 from app.platform.users.models import User
 from app.scheduling import models as scheduling_models  # noqa: F401
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
 @pytest_asyncio.fixture
 async def accounting_fixture():
+    clear_database_tenant_context()
     engine = create_async_engine(settings.database_url)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     today = date(2026, 8, 30)
@@ -41,14 +48,6 @@ async def accounting_fixture():
             code=f"ACC{uuid4().hex[:7].upper()}",
             status="active",
             timezone="America/New_York",
-        )
-        branch = Branch(
-            company=company,
-            name="Main",
-            code=f"A{uuid4().hex[:7].upper()}",
-            status="active",
-            timezone="America/New_York",
-            is_primary=True,
         )
         users = [
             User(
@@ -60,8 +59,22 @@ async def accounting_fixture():
             )
             for index in range(3)
         ]
-        session.add_all([company, branch, *users])
+        session.add_all([company, *users])
         await session.flush()
+        set_database_tenant_context(company.id)
+        await apply_database_tenant_context(session)
+        branch = Branch(
+            company=company,
+            name="Main",
+            code=f"A{uuid4().hex[:7].upper()}",
+            status="active",
+            timezone="America/New_York",
+            is_primary=True,
+        )
+        session.add(branch)
+        await session.flush()
+        set_database_tenant_context(company.id, (branch.id,))
+        await apply_database_tenant_context(session)
         chart = ChartVersion(
             company_id=company.id,
             version=1,
@@ -119,6 +132,7 @@ async def accounting_fixture():
     try:
         yield factory, company, branch, tuple(map(context, users)), period, accounts
     finally:
+        clear_database_tenant_context()
         await engine.dispose()
 
 

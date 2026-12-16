@@ -5,6 +5,9 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+
 from app.accounts_payable.contracts import PostingReceiptSpec
 from app.accounts_payable.errors import APConflict, APNotFound
 from app.accounts_payable.models import (
@@ -18,6 +21,11 @@ from app.accounts_payable.models import (
 from app.accounts_payable.service import AccountsPayableService
 from app.core.config import settings
 from app.customers import models as customer_models  # noqa: F401
+from app.database.session import apply_database_tenant_context
+from app.database.tenant_context import (
+    clear_database_tenant_context,
+    set_database_tenant_context,
+)
 from app.platform.audit import models as audit_models  # noqa: F401
 from app.platform.branch.models import Branch
 from app.platform.company import membership_models  # noqa: F401
@@ -25,12 +33,11 @@ from app.platform.company.models import Company
 from app.platform.permissions import models as permission_models  # noqa: F401
 from app.platform.users.models import User
 from app.scheduling import models as scheduling_models  # noqa: F401
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
 @pytest_asyncio.fixture
 async def ap_application_fixture():
+    clear_database_tenant_context()
     engine = create_async_engine(settings.database_url)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     async with factory() as session, session.begin():
@@ -40,6 +47,17 @@ async def ap_application_fixture():
             status="active",
             timezone="America/New_York",
         )
+        user = User(
+            normalized_email=f"ap-{uuid4().hex}@example.test",
+            first_name="AP",
+            last_name="Actor",
+            display_name="AP Actor",
+            status="active",
+        )
+        session.add_all([company, user])
+        await session.flush()
+        set_database_tenant_context(company.id)
+        await apply_database_tenant_context(session)
         branch = Branch(
             company=company,
             name="Main",
@@ -48,15 +66,10 @@ async def ap_application_fixture():
             timezone="America/New_York",
             is_primary=True,
         )
-        user = User(
-            normalized_email=f"ap-{uuid4().hex}@example.test",
-            first_name="AP",
-            last_name="Actor",
-            display_name="AP Actor",
-            status="active",
-        )
-        session.add_all([company, branch, user])
+        session.add(branch)
         await session.flush()
+        set_database_tenant_context(company.id, (branch.id,))
+        await apply_database_tenant_context(session)
         vendor = AccountingVendor(
             company_id=company.id,
             code=f"V{uuid4().hex[:8]}",
@@ -111,6 +124,7 @@ async def ap_application_fixture():
     try:
         yield factory, ids
     finally:
+        clear_database_tenant_context()
         await engine.dispose()
 
 
