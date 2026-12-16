@@ -27,6 +27,24 @@ def test_payroll_accounting_control_is_read_only_operator_route() -> None:
     assert route.methods == {"GET"}
 
 
+@pytest.mark.parametrize(
+    "path",
+    (
+        "/api/v1/payroll/operator/accounting-controls/policies",
+        "/api/v1/payroll/operator/accounting-controls/mappings",
+    ),
+)
+def test_payroll_accounting_configuration_has_read_only_inventory_route(
+    path: str,
+) -> None:
+    route = next(
+        item
+        for item in operator_router.routes
+        if item.path == path and item.methods == {"GET"}
+    )
+    assert route.methods == {"GET"}
+
+
 def amount(category: str, payroll: str | None, ledger: str | None, **changes):  # type: ignore[no-untyped-def]
     values = {
         "category": category,

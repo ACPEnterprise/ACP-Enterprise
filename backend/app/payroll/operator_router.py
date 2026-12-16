@@ -50,6 +50,8 @@ from app.payroll.contracts import (
 from app.payroll.finalization import GrossReviewDecision, PayrollGrossResultService
 from app.payroll.models import (
     CompanyPayrollPolicyVersion,
+    PayrollAccountingMappingVersion,
+    PayrollAccountingPolicyVersion,
     PayrollCalculationInputSnapshotRecord,
     PayrollGrossCalculationResultRecord,
     PayrollInputAuthorityVersion,
@@ -253,6 +255,39 @@ class AccountingMappingDraftInput(BaseModel):
     approval_evidence_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
+def _accounting_policy_projection(
+    value: PayrollAccountingPolicyVersion,
+) -> dict[str, object]:
+    return {
+        "id": value.id,
+        "policy_version": value.policy_version,
+        "recognition_event": value.recognition_event,
+        "currency": value.currency,
+        "effective_start": value.effective_start,
+        "effective_end": value.effective_end,
+        "lifecycle": value.lifecycle,
+        "digest": value.policy_digest,
+    }
+
+
+def _accounting_mapping_projection(
+    value: PayrollAccountingMappingVersion,
+) -> dict[str, object]:
+    return {
+        "id": value.id,
+        "mapping_version": value.mapping_version,
+        "recognition_event": value.recognition_event,
+        "component": value.component,
+        "posting_side": value.posting_side,
+        "account_id": value.account_id,
+        "currency": value.currency,
+        "effective_start": value.effective_start,
+        "effective_end": value.effective_end,
+        "lifecycle": value.lifecycle,
+        "digest": value.mapping_digest,
+    }
+
+
 @router.get(
     "/accounting-controls/runs/{run_id}",
     response_model=PayrollAccountingControlProjection,
@@ -322,6 +357,28 @@ async def create_payroll_accounting_policy(
         raise HTTPException(status_code=409, detail=str(error)) from error
 
 
+@router.get("/accounting-controls/policies")
+async def list_payroll_accounting_policies(
+    context: AccountingRead,
+    session: Session,
+) -> list[dict[str, object]]:
+    values = (
+        await session.scalars(
+            select(PayrollAccountingPolicyVersion)
+            .where(
+                PayrollAccountingPolicyVersion.company_id == context.company.id,
+                PayrollAccountingPolicyVersion.recognition_event
+                == PayrollRecognitionEvent.PAYROLL_ACCRUAL.value,
+            )
+            .order_by(
+                PayrollAccountingPolicyVersion.policy_version,
+                PayrollAccountingPolicyVersion.created_at,
+            )
+        )
+    ).all()
+    return [_accounting_policy_projection(value) for value in values]
+
+
 @router.post("/accounting-controls/policies/{policy_id}/approve")
 async def approve_payroll_accounting_policy(
     policy_id: UUID,
@@ -370,6 +427,29 @@ async def create_payroll_accounting_mapping(
         }
     except (PayrollConflictError, PayrollAuthorizationError) as error:
         raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.get("/accounting-controls/mappings")
+async def list_payroll_accounting_mappings(
+    context: AccountingRead,
+    session: Session,
+) -> list[dict[str, object]]:
+    values = (
+        await session.scalars(
+            select(PayrollAccountingMappingVersion)
+            .where(
+                PayrollAccountingMappingVersion.company_id == context.company.id,
+                PayrollAccountingMappingVersion.recognition_event
+                == PayrollRecognitionEvent.PAYROLL_ACCRUAL.value,
+            )
+            .order_by(
+                PayrollAccountingMappingVersion.component,
+                PayrollAccountingMappingVersion.mapping_version,
+                PayrollAccountingMappingVersion.created_at,
+            )
+        )
+    ).all()
+    return [_accounting_mapping_projection(value) for value in values]
 
 
 @router.post("/accounting-controls/mappings/{mapping_id}/approve")
