@@ -1,5 +1,20 @@
 # OM2 December 16 Reactivation — Baseline Transfer Request
 
+## Transfer fulfilled
+
+At 2026-12-16 15:17:50 UTC the authoritative remote advertised the exact
+baseline at `work/moab-om2-enterprise-browser-20261216` and the protected-history
+admission successor at `work/moab-om2-protected-history-20261216`. Local object
+verification confirms baseline `8b7791d9c5ff7237423b3c242d7982e25e2e3062`,
+parent `426137471d0a1eb7ac4ba4e2ba52abc985c02d34`, tree
+`a83dff1805d9801df1b7a6b7d113cbdd638436ca`, 235 Alembic revisions and single
+head `n7r9t1v3x5z7`. Worker admission
+`2bf895eadbdb2dfda798d5627810ba894eebed46` is its direct child.
+
+The transfer blocker below is retained as historical provenance. Semantic porting
+must use the designated isolated lanes; prior quarantined candidates are not
+wholesale replacements.
+
 Laptop Reviewer's December 16 machine-reactivation plan is the controlling OM2
 coordination contract.
 

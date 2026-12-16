@@ -5,7 +5,10 @@
   "timestamp_correction_reason": "The original 15:20:00Z value was future-dated relative to the host clock and is superseded by the actual observation window.",
   "controlling_plan": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
   "required_application_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
-  "required_baseline_available": false,
+  "required_baseline_available": true,
+  "required_baseline_parent": "426137471d0a1eb7ac4ba4e2ba52abc985c02d34",
+  "required_baseline_tree": "a83dff1805d9801df1b7a6b7d113cbdd638436ca",
+  "worker_admission_sha": "2bf895eadbdb2dfda798d5627810ba894eebed46",
   "correction_commit": "f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e",
   "branch": "work/om2-enterprise-coordination-20261216",
   "disposition": "QUARANTINED_REPRODUCIBLE_PATCH_NOT_APPLICATION_CANDIDATE",
@@ -20,5 +23,5 @@
   "protected_acceptance": false,
   "integration_authorized": false,
   "deployment_authorized": false,
-  "next_action": "Verify exact baseline object, ancestry and tree; reapply or compare this patch in the designated isolated branch; rerun exact-SHA qualification; Laptop Master decides integration."
+  "next_action": "Semantically port only the required corrections into the designated isolated lanes; rerun exact-SHA qualification; Laptop Reviewer reproduces; Laptop Master decides integration."
 }

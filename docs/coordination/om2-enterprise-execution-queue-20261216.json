@@ -7,7 +7,12 @@
   "controlling_plan": {
     "name": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
     "required_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
-    "baseline_status": "AUTHORIZED_TRANSFER_REQUIRED",
+    "baseline_parent": "426137471d0a1eb7ac4ba4e2ba52abc985c02d34",
+    "baseline_tree": "a83dff1805d9801df1b7a6b7d113cbdd638436ca",
+    "baseline_status": "AVAILABLE_AND_EXACTLY_VERIFIED",
+    "worker_admission_sha": "2bf895eadbdb2dfda798d5627810ba894eebed46",
+    "migration_revision_count": 235,
+    "migration_head": "n7r9t1v3x5z7",
     "designated_branches": [
       "work/moab-om2-protected-history-20261216",
       "work/moab-om2-enterprise-browser-20261216"
@@ -17,7 +22,8 @@
   "authority": {
     "integration_owner": "LAPTOP_MASTER",
     "independent_reviewer": "LAPTOP_REVIEWER",
-    "candidate_sha": "989e89d08046083067fc345862a124b8ba5557bb",
+    "candidate_sha": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+    "prior_frozen_candidate_sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "review_freeze_sha": "28a1abe7c5b715812d19d71538155fe6e7d237bf",
     "deployment_authorized": false,
     "protected_mutation_authorized": false,
@@ -45,7 +51,7 @@
     "credential transfer or exposure"
   ],
   "internal_correction_gate": {
-    "state": "QUARANTINED_PATCH_OM2_REVIEWER_PASS_AWAITING_REQUIRED_BASELINE_AND_LAPTOP_REVIEWER",
+    "state": "EXACT_BASELINE_VERIFIED_SEMANTIC_PORT_IN_PROGRESS",
     "correction_commit": "f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e",
     "local_result": "49 passed and 1 custody skip locally; OM2 Reviewer reproduced exact commit with 49 passed and 1 custody skip after matching module hashes and diff e7bf46216b849057973ad988826dd516291b126859a71499c702bac88610f641; Laptop Reviewer remains pending",
     "om2_reviewer_receipt_sha256": "1c3dd9da16f92999c508d8b2a7aedfbf5388c2896316c78d081eaae9288025d5",
@@ -93,7 +99,7 @@
   "open_required_baseline_corrections": [
     {
       "assignment": "OM2A-HCP-MEDIA-BODY-CUSTODY-02",
-      "state": "HELD_FOR_REQUIRED_BASELINE_AND_PROTECTED_CUSTODY",
+      "state": "READY_FOR_DESIGNATED_HISTORY_LANE_AFTER_OWNERSHIP_RECONCILIATION",
       "observed_commit": "f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e",
       "synthetic_findings": [
         "resumed media checkpoint reports recovered metadata and identical plan digest when the output body is absent, matching, changed with the same size or truncated"
@@ -107,7 +113,7 @@
     },
     {
       "assignment": "OM2B-BANKING-CURRENCY-INTEGRITY-01",
-      "state": "HELD_FOR_REQUIRED_BASELINE",
+      "state": "IN_PROGRESS_DESIGNATED_BROWSER_LANE",
       "observed_commit": "e4790f8c68c5b6a27c55c99c71938acf642fcff8",
       "synthetic_findings": [
         "EUR account reconciliation preview renders statement balance as USD because result formatting defaults currency",
@@ -124,7 +130,7 @@
     },
     {
       "assignment": "OM2B-FINANCIAL-REPORT-EVIDENCE-INTEGRITY-01",
-      "state": "HELD_FOR_REQUIRED_BASELINE",
+      "state": "READY_AFTER_BANKING_PORT",
       "observed_commit": "0efa551cec0fc60c9efceafc0c8879f449ded716",
       "synthetic_findings": [
         "report manifest checksum does not bind ledger monetary values, account or full scope evidence",
@@ -145,7 +151,7 @@
     },
     {
       "assignment": "OM2B-FINANCIAL-REPORT-URL-SCOPE-02",
-      "state": "HELD_FOR_REQUIRED_BASELINE",
+      "state": "READY_AFTER_BANKING_PORT",
       "observed_commit": "27b972928cbd73c725656b06b6c86a1b94ab1f08",
       "synthetic_findings": [
         "General Ledger URL generation includes branch, date range and account, but URL remount retains only account and resets branch to company-wide and dates to year-to-date"
@@ -167,7 +173,7 @@
       "assignment": "OM2B-PROTECTED-ACCOUNTING-ADMISSION-01",
       "owner": "OM2B",
       "weight": "HEAVY",
-      "status": "WAITING_REQUIRED_BASELINE_AND_PROTECTED_CUSTODY",
+      "status": "DESIGNATED_LANE_PORT_IN_PROGRESS_AND_WAITING_PROTECTED_CUSTODY",
       "candidate": "a6b14e7c1d95f8ddd6e0f49d2169410bf1988c70",
       "dependencies": [
         "internal accounting decision-register corrections reproduced against the exact successor SHA by Laptop Reviewer",
@@ -188,7 +194,7 @@
       "assignment": "OM2A-HCP-IDENTITY-RECONCILIATION-01",
       "owner": "OM2A",
       "weight": "LIGHT",
-      "status": "WAITING_REQUIRED_BASELINE_AND_PROTECTED_EVIDENCE",
+      "status": "DESIGNATED_LANE_DIRTY_OWNERSHIP_RECONCILIATION_IN_PROGRESS",
       "candidate": "628ab1aa8ca0d382ff0298f5393d857462b40c3b",
       "dependencies": [
         "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
@@ -212,7 +218,7 @@
       "assignment": "OM2A-HCP-MEDIA-APPOINTMENT-RECONCILIATION-01",
       "owner": "OM2A",
       "weight": "LIGHT",
-      "status": "WAITING_REQUIRED_BASELINE_AND_PROTECTED_EVIDENCE",
+      "status": "READY_AFTER_HISTORY_OWNERSHIP_AND_WAITING_PROTECTED_EVIDENCE",
       "candidate": "6c79c8db2b5c64c192399e8bd108cd8b8f6a6bb9",
       "supporting_candidates": [
         "84e56aa453cf9ce7b6ef241e9b2a79e6a5de32ac",
@@ -238,7 +244,7 @@
       "assignment": "OM2B-ACCOUNTING-EXCEPTION-DECISIONS-01",
       "owner": "OM2B",
       "weight": "LIGHT",
-      "status": "WAITING_REQUIRED_BASELINE_AND_ACCOUNTANT_DECISIONS",
+      "status": "DESIGNATED_LANE_PORT_IN_PROGRESS_AND_WAITING_ACCOUNTANT_DECISIONS",
       "candidate": "a6b14e7c1d95f8ddd6e0f49d2169410bf1988c70",
       "dependencies": [
         "internal accountant-register fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
@@ -256,7 +262,7 @@
       "assignment": "OM2B-BANKING-HISTORICAL-QUALIFICATION-01",
       "owner": "OM2B",
       "weight": "LIGHT",
-      "status": "WAITING_REQUIRED_BASELINE_AND_ACCOUNTING_BASELINE",
+      "status": "DESIGNATED_LANE_PORT_IN_PROGRESS_AND_WAITING_ACCOUNTING_BASELINE",
       "candidate": "9b28900c1ed89ae3be7a92a1b4d6c3cc62bc1b9f",
       "dependencies": [
         "internal bank currency and stable-identity corrections reproduced against the exact successor SHA by Laptop Reviewer",
