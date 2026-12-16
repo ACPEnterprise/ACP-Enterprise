@@ -74,8 +74,10 @@ class SourcePostingRuleCreate(AccountingSchema):
         "payroll_commission_earning_authority",
         "timekeeping_job_labor",
         "bill",
+        "accounts_payable_bill_reversal",
         "vendor_credit",
         "disbursement",
+        "accounts_payable_disbursement_reversal",
         "payment_receipt_capture",
         "payment_refund",
         "payment_settlement",
@@ -87,8 +89,10 @@ class SourcePostingRuleCreate(AccountingSchema):
         "payroll.commission_earning_approved",
         "timekeeping.job_work_clock_recorded",
         "accounts_payable.bill_approved",
+        "accounts_payable.bill_reversed",
         "accounts_payable.vendor_credit_issued",
         "accounts_payable.disbursement_applied",
+        "accounts_payable.disbursement_reversed",
         "payment.receipt_captured",
         "payment.refund_succeeded",
         "payment.settlement_received",
@@ -205,8 +209,13 @@ class SourcePostingPrepareRequest(AccountingSchema):
         "payroll_commission_earning_authority",
         "timekeeping_job_labor",
         "bill",
+        "accounts_payable_bill_reversal",
         "vendor_credit",
         "disbursement",
+        "accounts_payable_disbursement_reversal",
+        "payment_receipt_capture",
+        "payment_refund",
+        "payment_settlement",
     ]
     source_id: UUID
     source_event_id: UUID
@@ -221,8 +230,13 @@ class SourcePostingFinalizeRequest(AccountingSchema):
         "payroll_commission_earning_authority",
         "timekeeping_job_labor",
         "bill",
+        "accounts_payable_bill_reversal",
         "vendor_credit",
         "disbursement",
+        "accounts_payable_disbursement_reversal",
+        "payment_receipt_capture",
+        "payment_refund",
+        "payment_settlement",
     ]
     source_id: UUID
     source_event_id: UUID
@@ -237,8 +251,13 @@ class SourcePostingApproveRequest(AccountingSchema):
         "payroll_commission_earning_authority",
         "timekeeping_job_labor",
         "bill",
+        "accounts_payable_bill_reversal",
         "vendor_credit",
         "disbursement",
+        "accounts_payable_disbursement_reversal",
+        "payment_receipt_capture",
+        "payment_refund",
+        "payment_settlement",
     ]
     source_id: UUID
     source_event_id: UUID

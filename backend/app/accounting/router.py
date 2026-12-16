@@ -8,6 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.ap_reconciliation import (
+    ApReconciliationProjection,
+    ap_reconciliation_service,
+)
 from app.accounting.ar_reconciliation import (
     ArReconciliationProjection,
     ar_reconciliation_service,
@@ -34,6 +38,7 @@ from app.accounting.models import (
     AccountingOperationalException,
     AccountingPeriod,
     AccountingSourcePopulation,
+    AccountingSourcePostingReceipt,
     AccountingSourcePostingRuleLeg,
     AccountingSourcePostingRuleVersion,
     ChartVersion,
@@ -166,6 +171,26 @@ def source_rule_response(
         approved_at=rule.approved_at,
         legs=tuple(SourcePostingRuleLegResponse.model_validate(leg) for leg in legs),
     )
+
+
+def source_receipt_response(
+    receipt: AccountingSourcePostingReceipt,
+) -> dict[str, str | int]:
+    return {
+        "id": str(receipt.id),
+        "company_id": str(receipt.company_id),
+        "branch_id": str(receipt.branch_id),
+        "source_event_id": str(receipt.source_event_id),
+        "source_type": receipt.source_type,
+        "source_id": str(receipt.source_id),
+        "source_identity": receipt.source_identity,
+        "journal_id": str(receipt.journal_id),
+        "journal_version": receipt.journal_version,
+        "policy_version": receipt.posting_rule_version,
+        "effective_date": receipt.effective_date.isoformat(),
+        "posted_at": receipt.posted_at.isoformat(),
+        "status": receipt.status,
+    }
 
 
 @router.post(
@@ -617,6 +642,35 @@ async def ar_reconciliation(
     )
 
 
+@router.get("/ap-reconciliation", response_model=ApReconciliationProjection)
+async def ap_reconciliation(
+    context: ReconcileContext,
+    session: DatabaseSession,
+    as_of: date,
+    branch_id: UUID | None = None,
+) -> ApReconciliationProjection:
+    """Tie native A/P obligations and applications to the posted GL control."""
+    if branch_id is not None and branch_id not in context.authorized_branch_ids:
+        raise translate(AccountingPermissionDenied("Branch access is required"))
+    chart = await session.scalar(
+        select(ChartVersion).where(
+            ChartVersion.company_id == context.company.id,
+            ChartVersion.is_active.is_(True),
+        )
+    )
+    if chart is None:
+        raise translate(AccountingValidation("An active chart is required"))
+    return await ap_reconciliation_service.project(
+        session,
+        company_id=context.company.id,
+        authorized_branch_ids=context.authorized_branch_ids,
+        as_of=as_of,
+        chart_currency=chart.currency,
+        company_timezone=context.company.timezone,
+        branch_id=branch_id,
+    )
+
+
 @router.get("/periods/{period_id}/close-readiness", response_model=PeriodCloseReadiness)
 async def period_close_readiness(
     period_id: UUID, context: ReportContext, session: DatabaseSession
@@ -766,6 +820,28 @@ async def create_journal(
         raise translate(error) from error
 
 
+@router.get("/source-postings/receipt")
+async def source_posting_receipt(
+    source_type: str,
+    source_id: UUID,
+    source_event_id: UUID,
+    context: ReadContext,
+    session: DatabaseSession,
+) -> dict[str, str | int]:
+    """Read an immutable receipt by its exact authoritative source identity."""
+    receipt = await session.scalar(
+        select(AccountingSourcePostingReceipt).where(
+            AccountingSourcePostingReceipt.company_id == context.company.id,
+            AccountingSourcePostingReceipt.source_type == source_type,
+            AccountingSourcePostingReceipt.source_id == source_id,
+            AccountingSourcePostingReceipt.source_event_id == source_event_id,
+        )
+    )
+    if receipt is None or not context.can_access_branch(receipt.branch_id):
+        raise translate(AccountingNotFound("Source posting receipt was not found"))
+    return source_receipt_response(receipt)
+
+
 @router.post("/source-postings/prepare", response_model=JournalResponse)
 async def prepare_source_posting(
     data: SourcePostingPrepareRequest,
@@ -825,21 +901,7 @@ async def finalize_source_posting(
                 receipt_sink if receipt_sink.supports(data.source_type) else None
             ),
         )
-        return {
-            "id": str(receipt.id),
-            "company_id": str(receipt.company_id),
-            "branch_id": str(receipt.branch_id),
-            "source_event_id": str(receipt.source_event_id),
-            "source_type": receipt.source_type,
-            "source_id": str(receipt.source_id),
-            "source_identity": receipt.source_identity,
-            "journal_id": str(receipt.journal_id),
-            "journal_version": receipt.journal_version,
-            "policy_version": receipt.posting_rule_version,
-            "effective_date": receipt.effective_date.isoformat(),
-            "posted_at": receipt.posted_at.isoformat(),
-            "status": receipt.status,
-        }
+        return source_receipt_response(receipt)
     except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
         raise translate(error) from error
 

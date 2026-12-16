@@ -60,6 +60,8 @@ const links = [
   ["Period close", "/accounting/close"],
   ["Source exceptions", "/accounting/exceptions"],
   ["A/R reconciliation", "/accounting/ar-reconciliation"],
+  ["A/P reconciliation", "/accounting/ap-reconciliation"],
+  ["Governed source posting", "/accounting/source-posting"],
   ["Beacon provenance", "/audit"],
   ["Luminary findings", "/luminary"],
   ["LIA discrepancy review", "/lia?contextDomain=accounting"],

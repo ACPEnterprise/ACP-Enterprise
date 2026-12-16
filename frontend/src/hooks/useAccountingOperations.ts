@@ -8,6 +8,7 @@ import {
   createAccountingPeriod,
   getAccountingAccounts,
   getAccountingArReconciliation,
+  getAccountingApReconciliation,
   getAccountingDashboard,
   getAccountingJournals,
   getAccountingOperations,
@@ -64,6 +65,12 @@ export const useAccountingArReconciliation = (asOf: string, enabled = true) =>
   useQuery({
     queryKey: ["accounting", "ar-reconciliation", asOf],
     queryFn: () => getAccountingArReconciliation(asOf),
+    enabled,
+  });
+export const useAccountingApReconciliation = (asOf: string, enabled = true) =>
+  useQuery({
+    queryKey: ["accounting", "ap-reconciliation", asOf],
+    queryFn: () => getAccountingApReconciliation(asOf),
     enabled,
   });
 export function useAccountingExceptionMutations() {

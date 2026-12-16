@@ -394,6 +394,24 @@ export const appRoutes: RouteObject[] = [
             }),
           },
           {
+            path: "accounting/ap-reconciliation",
+            handle: accountingHandle,
+            lazy: async () => ({
+              Component: (
+                await import("../routes/AccountingApReconciliationRoute")
+              ).AccountingApReconciliationRoute,
+            }),
+          },
+          {
+            path: "accounting/source-posting",
+            handle: accountingHandle,
+            lazy: async () => ({
+              Component: (
+                await import("../routes/AccountingSourcePostingRoute")
+              ).AccountingSourcePostingRoute,
+            }),
+          },
+          {
             path: "business-economics",
             handle: businessEconomicsHandle,
             lazy: async () => ({

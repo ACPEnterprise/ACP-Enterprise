@@ -196,6 +196,30 @@ export interface AccountingArReconciliation {
   };
 }
 
+export interface AccountingApReconciliation {
+  company_id: string;
+  branch_id: string | null;
+  included_branch_ids: string[];
+  as_of: string;
+  currency: string | null;
+  state: "RECONCILED" | "VARIANCE" | "INCOMPLETE_EVIDENCE";
+  native_subledger_balance: string | null;
+  native_control_balance: string | null;
+  variance: string | null;
+  bill_count: number;
+  entry_count: number;
+  application_count: number;
+  control_line_count: number;
+  evidence_exceptions: string[];
+  operational_restriction: "NONE" | "AFFECTED_AP_OPERATIONS_HELD";
+  external_payment_action: false;
+  source_archive: {
+    included_in_native_balance: false;
+    authority: "READ_ONLY_SOURCE_ARCHIVE";
+    disclosure: string;
+  };
+}
+
 export const getAccountingDashboard = async () =>
   (await apiClient.get<AccountingDashboard>("/api/v1/accounting/dashboard"))
     .data;
@@ -259,6 +283,13 @@ export const getAccountingArReconciliation = async (asOf: string) =>
   (
     await apiClient.get<AccountingArReconciliation>(
       "/api/v1/accounting/ar-reconciliation",
+      { params: { as_of: asOf } },
+    )
+  ).data;
+export const getAccountingApReconciliation = async (asOf: string) =>
+  (
+    await apiClient.get<AccountingApReconciliation>(
+      "/api/v1/accounting/ap-reconciliation",
       { params: { as_of: asOf } },
     )
   ).data;
