@@ -230,6 +230,7 @@
       "implementation_qualification": "Published successor adds exact 20,748-to-20,702 population custody with 46 record-level bounded-only dispositions; source-backed 131-account native chart admission without balances, controls or posting; exact-only HCP-to-QBO invoice crosswalk evidence; append-only fully unapplied receipt evidence with tenant RLS and exact-cent enforcement; governed AP bill, credit, settlement and reversal facts; economically bound AR/AP reconciliation; three-actor journal posting; period-scoped exception audit evidence; and mutation-bound operational holds across AR, payments and AP. The combined exact-candidate run passes 89 focused tests, exact-diff Ruff and the single Alembic head q8d0f2h4j6l8. Qualification remains read-only and does not claim protected execution or operational acceptance. Protected package regeneration, accountant decisions, isolated PostgreSQL execution, authenticated browser evidence, zero source-to-native variance and independent review remain mandatory.",
       "dependencies": [
         "internal accounting decision-register corrections reproduced against the exact successor SHA by Laptop Reviewer",
+        "supported Node 24 qualification runtime; the current OM2 shell exposes Node 22.23.2 and the fail-closed candidate runner rejects it",
         "Laptop Master protected-host isolated recovery database",
         "digest-verified 20,748-record QBO evidence mount",
         "exact company and realm binding"
