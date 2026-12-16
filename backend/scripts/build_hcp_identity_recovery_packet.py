@@ -35,22 +35,60 @@ def dependency_graph(
     inventory_records = inventory.get("records")
     if not isinstance(inventory_records, list):
         raise TypeError("runtime inventory records must be a list")
-    inventory_keys = {
-        (str(item["domain"]), str(item["source_id"])) for item in inventory_records
-    }
-    packet_by_key = {
-        (str(item["domain"]), str(item["source_id"])): item for item in records
-    }
+
+    def keyed_records(
+        values: list[Any], *, label: str
+    ) -> dict[tuple[str, str], dict[str, Any]]:
+        result: dict[tuple[str, str], dict[str, Any]] = {}
+        for item in values:
+            if not isinstance(item, dict):
+                raise TypeError(f"{label} records must contain objects")
+            raw_key = (
+                str(item.get("domain") or ""),
+                str(item.get("source_id") or ""),
+            )
+            key = raw_key[0].strip(), raw_key[1].strip()
+            if key != raw_key:
+                raise ValueError(f"{label} source keys must be canonical")
+            if not all(key):
+                raise ValueError(f"{label} source keys must be complete")
+            if key in result:
+                raise ValueError(f"{label} contains duplicate source keys")
+            result[key] = item
+        return result
+
+    inventory_by_key = keyed_records(inventory_records, label="runtime inventory")
+    packet_by_key = keyed_records(records, label="source packet")
+    inventory_keys = set(inventory_by_key)
     if inventory_keys - set(packet_by_key):
         raise ValueError("runtime inventory contains records absent from source packet")
     result: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
     for key in inventory_keys:
         item = packet_by_key[key]
-        result[key] = tuple(
-            (str(parent["domain"]), str(parent["source_id"]))
-            for parent in item.get("parent_keys", [])
-            if (str(parent["domain"]), str(parent["source_id"])) in inventory_keys
-        )
+        raw_parents = item.get("parent_keys", [])
+        if not isinstance(raw_parents, list):
+            raise TypeError("source packet parent_keys must be a list")
+        parents: list[tuple[str, str]] = []
+        for parent in raw_parents:
+            if not isinstance(parent, dict):
+                raise TypeError("source packet parent keys must be objects")
+            raw_parent = (
+                str(parent.get("domain") or ""),
+                str(parent.get("source_id") or ""),
+            )
+            parent_key = raw_parent[0].strip(), raw_parent[1].strip()
+            if parent_key != raw_parent or not all(parent_key):
+                raise ValueError(
+                    "source packet parent key must be canonical and complete"
+                )
+            if parent_key not in inventory_keys:
+                raise ValueError(
+                    "source packet parent is absent from runtime inventory"
+                )
+            if parent_key in parents:
+                raise ValueError("source packet contains a duplicate parent key")
+            parents.append(parent_key)
+        result[key] = tuple(parents)
     return result
 
 

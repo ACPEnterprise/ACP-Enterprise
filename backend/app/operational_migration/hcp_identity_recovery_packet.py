@@ -24,8 +24,23 @@ def canonical_sha256(value: object) -> str:
     ).hexdigest()
 
 
+def _is_sha256(value: object) -> bool:
+    if not isinstance(value, str) or len(value) != 64:
+        return False
+    try:
+        decoded = bytes.fromhex(value)
+    except ValueError:
+        return False
+    return len(decoded) == 32
+
+
 def _key(record: dict[str, Any]) -> tuple[str, str]:
-    return str(record.get("domain") or ""), str(record.get("source_id") or "")
+    raw_domain = str(record.get("domain") or "")
+    raw_source_id = str(record.get("source_id") or "")
+    key = raw_domain.strip(), raw_source_id.strip()
+    if key != (raw_domain, raw_source_id):
+        raise ValueError("runtime inventory source keys must be canonical")
+    return key
 
 
 def _base_classification(record: dict[str, Any]) -> tuple[str, str]:
@@ -69,6 +84,7 @@ def build_recovery_package(
         raise ValueError("runtime inventory must be read-only")
 
     seen: set[tuple[str, str]] = set()
+    native_owners: dict[str, tuple[str, str]] = {}
     classified: dict[tuple[str, str], dict[str, Any]] = {}
     for item in records:
         if not isinstance(item, dict):
@@ -78,6 +94,17 @@ def build_recovery_package(
             raise ValueError("runtime inventory keys must be complete and unique")
         seen.add(key)
         classification, explanation = _base_classification(item)
+        raw_native_id = str(item.get("native_id") or "")
+        native_id = raw_native_id.strip()
+        if native_id != raw_native_id:
+            raise ValueError("native identity must be canonical")
+        if classification == EXACT and not native_id:
+            raise ValueError("exact binding requires an existing native target")
+        if native_id:
+            prior_owner = native_owners.get(native_id)
+            if prior_owner is not None and prior_owner != key:
+                raise ValueError("native identity is claimed by multiple source rows")
+            native_owners[native_id] = key
         classified[key] = {
             "classification": classification,
             "cohort": str(item.get("cohort") or ""),
@@ -85,17 +112,34 @@ def build_recovery_package(
             "evidence_digest": str(item.get("evidence_digest") or ""),
             "explanation": explanation,
             "legacy_identity_id": item.get("legacy_identity_id"),
-            "native_id": item.get("native_id"),
+            "native_id": native_id or None,
             "source_id": key[1],
         }
-        if len(classified[key]["evidence_digest"]) != 64:
-            raise ValueError("runtime evidence digest is required for every binding")
+        if not _is_sha256(classified[key]["evidence_digest"]):
+            raise ValueError("runtime evidence digest must be a valid SHA-256")
 
-    if set(dependencies) - seen:
-        raise ValueError("dependency graph contains unknown records")
+    if set(dependencies) != seen:
+        raise ValueError("dependency graph must classify every source key exactly once")
     for parents in dependencies.values():
         if any(parent not in seen for parent in parents):
             raise ValueError("dependency graph contains an unknown parent")
+
+    visiting: set[tuple[str, str]] = set()
+    visited: set[tuple[str, str]] = set()
+
+    def visit(key: tuple[str, str]) -> None:
+        if key in visiting:
+            raise ValueError("dependency graph contains a cycle")
+        if key in visited:
+            return
+        visiting.add(key)
+        for parent in dependencies[key]:
+            visit(parent)
+        visiting.remove(key)
+        visited.add(key)
+
+    for key in sorted(seen):
+        visit(key)
 
     changed = True
     while changed:
