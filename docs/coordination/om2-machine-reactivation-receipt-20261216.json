@@ -34,7 +34,19 @@
   "preserved_coordination": {
     "branch": "work/om2-enterprise-coordination-20261216",
     "head_before_receipt": "258cd4f1d6e859ad69684cada7f62e4740c82cfb",
-    "worktree_clean": true,
+    "worktree_clean": false,
+    "preserved_uncommitted_application_files": [
+      "backend/app/accounting/bank_statement_import.py",
+      "backend/app/operational_migration/hcp_identity_recovery_packet.py",
+      "backend/app/qbo_source/accounting_admission_package.py",
+      "backend/app/source_history/hcp_media_recovery.py",
+      "backend/tests/accounting/test_bank_provider_runtime.py",
+      "backend/tests/operational_migration/test_hcp_identity_recovery_packet.py",
+      "backend/tests/qbo_source/test_accounting_admission_package.py",
+      "backend/tests/source_history/test_hcp_media_recovery.py",
+      "docs/quality/om2-enterprise-coordination-qualification-20261216.md"
+    ],
+    "uncommitted_change_disposition": "PRESERVED_UNTOUCHED_PENDING_EXACT_BASELINE_AND_OWNERSHIP_RECONCILIATION",
     "reset_performed": false,
     "stash_performed": false,
     "clean_performed": false,
