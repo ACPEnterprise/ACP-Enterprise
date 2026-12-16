@@ -12,6 +12,7 @@ import {
   requireExactRenderedPath,
   requireFinancialVisibility,
   requireRenderedFinancialProjection,
+  requireSingleVisibleFinancialRoot,
   requireCanonicalFinancialDecimal,
   requireRuntimeServingIdentity,
   requireVisibleFinancialValue,
@@ -306,6 +307,29 @@ test("hidden child text cannot contribute to a visible financial value", () => {
       { text: "125.25", visible: false },
     ]),
     /hidden contributor/,
+  );
+});
+
+test("active route rejects zero or multiple visible financial report roots", () => {
+  const active = { visible: true, report_name: "trial_balance" };
+  assert.equal(requireSingleVisibleFinancialRoot([active]), active);
+  assert.throws(
+    () => requireSingleVisibleFinancialRoot([]),
+    /exactly one visible financial report root/,
+  );
+  assert.throws(
+    () => requireSingleVisibleFinancialRoot([
+      active,
+      { visible: true, report_name: "general_ledger" },
+    ]),
+    /exactly one visible financial report root/,
+  );
+  assert.equal(
+    requireSingleVisibleFinancialRoot([
+      active,
+      { visible: false, report_name: "general_ledger" },
+    ]),
+    active,
   );
 });
 

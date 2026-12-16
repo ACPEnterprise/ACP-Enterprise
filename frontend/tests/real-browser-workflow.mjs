@@ -354,9 +354,6 @@ try {
       financialProjection = requireRenderedFinancialProjection(
         check.financialExpectation,
         await evaluate(`(() => {
-          const root = document.querySelector('[data-financial-report]');
-          if (!root) return null;
-          const currency = root.dataset.financialCurrency;
           const visible = (element) => {
             for (let current = element; current; current = current.parentElement) {
               const style = getComputedStyle(current);
@@ -365,6 +362,12 @@ try {
             const rect = element.getBoundingClientRect();
             return rect.width > 0 && rect.height > 0;
           };
+          const roots = [...document.querySelectorAll('[data-financial-report]')].filter(visible);
+          if (roots.length !== 1) {
+            throw new Error('active route must render exactly one visible financial report root');
+          }
+          const root = roots[0];
+          const currency = root.dataset.financialCurrency;
           const exactMoney = (raw) => {
             if (typeof raw !== 'string' || !/^-?(?:0|[1-9]\\d{0,15})\\.\\d{2}$/.test(raw) || raw === '-0.00') {
               throw new Error('financial value is not canonical Numeric(18,2)');

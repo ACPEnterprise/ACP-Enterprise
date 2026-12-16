@@ -196,6 +196,17 @@ export function requireContributingTextVisibility(nodes) {
   return true;
 }
 
+export function requireSingleVisibleFinancialRoot(roots) {
+  if (!Array.isArray(roots)) {
+    throw new Error("financial report roots are unavailable");
+  }
+  const visibleRoots = roots.filter((root) => root?.visible === true);
+  if (visibleRoots.length !== 1) {
+    throw new Error("active route must render exactly one visible financial report root");
+  }
+  return visibleRoots[0];
+}
+
 export function requireVisibleFinancialValue({ raw, text, visible }, currency) {
   if (visible !== true) throw new Error("financial value is not visibly rendered");
   const expected = formatExactFinancialAmount(raw, currency);
