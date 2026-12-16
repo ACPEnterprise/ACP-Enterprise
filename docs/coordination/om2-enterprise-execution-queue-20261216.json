@@ -1,6 +1,7 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T15:02:00Z",
+  "generated_at": "2026-12-16T14:58:10Z",
+  "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "controlling_plan": {
     "name": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
@@ -69,9 +70,30 @@
       "302 current jobs and 46 current estimates lack address identity",
       "154 current invoices reference 153 distinct job IDs outside the listed job population",
       "18 current refunds lack provider ID",
-      "appointment acquisition contains 3,030 successful parents, 908 initial HTTP 400 null responses and 12 retry-exhausted HTTP 400 null responses yielding 3,219 records from 3,950 targets"
+      "appointment acquisition contains 3,030 successful parents, 908 initial HTTP 400 null responses and 12 retry-exhausted HTTP 400 null responses yielding 3,219 records from 3,950 targets",
+      "all 920 failed appointment hashes bind sealed jobs, but none has a control-row digest or per-request timestamp; 902 reference listed customers, 18 verified-detail customers, 858 address IDs and 62 missing address IDs",
+      "later appointment evidence contains 374 response hashes and 478 unique appointment IDs but covers zero of the 920 affected jobs"
     ]
   },
+  "open_required_baseline_corrections": [
+    {
+      "assignment": "OM2B-FINANCIAL-REPORT-EVIDENCE-INTEGRITY-01",
+      "state": "HELD_FOR_REQUIRED_BASELINE",
+      "observed_commit": "0efa551cec0fc60c9efceafc0c8879f449ded716",
+      "synthetic_findings": [
+        "report manifest checksum does not bind ledger monetary values, account or full scope evidence",
+        "empty source digests are accepted",
+        "only the first line's journal header totals are validated",
+        "the same automated source evidence can be replayed under new journal and line identities"
+      ],
+      "required_acceptance": [
+        "manifest binds debit, credit, account, branch, source identity/digest, journal and line versions for every contributing row",
+        "every line has nonempty valid source evidence and consistent journal header totals",
+        "automated source replay is rejected across changed journal or line identities unless explicitly governed as split or reversal",
+        "synthetic probes and repository-backed tenant/scope negatives pass on the required baseline successor"
+      ]
+    }
+  ],
   "queue": [
     {
       "sequence": 1,

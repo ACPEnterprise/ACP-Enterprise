@@ -1,6 +1,8 @@
 {
   "schema": "twelvehats.om2.correction-patch-quarantine/v1",
-  "observed_at": "2026-12-16T15:20:00Z",
+  "observed_at": "2026-12-16T14:57:00Z",
+  "timestamp_correction_observed_at": "2026-12-16T14:58:10Z",
+  "timestamp_correction_reason": "The original 15:20:00Z value was future-dated relative to the host clock and is superseded by the actual observation window.",
   "controlling_plan": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
   "required_application_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
   "required_baseline_available": false,

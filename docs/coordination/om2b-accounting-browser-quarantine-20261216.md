@@ -1,0 +1,54 @@
+# OM2B Accounting Browser Quarantine — 2026-12-16
+
+## Preserved local successor
+
+- path:
+  `/Users/michaelfouse/Development/ACP-Enterprise-OM2B-Application-20261125/.om2b-moab-accounting-01`
+- branch: `work/om2b-moab-accounting-operational-acceptance-01`
+- local HEAD: `27b972928cbd73c725656b06b6c86a1b94ab1f08`
+- parent / published upstream: `0efa551cec0fc60c9efceafc0c8879f449ded716`
+- reviewed base: `41543ce4131cd018fe720be230bfac38e78eeb98`
+- final frontend delta SHA-256:
+  `573311c74ec6655a30fb012dc2f50a1668148e83efd68e5a7935d3a6b9b01e52`
+- disposition: committed locally, one commit ahead, unpublished and quarantined
+
+The exact required baseline
+`8b7791d9c5ff7237423b3c242d7982e25e2e3062` is absent, so ancestry,
+migration, permission, schema, AuthProvider and reporting compatibility cannot be
+established. Do not publish, compose or treat `27b97292` as an application
+candidate until Laptop Reviewer transfers the baseline and Laptop Master assigns
+the designated branch.
+
+## Technical evidence only
+
+- exact final frontend delta: 26 focused tests passed;
+- AP/backend focused evidence: 14 tests passed;
+- earlier subsets: 6 AuthProvider + 5 owner-route tests and 10 financial-report +
+  2 financial API tests passed.
+
+No full frontend regression, lint/build, authenticated browser, tenant-negative,
+post-commit independent, hosted or protected acceptance receipt exists.
+
+## Remaining browser/security gates
+
+1. Prove explicit `signIn` → post-login protected-cache seed → `signOut` → cache,
+   token, Company and authorization denial, then fresh-login readback showing no
+   prior-tenant data. Current evidence covers restored refresh-token session
+   logout only.
+2. Prove authenticated browser General Ledger account selection, neutral empty/
+   unavailable state, Back/Forward, clear-filter and persistence of account,
+   period and Branch URL state.
+3. Add a structured server reason for account-scoped 404 or keep neutral UI while
+   proving nonexistent, inaccessible, cross-Branch and cross-Company negatives.
+4. Bind the scoped result/error to a source receipt; never represent a 404 as zero
+   activity or missing native admission.
+5. Run full regression/build and independent exact-SHA reproduction after
+   required-baseline composition.
+
+## Financial report integrity hold
+
+The reporting service at `0efa551c` also has open synthetic evidence-integrity
+findings documented in
+`docs/coordination/om2-financial-report-evidence-integrity-contract-20261216.md`.
+Those gates must close before Trial Balance, Balance Sheet, Profit and Loss or
+General Ledger output can establish zero unexplained variance.
