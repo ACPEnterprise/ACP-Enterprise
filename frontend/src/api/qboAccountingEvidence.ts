@@ -67,6 +67,30 @@ export interface QboHistoricalReconciliation {
   controls: Record<string, unknown>;
   mutation_authority: "none";
 }
+export interface QboReconciliationRegister {
+  contract_version: string;
+  state: "UNRESOLVED_SOURCE_CROSSWALK" | "REVIEW_REQUIRED" | string;
+  source_manifest_sha256: string;
+  source_cutoff: string;
+  fresh_record_count: number;
+  historical_bounded_record_count: number;
+  historical_archive_record_count: number;
+  population_delta: Record<string, number>;
+  unlinked_payments: { count: number; total: QboAmount };
+  historical_unlinked_payments: { count: number; total: QboAmount };
+  ar_bridge: Record<string, unknown>;
+  exceptions: Array<{
+    id: string;
+    classification: string;
+    state: string;
+    description: string;
+    recommended_resolution: string;
+    requires_human_judgment: boolean;
+    evidence: string[];
+  }>;
+  individual_payment_evidence: "ADMITTED" | "NOT_ADMITTED" | string;
+  mutation_authority: "none";
+}
 export interface QboPaymentEvidence {
   source_id: string;
   transaction_date: string | null;
@@ -115,6 +139,7 @@ export interface QboAccountingEvidenceWorkspace {
   reports: QboReportEvidence[];
   conflicts: QboSourceConflict[];
   historical_reconciliation?: QboHistoricalReconciliation;
+  reconciliation?: QboReconciliationRegister | null;
   mutation_authority: "none";
 }
 

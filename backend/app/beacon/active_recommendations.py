@@ -7,6 +7,7 @@ import json
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -14,6 +15,7 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customer_migration.models import CustomerPopulationRefreshRun
+from app.core.config import settings
 from app.luminary.models import LuminaryFindingRecord
 from app.marketing.provider_service import marketing_provider_service
 from app.payroll.models import PayrollRunMemberRecord, PayrollRunRecord
@@ -23,6 +25,8 @@ from app.scheduling.models import (
     BranchSchedulingCalendar,
     BranchSchedulingWeeklyInterval,
 )
+from app.qbo_source.bounded_evidence import latest_bounded_evidence
+from app.qbo_source.reconciliation import load_reconciliation_register
 
 PriorityWindow = Literal["NOW", "TODAY", "THIS_WEEK", "WATCH"]
 RecommendationKind = Literal["EVIDENCE_GAP", "MEASURED_FINDING"]
@@ -151,6 +155,20 @@ class LuminaryFindingFact:
     generated_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class QboReconciliationFact:
+    source_manifest_digest: str
+    cutoff: str
+    fresh_record_count: int
+    historical_bounded_record_count: int
+    unlinked_count: int
+    unlinked_total: str
+    historical_unlinked_count: int
+    historical_unlinked_total: str
+    exception_count: int
+    observed_at: datetime
+
+
 class ActiveRecommendationReasoner:
     """Maps accepted facts to explanation; it performs no source-domain inference."""
 
@@ -161,6 +179,7 @@ class ActiveRecommendationReasoner:
         customers: tuple[CustomerAdmissionGapFact, ...] = (),
         payroll: tuple[PayrollReadinessGapFact, ...] = (),
         luminary: tuple[LuminaryFindingFact, ...] = (),
+        qbo: tuple[QboReconciliationFact, ...] = (),
         evaluated_at: datetime,
     ) -> tuple[ActiveOwnerRecommendation, ...]:
         values = [
@@ -168,6 +187,7 @@ class ActiveRecommendationReasoner:
             *(self._customers(item, evaluated_at) for item in customers),
             *(self._payroll(item, evaluated_at) for item in payroll),
             *(self._luminary(item, evaluated_at) for item in luminary),
+            *(self._qbo(item, evaluated_at) for item in qbo),
         ]
         grouped = self._group(values)
         return tuple(
@@ -605,6 +625,71 @@ class ActiveRecommendationReasoner:
             evaluated_at=evaluated_at,
         )
 
+    def _qbo(
+        self, fact: QboReconciliationFact, evaluated_at: datetime
+    ) -> ActiveOwnerRecommendation:
+        blocked = ("A/R control reconciliation", "Payment application", "Accounting admission")
+        score, window, factors = self._priority(
+            operational_blocker=False,
+            economic_materiality=False,
+            decisions_blocked=blocked,
+            owner_action_required=True,
+            explicit_urgency="TODAY" if fact.unlinked_count != fact.historical_unlinked_count else None,
+            evidence_quality="digest-bound QBO source reconciliation register",
+        )
+        subject = uuid5(NAMESPACE_URL, f"qbo-reconciliation:{fact.source_manifest_digest}")
+        return self._build(
+            definition_id="evidence_gap.qbo_payment_ar_reconciliation",
+            root_issue_key=f"qbo-reconciliation:{fact.source_manifest_digest}",
+            kind="EVIDENCE_GAP",
+            subject=subject,
+            title="QBO payment and A/R reconciliation requires accountant review",
+            measured_fact=(
+                f"The {fact.cutoff} source register contains {fact.unlinked_count} unlinked "
+                f"payments totaling ${fact.unlinked_total}; the historical control was "
+                f"{fact.historical_unlinked_count} totaling ${fact.historical_unlinked_total}. "
+                f"The fresh population has {fact.fresh_record_count} records versus "
+                f"{fact.historical_bounded_record_count} historically bounded records."
+            ),
+            interpretation=(
+                "The changed payment population prevents a safe A/R crosswalk and financial "
+                "conclusion until provider IDs, customer/invoice relationships, and cutoff "
+                "evidence are reviewed."
+            ),
+            action="Review the exact QBO payment crosswalk and A/R bridge in QuickBooks migration.",
+            responsibility="ACCOUNTANT",
+            source="Digest-bound QBO reconciliation register",
+            as_of=fact.observed_at,
+            coverage=f"QBO source cutoff {fact.cutoff} · {fact.exception_count} exception records",
+            confidence="HIGH for measured discrepancy; no cause inferred",
+            limitations=(
+                "Beacon does not apply, write off, or bind payments.",
+                "Unlinked payment evidence is not ACP Accounting truth.",
+                "No financial loss, recovered revenue, or cash impact is inferred.",
+            ),
+            affected_capabilities=("A/R", "Payment application", "Accounting admission"),
+            decisions_blocked=blocked,
+            window=window,
+            score=score,
+            priority_factors=factors,
+            reason=(
+                "Fresh digest-bound source evidence differs from the historical control and "
+                "requires an accountant crosswalk; record age is not used as urgency."
+            ),
+            improves="The accountant can establish a supported A/R bridge and disposition the payment queue.",
+            path="/accounting/quickbooks-migration",
+            destination="Accounting → QuickBooks migration and reconciliation",
+            evidence=(
+                RecommendationEvidence(
+                    "qbo_reconciliation_register",
+                    subject,
+                    fact.source_manifest_digest,
+                    fact.observed_at,
+                ),
+            ),
+            evaluated_at=evaluated_at,
+        )
+
     @staticmethod
     def _build(
         *,
@@ -698,11 +783,13 @@ class ActiveRecommendationService:
         customers = await self._customers(session, context.company.id, branch_ids)
         payroll = await self._payroll(session, context.company.id)
         luminary = await self._luminary(session, context.company.id, branch_ids)
+        qbo = self._qbo_reconciliation(context=context, evaluated_at=now)
         return self.reasoner.reason(
             scheduling=scheduling,
             customers=customers,
             payroll=payroll,
             luminary=luminary,
+            qbo=qbo,
             evaluated_at=now,
         )
 
@@ -733,6 +820,8 @@ class ActiveRecommendationService:
         marketing = await marketing_provider_service.readiness_projection(
             session, context=context, evaluated_at=evaluated_at
         )
+        qbo = self._qbo_reconciliation(context=context, evaluated_at=evaluated_at)
+        qbo_fact_count = qbo[0].exception_count if qbo else 0
         return (
             ReadinessAdapterEvaluation(
                 "CUSTOMERS",
@@ -754,11 +843,13 @@ class ActiveRecommendationService:
             ),
             ReadinessAdapterEvaluation(
                 "QBO_ACCOUNTING",
-                "ADAPTER_GATED",
+                "EVALUATED" if qbo else "ADAPTER_GATED",
                 "Sealed QBO and Accounting admission authority",
-                0,
+                qbo_fact_count,
                 evaluated_at,
-                "Current authority has safe source-evidence and connection projections but no Company-scoped canonical admission-count read model for Beacon.",
+                None
+                if qbo
+                else "No digest-bound current-population reconciliation register is available for Beacon.",
             ),
             ReadinessAdapterEvaluation(
                 "SCHEDULING_DISPATCH",
@@ -780,6 +871,49 @@ class ActiveRecommendationService:
                 or "Marketing provider evidence is not yet ingesting.",
             ),
         )
+
+    @staticmethod
+    def _qbo_reconciliation(
+        *, context: AuthorizationContext, evaluated_at: datetime
+    ) -> tuple[QboReconciliationFact, ...]:
+        if (
+            not settings.qbo_production_evidence_root
+            or not settings.qbo_production_acp_company_id
+            or settings.qbo_production_acp_company_id != context.company.id
+        ):
+            return ()
+        try:
+            root = Path(settings.qbo_production_evidence_root)
+            packet = latest_bounded_evidence(root)
+            if packet is None:
+                return ()
+            register = load_reconciliation_register(
+                root=root,
+                manifest_path=packet.manifest_path,
+                run_id=str(packet.manifest.get("run_id")),
+            )
+            if register is None:
+                return ()
+            unlinked = register["unlinked_payments"]
+            historical = register["historical_unlinked_payments"]
+            if not isinstance(unlinked, dict) or not isinstance(historical, dict):
+                return ()
+            return (
+                QboReconciliationFact(
+                    source_manifest_digest=str(register["source_manifest_sha256"]),
+                    cutoff=str(register["source_cutoff"]),
+                    fresh_record_count=int(register["fresh_record_count"]),
+                    historical_bounded_record_count=int(register["historical_bounded_record_count"]),
+                    unlinked_count=int(unlinked["count"]),
+                    unlinked_total=str(unlinked["total"]["amount"]),
+                    historical_unlinked_count=int(historical["count"]),
+                    historical_unlinked_total=str(historical["total"]["amount"]),
+                    exception_count=len(register["exceptions"]),
+                    observed_at=evaluated_at,
+                ),
+            )
+        except (OSError, KeyError, TypeError, ValueError):
+            return ()
 
     @staticmethod
     async def _payroll(

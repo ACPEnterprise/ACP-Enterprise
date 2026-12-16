@@ -298,6 +298,56 @@ describe("QboSourceEvidence", () => {
     expect(refetch).toHaveBeenCalledTimes(1);
   });
 
+  it("renders the current 77-payment reconciliation queue without mutation affordances", () => {
+    vi.mocked(useQboAccountingEvidence).mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        ...historicalValue,
+        reconciliation: {
+          contract_version: "qbo-reconciliation-register/v1",
+          state: "UNRESOLVED_SOURCE_CROSSWALK",
+          source_manifest_sha256: "1".repeat(64),
+          source_cutoff: "2026-11-19",
+          fresh_record_count: 20864,
+          historical_bounded_record_count: 20748,
+          historical_archive_record_count: 20702,
+          population_delta: { customers: 5, deposits: 14, invoices: 15, items: 4, payments: 8 },
+          unlinked_payments: {
+            count: 77,
+            total: { amount: "108114.91", currency: "USD", state: "available" as const },
+          },
+          historical_unlinked_payments: {
+            count: 73,
+            total: { amount: "85414.91", currency: "USD", state: "available" as const },
+          },
+          ar_bridge: { state: "UNRESOLVED_SOURCE_CROSSWALK" },
+          exceptions: [{
+            id: "D-003",
+            classification: "UNLINKED_PAYMENT_POPULATION",
+            state: "REVIEW_REQUIRED",
+            description: "Fresh payment population differs from the historical control.",
+            recommended_resolution: "Accountant crosswalk by provider payment ID.",
+            requires_human_judgment: true,
+            evidence: ["source_manifest_sha256"],
+          }],
+          individual_payment_evidence: "NOT_ADMITTED",
+          mutation_authority: "none" as const,
+        },
+      },
+    } as unknown as ReturnType<typeof useQboAccountingEvidence>);
+
+    render(<QboSourceEvidence enabled />);
+
+    expect(screen.getByText("Current population reconciliation")).toBeVisible();
+    expect(screen.getByText(/Fresh population/i)).toBeVisible();
+    expect(screen.getByText("20,864")).toBeVisible();
+    expect(screen.getByText("77 · $108,114.91")).toBeVisible();
+    expect(screen.getByText(/Accountant crosswalk by provider payment ID/i)).toBeVisible();
+    expect(screen.getByText(/Individual payment IDs are not admitted/i)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /resolve|apply|post/i })).not.toBeInTheDocument();
+  });
+
   it("navigates to source-backed report detail with provenance and no posting claim", () => {
     vi.mocked(useQboAccountingEvidence).mockReturnValue({
       isPending: false,

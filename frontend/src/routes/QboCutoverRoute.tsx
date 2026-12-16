@@ -186,12 +186,15 @@ export function QboCutoverRoute() {
         />
       )}
       {section === "exceptions" && (
-        <ExceptionReview
-          canReconcile={canReconcile}
-          loading={review.isLoading}
-          failed={review.isError}
-          items={review.data ?? []}
-        />
+        <div className="space-y-4">
+          <ReconciliationRegisterReview source={source} />
+          <ExceptionReview
+            canReconcile={canReconcile}
+            loading={review.isLoading}
+            failed={review.isError}
+            items={review.data ?? []}
+          />
+        </div>
       )}
     </div>
   );
@@ -596,6 +599,54 @@ function ExceptionReview({
         >
           Open governed exception decisions
         </Link>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ReconciliationRegisterReview({
+  source,
+}: {
+  source: QboAccountingEvidenceWorkspace;
+}) {
+  const register = source.reconciliation;
+  if (!register) {
+    return (
+      <Alert variant="warning" title="Current population register unavailable">
+        The authorized source snapshot does not include a digest-bound current
+        reconciliation register. Historical evidence remains separate; no
+        payment resolution or A/R conclusion is inferred.
+      </Alert>
+    );
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Current All County population reconciliation</CardTitle>
+        <CardDescription>
+          {register.unlinked_payments.count} unlinked payments totaling {money(register.unlinked_payments.total)} versus the historical control of {register.historical_unlinked_payments.count} totaling {money(register.historical_unlinked_payments.total)}. Review guidance only; no mutation authority.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid gap-3 text-sm sm:grid-cols-3">
+          <Fact name="Fresh records" value={register.fresh_record_count.toLocaleString()} />
+          <Fact name="Historical bounded records" value={register.historical_bounded_record_count.toLocaleString()} />
+          <Fact name="Cutoff" value={register.source_cutoff} />
+        </div>
+        <Alert variant="warning" title="Human judgment required">
+          Individual payment evidence is {register.individual_payment_evidence.toLowerCase().replaceAll("_", " ")}. Do not apply, write off, or bind a payment until an accountant verifies the provider payment ID, customer/invoice relationship, amount, date, and source evidence.
+        </Alert>
+        <ul className="divide-y divide-stroke">
+          {register.exceptions.map((item) => (
+            <li className="space-y-1 py-3" key={item.id}>
+              <p className="font-semibold">{item.id} · {label(item.classification)} · {label(item.state)}</p>
+              <p className="text-sm">{item.description}</p>
+              <p className="text-sm text-content-muted"><strong>Recommended resolution:</strong> {item.recommended_resolution}</p>
+              <p className="text-xs text-content-muted">Evidence: {item.evidence.join(", ") || "Unavailable"}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="break-all text-xs text-content-muted">Source manifest {register.source_manifest_sha256} · mutation authority {register.mutation_authority}</p>
       </CardContent>
     </Card>
   );

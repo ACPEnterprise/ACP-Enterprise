@@ -15,6 +15,7 @@ from .bounded_evidence import (
 )
 from .errors import QboEvidenceProjectionError
 from .manual_archive import manual_archive_available, project_manual_archive
+from .reconciliation import load_reconciliation_register
 
 Basis = Literal["cash", "accrual"]
 _MAX_ROWS_PER_FAMILY = 2000
@@ -44,6 +45,7 @@ def unavailable_qbo_workspace(*, basis: Basis, limitation: str) -> dict[str, obj
         "page_counts": {},
         "catalog_dispositions": [],
         "conflicts": [],
+        "reconciliation": None,
         "snapshot_id": None,
         "snapshot_digest": None,
         "is_live": False,
@@ -157,6 +159,11 @@ def project_latest_qbo_workspace(
     )
     if incompatible_report_date:
         limitations.add("incompatible_report_date_excluded")
+    reconciliation = load_reconciliation_register(
+        root=root,
+        manifest_path=manifest_path,
+        run_id=_text(manifest.get("run_id")),
+    )
     company_identity = _company_identity_sha256(snapshot, company)
     projection_completeness = "partial" if truncated_families else state
     refresh_state = (
@@ -203,6 +210,7 @@ def project_latest_qbo_workspace(
         "page_counts": page_counts,
         "catalog_dispositions": catalog_dispositions,
         "conflicts": [],
+        "reconciliation": reconciliation,
         "snapshot_id": snapshot.get("snapshot_id"),
         "snapshot_digest": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
         "is_live": False,

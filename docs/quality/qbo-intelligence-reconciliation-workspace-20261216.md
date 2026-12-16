@@ -1,0 +1,134 @@
+# All County QBO Intelligence Reconciliation Workspace
+
+Status: `ENGINEERING_IMPLEMENTED_RUNTIME_EVIDENCE_REQUIRED`
+
+Branch: `work/qbo-intelligence-reconciliation-workspace-20261216`
+
+This successor is read-only. It does not apply payments, change A/R, post
+Accounting, write QuickBooks, move money, or create native identity bindings.
+
+## Authorized evidence currently established
+
+Company: All County Plumbing and Leak  
+Realm: `9130357972400696`  
+Cutoff: `2026-11-19`  
+Run: `qbo-production-allcounty-20261216T200709Z`  
+Fresh manifest: `0f3c62dab4c70e0439ac263aab66000e4b6ceb1781c32cb98cc2707ab10ae18c`  
+Fresh population: `20,864` records  
+Historical bounded population: `20,748` records  
+Historical archive population: `20,702` records
+
+Population delta:
+
+- Customers: `+5`
+- Deposits: `+14`
+- Invoices: `+15`
+- Items: `+4`
+- Payments: `+8`
+
+Payment discrepancy:
+
+- Current: `77` unlinked payments totaling `$108,114.91 USD`
+- Historical control: `73` totaling `$85,414.91 USD`
+- Difference: `4` payments and `$22,700.00 USD`
+
+The current source package must include a `reconciliation-register.json` whose
+`source_manifest_sha256` exactly equals the selected bounded manifest digest.
+If it is absent, the UI reports the current register as unavailable. If it is
+present but mismatched, the server rejects it closed.
+
+## Implemented behavior
+
+### Reconciliation workspace
+
+The existing QuickBooks Cutover surface now renders the current register when
+admitted by the server:
+
+- fresh versus historical population counts;
+- current versus historical unlinked-payment count and amount;
+- population family deltas;
+- A/R and source-crosswalk exception descriptions;
+- recommended resolution for each exception;
+- evidence references and source cutoff;
+- explicit `NOT_ADMITTED` individual-payment evidence state;
+- human-judgment warning and mutation authority `none`.
+
+No browser action can resolve, bind, write off, apply, post, or mutate a
+payment. The accountant must review provider payment ID, customer/invoice
+relationship, amount, date, and source evidence before disposition.
+
+### Beacon
+
+When the digest-bound register is present for the authorized Company, Beacon's
+active recommendation path emits:
+
+`QBO payment and A/R reconciliation requires accountant review`
+
+The recommendation preserves the measured 77-payment discrepancy, source
+manifest digest, cutoff, affected capabilities, evidence quality, and the
+normal QuickBooks migration/reconciliation destination. It explicitly states
+that no loss, recovered revenue, or cash impact is inferred. It is an evidence
+gap recommendation, not an accounting mutation.
+
+Without the admitted register Beacon remains `ADAPTER_GATED`; it does not
+infer a financial exception from the absence of a file.
+
+### Luminary
+
+Luminary's existing accounting completion reasoning remains authoritative for
+economic interpretation. The new workspace supplies the accountant-facing
+source discrepancy and preserves the existing distinction between source
+evidence, reconciled Accounting authority, Cash Health, and Economic Health.
+Until the A/R bridge and payment crosswalk are accepted, Luminary must remain
+partial or unavailable for conclusions that depend on reconciled accounting.
+
+### LIA
+
+Existing LIA composition can explain the Beacon recommendation and direct an
+authorized owner/accountant to `/accounting/quickbooks-migration`. It must
+preserve the cutoff, source digest, measured discrepancy, limitations, and
+human-review requirement. Employee-safe LIA must not expose owner/accountant
+reconciliation destinations.
+
+## Required human resolution
+
+The exact missing dependency for individual resolution is the admitted fresh
+payment crosswalk: one record per unlinked provider payment containing the
+provider payment ID, amount, transaction date, customer reference, invoice
+candidate evidence if any, source version, and custody digest. An accountant
+must then classify each item as matched, ambiguous, source-only, duplicate,
+refund/reversal, or another approved disposition. No fuzzy identity matching
+is permitted.
+
+The A/R bridge also requires the same-cutoff source control, invoice
+population, customer credits/unapplied payment treatment, and accountant
+certification. The existing source report does not prove native ACP A/R
+reconciliation.
+
+## Qualification status
+
+Passed locally:
+
+- Python compilation for the changed QBO/Beacon modules and tests.
+- Read-only digest-bound register projection smoke logic was statically checked.
+- `git diff --check`.
+
+Not executable in this checkout:
+
+- Backend pytest: `sqlalchemy` and the pinned Python test environment are not
+  installed.
+- Frontend Vitest/TypeScript/build: the new worktree has no `node_modules`,
+  and the approved dependency environment was not copied or substituted.
+- PostgreSQL-backed qualification: not launched.
+- Authenticated All County browser acceptance: not launched.
+
+The prior qualification environment remains separate and was not interrupted.
+
+## Next exact action
+
+Operations/Reviewer must admit the fresh reconciliation register and its
+per-payment evidence into the authorized QBO evidence root, with the manifest
+digest binding above. Then run the repository-pinned backend/frontend suites
+and the authenticated accountant workflow. Until that happens, the workspace
+is operationally prepared but cannot claim that the 77 items are individually
+resolved or that Accounting is reconciled.
