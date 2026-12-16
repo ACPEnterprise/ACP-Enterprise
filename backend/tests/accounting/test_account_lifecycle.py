@@ -116,3 +116,26 @@ async def test_archived_account_cannot_be_reactivated() -> None:
             account_id=value.id,
             data=AccountStatusUpdate(status="active"),
         )
+
+
+@pytest.mark.asyncio
+async def test_archived_account_replay_requires_the_exact_effective_date() -> None:
+    value = account(status="archived")
+    value.effective_to = date(2026, 6, 30)
+    session = Session([value])
+
+    with pytest.raises(AccountingValidation, match="explicit effective date"):
+        await AccountingService().update_account_status(
+            session,  # type: ignore[arg-type]
+            context=context(value.company_id),
+            account_id=value.id,
+            data=AccountStatusUpdate(status="archived"),
+        )
+
+    replay = await AccountingService().update_account_status(
+        Session([value]),  # type: ignore[arg-type]
+        context=context(value.company_id),
+        account_id=value.id,
+        data=AccountStatusUpdate(status="archived", effective_on=date(2026, 6, 30)),
+    )
+    assert replay is value

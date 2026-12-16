@@ -261,12 +261,15 @@ class AccountingService:
             if account is None:
                 raise AccountingNotFound("Accounting account was not found")
             if account.status == data.status:
-                if data.effective_on is not None:
-                    expected = account.effective_to if data.status == "archived" else None
-                    if data.effective_on != expected:
-                        raise AccountingConflict(
-                            "Account status replay does not match its effective date"
-                        )
+                expected = account.effective_to if data.status == "archived" else None
+                if data.status == "archived" and data.effective_on is None:
+                    raise AccountingValidation(
+                        "Archived account replay requires its explicit effective date"
+                    )
+                if data.effective_on != expected:
+                    raise AccountingConflict(
+                        "Account status replay does not match its effective date"
+                    )
                 return account
             if account.status == "archived":
                 raise AccountingConflict(
