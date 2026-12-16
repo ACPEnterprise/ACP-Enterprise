@@ -612,13 +612,15 @@ def evaluate_payroll_admission(
         state = PayrollAdmissionState.BLOCKED_COMPENSATION
         blockers.append("approved_effective_compensation_authority_missing")
     elif time_input is None:
-        salaried_without_required_time = (
-            compensation is not None
-            and compensation.compensation_type is CompensationType.SALARIED
-            and policy.definition.salaried_time_requirement
-            is SalariedTimeRequirement.NOT_REQUIRED
+        compensation_without_required_time = compensation is not None and (
+            compensation.compensation_type is CompensationType.COMMISSION_ONLY
+            or (
+                compensation.compensation_type is CompensationType.SALARIED
+                and policy.definition.salaried_time_requirement
+                is SalariedTimeRequirement.NOT_REQUIRED
+            )
         )
-        if not salaried_without_required_time:
+        if not compensation_without_required_time:
             state = PayrollAdmissionState.BLOCKED_TIME
             blockers.append("sealed_approved_time_input_missing")
         elif pay_period_id is None:

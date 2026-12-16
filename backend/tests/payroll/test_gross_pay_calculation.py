@@ -4,6 +4,7 @@ from decimal import Decimal
 from uuid import UUID, uuid4
 
 import pytest
+
 from app.payroll.calculation import (
     ApprovedAdditionalEarning,
     EarningsComponentType,
@@ -411,6 +412,31 @@ def test_hourly_plus_commission_uses_authorized_fictional_earning_evidence() -> 
     )
     assert result.gross_pay_total == Decimal("1375.00")
     assert result.components[-1].category == "commission"
+
+
+def test_commission_only_admission_uses_earning_authority_without_time() -> None:
+    company_id, employee_id, pay_period_id = uuid4(), uuid4(), uuid4()
+    policy_value = policy(company_id)
+    authority = compensation(
+        company_id,
+        employee_id,
+        kind=CompensationType.COMMISSION_ONLY,
+        additional_earning_types=("commission",),
+    )
+    admission = evaluate_payroll_admission(
+        company_id=company_id,
+        identity_resolved=True,
+        policy=policy_value,
+        compensation=authority,
+        time_input=None,
+        pay_period_schedule_definition_id=(
+            policy_value.definition.schedule_definition_id
+        ),
+        pay_period_schedule_version=policy_value.definition.schedule_version,
+        pay_period_id=pay_period_id,
+    )
+    assert admission.state is PayrollAdmissionState.READY_FOR_CALCULATION
+    assert admission.blockers == ()
 
 
 def test_salaried_plus_commission_uses_same_mixed_compensation_contract() -> None:

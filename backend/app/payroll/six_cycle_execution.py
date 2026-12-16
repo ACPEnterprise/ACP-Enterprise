@@ -682,6 +682,7 @@ class DisposablePayrollActorProvisioner:
     async def provision(
         self, *, payroll_employee_ids: Sequence[str], period_start: date
     ) -> DisposablePayrollEnvironment:
+        fixture_key = uuid4().hex
         roles = await self._owner_json("GET", "/api/v1/company-admin/roles")
         permissions = await self._owner_json("GET", "/api/v1/company-admin/permissions")
         if not isinstance(roles, list) or not isinstance(permissions, list):
@@ -1093,6 +1094,7 @@ class DisposablePayrollActorProvisioner:
                 headers={
                     "Idempotency-Key": (
                         f"synthetic-payroll-customer-{period_start.isoformat()}"
+                        f"-{fixture_key}"
                     )
                 },
                 json={
@@ -1126,7 +1128,9 @@ class DisposablePayrollActorProvisioner:
                 "POST",
                 "/api/v1/jobs",
                 headers={
-                    "Idempotency-Key": f"synthetic-payroll-job-{period_start.isoformat()}"
+                    "Idempotency-Key": (
+                        f"synthetic-payroll-job-{period_start.isoformat()}-{fixture_key}"
+                    )
                 },
                 json={
                     "branch_id": self._branch_id,
