@@ -3,7 +3,7 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "223d4138f700087d5585f3c2f11ed9397159742df038d83836a0e26689ba0a81",
+  "latest_om2_reviewer_receipt_sha256": "3b7ce7da9133e1f60e70cabeaaf29d9f327cd9c6024eb718f1cca1fa46939b2a",
   "latest_reviewer_matrix": {
     "criteria": 58,
     "failed_controls": 6,
@@ -69,6 +69,8 @@
     "designated_om2b_result": "70 focused banking backend tests passed with Ruff and diff checks; OM2 Reviewer independently passed 16 of 16 isolated BankingRoute tests at exact d9ffc99d including stale input, late result, account-switch and exact EUR book/statement display; authenticated browser acceptance remains pending",
     "designated_qbo_successor": "c5ab021f5c619549abf437b093871da64fb55d31",
     "designated_qbo_result": "67 focused envelope, accountant-register and projection tests passed in 3.90 seconds; Ruff and diff checks passed; OM2 Reviewer independently reproduced 67 of 67 tests, 13 register negatives, 11 projection negatives, 74 pending synthetic decision hashes and 73 source matches under receipt 223d4138f700087d5585f3c2f11ed9397159742df038d83836a0e26689ba0a81",
+    "designated_browser_harness_successor": "d0b028f1fd54221cd54c9841eb3df59e2215de0d",
+    "designated_browser_harness_result": "3 of 3 node contract tests and syntax checks passed; exact route/query and runtime-observed serving SHA now fail closed; authenticated campaign awaits a serving-layer SHA marker",
     "local_result": "49 passed and 1 custody skip locally; OM2 Reviewer reproduced exact commit with 49 passed and 1 custody skip after matching module hashes and diff e7bf46216b849057973ad988826dd516291b126859a71499c702bac88610f641; Laptop Reviewer remains pending",
     "om2_reviewer_receipt_sha256": "1c3dd9da16f92999c508d8b2a7aedfbf5388c2896316c78d081eaae9288025d5",
     "corrections": [
@@ -116,8 +118,8 @@
     {
       "assignment": "OM2A-HCP-MEDIA-BODY-CUSTODY-02",
       "state": "PUBLISHED_INDEPENDENT_OFFLINE_PASS_AWAITING_PROTECTED_REVIEW",
-      "designated_successor_commit": "13f78bd99ec0953c0483b37075f5fe7d3ff6925d",
-      "qualification": "16 focused media plan and CLI tests passed in 0.13 seconds; diff check passed; OM2 Reviewer independently replayed the 16 tests and invalid digest, byte count, absent, altered, truncated, symlink, unknown-contract and orphan controls under receipt e012d21dc6dfed3eb0012ce589fcce8f91aa153d1befe3e824e3b97da26add33",
+      "designated_successor_commit": "7f54623cad99fa1b4eb01e2604d261f76b116719",
+      "qualification": "7f54623c: 16 focused resume/failure tests passed with Ruff and diff checks; OM2 Reviewer independently passed 21 of 21 plus mocked HTTP 404/503, stale and missing custody, changed customer/job/version, retained prior partial and eight archived receipt digest checks. Protected media execution remains open.",
       "observed_commit": "f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e",
       "synthetic_findings": [
         "resumed media checkpoint previously reported recovered metadata and identical plan digest when the output body was absent, matching, changed with the same size or truncated; 0f7e68bc now holds missing and mismatched bodies",
@@ -217,7 +219,7 @@
       "owner": "OM2A",
       "weight": "LIGHT",
       "status": "PUBLISHED_EXACT_INDEPENDENT_SYNTHETIC_PASS_AWAITING_PROTECTED_REVIEW",
-      "candidate": "e0a80f2a674edadd11a498a9daf9d3acb5411473",
+      "candidate": "a438fbddbeecf4f35f3e3e0eb88766cff3592a3c",
       "qualification": "2c298ca4: 42 focused tests passed; 0e45b347: 19 focused parent-graph and custody tests passed; e0a80f2a: 53 focused packet-parent and deterministic propagation tests passed; all Ruff, MyPy and diff checks passed. OM2 Reviewer independently replayed the exact e0a80f2a 417 command, 13 authority negatives, six deterministic hash seeds, valid job-only appointment, six relationship mismatch holds and custody negatives.",
       "dependencies": [
         "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
