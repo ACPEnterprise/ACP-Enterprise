@@ -167,7 +167,7 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
             f"cycle {index} is not explicitly synthetic/disposable"
         )
 
-    run_id = _nonempty(value.get("run_id"), f"cycle {index} run_id")
+    run_id = _identity(value.get("run_id"), f"cycle {index} run_id")
     reviewer_id = _identity(value.get("reviewer_actor_id"), f"cycle {index} reviewer")
     approver_id = _identity(value.get("approver_actor_id"), f"cycle {index} approver")
     if reviewer_id == approver_id:
@@ -219,7 +219,7 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
     employee_ytd: dict[str, dict[str, str]] = {}
     for employee_index, employee in enumerate(employees):
         item = _object(employee, f"cycle {index} employee {employee_index}")
-        employee_id = _nonempty(
+        employee_id = _identity(
             item.get("employee_evidence_id"), "employee_evidence_id"
         )
         if employee_id in employee_ids:
@@ -355,7 +355,7 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
     for check_value in checks:
         check = _object(check_value, "paper-check evidence")
         check_id = _nonempty(check.get("check_id"), "paper-check identity")
-        employee_id = _nonempty(
+        employee_id = _identity(
             check.get("employee_id"), "paper-check employee identity"
         )
         if check_id in check_ids or employee_id in check_employee_ids:
@@ -385,7 +385,7 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
     for statement_value in statements:
         statement = _object(statement_value, "pay-statement evidence")
         statement_id = _nonempty(statement.get("id"), "pay-statement identity")
-        employee_id = _nonempty(
+        employee_id = _identity(
             statement.get("employee_id"), "pay-statement employee identity"
         )
         digest = _nonempty(statement.get("digest"), "pay-statement digest")
@@ -438,7 +438,7 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
     historical_ids: set[str] = set()
     for historical_row in historical_employees:
         row = _object(historical_row, "historical employee reconciliation")
-        employee_id = _nonempty(
+        employee_id = _identity(
             row.get("employee_evidence_id"), "historical employee evidence id"
         )
         if employee_id in historical_ids or employee_id not in employee_ytd:

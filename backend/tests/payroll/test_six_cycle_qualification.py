@@ -489,6 +489,27 @@ def test_independent_review_rejects_equivalent_actor_uuid_spelling() -> None:
         qualify(payload, expected_sha=SHA)
 
 
+def test_cycle_run_identity_rejects_equivalent_spelling() -> None:
+    payload = evidence()
+    payload["cycles"][1]["run_id"] = payload["cycles"][0]["run_id"].upper()
+    resign(payload["cycles"][1])
+
+    with pytest.raises(QualificationFailure, match="distinct payroll run"):
+        qualify(payload, expected_sha=SHA)
+
+
+def test_employee_evidence_rejects_equivalent_identity_spelling() -> None:
+    payload = evidence()
+    employees = payload["cycles"][0]["reconciliation"]["employees"]
+    employees[1]["employee_evidence_id"] = employees[0][
+        "employee_evidence_id"
+    ].upper()
+    resign(payload["cycles"][0])
+
+    with pytest.raises(QualificationFailure, match="duplicate employee evidence"):
+        qualify(payload, expected_sha=SHA)
+
+
 def test_independent_review_must_follow_all_cycle_observations() -> None:
     payload = evidence()
     payload["cycles"][5]["controls"]["authenticated_browser"]["observed_at"] = (

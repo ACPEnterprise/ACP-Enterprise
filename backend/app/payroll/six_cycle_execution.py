@@ -186,7 +186,9 @@ class EmployeeReconciliation:
     variance: str
 
     def projection(self) -> dict[str, str]:
-        _uuid(self.employee_evidence_id, "employee evidence identity")
+        employee_evidence_id = _uuid(
+            self.employee_evidence_id, "employee evidence identity"
+        )
         if self.compensation_basis not in {
             "hourly",
             "salaried",
@@ -278,7 +280,7 @@ class EmployeeReconciliation:
         if not variance.is_finite() or variance != 0:
             raise ExecutionFailure("employee reconciliation variance is not zero")
         return {
-            "employee_evidence_id": self.employee_evidence_id,
+            "employee_evidence_id": employee_evidence_id,
             "compensation_basis": self.compensation_basis,
             **{key: str(value) for key, value in earnings.items()},
             "gross": str(gross),
