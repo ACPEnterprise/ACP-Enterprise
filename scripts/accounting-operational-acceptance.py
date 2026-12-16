@@ -1593,6 +1593,7 @@ def main() -> int:
                 "valuation_unit_cost": valuation["valuation_unit_cost"],
                 "inventory_value": valuation["inventory_value"],
                 "accounting_operation_id": valuation_operation["id"],
+                "accounting_operation_reference": valuation_reference,
                 "accounting_journal_id": valuation_operation["journal_id"],
                 "accounting_preview_status": valuation_operation["journal_status"],
                 "accounting_preview_debits": str(valuation_amount),

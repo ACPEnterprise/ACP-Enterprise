@@ -141,7 +141,7 @@ try {
         name: "accounting-command-center",
         path: "/accounting",
         viewport: { width: 1440, height: 1000 },
-        expected: ["Accounting command center", "Chart of Accounts", "Journal detail and workflow", "Trial Balance"],
+        expected: ["Accounting command center", "Chart of Accounts", "Journal detail and workflow", "Trial Balance", "inventory valuation", receipt.inventory.accounting_operation_reference, "Reverse synthetic accepted service for correction qualification"],
       },
       {
         name: "account-scoped-general-ledger",
