@@ -1,13 +1,13 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-16T13:05:00-05:00",
+  "last_updated": "2026-12-16T16:05:00-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "mutable": false
   },
   "tooling_successor": {
-    "sha": "942c7a889ea5f118c631bfeff5be96c9aa5d7d4b",
+    "sha": "962acb45619609eca64eac8b852061b5a6c35b87",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -55,6 +55,19 @@
       "database": "DISPOSABLE_LOOPBACK_POSTGRESQL_16",
       "redis": "DISPOSABLE_LOOPBACK_REDIS_7_ACL",
       "cleanup": "VERIFIED"
+    },
+    "payroll_six_cycle_contract_successor": {
+      "status": "IMPLEMENTED_NOT_OPERATIONALLY_QUALIFIED",
+      "candidate": "962acb45619609eca64eac8b852061b5a6c35b87",
+      "contract_tests_passed": 42,
+      "full_payroll_harness_tests_passed": 262,
+      "database": "DISPOSABLE_LOOPBACK_POSTGRESQL_16",
+      "redis": "DISPOSABLE_LOOPBACK_REDIS_7_ACL",
+      "cleanup": "VERIFIED",
+      "operational_cycles_passed": 0,
+      "operational_cycles_required": 6,
+      "rendered_browser_cycles": "NOT_RUN",
+      "evidence": "docs/quality/om2b-native-payroll-6x6-checkpoint-20261216.md"
     },
     "authenticated_browser_regression_after_teardown_correction": {
       "status": "PASS",
@@ -126,7 +139,9 @@
       "release_custody_check": "PASS",
       "laptop_reviewer_status": "PASS",
       "final_review_receipt": "docs/evidence/security/security-containment-final-review-20261216.json",
-      "blocking_requirements": []
+      "blocking_requirements": [
+        "reissue exact-SHA security successor review for 962acb45619609eca64eac8b852061b5a6c35b87"
+      ]
     }
   },
   "active_work": {
@@ -146,6 +161,7 @@
     "desktop and mobile qualification",
     "exhaustive enterprise browser coverage",
     "protected-smoke embedded Golden Workflow financial-report/accounting gap",
+    "six payroll cycles rendered and financially reconciled (0/6 currently run)",
     "independent exact-SHA review",
     "zero unexplained variance across all required matrices"
   ]
