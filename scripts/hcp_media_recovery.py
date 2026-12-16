@@ -11,8 +11,8 @@ import os
 import stat
 import sys
 import tempfile
-from dataclasses import asdict
 from pathlib import Path
+from typing import NamedTuple
 from urllib.request import Request, urlopen
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend"))
@@ -33,6 +33,24 @@ UNAVAILABLE = "UNAVAILABLE_CUSTODY"
 ORPHANED_REVERIFIED = "ORPHANED_REVERIFIED_BODY"
 
 
+class CheckpointMedia(NamedTuple):
+    source_attachment_id: str
+    content_sha256: str
+    size_bytes: int
+    artifact_name: str
+    reference_digest: str | None = None
+
+
+def _checkpoint_dict(row: CheckpointMedia) -> dict[str, object]:
+    return {
+        "source_attachment_id": row.source_attachment_id,
+        "content_sha256": row.content_sha256,
+        "size_bytes": row.size_bytes,
+        "artifact_name": row.artifact_name,
+        "reference_digest": row.reference_digest,
+    }
+
+
 def _load(path: Path) -> object:
     if path.is_symlink() or not path.is_file():
         raise ValueError(f"protected input is unavailable or a symlink: {path}")
@@ -41,6 +59,10 @@ def _load(path: Path) -> object:
 
 def _write_private(path: Path, value: object) -> None:
     payload = (json.dumps(value, indent=2, sort_keys=True) + "\n").encode()
+    _write_private_bytes(path, payload)
+
+
+def _write_private_bytes(path: Path, payload: bytes) -> None:
     descriptor, temporary_name = tempfile.mkstemp(
         prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
     )
@@ -72,12 +94,30 @@ def _references(value: object) -> tuple[AttachmentReference, ...]:
     return tuple(AttachmentReference(**row) for row in value["attachments"])
 
 
-def _checkpoint(value: object) -> tuple[RecoveredMedia, ...]:
+def _checkpoint(value: object) -> tuple[CheckpointMedia, ...]:
     if not isinstance(value, dict) or not isinstance(value.get("recovered"), list):
         raise TypeError("checkpoint must contain recovered media")
     if value.get("contract") != "hcp-media-recovery-checkpoint/v1":
         raise ValueError("unsupported media checkpoint contract")
-    return tuple(RecoveredMedia(**row) for row in value["recovered"])
+    return tuple(CheckpointMedia(**row) for row in value["recovered"])
+
+
+def _reference_digest(reference: AttachmentReference) -> str:
+    """Bind recovered bytes to the immutable source parent/version evidence."""
+    return hashlib.sha256(
+        json.dumps(
+            {
+                "source_attachment_id": reference.source_attachment_id,
+                "source_job_id": reference.source_job_id,
+                "source_customer_id": reference.source_customer_id,
+                "source_updated_at": reference.source_updated_at,
+                "original_file_name": reference.original_file_name,
+                "content_type": reference.content_type,
+            },
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+    ).hexdigest()
 
 
 def _is_sha256(value: str) -> bool:
@@ -125,7 +165,8 @@ def _body_evidence(path: Path) -> tuple[str, int]:
 
 def _reverify_checkpoint(
     output: Path,
-    recovered: tuple[RecoveredMedia, ...],
+    recovered: tuple[RecoveredMedia | CheckpointMedia, ...],
+    reference_digests: dict[str, str] | None = None,
 ) -> tuple[tuple[RecoveredMedia, ...], list[dict[str, object]]]:
     seen: set[str] = set()
     verified: list[RecoveredMedia] = []
@@ -136,6 +177,18 @@ def _reverify_checkpoint(
                 "checkpoint attachment identities must be complete and unique"
             )
         seen.add(row.source_attachment_id)
+        if reference_digests is not None and (
+            not isinstance(row, CheckpointMedia)
+            or row.reference_digest != reference_digests.get(row.source_attachment_id)
+        ):
+            dispositions.append(
+                {
+                    "source_attachment_id": row.source_attachment_id,
+                    "disposition": METADATA_ONLY_UNAVAILABLE,
+                    "reason": "CHECKPOINT_REFERENCE_MISMATCH",
+                }
+            )
+            continue
         if (
             not _is_sha256(row.content_sha256)
             or row.size_bytes < 0
@@ -174,7 +227,14 @@ def _reverify_checkpoint(
                 }
             )
             continue
-        verified.append(row)
+        verified.append(
+            RecoveredMedia(
+                row.source_attachment_id,
+                row.content_sha256,
+                row.size_bytes,
+                row.artifact_name,
+            )
+        )
         dispositions.append(
             {
                 "source_attachment_id": row.source_attachment_id,
@@ -209,26 +269,65 @@ def _manifest_controls(value: object) -> tuple[int | None, int | None]:
 def _download(url: str, target: Path) -> RecoveredMedia:
     digest = hashlib.sha256()
     size = 0
-    temporary = target.with_suffix(".partial")
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{target.name}.", suffix=".partial", dir=target.parent
+    )
+    temporary = Path(temporary_name)
     request = Request(url, headers={"Accept": "*/*"}, method="GET")
     try:
-        with urlopen(request, timeout=90) as response, temporary.open("xb") as stream:
-            if response.geturl() != url:
-                raise ValueError("redirected media retrieval is not allowed")
-            while chunk := response.read(1024 * 1024):
-                size += len(chunk)
-                if size > MAX_MEDIA_BYTES:
-                    raise ValueError("attachment exceeds recovery size limit")
-                stream.write(chunk)
-                digest.update(chunk)
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            descriptor = -1
+            with urlopen(request, timeout=90) as response:
+                if response.geturl() != url:
+                    raise ValueError("redirected media retrieval is not allowed")
+                while chunk := response.read(1024 * 1024):
+                    size += len(chunk)
+                    if size > MAX_MEDIA_BYTES:
+                        raise ValueError("attachment exceeds recovery size limit")
+                    stream.write(chunk)
+                    digest.update(chunk)
             stream.flush()
             os.fsync(stream.fileno())
-        os.chmod(temporary, 0o600)
         temporary.replace(target)
     except BaseException:
+        if descriptor >= 0:
+            os.close(descriptor)
         temporary.unlink(missing_ok=True)
         raise
     return RecoveredMedia("", digest.hexdigest(), size, target.name)
+
+
+def _publish_receipt(output: Path, receipt: dict[str, object]) -> None:
+    current = output / "recovery-receipt.json"
+    if current.exists():
+        if current.is_symlink() or not current.is_file():
+            raise ValueError("current recovery receipt is unsafe")
+        prior = current.read_bytes()
+        history = output / "recovery-receipt-history"
+        _ensure_output_directory(history)
+        archived = history / f"{hashlib.sha256(prior).hexdigest()}.json"
+        if not archived.exists():
+            _write_private_bytes(archived, prior)
+    _write_private(current, receipt)
+
+
+def _publish_failure_receipt(
+    output: Path, *, source_attachment_id: str, error: BaseException
+) -> None:
+    receipt: dict[str, object] = {
+        "contract": "hcp-media-recovery-failure-receipt/v1",
+        "protected_recovery_executed": True,
+        "custody": {
+            "custody_complete": False,
+            "failed_source_attachment_id": source_attachment_id,
+            "failure_type": type(error).__name__,
+        },
+    }
+    receipt["receipt_digest"] = hashlib.sha256(
+        json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    _publish_receipt(output, receipt)
 
 
 def main() -> int:
@@ -241,6 +340,9 @@ def main() -> int:
 
     reference_manifest = _load(args.references)
     references = _references(reference_manifest)
+    reference_digests = {
+        row.source_attachment_id: _reference_digest(row) for row in references
+    }
     expected_reference_count, expected_declared_bytes = _manifest_controls(
         reference_manifest
     )
@@ -251,23 +353,37 @@ def main() -> int:
     )
     _ensure_output_directory(args.output)
     recovered, custody_dispositions = _reverify_checkpoint(
-        args.output, checkpoint_metadata
+        args.output, checkpoint_metadata, reference_digests
     )
     plan = reconcile_media(references, recovered)
     downloaded_ids: set[str] = set()
 
     if args.recover:
-        current = {row.source_attachment_id: row for row in recovered}
+        recovered_ids = {row.source_attachment_id for row in recovered}
+        current = {
+            row.source_attachment_id: row
+            for row in checkpoint_metadata
+            if row.source_attachment_id in recovered_ids
+        }
         for item in plan.items:
             if item.disposition != "RETRIEVE" or item.reference.signed_get_url is None:
                 continue
             target = args.output / artifact_name(item.reference.source_attachment_id)
-            result = _download(item.reference.signed_get_url, target)
-            current[item.reference.source_attachment_id] = RecoveredMedia(
+            try:
+                result = _download(item.reference.signed_get_url, target)
+            except BaseException as error:
+                _publish_failure_receipt(
+                    args.output,
+                    source_attachment_id=item.reference.source_attachment_id,
+                    error=error,
+                )
+                raise
+            current[item.reference.source_attachment_id] = CheckpointMedia(
                 item.reference.source_attachment_id,
                 result.content_sha256,
                 result.size_bytes,
                 result.artifact_name,
+                reference_digests[item.reference.source_attachment_id],
             )
             downloaded_ids.add(item.reference.source_attachment_id)
             _write_private(
@@ -275,7 +391,7 @@ def main() -> int:
                 {
                     "contract": "hcp-media-recovery-checkpoint/v1",
                     "recovered": [
-                        asdict(row)
+                        _checkpoint_dict(row)
                         for row in sorted(
                             current.values(),
                             key=lambda value: value.source_attachment_id,
@@ -284,7 +400,7 @@ def main() -> int:
                 },
             )
         recovered, final_dispositions = _reverify_checkpoint(
-            args.output, tuple(current.values())
+            args.output, tuple(current.values()), reference_digests
         )
         for row in final_dispositions:
             if row["source_attachment_id"] in downloaded_ids:
@@ -377,7 +493,7 @@ def main() -> int:
     receipt["receipt_digest"] = hashlib.sha256(
         json.dumps(receipt, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
-    _write_private(args.output / "recovery-receipt.json", receipt)
+    _publish_receipt(args.output, receipt)
     print(json.dumps(receipt, sort_keys=True))
     return 0
 

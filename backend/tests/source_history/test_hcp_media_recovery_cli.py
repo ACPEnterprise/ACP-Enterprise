@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import json
 import sys
+from dataclasses import asdict
 from pathlib import Path
 from types import ModuleType
 
@@ -16,6 +17,7 @@ def _load_script() -> ModuleType:
     spec = importlib.util.spec_from_file_location("hcp_media_recovery_cli", script)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
@@ -124,6 +126,17 @@ def test_receipt_requires_reference_and_byte_controls_for_complete_custody(
                         "content_sha256": evidence.content_sha256,
                         "size_bytes": evidence.size_bytes,
                         "artifact_name": evidence.artifact_name,
+                        "reference_digest": module._reference_digest(
+                            module.AttachmentReference(
+                                identifier,
+                                "job-1",
+                                "customer-1",
+                                "2026-01-01T00:00:00Z",
+                                "photo.jpg",
+                                "image/jpeg",
+                                None,
+                            )
+                        ),
                     }
                 ],
             }
@@ -194,6 +207,17 @@ def test_missing_controls_cannot_claim_complete_custody(
                         "content_sha256": evidence.content_sha256,
                         "size_bytes": evidence.size_bytes,
                         "artifact_name": evidence.artifact_name,
+                        "reference_digest": module._reference_digest(
+                            module.AttachmentReference(
+                                evidence.source_attachment_id,
+                                "job-1",
+                                "customer-1",
+                                None,
+                                None,
+                                None,
+                                None,
+                            )
+                        ),
                     }
                 ],
             }
@@ -261,6 +285,23 @@ def test_unavailable_orphan_checkpoint_body_blocks_complete_custody(
                         "content_sha256": row.content_sha256,
                         "size_bytes": row.size_bytes,
                         "artifact_name": row.artifact_name,
+                        **(
+                            {
+                                "reference_digest": module._reference_digest(
+                                    module.AttachmentReference(
+                                        evidence.source_attachment_id,
+                                        "job-1",
+                                        "customer-1",
+                                        None,
+                                        None,
+                                        None,
+                                        None,
+                                    )
+                                )
+                            }
+                            if row.source_attachment_id == evidence.source_attachment_id
+                            else {}
+                        ),
                     }
                     for row in (evidence, orphan)
                 ],
@@ -407,3 +448,172 @@ def test_retrieved_body_is_reopened_and_classified_as_downloaded(
     assert receipt["custody"]["custody_complete"] is True
     assert len(receipt["receipt_digest"]) == 64
     assert "secret" not in json.dumps(receipt)
+
+
+@pytest.mark.parametrize(
+    ("field", "changed"),
+    [
+        ("source_job_id", "job-2"),
+        ("source_customer_id", "customer-2"),
+        ("source_updated_at", "2026-01-02T00:00:00Z"),
+    ],
+)
+def test_checkpoint_is_bound_to_source_parent_and_version(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    field: str,
+    changed: str,
+) -> None:
+    module = _load_script()
+    body = b"verified-source-body"
+    identifier = "attachment-1"
+    evidence = _recovered(identifier, body)
+    original = {
+        "source_attachment_id": identifier,
+        "source_job_id": "job-1",
+        "source_customer_id": "customer-1",
+        "source_updated_at": "2026-01-01T00:00:00Z",
+        "original_file_name": "photo.jpg",
+        "content_type": "image/jpeg",
+        "signed_get_url": None,
+    }
+    current = dict(original)
+    current[field] = changed
+    output = tmp_path / "media"
+    output.mkdir()
+    (output / evidence.artifact_name).write_bytes(body)
+    references = tmp_path / "references.json"
+    references.write_text(
+        json.dumps(
+            {
+                "contract": "hcp-approved-media-get-references/v1",
+                "expected_reference_count": 1,
+                "expected_declared_bytes": len(body),
+                "attachments": [current],
+            }
+        )
+    )
+    checkpoint = tmp_path / "checkpoint.json"
+    checkpoint.write_text(
+        json.dumps(
+            {
+                "contract": "hcp-media-recovery-checkpoint/v1",
+                "recovered": [
+                    {
+                        **asdict(evidence),
+                        "reference_digest": module._reference_digest(
+                            module.AttachmentReference(**original)
+                        ),
+                    }
+                ],
+            }
+        )
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "hcp_media_recovery.py",
+            "--references",
+            str(references),
+            "--checkpoint",
+            str(checkpoint),
+            "--output",
+            str(output),
+        ],
+    )
+
+    assert module.main() == 0
+    receipt = json.loads((output / "recovery-receipt.json").read_text())
+    assert receipt["counts"]["recovered"] == 0
+    assert receipt["custody"]["custody_complete"] is False
+    assert receipt["custody"]["items"][0]["reason"] == ("CHECKPOINT_REFERENCE_MISMATCH")
+
+
+def test_failed_get_replaces_stale_complete_receipt_and_archives_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _load_script()
+    identifier = "attachment-1"
+    output = tmp_path / "media"
+    output.mkdir()
+    stale = {
+        "contract": "hcp-media-recovery-receipt/v1",
+        "custody": {"custody_complete": True},
+        "receipt_digest": "a" * 64,
+    }
+    (output / "recovery-receipt.json").write_text(json.dumps(stale))
+    references = tmp_path / "references.json"
+    references.write_text(
+        json.dumps(
+            {
+                "contract": "hcp-approved-media-get-references/v1",
+                "expected_reference_count": 1,
+                "expected_declared_bytes": 1,
+                "attachments": [
+                    {
+                        "source_attachment_id": identifier,
+                        "source_job_id": "job-1",
+                        "source_customer_id": "customer-1",
+                        "source_updated_at": "2026-01-01T00:00:00Z",
+                        "original_file_name": "photo.jpg",
+                        "content_type": "image/jpeg",
+                        "signed_get_url": (
+                            "https://housecall-web-request-attachments-production-us-west-2."
+                            "s3-accelerate.amazonaws.com/attachments/photo.jpg?signature=test"
+                        ),
+                    }
+                ],
+            }
+        )
+    )
+    checkpoint = tmp_path / "checkpoint.json"
+
+    def fail_download(_url: str, _target: Path) -> RecoveredMedia:
+        raise RuntimeError("synthetic GET failure")
+
+    monkeypatch.setattr(module, "_download", fail_download)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "hcp_media_recovery.py",
+            "--references",
+            str(references),
+            "--checkpoint",
+            str(checkpoint),
+            "--output",
+            str(output),
+            "--recover",
+        ],
+    )
+
+    with pytest.raises(RuntimeError, match="synthetic GET failure"):
+        module.main()
+
+    current = json.loads((output / "recovery-receipt.json").read_text())
+    assert current["contract"] == "hcp-media-recovery-failure-receipt/v1"
+    assert current["custody"]["custody_complete"] is False
+    assert current["custody"]["failed_source_attachment_id"] == identifier
+    history = list((output / "recovery-receipt-history").glob("*.json"))
+    assert len(history) == 1
+    assert json.loads(history[0].read_text()) == stale
+
+
+def test_download_failure_never_deletes_foreign_partial(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _load_script()
+    target = tmp_path / "attachment.bin"
+    foreign_partial = target.with_suffix(".partial")
+    foreign_partial.write_bytes(b"foreign-progress")
+
+    def fail_urlopen(*_args: object, **_kwargs: object) -> object:
+        raise RuntimeError("synthetic socket block")
+
+    monkeypatch.setattr(module, "urlopen", fail_urlopen)
+    with pytest.raises(RuntimeError, match="synthetic socket block"):
+        module._download("https://example.invalid/body", target)
+
+    assert foreign_partial.read_bytes() == b"foreign-progress"
+    assert list(tmp_path.glob(f".{target.name}.*.partial")) == []
