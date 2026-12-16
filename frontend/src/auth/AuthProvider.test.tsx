@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -46,7 +47,7 @@ const result: AuthenticationResult = {
 };
 
 function Harness() {
-  const { signIn, signOut, refreshAuthorization, status, user, permissionCodes } = useAuth();
+  const { signIn, signOut, switchCompany, refreshAuthorization, status, user, permissionCodes } = useAuth();
   return (
     <div>
       <span>{status}</span>
@@ -55,8 +56,14 @@ function Harness() {
       <button type="button" onClick={() => void signIn({ email: "admin@example.com", password: "password" })}>Sign in</button>
       <button type="button" onClick={() => void signOut()}>Sign out</button>
       <button type="button" onClick={() => void refreshAuthorization()}>Refresh authorization</button>
+      <button type="button" onClick={() => void switchCompany?.("company-2")}>Switch company</button>
     </div>
   );
+}
+
+function renderProvider(client = new QueryClient()) {
+  render(<QueryClientProvider client={client}><AuthProvider><Harness /></AuthProvider></QueryClientProvider>);
+  return client;
 }
 
 describe("AuthProvider", () => {
@@ -73,7 +80,7 @@ describe("AuthProvider", () => {
   it("restores a session by rotating the session-scoped refresh token", async () => {
     window.sessionStorage.setItem("acp.auth.refresh-token", "stored-refresh-token");
     vi.mocked(authenticationApi.refreshSession).mockResolvedValue(result);
-    render(<AuthProvider><Harness /></AuthProvider>);
+    renderProvider();
     expect(await screen.findByText("Preview Administrator")).toBeInTheDocument();
     expect(authenticationApi.refreshSession).toHaveBeenCalledWith("stored-refresh-token");
     expect(window.sessionStorage.getItem("acp.auth.refresh-token")).toBe("rotated-refresh-token");
@@ -81,7 +88,7 @@ describe("AuthProvider", () => {
 
   it("signs in and keeps credentials out of browser storage", async () => {
     vi.mocked(authenticationApi.login).mockResolvedValue(result);
-    render(<AuthProvider><Harness /></AuthProvider>);
+    renderProvider();
     await screen.findByText("unauthenticated");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("Preview Administrator")).toBeInTheDocument();
@@ -95,17 +102,22 @@ describe("AuthProvider", () => {
     window.sessionStorage.setItem("acp.auth.refresh-token", "stored-refresh-token");
     vi.mocked(authenticationApi.refreshSession).mockResolvedValue(result);
     vi.mocked(authenticationApi.logout).mockResolvedValue();
-    render(<AuthProvider><Harness /></AuthProvider>);
+    const client = renderProvider();
     await screen.findByText("Preview Administrator");
+    client.setQueryData(["financial", "protected"], { amount: "125.00" });
+    expect(client.getQueryData(["financial", "protected"])).toEqual({
+      amount: "125.00",
+    });
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(screen.getByText("unauthenticated")).toBeInTheDocument());
     expect(window.sessionStorage.getItem("acp.auth.refresh-token")).toBeNull();
+    expect(client.getQueryData(["financial", "protected"])).toBeUndefined();
   });
 
   it("fails closed when restoration cannot rotate the token", async () => {
     window.sessionStorage.setItem("acp.auth.refresh-token", "expired-refresh-token");
     vi.mocked(authenticationApi.refreshSession).mockRejectedValue(new Error("expired"));
-    render(<AuthProvider><Harness /></AuthProvider>);
+    renderProvider();
     expect(await screen.findByText("unauthenticated")).toBeInTheDocument();
     expect(window.sessionStorage.getItem("acp.auth.refresh-token")).toBeNull();
   });
@@ -118,7 +130,7 @@ describe("AuthProvider", () => {
       .mockResolvedValueOnce({
         permission_codes: ["COMPANY_ROLE_READ", "PLATFORM_FACTORY_CONTROL_READ"],
       });
-    render(<AuthProvider><Harness /></AuthProvider>);
+    renderProvider();
     expect(await screen.findByText("COMPANY_ROLE_READ")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Refresh authorization" }));
     expect(
@@ -126,5 +138,18 @@ describe("AuthProvider", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("authenticated")).toBeInTheDocument();
     expect(authenticationApi.refreshSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("clears cached tenant data before switching companies", async () => {
+    const secondCompany = { ...company, id: "company-2", code: "SECOND", name: "Second Company" };
+    window.sessionStorage.setItem("acp.auth.refresh-token", "stored-refresh-token");
+    vi.mocked(authenticationApi.refreshSession).mockResolvedValue(result);
+    vi.mocked(authorizationApi.listAccessibleCompanies).mockResolvedValue([company, secondCompany]);
+    const client = renderProvider();
+    expect(await screen.findByText("Preview Administrator")).toBeInTheDocument();
+    client.setQueryData(["accounting", "reports"], { tenant: "company-1" });
+    await userEvent.click(screen.getByRole("button", { name: "Switch company" }));
+    await waitFor(() => expect(window.sessionStorage.getItem("acp.auth.active-company")).toBe("company-2"));
+    expect(client.getQueryData(["accounting", "reports"])).toBeUndefined();
   });
 });

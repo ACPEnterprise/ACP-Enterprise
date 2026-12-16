@@ -199,7 +199,7 @@ function ReportBody({ report }: { report: FinancialReport }) {
 export function FinancialReportsRoute() {
   const { activeCompany } = useAuth();
   const canRead = useHasPermission("COMPANY_ACCOUNTING_REPORT_READ");
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedReport = searchParams.get("report");
   const initialReport: ReportName =
     requestedReport === "general-ledger" ||
@@ -220,9 +220,18 @@ export function FinancialReportsRoute() {
     branchId: "",
     accountId: initialReport === "general-ledger" ? accountId : "",
   });
+  const effectiveRequest = accountId
+    ? { ...request, report: "general-ledger" as const, accountId }
+    : request;
   const invalidPeriod = !endDate || Boolean(startDate && startDate > endDate);
-  const report = useFinancialReport(request, canRead);
+  const report = useFinancialReport(effectiveRequest, canRead);
+  const selectedAccountHasNoActivity =
+    Boolean(effectiveRequest.accountId) &&
+    report.isError &&
+    isAxiosError(report.error) &&
+    report.error.response?.status === 404;
   const nativeEvidenceNotAdmitted =
+    !selectedAccountHasNoActivity &&
     report.isError &&
     isAxiosError(report.error) &&
     report.error.response?.status === 404;
@@ -299,10 +308,11 @@ export function FinancialReportsRoute() {
             >
               <Select
                 aria-label="Report"
-                value={reportName}
-                onChange={(event) =>
-                  setReportName(event.target.value as ReportName)
-                }
+                value={accountId ? "general-ledger" : reportName}
+                onChange={(event) => {
+                  setReportName(event.target.value as ReportName);
+                  if (accountId) setSearchParams({});
+                }}
               >
                 <option value="trial-balance">Trial Balance</option>
                 <option value="balance-sheet">Balance Sheet</option>
@@ -341,7 +351,8 @@ export function FinancialReportsRoute() {
                 Choose a start date on or before the end date. No financial report was requested.
               </p>
             ) : null}
-            {request.report === "general-ledger" && request.accountId ? (
+            {effectiveRequest.report === "general-ledger" &&
+            effectiveRequest.accountId ? (
               <p className="mt-3 text-sm text-content-muted">
                 Account drilldown is active for the selected Chart of Accounts
                 record.{" "}
@@ -364,7 +375,14 @@ export function FinancialReportsRoute() {
         {report.isPending ? (
           <Spinner label="Generating financial report" />
         ) : report.isError ? (
-          nativeEvidenceNotAdmitted ? (
+          selectedAccountHasNoActivity ? (
+            <Alert variant="warning" title="No report available for this account and scope">
+              No General Ledger detail is available for the selected account,
+              tenant, Branch, and date range. Clear the account filter or choose
+              another authorized scope; this response does not establish a zero
+              balance or the absence of a company ledger.
+            </Alert>
+          ) : nativeEvidenceNotAdmitted ? (
             <Alert variant="warning" title="Native accounting evidence is not admitted">
               No posted TwelveHats General Ledger reporting context exists for
               this company and scope. Historical QuickBooks source evidence is

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 
 import * as authenticationApi from "../api/auth";
 import { getEffectiveAuthorization, listAccessibleCompanies } from "../api/authorization";
@@ -20,6 +21,7 @@ export interface AuthProviderProps {
 }
 
 export function AuthProvider({ children }: AuthProviderProps) {
+  const queryClient = useQueryClient();
   const [status, setStatus] = useState<AuthenticationStatus>("restoring");
   const [user, setUser] = useState<AuthenticatedUser | null>(null);
   const [activeCompany, setActiveCompany] = useState<AccessibleCompany | null>(null);
@@ -29,6 +31,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const refreshPromiseRef = useRef<Promise<string | null> | null>(null);
 
   const clearAuthentication = useCallback(() => {
+    queryClient.clear();
     accessTokenRef.current = null;
     clearRefreshToken();
     clearActiveCompanyId();
@@ -37,7 +40,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
     setPermissionCodes([]);
     setUser(null);
     setStatus("unauthenticated");
-  }, []);
+  }, [queryClient]);
 
   const applyAuthentication = useCallback((result: AuthenticationResult) => {
     accessTokenRef.current = result.access_token;
@@ -58,6 +61,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       throw new Error("No active company access is available.");
     }
     const previousCompany = activeCompanyRef.current;
+    if (previousCompany?.id !== company.id) queryClient.clear();
     activeCompanyRef.current = company;
     try {
       const authorization = await getEffectiveAuthorization();
@@ -73,7 +77,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
       }
       throw error;
     }
-  }, [clearAuthentication]);
+  }, [clearAuthentication, queryClient]);
 
   const refresh = useCallback((): Promise<string | null> => {
     if (refreshPromiseRef.current) return refreshPromiseRef.current;
