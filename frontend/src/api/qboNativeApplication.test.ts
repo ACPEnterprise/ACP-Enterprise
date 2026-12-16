@@ -13,11 +13,14 @@ describe("QBO native application API", () => {
     vi.mocked(apiClient.post).mockResolvedValue({ data: { processed: 0 } });
     await getQboApplicationLedger();
     await getQboReviewQueue();
-    await applyQboSafeMajority();
+    await applyQboSafeMajority({ expected_source_manifest_sha256: "a".repeat(64), expected_bounded_snapshot_sha256: "b".repeat(64) });
     await decideQboReview("review-1", { action: "DEFER_EXTERNAL", reason: "Await bank evidence" });
     expect(apiClient.get).toHaveBeenNthCalledWith(1, "/api/v1/accounting/source-evidence/qbo/native-application");
     expect(apiClient.get).toHaveBeenNthCalledWith(2, "/api/v1/accounting/source-evidence/qbo/native-application/review-queue");
-    expect(apiClient.post).toHaveBeenCalledWith("/api/v1/accounting/source-evidence/qbo/native-application");
+    expect(apiClient.post).toHaveBeenCalledWith("/api/v1/accounting/source-evidence/qbo/native-application", {
+      expected_source_manifest_sha256: "a".repeat(64),
+      expected_bounded_snapshot_sha256: "b".repeat(64),
+    });
     expect(apiClient.post).toHaveBeenCalledWith(
       "/api/v1/accounting/source-evidence/qbo/native-application/review-queue/review-1/decisions",
       { action: "DEFER_EXTERNAL", reason: "Await bank evidence" },

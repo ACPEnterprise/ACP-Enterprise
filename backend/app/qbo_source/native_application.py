@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
 from uuid import UUID
 
@@ -360,11 +361,6 @@ class QboNativeApplicationService:
             )
             if item is None:
                 raise QboApplicationError("review item was not found")
-            source_record = await session.get(
-                QboNativeApplicationRecord, item.application_record_id
-            )
-            if source_record is None or source_record.company_id != context.company.id:
-                raise QboApplicationError("review source is outside Company scope")
             current_decision = await session.scalar(
                 select(QboNativeReviewDecision)
                 .where(
@@ -374,6 +370,32 @@ class QboNativeApplicationService:
                 )
                 .with_for_update()
             )
+            if (
+                current_decision is not None
+                and command.supersedes_decision_id is None
+                and current_decision.action == action
+                and current_decision.target_native_id == command.target_native_id
+                and current_decision.reason == reason
+                and current_decision.evidence_reference
+                == ((command.evidence_reference or "").strip() or None)
+            ):
+                return current_decision
+            if item.state != "OPEN":
+                raise QboApplicationError("review item is no longer current")
+            source_record = await session.get(
+                QboNativeApplicationRecord, item.application_record_id
+            )
+            if source_record is None or source_record.company_id != context.company.id:
+                raise QboApplicationError("review source is outside Company scope")
+            current_source = await self._current(
+                session,
+                context.company.id,
+                source_record.realm_id,
+                source_record.source_family,
+                source_record.provider_record_id,
+            )
+            if current_source is None or current_source.id != source_record.id:
+                raise QboApplicationError("review item source is stale")
             if current_decision is not None:
                 if command.supersedes_decision_id != current_decision.id:
                     raise QboApplicationError("review decision is stale")
@@ -621,7 +643,10 @@ class QboNativeApplicationService:
         if (
             current is not None
             and current.source_digest == envelope.raw_sha256
-            and current.disposition != ApplicationDisposition.QUARANTINED.value
+            and (
+                current.disposition != ApplicationDisposition.QUARANTINED.value
+                or current.reason_code == "provider_version_content_conflict"
+            )
         ):
             return False
 
@@ -656,6 +681,25 @@ class QboNativeApplicationService:
         now = datetime.now(timezone.utc)
         version = 1
         if current is not None:
+            prior_review_items = tuple(
+                (
+                    await session.scalars(
+                        select(QboNativeReviewItem)
+                        .where(
+                            QboNativeReviewItem.application_record_id == current.id,
+                            QboNativeReviewItem.state == "OPEN",
+                        )
+                        .with_for_update()
+                    )
+                ).all()
+            )
+            for prior_item in prior_review_items:
+                prior_item.state = "IGNORED"
+                prior_item.resolved_at = now
+                prior_item.resolved_by_user_id = context.user.id
+                prior_item.resolution_note = (
+                    "Superseded by newer sealed source evidence."
+                )
             current.superseded_at = now
             version = current.version + 1
         display = _display_evidence(envelope.raw_payload)
@@ -955,7 +999,21 @@ def _quarantine(family: str, reason: str, explanation: str) -> NativeResolution:
 def _display_evidence(payload: Mapping[str, object]) -> dict[str, object]:
     reference = payload.get("DocNumber") or payload.get("TxnId")
     source_date = payload.get("TxnDate") or payload.get("MetaData")
-    amount = payload.get("TotalAmt") or payload.get("Amount") or payload.get("Balance")
+    amount: object | None = None
+    for key in ("TotalAmt", "Amount", "Balance"):
+        if key in payload and payload[key] is not None:
+            amount = payload[key]
+            break
+    display_amount: str | None = None
+    if amount is not None and not isinstance(amount, bool):
+        try:
+            parsed_amount = Decimal(str(amount))
+            if parsed_amount.is_finite():
+                display_amount = format(parsed_amount, ".2f")
+        except (InvalidOperation, ValueError):
+            pass
+        if display_amount is None:
+            display_amount = str(amount)
     names: list[str] = []
     for key in ("DisplayName", "CompanyName", "PrintOnCheckName"):
         value = payload.get(key)
@@ -970,7 +1028,7 @@ def _display_evidence(payload: Mapping[str, object]) -> dict[str, object]:
     return {
         "reference_number": str(reference) if reference is not None else None,
         "source_date": str(source_date) if isinstance(source_date, str) else None,
-        "source_amount": str(amount) if amount is not None else None,
+        "source_amount": display_amount,
         "source_entity_names": names,
     }
 

@@ -9,7 +9,7 @@ const decideAsync = vi.fn();
 vi.mock("../auth", () => ({ useHasPermission: () => allowed }));
 vi.mock("../hooks/useQboNativeApplication", () => ({
   useQboApplicationLedger: () => ({ isPending: false, isError: false, data: {
-    source_evidence: { available: true, acquired_at: "2026-08-31T21:00:00Z", total_source_records: 3, source_families: [{ source_family: "invoice", total_source: 3 }] },
+    source_evidence: { available: true, source_manifest_sha256: "a".repeat(64), bounded_snapshot_sha256: "b".repeat(64), acquired_at: "2026-08-31T21:00:00Z", total_source_records: 3, source_families: [{ source_family: "invoice", total_source: 3 }] },
     families: [{ source_family: "invoice", total_source: 3, applied: 1, bound: 1, quarantined: 1, provider_unavailable: 0, unsupported: 0, rejected: 0, unexplained: 0, safe_majority_applied_percentage: 66.67 }],
     last_execution: { total_dispositions: 3, last_applied_at: "2026-09-29T10:00:00Z" }, qbo_write_performed: false, accounting_posting_performed: false,
   }}),
@@ -30,7 +30,10 @@ describe("QboMigrationRoute", () => {
     expect(button).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(button);
-    expect(mutateAsync).toHaveBeenCalledOnce();
+    expect(mutateAsync).toHaveBeenCalledWith({
+      expected_source_manifest_sha256: "a".repeat(64),
+      expected_bounded_snapshot_sha256: "b".repeat(64),
+    });
     expect(screen.getByText(/Required authority:/i)).toHaveTextContent("accountant");
     fireEvent.change(screen.getByLabelText("Decision reason"), {
       target: { value: "Await accountant confirmation" },

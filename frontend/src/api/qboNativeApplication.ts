@@ -10,6 +10,7 @@ export interface QboSourceEvidenceReadiness {
   reason: string | null;
   source_run_id?: string;
   source_manifest_sha256?: string;
+  bounded_snapshot_sha256?: string;
   acquired_at?: string;
   total_source_records?: number;
   source_families?: QboSourceFamilyAvailability[];
@@ -77,8 +78,15 @@ export const getQboApplicationLedger = async (): Promise<QboApplicationLedger> =
 export const getQboReviewQueue = async (): Promise<QboReviewItem[]> =>
   (await apiClient.get<{ items: QboReviewItem[] }>(`${root}/review-queue`)).data.items;
 
-export const applyQboSafeMajority = async (): Promise<QboApplicationReceipt> =>
-  (await apiClient.post<QboApplicationReceipt>(root)).data;
+export interface QboApplicationAuthority {
+  expected_source_manifest_sha256: string;
+  expected_bounded_snapshot_sha256: string;
+}
+
+export const applyQboSafeMajority = async (
+  authority: QboApplicationAuthority,
+): Promise<QboApplicationReceipt> =>
+  (await apiClient.post<QboApplicationReceipt>(root, authority)).data;
 
 export interface QboReviewDecisionInput {
   action: string;

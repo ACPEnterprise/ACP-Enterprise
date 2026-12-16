@@ -138,6 +138,15 @@ class QboReviewDecisionRequest(BaseModel):
     supersedes_decision_id: UUID | None = None
 
 
+class QboNativeApplicationRequest(BaseModel):
+    expected_source_manifest_sha256: str = Field(
+        min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$"
+    )
+    expected_bounded_snapshot_sha256: str = Field(
+        min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$"
+    )
+
+
 _PRODUCTION_CALLBACK_URI = (
     "https://beta.twelve-hats.com/api/v1/integrations/qbo/production/oauth/callback"
 )
@@ -212,6 +221,7 @@ def _sealed_evidence_readiness(
             "reason": None,
             "source_run_id": packet.manifest.get("run_id"),
             "source_manifest_sha256": packet.manifest_sha256,
+            "bounded_snapshot_sha256": packet.manifest.get("bounded_snapshot_sha256"),
             "acquired_at": packet.manifest.get("ended_at"),
             "total_source_records": len(envelopes),
             "source_families": [
@@ -234,6 +244,7 @@ def _sealed_evidence_readiness(
 
 @router.post(NATIVE_APPLICATION_PATH, name="qbo-native-clean-majority-application")
 async def apply_qbo_native_clean_majority(
+    request: QboNativeApplicationRequest,
     authorization: _Reconcile,
     factory: _ApplicationFactory,
 ) -> JSONResponse:
@@ -252,6 +263,12 @@ async def apply_qbo_native_clean_majority(
         packet = latest_bounded_evidence(Path(settings.qbo_production_evidence_root))
         if packet is None:
             raise BoundedEvidenceError("bounded_source_unavailable")
+        if (
+            packet.manifest_sha256 != request.expected_source_manifest_sha256
+            or packet.manifest.get("bounded_snapshot_sha256")
+            != request.expected_bounded_snapshot_sha256
+        ):
+            raise BoundedEvidenceError("bounded_source_expectation_mismatch")
         catalog_dispositions = packet.manifest.get("catalog_dispositions", [])
         if not isinstance(catalog_dispositions, list):
             raise BoundedEvidenceError("bounded_catalog_dispositions_invalid")
@@ -295,6 +312,7 @@ async def apply_qbo_native_clean_majority(
             "classification": "QBO_NATIVE_CLEAN_MAJORITY_PROCESSED",
             "source_run_id": packet.manifest.get("run_id"),
             "source_manifest_sha256": packet.manifest_sha256,
+            "bounded_snapshot_sha256": packet.manifest.get("bounded_snapshot_sha256"),
             "processed": result.processed,
             "created": result.created,
             "replayed": result.replayed,

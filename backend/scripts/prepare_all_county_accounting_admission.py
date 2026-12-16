@@ -49,6 +49,14 @@ def _canonical(value: object) -> bytes:
     ).encode()
 
 
+def _digest(value: object) -> str:
+    return hashlib.sha256(_canonical(value)).hexdigest()
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
 def _write_idempotent(path: Path, value: object) -> str:
     payload = _canonical(value)
     digest = hashlib.sha256(payload).hexdigest()
@@ -83,14 +91,30 @@ def build_package(
     if len(envelopes) != EXPECTED_RECORDS:
         raise ValueError("corrected QBO record count mismatch")
 
-    register = _read(archive_root / "reconciliation-register.json")
+    register_path = archive_root / "reconciliation-register.json"
+    register = _read(register_path)
     discrepancies = register.get("discrepancies")
     if not isinstance(discrepancies, list):
         raise TypeError("reconciliation discrepancies are missing")
+    required: dict[str, list[Mapping[str, object]]] = {"D-002": [], "D-003": []}
+    for item in discrepancies:
+        if not isinstance(item, Mapping):
+            continue
+        identity = item.get("id")
+        if identity in required:
+            required[str(identity)].append(item)
+    duplicate_required = sorted(
+        identity for identity, matches in required.items() if len(matches) > 1
+    )
+    if duplicate_required:
+        raise ValueError(
+            "duplicate required reconciliation discrepancies: "
+            + ",".join(duplicate_required)
+        )
     by_id = {
-        str(item.get("id")): item
-        for item in discrepancies
-        if isinstance(item, Mapping) and isinstance(item.get("id"), str)
+        identity: matches[0]
+        for identity, matches in required.items()
+        if len(matches) == 1
     }
     ar = _mapping(by_id.get("D-002"), "D-002 A/R bridge")
     unapplied = _mapping(by_id.get("D-003"), "D-003 unapplied payments")
@@ -107,12 +131,17 @@ def build_package(
         ),
     )
     plan = build_family_admission_plan(envelopes)
+    plan.pop("plan_digest", None)
     plan.update(
         {
             "source_run_id": packet.manifest.get("run_id"),
             "source_manifest_sha256": packet.manifest_sha256,
             "bounded_snapshot_sha256": packet.manifest.get("bounded_snapshot_sha256"),
             "accountant_register_digest": decision_register["register_digest"],
+            "reconciliation_register_sha256": _file_sha256(register_path),
+            "archive_controls_sha256": _digest(
+                {"D-002": dict(ar), "D-003": dict(unapplied)}
+            ),
             "execution": {
                 "application_endpoint": (
                     "POST /api/v1/accounting/source-evidence/qbo/native-application"
@@ -130,6 +159,7 @@ def build_package(
             },
         }
     )
+    plan["plan_digest"] = _digest(plan)
 
     output_dir = output_dir.expanduser().resolve()
     if not output_dir.is_dir() or output_dir.is_symlink():
@@ -145,6 +175,8 @@ def build_package(
         "state": "EXECUTABLE_PACKAGE_READY",
         "source_record_count": len(envelopes),
         "source_manifest_sha256": packet.manifest_sha256,
+        "bounded_snapshot_sha256": packet.manifest.get("bounded_snapshot_sha256"),
+        "admission_plan_digest": plan["plan_digest"],
         "admission_plan_sha256": plan_sha,
         "accountant_register_sha256": register_sha,
         "accountant_decisions_required": decision_register["decision_count"],

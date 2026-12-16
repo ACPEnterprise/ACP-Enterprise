@@ -26,6 +26,7 @@ from app.qbo_source.native_application import (
     QboApplicationError,
     QboNativeApplicationService,
     ReviewDecisionCommand,
+    _display_evidence,
 )
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import (
@@ -152,6 +153,143 @@ def evidence(envelope_value: QboSourceEnvelope) -> tuple[str, QboSourceEnvelope]
     return hashlib.sha256(
         f"envelope:{envelope_value.raw_sha256}".encode()
     ).hexdigest(), envelope_value
+
+
+def test_display_evidence_preserves_numeric_zero_precedence() -> None:
+    assert _display_evidence({"TotalAmt": 0, "Balance": 99})["source_amount"] == "0.00"
+    assert (
+        _display_evidence({"TotalAmt": "0.00", "Balance": 99})["source_amount"]
+        == "0.00"
+    )
+
+
+@pytest.mark.asyncio
+async def test_provider_version_conflict_remains_held_on_conflicting_payload_replay(
+    database,
+) -> None:
+    factory = database
+    context = await seed_context(factory, name="QBO Conflict Replay")
+    realm = "all-county-production"
+    async with factory() as session, session.begin():
+        vendor = AccountingVendor(
+            company_id=context.company.id,
+            code="QBO-CONFLICT-VENDOR",
+            legal_name="Conflict Vendor",
+            display_name="Conflict Vendor",
+            status="active",
+            provenance="qbo_source_reviewed",
+            created_by_user_id=context.user.id,
+        )
+        session.add(vendor)
+        await session.flush()
+        session.add(
+            VendorSourceMapping(
+                company_id=context.company.id,
+                vendor_id=vendor.id,
+                source_system="quickbooks_online",
+                source_company_id=realm,
+                source_vendor_id="vendor-conflict",
+                source_digest="a" * 64,
+                mapped_by_user_id=context.user.id,
+            )
+        )
+
+    first = evidence(envelope("vendor", "vendor-conflict", realm=realm, amount="10.00"))
+    conflicting = evidence(
+        envelope("vendor", "vendor-conflict", realm=realm, amount="11.00")
+    )
+    service = QboNativeApplicationService()
+
+    assert (
+        await service.apply_clean_majority(factory, context=context, envelopes=(first,))
+    ).created == 1
+    assert (
+        await service.apply_clean_majority(factory, context=context, envelopes=(first,))
+    ).replayed == 1
+    assert (
+        await service.apply_clean_majority(
+            factory, context=context, envelopes=(conflicting,)
+        )
+    ).created == 1
+    assert (
+        await service.apply_clean_majority(
+            factory, context=context, envelopes=(conflicting,)
+        )
+    ).replayed == 1
+
+    async with factory() as session:
+        current = await session.scalar(
+            select(QboNativeApplicationRecord).where(
+                QboNativeApplicationRecord.company_id == context.company.id,
+                QboNativeApplicationRecord.provider_record_id == "vendor-conflict",
+                QboNativeApplicationRecord.superseded_at.is_(None),
+            )
+        )
+        assert current is not None
+        assert current.disposition == "quarantined"
+        assert current.reason_code == "provider_version_content_conflict"
+        assert current.version == 2
+        assert (
+            await session.scalar(
+                select(func.count())
+                .select_from(QboNativeReviewItem)
+                .where(QboNativeReviewItem.company_id == context.company.id)
+            )
+            == 1
+        )
+
+
+@pytest.mark.asyncio
+async def test_new_source_version_supersedes_old_review_and_decision_replays(
+    database,
+) -> None:
+    factory = database
+    context = await seed_context(factory, name="QBO Review Versioning")
+    service = QboNativeApplicationService()
+    first = evidence(envelope("invoice", "invoice-versioned", amount="850.00"))
+    second = evidence(
+        envelope(
+            "invoice",
+            "invoice-versioned",
+            sync_token="2",
+            amount="900.00",
+        )
+    )
+
+    await service.apply_clean_majority(factory, context=context, envelopes=(first,))
+    stale = (await service.open_review_items(factory, context=context))[0]
+    await service.apply_clean_majority(factory, context=context, envelopes=(second,))
+    current_items = await service.open_review_items(factory, context=context)
+
+    assert len(current_items) == 1
+    assert current_items[0].id != stale.id
+    assert current_items[0].source_amount == "900.00"
+    command = ReviewDecisionCommand(
+        action="DEFER_EXTERNAL",
+        reason="Awaiting independently governed external evidence.",
+        evidence_reference="sealed-packet-v2",
+    )
+    with pytest.raises(QboApplicationError, match="no longer current|stale"):
+        await service.decide_review(
+            factory,
+            context=context,
+            review_item_id=stale.id,
+            command=command,
+        )
+
+    decision = await service.decide_review(
+        factory,
+        context=context,
+        review_item_id=current_items[0].id,
+        command=command,
+    )
+    replay = await service.decide_review(
+        factory,
+        context=context,
+        review_item_id=current_items[0].id,
+        command=command,
+    )
+    assert replay.id == decision.id
 
 
 @pytest.mark.asyncio
