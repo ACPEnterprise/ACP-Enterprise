@@ -26,11 +26,21 @@ def _evidence(tmp_path: Path) -> tuple[Path, Path]:
     )
     customers = [{"id": f"customer-{index:02d}"} for index in range(50)]
     jobs = [
-        {"id": f"job-{index:02d}", "customer": {"id": f"customer-{index:02d}"}}
+        {
+            "id": f"job-{index:02d}",
+            "customer": {"id": f"customer-{index:02d}"},
+            "original_estimate_uuids": []
+            if index == 2
+            else [f"option-{index:02d}"],
+        }
         for index in range(50)
     ]
     estimates = [
-        {"id": f"estimate-{index:02d}", "customer": {"id": f"customer-{index:02d}"}}
+        {
+            "id": f"estimate-{index:02d}",
+            "customer": {"id": f"customer-{index:02d}"},
+            "options": [{"id": f"option-{index:02d}"}],
+        }
         for index in range(50)
     ]
     invoices = [
@@ -45,9 +55,10 @@ def _evidence(tmp_path: Path) -> tuple[Path, Path]:
                     "payment_method": "imported_from_quickbooks"
                     if index == 1
                     else "cash",
+                    "status": "succeeded",
                 }
             ],
-            "refunds": [{"id": None}] if index == 2 else [],
+            "refunds": [{"id": None}, {"id": None}] if index == 2 else [],
         }
         for index in range(50)
     ]
@@ -105,11 +116,29 @@ def test_builds_exact_source_journeys_and_fail_closed_ar_readiness(
     )
     result.verify()
 
+    assert result.contract == "hcp-qbo-financial-reconciliation-readiness/v2"
     assert len(result.journeys) == 50
     assert result.journey_counts == {
-        "COMPLETE_SOURCE_HISTORY": 49,
+        "COMPLETE_EVENT_LINKED_SOURCE_HISTORY": 48,
+        "CUSTOMER_LEVEL_SOURCE_COVERAGE": 1,
         "FINANCIAL_OVERLAP_HOLD": 1,
     }
+    exact = next(
+        item
+        for item in result.journeys
+        if item["classification"] == "COMPLETE_EVENT_LINKED_SOURCE_HISTORY"
+    )
+    assert exact["event_linked_relationships"]
+    customer_level = next(
+        item
+        for item in result.journeys
+        if item["classification"] == "CUSTOMER_LEVEL_SOURCE_COVERAGE"
+    )
+    assert customer_level["event_linked_relationships"] == []
+    assert customer_level["refund_source_references"] == [
+        "invoice-02:unidentified-refund:1",
+        "invoice-02:unidentified-refund:2",
+    ]
     assert result.ar_readiness["gross_open_ready"] is True
     assert result.ar_readiness["gross_open_hcp_assertion_balance"] == "12.50"
     assert result.ar_readiness["net_ar_ready"] is False
@@ -130,3 +159,23 @@ def test_rejects_tampered_ar_control(tmp_path: Path) -> None:
         build_financial_reconciliation_readiness(
             source_root=source, qbo_controls_root=controls
         )
+
+
+def test_event_link_requires_succeeded_payment(tmp_path: Path) -> None:
+    source, controls = _evidence(tmp_path)
+    path = source / "raw" / "invoices" / "page-0001.json"
+    page = json.loads(path.read_text())
+    page["invoices"][3]["payments"][0]["status"] = "failed"
+    path.write_text(json.dumps(page))
+
+    result = build_financial_reconciliation_readiness(
+        source_root=source, qbo_controls_root=controls
+    )
+
+    customer = next(
+        item
+        for item in result.journeys
+        if item["customer_source_id"] == "customer-03"
+    )
+    assert customer["classification"] == "CUSTOMER_LEVEL_SOURCE_COVERAGE"
+    assert customer["event_linked_relationships"] == []

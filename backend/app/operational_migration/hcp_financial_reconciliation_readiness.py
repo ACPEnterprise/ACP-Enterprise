@@ -15,7 +15,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Final
 
-CONTRACT: Final = "hcp-qbo-financial-reconciliation-readiness/v1"
+CONTRACT: Final = "hcp-qbo-financial-reconciliation-readiness/v2"
 JOURNEY_COUNT: Final = 50
 
 
@@ -84,10 +84,29 @@ def build_financial_reconciliation_readiness(
         raise ValueError("duplicate HCP Customer or Job identity")
 
     estimates_by_customer: defaultdict[str, list[str]] = defaultdict(list)
+    estimate_by_option: dict[str, tuple[str, str]] = {}
     for estimate in estimates:
         customer_id = str((estimate.get("customer") or {}).get("id") or "")
         if customer_id:
             estimates_by_customer[customer_id].append(str(estimate["id"]))
+        for option in estimate.get("options") or []:
+            option_id = str(option.get("id") or "") if isinstance(option, dict) else ""
+            if not option_id:
+                continue
+            if option_id in estimate_by_option:
+                raise ValueError("duplicate HCP Estimate option identity")
+            estimate_by_option[option_id] = (str(estimate["id"]), customer_id)
+
+    linked_estimates_by_job: defaultdict[str, set[str]] = defaultdict(set)
+    for job_id, job in jobs_by_id.items():
+        customer_id = str((job.get("customer") or {}).get("id") or "")
+        option_ids = list(job.get("original_estimate_uuids") or [])
+        if not option_ids and job.get("original_estimate_id"):
+            option_ids = [job["original_estimate_id"]]
+        for option_id in option_ids:
+            resolved = estimate_by_option.get(str(option_id))
+            if resolved is not None and resolved[1] == customer_id:
+                linked_estimates_by_job[job_id].add(resolved[0])
 
     invoices_by_customer: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
     missing_parent_invoice_ids: list[str] = []
@@ -117,6 +136,7 @@ def build_financial_reconciliation_readiness(
         customer_ids=customer_ids,
         estimates_by_customer=estimates_by_customer,
         invoices_by_customer=invoices_by_customer,
+        linked_estimates_by_job=linked_estimates_by_job,
     )
     journey_counts = dict(
         sorted(Counter(str(item["classification"]) for item in journeys).items())
@@ -220,6 +240,7 @@ def _journeys(
     customer_ids: set[str],
     estimates_by_customer: dict[str, list[str]],
     invoices_by_customer: dict[str, list[dict[str, Any]]],
+    linked_estimates_by_job: dict[str, set[str]],
 ) -> list[dict[str, object]]:
     candidates: list[dict[str, object]] = []
     for customer_id in sorted(customer_ids & invoices_by_customer.keys()):
@@ -230,9 +251,12 @@ def _journeys(
             for payment in invoice.get("payments", [])
         )
         refund_refs = sorted(
-            str(refund.get("id") or f"{invoice['id']}:unidentified-refund")
+            str(
+                refund.get("id")
+                or f"{invoice['id']}:unidentified-refund:{ordinal}"
+            )
             for invoice in invoices
-            for refund in invoice.get("refunds", [])
+            for ordinal, refund in enumerate(invoice.get("refunds", []), start=1)
         )
         overlap = any(
             payment.get("payment_method") == "imported_from_quickbooks"
@@ -240,10 +264,34 @@ def _journeys(
             for payment in invoice.get("payments", [])
         )
         estimate_ids = sorted(estimates_by_customer.get(customer_id, []))
+        event_links = sorted(
+            (
+                {
+                    "estimate_source_id": estimate_id,
+                    "job_source_id": str(invoice.get("job_id")),
+                    "invoice_source_id": str(invoice["id"]),
+                    "payment_source_id": str(payment["id"]),
+                }
+                for invoice in invoices
+                for estimate_id in linked_estimates_by_job.get(
+                    str(invoice.get("job_id") or ""), set()
+                )
+                for payment in invoice.get("payments", [])
+                if payment.get("status") == "succeeded"
+            ),
+            key=lambda item: (
+                item["estimate_source_id"],
+                item["job_source_id"],
+                item["invoice_source_id"],
+                item["payment_source_id"],
+            ),
+        )
         if overlap:
             classification = "FINANCIAL_OVERLAP_HOLD"
+        elif event_links:
+            classification = "COMPLETE_EVENT_LINKED_SOURCE_HISTORY"
         elif estimate_ids and payment_ids:
-            classification = "COMPLETE_SOURCE_HISTORY"
+            classification = "CUSTOMER_LEVEL_SOURCE_COVERAGE"
         else:
             classification = "PARTIAL_SOURCE_HISTORY"
         candidates.append(
@@ -255,6 +303,7 @@ def _journeys(
                 ),
                 "payment_source_ids": payment_ids,
                 "refund_source_references": refund_refs,
+                "event_linked_relationships": event_links,
                 "open_invoice_source_ids": sorted(
                     str(invoice["id"])
                     for invoice in invoices
@@ -265,7 +314,8 @@ def _journeys(
             }
         )
     rank = {
-        "COMPLETE_SOURCE_HISTORY": 0,
+        "COMPLETE_EVENT_LINKED_SOURCE_HISTORY": 0,
+        "CUSTOMER_LEVEL_SOURCE_COVERAGE": 0,
         "FINANCIAL_OVERLAP_HOLD": 1,
         "PARTIAL_SOURCE_HISTORY": 2,
     }
