@@ -192,6 +192,26 @@ def _bind_company(root: Path, company_id: str = "company-1") -> None:
     manifest.write_text(json.dumps(value))
 
 
+def _sealed_custody_manifest(
+    attachments: list[dict[str, object]],
+    *,
+    company_id: str | None = None,
+    conflicts: list[dict[str, object]] | None = None,
+) -> dict[str, object]:
+    value: dict[str, object] = {
+        "attachments": attachments,
+        "company_id": company_id,
+        "conflicts": conflicts or [],
+        "contract": "hcp-attachment-custody-manifest/v1",
+        "count": len(attachments),
+        "total_bytes": sum(int(row["size_bytes"]) for row in attachments),
+    }
+    value["digest"] = hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    return value
+
+
 def test_projects_exact_customer_history_without_accounting_promotion(
     tmp_path: Path,
 ) -> None:
@@ -401,8 +421,8 @@ def test_projects_incomplete_job_facts_and_recovered_attachments_as_history(
     (attachment_root / "attachment-body.bin").write_bytes(b"image")
     (attachment_root / "attachment-custody-manifest.json").write_text(
         json.dumps(
-            {
-                "attachments": [
+            _sealed_custody_manifest(
+                [
                     {
                         "source_id": "attachment-1",
                         "job_id": "job-1",
@@ -413,9 +433,8 @@ def test_projects_incomplete_job_facts_and_recovered_attachments_as_history(
                         "artifact": "attachment-body.bin",
                         "status": "RECOVERED",
                     }
-                ],
-                "conflicts": [],
-            }
+                ]
+            )
         )
     )
 
@@ -504,13 +523,13 @@ def test_holds_attachment_when_body_no_longer_matches_custody(
     custody = tmp_path / "custody"
     custody.mkdir()
     (custody / "body.bin").write_bytes(body)
-    (custody / "attachment-custody-manifest.json").write_text(json.dumps({
-        "attachments": [{
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(
+        _sealed_custody_manifest([{
             "source_id": "attachment-1", "job_id": "job-1",
             "artifact": "body.bin", "status": "RECOVERED", "size_bytes": 5,
             "content_sha256": hashlib.sha256(b"image").hexdigest(),
-        }], "conflicts": [],
-    }))
+        }])
+    ))
     result = project_customer_source_history(root, source_customer_id="customer-1", attachment_root=custody)
     attachment = result["jobs"][0]["attachments"][0]
     assert attachment["body_available"] is False
@@ -527,16 +546,12 @@ def test_attachment_display_and_serve_share_exact_custody_relationship(
     custody.mkdir()
     body = b"verified"
     (custody / "body.bin").write_bytes(body)
-    manifest = {
-        "company_id": "company-1",
-        "attachments": [{
+    manifest = _sealed_custody_manifest([{
             "source_id": "attachment-1", "job_id": "job-1",
             "customer_id": "customer-1", "artifact": "body.bin",
             "status": "RECOVERED", "size_bytes": len(body),
             "content_sha256": hashlib.sha256(body).hexdigest(),
-        }],
-        "conflicts": [],
-    }
+        }], company_id="company-1")
     (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
 
     history = project_customer_source_history(
@@ -563,7 +578,8 @@ def test_attachment_display_and_serve_share_exact_custody_relationship(
     "mutation",
     [
         "duplicate", "wrong_job", "wrong_customer", "wrong_company",
-        "source_conflict", "symlink",
+        "source_conflict", "source_held", "zero_digest", "row_wrong_company",
+        "symlink",
     ],
 )
 def test_attachment_custody_ambiguity_never_serves(
@@ -593,17 +609,29 @@ def test_attachment_custody_ambiguity_never_serves(
     elif mutation == "wrong_company":
         company_id = "other-company"
     elif mutation == "source_conflict":
-        (root / "attachment-custody-manifest.json").write_text(json.dumps({
-            "company_id": "company-1",
-            "attachments": [{**item, "content_sha256": "f" * 64}],
-            "conflicts": [],
-        }))
+        (root / "attachment-custody-manifest.json").write_text(json.dumps(
+            _sealed_custody_manifest(
+                [{**item, "content_sha256": "f" * 64}],
+                company_id="company-1",
+            )
+        ))
+    elif mutation == "source_held":
+        (root / "attachment-custody-manifest.json").write_text(json.dumps(
+            _sealed_custody_manifest(
+                [{**item, "status": "HELD"}],
+                company_id="company-1",
+            )
+        ))
+    elif mutation == "zero_digest":
+        item["content_sha256"] = "0" * 64
+    elif mutation == "row_wrong_company":
+        item["company_id"] = "other-company"
     else:
         (custody / "body-link.bin").symlink_to(custody / "body.bin")
         item["artifact"] = "body-link.bin"
-    (custody / "attachment-custody-manifest.json").write_text(json.dumps({
-        "company_id": company_id, "attachments": rows, "conflicts": [],
-    }))
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(
+        _sealed_custody_manifest(rows, company_id=company_id)
+    ))
 
     if mutation == "wrong_company":
         with pytest.raises(HcpCustomerSourceHistoryError, match="company_mismatch"):
@@ -616,6 +644,51 @@ def test_attachment_custody_ambiguity_never_serves(
             root, custody, attachment_id="attachment-1",
             expected_company_id="company-1",
         ) is None
+        if mutation in {"source_held", "zero_digest", "row_wrong_company"}:
+            history = project_customer_source_history(
+                root,
+                source_customer_id="customer-1",
+                attachment_root=custody,
+                expected_company_id="company-1",
+            )
+            displayed = history["jobs"][0]["attachments"][0]
+            assert displayed["body_available"] is False
+            assert displayed["view_url"] is None
+
+
+def test_attachment_custody_manifest_digest_is_verified(tmp_path: Path) -> None:
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    _bind_company(root)
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    body = b"verified"
+    (custody / "body.bin").write_bytes(body)
+    manifest = _sealed_custody_manifest(
+        [{
+            "source_id": "attachment-1",
+            "job_id": "job-1",
+            "customer_id": "customer-1",
+            "artifact": "body.bin",
+            "status": "RECOVERED",
+            "size_bytes": len(body),
+            "content_sha256": hashlib.sha256(body).hexdigest(),
+        }],
+        company_id="company-1",
+    )
+    manifest["digest"] = "0" * 64
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+
+    with pytest.raises(
+        HcpCustomerSourceHistoryError,
+        match="attachment_custody_manifest_digest_mismatch",
+    ):
+        verified_source_attachment(
+            root,
+            custody,
+            attachment_id="attachment-1",
+            expected_company_id="company-1",
+        )
 
 
 def test_relationship_appointment_manifest_binds_retry_bytes_to_job(tmp_path: Path) -> None:
@@ -986,13 +1059,13 @@ def test_attachment_availability_is_reverified_after_projection_cache(tmp_path: 
     custody.mkdir()
     body = custody / "body.bin"
     body.write_bytes(b"image")
-    (custody / "attachment-custody-manifest.json").write_text(json.dumps({
-        "attachments": [{
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(
+        _sealed_custody_manifest([{
             "source_id": "attachment-1", "job_id": "job-1", "artifact": "body.bin",
             "status": "RECOVERED", "size_bytes": 5,
             "content_sha256": hashlib.sha256(b"image").hexdigest(),
-        }], "conflicts": [],
-    }))
+        }])
+    ))
     first = project_customer_source_history(root, source_customer_id="customer-1", attachment_root=custody)
     assert first["jobs"][0]["attachments"][0]["body_available"] is True
     body.write_bytes(b"alter")

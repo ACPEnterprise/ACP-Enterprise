@@ -759,6 +759,42 @@ def _attachment_rows(
     return by_job
 
 
+def _valid_attachment_digest(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and value != "0" * 64
+        and all(character in "0123456789abcdef" for character in value)
+    )
+
+
+def _validate_custody_manifest(value: Mapping[str, Any]) -> None:
+    """Require the exact private custody-manifest contract before body access."""
+    if value.get("contract") != "hcp-attachment-custody-manifest/v1":
+        raise HcpCustomerSourceHistoryError("attachment_custody_manifest_invalid")
+    attachments = value.get("attachments")
+    conflicts = value.get("conflicts")
+    if not isinstance(attachments, list) or not isinstance(conflicts, list):
+        raise HcpCustomerSourceHistoryError("attachment_custody_manifest_invalid")
+    digest = value.get("digest")
+    unsigned = dict(value)
+    unsigned.pop("digest", None)
+    expected = hashlib.sha256(
+        json.dumps(unsigned, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    if not _valid_attachment_digest(digest) or digest != expected:
+        raise HcpCustomerSourceHistoryError("attachment_custody_manifest_digest_mismatch")
+    if value.get("count") != len(attachments):
+        raise HcpCustomerSourceHistoryError("attachment_custody_manifest_count_mismatch")
+    sizes = [row.get("size_bytes") for row in attachments if isinstance(row, Mapping)]
+    if (
+        len(sizes) != len(attachments)
+        or any(not isinstance(size, int) or size < 0 for size in sizes)
+        or value.get("total_bytes") != sum(sizes)
+    ):
+        raise HcpCustomerSourceHistoryError("attachment_custody_manifest_count_mismatch")
+
+
 def _validated_attachment_index(
     root: Path,
     attachment_root: Path | None,
@@ -788,6 +824,8 @@ def _validated_attachment_index(
             attachment_root is not None
             and path.parent.resolve() == attachment_root.resolve()
         )
+        if is_custody_manifest:
+            _validate_custody_manifest(value)
         if (
             expected_company_id is not None
             and (is_custody_manifest or company_id is not None)
@@ -813,6 +851,32 @@ def _validated_attachment_index(
             if not isinstance(item, Mapping) or not item.get("source_id"):
                 continue
             source_id = str(item["source_id"])
+            row_company_id = item.get("company_id")
+            if (
+                expected_company_id is not None
+                and row_company_id is not None
+                and str(row_company_id) != expected_company_id
+            ):
+                conflicts[source_id] = {
+                    "attachment_id": source_id,
+                    "job_id": item.get("job_id"),
+                    "reason": "attachment_company_mismatch",
+                }
+            if not _valid_attachment_digest(item.get("content_sha256")):
+                conflicts[source_id] = {
+                    "attachment_id": source_id,
+                    "job_id": item.get("job_id"),
+                    "reason": "attachment_digest_invalid",
+                }
+            if (
+                manifest_index not in custody_manifest_indexes
+                and item.get("status") not in (None, "RECOVERED")
+            ):
+                conflicts[source_id] = {
+                    "attachment_id": source_id,
+                    "job_id": item.get("job_id"),
+                    "reason": "attachment_source_status_held",
+                }
             if source_id in seen_in_manifest:
                 conflicts[source_id] = {
                     "attachment_id": source_id,
@@ -934,7 +998,7 @@ def verified_attachment_path(
     size = item.get("size_bytes")
     if not isinstance(artifact, str) or not artifact:
         return None
-    if not isinstance(digest, str) or len(digest) != 64:
+    if not _valid_attachment_digest(digest):
         return None
     if not isinstance(size, int) or size < 0:
         return None
