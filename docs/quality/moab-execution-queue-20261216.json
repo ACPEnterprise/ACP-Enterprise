@@ -91,10 +91,13 @@
       "runtime_work_dir": "/var/folders/x6/s88q94n97mq3nv3t1h1kdc3r0000gn/T/acp-application-acceptance.wQC4bA"
     },
     "security_containment": {
-      "status": "PASS_WITH_DECLARED_LEGACY_ORIGIN_GAP",
+      "status": "READY_FOR_INDEPENDENT_FINAL_REVIEW",
       "reviewed_commit": "d65adf1e1429f1f18e2ca418a713e5506ce541e6",
       "qualified_successor": "efceffdaa953f00042078e4a36d0a4b1317a4c1d",
       "integrated_head": "e8e22fbe357252522fb241186511c680b8fb9d9e",
+      "legacy_origin_runtime": "acp_application_acceptance_10907",
+      "legacy_origin_frontend_port": 62673,
+      "legacy_teardown_evidence": "docs/evidence/security/legacy-6b0b8b47-origin-teardown-20261216.json",
       "evidence": "docs/evidence/security/security-containment-20261216.json",
       "independent_verification": "docs/evidence/security/containment-independent-verification-20261216.json",
       "quarantine_manifests": [
@@ -121,9 +124,9 @@
       },
       "evidence_guard": "PASS",
       "release_custody_check": "PASS",
-      "laptop_reviewer_status": "FAIL_CLOSED_LEGACY_ORIGIN_GAP",
+      "laptop_reviewer_status": "PENDING_FINAL_REVIEW",
       "blocking_requirements": [
-        "Identify the originating runtime or authoritative expiration/identity-store evidence for the legacy tracked 6b0b8b47 batch before security qualification can be PASS."
+        "Laptop Reviewer must independently qualify the exact origin binding and destroyed-runtime non-usability evidence."
       ]
     }
   },

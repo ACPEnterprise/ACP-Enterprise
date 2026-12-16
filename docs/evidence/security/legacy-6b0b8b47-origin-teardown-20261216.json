@@ -1,0 +1,54 @@
+{
+  "schema": "twelvehats.security-containment-origin-teardown/v1",
+  "status": "VERIFIED_NONUSABLE_AFTER_DESTROYED_RUNTIME",
+  "verified_at": "2026-12-16T15:00:00-05:00",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "quarantine_manifest": {
+    "path": "docs/evidence/security/quarantine-legacy-tracked-20261216.json",
+    "sha256_before_update": "2166a181bc5513962a923214e44f333951e60ab48e3b2a6fdf7eacd541c18b92",
+    "content": "hash-only",
+    "artifact_count": 200,
+    "inventory_sha256": "da65ae2fdcaee439b5189519809b6cdeaf27f507c309f7b7909a5043752a5472"
+  },
+  "origin_runtime": {
+    "environment_id": "acp_application_acceptance_10907",
+    "compose_project": "acp_application_acceptance_10907",
+    "frontend_port": 62673,
+    "campaign_output": "/private/tmp/golden-composite-accounting-full-6b0b8b47",
+    "campaign_manifest": "/private/tmp/golden-composite-accounting-full-6b0b8b47/golden-workflow-qualification.json",
+    "campaign_manifest_sha256": "7100159598cb2ac9a803d371295fc8084697bd4acbab5fe77a1d62ea825f7849",
+    "campaign_candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+    "binding_basis": "protected execution output explicitly bound the 100-scenario campaign command to this Compose project and published frontend port"
+  },
+  "authentication_boundary": {
+    "identity_store": "runtime-local PostgreSQL",
+    "external_identity_store": false,
+    "token_signing_scope": "disposable runtime environment variables",
+    "per_run_randomized_authentication_values": true,
+    "per_run_random_passwords": true,
+    "external_provider_binding_present": false
+  },
+  "teardown_verification": {
+    "containers_remaining": 0,
+    "volumes_remaining": 0,
+    "networks_remaining": 0,
+    "frontend_port_listeners_remaining": 0,
+    "runtime_database_reachable": false,
+    "runtime_worktree_remaining": false,
+    "private_custody_files_removed": [
+      "api-owner-session-bundle.json",
+      "compose.env",
+      "owner-credentials.json",
+      "smoke-token",
+      "technician-credentials.json"
+    ],
+    "safe_acceptance_receipt_retained": true,
+    "credential_values_or_tokens_recorded": false,
+    "non_usability_basis": "database, token-signing runtime, application listeners and private credential/session custody are absent; no external identity store exists"
+  },
+  "scope_controls": {
+    "production_credentials_rotated": false,
+    "unrelated_environments_terminated": false,
+    "git_history_rewritten": false
+  }
+}

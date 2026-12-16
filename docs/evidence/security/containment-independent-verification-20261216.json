@@ -1,7 +1,7 @@
 {
   "schema": "twelvehats.security-containment-verification/v1",
-  "status": "VERIFIED_WITH_LEGACY_GAP",
-  "verified_at": "2026-12-16T14:46:46-05:00",
+  "status": "READY_FOR_REVIEWER_FINAL_PASS",
+  "verified_at": "2026-12-16T15:00:00-05:00",
   "reviewed_candidate_sha": "d65adf1e1429f1f18e2ca418a713e5506ce541e6",
   "qualified_successor_sha": "efceffdaa953f00042078e4a36d0a4b1317a4c1d",
   "integrated_containment_tree_sha": "e8e22fbe357252522fb241186511c680b8fb9d9e",
@@ -12,6 +12,23 @@
     "frozen_review_candidate_preserved": "989e89d08046083067fc345862a124b8ba5557bb"
   },
   "origin_trace": [
+    {
+      "environment_id": "acp_application_acceptance_10907",
+      "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+      "source_evidence": "docs/evidence/security/legacy-6b0b8b47-origin-teardown-20261216.json",
+      "quarantined_identity_artifact_pairs": 100,
+      "quarantined_session_artifact_pairs": 100,
+      "runtime_frontend_port": 62673,
+      "current_containment_observation": {
+        "containers": 0,
+        "volumes": 0,
+        "networks": 0,
+        "bound_tcp_listener": false,
+        "runtime_database_reachable": false,
+        "private_custody_files": 0
+      },
+      "usability_basis": "exact campaign-to-project binding; runtime-local identity store destroyed; private credential/session custody removed; no external identity store"
+    },
     {
       "environment_id": "acp_application_acceptance_64836",
       "candidate_sha": "49f4936dae84c00efec903d29d7282ab6f496243",
@@ -49,7 +66,7 @@
     }
   ],
   "origin_binding_evidence": "docs/evidence/security/containment-origin-bindings-20261216.json",
-  "origin_binding_status": "PARTIAL_FAIL_CLOSED_LEGACY_RUNTIME_NOT_RETAINED",
+  "origin_binding_status": "EXACT_ORIGIN_BOUND; LEGACY_RUNTIME_NONUSABILITY_VERIFIED",
   "disposable_compose_isolation": {
     "compose_file": "docker-compose.application-acceptance.yml",
     "compose_file_sha256": "4e2a037ab1bfb34b82b92e703ed805682cbe7cf7ffa0a13b5d69994a394daa22",
@@ -69,7 +86,7 @@
     },
     {
       "path": "docs/evidence/security/quarantine-legacy-tracked-20261216.json",
-      "sha256": "2166a181bc5513962a923214e44f333951e60ab48e3b2a6fdf7eacd541c18b92",
+      "sha256": "8b4d7f4276a8f10d905b4af309dc694214ab10ba0245fabbc18fb20fd454d4fe",
       "publishable": false,
       "content": "hash-only",
       "current_mode": "0600"

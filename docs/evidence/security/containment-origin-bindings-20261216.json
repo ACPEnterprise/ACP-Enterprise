@@ -1,7 +1,7 @@
 {
   "schema": "twelvehats.security-containment-origin-bindings/v1",
-  "status": "PARTIAL_FAIL_CLOSED",
-  "created_at": "2026-12-16T14:46:46-05:00",
+  "status": "READY_FOR_INDEPENDENT_REVIEW",
+  "created_at": "2026-12-16T15:00:00-05:00",
   "quarantine_manifests": [
     {
       "path": "docs/evidence/security/quarantine-20261216-49f4936d.json",
@@ -26,32 +26,34 @@
           "path_prefix": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/",
           "artifact_types": ["technician-credentials.json", "technician-session-bundle.json"],
           "artifact_count": 200,
-          "origin_trace": "candidate 6b0b8b479e2bba855607a5a1d458fb91479d0ab9; physical origin runtime was not retained",
-          "usability_basis": "no matching identity in four inspected running acceptance databases",
-          "status": "ORIGIN_RUNTIME_NOT_RETAINED; DO_NOT_TREAT_AS_FULL_INVALIDATION"
+          "origin_trace": "candidate 6b0b8b479e2bba855607a5a1d458fb91479d0ab9; exact 100-scenario campaign bound to acp_application_acceptance_10907",
+          "origin_runtime": "acp_application_acceptance_10907",
+          "runtime_frontend_port": 62673,
+          "teardown_evidence": "docs/evidence/security/legacy-6b0b8b47-origin-teardown-20261216.json",
+          "usability_basis": "runtime-local PostgreSQL and disposable token signing; project containers, volume, network, listener and private custody files absent",
+          "status": "VERIFIED_NONUSABLE_AFTER_DESTROYED_RUNTIME"
         }
       ]
     },
     {
       "path": "docs/evidence/security/quarantine-legacy-tracked-20261216.json",
-      "sha256": "2166a181bc5513962a923214e44f333951e60ab48e3b2a6fdf7eacd541c18b92",
+      "sha256": "8b4d7f4276a8f10d905b4af309dc694214ab10ba0245fabbc18fb20fd454d4fe",
       "bindings": [
         {
           "origin_environment_id": "legacy-tracked-evidence-20261216",
           "path_prefix": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/",
           "artifact_types": ["technician-credentials.json", "technician-session-bundle.json"],
           "artifact_count": 200,
-          "origin_trace": "duplicate hash-only quarantine view of the legacy tracked batch",
-          "status": "ORIGIN_RUNTIME_NOT_RETAINED; DO_NOT_TREAT_AS_FULL_INVALIDATION"
+          "origin_trace": "duplicate hash-only quarantine view bound to acp_application_acceptance_10907",
+          "origin_runtime": "acp_application_acceptance_10907",
+          "runtime_frontend_port": 62673,
+          "teardown_evidence": "docs/evidence/security/legacy-6b0b8b47-origin-teardown-20261216.json",
+          "status": "VERIFIED_NONUSABLE_AFTER_DESTROYED_RUNTIME"
         }
       ]
     }
   ],
-  "legacy_batch_limitations": [
-    "The legacy tracked batch has no retained Compose project identifier or runtime custody record.",
-    "The four-database no-match check and absent known listeners reduce risk but do not prove invalidation against an unknown external authentication store.",
-    "A final security PASS requires either a retained origin/runtime teardown receipt or documented expiration/identity-store evidence for this batch."
-  ],
+  "legacy_batch_limitations": [],
   "legacy_candidate_teardown_observations": {
     "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
     "compose_file_sha256_at_candidate": "a7360a8b550685d97abd052096cd8d83b89e99900924f4036fcd6cfd9da8e94c",
@@ -62,19 +64,25 @@
       "The candidate Compose file has no external identity-store service or external acceptance database configuration."
     ],
     "current_host_observations": {
-      "candidate_correlated_custody_projects": ["acp_application_acceptance_22927", "acp_application_acceptance_29965"],
-      "custody_volumes_observed_empty": [
-        "acp_application_acceptance_22927-principal-custody",
-        "acp_application_acceptance_22927-smoke-custody",
-        "acp_application_acceptance_29965-principal-custody",
-        "acp_application_acceptance_29965-smoke-custody"
-      ],
+      "originating_project": "acp_application_acceptance_10907",
+      "originating_frontend_port": 62673,
+      "containers_present": false,
+      "volumes_present": false,
+      "networks_present": false,
+      "bound_tcp_listener_present": false,
+      "private_custody_files_present": false,
       "candidate_postgresql_volumes_present": false,
       "candidate_compose_networks_present": false,
       "candidate_containers_present": false,
       "known_candidate_browser_ports_listening": false,
       "legacy_raw_credential_files_in_worktree": false
     },
-    "status": "TEARDOWN_AND_ISOLATION_CORRELATED; PROJECT_TO_CREDENTIAL_BINDING_REMAINS_UNPROVEN"
+    "status": "EXACT_ORIGIN_BOUND; TEARDOWN_AND_ISOLATION_VERIFIED"
+  },
+  "durable_evidence": {
+    "origin_teardown": "docs/evidence/security/legacy-6b0b8b47-origin-teardown-20261216.json",
+    "quarantine_manifest_is_hash_only": true,
+    "quarantine_manifest_mode": "0600",
+    "future_release_guard_required": true
   }
 }

@@ -19,7 +19,7 @@
     "databases_checked": 4,
     "quarantine_manifest": {
       "path": "docs/evidence/security/quarantine-legacy-tracked-20261216.json",
-      "sha256": "2166a181bc5513962a923214e44f333951e60ab48e3b2a6fdf7eacd541c18b92",
+      "sha256": "8b4d7f4276a8f10d905b4af309dc694214ab10ba0245fabbc18fb20fd454d4fe",
       "mode": "0600",
       "content": "hash-only"
     },
