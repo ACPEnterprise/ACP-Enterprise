@@ -3,7 +3,7 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "133b722dd66cc06c8c79aff49c72a62559ff8c868deb518a8bf64848ec2977d0",
+  "latest_om2_reviewer_receipt_sha256": "c5fac53e2ec61c79a77a03628b9cfabde357af60f854598c14a5b3383eaf4be4",
   "controlling_plan": {
     "name": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
     "required_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
@@ -141,9 +141,9 @@
     },
     {
       "assignment": "OM2B-FINANCIAL-REPORT-EVIDENCE-INTEGRITY-01",
-      "state": "READY_AFTER_BANKING_PORT_WITH_DIVERGENT_ACCEPTANCE_HARNESS_OWNER_ACTIVE",
+      "state": "DIVERGENT_ACCEPTANCE_HARNESS_OFFLINE_PASS_AWAITING_AUTHORIZED_INTEGRATION",
       "observed_commit": "0efa551cec0fc60c9efceafc0c8879f449ded716",
-      "acceptance_harness_blocker": "The harness is absent from the designated OM2B lane. Reviewer resolved it to divergent active-owner branch work/om2b-moab-accounting-operational-acceptance-01 at d51ff0350b6bba5b95b02573b0809cb1d3e923d0, with 12ac1e03 superseded by f047eddc15960a574b7e0aa6e0ebe6e067dbd02f. No integration authorization exists; avoid parallel edits and await the exact corrected successor.",
+      "acceptance_harness_blocker": "The harness remains absent from the designated OM2B lane. Divergent active-owner branch work/om2b-moab-accounting-operational-acceptance-01 published tip 05a5a6ac48ef3ecf6eb8b4404dfbb413f52fcd20; reviewer verified matching corrected script blob be42d90b27361022d0d919911ffaf561dd20183d with four typed service fixtures, one control and 21 negative cases under receipt c5fac53e2ec61c79a77a03628b9cfabde357af60f854598c14a5b3383eaf4be4. No integration authorization or authenticated qualification exists.",
       "synthetic_findings": [
         "report manifest checksum does not bind ledger monetary values, account or full scope evidence",
         "empty source digests are accepted",
