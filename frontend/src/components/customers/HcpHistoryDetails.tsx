@@ -18,6 +18,22 @@ function dateValue(value: string | null | undefined) {
     : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
 
+function appointmentTimestamp(value: string | null | undefined) {
+  if (!value) return "Timestamp unavailable in source evidence";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Timestamp unavailable in source evidence"
+    : new Intl.DateTimeFormat("en-US", {
+      timeZone: "UTC",
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZoneName: "short",
+    }).format(date);
+}
+
 function timestampValue(value: string) {
   const timestamp = new Date(value);
   return Number.isNaN(timestamp.getTime())
@@ -394,7 +410,7 @@ export function HcpHistoryDetails({
 
               <details open className="mt-4 rounded-lg border border-stroke p-3">
                 <summary className="cursor-pointer font-medium">Appointments</summary>
-                {appointments.length > 0 ? <ul className="mt-2 space-y-2 text-sm">{appointments.map((appointment) => <li key={appointment.source_id}><strong>{dateValue(appointment.scheduled_start)}</strong>{appointment.scheduled_end ? ` – ${dateValue(appointment.scheduled_end)}` : ""} · Assigned source employees: {appointment.assigned_employee_source_ids.length ? appointment.assigned_employee_source_ids.join(", ") : "unavailable"}<span className="block break-all text-xs text-content-muted">Original source ID: {appointment.source_id} · {appointment.authority}</span></li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No appointments are linked in source evidence.</p>}
+                {appointments.length > 0 ? <ul className="mt-2 space-y-2 text-sm">{appointments.map((appointment) => <li key={appointment.source_id}><strong>{appointmentTimestamp(appointment.scheduled_start)}</strong>{appointment.scheduled_end ? ` – ${appointmentTimestamp(appointment.scheduled_end)}` : ""} · Assigned source employees: {appointment.assigned_employee_source_ids.length ? appointment.assigned_employee_source_ids.join(", ") : "unavailable"}<span className="block break-all text-xs text-content-muted">Original source ID: {appointment.source_id} · {appointment.authority}</span></li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No appointments are linked in source evidence.</p>}
                 <p className="mt-2 text-xs text-content-muted">{appointmentRetrievalLabel(job.appointment_retrieval)}</p>
               </details>
 

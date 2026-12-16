@@ -69,7 +69,11 @@ describe("HistoricalCustomerSearch", () => {
           { source_id: "job-2", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: null, number: "J-200", status: "completed", notes: [{ source_id: "note-2", content: "Inspect each fixture" }], work_timestamps: {}, assigned_employee_source_ids: [], original_estimate_id: null, original_estimate_ids: [] },
           { source_id: "job-3", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: null, number: "J-300", status: "completed", notes: [{ source_id: "note-3", content: "Payment attempt failed" }], work_timestamps: {}, assigned_employee_source_ids: [], original_estimate_id: null, original_estimate_ids: [] },
         ],
-        appointments: [{ source_id: "appointment-1", source_job_id: "job-1", scheduled_start: "2026-01-01T12:00:00Z", assigned_employee_source_ids: [] }],
+        appointments: [
+          { source_id: "appointment-1", source_job_id: "job-1", scheduled_start: "2026-01-01T10:00:00Z", scheduled_end: "2026-01-01T11:00:00Z", assigned_employee_source_ids: [] },
+          { source_id: "appointment-2", source_job_id: "job-1", scheduled_start: "2026-01-01T16:00:00Z", scheduled_end: "2026-01-01T19:00:00Z", assigned_employee_source_ids: [] },
+          { source_id: "appointment-3", source_job_id: "job-1", scheduled_start: "2026-01-02T10:00:00Z", assigned_employee_source_ids: [] },
+        ],
         estimates: [
           { source_id: "estimate-1", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: { source_id: null, address: "456 Oak St", address_line_2: "Unit B", city: "Clearwater", state: "FL", postal_code: "33755", authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }, number: "E-100", status: "approved", options: [{ source_id: "option-1", name: "Repair", amount_cents: 12500 }] },
           { source_id: "estimate-2", source_customer_id: "hcp-customer-1", number: "E-200", status: "draft", options: [] },
@@ -96,6 +100,9 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getByText("4")).toBeVisible();
     expect(within(journey).getByText("Job J-100")).toBeVisible();
     expect(within(journey).getByText(/Original source ID: appointment-1/)).toBeVisible();
+    expect(within(journey).getByText(/Jan 1, 2026, 10:00 AM UTC/)).toBeVisible();
+    expect(within(journey).getByText(/Jan 1, 2026, 4:00 PM UTC/)).toBeVisible();
+    expect(within(journey).getByText(/Jan 2, 2026, 10:00 AM UTC/)).toBeVisible();
     expect(within(journey).getByText(/Estimate E-100/)).toBeVisible();
     expect(within(journey).getByText(/Estimate E-200/)).toBeVisible();
     expect(within(journey).getByText(/1 estimate record\(s\) have missing or conflicting/)).toBeVisible();
