@@ -1,10 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from app.qbo_source.admission_authority import load_qbo_admission_authority
 
 from scripts import prepare_all_county_accounting_admission as command
 
@@ -43,10 +45,25 @@ def _patch_source(monkeypatch: pytest.MonkeyPatch) -> None:
         command, "load_bounded_envelopes", lambda _packet: (("e", object()),)
     )
     monkeypatch.setattr(command, "EXPECTED_RECORDS", 1)
+    aggregate: dict[str, object] = {
+        "decision_id": "QBO-AR-BRIDGE-2026-11-19",
+        "family": "accounts_receivable_control",
+    }
+    aggregate["decision_digest"] = hashlib.sha256(
+        json.dumps(aggregate, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    register: dict[str, object] = {
+        "contract": "all-county-qbo-accountant-decision-register/v1",
+        "state": "ACCOUNTANT_DECISIONS_REQUIRED",
+        "aggregate_ar_bridge": aggregate,
+        "payment_decisions": [],
+        "decision_count": 1,
+    }
+    register["register_digest"] = hashlib.sha256(
+        json.dumps(register, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
     monkeypatch.setattr(
-        command,
-        "build_accountant_register",
-        lambda *_args, **_kwargs: {"register_digest": "c" * 64, "decision_count": 0},
+        command, "build_accountant_register", lambda *_args, **_kwargs: register
     )
     monkeypatch.setattr(
         command,
@@ -55,6 +72,9 @@ def _patch_source(monkeypatch: pytest.MonkeyPatch) -> None:
             "contract": "all-county-qbo-accounting-admission-plan/v1",
             "source_record_count": 1,
             "families": [],
+            "safe_admission_definition": "exact",
+            "posting_authority": "none",
+            "qbo_write_authority": "none",
             "plan_digest": "stale-base-only-digest",
         },
     )
@@ -123,8 +143,27 @@ def test_plan_digest_binds_source_archive_register_and_execution(
     assert plan["bounded_snapshot_sha256"] == "b" * 64
     assert plan["reconciliation_register_sha256"]
     assert plan["archive_controls_sha256"]
+    assert plan["family_plan_digest"] == command._digest(
+        {
+            key: plan.get(key)
+            for key in (
+                "contract",
+                "source_record_count",
+                "families",
+                "safe_admission_definition",
+                "posting_authority",
+                "qbo_write_authority",
+            )
+        }
+    )
     assert plan["execution"]["required_permission"] == "company.accounting.reconcile"
     assert first["admission_plan_digest"] == digest
+    assert first["family_plan_digest"] == plan["family_plan_digest"]
+    assert first["accountant_register_digest"] == plan["accountant_register_digest"]
+    assert first["reconciliation_register_sha256"] == plan[
+        "reconciliation_register_sha256"
+    ]
+    assert first["archive_controls_sha256"] == plan["archive_controls_sha256"]
     assert (
         command.build_package(
             evidence_root=tmp_path / "evidence",
@@ -134,3 +173,11 @@ def test_plan_digest_binds_source_archive_register_and_execution(
         )
         == first
     )
+    authority = load_qbo_admission_authority(
+        output,
+        expected_receipt_sha256=str(first["receipt_sha256"]),
+        expected_source_manifest_sha256="a" * 64,
+        expected_bounded_snapshot_sha256="b" * 64,
+    )
+    assert authority.package_receipt_sha256 == first["receipt_sha256"]
+    assert authority.family_plan_digest == plan["family_plan_digest"]

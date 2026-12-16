@@ -132,8 +132,22 @@ def build_package(
     )
     plan = build_family_admission_plan(envelopes)
     plan.pop("plan_digest", None)
+    family_plan_digest = _digest(
+        {
+            key: plan.get(key)
+            for key in (
+                "contract",
+                "source_record_count",
+                "families",
+                "safe_admission_definition",
+                "posting_authority",
+                "qbo_write_authority",
+            )
+        }
+    )
     plan.update(
         {
+            "family_plan_digest": family_plan_digest,
             "source_run_id": packet.manifest.get("run_id"),
             "source_manifest_sha256": packet.manifest_sha256,
             "bounded_snapshot_sha256": packet.manifest.get("bounded_snapshot_sha256"),
@@ -177,8 +191,12 @@ def build_package(
         "source_manifest_sha256": packet.manifest_sha256,
         "bounded_snapshot_sha256": packet.manifest.get("bounded_snapshot_sha256"),
         "admission_plan_digest": plan["plan_digest"],
+        "family_plan_digest": plan["family_plan_digest"],
         "admission_plan_sha256": plan_sha,
         "accountant_register_sha256": register_sha,
+        "accountant_register_digest": decision_register["register_digest"],
+        "reconciliation_register_sha256": plan["reconciliation_register_sha256"],
+        "archive_controls_sha256": plan["archive_controls_sha256"],
         "accountant_decisions_required": decision_register["decision_count"],
         "external_mutation": False,
         "qbo_write_authority": "none",

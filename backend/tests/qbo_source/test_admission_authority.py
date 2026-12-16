@@ -1,0 +1,138 @@
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+from app.core.config import Settings
+from app.qbo_source.admission_authority import (
+    QboAdmissionAuthorityError,
+    load_qbo_admission_authority,
+)
+from pydantic import ValidationError
+
+
+def _digest(value: object, *, newline: bool = False) -> str:
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(payload + (b"\n" if newline else b"")).hexdigest()
+
+
+def _write(path: Path, value: object) -> str:
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":")).encode() + b"\n"
+    path.write_bytes(payload)
+    return hashlib.sha256(payload).hexdigest()
+
+
+def _package(root: Path) -> dict[str, str]:
+    manifest, snapshot = "a" * 64, "b" * 64
+    aggregate: dict[str, object] = {"decision_id": "D-002", "family": "ar"}
+    aggregate["decision_digest"] = _digest(aggregate)
+    register: dict[str, object] = {
+        "contract": "all-county-qbo-accountant-decision-register/v1",
+        "state": "ACCOUNTANT_DECISIONS_REQUIRED",
+        "aggregate_ar_bridge": aggregate,
+        "payment_decisions": [],
+        "decision_count": 1,
+    }
+    register["register_digest"] = _digest(register)
+    family_plan: dict[str, object] = {
+        "contract": "all-county-qbo-accounting-admission-plan/v1",
+        "source_record_count": 1,
+        "families": [],
+        "safe_admission_definition": "exact",
+        "posting_authority": "none",
+        "qbo_write_authority": "none",
+    }
+    plan: dict[str, object] = {
+        **family_plan,
+        "family_plan_digest": _digest(family_plan, newline=True),
+        "source_manifest_sha256": manifest,
+        "bounded_snapshot_sha256": snapshot,
+        "accountant_register_digest": register["register_digest"],
+        "reconciliation_register_sha256": "c" * 64,
+        "archive_controls_sha256": "d" * 64,
+        "execution": {"required_environment": "isolated"},
+    }
+    plan["plan_digest"] = _digest(plan, newline=True)
+    plan_sha = _write(root / "accounting-admission-plan.json", plan)
+    register_sha = _write(root / "accountant-decision-register.json", register)
+    receipt = {
+        "contract": "all-county-accounting-admission-package-receipt/v1",
+        "state": "EXECUTABLE_PACKAGE_READY",
+        "source_record_count": 1,
+        "source_manifest_sha256": manifest,
+        "bounded_snapshot_sha256": snapshot,
+        "admission_plan_sha256": plan_sha,
+        "admission_plan_digest": plan["plan_digest"],
+        "family_plan_digest": plan["family_plan_digest"],
+        "accountant_register_sha256": register_sha,
+        "accountant_register_digest": register["register_digest"],
+        "reconciliation_register_sha256": "c" * 64,
+        "archive_controls_sha256": "d" * 64,
+        "accountant_decisions_required": 1,
+        "external_mutation": False,
+        "qbo_write_authority": "none",
+    }
+    receipt_sha = _write(root / "accounting-admission-package-receipt.json", receipt)
+    return {"manifest": manifest, "snapshot": snapshot, "receipt": receipt_sha}
+
+
+def test_configuration_requires_root_and_receipt_together() -> None:
+    configured = Settings(
+        _env_file=None,
+        environment="test",
+        qbo_accounting_admission_root="/protected/admission",
+        qbo_accounting_admission_receipt_sha256="a" * 64,
+    )
+    assert configured.qbo_accounting_admission_root == "/protected/admission"
+    with pytest.raises(ValidationError, match="both required"):
+        Settings(
+            _env_file=None,
+            environment="test",
+            qbo_accounting_admission_root="/protected/admission",
+        )
+
+
+def test_loads_only_complete_exact_authority(tmp_path: Path) -> None:
+    expected = _package(tmp_path)
+    authority = load_qbo_admission_authority(
+        tmp_path,
+        expected_receipt_sha256=expected["receipt"],
+        expected_source_manifest_sha256=expected["manifest"],
+        expected_bounded_snapshot_sha256=expected["snapshot"],
+    )
+    assert authority.source_record_count == 1
+    assert authority.archive_controls_sha256 == "d" * 64
+
+
+@pytest.mark.parametrize(
+    "field", ["manifest", "snapshot", "receipt"]
+)
+def test_rejects_changed_runtime_pin(tmp_path: Path, field: str) -> None:
+    expected = _package(tmp_path)
+    expected[field] = "f" * 64
+    with pytest.raises(QboAdmissionAuthorityError):
+        load_qbo_admission_authority(
+            tmp_path,
+            expected_receipt_sha256=expected["receipt"],
+            expected_source_manifest_sha256=expected["manifest"],
+            expected_bounded_snapshot_sha256=expected["snapshot"],
+        )
+
+
+def test_rejects_changed_archive_control_even_after_reseal(tmp_path: Path) -> None:
+    expected = _package(tmp_path)
+    plan_path = tmp_path / "accounting-admission-plan.json"
+    plan = json.loads(plan_path.read_text())
+    plan["archive_controls_sha256"] = "e" * 64
+    plan.pop("plan_digest")
+    plan["plan_digest"] = _digest(plan, newline=True)
+    _write(plan_path, plan)
+    with pytest.raises(QboAdmissionAuthorityError):
+        load_qbo_admission_authority(
+            tmp_path,
+            expected_receipt_sha256=expected["receipt"],
+            expected_source_manifest_sha256=expected["manifest"],
+            expected_bounded_snapshot_sha256=expected["snapshot"],
+        )
