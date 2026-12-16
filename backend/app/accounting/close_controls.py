@@ -13,7 +13,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting.banking_operator import (
@@ -26,6 +26,8 @@ from app.accounting.models import (
     AccountingPeriod,
     BankAccount,
     BankReconciliation,
+    Journal,
+    JournalApproval,
     OpeningControlException,
     OpeningControlPackage,
 )
@@ -761,20 +763,78 @@ class NativePayrollCloseEvidenceProvider:
                     PayrollRunCloseRecord.close_state == "closed",
                 )
             )
-            posting = await session.scalar(
-                select(PayrollAccountingConsumptionRecord).where(
+            posting_result = await session.execute(
+                select(
+                    PayrollAccountingConsumptionRecord,
+                    Journal,
+                    JournalApproval,
+                )
+                .outerjoin(
+                    Journal,
+                    and_(
+                        Journal.company_id
+                        == PayrollAccountingConsumptionRecord.company_id,
+                        Journal.id == PayrollAccountingConsumptionRecord.journal_id,
+                    ),
+                )
+                .outerjoin(
+                    JournalApproval,
+                    and_(
+                        JournalApproval.company_id == Journal.company_id,
+                        JournalApproval.journal_id == Journal.id,
+                        JournalApproval.approval_type == "journal",
+                    ),
+                )
+                .where(
                     PayrollAccountingConsumptionRecord.company_id == context.company.id,
                     PayrollAccountingConsumptionRecord.source_id == run.id,
                     PayrollAccountingConsumptionRecord.recognition_event
                     == "payroll_accrual",
-                    PayrollAccountingConsumptionRecord.lifecycle == "posted",
-                    PayrollAccountingConsumptionRecord.posted_at.is_not(None),
                 )
             )
-            if close is None or posting is None:
+            posting_evidence = posting_result.one_or_none()
+            if close is None or posting_evidence is None:
                 return "NOT_READY", f"payroll-run:{run.id}:close-and-posting"
             if close.prior_run_digest != run.run_digest:
                 return "CONFLICT", f"payroll-run:{run.id}:digest"
+            posting, journal, approval = posting_evidence
+            if posting.lifecycle != "posted" or posting.posted_at is None:
+                return "NOT_READY", f"payroll-run:{run.id}:posting-not-current"
+            if journal is None or approval is None:
+                return "CONFLICT", f"payroll-run:{run.id}:journal-evidence-missing"
+            if journal.status != "posted" or journal.posted_at is None:
+                return "NOT_READY", f"payroll-run:{run.id}:journal-not-posted"
+            expected_source_identity = (
+                f"{posting.source_type}:{posting.source_id}:{posting.source_event_id}"
+            )
+            journal_conflicts = (
+                journal.company_id != context.company.id,
+                journal.id != posting.journal_id,
+                journal.period_id != period.id,
+                journal.effective_date != pay_period.period_end,
+                journal.currency != posting.currency,
+                journal.source_system != "acp_enterprise",
+                journal.source_type != posting.source_type,
+                journal.source_identity != expected_source_identity,
+                journal.source_digest != posting.fact_digest,
+                journal.version != posting.journal_version,
+                journal.posted_at != posting.posted_at,
+                approval.company_id != context.company.id,
+                approval.journal_id != journal.id,
+                approval.approval_type != "journal",
+                approval.evidence_digest != posting.source_digest,
+            )
+            if any(journal_conflicts):
+                return "CONFLICT", f"payroll-run:{run.id}:journal-evidence-conflict"
+            reversal_id = await session.scalar(
+                select(Journal.id).where(
+                    Journal.company_id == context.company.id,
+                    Journal.reversal_of_id == journal.id,
+                    Journal.status == "posted",
+                )
+            )
+            if reversal_id is not None:
+                return "NOT_READY", f"payroll-run:{run.id}:journal-reversed"
             evidence.append(
                 {
                     "pay_period_id": str(pay_period.id),
@@ -783,6 +843,8 @@ class NativePayrollCloseEvidenceProvider:
                     "close_digest": close.close_digest,
                     "posting_digest": posting.fact_digest,
                     "journal_id": str(posting.journal_id),
+                    "journal_version": str(posting.journal_version),
+                    "source_digest": posting.source_digest,
                 }
             )
         return "READY", f"payroll-close:{_digest(evidence)}"

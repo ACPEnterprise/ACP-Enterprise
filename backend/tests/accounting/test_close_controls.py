@@ -713,12 +713,44 @@ def test_registered_qbo_general_ledger_without_sealed_tenant_scope_is_unavailabl
 async def test_payroll_close_requires_terminal_run_and_posted_accrual() -> None:
     pay_period_id = UUID("88888888-8888-4888-8888-888888888888")
     run_id = UUID("99999999-9999-4999-8999-999999999999")
-    pay_period = SimpleNamespace(id=pay_period_id)
+    period_id = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+    journal_id = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    source_event_id = UUID("cccccccc-cccc-4ccc-8ccc-cccccccccccc")
+    posted_at = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    pay_period = SimpleNamespace(id=pay_period_id, period_end=date(2026, 5, 31))
     run = SimpleNamespace(id=run_id, run_digest="e" * 64)
     close = SimpleNamespace(prior_run_digest="e" * 64, close_digest="f" * 64)
     posting = SimpleNamespace(
+        lifecycle="posted",
+        posted_at=posted_at,
         fact_digest="1" * 64,
-        journal_id=UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"),
+        source_digest="2" * 64,
+        source_type="payroll_run",
+        source_id=run_id,
+        source_event_id=source_event_id,
+        currency="USD",
+        journal_id=journal_id,
+        journal_version=4,
+    )
+    journal = SimpleNamespace(
+        id=journal_id,
+        company_id=COMPANY_ID,
+        period_id=period_id,
+        status="posted",
+        effective_date=date(2026, 5, 31),
+        currency="USD",
+        source_system="acp_enterprise",
+        source_type="payroll_run",
+        source_identity=f"payroll_run:{run_id}:{source_event_id}",
+        source_digest="1" * 64,
+        version=4,
+        posted_at=posted_at,
+    )
+    approval = SimpleNamespace(
+        company_id=COMPANY_ID,
+        journal_id=journal_id,
+        approval_type="journal",
+        evidence_digest="2" * 64,
     )
     rows = [
         SimpleNamespace(all=lambda: [pay_period]),
@@ -726,10 +758,13 @@ async def test_payroll_close_requires_terminal_run_and_posted_accrual() -> None:
     ]
     session = AsyncMock()
     session.scalars.side_effect = rows
-    session.scalar.side_effect = [close, posting]
+    session.scalar.side_effect = [close, None]
+    session.execute.return_value = SimpleNamespace(
+        one_or_none=lambda: (posting, journal, approval)
+    )
     context = SimpleNamespace(company=SimpleNamespace(id=COMPANY_ID))
     period = SimpleNamespace(
-        id=UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"),
+        id=period_id,
         start_date=date(2026, 5, 1),
         end_date=date(2026, 5, 31),
     )
@@ -742,6 +777,181 @@ async def test_payroll_close_requires_terminal_run_and_posted_accrual() -> None:
 
     assert state == "READY"
     assert reference is not None and reference.startswith("payroll-close:")
+
+    posting.lifecycle = "superseded"
+    session.scalars.side_effect = [
+        SimpleNamespace(all=lambda: [pay_period]),
+        SimpleNamespace(all=lambda: [run]),
+    ]
+    session.scalar.side_effect = [close]
+
+    state, reference = await NativePayrollCloseEvidenceProvider().readiness(
+        session,
+        context=context,  # type: ignore[arg-type]
+        period=period,  # type: ignore[arg-type]
+    )
+
+    assert state == "NOT_READY"
+    assert reference == f"payroll-run:{run_id}:posting-not-current"
+
+
+@pytest.mark.asyncio
+async def test_payroll_close_rejects_posted_journal_reversal() -> None:
+    pay_period_id = UUID("88888888-8888-4888-8888-888888888888")
+    run_id = UUID("99999999-9999-4999-8999-999999999999")
+    period_id = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+    journal_id = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    reversal_id = UUID("dddddddd-dddd-4ddd-8ddd-dddddddddddd")
+    source_event_id = UUID("cccccccc-cccc-4ccc-8ccc-cccccccccccc")
+    posted_at = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    pay_period = SimpleNamespace(id=pay_period_id, period_end=date(2026, 5, 31))
+    run = SimpleNamespace(id=run_id, run_digest="e" * 64)
+    close = SimpleNamespace(prior_run_digest="e" * 64, close_digest="f" * 64)
+    posting = SimpleNamespace(
+        lifecycle="posted",
+        posted_at=posted_at,
+        fact_digest="1" * 64,
+        source_digest="2" * 64,
+        source_type="payroll_run",
+        source_id=run_id,
+        source_event_id=source_event_id,
+        currency="USD",
+        journal_id=journal_id,
+        journal_version=4,
+    )
+    journal = SimpleNamespace(
+        id=journal_id,
+        company_id=COMPANY_ID,
+        period_id=period_id,
+        status="posted",
+        effective_date=date(2026, 5, 31),
+        currency="USD",
+        source_system="acp_enterprise",
+        source_type="payroll_run",
+        source_identity=f"payroll_run:{run_id}:{source_event_id}",
+        source_digest="1" * 64,
+        version=4,
+        posted_at=posted_at,
+    )
+    approval = SimpleNamespace(
+        company_id=COMPANY_ID,
+        journal_id=journal_id,
+        approval_type="journal",
+        evidence_digest="2" * 64,
+    )
+    session = AsyncMock()
+    session.scalars.side_effect = [
+        SimpleNamespace(all=lambda: [pay_period]),
+        SimpleNamespace(all=lambda: [run]),
+    ]
+    session.scalar.side_effect = [close, reversal_id]
+    session.execute.return_value = SimpleNamespace(
+        one_or_none=lambda: (posting, journal, approval)
+    )
+    context = SimpleNamespace(company=SimpleNamespace(id=COMPANY_ID))
+    period = SimpleNamespace(
+        id=period_id,
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 5, 31),
+    )
+
+    state, reference = await NativePayrollCloseEvidenceProvider().readiness(
+        session,
+        context=context,  # type: ignore[arg-type]
+        period=period,  # type: ignore[arg-type]
+    )
+
+    assert state == "NOT_READY"
+    assert reference == f"payroll-run:{run_id}:journal-reversed"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("journal_change", "approval_change"),
+    [
+        ({"source_digest": "3" * 64}, {}),
+        ({"period_id": UUID("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")}, {}),
+        ({}, {"evidence_digest": "4" * 64}),
+    ],
+)
+async def test_payroll_close_rejects_mismatched_journal_evidence(
+    journal_change: dict[str, object], approval_change: dict[str, object]
+) -> None:
+    pay_period_id = UUID("88888888-8888-4888-8888-888888888888")
+    run_id = UUID("99999999-9999-4999-8999-999999999999")
+    period_id = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
+    journal_id = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
+    source_event_id = UUID("cccccccc-cccc-4ccc-8ccc-cccccccccccc")
+    posted_at = datetime(2026, 6, 1, 12, 0, tzinfo=timezone.utc)
+    posting = SimpleNamespace(
+        lifecycle="posted",
+        posted_at=posted_at,
+        fact_digest="1" * 64,
+        source_digest="2" * 64,
+        source_type="payroll_run",
+        source_id=run_id,
+        source_event_id=source_event_id,
+        currency="USD",
+        journal_id=journal_id,
+        journal_version=4,
+    )
+    journal_values: dict[str, object] = {
+        "id": journal_id,
+        "company_id": COMPANY_ID,
+        "period_id": period_id,
+        "status": "posted",
+        "effective_date": date(2026, 5, 31),
+        "currency": "USD",
+        "source_system": "acp_enterprise",
+        "source_type": "payroll_run",
+        "source_identity": f"payroll_run:{run_id}:{source_event_id}",
+        "source_digest": "1" * 64,
+        "version": 4,
+        "posted_at": posted_at,
+    }
+    journal_values.update(journal_change)
+    approval_values: dict[str, object] = {
+        "company_id": COMPANY_ID,
+        "journal_id": journal_id,
+        "approval_type": "journal",
+        "evidence_digest": "2" * 64,
+    }
+    approval_values.update(approval_change)
+    session = AsyncMock()
+    session.scalars.side_effect = [
+        SimpleNamespace(
+            all=lambda: [
+                SimpleNamespace(id=pay_period_id, period_end=date(2026, 5, 31))
+            ]
+        ),
+        SimpleNamespace(all=lambda: [SimpleNamespace(id=run_id, run_digest="e" * 64)]),
+    ]
+    session.scalar.return_value = SimpleNamespace(
+        prior_run_digest="e" * 64, close_digest="f" * 64
+    )
+    session.execute.return_value = SimpleNamespace(
+        one_or_none=lambda: (
+            posting,
+            SimpleNamespace(**journal_values),
+            SimpleNamespace(**approval_values),
+        )
+    )
+    period = SimpleNamespace(
+        id=period_id,
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 5, 31),
+    )
+
+    state, reference = await NativePayrollCloseEvidenceProvider().readiness(
+        session,
+        context=SimpleNamespace(  # type: ignore[arg-type]
+            company=SimpleNamespace(id=COMPANY_ID)
+        ),
+        period=period,  # type: ignore[arg-type]
+    )
+
+    assert state == "CONFLICT"
+    assert reference == f"payroll-run:{run_id}:journal-evidence-conflict"
 
 
 def test_production_close_service_uses_native_fail_closed_adapters() -> None:
