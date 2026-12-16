@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   requireAccountingAuthorization,
+  requireAccountingWorkspaceChecks,
   requireAuthorizedRuntimeHealth,
   requireFixtureScope,
   requireFinancialReportEvidence,
+  requireGovernedAccountingRoles,
+  requireLogoutIsolation,
   requireRenderedLocation,
   requireRenderedEvidence,
   requireServingSha,
@@ -153,5 +156,62 @@ describe("real browser workflow evidence contract", () => {
       { label: "Trial Balance total debits", text: "USD 125.25", count: 1, visible: false },
       { label: "Trial Balance total credits", text: "USD 0.00", count: 1, visible: true },
     ], expected, "trial balance")).toThrow(/total debits/);
+  });
+
+  it("requires every governed accounting workspace exactly once in read-only mode", () => {
+    const checks = [
+      "/accounting/close",
+      "/accounting/exceptions",
+      "/accounting/ar-reconciliation",
+      "/accounting/ap-reconciliation",
+      "/accounting/source-posting",
+      "/accounting/audit",
+    ].map((path) => ({ path, read_only: true, mutation_enabled: false, expected: ["Heading", "Boundary"] }));
+    expect(requireAccountingWorkspaceChecks(checks)).toBe(true);
+    expect(() => requireAccountingWorkspaceChecks(checks.slice(1))).toThrow(/every governed route/);
+    expect(() => requireAccountingWorkspaceChecks([
+      ...checks.slice(0, -1),
+      { ...checks.at(-1), mutation_enabled: true },
+    ])).toThrow(/read-only contract/);
+    expect(() => requireAccountingWorkspaceChecks([
+      ...checks,
+      { ...checks[0] },
+    ])).toThrow(/every governed route/);
+  });
+
+  it("requires distinct preparer, approver, and poster authority for governed mutation campaigns", () => {
+    const roles = {
+      preparer: { actor_id: "preparer", permission_codes: ["COMPANY_ACCOUNTING_JOURNAL_PREPARE"] },
+      approver: { actor_id: "approver", permission_codes: ["COMPANY_ACCOUNTING_FINANCE_APPROVE"] },
+      poster: { actor_id: "poster", permission_codes: ["COMPANY_ACCOUNTING_JOURNAL_POST"] },
+    };
+    expect(requireGovernedAccountingRoles(roles)).toBe(true);
+    expect(() => requireGovernedAccountingRoles({
+      ...roles,
+      poster: { ...roles.poster, actor_id: "approver" },
+    })).toThrow(/must be distinct/);
+    expect(() => requireGovernedAccountingRoles({
+      ...roles,
+      approver: { ...roles.approver, permission_codes: [] },
+    })).toThrow(/approver authority/);
+  });
+
+  it("binds logout isolation and reauthentication to the fixture Company", () => {
+    const receipt = { company_id: "company-1" };
+    const observation = {
+      signed_out_path: "/login",
+      protected_financial_text_visible: false,
+      reauthenticated_company_id: "company-1",
+      reauthenticated_path: "/accounting",
+    };
+    expect(requireLogoutIsolation(observation, receipt)).toBe(true);
+    expect(() => requireLogoutIsolation({
+      ...observation,
+      protected_financial_text_visible: true,
+    }, receipt)).toThrow(/cache isolation/);
+    expect(() => requireLogoutIsolation({
+      ...observation,
+      reauthenticated_company_id: "company-2",
+    }, receipt)).toThrow(/persistence/);
   });
 });

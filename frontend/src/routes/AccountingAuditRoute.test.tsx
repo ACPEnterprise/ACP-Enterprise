@@ -78,4 +78,31 @@ describe("AccountingAuditRoute", () => {
     render(<AccountingAuditRoute />);
     expect(screen.getByText(/report permission is required/i)).toBeInTheDocument();
   });
+
+  it("never renders protected audit detail payloads or credentials", () => {
+    vi.mocked(useQuery).mockReturnValue({
+      data: {
+        entries: [{
+          ...entry,
+          details: {
+            protected_source_payload: "raw-qbo-payload-must-not-render",
+            access_token: "provider-token-must-not-render",
+            bank_account_number: "0000111122223333",
+          },
+        }],
+        evidence_digest: "d".repeat(64),
+        next_before_at: null,
+        next_before_id: null,
+      },
+      isLoading: false,
+      isError: false,
+    } as never);
+
+    render(<AccountingAuditRoute />);
+
+    expect(screen.queryByText(/raw-qbo-payload-must-not-render/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/provider-token-must-not-render/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/0000111122223333/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Protected source payloads and credentials are excluded/i)).toBeVisible();
+  });
 });

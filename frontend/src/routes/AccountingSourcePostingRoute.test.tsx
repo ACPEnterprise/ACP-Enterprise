@@ -48,6 +48,14 @@ describe("AccountingSourcePostingRoute", () => {
     expect(screen.getAllByRole("option", { name: /accounts_payable.disbursement_reversed/ }).length).toBeGreaterThan(0);
   });
 
+  it("fails closed without accounting read authority", () => {
+    permissions.clear();
+    render(<AccountingSourcePostingRoute />);
+    expect(screen.getByText(/Accounting read permission is required/i)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Create draft rule" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Prepare selected source fact" })).not.toBeInTheDocument();
+  });
+
   it("resets explicit confirmation whenever source authority changes", async () => {
     const user = userEvent.setup();
     render(<AccountingSourcePostingRoute />);
@@ -72,5 +80,50 @@ describe("AccountingSourcePostingRoute", () => {
     render(<AccountingSourcePostingRoute />);
     expect(screen.queryByRole("button", { name: "Create draft rule" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve exact rule" })).toBeInTheDocument();
+  });
+
+  it("clears exact-authority confirmation for every authority-field change", async () => {
+    const user = userEvent.setup();
+    render(<AccountingSourcePostingRoute />);
+    const confirmation = screen.getByLabelText(/verified this exact source ID/i);
+    const fields = [
+      screen.getByLabelText("Accounting period"),
+      screen.getByLabelText("Authoritative source ID"),
+      screen.getByLabelText("Authoritative source event ID"),
+    ];
+
+    for (const [index, field] of fields.entries()) {
+      await user.click(confirmation);
+      expect(confirmation).toBeChecked();
+      if (field instanceof HTMLSelectElement) await user.selectOptions(field, "period-1");
+      else await user.type(field, `authority-${index}`);
+      expect(confirmation).not.toBeChecked();
+    }
+
+    await user.click(confirmation);
+    await user.selectOptions(screen.getByLabelText("Source type"), "invoice_manual_payment");
+    expect(confirmation).not.toBeChecked();
+  });
+
+  it("keeps rule management and approval unavailable to a posting-only actor", () => {
+    vi.mocked(postingHooks.useSourcePostingRules).mockReturnValue(query([{
+      id: "rule-1", rule_version: "v1", lifecycle: "draft", source_type: "bill",
+      event_type: "accounts_payable.bill_approved", effective_start: "2026-12-01",
+      effective_end: null, currency: "USD", rule_digest: "a".repeat(64),
+    }]) as never);
+    vi.mocked(postingHooks.useSourcePostingMutations).mockReturnValue(mutations as never);
+
+    // This is intentionally exercised through the permission contract: a finance
+    // approver does not inherit journal-post authority.
+    permissions = new Set(["COMPANY_ACCOUNTING_READ", "COMPANY_ACCOUNTING_FINANCE_APPROVE"]);
+    const { unmount } = render(<AccountingSourcePostingRoute />);
+    expect(screen.queryByRole("button", { name: "Post journal and record receipt" })).not.toBeInTheDocument();
+    unmount();
+
+    permissions = new Set(["COMPANY_ACCOUNTING_READ", "COMPANY_ACCOUNTING_JOURNAL_POST"]);
+    render(<AccountingSourcePostingRoute />);
+    expect(screen.queryByRole("button", { name: "Create draft rule" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve source journal" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Approve exact rule" })).not.toBeInTheDocument();
   });
 });

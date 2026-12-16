@@ -120,3 +120,70 @@ export function requireRenderedLocation(actual, requestedPath, baseUrl, context)
   }
   return actual;
 }
+
+const ACCOUNTING_WORKSPACE_PATHS = Object.freeze([
+  "/accounting/close",
+  "/accounting/exceptions",
+  "/accounting/ar-reconciliation",
+  "/accounting/ap-reconciliation",
+  "/accounting/source-posting",
+  "/accounting/audit",
+]);
+
+export function requireAccountingWorkspaceChecks(checks) {
+  if (!Array.isArray(checks) || checks.length !== ACCOUNTING_WORKSPACE_PATHS.length) {
+    throw new Error("accounting workspace contract must cover every governed route");
+  }
+  for (const path of ACCOUNTING_WORKSPACE_PATHS) {
+    const matches = checks.filter((check) => check?.path === path);
+    const check = matches[0];
+    if (
+      matches.length !== 1
+      || check?.read_only !== true
+      || check?.mutation_enabled !== false
+      || !Array.isArray(check?.expected)
+      || check.expected.length < 2
+      || check.expected.some((value) => typeof value !== "string" || value.length === 0)
+    ) {
+      throw new Error(`accounting workspace read-only contract is invalid for ${path}`);
+    }
+  }
+  return true;
+}
+
+export function requireGovernedAccountingRoles(roles) {
+  const required = {
+    preparer: "COMPANY_ACCOUNTING_JOURNAL_PREPARE",
+    approver: "COMPANY_ACCOUNTING_FINANCE_APPROVE",
+    poster: "COMPANY_ACCOUNTING_JOURNAL_POST",
+  };
+  const actorIds = [];
+  for (const [role, permission] of Object.entries(required)) {
+    const actor = roles?.[role];
+    if (
+      typeof actor?.actor_id !== "string"
+      || actor.actor_id.length === 0
+      || !Array.isArray(actor.permission_codes)
+      || !actor.permission_codes.includes(permission)
+    ) {
+      throw new Error(`governed accounting ${role} authority is unavailable`);
+    }
+    actorIds.push(actor.actor_id);
+  }
+  if (new Set(actorIds).size !== actorIds.length) {
+    throw new Error("governed accounting actors must be distinct");
+  }
+  return true;
+}
+
+export function requireLogoutIsolation(observation, receipt) {
+  if (
+    observation?.signed_out_path !== "/login"
+    || observation?.protected_financial_text_visible !== false
+    || observation?.reauthenticated_company_id !== receipt?.company_id
+    || observation?.reauthenticated_path !== "/accounting"
+  ) {
+    throw new Error("accounting logout/login persistence and cache isolation failed");
+  }
+  return true;
+}

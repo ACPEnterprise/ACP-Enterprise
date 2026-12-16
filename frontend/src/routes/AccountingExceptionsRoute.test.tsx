@@ -80,4 +80,55 @@ describe("AccountingExceptionsRoute", () => {
     render(<AccountingExceptionsRoute />);
     expect(screen.getByText(/not authorized to inspect accounting evidence/i)).toBeInTheDocument();
   });
+
+  it("separates recommendation authority from terminal finance disposition", async () => {
+    const user = userEvent.setup();
+    permissions = new Set(["COMPANY_ACCOUNTING_READ", "COMPANY_ACCOUNTING_FINANCE_APPROVE"]);
+    render(<AccountingExceptionsRoute />);
+
+    expect(screen.queryByRole("button", { name: "Record recommendation" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Source-backed rationale"), "Hold the affected source identity only.");
+    await user.click(screen.getByRole("button", { name: "Approve resolution" }));
+
+    expect(resolve).toHaveBeenCalledWith(expect.objectContaining({
+      id: "exception-1",
+      expectedVersion: 1,
+      disposition: "resolved",
+      resolution: "Hold the affected source identity only.",
+    }));
+    expect(recommend).not.toHaveBeenCalled();
+  });
+
+  it("fails closed on stale-version rejection and does not imply resolution", async () => {
+    const user = userEvent.setup();
+    permissions = new Set(["COMPANY_ACCOUNTING_READ", "COMPANY_ACCOUNTING_FINANCE_APPROVE"]);
+    resolve.mockRejectedValueOnce(new Error("stale version"));
+    render(<AccountingExceptionsRoute />);
+
+    await user.type(screen.getByLabelText("Source-backed rationale"), "Reviewed against exact source evidence.");
+    await user.click(screen.getByRole("button", { name: "Approve resolution" }));
+
+    expect(await screen.findByText(/changed or the action was rejected/i)).toBeVisible();
+    expect(screen.getByLabelText("Source-backed rationale")).toHaveValue("Reviewed against exact source evidence.");
+    expect(screen.queryByText(/Approved disposition/i)).not.toBeInTheDocument();
+  });
+
+  it("does not render unapproved protected source payload fields", () => {
+    vi.mocked(hooks.useAccountingIntelligenceEvidence).mockReturnValue(query({
+      contract: "twelvehats.accounting-intelligence-evidence.v1",
+      company_id: "company-1",
+      populations: [population],
+      exceptions: [{ ...exception, protected_source_payload: "raw-source-must-not-render" }],
+      open_exception_count: 1,
+      blocking_exception_count: 0,
+      restrictions_are_bounded: true,
+      limitations: ["recommendations are not accounting adjustments"],
+    }) as never);
+    vi.mocked(hooks.useAccountingOperationalExceptions).mockReturnValue(query([
+      { ...exception, protected_source_payload: "raw-source-must-not-render" },
+    ]) as never);
+
+    render(<AccountingExceptionsRoute />);
+    expect(screen.queryByText(/raw-source-must-not-render/i)).not.toBeInTheDocument();
+  });
 });

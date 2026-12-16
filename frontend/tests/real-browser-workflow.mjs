@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
-import { requireAccountingAuthorization, requireAuthorizedRuntimeHealth, requireFinancialReportEvidence, requireFixtureScope, requireRenderedEvidence, requireRenderedLocation, requireServingSha } from "./real-browser-workflow-contract.mjs";
+import { requireAccountingAuthorization, requireAccountingWorkspaceChecks, requireAuthorizedRuntimeHealth, requireFinancialReportEvidence, requireFixtureScope, requireGovernedAccountingRoles, requireLogoutIsolation, requireRenderedEvidence, requireRenderedLocation, requireServingSha } from "./real-browser-workflow-contract.mjs";
 
 const [baseUrl, credentialPath, receiptPath, outputPath, phase = "initial"] = process.argv.slice(2);
 if (!baseUrl || !credentialPath || !receiptPath || !outputPath) {
@@ -28,6 +28,9 @@ if (!healthResponse.ok) {
 const runtimeHealth = requireAuthorizedRuntimeHealth(await healthResponse.json(), servingSha, receipt.runtime_identity);
 if (process.env.ACCOUNTING_ACCEPTANCE === "true") {
   requireAccountingAuthorization(credentials, receipt, runtimeHealth, servingSha);
+  if (process.env.ACCOUNTING_GOVERNED_MUTATION_ACCEPTANCE === "true") {
+    requireGovernedAccountingRoles(receipt.accounting_acceptance_roles);
+  }
 }
 const financialReportEvidence = process.env.ACCOUNTING_ACCEPTANCE === "true"
   ? requireFinancialReportEvidence(receipt)
@@ -208,6 +211,54 @@ try {
         expected: ["Accounts Payable", "Bill review queue", "Enter vendor bill", "Apply vendor credit", "Record settlement evidence", "AP is fail-closed", receipt.accounts_payable.bill_number],
       },
       {
+        name: "accounting-close",
+        path: "/accounting/close",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Accountant close workspace", "Opening package controls", "Payroll accounting review", "Real cutover evidence remains incomplete"],
+        read_only: true,
+        mutation_enabled: false,
+      },
+      {
+        name: "accounting-exceptions",
+        path: "/accounting/exceptions",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Accounting source exceptions", "Current populations", "Exception register", "Governed limitations"],
+        read_only: true,
+        mutation_enabled: false,
+      },
+      {
+        name: "accounting-ar-reconciliation",
+        path: "/accounting/ar-reconciliation",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Native A/R reconciliation", "Native A/R subledger", "Posted GL control", "Historical source boundary"],
+        read_only: true,
+        mutation_enabled: false,
+      },
+      {
+        name: "accounting-ap-reconciliation",
+        path: "/accounting/ap-reconciliation",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Native A/P reconciliation", "Native A/P subledger", "Posted GL control", "No external payment action"],
+        read_only: true,
+        mutation_enabled: false,
+      },
+      {
+        name: "accounting-source-posting",
+        path: "/accounting/source-posting",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Governed source posting", "Approved source rule authority", "Explicit authoritative source posting", "No automatic posting occurs"],
+        read_only: true,
+        mutation_enabled: false,
+      },
+      {
+        name: "accounting-audit",
+        path: "/accounting/audit",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Accounting audit and source drill-through", "Read-only native journal", "Export bounded JSON manifest"],
+        read_only: true,
+        mutation_enabled: false,
+      },
+      {
         name: "banking",
         path: "/accounting/banking",
         viewport: { width: 1440, height: 1000 },
@@ -290,6 +341,9 @@ try {
       { name: "estimates", path: "/estimates", viewport: { width: 1440, height: 1000 }, expected: ["Estimates"] },
       { name: "invoices", path: "/invoices", viewport: { width: 1440, height: 1000 }, expected: ["Invoices"] },
     ];
+  if (process.env.ACCOUNTING_ACCEPTANCE === "true") {
+    requireAccountingWorkspaceChecks(checks.filter((check) => check.read_only));
+  }
   const results = [];
   const artifacts = [];
   const payrollEntryPoints = [];
@@ -424,6 +478,51 @@ try {
     artifacts.push(await screenshot(`${phase}-${check.name}`));
     results.push({ name: check.name, requested_path: check.path, rendered_path: renderedLocation, expected_text: check.expected, text_length: body.length, status: "PASS" });
   }
+  let authenticationPersistence = null;
+  if (process.env.ACCOUNTING_ACCEPTANCE === "true") {
+    await evaluate(`(() => {
+      const button = [...document.querySelectorAll('button')]
+        .find((candidate) => candidate.getAttribute('aria-label') === 'Sign out');
+      if (!button) throw new Error('Sign out control is unavailable');
+      button.click();
+    })()`);
+    await eventually(async () => {
+      const path = await evaluate("location.pathname");
+      if (path !== "/login") throw new Error("accounting sign out has not completed");
+      return path;
+    });
+    const protectedFinancialTextVisible = await evaluate(`document.body.innerText.includes(${JSON.stringify(financialReportEvidence.accountName)})`);
+    await evaluate(`sessionStorage.setItem('acp.auth.active-company', ${JSON.stringify(receipt.company_id)})`);
+    await evaluate(`(() => {
+      const set = (selector, value) => {
+        const element = document.querySelector(selector);
+        const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+        setter.call(element, value);
+        element.dispatchEvent(new Event('input', { bubbles: true }));
+      };
+      set('#login-email', ${JSON.stringify(credentials.email)});
+      set('#login-password', ${JSON.stringify(credentials.password)});
+      document.querySelector('form').requestSubmit();
+    })()`);
+    await eventually(async () => {
+      const path = await evaluate("location.pathname");
+      if (path === "/login") throw new Error("accounting reauthentication has not completed");
+      return path;
+    });
+    await navigate("/accounting");
+    await eventually(async () => {
+      const body = await evaluate("document.body.innerText");
+      if (!body.includes("Accounting command center")) throw new Error("Accounting did not persist after reauthentication");
+      return body;
+    });
+    authenticationPersistence = {
+      signed_out_path: "/login",
+      protected_financial_text_visible: protectedFinancialTextVisible,
+      reauthenticated_company_id: await evaluate("sessionStorage.getItem('acp.auth.active-company')"),
+      reauthenticated_path: await evaluate("location.pathname"),
+    };
+    requireLogoutIsolation(authenticationPersistence, receipt);
+  }
   const output = {
     schema: "twelvehats.om2b.real-browser-workflow.v1",
     phase,
@@ -443,6 +542,9 @@ try {
     authenticated: true,
     results,
     payroll_entry_points: payrollEntryPoints,
+    accounting_workspace_mode: process.env.ACCOUNTING_ACCEPTANCE === "true" ? "READ_ONLY" : null,
+    governed_mutation_mode: process.env.ACCOUNTING_GOVERNED_MUTATION_ACCEPTANCE === "true",
+    authentication_persistence: authenticationPersistence,
     artifacts,
     all_county_operational_acceptance: false,
   };
