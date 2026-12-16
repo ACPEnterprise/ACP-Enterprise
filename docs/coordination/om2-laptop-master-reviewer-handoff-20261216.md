@@ -24,6 +24,16 @@ are committed, independently reproduced, and incorporated into an exact
 candidate. The earlier 9/1 and 17-test results prove positive-path compatibility
 only and are not acceptance evidence.
 
+The coordination worktree now contains fail-closed corrections for those cases,
+including the reviewer's second-round whitespace-digest, duplicate-packet,
+multi-statement currency, sub-cent, and excess-unapplied controls. The integrated
+local broader result is 49 passed / 1 explicit custody skip and every supplied
+negative probe rejected or preserved the source evidence as intended. The
+independent reviewer matched the corrected module hashes and passed 38 focused
+tests plus the missing-parent and whitespace controls against diff digest
+`e7bf46216b849057973ad988826dd516291b126859a71499c702bac88610f641`.
+Exact committed-SHA reproduction remains required.
+
 ## Laptop Master protected accounting campaign
 
 The first and only heavyweight campaign is the existing protected-host
@@ -116,9 +126,11 @@ pytest -q -rs \
 ```
 
 Initial coordinator positive-path results were 9 passed / 1 custody skip and 17
-passed, respectively. Those results are superseded for acceptance by the
-negative-control findings above. Reviewer acceptance additionally requires the
-new negative controls, protected receipt digest
+passed, respectively. The correction successor adds a local 49-pass / 1 custody
+skip run and direct replay of the supplied negative controls; independent
+worktree review passed 38 focused tests and the final synthetic graph controls.
+Reviewer acceptance still requires reproduction against the exact committed SHA,
+protected receipt digest
 verification, candidate-bound authenticated browser workflows for historical
 customer detail, native accounting reports, and offline banking history, plus
 permission and cross-tenant negative tests. A local or synthetic pass is not
@@ -132,7 +144,7 @@ duplicate, transfer, and tenant-isolation checks. Plaid or Chase activation, ban
 credentials, automatic postings, transfers, withdrawals, and payments remain
 outside this handoff.
 
-## Evidence digests at coordinator SHA `dbe8c758`
+## Superseded evidence digests at coordinator SHA `dbe8c758`
 
 - execution queue:
   `25ed376fa7d010811ffa6b33c5f7eb9f3c31baf50d67b62b74bd4e060b2752ca`
@@ -141,5 +153,8 @@ outside this handoff.
 - qualification receipt:
   `f20a2f322236526e13f0fd619523bd1f52dcc5f1b1c8448a1a1c818839cb569b`
 
-These digests identify the current coordination packet; Laptop Master must
-generate new candidate-bound digests after any authorized composition.
+These digests identify the earlier positive-path coordination packet and are
+retained for provenance only. They are not the digests of the correction
+successor. A new exact-SHA manifest must be generated after the correction commit;
+Laptop Master must generate new candidate-bound digests after any authorized
+composition.

@@ -42,12 +42,34 @@
     "banking provider activation",
     "credential transfer or exposure"
   ],
-  "open_internal_corrections": [
-    "HCP recovery must fail closed for invalid evidence digests, missing or duplicate native targets, duplicate source keys and dependency cycles",
-    "HCP media plans must validate content digests and bind byte counts into reconciliation identity",
-    "QBO accountant decisions must reject duplicate payment identities, missing amounts/currencies and empty invoice links",
-    "bank statement imports must preserve or reject source currency explicitly and canonicalize equivalent numeric CSV values"
-  ],
+  "internal_correction_gate": {
+    "state": "LOCAL_PASS_AWAITING_EXACT_SHA_INDEPENDENT_REVIEW",
+    "local_result": "49 passed and 1 custody skip locally; independent reviewer matched module hashes and passed 38 focused tests plus missing-parent and whitespace negative controls against diff e7bf46216b849057973ad988826dd516291b126859a71499c702bac88610f641",
+    "corrections": [
+      "HCP recovery fails closed for malformed or blank evidence digests, missing or duplicate native targets, duplicate source keys, incomplete graphs and dependency cycles",
+      "HCP media plans validate content digests and bind item and aggregate byte controls into reconciliation identity",
+      "QBO accountant decisions reject duplicate payment identities, missing or invalid amounts/currencies, sub-cent ambiguity, impossible unapplied totals and empty invoice links",
+      "bank statement imports preserve currency per OFX statement section and canonicalize equivalent numeric CSV values"
+    ]
+  },
+  "observed_hcp_reviewer_controls": {
+    "state": "SANITIZED_AGGREGATE_OBSERVATION_NOT_PROTECTED_ACCEPTANCE",
+    "reviewer_receipt_sha256": "d8813f0e06a7c43e4c2e8b623bb7537570568831bd3e9e45016e8d82f99a2984",
+    "relations_log_sha256": "d7ee2e7744f531e5c5c1fb4a5a491384209e2d41504ef1c4df6f22528728f2c0",
+    "source_comparison_log_sha256": "90d50de1c9be059b11e5a29aa0ea1d9c6271d5088e45e24717dbd6a4b013707b",
+    "source_manifests": {
+      "sealed": "f77e3e09457efcbf6d42137be1af43be6ad0adbea8eab2c12ca320730fd96901",
+      "later_acquisition": "a8d7c94592e52470a288b9b30c865b2b2c112090a40b489930e937654a15d8cd"
+    },
+    "controls_requiring_record_level_disposition": [
+      "43 of 43 unlisted customer identities have sealed detail overlap but are not thereby admitted or crosswalked",
+      "40 distinct job parent customer IDs and 7 distinct estimate parent customer IDs are outside the listed customer population",
+      "302 current jobs and 46 current estimates lack address identity",
+      "154 current invoices reference 153 distinct job IDs outside the listed job population",
+      "18 current refunds lack provider ID",
+      "appointment acquisition contains 3,030 successful parents, 908 initial HTTP 400 null responses and 12 retry-exhausted HTTP 400 null responses yielding 3,219 records from 3,950 targets"
+    ]
+  },
   "queue": [
     {
       "sequence": 1,
@@ -57,7 +79,7 @@
       "status": "WAITING_PROTECTED_CUSTODY",
       "candidate": "a6b14e7c1d95f8ddd6e0f49d2169410bf1988c70",
       "dependencies": [
-        "open internal accounting decision-register corrections closed and independently reproduced",
+        "internal accounting decision-register corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "Laptop Master protected-host isolated recovery database",
         "digest-verified 20,748-record QBO evidence mount",
         "exact company and realm binding"
@@ -78,7 +100,7 @@
       "status": "WAITING_PROTECTED_EVIDENCE",
       "candidate": "628ab1aa8ca0d382ff0298f5393d857462b40c3b",
       "dependencies": [
-        "open internal HCP identity fail-closed corrections closed and independently reproduced",
+        "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "sanitized hcp-update-runtime-successor-inventory/v1 for 417 bindings",
         "record-level identity sets for 5,464 owner, 5,253 sealed, 5,381 acquisition and 635 restored customers",
         "historical 5,524 customer aggregate retained as UNVERIFIED_AGGREGATE until record-level evidence exists"
@@ -106,7 +128,7 @@
         "6b629e4c3fdd7bf9e47671b93271f8fdac7c2e1a"
       ],
       "dependencies": [
-        "open internal HCP media fail-closed corrections closed and independently reproduced",
+        "internal HCP media fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "621-reference / 3,088,372,246-byte attachment manifest and authorized media custody receipt",
         "provider evidence for 920 appointment HTTP 400 responses"
       ],
@@ -128,7 +150,7 @@
       "status": "WAITING_ACCOUNTANT_DECISIONS",
       "candidate": "a6b14e7c1d95f8ddd6e0f49d2169410bf1988c70",
       "dependencies": [
-        "open internal accountant-register fail-closed corrections closed and independently reproduced",
+        "internal accountant-register fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "record-level decisions for the $100,801.91 A/R bridge",
         "record-level decisions for 73 unlinked payments totaling $85,414.91"
       ],
@@ -146,7 +168,7 @@
       "status": "READY_AFTER_ACCOUNTING_BASELINE",
       "candidate": "9b28900c1ed89ae3be7a92a1b4d6c3cc62bc1b9f",
       "dependencies": [
-        "open internal bank currency and stable-identity corrections closed and independently reproduced",
+        "internal bank currency and stable-identity corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "accounting reconciliation baseline and approved synthetic or sanitized statements"
       ],
       "acceptance": [
