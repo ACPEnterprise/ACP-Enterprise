@@ -34,6 +34,10 @@ PRINCIPAL_CUSTODY_VOLUME="${PROJECT}-principal-custody"
 
 cleanup() {
   set +e
+  if [[ "${ACCEPTANCE_PRESERVE_RUNTIME:-false}" == "true" ]]; then
+    echo "acceptance runtime preserved: project=$PROJECT work_dir=$WORK_DIR" >&2
+    return
+  fi
   docker compose --project-name "$PROJECT" "${COMPOSE_FILES[@]}" --env-file "$ENV_FILE" down --volumes --remove-orphans >/dev/null 2>&1
   docker volume rm "$SMOKE_CUSTODY_VOLUME" "$PRINCIPAL_CUSTODY_VOLUME" >/dev/null 2>&1 || true
   rm -rf "$WORK_DIR"

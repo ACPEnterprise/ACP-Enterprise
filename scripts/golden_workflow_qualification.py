@@ -411,6 +411,47 @@ def _log_tail(path: Path, limit: int = 24) -> str:
     return " | ".join(lines[-limit:])[-12000:]
 
 
+def _resume_scenario_receipt(
+    path: Path, *, candidate_sha: str, scenario: Scenario,
+) -> dict[str, Any] | None:
+    """Reuse only a complete, candidate-bound rendered PASS receipt.
+
+    Resume is deliberately fail-closed. A partial directory, a different
+    candidate, a changed source receipt, or a missing child artifact causes
+    the scenario to execute again instead of receiving credit.
+    """
+    if not path.is_file():
+        return None
+    try:
+        receipt = _read_json(path)
+    except QualificationFailure:
+        return None
+    if (
+        receipt.get("status") != "PASS"
+        or receipt.get("candidate_sha") != candidate_sha
+        or receipt.get("manifest_id") != scenario.manifest_id
+        or receipt.get("materiality_id") != scenario.materiality_id
+        or receipt.get("rendered_ui_verified") is not True
+    ):
+        return None
+    for reference_field, digest_field in (
+        ("application_api_receipt", "application_api_receipt_sha256"),
+        ("rendered_browser_receipt", "rendered_browser_receipt_sha256"),
+    ):
+        reference = receipt.get(reference_field)
+        digest = receipt.get(digest_field)
+        if not isinstance(reference, str) or not isinstance(digest, str):
+            return None
+        referenced_path = Path(reference)
+        if not referenced_path.is_file() or _sha256(referenced_path) != digest:
+            return None
+    return {
+        key: value
+        for key, value in receipt.items()
+        if key not in {"schema", "receipt_type", "created_at", "candidate_sha"}
+    }
+
+
 def _scenario_environment(base: dict[str, str], scenario: Scenario) -> dict[str, str]:
     env = dict(base)
     env["GOLDEN_SCENARIO_ID"] = scenario.manifest_id
@@ -422,7 +463,7 @@ def _scenario_environment(base: dict[str, str], scenario: Scenario) -> dict[str,
 def run_harness(
     *, manifest_path: Path, credentials: Path, output_dir: Path, repo_root: Path,
     python_executable: str = sys.executable, node_executable: str = "node",
-    composite_customer_path: bool = False,
+    composite_customer_path: bool = False, resume: bool = False,
 ) -> int:
     manifest = load_manifest(manifest_path)
     _read_json(credentials)
@@ -436,6 +477,15 @@ def run_harness(
         scenario_dir = output_dir / "scenarios" / scenario.manifest_id
         scenario_dir.mkdir(parents=True, exist_ok=True)
         scenario_dir.chmod(0o700)
+        if resume:
+            resumed = _resume_scenario_receipt(
+                scenario_dir / "qualification-receipt.json",
+                candidate_sha=manifest.candidate_sha,
+                scenario=scenario,
+            )
+            if resumed is not None:
+                scenario_results.append(resumed)
+                continue
         api_receipt = scenario_dir / "application-api-receipt.json"
         golden_receipt = scenario_dir / "golden-api-receipt.json"
         technician_credentials = scenario_dir / "technician-credentials.json"
@@ -652,13 +702,18 @@ def main() -> int:
         action="store_true",
         help="Run rendered CSR/customer/location/booking/dispatch before the existing technician/revenue browser flow",
     )
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Reuse only verified PASS scenario receipts from the same manifest and candidate",
+    )
     args = parser.parse_args()
     try:
         return run_harness(
             manifest_path=args.manifest, credentials=args.credentials,
             output_dir=args.output_dir, repo_root=args.repo_root,
             python_executable=args.python_executable, node_executable=args.node_executable,
-            composite_customer_path=args.composite_customer_path,
+            composite_customer_path=args.composite_customer_path, resume=args.resume,
         )
     except QualificationFailure as error:
         print(f"golden workflow qualification failed closed: {error}", file=sys.stderr)
