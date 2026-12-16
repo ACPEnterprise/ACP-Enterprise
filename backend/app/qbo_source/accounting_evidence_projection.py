@@ -9,8 +9,9 @@ from typing import Literal
 
 from .bounded_evidence import (
     BoundedEvidenceError,
+    authoritative_transaction_date,
     latest_bounded_evidence,
-    load_bounded_raw_rows,
+    load_bounded_verified_rows,
 )
 from .errors import QboEvidenceProjectionError
 from .manual_archive import manual_archive_available, project_manual_archive
@@ -97,7 +98,7 @@ def project_latest_qbo_workspace(
         raise QboEvidenceProjectionError("non_production_snapshot_rejected")
     state = str(manifest.get("state"))
     try:
-        rows, truncated = load_bounded_raw_rows(
+        rows, truncated_families = load_bounded_verified_rows(
             run, maximum_per_family=_MAX_ROWS_PER_FAMILY
         )
     except BoundedEvidenceError as error:
@@ -115,14 +116,31 @@ def project_latest_qbo_workspace(
     }
     if state != "complete":
         limitations.add("source_acquisition_incomplete")
-    if truncated:
+    if truncated_families:
         limitations.add("response_family_limit_reached_2000")
     if authorization_marker is None:
         limitations.add("current_provider_authorization_unverified_historical_snapshot")
     accounts = [_account(row) for row in rows.get("account", [])]
     invoices = [_invoice(row) for row in rows.get("invoice", [])]
+    unknown_balance_invoices = [
+        invoice
+        for invoice in invoices
+        if not _available_amount(invoice.get("open_balance"))
+    ]
+    irregular_balance_invoices = [
+        invoice
+        for invoice in invoices
+        if invoice.get("balance_disposition") == "held_negative_source_balance"
+    ]
+    if unknown_balance_invoices:
+        limitations.add("invoice_balance_evidence_incomplete")
+    if irregular_balance_invoices:
+        limitations.add("negative_invoice_balance_held")
     open_invoices = [
         invoice for invoice in invoices if _positive_amount(invoice.get("open_balance"))
+    ]
+    closed_invoices = [
+        invoice for invoice in invoices if _zero_amount(invoice.get("open_balance"))
     ]
     payments = [_payment(row) for row in rows.get("payment", [])]
     vendors = [_vendor(row) for row in rows.get("vendor", [])]
@@ -140,11 +158,12 @@ def project_latest_qbo_workspace(
     if incompatible_report_date:
         limitations.add("incompatible_report_date_excluded")
     company_identity = _company_identity_sha256(snapshot, company)
+    projection_completeness = "partial" if truncated_families else state
     refresh_state = (
         "available"
-        if state == "complete" and authorization_marker is not None
+        if projection_completeness == "complete" and authorization_marker is not None
         else "partial"
-        if state == "partial" and authorization_marker is not None
+        if projection_completeness == "partial" and authorization_marker is not None
         else "stale"
     )
     source_as_of = _text(snapshot.get("accounting_date_cutoff"))
@@ -179,7 +198,7 @@ def project_latest_qbo_workspace(
             if authorization_marker is not None
             else "historical_snapshot"
         ),
-        "completeness": state,
+        "completeness": projection_completeness,
         "entity_counts": entity_counts,
         "page_counts": page_counts,
         "catalog_dispositions": catalog_dispositions,
@@ -191,10 +210,17 @@ def project_latest_qbo_workspace(
         "accounts": accounts,
         "invoices": invoices,
         "ar": {
-            "total_open": _sum_amounts(open_invoices, "open_balance"),
+            "total_open": (
+                _amount(None, None)
+                if unknown_balance_invoices
+                or irregular_balance_invoices
+                or "invoice" in truncated_families
+                else _sum_amounts(open_invoices, "open_balance")
+            ),
             "invoice_evidence_count": len(invoices),
             "open_invoice_count": len(open_invoices),
-            "closed_invoice_count": len(invoices) - len(open_invoices),
+            "closed_invoice_count": len(closed_invoices),
+            "irregular_invoice_count": len(irregular_balance_invoices),
             "current": _amount(None, None),
             "overdue": _amount(None, None),
         },
@@ -208,7 +234,7 @@ def project_latest_qbo_workspace(
             basis=basis,
             source_as_of=source_as_of,
             acquired_at=acquired_at,
-            completeness=state,
+            completeness=projection_completeness,
             refresh_state=refresh_state,
         ),
         "mutation_authority": "none",
@@ -367,15 +393,23 @@ def _account(row: Mapping[str, object]) -> dict[str, object]:
 
 def _invoice(row: Mapping[str, object]) -> dict[str, object]:
     currency = _currency(row)
+    open_balance = _amount(row.get("Balance"), currency)
+    if not _available_amount(open_balance):
+        balance_disposition = "unavailable_source_balance"
+    elif Decimal(str(open_balance["amount"])) < 0:
+        balance_disposition = "held_negative_source_balance"
+    else:
+        balance_disposition = "source_reported"
     return {
         "source_id": _required_id(row),
         "document_number": _text(row.get("DocNumber")),
         "customer_label": _ref_name(row.get("CustomerRef")),
-        "transaction_date": _text(row.get("TxnDate")),
+        "transaction_date": _project_transaction_date("invoice", row),
         "due_date": _text(row.get("DueDate")),
         "source_status": _source_status(row),
         "total": _amount(row.get("TotalAmt"), currency),
-        "open_balance": _amount(row.get("Balance"), currency),
+        "open_balance": open_balance,
+        "balance_disposition": balance_disposition,
     }
 
 
@@ -388,11 +422,26 @@ def _positive_amount(value: object) -> bool:
         return False
 
 
+def _zero_amount(value: object) -> bool:
+    if not _available_amount(value):
+        return False
+    assert isinstance(value, Mapping)
+    return Decimal(str(value["amount"])) == 0
+
+
+def _available_amount(value: object) -> bool:
+    return (
+        isinstance(value, Mapping)
+        and value.get("state") == "available"
+        and value.get("amount") is not None
+    )
+
+
 def _payment(row: Mapping[str, object]) -> dict[str, object]:
     links = _linked_transactions(row)
     return {
         "source_id": _required_id(row),
-        "transaction_date": _text(row.get("TxnDate")),
+        "transaction_date": _project_transaction_date("payment", row),
         "customer_label": _ref_name(row.get("CustomerRef")),
         "source_status": _source_status(row),
         "amount": _amount(row.get("TotalAmt"), _currency(row)),
@@ -416,12 +465,20 @@ def _bill(row: Mapping[str, object]) -> dict[str, object]:
         "source_id": _required_id(row),
         "document_number": _text(row.get("DocNumber")),
         "vendor_label": _ref_name(row.get("VendorRef")),
-        "transaction_date": _text(row.get("TxnDate")),
+        "transaction_date": _project_transaction_date("bill", row),
         "due_date": _text(row.get("DueDate")),
         "source_status": _source_status(row),
         "total": _amount(row.get("TotalAmt"), currency),
         "open_balance": _amount(row.get("Balance"), currency),
     }
+
+
+def _project_transaction_date(entity_kind: str, row: Mapping[str, object]) -> str:
+    try:
+        _, value = authoritative_transaction_date(entity_kind, row)
+    except BoundedEvidenceError as error:
+        raise QboEvidenceProjectionError(str(error)) from error
+    return value.isoformat()
 
 
 def _report_controls(
