@@ -19,6 +19,7 @@ const apMocks = vi.hoisted(() => ({
 
 vi.mock("../auth", () => ({
   useAuth: () => ({
+    user: { id: "owner-user" },
     activeCompany: {
       id: "company-1",
       default_branch_id: "branch-1",
@@ -26,6 +27,9 @@ vi.mock("../auth", () => ({
     },
   }),
   useHasPermission: (code: string) => permissions.has(code),
+}));
+vi.mock("../features/administration/hooks", () => ({
+  useMemberships: () => ({ isPending: false, isError: false, data: [] }),
 }));
 vi.mock("../hooks/useAccountingOperations", () => ({
   useAccountingAccounts: () => ({ isPending: false, isError: false, data: [] }),
@@ -88,6 +92,10 @@ vi.mock("../hooks/useAccountsPayable", () => ({
     createBill: { mutateAsync: vi.fn(), isPending: false },
     submitBill: { mutateAsync: apMocks.submitBill, isPending: false },
     approveBill: { mutateAsync: apMocks.approveBill, isPending: false },
+    createCredit: { mutateAsync: vi.fn(), isPending: false },
+    applyCredit: { mutateAsync: vi.fn(), isPending: false },
+    recordDisbursement: { mutateAsync: vi.fn(), isPending: false },
+    applyDisbursement: { mutateAsync: vi.fn(), isPending: false },
   }),
 }));
 vi.mock("../components/purchasing/ProcurementMatchWorkbench", () => ({
