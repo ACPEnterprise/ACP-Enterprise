@@ -3,13 +3,13 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "6cc60e01683d508a7387198720f90e58ade7b2e53ccf8cfcf5d81798b7ee201f",
+  "latest_om2_reviewer_receipt_sha256": "dbef496e2c43aeff4e3178ca7557865c436cf25b8c3a6860ba615d045a038f3a",
   "latest_reviewer_matrix": {
     "criteria": 58,
-    "failed_controls": 12,
-    "partial": 10,
-    "synthetic": 10,
-    "awaiting": 26,
+    "failed_controls": 9,
+    "partial": 11,
+    "synthetic": 13,
+    "awaiting": 25,
     "state": "NOT_COMPLETE_NO_PROTECTED_OR_AUTHENTICATED_ACCEPTANCE_CLAIM"
   },
   "controlling_plan": {
@@ -67,6 +67,8 @@
     "correction_commit": "f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e",
     "designated_om2b_successor": "d9ffc99d0aaa0ca019d3e2401a40e6acf1ef85f2",
     "designated_om2b_result": "70 focused banking backend tests passed with Ruff and diff checks; OM2 Reviewer independently passed 16 of 16 isolated BankingRoute tests at exact d9ffc99d including stale input, late result, account-switch and exact EUR book/statement display; authenticated browser acceptance remains pending",
+    "designated_qbo_successor": "c5ab021f5c619549abf437b093871da64fb55d31",
+    "designated_qbo_result": "67 focused envelope, accountant-register and projection tests passed in 3.90 seconds; Ruff and diff checks passed; exact independent replay remains pending",
     "local_result": "49 passed and 1 custody skip locally; OM2 Reviewer reproduced exact commit with 49 passed and 1 custody skip after matching module hashes and diff e7bf46216b849057973ad988826dd516291b126859a71499c702bac88610f641; Laptop Reviewer remains pending",
     "om2_reviewer_receipt_sha256": "1c3dd9da16f92999c508d8b2a7aedfbf5388c2896316c78d081eaae9288025d5",
     "corrections": [
