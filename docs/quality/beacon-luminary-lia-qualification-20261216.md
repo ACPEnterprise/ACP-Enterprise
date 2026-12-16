@@ -64,6 +64,10 @@ Passed:
 - Beacon and Luminary test directories excluding the PostgreSQL-backed
   evaluation-history file: `197 passed`;
 - Business Economics suite: `251 passed`;
+- Financial Reporting suite: `9 passed`;
+- Analytics suite: 6 fixture cases reached PostgreSQL setup and could not run
+  because the admitted environment has no `postgres` hostname; no assertion
+  failure occurred before that infrastructure boundary;
 - Dispatch suite: `28 passed`; 12 PostgreSQL-backed setup cases were not
   executable because the admitted environment has no `postgres` hostname;
   no assertion failure occurred in those cases;
