@@ -79,7 +79,10 @@ from app.payroll.tax_calculation import (
     PayrollTaxDeductionCalculationEngine,
     ProviderEnvironment,
 )
-from app.payroll.tax_finalization import PayrollTaxDeductionResultService
+from app.payroll.tax_finalization import (
+    PayrollTaxDeductionResultService,
+    TaxReviewDecision,
+)
 from app.platform.audit.service import AuditEntry, AuditService
 from app.platform.employees.models import Employee
 from app.platform.idempotency.models import MutationReceipt
@@ -998,6 +1001,21 @@ async def calculate_run(
                 context=context,
                 candidate=tax_candidate,
                 admission=tax_admission,
+                commit=False,
+            )
+            await tax_service.initiate_review(
+                session,
+                context=context,
+                result_id=persisted_tax.id,
+                reason_code="operator_calculate",
+                commit=False,
+            )
+            await tax_service.decide_review(
+                session,
+                context=context,
+                result_id=persisted_tax.id,
+                decision=TaxReviewDecision.ACCEPTED,
+                reason_code="operator_calculate",
                 commit=False,
             )
             member.gross_result_id = persisted_gross.id

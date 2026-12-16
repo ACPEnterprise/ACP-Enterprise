@@ -209,6 +209,7 @@ class PayrollTaxDeductionResultService:
         result_id: UUID,
         reason_code: str,
         safe_note: str | None = None,
+        commit: bool = True,
     ) -> PayrollTaxDeductionReviewRecord:
         self._require(context, PayrollPermission.TAX_RESULT_REVIEW)
         value = await self._locked_result(session, context, result_id)
@@ -229,7 +230,8 @@ class PayrollTaxDeductionResultService:
             EventType.PAYROLL_TAX_RESULT_REVIEW_INITIATED,
             "payroll.tax_result.review_initiated",
         )
-        await session.commit()
+        if commit:
+            await session.commit()
         return record
 
     async def decide_review(
@@ -241,6 +243,7 @@ class PayrollTaxDeductionResultService:
         decision: TaxReviewDecision,
         reason_code: str,
         safe_note: str | None = None,
+        commit: bool = True,
     ) -> PayrollTaxDeductionReviewRecord:
         self._require(context, PayrollPermission.TAX_RESULT_REVIEW)
         if decision not in {TaxReviewDecision.ACCEPTED, TaxReviewDecision.REJECTED}:
@@ -274,7 +277,8 @@ class PayrollTaxDeductionResultService:
             event,
             f"payroll.tax_result.review_{decision.value}",
         )
-        await session.commit()
+        if commit:
+            await session.commit()
         return record
 
     async def result(
