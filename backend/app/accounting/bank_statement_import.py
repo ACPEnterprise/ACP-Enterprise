@@ -102,6 +102,66 @@ def legacy_statement_source_digest(row: BankTransactionIngest) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
+def statement_source_digest(
+    row: BankTransactionIngest, *, account_identity: str | None = None
+) -> str:
+    """Recompute the immutable Chase statement-row digest from its semantics."""
+
+    if row.source_system != "chase_statement":
+        raise AccountingValidation("statement_source_system_invalid")
+    if row.source_version not in {"chase.statement.v2", "chase.statement.v3"}:
+        raise AccountingValidation("statement_source_version_invalid")
+    if row.source_version == "chase.statement.v3" and not account_identity:
+        raise AccountingValidation("statement_account_identity_required")
+    if row.source_version == "chase.statement.v2" and account_identity is not None:
+        raise AccountingValidation("statement_account_identity_unexpected")
+    signed_amount = row.amount if row.direction == "inflow" else -row.amount
+    fields = (
+        row.source_version,
+        row.external_transaction_id,
+        row.posted_date.isoformat(),
+        _canonical_amount(signed_amount),
+        row.currency,
+        row.description,
+        row.memo or "",
+    )
+    canonical = _canonical_fields(
+        *(fields + ((account_identity,) if account_identity is not None else ()))
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def statement_related_identity(row: BankTransactionIngest) -> str:
+    signed_amount = row.amount if row.direction == "inflow" else -row.amount
+    return hashlib.sha256(
+        "|".join(
+            (
+                row.posted_date.isoformat(),
+                _canonical_amount(signed_amount),
+                row.currency,
+                row.description,
+            )
+        ).encode()
+    ).hexdigest()
+
+
+def statement_v2_identity(row: BankTransactionIngest) -> str:
+    signed_amount = row.amount if row.direction == "inflow" else -row.amount
+    return hashlib.sha256(
+        _canonical_fields(
+            "chase.statement.identity.v2",
+            row.posted_date.isoformat(),
+            _canonical_amount(signed_amount),
+            row.currency,
+            row.description,
+        ).encode()
+    ).hexdigest()
+
+
+def statement_kind(description: str) -> str:
+    return _kind(description)
+
+
 def _transaction(
     *,
     identity: str,
@@ -115,6 +175,8 @@ def _transaction(
 ) -> BankTransactionIngest:
     if amount == 0:
         raise AccountingValidation("statement_zero_amount_invalid")
+    if len(description) > 500 or (memo is not None and len(memo) > 2000):
+        raise AccountingValidation("statement_row_text_unrepresentable")
     source_version = "chase.statement.v3" if account_identity else "chase.statement.v2"
     canonical_fields = (
         source_version,
@@ -140,8 +202,8 @@ def _transaction(
         currency=currency,
         direction="inflow" if amount > 0 else "outflow",
         kind=_kind(description),
-        description=description[:500],
-        memo=memo[:2000] if memo else None,
+        description=description,
+        memo=memo,
         group_key=(
             f"statement-account:{hashlib.sha256(account_identity.encode()).hexdigest()}"
             if account_identity
@@ -243,6 +305,13 @@ def _ofx_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionInges
         flags=re.IGNORECASE | re.DOTALL,
     )
     sections = statement_sections or [content]
+    section_account_identities = tuple(
+        _ofx_value(section, "ACCTID") for section in sections
+    )
+    if any(section_account_identities) and not all(section_account_identities):
+        raise AccountingValidation("statement_ofx_account_identity_missing")
+    if len({value for value in section_account_identities if value}) > 1:
+        raise AccountingValidation("statement_ofx_multiple_accounts")
     result = []
     row_index = 0
     account_identities: set[str] = set()
