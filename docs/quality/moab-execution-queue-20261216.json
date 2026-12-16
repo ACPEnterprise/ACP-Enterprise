@@ -7,7 +7,7 @@
     "mutable": false
   },
   "tooling_successor": {
-    "sha": "b387240188b3366ffd0c3586bd1cc7738c6dec1f",
+    "sha": "942c7a889ea5f118c631bfeff5be96c9aa5d7d4b",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -44,6 +44,23 @@
     "focused_regression": {
       "status": "PASS",
       "tests_passed": 13
+    },
+    "authenticated_browser_regression_after_teardown_correction": {
+      "status": "PASS",
+      "payroll_checks": 1,
+      "revenue_cycle_checks": 4,
+      "mobile_shell_checks": 24,
+      "mobile_screenshots": 3,
+      "outputs": [
+        "/tmp/payroll-browser-qualification-20261216-teardown.json",
+        "/tmp/revenue-cycle-browser-qualification-20261216-teardown.json",
+        "/tmp/mobile-navigation-qualification-20261216-teardown.json"
+      ],
+      "golden_workflow_recheck": {
+        "status": "FAIL_CLOSED",
+        "reason": "retained disposable fixture had already consumed its material reservation; RESERVATION_REQUIRED",
+        "not_counted_as_pass": true
+      }
     },
     "protected_smoke": {
       "status": "PASS_WITH_DECLARED_GAP",
