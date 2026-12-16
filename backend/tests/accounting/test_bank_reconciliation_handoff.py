@@ -29,6 +29,29 @@ def context(*, user_id=None, company_id=None):  # type: ignore[no-untyped-def]
     )
 
 
+def statement_evidence(
+    preview_digest: str,
+    *,
+    statement_format: str = "csv",
+    period_start: date | None = None,
+    period_end: date | None = None,
+) -> dict[str, object]:
+    return {
+        "import_preview_digest": preview_digest,
+        "statement_provenance": {
+            "contract": "chase.statement.provenance.v1",
+            "format": statement_format,
+            "raw_content_sha256": "f" * 64,
+            "declared_period_start": (
+                period_start.isoformat() if period_start is not None else None
+            ),
+            "declared_period_end": (
+                period_end.isoformat() if period_end is not None else None
+            ),
+        },
+    }
+
+
 def test_authoritative_reconciliation_digest_binds_all_monetary_evidence() -> None:
     company_id, account_id = uuid4(), uuid4()
     base = {
@@ -147,7 +170,7 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
         external_transaction_id="deposit-25",
         source_digest="b" * 64,
         group_key=f"{statement_binding_prefix('fixture-statement')}{'c' * 64}",
-        posted_date=date(2026, 9, 1),
+        posted_date=date(2026, 9, 15),
     )
     session = SimpleNamespace(
         scalar=AsyncMock(
@@ -187,14 +210,19 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
         bank_account_id=account_id,
         statement_identity="fixture-statement",
         period_start=date(2026, 9, 1),
-        period_end=date(2026, 9, 1),
+        period_end=date(2026, 9, 30),
         ending_balance=Decimal("125.00"),
         book_balance=Decimal("999.00"),
         cleared_total=Decimal("999.00"),
         outstanding_total=Decimal(0),
         cleared_transaction_ids=(transaction_id,),
         outstanding_items=[],
-        source_evidence={"source_digest": "a" * 64, "currency": "EUR"},
+        source_evidence=statement_evidence(
+            "c" * 64,
+            statement_format="ofx",
+            period_start=date(2026, 9, 1),
+            period_end=date(2026, 9, 30),
+        ),
     )
     assert row.preparer_user_id == actor.user.id
     assert row.preparer_membership_id == actor.membership.id
@@ -258,7 +286,7 @@ async def test_prepare_rejects_omitted_net_zero_statement_pair() -> None:
             outstanding_total=Decimal(0),
             cleared_transaction_ids=(transactions[0].id,),
             outstanding_items=[],
-            source_evidence={"source_digest": "a" * 64, "currency": "USD"},
+            source_evidence=statement_evidence("1" * 64),
         )
 
 
@@ -327,7 +355,7 @@ async def test_prepare_holds_narrow_period_and_malformed_statement_binding(
             outstanding_total=Decimal(0),
             cleared_transaction_ids=selected,
             outstanding_items=[],
-            source_evidence={"source_digest": "a" * 64, "currency": "USD"},
+                source_evidence=statement_evidence("1" * 64),
         )
 
 
@@ -468,7 +496,7 @@ async def test_prepare_recomputes_nonzero_difference_from_persisted_books() -> N
         outstanding_total=Decimal(0),
         cleared_transaction_ids=(transaction_id,),
         outstanding_items=[],
-        source_evidence={"source_digest": "a" * 64, "currency": "USD"},
+        source_evidence=statement_evidence("c" * 64),
     )
     assert row.status == "draft"
     assert row.difference == Decimal("25.00")

@@ -30,6 +30,7 @@ from app.accounting.banking import (
     malformed_statement_transactions,
     normalize_evidence,
     statement_binding_prefix,
+    statement_evidence_period,
 )
 from app.accounting.banking_schemas import (
     BankAccountResponse,
@@ -796,11 +797,28 @@ class BankingOperatorService:
             blockers.append("STATEMENT_MEMBERSHIP_INCOMPLETE")
         if malformed:
             blockers.append("STATEMENT_BINDING_INVALID")
-        if governed and (
-            request.period_start != min(row.posted_date for row in governed)
-            or request.period_end != max(row.posted_date for row in governed)
-        ):
-            blockers.append("STATEMENT_PERIOD_MISMATCH")
+        if governed:
+            statement_bindings = {getattr(row, "group_key", None) for row in governed}
+            statement_binding = next(iter(statement_bindings), None)
+            if not isinstance(statement_binding, str) or len(statement_bindings) != 1:
+                blockers.append("STATEMENT_PROVENANCE_INVALID")
+            else:
+                try:
+                    authoritative_period = statement_evidence_period(
+                        request.source_evidence,
+                        statement_identity=request.statement_identity,
+                        statement_binding=statement_binding,
+                        fallback_start=min(row.posted_date for row in governed),
+                        fallback_end=max(row.posted_date for row in governed),
+                    )
+                except AccountingValidation:
+                    blockers.append("STATEMENT_PROVENANCE_INVALID")
+                else:
+                    if authoritative_period != (
+                        request.period_start,
+                        request.period_end,
+                    ):
+                        blockers.append("STATEMENT_PERIOD_MISMATCH")
         unresolved = sum(
             1
             for row in await self.review_queue(
@@ -826,6 +844,7 @@ class BankingOperatorService:
             unresolved_exceptions=unresolved,
             can_close=not blockers,
             blocker_reasons=tuple(blockers),
+            source_evidence=request.source_evidence,
         )
 
     async def _book_cash_balance(

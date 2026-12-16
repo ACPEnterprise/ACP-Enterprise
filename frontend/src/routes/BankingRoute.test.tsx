@@ -101,6 +101,13 @@ const zeroPreview = {
   unresolved_exceptions: 0,
   can_close: true,
   blocker_reasons: [],
+  source_evidence: {
+    import_preview_digest: "a".repeat(64),
+    statement_provenance: {
+      contract: "chase.statement.provenance.v1",
+      format: "csv",
+    },
+  },
 };
 
 function renderRoute(initialEntry = "/accounting/banking") {
@@ -349,6 +356,11 @@ describe("BankingRoute", () => {
       transaction_count: 1, new_count: 1, replay_count: 0, duplicate_count: 0,
       conflict_count: 0, invalid_count: 0, preview_digest: "a".repeat(64),
       dispositions: [], transactions: [],
+      source_evidence: {
+        contract: "chase.statement.provenance.v1",
+        format: "csv",
+        raw_content_sha256: "b".repeat(64),
+      },
     });
     vi.mocked(banking.previewReconciliation).mockResolvedValue(zeroPreview);
     vi.mocked(banking.prepareReconciliation).mockResolvedValue(reconciliationRecord("ready_to_submit", 1));
@@ -368,6 +380,19 @@ describe("BankingRoute", () => {
     fireEvent.change(screen.getByLabelText("Statement ending balance"), { target: { value: "1125.00" } });
     fireEvent.click(screen.getByRole("button", { name: "Calculate difference" }));
     await screen.findAllByText("$0.00");
+    expect(banking.previewReconciliation).toHaveBeenCalledWith(
+      "bank-1",
+      expect.objectContaining({
+        source_evidence: {
+          import_preview_digest: "a".repeat(64),
+          statement_provenance: expect.objectContaining({
+            contract: "chase.statement.provenance.v1",
+            format: "csv",
+            raw_content_sha256: "b".repeat(64),
+          }),
+        },
+      }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Prepare reconciliation" }));
 
     expect(await screen.findByText("Ready to submit")).toBeVisible();
@@ -375,7 +400,7 @@ describe("BankingRoute", () => {
     expect(banking.prepareReconciliation).toHaveBeenCalledWith(
       "bank-1",
       expect.objectContaining({
-        source_evidence: {},
+        source_evidence: zeroPreview.source_evidence,
       }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));

@@ -237,6 +237,7 @@ class BankReconciliationPreviewRequest(BaseModel):
     period_end: date
     ending_balance: Decimal
     cleared_transaction_ids: tuple[UUID, ...]
+    source_evidence: dict[str, object] = Field(default_factory=dict)
 
 
 class BankReconciliationPreviewResponse(BaseModel):
@@ -253,6 +254,7 @@ class BankReconciliationPreviewResponse(BaseModel):
     unresolved_exceptions: int
     can_close: bool
     blocker_reasons: tuple[str, ...]
+    source_evidence: dict[str, object] = Field(default_factory=dict)
 
 
 class BankDrilldownResponse(BaseModel):

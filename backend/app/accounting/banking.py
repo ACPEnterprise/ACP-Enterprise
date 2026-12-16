@@ -141,6 +141,43 @@ def statement_binding_prefix(statement_identity: str) -> str:
     return f"statement:{identity_digest}:"
 
 
+def statement_evidence_period(
+    source_evidence: dict[str, object],
+    *,
+    statement_identity: str,
+    statement_binding: str,
+    fallback_start: date,
+    fallback_end: date,
+) -> tuple[date, date]:
+    preview_digest = source_evidence.get("import_preview_digest")
+    provenance = source_evidence.get("statement_provenance")
+    if (
+        not isinstance(preview_digest, str)
+        or re.fullmatch(r"[0-9a-f]{64}", preview_digest) is None
+        or statement_binding
+        != f"{statement_binding_prefix(statement_identity)}{preview_digest}"
+        or not isinstance(provenance, dict)
+        or provenance.get("contract") != "chase.statement.provenance.v1"
+    ):
+        raise AccountingValidation("Statement import provenance is not authoritative")
+    statement_format = provenance.get("format")
+    if statement_format not in {"csv", "ofx", "qfx"}:
+        raise AccountingValidation("Statement import format is not authoritative")
+    if statement_format == "csv":
+        return fallback_start, fallback_end
+    start_raw = provenance.get("declared_period_start")
+    end_raw = provenance.get("declared_period_end")
+    if not isinstance(start_raw, str) or not isinstance(end_raw, str):
+        raise AccountingValidation("Statement period provenance is unavailable")
+    try:
+        period = date.fromisoformat(start_raw), date.fromisoformat(end_raw)
+    except ValueError as error:
+        raise AccountingValidation("Statement period provenance is invalid") from error
+    if period[0] > period[1]:
+        raise AccountingValidation("Statement period provenance is invalid")
+    return period
+
+
 def governed_statement_transactions(
     transactions: tuple[BankTransaction, ...], statement_identity: str
 ) -> tuple[BankTransaction, ...]:
@@ -830,9 +867,13 @@ class BankAuthorityService:
             raise AccountingConflict(
                 "Cleared transactions must include the complete governed statement membership"
             )
-        authoritative_period = (
-            min(row.posted_date for row in governed),
-            max(row.posted_date for row in governed),
+        supplied_statement_evidence = dict(source_evidence)
+        authoritative_period = statement_evidence_period(
+            supplied_statement_evidence,
+            statement_identity=statement_identity,
+            statement_binding=statement_binding,
+            fallback_start=min(row.posted_date for row in governed),
+            fallback_end=max(row.posted_date for row in governed),
         )
         if authoritative_period != (period_start, period_end):
             raise AccountingConflict(
@@ -927,6 +968,7 @@ class BankAuthorityService:
             transaction_sources=authoritative_sources,
         )
         source_evidence["statement_binding"] = statement_binding
+        source_evidence["statement_import"] = supplied_statement_evidence
         digest_payload: dict[str, Any] = {
             "account": str(bank_account_id),
             "statement": statement_identity,

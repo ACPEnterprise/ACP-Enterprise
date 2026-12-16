@@ -73,6 +73,29 @@ def preview_request(*items: BankTransactionIngest) -> BankImportPreviewRequest:
     )
 
 
+def reconciliation_source_evidence(
+    preview_digest: str,
+    *,
+    statement_format: str = "csv",
+    period_start: date | None = None,
+    period_end: date | None = None,
+) -> dict[str, object]:
+    return {
+        "import_preview_digest": preview_digest,
+        "statement_provenance": {
+            "contract": "chase.statement.provenance.v1",
+            "format": statement_format,
+            "raw_content_sha256": "f" * 64,
+            "declared_period_start": (
+                period_start.isoformat() if period_start is not None else None
+            ),
+            "declared_period_end": (
+                period_end.isoformat() if period_end is not None else None
+            ),
+        },
+    }
+
+
 def persisted_transaction(
     row: BankTransactionIngest, *, statement_identity: str = "fixture-statement"
 ) -> SimpleNamespace:
@@ -477,6 +500,21 @@ def test_parse_statement_rejects_mixed_ofx_account_provenance() -> None:
         )
 
 
+def test_parse_statement_requires_explicit_ofx_currency_provenance() -> None:
+    with pytest.raises(AccountingValidation, match="currency_missing"):
+        parse_statement(
+            BankStatementParseRequest(
+                statement_identity="missing-currency.ofx",
+                format="ofx",
+                content=(
+                    "<OFX><STMTRS><ACCTID>checking-1<BANKTRANLIST>"
+                    "<STMTTRN><DTPOSTED>20250107<TRNAMT>10.00<FITID>one"
+                    "<NAME>One</STMTTRN></BANKTRANLIST></STMTRS></OFX>"
+                ),
+            )
+        )
+
+
 def _provenance_ofx(
     *,
     bank_id: str = "021000021",
@@ -783,7 +821,7 @@ async def test_reconciliation_preview_requires_complete_statement_membership(
             group_key=binding,
             source_digest=digest,
             state="posted",
-            posted_date=date(2026, 10, 1),
+            posted_date=date(2026, 10, 15),
         )
         for amount, direction, digest in (
             (Decimal("100.00"), "inflow", "a" * 64),
@@ -827,10 +865,16 @@ async def test_reconciliation_preview_requires_complete_statement_membership(
         account_id=account_id,
         request=BankReconciliationPreviewRequest(
             statement_identity="statement",
-            period_start=date(2026, 10, 1),
-            period_end=date(2026, 10, 1),
+                period_start=date(2026, 10, 1),
+                period_end=date(2026, 10, 31),
             ending_balance=Decimal("100.00"),
             cleared_transaction_ids=selected,
+                source_evidence=reconciliation_source_evidence(
+                    "a" * 64,
+                    statement_format="ofx",
+                    period_start=date(2026, 10, 1),
+                    period_end=date(2026, 10, 31),
+                ),
         ),
     )
 
@@ -904,6 +948,7 @@ async def test_reconciliation_preview_holds_narrow_period_and_malformed_binding(
             period_end=date(2026, 1, 1),
             ending_balance=Decimal("75.00"),
             cleared_transaction_ids=selected,
+                source_evidence=reconciliation_source_evidence("1" * 64),
         ),
     )
 

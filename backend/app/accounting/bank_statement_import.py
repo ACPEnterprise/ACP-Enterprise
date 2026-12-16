@@ -323,8 +323,8 @@ def _ofx_rows(
         ("BALAMT", "statement_ofx_ledger_balance_missing"),
         ("DTASOF", "statement_ofx_balance_date_missing"),
     ):
-        values = tuple(_ofx_value(section, tag) for section in sections)
-        if any(values) and not all(values):
+        section_values = tuple(_ofx_value(section, tag) for section in sections)
+        if any(section_values) and not all(section_values):
             raise AccountingValidation(error)
     result = []
     row_index = 0
@@ -337,7 +337,7 @@ def _ofx_rows(
     currencies: set[str] = set()
     for section in sections:
         currency_raw = _ofx_value(section, "CURDEF")
-        if len(sections) > 1 and currency_raw is None:
+        if currency_raw is None:
             raise AccountingValidation("statement_ofx_currency_missing")
         currency = _currency(currency_raw)
         currencies.add(currency)
@@ -401,7 +401,7 @@ def _ofx_rows(
                     account_identity=account_identity,
                 )
             )
-    for values, error in (
+    for distinct_values, error in (
         (bank_identities, "statement_ofx_multiple_banks"),
         (declared_starts, "statement_ofx_multiple_periods"),
         (declared_ends, "statement_ofx_multiple_periods"),
@@ -409,7 +409,7 @@ def _ofx_rows(
         (ledger_dates, "statement_ofx_multiple_balance_dates"),
         (currencies, "statement_ofx_multiple_currencies"),
     ):
-        if len(values) > 1:
+        if len(distinct_values) > 1:
             raise AccountingValidation(error)
     evidence: dict[str, object] = {
         "contract": "chase.statement.provenance.v1",
