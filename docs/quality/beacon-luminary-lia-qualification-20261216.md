@@ -60,7 +60,9 @@ Passed:
 - backend Beacon/Luminary/LIA suite under Python 3.12 compatibility venv:
   `284 passed`; this includes all selected non-database intelligence tests;
 - complete available LIA test directory excluding the two PostgreSQL-backed
-  contextual/customer-composition files: `247 passed`;
+  contextual/customer-composition files: `251 passed`;
+- Beacon and Luminary test directories excluding the PostgreSQL-backed
+  evaluation-history file: `197 passed`;
 - changed-file ESLint for LIA route and voice-intent files;
 - TypeScript project build (`tsc -b`);
 - Vite production build (`2745 modules transformed`);
@@ -68,6 +70,7 @@ Passed:
 - MyPy: passed for 55 affected source files with missing imports ignored;
 - Python compilation for `backend/app` and `backend/tests`;
 - `git diff --check`;
+- secret/private-key scan: no matches;
 - focused server contract regression added for authorized and unauthorized
   navigation, unauthorized explicit next-action suppression, canonical
   audit/readiness route permission binding, and mixed authorized/denied
