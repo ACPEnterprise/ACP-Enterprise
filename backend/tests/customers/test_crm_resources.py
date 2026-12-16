@@ -46,6 +46,9 @@ def fixture():
         has_permission=permissions.__contains__,
     )
     app = FastAPI()
+    from app.customers.payment_activity import router as activity
+
+    app.include_router(activity)
     app.include_router(router)
 
     async def db():
@@ -69,6 +72,8 @@ def fixture():
             client=httpx.AsyncClient(
                 transport=httpx.ASGITransport(app=app), base_url="http://offline"
             ),
+            first=first,
+            second=second,
             url=f"/{first}/files",
             other=f"/{second}/files",
             params={"branch_id": str(branch)},
@@ -227,3 +232,97 @@ def test_postgres_migration_offline():
     assert (
         "FOREIGN KEY(company_id, branch_id) REFERENCES branches (company_id, id)" in sql
     )
+
+
+@pytest.mark.asyncio
+async def test_receipt_history(fixture):
+    from app.platform.permissions.codes import InvoicePermission, PaymentPermission
+
+    f = fixture
+    run = f.conn.exec_driver_sql
+    for table, fields in (
+        ("payment_receipts", "customer_id"),
+        ("payment_refunds", "receipt_id,amount,status,created_at"),
+        ("invoices", "customer_id,invoice_number"),
+        (
+            "invoice_manual_payment_receipts",
+            "customer_id,invoice_id,payment_method,amount",
+        ),
+        (
+            "ar_ledger_entries",
+            "customer_id,invoice_id,source_id,entry_type,amount,occurred_at",
+        ),
+    ):
+        run(f"CREATE TABLE {table} (id,company_id,branch_id,currency,{fields})")
+    branch = f.context.active_branch.id.hex
+    company = f.context.company.id.hex
+    owner = (company, branch, "USD")
+    customer = f.first.hex
+    invoice, manual, receipt = [uuid4() for i in range(3)]
+    date = "2026-01-01 13:30:00"
+    run(
+        "INSERT INTO invoices VALUES(?,?,?,?,?,?)",
+        (invoice.hex, *owner, customer, "INV-000111"),
+    )
+    run(
+        "INSERT INTO payment_receipts VALUES(?,?,?,?,?)",
+        (receipt.hex, *owner, customer),
+    )
+    run(
+        "INSERT INTO invoice_manual_payment_receipts VALUES(?,?,?,?,?,?,?,?)",
+        (manual.hex, *owner, customer, invoice.hex, "check", 120.50),
+    )
+    for key, kind, amount in (
+        (manual, "payment_application", -120.5),
+        (receipt, "payment_application", -55),
+        (receipt, "application_reversal", 5),
+    ):
+        run(
+            "INSERT INTO ar_ledger_entries VALUES(?,?,?,?,?,?,?,?,?,?)",
+            (uuid4().hex, *owner, customer, invoice.hex, key.hex, kind, amount, date),
+        )
+    for tenant in (
+        owner,
+        (company, uuid4().hex, "USD"),
+        (company, branch, "EUR"),
+        (uuid4().hex, branch, "USD"),
+    ):
+        run(
+            "INSERT INTO payment_refunds VALUES(?,?,?,?,?,?,?,?)",
+            (uuid4().hex, *tenant, receipt.hex, 10.03, "reconciliation_required", date),
+        )
+    f.conn.commit()
+    url = f"/{f.first}/payment-activity/"
+    async with f.client as client:
+        assert (await client.get(url + "refunds")).status_code == 403
+        f.permissions.add(PaymentPermission.READ)
+        assert (await client.get(url + "applications")).status_code == 403
+        refund = (await client.get(url + "refunds")).json()["items"]
+        assert (
+            len(refund) == 1
+            and refund[0]["needs_review"]
+            and refund[0]["amount"] == "10.03"
+        )
+        assert refund[0]["receipt_id"] == str(receipt)
+        assert (await client.get(f"/{f.second}/payment-activity/refunds")).json()[
+            "items"
+        ] == []
+        f.permissions.add(InvoicePermission.READ)
+        entries = (await client.get(url + "applications")).json()["items"]
+        assert len(entries) == 3 and not any(item["needs_review"] for item in entries)
+        by_amount = {item["amount"]: item for item in entries}
+        assert (
+            by_amount["120.50"]["payment_method"] == "check"
+            and by_amount["120.50"]["receipt_id"] is None
+        )
+        assert by_amount["5.00"]["status"] == "application_reversal"
+        assert by_amount["55.00"]["receipt_id"] == str(receipt)
+        run("UPDATE invoices SET customer_id=?", (f.second.hex,))
+        f.conn.commit()
+        entries = (await client.get(url + "applications")).json()["items"]
+        assert all(
+            item["needs_review"] and not item["receipt_id"] and not item["invoice_id"]
+            for item in entries
+        )
+        f.context.authorized_branch_ids.clear()
+        assert (await client.get(url + "applications")).json()["items"] == []

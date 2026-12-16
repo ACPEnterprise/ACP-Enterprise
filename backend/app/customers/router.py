@@ -13,6 +13,7 @@ from app.customers.errors import (
 from app.customers.files import router as files_router
 from app.customers.launch import customer_launch_service
 from app.customers.lifecycle import customer_lifecycle_service
+from app.customers.payment_activity import router as activity_router
 from app.customers.schemas import (
     ContactCreate,
     ContactResponse,
@@ -57,6 +58,7 @@ from app.platform.reliability.failures import ClientRecovery, FailureCode, SafeF
 
 router = APIRouter(prefix="/api/v1/customers", tags=["Customers"])
 router.include_router(files_router)
+router.include_router(activity_router)
 DatabaseSession = Annotated[AsyncSession, Depends(get_database_session)]
 CustomerReadContext = Annotated[
     AuthorizationContext, Depends(require_permission(CustomerPermission.READ))
