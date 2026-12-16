@@ -20,11 +20,13 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 
 | Order | Capability | Current evidence | Required acceptance | State |
 | --- | --- | --- | --- | --- |
-| 1 | Chart-to-General-Ledger traceability | The Accounting link supplied report and account query parameters, but the report route discarded them | The rendered report opens General Ledger with the selected account filter; API request retains that account identity | COMPLETE — focused UI/API regression, lint, and production build PASS |
-| 2 | Native GL and financial statements | Backend contracts and component tests exist | Authenticated rendered Trial Balance, Balance Sheet, Profit & Loss, and General Ledger; independently recomputed totals; zero unexplained variance | READY |
-| 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | READY |
-| 4 | Accounts payable | AP contracts and route tests exist | Rendered vendor, bill, duplicate review, approval, aging, credit, and disbursement-preview workflows with no money movement | READY |
-| 5 | Banking synchronization and reconciliation | Import, matching, separation-of-duties, cash-flow, and immutable-history contracts exist | Rendered disconnected/import state, deterministic matching, exception review, prepare/submit/distinct close, replay readback, and zero-difference control | READY |
+| 1 | Chart-to-General-Ledger traceability | The Accounting link supplied report and account query parameters, but the report route discarded them | The rendered report opens General Ledger with the selected account filter; API request retains account, Branch, and date scope across reload and browser navigation | COMPLETE — focused UI/API reload regression, lint, and production build PASS |
+| 1A | Journal approval separation | Approval incorrectly depended on journal-post authority and the UI reused the posting flag | Finance approval requires `COMPANY_ACCOUNTING_FINANCE_APPROVE`; posting remains independently gated by `COMPANY_ACCOUNTING_JOURNAL_POST` | COMPLETE — backend dependency and rendered-control regressions PASS |
+| 2 | Native GL and financial statements | The synthetic authenticated API harness posts a journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance | Authenticated rendered browser qualification and independent reviewer reproduction | IN PROGRESS |
+| 2A | Financial-report evidence integrity | Independent synthetic projection review reproduced a ledger-cutoff collision when monetary values change without line identity/version/digest changes; malformed source digests, inconsistent per-line journal headers, and automated-source replay are not yet fully rejected | Bind economic values, account/scope and provenance into the evidence checksum; validate every projected header/digest; prove replay prevention while retaining explicitly authorized reversal/split semantics | BLOCKED — consolidated baseline and single implementation owner required |
+| 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
+| 4 | Accounts payable | Tenant/Branch-scoped vendor and bill readback plus permission-separated submit/approve queue are implemented on this successor | Rendered vendor, bill, duplicate review, approval, aging, credit, and disbursement-preview workflows with no money movement | IN PROGRESS |
+| 5 | Banking synchronization and reconciliation | Import, matching, separation-of-duties, cash-flow, and immutable-history contracts exist; reconciliation display and cash-flow aggregation now preserve explicit currency and exact statement coverage | Rendered disconnected/import state, deterministic matching, exception review, prepare/submit/distinct close, replay readback, and zero-difference control | IN PROGRESS — focused rendered/backend currency and coverage regressions PASS |
 | 6 | Inventory valuation | Inventory ledger, receiving, adjustments, counts, and valuation operations exist | Rendered receipts/issues/counts and independently recomputed quantity and value controls tie to accounting preview | READY |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
@@ -63,6 +65,52 @@ not duplicate or preempt the source owner.
 - Synthetic qualification can prove calculation and workflow behavior; it is
   not actual All County financial acceptance.
 
+## Successor progress
+
+- Chart of Accounts drilldown now carries the exact account identity into the
+  native General Ledger request, retains account, Branch, and date scope across
+  full reload and browser history, and clears the account explicitly without
+  discarding the remaining scope. A reversed URL period is not executed. A
+  scoped 404 is reported neutrally and never converted into a zero balance or a
+  claim that all native Accounting is absent.
+- Native receivables totals are aggregated with exact decimal arithmetic rather
+  than binary floating point. Different currencies remain separate in the
+  rendered total, and malformed decimal values fail closed instead of being
+  silently coerced. This qualifies synthetic native presentation behavior; it
+  does not reconcile or accept protected QBO A/R evidence.
+- Native statements and banking reconciliation now use exact decimal display.
+  Reconciliation preview uses the selected bank-account currency. Company cash
+  flow fails closed instead of aggregating mixed-currency bank accounts or
+  journals, and it reports a canonical bank balance only when exactly one
+  closed statement covers every active account for the requested full period.
+  No conversion rate is inferred and no banking action is executed.
+- Accounts Payable now exposes authorized vendor and bill readback, ordered
+  deterministically and Branch-scoped. The rendered queue supports draft
+  submission and independent approval only when the corresponding permission
+  is present. It does not release payment or create a disbursement.
+- Exact successor qualification at
+  `27b972928cbd73c725656b06b6c86a1b94ab1f08`: 177 frontend test files / 830
+  tests pass; the production frontend build passes; the focused accounting,
+  reporting, A/P, posting, close-control, and QBO backend set passes 118 tests.
+  Full database-backed and authenticated rendered browser qualification remain
+  outstanding and are not represented as operational acceptance.
+- Exact operator-surface successor `e4790f8c68c5b6a27c55c99c71938acf642fcff8`
+  passes targeted lint, 21 focused rendered/unit tests, the production frontend
+  build, and the complete frontend regression of 178 files / 836 tests. This
+  verifies synthetic interface behavior only; authenticated browser and
+  protected-source acceptance remain open gates.
+- Currency/coverage successor `cd37981c949129641af12391c65310aab9bad52a`
+  passes 9 focused backend tests, Ruff, MyPy, 27 focused rendered/unit tests,
+  the production frontend build, and the complete frontend regression of 178
+  files / 838 tests. These are isolated synthetic controls, not bank activation
+  or actual All County financial acceptance.
+- Journal approval requires Finance approval authority; journal posting remains
+  a separately permissioned action.
+- `scripts/accounting-operational-acceptance.py` exercises an isolated synthetic
+  journal from creation through independent approval and posting, proves exact
+  replay does not duplicate, rejects contradictory provenance, and independently
+  recomputes four native reports to zero unexplained variance. Its receipt marks
+  the fixture synthetic and never claims All County operational acceptance.
 ## Coordination seams
 
 - OM2-A: protected QBO/HCP evidence custody, manifests, source definitions, and
