@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, chromiumSpawnOptions, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable, terminateDisposableProcess } from "./browser-launch.mjs";
 
 const [baseUrl, credentialPath, receiptPath, outputPath, phase] = process.argv.slice(2);
 if (!baseUrl || !credentialPath || !receiptPath || !outputPath || !phase) {
@@ -25,7 +25,7 @@ const debuggingPort = await reserveDebugPort();
 const chrome = spawn(
   resolveBrowserExecutable(),
   chromiumLaunchArgs({ debuggingPort, profile }),
-  { stdio: ["ignore", "pipe", "pipe"] },
+  chromiumSpawnOptions(),
 );
 const browserDiagnostics = attachDiagnostics(chrome);
 
@@ -175,7 +175,6 @@ try {
   console.log(JSON.stringify({ status: "PASS", phase, output: outputPath }));
 } finally {
   socket?.close();
-  chrome.kill("SIGTERM");
-  await delay(300);
+  await terminateDisposableProcess(chrome);
   await removeDisposableProfile(profile);
 }

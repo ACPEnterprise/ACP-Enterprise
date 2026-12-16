@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { reserveDebugPort, chromiumLaunchArgs, attachDiagnostics, resolveBrowserExecutable } from "../frontend/tests/browser-launch.mjs";
+import { reserveDebugPort, chromiumLaunchArgs, chromiumSpawnOptions, attachDiagnostics, resolveBrowserExecutable, terminateDisposableProcess } from "../frontend/tests/browser-launch.mjs";
 
 const executable = resolveBrowserExecutable();
 const launches = Number(process.env.BROWSER_LAUNCH_COUNT ?? "100");
@@ -37,17 +37,13 @@ async function waitForTarget(port, child, diagnostics) {
 async function launchOnce(index) {
   const profile = mkdtempSync(join(tmpdir(), "twelvehats-browser-launch-"));
   const port = await reserveDebugPort();
-  const child = spawn(executable, chromiumLaunchArgs({ debuggingPort: port, profile }), {
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  const child = spawn(executable, chromiumLaunchArgs({ debuggingPort: port, profile }), chromiumSpawnOptions());
   const diagnostics = attachDiagnostics(child);
   try {
     await waitForTarget(port, child, diagnostics);
     return { index, port, pid: child.pid };
   } finally {
-    child.kill("SIGTERM");
-    await delay(50);
-    if (child.exitCode === null) child.kill("SIGKILL");
+    await terminateDisposableProcess(child, 500);
     await removeProfile(profile);
   }
 }

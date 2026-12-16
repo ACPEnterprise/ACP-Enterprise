@@ -8,7 +8,7 @@ import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, statSync, w
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, chromiumSpawnOptions, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable, terminateDisposableProcess } from "./browser-launch.mjs";
 
 const [baseUrl, credentialsPath, outputPath, demoCompanyId, foreignCompanyId, expectedCompanyName] = process.argv.slice(2);
 if (!baseUrl || !credentialsPath || !outputPath || !demoCompanyId || !foreignCompanyId || !expectedCompanyName) {
@@ -31,9 +31,7 @@ chmodSync(artifactDirectory, 0o700);
 const profile = mkdtempSync(join(tmpdir(), "twelvehats-demo-browser-"));
 const debuggingPort = await reserveDebugPort();
 const browserExecutable = resolveBrowserExecutable();
-const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), {
-  stdio: ["ignore", "pipe", "pipe"],
-});
+const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), chromiumSpawnOptions());
 const browserDiagnostics = attachDiagnostics(chrome);
 
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -377,5 +375,5 @@ try {
   chmodSync(outputPath, 0o600);
   throw error;
 } finally {
-  socket?.close(); chrome.kill("SIGTERM"); await delay(300); await removeDisposableProfile(profile);
+  socket?.close(); await terminateDisposableProcess(chrome); await removeDisposableProfile(profile);
 }

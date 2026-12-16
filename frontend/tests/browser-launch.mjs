@@ -76,6 +76,18 @@ export function chromiumLaunchArgs({ debuggingPort, profile }) {
   return args;
 }
 
+/**
+ * Start disposable Chromium in its own process group so teardown can remove
+ * the browser and every helper/renderer it owns without touching other test
+ * sessions or the user's browser.
+ */
+export function chromiumSpawnOptions() {
+  return {
+    detached: process.platform !== "win32",
+    stdio: ["ignore", "pipe", "pipe"],
+  };
+}
+
 export function attachDiagnostics(child) {
   let diagnostics = "";
   let lifecycleError = "";
@@ -97,6 +109,38 @@ export function assertBrowserRunning(child, diagnostics) {
     const detail = diagnostics?.() || "no browser diagnostics captured";
     throw new Error(`Chromium exited before qualification completed (code=${child.exitCode ?? "null"}, signal=${child.signalCode ?? "none"}): ${detail}`);
   }
+}
+
+/** Terminate one owned browser process group and wait for it to exit. */
+export async function terminateDisposableProcess(child, graceMilliseconds = 1500) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const pid = child.pid;
+  const signal = (name) => {
+    if (!pid) return false;
+    try {
+      if (process.platform !== "win32") process.kill(-pid, name);
+      else child.kill(name);
+      return true;
+    } catch {
+      try {
+        child.kill(name);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+  };
+  signal("SIGTERM");
+  if (child.exitCode === null && child.signalCode === null) {
+    await new Promise((resolve) => {
+      const timer = setTimeout(resolve, graceMilliseconds);
+      child.once("exit", () => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+  if (child.exitCode === null && child.signalCode === null) signal("SIGKILL");
 }
 
 /** Remove only the disposable profile owned by this browser session. */

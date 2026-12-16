@@ -3,7 +3,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, chromiumSpawnOptions, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable, terminateDisposableProcess } from "./browser-launch.mjs";
 
 const [baseUrl, ownerCredentialPath, technicianCredentialPath, receiptPath, outputPath] = process.argv.slice(2);
 if (!baseUrl || !ownerCredentialPath || !technicianCredentialPath || !receiptPath || !outputPath) {
@@ -34,9 +34,7 @@ const debuggingPort = await reserveDebugPort();
 const browserExecutable = resolveBrowserExecutable();
 const servingSha = process.env.OM2B_SERVING_SHA;
 if (!servingSha) throw new Error("OM2B_SERVING_SHA is required");
-const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), {
-  stdio: ["ignore", "pipe", "pipe"],
-});
+const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), chromiumSpawnOptions());
 const browserDiagnostics = attachDiagnostics(chrome);
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -674,7 +672,6 @@ try {
   console.log(JSON.stringify({ status: "PASS", phase: "golden-workflow", output: outputPath, screenshots: artifacts.length }));
 } finally {
   socket?.close();
-  chrome.kill("SIGTERM");
-  await delay(300);
+  await terminateDisposableProcess(chrome);
   await removeDisposableProfile(profile);
 }

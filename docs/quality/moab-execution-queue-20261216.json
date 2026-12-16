@@ -1,7 +1,7 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-16T12:05:00-05:00",
+  "last_updated": "2026-12-16T12:38:00-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "mutable": false
@@ -19,6 +19,12 @@
       "unique_loopback_debug_ports": 104,
       "mock_keychain": true,
       "loopback_only": true
+    },
+    "browser_process_cleanup": {
+      "status": "PASS",
+      "process_group_teardown": true,
+      "orphaned_owned_browser_processes_after_run": 0,
+      "profile_cleanup": true
     },
     "golden_workflow_001_rendered": {
       "status": "PASS",
@@ -38,6 +44,17 @@
     "focused_regression": {
       "status": "PASS",
       "tests_passed": 13
+    },
+    "protected_smoke": {
+      "status": "PASS_WITH_DECLARED_GAP",
+      "application_integration": "PASS",
+      "security_and_recovery_checks": "PASS",
+      "tenant_isolation": "PASS",
+      "backup_restore": "PASS",
+      "golden_workflow_embedded_status": "GAP",
+      "golden_workflow_gap": "disposable tenant had no financial-report evidence and accounting state was not posted",
+      "runtime_project": "acp_application_acceptance_53642",
+      "runtime_work_dir": "/var/folders/x6/s88q94n97mq3nv3t1h1kdc3r0000gn/T/acp-application-acceptance.wQC4bA"
     }
   },
   "active_work": {
@@ -56,6 +73,7 @@
     "complete Beacon/Luminary/LIA qualification",
     "desktop and mobile qualification",
     "exhaustive enterprise browser coverage",
+    "protected-smoke embedded Golden Workflow financial-report/accounting gap",
     "independent exact-SHA review",
     "zero unexplained variance across all required matrices"
   ]

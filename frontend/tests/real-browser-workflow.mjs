@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, chromiumSpawnOptions, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable, terminateDisposableProcess } from "./browser-launch.mjs";
 
 const [baseUrl, credentialPath, receiptPath, outputPath, phase = "initial"] = process.argv.slice(2);
 if (!baseUrl || !credentialPath || !receiptPath || !outputPath) {
@@ -25,9 +25,7 @@ const servingSha = process.env.OM2B_SERVING_SHA;
 if (!servingSha) {
   throw new Error("OM2B_SERVING_SHA is required and must identify the code served by the runtime");
 }
-const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), {
-  stdio: ["ignore", "pipe", "pipe"],
-});
+const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile }), chromiumSpawnOptions());
 const browserDiagnostics = attachDiagnostics(chrome);
 
 const delay = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -333,7 +331,6 @@ try {
   console.log(JSON.stringify({ status: "PASS", phase, checks: results.length, output: outputPath }));
 } finally {
   socket?.close();
-  chrome.kill("SIGTERM");
-  await delay(300);
+  await terminateDisposableProcess(chrome);
   await removeDisposableProfile(profile);
 }

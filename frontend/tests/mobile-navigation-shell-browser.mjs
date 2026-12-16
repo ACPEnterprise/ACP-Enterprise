@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
+import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, chromiumSpawnOptions, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable, terminateDisposableProcess } from "./browser-launch.mjs";
 
 const outputPath = process.argv[2];
 if (!outputPath) throw new Error("usage: node tests/mobile-navigation-shell-browser.mjs OUTPUT_JSON");
@@ -32,9 +32,7 @@ const vite = spawn(process.execPath, [
   "--port", String(serverPort),
   "--strictPort",
 ], { cwd: frontendRoot, stdio: ["ignore", "pipe", "pipe"] });
-const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile: browserProfile }), {
-  stdio: ["ignore", "pipe", "pipe"],
-});
+const chrome = spawn(browserExecutable, chromiumLaunchArgs({ debuggingPort, profile: browserProfile }), chromiumSpawnOptions());
 let viteDiagnostics = "";
 const browserDiagnostics = attachDiagnostics(chrome);
 vite.stderr.on("data", (chunk) => { viteDiagnostics = `${viteDiagnostics}${chunk}`.slice(-4000); });
@@ -244,8 +242,7 @@ try {
   console.log(JSON.stringify({ status: "PASS", checks: results.length, screenshots: artifacts.length, safeAreaOverrideSupported, outputPath }));
 } finally {
   socket?.close();
-  chrome.kill("SIGTERM");
-  vite.kill("SIGTERM");
-  await delay(300);
+  await terminateDisposableProcess(chrome);
+  await terminateDisposableProcess(vite);
   await removeDisposableProfile(browserProfile);
 }
