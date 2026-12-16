@@ -396,6 +396,13 @@ class CustomerSourceLineageResponse(StrictSchema):
 
 
 class CustomerDetailResponse(CustomerResponse):
+    first_name: str | None
+    last_name: str | None
+    business_name: str | None
+    primary_phone: str | None
+    secondary_phone: str | None
+    email: str | None
+    is_vip: bool
     preferred_contact: ContactResponse | None
     contacts: list[ContactResponse]
     locations: list[ServiceLocationResponse]

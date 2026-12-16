@@ -9,6 +9,7 @@ import { useCustomerConsents, useCustomerDetail, useCustomerMutations, useCustom
 import {
   formatCustomerSource,
   serviceLocationsForWork,
+  type CustomerInput,
   type CustomerContact,
   type CustomerProperty,
   type DuplicateMatch,
@@ -32,11 +33,12 @@ interface CustomerDetailViewProps {
 }
 
 function displayName(customer: {
+  display_name?: string;
   first_name: string | null;
   last_name: string | null;
   business_name: string | null;
 }) {
-  return customer.business_name || `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim();
+  return customer.display_name || customer.business_name || `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim();
 }
 
 export function CustomerDetailView(props: CustomerDetailViewProps) {
@@ -94,6 +96,25 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
       .sort((a, b) => b.recorded_at.localeCompare(a.recorded_at))[0];
   const smsConsent = latestConsent("sms");
   const emailConsent = latestConsent("email");
+
+  const saveCustomer = (input: CustomerInput) => {
+    const changes: Partial<CustomerInput> = {};
+    const changed = (key: keyof CustomerInput) => input[key] !== customer[key];
+    for (const key of Object.keys(input) as (keyof CustomerInput)[]) {
+      if (changed(key)) Object.assign(changes, { [key]: input[key] });
+    }
+    // The API derives display_name from the complete identity when a name changes.
+    if (changed("first_name") || changed("last_name") || changed("business_name")) {
+      changes.first_name = input.first_name;
+      changes.last_name = input.last_name;
+      changes.business_name = input.business_name;
+    }
+    if (!Object.keys(changes).length) {
+      setIsEditingCustomer(false);
+      return;
+    }
+    mutations.update.mutate(changes, { onSuccess: () => setIsEditingCustomer(false) });
+  };
 
   const addNote = (event: FormEvent) => {
     event.preventDefault();
@@ -155,7 +176,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
               isSaving={mutations.update.isPending}
               error={mutations.update.error}
               onCancel={() => setIsEditingCustomer(false)}
-              onSubmit={(input) => mutations.update.mutate(input, { onSuccess: () => setIsEditingCustomer(false) })}
+              onSubmit={saveCustomer}
             />
           </div>
         )}

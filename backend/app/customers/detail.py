@@ -71,6 +71,13 @@ class CustomerDetailService:
         )
         return CustomerDetailResponse(
             **customer_response.model_dump(),
+            first_name=customer.first_name,
+            last_name=customer.last_name,
+            business_name=customer.business_name,
+            primary_phone=customer.primary_phone,
+            secondary_phone=customer.secondary_phone,
+            email=customer.email,
+            is_vip=customer.is_vip,
             preferred_contact=(
                 ContactResponse.model_validate(preferred_contact)
                 if preferred_contact is not None

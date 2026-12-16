@@ -106,6 +106,26 @@ describe("CustomerDetailView", () => {
     expect(screen.getByLabelText("Internal customer note")).toHaveValue("");
   });
 
+  it("submits only the changed field on an existing municipal customer", async () => {
+    const user = userEvent.setup();
+    const update = vi.fn();
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, customer_type: "municipal", status: "prospect", is_vip: true,
+        display_name: "County office", business_name: null, first_name: null, last_name: null,
+        secondary_phone: "555-0199", primary_phone: "" },
+    } as never);
+    const existing = vi.mocked(customerHooks.useCustomerMutations).getMockImplementation()?.(customer.id);
+    vi.mocked(customerHooks.useCustomerMutations).mockReturnValue({ ...existing, update: mutation(update) } as never);
+    render(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText("County office")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByDisplayValue("Municipal")).toBeVisible();
+    expect(screen.getByDisplayValue("Prospect")).toBeVisible();
+    await user.type(screen.getByLabelText("Notes for your team"), " updated");
+    await user.click(screen.getByRole("button", { name: "Save customer" }));
+    expect(update).toHaveBeenCalledWith({ internal_notes: "Authoritative customer context updated" }, expect.anything());
+  });
+
   it("offers permission-gated Job creation with Customer and Location context", () => {
     permissions.add("COMPANY_JOB_READ");
     permissions.add("COMPANY_JOB_MANAGE");

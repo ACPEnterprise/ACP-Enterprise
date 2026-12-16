@@ -81,14 +81,16 @@ export function CustomerForm({
     value: CustomerInput[Key],
   ) => setForm((current) => ({ ...current, [key]: value }));
 
+  const residential = form.customer_type === "individual" || form.customer_type === "residential";
+  const identityRequired = !customer || form.customer_type !== customer.customer_type;
   const validate = () => {
-    if (form.customer_type === "individual" && (!form.first_name || !form.last_name)) {
+    if (identityRequired && residential && (!form.first_name?.trim() || !form.last_name?.trim())) {
       return "Individual customers require first and last name.";
     }
-    if (form.customer_type === "business" && !form.business_name) {
+    if (identityRequired && !residential && !form.business_name?.trim()) {
       return "Business customers require a business name.";
     }
-    if (!form.primary_phone.trim()) return "Primary phone is required.";
+    if ((!customer || customer.primary_phone) && !form.primary_phone.trim()) return "Primary phone is required.";
     if (form.preferred_contact_method === "email" && !form.email) {
       return "Email is required when email is preferred.";
     }
@@ -128,6 +130,11 @@ export function CustomerForm({
           >
             <option value="individual">Individual</option>
             <option value="business">Business</option>
+            <option value="residential">Residential</option>
+            <option value="commercial">Commercial</option>
+            <option value="municipal">Municipal</option>
+            <option value="hoa">HOA</option>
+            <option value="property_management">Property management</option>
           </select>
         </label>
         <label className={labelClass}>
@@ -136,7 +143,7 @@ export function CustomerForm({
             className={inputClass}
             value={form.business_name ?? ""}
             onChange={(event) => update("business_name", event.target.value)}
-            required={form.customer_type === "business"}
+            required={identityRequired && !residential}
             maxLength={200}
           />
         </label>
@@ -146,7 +153,7 @@ export function CustomerForm({
             className={inputClass}
             value={form.first_name ?? ""}
             onChange={(event) => update("first_name", event.target.value)}
-            required={form.customer_type === "individual"}
+            required={identityRequired && residential}
             maxLength={100}
           />
         </label>
@@ -156,7 +163,7 @@ export function CustomerForm({
             className={inputClass}
             value={form.last_name ?? ""}
             onChange={(event) => update("last_name", event.target.value)}
-            required={form.customer_type === "individual"}
+            required={identityRequired && residential}
             maxLength={100}
           />
         </label>
@@ -167,7 +174,7 @@ export function CustomerForm({
             type="tel"
             value={form.primary_phone}
             onChange={(event) => update("primary_phone", event.target.value)}
-            required
+            required={!customer || Boolean(customer.primary_phone)}
             maxLength={30}
           />
         </label>
@@ -218,6 +225,7 @@ export function CustomerForm({
               update("status", event.target.value as CustomerInput["status"])
             }
           >
+            <option value="prospect">Prospect</option>
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
           </select>

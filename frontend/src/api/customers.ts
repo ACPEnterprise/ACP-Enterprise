@@ -180,7 +180,9 @@ function normalizeCustomerSummary(
     ) as CustomerSummary["customer_type"],
     first_name: optionalString(customer.first_name),
     last_name: optionalString(customer.last_name),
-    business_name: optionalString(customer.business_name) ?? (name || null),
+    business_name: customer.business_name === undefined
+      ? (name || null)
+      : optionalString(customer.business_name),
     primary_phone: stringValue(
       customer.primary_phone ?? contact?.mobile_phone ?? contact?.office_phone,
     ),

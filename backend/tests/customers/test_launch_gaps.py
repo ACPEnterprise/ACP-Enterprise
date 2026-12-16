@@ -68,6 +68,10 @@ async def test_launch_intake_duplicate_note_consent_and_location_workflow(
         assert body["duplicate_warnings"] == []
         customer = body["customer"]
         assert customer["display_name"] == "Avery Morgan"
+        assert customer["first_name"] == "Avery" and customer["last_name"] == "Morgan"
+        assert customer["primary_phone"] == "727-555-0199"
+        assert customer["is_vip"] is True
+        assert customer["business_name"] is None and customer["secondary_phone"] is None
         assert customer["preferred_contact"]["email"] == "avery@example.com"
 
         duplicate = await client.post(
