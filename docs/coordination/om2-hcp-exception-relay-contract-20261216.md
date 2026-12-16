@@ -29,8 +29,12 @@ closure.
 The reconstructed owner CSV was verified locally as 5,464 distinct numeric
 Customer IDs across 450 columns with SHA-256
 `62e9e91c32a979d501f0ba9f812cb8b065c50783fe821874a65b911855923d4a`.
-The containing archive hash was not independently verified, so this proves the
-local CSV control only, not complete archive custody.
+Independent review also verified the containing ZIP at SHA-256
+`a36214f27ced45e4752605b37b54ce5ea1a5810086c1bd979fdb9f369f530579`
+with exactly one contained CSV matching that digest-derived control. The ZIP is
+mode `0644` inside an owner-only directory and the derived CSV is mode `0600`.
+This proves archive/contained-file integrity and the 5,464-ID population control;
+it does not establish source-to-native identity mapping or protected acceptance.
 
 Financial deltas are preserved only in original integer source units: 4,308
 shared Payment IDs retain amount/status/Invoice parent while 62 new Payments add

@@ -3,7 +3,7 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "069267f8b68c649514fdab3f1b1501f79f6c23fb5da8d6a0f78ff7cb447752f0",
+  "latest_om2_reviewer_receipt_sha256": "9cc11bb9a7fc94cb13a8e876e7f293e25b4586012f80bc367780e9bc1179c14d",
   "controlling_plan": {
     "name": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
     "required_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
@@ -68,10 +68,13 @@
       "later_acquisition": "a8d7c94592e52470a288b9b30c865b2b2c112090a40b489930e937654a15d8cd"
     },
     "owner_csv_control": {
+      "archive_sha256": "a36214f27ced45e4752605b37b54ce5ea1a5810086c1bd979fdb9f369f530579",
       "sha256": "62e9e91c32a979d501f0ba9f812cb8b065c50783fe821874a65b911855923d4a",
       "distinct_numeric_customer_ids": 5464,
       "column_count": 450,
-      "state": "LOCAL_CSV_VERIFIED_ARCHIVE_CONTAINER_HASH_NOT_INDEPENDENTLY_VERIFIED"
+      "archive_mode": "0644 inside owner-only directory",
+      "derived_csv_mode": "0600",
+      "state": "ARCHIVE_AND_CONTAINED_CSV_DIGESTS_INDEPENDENTLY_VERIFIED_NO_IDENTITY_MAPPING_OR_PROTECTED_ACCEPTANCE"
     },
     "controls_requiring_record_level_disposition": [
       "43 of 43 unlisted customer identities have sealed detail overlap but are not thereby admitted or crosswalked",
@@ -131,7 +134,8 @@
         "General Ledger URL generation includes branch, date range and account, but URL remount retains only account and resets branch to company-wide and dates to year-to-date"
       ],
       "verified_partial_behavior": [
-        "mocked explicit sign-in, protected-cache seed, sign-out, token/company/permission/cache clearing and fresh Company-2 login pass independently"
+        "mocked explicit sign-in, protected-cache seed, sign-out, token/company/permission/cache clearing and fresh Company-2 login pass independently",
+        "unpublished working General Ledger delta 9a53b398 passes remount, clear and Back/Forward reviewer probes within 29 focused jsdom tests"
       ],
       "required_acceptance": [
         "branch, start date, end date and account round-trip through reload, back, forward and clear-filter URL navigation",

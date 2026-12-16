@@ -57,6 +57,13 @@ generated correctly, but remounting that URL retains only Account-1; Branch
 resets to Company-wide and dates reset to year-to-date. Period and Branch state
 must round-trip through the URL before browser navigation acceptance can pass.
 
+An unpublished working delta with digest prefix `9a53b398` subsequently passed
+reviewer remount, clear-filter and Back/Forward probes; four focused jsdom suites
+reported 29 passes. This closes the synthetic working-copy defect only. The
+change remains quarantined until it is committed on the exact required-baseline
+successor and independently reproduced by full SHA, followed by authenticated
+rendered-browser acceptance.
+
 ## Financial report integrity hold
 
 The reporting service lineage through remote successor `42a6e157` also has open
