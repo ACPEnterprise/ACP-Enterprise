@@ -61,6 +61,12 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   qualification does not replace those inputs with synthetic All County data.
   The complete frontend passes 179 files / 845 tests, repository lint, and the
   production build.
+- The QBO accountant-decision runtime and its negative-control tests match the
+  coordination correction at `f57bc162` exactly: duplicate Payment identities,
+  missing or malformed monetary evidence, sub-cent ambiguity, impossible
+  unapplied totals, unsupported currency, and empty Invoice links fail closed.
+  No HCP recovery files from that coordination commit were imported; those
+  remain under OM2-A ownership.
 - The successor additionally preserves exact report and receivable scope,
   operator-safe A/P Company context, decimal-safe presentation, and complete
   ledger evidence in financial statements. An authenticated disposable runtime
