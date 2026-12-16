@@ -924,6 +924,83 @@ class WorkdayTimeService:
         await session.commit()
         return snapshot
 
+    async def resolve_payroll_time_input_facts(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        payroll_input: PayrollTimeInputRecord,
+    ) -> tuple[ApprovedWorkdayTimeFact, ...]:
+        """Resolve and re-verify the immutable time evidence used by Payroll.
+
+        A persisted payroll-input snapshot stores revision identities rather
+        than a second copy of the time facts.  Payroll calculation must resolve
+        those identities in the same Company scope, require every referenced
+        revision to remain approved, and recompute the snapshot digest before
+        consuming it.  Returning an empty or inferred result would turn a
+        missing time authority into zero hours, so every mismatch fails closed.
+        """
+        if payroll_input.company_id != context.company.id:
+            raise WorkdayAuthorizationError("Payroll Time Input Company mismatch")
+        revision_ids: list[UUID] = []
+        try:
+            revision_ids = [UUID(value) for value in payroll_input.approved_revision_ids]
+        except (TypeError, ValueError) as error:
+            raise WorkdayTimeError(
+                "Payroll Time Input contains an invalid revision identity"
+            ) from error
+        if not revision_ids:
+            raise WorkdayTimeError(
+                "Payroll Time Input contains no approved revision evidence"
+            )
+        revisions = list(
+            await session.scalars(
+                select(WorkdayTimeEntryRevision).where(
+                    WorkdayTimeEntryRevision.company_id == context.company.id,
+                    WorkdayTimeEntryRevision.employee_id
+                    == payroll_input.employee_id,
+                    WorkdayTimeEntryRevision.id.in_(revision_ids),
+                )
+            )
+        )
+        by_id = {revision.id: revision for revision in revisions}
+        if set(by_id) != set(revision_ids):
+            raise WorkdayTimeError(
+                "Payroll Time Input references missing or cross-tenant revisions"
+            )
+        if any(
+            revision.state != TimeEntryState.APPROVED.value
+            for revision in revisions
+        ):
+            raise WorkdayTimeError(
+                "Payroll Time Input references time that is not approved"
+            )
+        facts = tuple(self._approved_fact(by_id[revision_id]) for revision_id in revision_ids)
+        period = await session.scalar(
+            select(PayPeriod).where(
+                PayPeriod.company_id == payroll_input.company_id,
+                PayPeriod.id == payroll_input.pay_period_id,
+            )
+        )
+        if period is None:
+            raise WorkdayTimeError("Payroll Time Input references a missing pay period")
+        snapshot = seal_payroll_time_input(
+            company_id=payroll_input.company_id,
+            employee_id=payroll_input.employee_id,
+            pay_period_id=payroll_input.pay_period_id,
+            period_start=period.period_start,
+            period_end=period.period_end,
+            approved_entries=facts,
+        )
+        if (
+            snapshot.snapshot_digest != payroll_input.snapshot_digest
+            or snapshot.total_approved_minutes != payroll_input.total_approved_minutes
+            or tuple(str(value.revision_id) for value in facts)
+            != tuple(str(value) for value in payroll_input.approved_revision_ids)
+        ):
+            raise WorkdayTimeError("Payroll Time Input snapshot integrity mismatch")
+        return facts
+
     async def payroll_input_projection(
         self,
         session: AsyncSession,

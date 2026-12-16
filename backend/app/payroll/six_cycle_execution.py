@@ -44,6 +44,7 @@ OPERATOR_REQUIRED = frozenset(
     {
         "COMPANY_PAYROLL_RUN_ASSEMBLE",
         "COMPANY_PAYROLL_CALCULATION_EXECUTE",
+        "COMPANY_PAYROLL_ADMISSION_REVIEW",
         "COMPANY_PAYROLL_PAYMENT_INSTRUCTION_MANAGE",
         "COMPANY_PAYROLL_STATEMENT_READ",
         "COMPANY_PAYROLL_POLICY_APPROVE",
@@ -826,6 +827,7 @@ class DisposablePayrollActorProvisioner:
                 )
                 plan.validate()
                 plans.append(plan)
+            await self._prepare_synthetic_approved_time(plans=plans)
             await self._seed_synthetic_historical_baseline(
                 employee_ids=subjects,
                 period_start=period_start,
@@ -839,6 +841,81 @@ class DisposablePayrollActorProvisioner:
         except Exception:
             await asyncio.gather(*(client.aclose() for client in created))
             raise
+
+    async def _prepare_synthetic_approved_time(
+        self, *, plans: Sequence[CyclePlan]
+    ) -> None:
+        """Create approved time through the ordinary Workday Time authority.
+
+        Hourly payroll calculation intentionally refuses to infer hours from a
+        payroll run.  The disposable campaign therefore records and approves
+        representative weekly timecards through the same manual-entry,
+        submission, and approval endpoints used by an office operator.  The
+        600-minute entry gives every synthetic hourly employee both regular and
+        overtime evidence without creating a job, payment, or accounting
+        mutation.
+
+        Contract doubles from the unit suite do not expose Timekeeping; they
+        retain the existing compatibility path when the manual-entry endpoint
+        returns 404.  A real disposable runtime must expose it and fails closed
+        on any other response.
+        """
+        for plan in plans:
+            for employee_id in plan.employee_ids:
+                response = await self._owner.request(
+                    "POST",
+                    "/api/v1/timekeeping/entries/manual",
+                    headers={
+                        "Idempotency-Key": (
+                            f"synthetic-payroll-time-{plan.sequence}-{employee_id}"
+                        )
+                    },
+                    json={
+                        "employee_id": employee_id,
+                        "work_date": plan.period_start.isoformat(),
+                        "timezone": "America/New_York",
+                        "approved_duration_minutes": 600,
+                        "reason": "Synthetic six-cycle qualification time entry",
+                    },
+                )
+                if response.status_code == 404:
+                    return
+                if response.status_code not in {200, 201}:
+                    raise ExecutionFailure(
+                        "synthetic time entry failed with "
+                        f"{response.status_code}"
+                    )
+                try:
+                    entry = response.json()
+                    revision_id = entry["revision_id"]
+                except (ValueError, KeyError, TypeError) as error:
+                    raise ExecutionFailure(
+                        "synthetic time entry omitted revision identity"
+                    ) from error
+                for action in ("submit", "approve"):
+                    response = await self._owner.post(
+                        f"/api/v1/timekeeping/entries/{revision_id}/{action}"
+                    )
+                    if response.status_code != 200:
+                        raise ExecutionFailure(
+                            f"synthetic time {action} failed with "
+                            f"{response.status_code}"
+                        )
+                    try:
+                        revision_id = response.json()["revision_id"]
+                    except (ValueError, KeyError, TypeError) as error:
+                        raise ExecutionFailure(
+                            f"synthetic time {action} omitted revision identity"
+                        ) from error
+                response = await self._owner.post(
+                    f"/api/v1/timekeeping/pay-periods/{plan.pay_period_id}/"
+                    f"employees/{employee_id}/payroll-time-input"
+                )
+                if response.status_code != 200:
+                    raise ExecutionFailure(
+                        "synthetic payroll time-input sealing failed with "
+                        f"{response.status_code}"
+                    )
 
     async def _seed_synthetic_historical_baseline(
         self, *, employee_ids: Sequence[str], period_start: date
