@@ -51,5 +51,30 @@
     "The legacy tracked batch has no retained Compose project identifier or runtime custody record.",
     "The four-database no-match check and absent known listeners reduce risk but do not prove invalidation against an unknown external authentication store.",
     "A final security PASS requires either a retained origin/runtime teardown receipt or documented expiration/identity-store evidence for this batch."
-  ]
+  ],
+  "legacy_candidate_teardown_observations": {
+    "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+    "compose_file_sha256_at_candidate": "a7360a8b550685d97abd052096cd8d83b89e99900924f4036fcd6cfd9da8e94c",
+    "qualification_cleanup_script_sha256_at_candidate": "f98973be17967e1dfa5e74d90ab4c4c64c9282e35ddd4c75156df4334e5a9018",
+    "source_contract_facts": [
+      "The candidate Compose file uses a per-project acceptance PostgreSQL volume and runtime-local database authentication.",
+      "The candidate qualification script derives the project name from its process ID, uses per-run random passwords, runs Compose down with volumes, removes custody volumes and removes the work directory on EXIT.",
+      "The candidate Compose file has no external identity-store service or external acceptance database configuration."
+    ],
+    "current_host_observations": {
+      "candidate_correlated_custody_projects": ["acp_application_acceptance_22927", "acp_application_acceptance_29965"],
+      "custody_volumes_observed_empty": [
+        "acp_application_acceptance_22927-principal-custody",
+        "acp_application_acceptance_22927-smoke-custody",
+        "acp_application_acceptance_29965-principal-custody",
+        "acp_application_acceptance_29965-smoke-custody"
+      ],
+      "candidate_postgresql_volumes_present": false,
+      "candidate_compose_networks_present": false,
+      "candidate_containers_present": false,
+      "known_candidate_browser_ports_listening": false,
+      "legacy_raw_credential_files_in_worktree": false
+    },
+    "status": "TEARDOWN_AND_ISOLATION_CORRELATED; PROJECT_TO_CREDENTIAL_BINDING_REMAINS_UNPROVEN"
+  }
 }
