@@ -173,6 +173,7 @@ class BankImportPreviewRequest(BaseModel):
     period_end: date
     opening_balance: Decimal | None = None
     ending_balance: Decimal | None = None
+    source_evidence: dict[str, object] = Field(default_factory=dict)
     transactions: tuple[BankTransactionIngest, ...]
 
 

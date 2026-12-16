@@ -73,9 +73,11 @@ def _validated_amount(value: str, row_index: int) -> Decimal:
         amount = Decimal(text.replace(",", ""))
     except InvalidOperation as error:
         raise AccountingValidation(f"statement_row_invalid:{row_index}") from error
+    exponent = amount.as_tuple().exponent
     if (
         not amount.is_finite()
-        or amount.as_tuple().exponent < -2
+        or not isinstance(exponent, int)
+        or exponent < -2
         or abs(amount) >= Decimal(10000000000000000)
     ):
         raise AccountingValidation(f"statement_row_amount_invalid:{row_index}")
@@ -298,7 +300,9 @@ def _ofx_value(block: str, tag: str) -> str | None:
     return match.group(1).strip() if match else None
 
 
-def _ofx_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionIngest, ...]:
+def _ofx_rows(
+    content: str, acquired_at: datetime, *, statement_format: str
+) -> tuple[tuple[BankTransactionIngest, ...], dict[str, object]]:
     statement_sections = re.findall(
         r"<STMTRS>(.*?)(?:</STMTRS>|(?=<STMTRS>)|$)",
         content,
@@ -312,19 +316,59 @@ def _ofx_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionInges
         raise AccountingValidation("statement_ofx_account_identity_missing")
     if len({value for value in section_account_identities if value}) > 1:
         raise AccountingValidation("statement_ofx_multiple_accounts")
+    for tag, error in (
+        ("BANKID", "statement_ofx_bank_identity_missing"),
+        ("DTSTART", "statement_ofx_period_missing"),
+        ("DTEND", "statement_ofx_period_missing"),
+        ("BALAMT", "statement_ofx_ledger_balance_missing"),
+        ("DTASOF", "statement_ofx_balance_date_missing"),
+    ):
+        values = tuple(_ofx_value(section, tag) for section in sections)
+        if any(values) and not all(values):
+            raise AccountingValidation(error)
     result = []
     row_index = 0
     account_identities: set[str] = set()
+    bank_identities: set[str] = set()
+    declared_starts: set[date] = set()
+    declared_ends: set[date] = set()
+    ledger_balances: set[str] = set()
+    ledger_dates: set[date] = set()
+    currencies: set[str] = set()
     for section in sections:
         currency_raw = _ofx_value(section, "CURDEF")
         if len(sections) > 1 and currency_raw is None:
             raise AccountingValidation("statement_ofx_currency_missing")
         currency = _currency(currency_raw)
+        currencies.add(currency)
         account_identity = _ofx_value(section, "ACCTID")
         if account_identity:
             account_identities.add(account_identity)
         if len(account_identities) > 1:
             raise AccountingValidation("statement_ofx_multiple_accounts")
+        bank_identity = _ofx_value(section, "BANKID")
+        if bank_identity:
+            bank_identities.add(bank_identity)
+        start_raw = _ofx_value(section, "DTSTART")
+        end_raw = _ofx_value(section, "DTEND")
+        if start_raw:
+            declared_starts.add(_date(start_raw[:8]))
+        if end_raw:
+            declared_ends.add(_date(end_raw[:8]))
+        ledger_block = re.search(
+            r"<LEDGERBAL>(.*?)(?:</LEDGERBAL>|$)",
+            section,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        if ledger_block:
+            balance_raw = _ofx_value(ledger_block.group(1), "BALAMT")
+            ledger_date_raw = _ofx_value(ledger_block.group(1), "DTASOF")
+            if balance_raw:
+                ledger_balances.add(
+                    _canonical_amount(_validated_amount(balance_raw, row_index + 1))
+                )
+            if ledger_date_raw:
+                ledger_dates.add(_date(ledger_date_raw[:8]))
         blocks = re.findall(
             r"<STMTTRN>(.*?)(?:</STMTTRN>|(?=<STMTTRN>)|$)",
             section,
@@ -357,25 +401,71 @@ def _ofx_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionInges
                     account_identity=account_identity,
                 )
             )
-    return tuple(result)
+    for values, error in (
+        (bank_identities, "statement_ofx_multiple_banks"),
+        (declared_starts, "statement_ofx_multiple_periods"),
+        (declared_ends, "statement_ofx_multiple_periods"),
+        (ledger_balances, "statement_ofx_multiple_balances"),
+        (ledger_dates, "statement_ofx_multiple_balance_dates"),
+        (currencies, "statement_ofx_multiple_currencies"),
+    ):
+        if len(values) > 1:
+            raise AccountingValidation(error)
+    evidence: dict[str, object] = {
+        "contract": "chase.statement.provenance.v1",
+        "format": statement_format,
+        "raw_content_sha256": hashlib.sha256(content.encode()).hexdigest(),
+        "account_identity": next(iter(account_identities), None),
+        "bank_identity": next(iter(bank_identities), None),
+        "declared_period_start": (
+            next(iter(declared_starts)).isoformat() if declared_starts else None
+        ),
+        "declared_period_end": (
+            next(iter(declared_ends)).isoformat() if declared_ends else None
+        ),
+        "ledger_balance": next(iter(ledger_balances), None),
+        "ledger_balance_as_of": (
+            next(iter(ledger_dates)).isoformat() if ledger_dates else None
+        ),
+        "currency": next(iter(currencies), None),
+    }
+    return tuple(result), evidence
 
 
 def parse_statement(request: BankStatementParseRequest) -> BankImportPreviewRequest:
     acquired_at = datetime.now(timezone.utc)
     extension = request.format.casefold()
-    rows = (
-        _csv_rows(request.content, acquired_at)
-        if extension == "csv"
-        else _ofx_rows(request.content, acquired_at)
-    )
+    if extension == "csv":
+        rows = _csv_rows(request.content, acquired_at)
+        source_evidence: dict[str, object] = {
+            "contract": "chase.statement.provenance.v1",
+            "format": "csv",
+            "raw_content_sha256": hashlib.sha256(request.content.encode()).hexdigest(),
+        }
+    else:
+        rows, source_evidence = _ofx_rows(
+            request.content, acquired_at, statement_format=extension
+        )
     if not rows:
         raise AccountingValidation("statement_contains_no_transactions")
     dates = tuple(row.posted_date for row in rows)
+    period_start = source_evidence.get("declared_period_start") or min(dates)
+    period_end = source_evidence.get("declared_period_end") or max(dates)
+    ledger_balance = source_evidence.get("ledger_balance")
+    if request.ending_balance is not None and ledger_balance is not None and Decimal(
+        str(ledger_balance)
+    ) != request.ending_balance:
+        raise AccountingValidation("statement_ledger_balance_conflict")
     return BankImportPreviewRequest(
         statement_identity=request.statement_identity,
-        period_start=min(dates),
-        period_end=max(dates),
+        period_start=period_start,
+        period_end=period_end,
         opening_balance=request.opening_balance,
-        ending_balance=request.ending_balance,
+        ending_balance=(
+            request.ending_balance
+            if request.ending_balance is not None
+            else Decimal(str(ledger_balance)) if ledger_balance is not None else None
+        ),
+        source_evidence=source_evidence,
         transactions=rows,
     )

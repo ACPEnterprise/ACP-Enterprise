@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Literal
 from uuid import UUID
 
@@ -74,6 +75,72 @@ def _digest(value: object) -> str:
 
 def _signed(direction: str, amount: Decimal) -> Decimal:
     return amount if direction == "inflow" else -amount
+
+
+def _validate_statement_provenance(
+    request: BankImportPreviewRequest, *, account: BankAccount
+) -> None:
+    evidence = request.source_evidence
+    has_ofx_rows = any(row.source_version == "chase.statement.v3" for row in request.transactions)
+    if not evidence:
+        if has_ofx_rows:
+            raise AccountingValidation("statement_provenance_missing")
+        return
+    if evidence.get("contract") != "chase.statement.provenance.v1":
+        raise AccountingValidation("statement_provenance_contract_invalid")
+    statement_format = evidence.get("format")
+    if statement_format not in {"csv", "ofx", "qfx"}:
+        raise AccountingValidation("statement_provenance_format_invalid")
+    raw_digest = evidence.get("raw_content_sha256")
+    if not isinstance(raw_digest, str) or not re.fullmatch(r"[0-9a-f]{64}", raw_digest):
+        raise AccountingValidation("statement_provenance_digest_invalid")
+    if not has_ofx_rows:
+        if statement_format != "csv":
+            raise AccountingValidation("statement_provenance_format_invalid")
+        return
+    if statement_format not in {"ofx", "qfx"}:
+        raise AccountingValidation("statement_provenance_format_invalid")
+    if evidence.get("account_identity") != account.source_account_id:
+        raise AccountingValidation("statement_provenance_account_mismatch")
+    if evidence.get("currency") != account.currency:
+        raise AccountingValidation("statement_provenance_currency_mismatch")
+    for key, expected in (
+        ("declared_period_start", request.period_start),
+        ("declared_period_end", request.period_end),
+    ):
+        value = evidence.get(key)
+        if value is not None and value != expected.isoformat():
+            raise AccountingValidation("statement_provenance_period_mismatch")
+    if any(
+        row.posted_date < request.period_start or row.posted_date > request.period_end
+        for row in request.transactions
+    ):
+        raise AccountingValidation("statement_provenance_period_mismatch")
+    ledger_balance = evidence.get("ledger_balance")
+    if ledger_balance is not None:
+        try:
+            parsed_ledger_balance = Decimal(str(ledger_balance))
+        except (InvalidOperation, ValueError) as error:
+            raise AccountingValidation(
+                "statement_provenance_balance_mismatch"
+            ) from error
+        if (
+            not parsed_ledger_balance.is_finite()
+            or request.ending_balance is None
+            or parsed_ledger_balance != request.ending_balance
+        ):
+            raise AccountingValidation("statement_provenance_balance_mismatch")
+    ledger_date = evidence.get("ledger_balance_as_of")
+    if ledger_date is not None:
+        try:
+            date.fromisoformat(str(ledger_date))
+        except ValueError as error:
+            raise AccountingValidation("statement_provenance_balance_date_invalid") from error
+    bank_identity = evidence.get("bank_identity")
+    if bank_identity is not None and (
+        not isinstance(bank_identity, str) or not bank_identity.strip()
+    ):
+        raise AccountingValidation("statement_provenance_bank_invalid")
 
 
 def _statement_semantics_match(
@@ -418,6 +485,7 @@ class BankingOperatorService:
         request: BankImportPreviewRequest,
     ) -> BankImportPreviewResponse:
         account = await self._account(session, company_id, account_id)
+        _validate_statement_provenance(request, account=account)
         query_identities = {
             identity
             for row in request.transactions

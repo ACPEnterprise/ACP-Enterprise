@@ -427,21 +427,18 @@ async def test_confirm_quarantines_fresh_preview_with_stale_row_digest(
 @pytest.mark.asyncio
 async def test_import_preview_rejects_unbound_v3_account_row() -> None:
     company_id, account_id = uuid4(), uuid4()
-    row = (
-        parse_statement(
-            BankStatementParseRequest(
-                statement_identity="checking.ofx",
-                format="ofx",
-                content=(
-                    "<OFX><STMTRS><CURDEF>USD<ACCTID>checking-1<BANKTRANLIST>"
-                    "<STMTTRN><DTPOSTED>20250107<TRNAMT>10.00<FITID>one"
-                    "<NAME>One</STMTTRN></BANKTRANLIST></STMTRS></OFX>"
-                ),
-            )
+    parsed = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="checking.ofx",
+            format="ofx",
+            content=(
+                "<OFX><STMTRS><CURDEF>USD<ACCTID>checking-1<BANKTRANLIST>"
+                "<STMTTRN><DTPOSTED>20250107<TRNAMT>10.00<FITID>one"
+                "<NAME>One</STMTTRN></BANKTRANLIST></STMTRS></OFX>"
+            ),
         )
-        .transactions[0]
-        .model_copy(update={"group_key": None})
     )
+    row = parsed.transactions[0].model_copy(update={"group_key": None})
     session = SimpleNamespace(
         scalar=AsyncMock(
             return_value=SimpleNamespace(
@@ -455,7 +452,7 @@ async def test_import_preview_rejects_unbound_v3_account_row() -> None:
         session,  # type: ignore[arg-type]
         company_id=company_id,
         account_id=account_id,
-        request=preview_request(row),
+        request=parsed.model_copy(update={"transactions": (row,)}),
     )
 
     assert result.invalid_count == 1
@@ -480,6 +477,115 @@ def test_parse_statement_rejects_mixed_ofx_account_provenance() -> None:
         )
 
 
+def _provenance_ofx(
+    *,
+    bank_id: str = "021000021",
+    start: str = "20250101",
+    end: str = "20250131",
+    balance: str = "110.00",
+) -> str:
+    return (
+        "<OFX><STMTRS><CURDEF>USD<BANKACCTFROM>"
+        f"<BANKID>{bank_id}<ACCTID>checking-1</BANKACCTFROM>"
+        f"<BANKTRANLIST><DTSTART>{start}<DTEND>{end}"
+        "<STMTTRN><DTPOSTED>20250107<TRNAMT>10.00<FITID>one"
+        "<NAME>One</STMTTRN></BANKTRANLIST>"
+        f"<LEDGERBAL><BALAMT>{balance}<DTASOF>{end}</LEDGERBAL>"
+        "</STMTRS></OFX>"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("changed", "value"),
+    [
+        ("bank_id", "999999999"),
+        ("start", "20250102"),
+        ("end", "20250130"),
+        ("balance", "111.00"),
+    ],
+)
+async def test_ofx_provenance_changes_preview_digest(
+    changed: str, value: str
+) -> None:
+    company_id, account_id = uuid4(), uuid4()
+    original = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="checking.ofx",
+            format="ofx",
+            content=_provenance_ofx(),
+        )
+    )
+    altered = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="checking.ofx",
+            format="ofx",
+            content=_provenance_ofx(**{changed: value}),
+        )
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(
+            return_value=SimpleNamespace(
+                id=account_id, currency="USD", source_account_id="checking-1"
+            )
+        ),
+        scalars=AsyncMock(return_value=Rows([])),
+    )
+    service = BankingOperatorService()
+    first = await service.preview_import(
+        session,  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=original,
+    )
+    second = await service.preview_import(
+        session,  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=altered,
+    )
+
+    assert original.source_evidence != altered.source_evidence
+    assert first.preview_digest != second.preview_digest
+
+
+@pytest.mark.asyncio
+async def test_ofx_preview_rejects_missing_or_drifted_statement_provenance() -> None:
+    company_id, account_id = uuid4(), uuid4()
+    parsed = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="checking.ofx",
+            format="ofx",
+            content=_provenance_ofx(),
+        )
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(
+            return_value=SimpleNamespace(
+                id=account_id, currency="USD", source_account_id="checking-1"
+            )
+        ),
+        scalars=AsyncMock(return_value=Rows([])),
+    )
+    service = BankingOperatorService()
+    with pytest.raises(AccountingValidation, match="provenance_missing"):
+        await service.preview_import(
+            session,  # type: ignore[arg-type]
+            company_id=company_id,
+            account_id=account_id,
+            request=parsed.model_copy(update={"source_evidence": {}}),
+        )
+    drifted = dict(parsed.source_evidence)
+    drifted["ledger_balance"] = "999.00"
+    with pytest.raises(AccountingValidation, match="balance_mismatch"):
+        await service.preview_import(
+            session,  # type: ignore[arg-type]
+            company_id=company_id,
+            account_id=account_id,
+            request=parsed.model_copy(update={"source_evidence": drifted}),
+        )
+
+
 def test_parse_statement_rejects_unrepresentable_description() -> None:
     description = "x" * 501
     with pytest.raises(AccountingValidation, match="text_unrepresentable"):
@@ -498,7 +604,7 @@ def test_parse_statement_rejects_unrepresentable_description() -> None:
 @pytest.mark.asyncio
 async def test_import_preview_quarantines_ambiguous_v1_digest_collision() -> None:
     company_id, account_id = uuid4(), uuid4()
-    row = parse_statement(
+    parsed = parse_statement(
         BankStatementParseRequest(
             statement_identity="collision.csv",
             format="csv",
@@ -507,7 +613,8 @@ async def test_import_preview_quarantines_ambiguous_v1_digest_collision() -> Non
                 '01/05/2025,"a|b",10.00,same-id,c\n'
             ),
         )
-    ).transactions[0]
+    )
+    row = parsed.transactions[0]
     prior = SimpleNamespace(
         source_system=row.source_system,
         external_transaction_id=row.external_transaction_id,
@@ -833,7 +940,7 @@ async def test_import_preview_rejects_statement_for_different_selected_account()
     None
 ):
     company_id, account_id = uuid4(), uuid4()
-    row = parse_statement(
+    parsed = parse_statement(
         BankStatementParseRequest(
             statement_identity="checking-1.ofx",
             format="ofx",
@@ -843,7 +950,7 @@ async def test_import_preview_rejects_statement_for_different_selected_account()
                 "<NAME>One</STMTTRN></BANKTRANLIST></STMTRS></OFX>"
             ),
         )
-    ).transactions[0]
+    )
     session = SimpleNamespace(
         scalar=AsyncMock(
             return_value=SimpleNamespace(
@@ -852,14 +959,13 @@ async def test_import_preview_rejects_statement_for_different_selected_account()
         ),
         scalars=AsyncMock(return_value=Rows([])),
     )
-    result = await BankingOperatorService().preview_import(
-        session,  # type: ignore[arg-type]
-        company_id=company_id,
-        account_id=account_id,
-        request=preview_request(row),
-    )
-    assert result.invalid_count == 1
-    assert "selected bank account" in result.dispositions[0].reason
+    with pytest.raises(AccountingValidation, match="provenance_account_mismatch"):
+        await BankingOperatorService().preview_import(
+            session,  # type: ignore[arg-type]
+            company_id=company_id,
+            account_id=account_id,
+            request=parsed,
+        )
 
 
 def test_cash_flow_rejects_journal_currency_different_from_cash_accounts() -> None:
