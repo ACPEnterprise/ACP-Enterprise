@@ -152,6 +152,7 @@ class ControlProbeResult:
         if self.control == "authenticated_browser":
             paper_checks_rendered = details.get("paper_checks_rendered")
             pay_statements_rendered = details.get("pay_statements_rendered")
+            artifact_count = details.get("artifact_count")
             if (
                 details.get("authenticated") is not True
                 or details.get("authenticated_api") is not True
@@ -168,6 +169,9 @@ class ControlProbeResult:
                 or not isinstance(pay_statements_rendered, int)
                 or isinstance(pay_statements_rendered, bool)
                 or pay_statements_rendered <= 0
+                or not isinstance(artifact_count, int)
+                or isinstance(artifact_count, bool)
+                or artifact_count <= 0
             ):
                 raise ExecutionFailure(
                     "browser probe lacks authenticated rendered payroll evidence"

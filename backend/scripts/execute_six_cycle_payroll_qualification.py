@@ -48,6 +48,36 @@ def require_environment(name: str) -> str:
     return value
 
 
+def retain_browser_artifacts(
+    artifacts: object, *, source_directory: Path, target_directory: Path
+) -> list[dict[str, object]]:
+    if not isinstance(artifacts, list) or not artifacts:
+        raise RuntimeError("browser output lacks rendered artifacts")
+    target_directory.mkdir(mode=0o700)
+    os.chmod(target_directory, 0o700)
+    retained: list[dict[str, object]] = []
+    for artifact in artifacts:
+        if not isinstance(artifact, dict):
+            raise TypeError("browser artifact metadata is invalid")
+        name = artifact.get("name")
+        expected_digest = artifact.get("sha256")
+        if (
+            not isinstance(name, str)
+            or re.fullmatch(r"[A-Za-z0-9._-]+", name) is None
+            or not isinstance(expected_digest, str)
+            or re.fullmatch(r"[0-9a-f]{64}", expected_digest) is None
+        ):
+            raise RuntimeError("browser artifact identity is invalid")
+        content = (source_directory / f"{name}.png").read_bytes()
+        if hashlib.sha256(content).hexdigest() != expected_digest:
+            raise RuntimeError("browser artifact digest conflicts")
+        target = target_directory / f"{name}.png"
+        target.write_bytes(content)
+        os.chmod(target, 0o600)
+        retained.append(artifact)
+    return retained
+
+
 class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
     def __init__(
         self,
@@ -239,27 +269,38 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
             if process.returncode != 0:
                 raise RuntimeError("authenticated browser control failed")
             result = json.loads(output.read_text(encoding="utf-8"))
+            observations = result.get("payroll_cycle_observations")
+            if not isinstance(observations, list) or len(observations) != 1:
+                raise RuntimeError("browser output lacks the exact cycle observation")
+            observation = observations[0]
+            if not isinstance(observation, dict):
+                raise TypeError("browser cycle observation is invalid")
+            if observation.get("run_id") != run_id or observation.get("cycle") != cycle:
+                raise RuntimeError("browser output conflicts with the payroll cycle")
+            if (
+                result.get("serving_sha") != self._candidate_sha
+                or result.get("authenticated_company_id") != self._company_id
+                or observation.get("serving_sha") != self._candidate_sha
+                or observation.get("authenticated_api") is not True
+                or observation.get("rendered") is not True
+                or observation.get("paper_checks_rendered") != len(check_ids)
+                or observation.get("pay_statements_rendered") != len(statement_ids)
+            ):
+                raise RuntimeError(
+                    "browser output lacks exact authenticated cycle evidence"
+                )
+            artifacts = retain_browser_artifacts(
+                result.get("artifacts"),
+                source_directory=Path(f"{output}.artifacts"),
+                target_directory=(
+                    self._browser_evidence_directory / f"cycle-{cycle}-artifacts"
+                ),
+            )
             retained_output = self._browser_evidence_directory / f"cycle-{cycle}.json"
             retained_output.write_text(
                 json.dumps(result, sort_keys=True, indent=2) + "\n", encoding="utf-8"
             )
             os.chmod(retained_output, 0o600)
-        observations = result.get("payroll_cycle_observations")
-        if not isinstance(observations, list) or len(observations) != 1:
-            raise RuntimeError("browser output lacks the exact cycle observation")
-        observation = observations[0]
-        if observation.get("run_id") != run_id or observation.get("cycle") != cycle:
-            raise RuntimeError("browser output conflicts with the payroll cycle")
-        if (
-            result.get("serving_sha") != self._candidate_sha
-            or result.get("authenticated_company_id") != self._company_id
-            or observation.get("serving_sha") != self._candidate_sha
-            or observation.get("authenticated_api") is not True
-            or observation.get("rendered") is not True
-            or observation.get("paper_checks_rendered") != len(check_ids)
-            or observation.get("pay_statements_rendered") != len(statement_ids)
-        ):
-            raise RuntimeError("browser output lacks exact authenticated cycle evidence")
         details = {
             "authenticated": result.get("authenticated") is True,
             "authenticated_api": observation.get("authenticated_api") is True,
@@ -271,7 +312,8 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
             "rendered_path": "/payroll",
             "paper_checks_rendered": observation.get("paper_checks_rendered"),
             "pay_statements_rendered": observation.get("pay_statements_rendered"),
-            "artifact_digest": digest(result.get("artifacts")),
+            "artifact_count": len(artifacts),
+            "artifact_digest": digest(artifacts),
         }
         return ControlProbeResult(
             control="authenticated_browser",

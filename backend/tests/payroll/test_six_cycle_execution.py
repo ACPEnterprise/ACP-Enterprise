@@ -241,6 +241,7 @@ class Probe:
                 "company_id": uid("company"),
                 "paper_checks_rendered": len(BASES),
                 "pay_statements_rendered": len(BASES),
+                "artifact_count": 1,
                 "artifact_digest": digest(
                     {"control": control, "run_id": run_id, "cycle": cycle}
                 ),

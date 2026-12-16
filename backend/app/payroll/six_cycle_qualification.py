@@ -201,6 +201,7 @@ def _validate_control(
                 f"cycle {cycle} {control} denial evidence does not tie"
             )
     elif control == "authenticated_browser":
+        artifact_count = details.get("artifact_count")
         if (
             observation.get("serving_sha") != candidate_sha
             or details.get("authenticated") is not True
@@ -212,6 +213,9 @@ def _validate_control(
             or details.get("rendered_path") != "/payroll"
             or not isinstance(details.get("company_id"), str)
             or not str(details.get("company_id")).strip()
+            or not isinstance(artifact_count, int)
+            or isinstance(artifact_count, bool)
+            or artifact_count <= 0
         ):
             raise QualificationFailure(
                 f"cycle {cycle} browser evidence is not exact and authenticated"

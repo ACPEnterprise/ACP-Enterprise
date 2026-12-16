@@ -82,6 +82,7 @@ def control_pass(sequence: int, control: str) -> dict[str, Any]:
             "company_id": "synthetic-company",
             "paper_checks_rendered": 4,
             "pay_statements_rendered": 4,
+            "artifact_count": 1,
             "artifact_digest": digest({"cycle": sequence, "browser": True}),
         }
     elif control in {"idempotent_replay", "concurrency"}:
