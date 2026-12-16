@@ -27,7 +27,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 4 | Accounts payable | Repeatable authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, aging, vendor-credit application, and separately authorized synthetic disbursement-evidence application with zero external money movement; operator UI exposes bill create/submit/approve, credit application, and evidence-only settlement application | Rendered browser receipt and independent reviewer reproduction (never payment release) | IN PROGRESS |
 | 5 | Banking synchronization and reconciliation | Repeatable authenticated offline acceptance proves governed cash posting, statement preview/confirm, singular replay, transaction readback, zero-difference preparation, preparer submission, distinct reviewer close, and immutable history with no provider mutation or money movement | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, and zero-variance physical count | Rendered browser receipt and accounting-posting preview tie | IN PROGRESS |
-| 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
+| 7 | Duplicate prevention and corrections | Authenticated acceptance proves exact journal, AP bill, AP settlement-evidence, bank statement, and inventory receipt replay remains singular; contradictory journal, AP bill, and reversal evidence fails closed; a separately authorized posted reversal retains the immutable posted original and explicit `reversal_of_id` lineage while recomputed statements remain at zero unexplained variance | Rendered correction lineage and independent reviewer reproduction | IN PROGRESS |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
 | 9 | Full regression and exact-candidate seal | Successor frontend lint/build and 178 files / 832 tests pass; current accounting, accounting-contract, AP, and inventory backend selection passes 186 tests against the disposable PostgreSQL test database | Migration graph, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS |
 
@@ -88,6 +88,13 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   neither bank settlement nor ledger posting. The acceptance factory supports
   `REVENUE_CYCLE_BROWSER_ACCEPTANCE=false` for managed-host API qualification;
   this defers rather than bypasses the separately required rendered-browser gate.
+- Native correction acceptance now reverses a posted synthetic journal under
+  separate preparation and approval/posting authority. Exact reversal replay
+  returns the same authority, contradictory evidence returns conflict, the
+  immutable original remains posted, and the posted reversal retains its exact
+  predecessor ID. Trial Balance, Balance Sheet, Income Statement, and scoped
+  General Ledger are independently recomputed after the correction with zero
+  unexplained variance.
 
 ## Coordination seams
 

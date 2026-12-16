@@ -271,11 +271,24 @@ def main() -> int:
             permission_codes=(
                 "COMPANY_ACCOUNTING_FINANCE_APPROVE",
                 "COMPANY_ACCOUNTING_JOURNAL_POST",
+                "COMPANY_ACCOUNTING_JOURNAL_REVERSE",
                 "COMPANY_ACCOUNTS_PAYABLE_BILL_APPROVE",
                 "COMPANY_ACCOUNTS_PAYABLE_DISBURSEMENT_RECORD",
                 "COMPANY_PURCHASING_APPROVE",
             ),
             suffix=suffix,
+        )
+        assign_role_permission(
+            args.base_url,
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            actor_email=str(credentials["email"]),
+            permission_codes=("COMPANY_ACCOUNTING_JOURNAL_POST",),
+            suffix=f"OWNER_{suffix}",
+        )
+        owner_token = login(
+            args.base_url, str(credentials["email"]), str(credentials["password"])
         )
         reviewer_token = login(args.base_url, reviewer_email, reviewer_password)
         memberships = list_call(
@@ -1295,6 +1308,87 @@ def main() -> int:
             for item in reconciliation_history
         ):
             raise AcceptanceFailure("closed reconciliation was absent from history")
+        reversal_key = f"synthetic-sale-reversal-{suffix}"
+        reversal_body = {
+            "effective_date": today.isoformat(),
+            "period_id": period["id"],
+            "client_idempotency_key": reversal_key,
+            "source_digest": digest(reversal_key),
+            "evidence_digest": digest(f"evidence:{reversal_key}"),
+            "reason": "Reverse synthetic accepted service for correction qualification",
+        }
+        reversal = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{posted['id']}/reversals",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=reversal_body,
+        )
+        reversal_replay = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{posted['id']}/reversals",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=reversal_body,
+        )
+        if reversal_replay.get("id") != reversal.get("id"):
+            raise AcceptanceFailure("exact journal reversal replay created a duplicate")
+        reversal_contradiction = dict(reversal_body)
+        reversal_contradiction["source_digest"] = digest(
+            f"contradiction:{reversal_key}"
+        )
+        call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{posted['id']}/reversals",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=reversal_contradiction,
+            expected={409},
+        )
+        reversal_approved = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{reversal['id']}/approve",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "expected_version": reversal["version"],
+                "evidence_digest": digest(f"approval:{reversal['id']}"),
+                "reason": "Independent synthetic reversal review",
+            },
+        )
+        reversal_posted = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{reversal['id']}/post",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": reversal_approved["version"]},
+        )
+        original_after_reversal = object_call(
+            args.base_url,
+            "GET",
+            f"/api/v1/accounting/journals/{posted['id']}",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        if (
+            reversal_posted.get("status") != "posted"
+            or reversal_posted.get("reversal_of_id") != posted["id"]
+            or original_after_reversal.get("status") != "posted"
+        ):
+            raise AcceptanceFailure(
+                "posted reversal did not retain immutable original lineage"
+            )
         queries = {"as_of": today.isoformat()}
         trial = report(
             args.base_url, owner_token, company_id, branch_id, "trial-balance", queries
@@ -1329,8 +1423,8 @@ def main() -> int:
             - decimal(balance["liabilities_equity_and_current_earnings"]),
             "income": decimal(income["net_income"])
             - decimal(income_before["net_income"])
-            - Decimal("175.25"),
-            "general_ledger": decimal(ledger["ending_balance"]) - Decimal("125.25"),
+            - Decimal("50.00"),
+            "general_ledger": decimal(ledger["ending_balance"]),
         }
         if any(value != 0 for value in variance.values()):
             raise AcceptanceFailure(
@@ -1342,6 +1436,13 @@ def main() -> int:
             "company_id": company_id,
             "branch_id": branch_id,
             "journal_id": posted["id"],
+            "correction": {
+                "reversal_journal_id": reversal_posted["id"],
+                "reversal_of_id": reversal_posted["reversal_of_id"],
+                "original_status": original_after_reversal["status"],
+                "exact_replay_single_authority": True,
+                "contradictory_replay_rejected": True,
+            },
             "receivable_account_id": accounts["receivable"]["id"],
             "accounts_payable": {
                 "bill_id": ap_bill["id"],
