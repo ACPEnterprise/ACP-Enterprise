@@ -198,6 +198,18 @@ def test_reconciliation_closes_only_at_zero_with_explained_cutoff_items() -> Non
     )
 
 
+def test_reconciliation_does_not_double_count_cleared_statement_activity() -> None:
+    preview = reconciliation_preview(
+        ending_balance=Decimal("150.00"),
+        book_balance=Decimal("150.00"),
+        cleared_total=Decimal("50.00"),
+        outstanding_total=Decimal("0.00"),
+        unresolved_count=0,
+    )
+    assert preview.difference == 0
+    assert preview.status == "ready_to_close"
+
+
 def test_bank_models_encode_company_scope_and_immutable_close_controls() -> None:
     assert {column.name for column in BankAccount.__table__.columns} >= {
         "company_id",

@@ -26,7 +26,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 2A | Financial-report evidence integrity | Independent synthetic projection review reproduced a ledger-cutoff collision when monetary values change without line identity/version/digest changes; malformed source digests, inconsistent per-line journal headers, and automated-source replay are not yet fully rejected | Bind economic values, account/scope and provenance into the evidence checksum; validate every projected header/digest; prove replay prevention while retaining explicitly authorized reversal/split semantics | BLOCKED — consolidated baseline and single implementation owner required |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
 | 4 | Accounts payable | Authenticated API acceptance covers bounded Company/Branch readback, vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, and aging with zero money movement; the operator UI exposes governed create/submit/approve workflows | Rendered browser receipt, credit workflow, and disbursement preview with no money movement | IN PROGRESS |
-| 5 | Banking synchronization and reconciliation | Import, matching, separation-of-duties, cash-flow, and immutable-history contracts exist; reconciliation display and cash-flow aggregation now preserve explicit currency and exact statement coverage | Rendered disconnected/import state, deterministic matching, exception review, prepare/submit/distinct close, replay readback, and zero-difference control | IN PROGRESS — focused rendered/backend currency and coverage regressions PASS |
+| 5 | Banking synchronization and reconciliation | Repeatable authenticated offline acceptance proves governed cash posting, statement preview/confirm, singular replay, transaction readback, zero-difference preparation, preparer submission, distinct reviewer close, and immutable history with no provider mutation or money movement | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
 | 6 | Inventory valuation | Inventory ledger, receiving, adjustments, counts, and valuation operations exist | Rendered receipts/issues/counts and independently recomputed quantity and value controls tie to accounting preview | READY |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
@@ -123,6 +123,11 @@ not duplicate or preempt the source owner.
   supports vendor and mapping setup, source-backed draft entry, submission,
   distinct approval, and aging. Repeatable synthetic acceptance proves replay
   and contradiction controls and records zero disbursements.
+- Offline Banking acceptance uses only a disposable statement fixture. It ties
+  a posted cash journal to a mapped bank account, proves safe import replay,
+  closes at zero difference under a distinct reviewer, and reads the closed
+  reconciliation from immutable history. Provider calls and money movement are
+  explicitly zero.
 ## Coordination seams
 
 - OM2-A: protected QBO/HCP evidence custody, manifests, source definitions, and

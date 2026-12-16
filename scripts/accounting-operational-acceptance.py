@@ -543,6 +543,20 @@ def main() -> int:
                 "effective_from": f"{today.year}-01-01",
             },
         )
+        object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/control-accounts",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "account_id": accounts["cash"]["id"],
+                "control_role": "bank_cash",
+                "qualifier": f"synthetic-{suffix}",
+                "effective_from": f"{today.year}-01-01",
+            },
+        )
         ap_mapping = object_call(
             args.base_url,
             "POST",
@@ -786,6 +800,263 @@ def main() -> int:
             branch_id=branch_id,
             body={"expected_version": approved["version"]},
         )
+        cash_key = f"synthetic-bank-cash-{suffix}"
+        cash_journal = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/journals",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "period_id": period["id"],
+                "journal_type": "corrective",
+                "effective_date": today.isoformat(),
+                "currency": "USD",
+                "description": "Synthetic bank deposit",
+                "source_system": "synthetic_acceptance",
+                "source_type": "bank_deposit",
+                "source_identity": cash_key,
+                "source_digest": digest(cash_key),
+                "posting_rule_version": "synthetic-acceptance-v1",
+                "client_idempotency_key": cash_key,
+                "evidence_digest": digest(f"bank-control:{cash_key}"),
+                "control_override_reason": "Synthetic bank reconciliation qualification",
+                "lines": [
+                    {
+                        "account_id": accounts["cash"]["id"],
+                        "branch_id": branch_id,
+                        "debit": "50.00",
+                        "credit": "0",
+                        "description": "Synthetic deposited cash",
+                    },
+                    {
+                        "account_id": accounts["revenue"]["id"],
+                        "branch_id": branch_id,
+                        "debit": "0",
+                        "credit": "50.00",
+                        "description": "Synthetic deposited revenue",
+                    },
+                ],
+            },
+        )
+        cash_prepared = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{cash_journal['id']}/prepare",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": cash_journal["version"]},
+        )
+        cash_approved = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{cash_journal['id']}/approve",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "expected_version": cash_prepared["version"],
+                "evidence_digest": digest(f"approval:{cash_journal['id']}"),
+                "reason": "Independent synthetic bank deposit review",
+            },
+        )
+        require_distinct_actors(cash_prepared, cash_approved)
+        object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{cash_journal['id']}/post",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": cash_approved["version"]},
+        )
+        bank_source = f"synthetic-bank-{suffix}"
+        bank_account = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/banking/accounts",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "ledger_account_id": accounts["cash"]["id"],
+                "institution_name": "Synthetic Offline Bank",
+                "account_name": f"Qualification checking {suffix}",
+                "account_type": "checking",
+                "masked_identity": f"x{suffix[-4:]}",
+                "currency": "USD",
+                "source_system": "synthetic_statement",
+                "source_account_id": bank_source,
+                "source_version": "1",
+                "source_digest": digest(bank_source),
+                "source_as_of": datetime.now(timezone.utc).isoformat(),
+                "opening_balance": "0",
+                "opening_balance_date": f"{today.year}-01-01",
+                "opening_balance_provenance": {
+                    "fixture": "synthetic_disposable",
+                    "external_provider": False,
+                },
+            },
+        )
+        bank_transaction_identity = f"synthetic-deposit-{suffix}"
+        import_request = {
+            "statement_identity": f"synthetic-statement-{suffix}",
+            "period_start": today.isoformat(),
+            "period_end": today.isoformat(),
+            "opening_balance": "0",
+            "ending_balance": "50.00",
+            "transactions": [
+                {
+                    "source_system": "synthetic_statement",
+                    "external_transaction_id": bank_transaction_identity,
+                    "source_version": "1",
+                    "source_digest": digest(bank_transaction_identity),
+                    "acquired_at": datetime.now(timezone.utc).isoformat(),
+                    "source_as_of": datetime.now(timezone.utc).isoformat(),
+                    "posted_date": today.isoformat(),
+                    "effective_date": today.isoformat(),
+                    "amount": "50.00",
+                    "currency": "USD",
+                    "direction": "inflow",
+                    "kind": "deposit",
+                    "description": "Synthetic offline statement deposit",
+                    "state": "posted",
+                }
+            ],
+        }
+        import_preview = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/banking/accounts/{bank_account['id']}/imports/preview",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=import_request,
+        )
+        import_confirm = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/banking/accounts/{bank_account['id']}/imports/confirm",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={**import_request, "preview_digest": import_preview["preview_digest"]},
+        )
+        if import_confirm.get("persisted_count") != 1:
+            raise AcceptanceFailure("synthetic bank statement did not persist once")
+        replay_preview = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/banking/accounts/{bank_account['id']}/imports/preview",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=import_request,
+        )
+        replay_confirm = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/banking/accounts/{bank_account['id']}/imports/confirm",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={**import_request, "preview_digest": replay_preview["preview_digest"]},
+        )
+        if replay_confirm.get("replay_count") != 1:
+            raise AcceptanceFailure("bank statement replay was not classified safely")
+        bank_transactions = list_call(
+            args.base_url,
+            "GET",
+            f"/api/v1/accounting/banking/accounts/{bank_account['id']}/transactions",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        bank_transaction = next(
+            (
+                item
+                for item in bank_transactions
+                if item.get("external_transaction_id") == bank_transaction_identity
+            ),
+            None,
+        )
+        if bank_transaction is None or len(bank_transactions) != 1:
+            raise AcceptanceFailure("bank transaction readback was not singular")
+        reconciliation_request = {
+            "statement_identity": import_request["statement_identity"],
+            "period_start": today.isoformat(),
+            "period_end": today.isoformat(),
+            "ending_balance": "50.00",
+            "cleared_transaction_ids": [bank_transaction["id"]],
+        }
+        reconciliation_preview = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/banking/accounts/{bank_account['id']}/reconciliations/preview",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=reconciliation_request,
+        )
+        if decimal(reconciliation_preview["difference"]) != 0:
+            raise AcceptanceFailure(
+                "bank reconciliation preview has unexplained variance"
+            )
+        reconciliation = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/banking/accounts/{bank_account['id']}/reconciliations/prepare",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                **reconciliation_request,
+                "book_balance": reconciliation_preview["book_balance"],
+                "cleared_total": reconciliation_preview["cleared_total"],
+                "outstanding_total": reconciliation_preview["outstanding_total"],
+                "outstanding_items": [],
+                "source_evidence": {
+                    "source_digest": digest(str(import_request["statement_identity"])),
+                    "currency": "USD",
+                    "fixture": "synthetic_disposable",
+                    "provider_mutation": False,
+                },
+            },
+        )
+        submitted_reconciliation = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/banking/accounts/{bank_account['id']}/reconciliations/{reconciliation['id']}/submit",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": reconciliation["version"]},
+        )
+        closed_reconciliation = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/banking/accounts/{bank_account['id']}/reconciliations/{reconciliation['id']}/close",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": submitted_reconciliation["version"]},
+        )
+        reconciliation_history = list_call(
+            args.base_url,
+            "GET",
+            f"/api/v1/accounting/banking/accounts/{bank_account['id']}/reconciliations/history",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        if not any(
+            item.get("id") == reconciliation["id"] and item.get("status") == "closed"
+            for item in reconciliation_history
+        ):
+            raise AcceptanceFailure("closed reconciliation was absent from history")
+        queries = {"as_of": today.isoformat()}
         trial = report(
             args.base_url, owner_token, company_id, branch_id, "trial-balance", queries
         )
@@ -832,6 +1103,7 @@ def main() -> int:
                 reconciliation=reconciliation,
             )
         fixture_amount = Decimal("125.25")
+        total_posted_amount = Decimal("175.25")
         require_ledger_trace(
             ledger.get("rows"),
             journal_id=posted.get("id"),
@@ -848,26 +1120,26 @@ def main() -> int:
             - decimal(trial["total_credits"]),
             "trial_debit_delta": decimal(trial["total_debits"])
             - decimal(trial_before["total_debits"])
-            - fixture_amount,
+            - total_posted_amount,
             "trial_credit_delta": decimal(trial["total_credits"])
             - decimal(trial_before["total_credits"])
-            - fixture_amount,
+            - total_posted_amount,
             "balance_sheet": decimal(balance["total_assets"])
             - decimal(balance["liabilities_equity_and_current_earnings"]),
             "asset_delta": decimal(balance["total_assets"])
             - decimal(balance_before["total_assets"])
-            - fixture_amount,
+            - total_posted_amount,
             "liability_equity_delta": decimal(
                 balance["liabilities_equity_and_current_earnings"]
             )
             - decimal(balance_before["liabilities_equity_and_current_earnings"])
-            - fixture_amount,
+            - total_posted_amount,
             "income": decimal(income["net_income"])
             - decimal(income_before["net_income"])
-            - fixture_amount,
+            - total_posted_amount,
             "revenue_delta": decimal(income["total_revenue"])
             - decimal(income_before["total_revenue"])
-            - fixture_amount,
+            - total_posted_amount,
             "general_ledger_debit": decimal(ledger["total_debits"]) - fixture_amount,
             "general_ledger_credit": decimal(ledger["total_credits"]),
             "general_ledger": decimal(ledger["ending_balance"]) - fixture_amount,
@@ -902,6 +1174,17 @@ def main() -> int:
                 "amount": ap_approved["total_amount"],
                 "exact_replay_single_authority": True,
                 "contradictory_replay_rejected": True,
+                "money_movement": 0,
+            },
+            "banking": {
+                "bank_account_id": bank_account["id"],
+                "account_name": bank_account["account_name"],
+                "transaction_id": bank_transaction["id"],
+                "reconciliation_id": closed_reconciliation["id"],
+                "reconciliation_status": closed_reconciliation["status"],
+                "difference": closed_reconciliation["difference"],
+                "statement_replay_count": replay_confirm["replay_count"],
+                "provider_mutations": 0,
                 "money_movement": 0,
             },
             "distinct_preparer_and_approver": True,
