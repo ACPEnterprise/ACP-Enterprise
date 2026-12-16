@@ -166,6 +166,13 @@ silently redefined by competing patches.
   currency; the fixture General Ledger result must contain exactly one matching
   account line with the expected amount, source identity/digest, and distinct
   preparer/approver identities. This remains isolated synthetic qualification.
+- Exact-report-quality successor
+  `fba9cbc35b4d5e24468f62271ca650a8ca3308f6` retains the 37-test focused
+  pass while adding stricter evidence gates: all reports must declare complete,
+  current, reconciled, integrity-passed quality with zero variance; General
+  Ledger must echo the requested account; and the newly created fixture account
+  must contain exactly one fully reconciled ledger row. No protected source or
+  runtime was mutated during this qualification.
 - Journal approval requires Finance approval authority; journal posting remains
   a separately permissioned action.
 - `scripts/accounting-operational-acceptance.py` exercises an isolated synthetic
