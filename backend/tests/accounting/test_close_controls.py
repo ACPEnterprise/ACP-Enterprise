@@ -227,6 +227,90 @@ async def test_period_is_ready_only_from_complete_server_owned_controls(
 
 
 @pytest.mark.asyncio
+async def test_period_close_exception_query_is_bound_to_exact_company_and_period() -> None:
+    company_id = UUID("77777777-7777-4777-8777-777777777777")
+    period_id = UUID("88888888-8888-4888-8888-888888888888")
+    captured: list[object] = []
+    criteria: list[object] = []
+
+    class Query:
+        def where(self, *values):
+            criteria.extend(values)
+            return self
+
+    class Session:
+        async def scalars(self, statement):
+            captured.append(statement)
+            return SimpleNamespace(all=list)
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(
+            "app.accounting.close_controls.select", lambda _model: Query()
+        )
+        rows = await AccountingCloseControlService._period_close_exceptions(
+            Session(),  # type: ignore[arg-type]
+            company_id=company_id,
+            period_id=period_id,
+        )
+
+    assert rows == ()
+    assert isinstance(captured[0], Query)
+    bindings = {
+        getattr(getattr(item, "left", None), "key", None): getattr(
+            getattr(item, "right", None), "value", None
+        )
+        for item in criteria
+    }
+    assert bindings["company_id"] == company_id
+    assert bindings["period_id"] == period_id
+
+
+@pytest.mark.asyncio
+async def test_period_close_exception_does_not_block_a_different_period() -> None:
+    company_id = UUID("77777777-7777-4777-8777-777777777777")
+    blocked_period = UUID("88888888-8888-4888-8888-888888888888")
+    other_period = UUID("99999999-9999-4999-8999-999999999999")
+    blocker = SimpleNamespace(exception_identity="period:blocked")
+
+    class Query:
+        def __init__(self) -> None:
+            self.criteria: tuple[object, ...] = ()
+
+        def where(self, *values):
+            self.criteria = values
+            return self
+
+    class Session:
+        async def scalars(self, statement):
+            values = {
+                getattr(getattr(item, "left", None), "key", None): getattr(
+                    getattr(item, "right", None), "value", None
+                )
+                for item in statement.criteria
+            }
+            rows = [blocker] if values.get("period_id") == blocked_period else []
+            return SimpleNamespace(all=lambda: rows)
+
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setattr(
+            "app.accounting.close_controls.select", lambda _model: Query()
+        )
+        blocked = await AccountingCloseControlService._period_close_exceptions(
+            Session(),  # type: ignore[arg-type]
+            company_id=company_id,
+            period_id=blocked_period,
+        )
+        unrelated = await AccountingCloseControlService._period_close_exceptions(
+            Session(),  # type: ignore[arg-type]
+            company_id=company_id,
+            period_id=other_period,
+        )
+
+    assert blocked == (blocker,)
+    assert unrelated == ()
+
+
+@pytest.mark.asyncio
 async def test_missing_server_evidence_remains_blocking(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

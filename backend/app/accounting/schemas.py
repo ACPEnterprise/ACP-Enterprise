@@ -370,6 +370,7 @@ class SourcePopulationCreate(AccountingSchema):
 
 class OperationalExceptionCreate(AccountingSchema):
     population_id: UUID
+    period_id: UUID | None = None
     exception_identity: str = Field(min_length=1, max_length=200)
     family: str = Field(min_length=1, max_length=80)
     classification: str = Field(min_length=1, max_length=80)

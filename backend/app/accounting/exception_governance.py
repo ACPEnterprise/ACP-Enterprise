@@ -17,6 +17,10 @@ from app.accounting.models import (
     AccountingOperationalException,
     AccountingSourcePopulation,
 )
+from app.events.schemas import BusinessEventCreate
+from app.events.service import BusinessEventService
+from app.events.types import EventType
+from app.platform.audit.service import AuditEntry, AuditService
 
 _DIGEST = frozenset("0123456789abcdef")
 
@@ -51,6 +55,7 @@ class OperationalExceptionDraft:
     currency: str | None
     description: str
     evidence_digest: str
+    period_id: UUID | None = None
 
 
 class AccountingExceptionGovernanceService:
@@ -110,6 +115,15 @@ class AccountingExceptionGovernanceService:
         )
         session.add(row)
         await session.flush()
+        self._stage_transition(
+            session,
+            row=row,
+            actor_id=actor_id,
+            action="accounting.operational_exception.opened",
+            event_type=EventType.ACCOUNTING_OPERATIONAL_EXCEPTION_OPENED,
+            prior_status=None,
+            evidence_digest=row.evidence_digest,
+        )
         return row
 
     async def record_exception(
@@ -190,12 +204,22 @@ class AccountingExceptionGovernanceService:
             raise AccountingConflict("Exception state changed")
         if not recommendation.strip():
             raise AccountingValidation("Recommendation is required")
+        prior_status = row.status
         row.recommendation = recommendation.strip()
         row.recommendation_digest = evidence_digest
         row.recommended_by_user_id = actor_id
         row.status = "recommended"
         row.version += 1
         row.updated_at = datetime.now(timezone.utc)
+        self._stage_transition(
+            session,
+            row=row,
+            actor_id=actor_id,
+            action="accounting.operational_exception.recommended",
+            event_type=EventType.ACCOUNTING_OPERATIONAL_EXCEPTION_RECOMMENDED,
+            prior_status=prior_status,
+            evidence_digest=evidence_digest,
+        )
         return row
 
     async def resolve(
@@ -218,12 +242,22 @@ class AccountingExceptionGovernanceService:
             raise AccountingConflict("Exception state changed")
         if actor_id in {row.created_by_user_id, row.recommended_by_user_id}:
             raise AccountingConflict("Exception resolution requires an independent approver")
+        prior_status = row.status
         row.status = disposition
         row.resolution = resolution.strip()
         row.resolution_digest = evidence_digest
         row.resolved_by_user_id = actor_id
         row.version += 1
         row.updated_at = datetime.now(timezone.utc)
+        self._stage_transition(
+            session,
+            row=row,
+            actor_id=actor_id,
+            action=f"accounting.operational_exception.{disposition}",
+            event_type=EventType.ACCOUNTING_OPERATIONAL_EXCEPTION_RESOLVED,
+            prior_status=prior_status,
+            evidence_digest=evidence_digest,
+        )
         return row
 
     @staticmethod
@@ -243,6 +277,12 @@ class AccountingExceptionGovernanceService:
             raise AccountingValidation("Exception operation restriction is invalid")
         if draft.operation_restriction == "source_identity" and not draft.source_identity:
             raise AccountingValidation("Source-identity restriction requires a source identity")
+        if draft.operation_restriction == "period_close" and draft.period_id is None:
+            raise AccountingValidation("Period-close restriction requires a period identity")
+        if draft.operation_restriction != "period_close" and draft.period_id is not None:
+            raise AccountingValidation(
+                "Period identity is only valid for a period-close restriction"
+            )
         if not all((draft.exception_identity.strip(), draft.family.strip(), draft.classification.strip(), draft.description.strip())):
             raise AccountingValidation("Complete exception identity and disclosure are required")
         if (draft.amount is None) != (draft.currency is None):
@@ -250,6 +290,53 @@ class AccountingExceptionGovernanceService:
         if draft.currency is not None and (len(draft.currency) != 3 or draft.currency != draft.currency.upper()):
             raise AccountingValidation("Exception currency is invalid")
         _validate_digest(draft.evidence_digest, "evidence_digest")
+
+    @staticmethod
+    def _stage_transition(
+        session: AsyncSession,
+        *,
+        row: AccountingOperationalException,
+        actor_id: UUID,
+        action: str,
+        event_type: EventType,
+        prior_status: str | None,
+        evidence_digest: str,
+    ) -> None:
+        details: dict[str, object] = {
+            "population_id": str(row.population_id),
+            "exception_identity": row.exception_identity,
+            "family": row.family,
+            "classification": row.classification,
+            "severity": row.severity,
+            "operation_restriction": row.operation_restriction,
+            "period_id": str(row.period_id) if row.period_id else None,
+            "prior_status": prior_status,
+            "status": row.status,
+            "version": row.version,
+            "evidence_digest": evidence_digest,
+        }
+        AuditService.stage(
+            session,
+            AuditEntry(
+                action=action,
+                resource_type="accounting_operational_exception",
+                actor_user_id=actor_id,
+                company_id=row.company_id,
+                resource_id=row.id,
+                details=details,
+            ),
+        )
+        BusinessEventService.stage(
+            session,
+            BusinessEventCreate(
+                event_type=event_type,
+                entity_type="accounting_operational_exception",
+                entity_id=row.id,
+                company_id=row.company_id,
+                user_id=actor_id,
+                payload=details,
+            ),
+        )
 
     @staticmethod
     async def _exception(

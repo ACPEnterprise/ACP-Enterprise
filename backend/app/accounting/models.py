@@ -1474,6 +1474,11 @@ class AccountingOperationalException(Base):
             ],
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "period_id"],
+            ["accounting_periods.company_id", "accounting_periods.id"],
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "status IN ('open','held','recommended','resolved','rejected')",
             name="ck_accounting_operational_exception_status",
@@ -1485,6 +1490,11 @@ class AccountingOperationalException(Base):
         CheckConstraint(
             "operation_restriction IN ('none','source_identity','family','period_close')",
             name="ck_accounting_operational_exception_restriction",
+        ),
+        CheckConstraint(
+            "(operation_restriction = 'period_close' AND period_id IS NOT NULL) OR "
+            "(operation_restriction <> 'period_close' AND period_id IS NULL)",
+            name="ck_accounting_operational_exception_period_scope",
         ),
         CheckConstraint(
             "(amount IS NULL AND currency IS NULL) OR "
@@ -1515,12 +1525,19 @@ class AccountingOperationalException(Base):
             "status",
             "family",
         ),
+        Index(
+            "ix_accounting_operational_exception_period_close",
+            "company_id",
+            "period_id",
+            "status",
+        ),
     )
     id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), primary_key=True, default=uuid4
     )
     company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     population_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    period_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     exception_identity: Mapped[str] = mapped_column(String(200), nullable=False)
     family: Mapped[str] = mapped_column(String(80), nullable=False)
     classification: Mapped[str] = mapped_column(String(80), nullable=False)

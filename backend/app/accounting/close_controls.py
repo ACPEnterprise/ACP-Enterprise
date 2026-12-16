@@ -1048,20 +1048,10 @@ class AccountingCloseControlService:
             .limit(1)
         )
         blockers: list[CloseBlocker] = []
-        governed_close_exceptions = tuple(
-            (
-                await session.scalars(
-                    select(AccountingOperationalException).where(
-                        AccountingOperationalException.company_id == context.company.id,
-                        AccountingOperationalException.status.in_(
-                            ("open", "held", "recommended")
-                        ),
-                        AccountingOperationalException.severity == "blocking",
-                        AccountingOperationalException.operation_restriction
-                        == "period_close",
-                    )
-                )
-            ).all()
+        governed_close_exceptions = await self._period_close_exceptions(
+            session,
+            company_id=context.company.id,
+            period_id=period.id,
         )
         if opening is None or opening.status not in {"APPROVED", "APPLIED"}:
             blockers.append(
@@ -1173,6 +1163,27 @@ class AccountingCloseControlService:
             overall_readiness="READY" if not blockers else "BLOCKED",
             evidence_digest=digest,
             generated_at=generated_at,
+        )
+
+    @staticmethod
+    async def _period_close_exceptions(
+        session: AsyncSession, *, company_id: UUID, period_id: UUID
+    ) -> tuple[AccountingOperationalException, ...]:
+        return tuple(
+            (
+                await session.scalars(
+                    select(AccountingOperationalException).where(
+                        AccountingOperationalException.company_id == company_id,
+                        AccountingOperationalException.period_id == period_id,
+                        AccountingOperationalException.status.in_(
+                            ("open", "held", "recommended")
+                        ),
+                        AccountingOperationalException.severity == "blocking",
+                        AccountingOperationalException.operation_restriction
+                        == "period_close",
+                    )
+                )
+            ).all()
         )
 
 

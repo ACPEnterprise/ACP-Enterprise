@@ -1398,6 +1398,7 @@ def _exception_document(row: AccountingOperationalException) -> dict[str, object
     return {
         "id": str(row.id),
         "population_id": str(row.population_id),
+        "period_id": str(row.period_id) if row.period_id else None,
         "exception_identity": row.exception_identity,
         "family": row.family,
         "classification": row.classification,
