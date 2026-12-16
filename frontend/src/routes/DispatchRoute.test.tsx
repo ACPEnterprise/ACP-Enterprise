@@ -147,6 +147,19 @@ describe("DispatchRoute", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next day" }));
     expect(vi.mocked(useDispatchBoard).mock.calls.at(-1)?.[0]).not.toBe(first);
   });
+  it("honors a requested dispatch date from the navigation URL", () => {
+    render(
+      <MemoryRouter initialEntries={["/dispatch?date=2026-08-05&view=day"]}>
+        <DispatchRoute />
+      </MemoryRouter>,
+    );
+    expect(useDispatchBoard).toHaveBeenCalledWith(
+      "2026-08-05T04:00:00.000Z",
+      "2026-08-06T04:00:00.000Z",
+      undefined,
+      true,
+    );
+  });
   it("disables Dispatch and Job queries without Dispatch read authority", () => {
     permissions = new Set();
     render(

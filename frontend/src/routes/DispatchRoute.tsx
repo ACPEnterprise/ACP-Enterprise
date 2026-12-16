@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { useAuth, useHasPermission } from "../auth";
 import {
@@ -27,10 +27,16 @@ import { Alert } from "../ui";
 
 export function DispatchRoute() {
   const { activeCompany } = useAuth();
+  const [searchParams] = useSearchParams();
   const canRead = useHasPermission("COMPANY_DISPATCH_READ");
   const canManage = useHasPermission("COMPANY_DISPATCH_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
-  const [date, setDate] = useState(() => localDateValue(new Date()));
+  const [date, setDate] = useState(() => {
+    const requested = searchParams.get("date");
+    return /^\d{4}-\d{2}-\d{2}$/.test(requested ?? "")
+      ? requested!
+      : localDateValue(new Date());
+  });
   const [branchId, setBranchId] = useState("");
   const [jobPage, setJobPage] = useState(1);
   const [boardFilter, setBoardFilter] = useState<DispatchBoardFilter>("all");
