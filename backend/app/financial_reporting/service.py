@@ -657,8 +657,8 @@ class FinancialReportingService:
             checksum=cls._digest(canonical),
         )
 
-    @staticmethod
-    def _line_evidence(line: LedgerLineFact) -> dict[str, object]:
+    @classmethod
+    def _line_evidence(cls, line: LedgerLineFact) -> dict[str, object]:
         evidence: dict[str, object] = {
             "account": {
                 "classification": line.classification,
@@ -694,12 +694,18 @@ class FinancialReportingService:
             "source_identity": line.source_identity,
             "source_system": line.source_system,
             "source_type": line.source_type,
-            "evidence_schema_version": "ledger-line-evidence/v1",
         }
-        # JournalLine has no mutable version column.  Bind the exact immutable
-        # identity and complete rendered/economic/provenance snapshot instead
-        # of inventing a version number that cannot be verified from storage.
-        evidence["line_version_proof"] = FinancialReportingService._digest(evidence)
+        # acc-rpt-1.1 already established this nested canonical representation
+        # in the independently qualified compatibility authority.  Keep its
+        # exact shape: changing a field name under the same report definition
+        # version would make identical ledger evidence hash differently.
+        # JournalLine has no independently mutable version column, so the
+        # stable identity and complete rendered/economic/provenance snapshot
+        # form its verifiable immutable version evidence.
+        evidence["line_version"] = {
+            "contract": "ledger-line-evidence/v1",
+            "proof": cls._digest(evidence),
+        }
         return evidence
 
     @staticmethod

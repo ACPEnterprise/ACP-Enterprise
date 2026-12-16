@@ -430,7 +430,7 @@ async def test_manifest_binds_amounts_and_full_reporting_provenance() -> None:
     assert provenance_changed.manifest.checksum != changed.manifest.checksum
 
     prior_line = repository.lines[0]
-    prior_proof = service._line_evidence(prior_line)["line_version_proof"]
+    prior_proof = service._line_evidence(prior_line)["line_version"]
     repository.lines = (
         replace(prior_line, account_name="Renamed rendered account"),
         *repository.lines[1:],
@@ -438,9 +438,55 @@ async def test_manifest_binds_amounts_and_full_reporting_provenance() -> None:
     renamed = await service.trial_balance(
         cast(Any, object()), context=context, as_of=date(2026, 12, 31)
     )
-    renamed_proof = service._line_evidence(repository.lines[0])["line_version_proof"]
+    renamed_proof = service._line_evidence(repository.lines[0])["line_version"]
     assert renamed.manifest.checksum != provenance_changed.manifest.checksum
     assert renamed_proof != prior_proof
+
+
+def test_acc_rpt_1_1_line_evidence_matches_compatibility_authority() -> None:
+    """Freeze the acc-rpt-1.1 evidence bytes shared with the review authority."""
+
+    line = _line(
+        company_id=UUID(int=4),
+        branch_id=UUID(int=5),
+        journal_id=UUID(int=2),
+        ordinal=3,
+        account_id=UUID(int=6),
+        code="1100",
+        classification="asset",
+        normal_balance="debit",
+        effective_date=date(2026, 8, 1),
+        debit=Decimal("125.25"),
+        journal_total=Decimal("125.25"),
+    )
+    line = replace(
+        line,
+        line_id=UUID(int=1),
+        account_name="Accounts Receivable",
+        period_id=UUID(int=7),
+        journal_description="Source journal",
+        line_description="Receivable",
+        prepared_by_user_id=UUID(int=8),
+        approved_by_user_id=UUID(int=9),
+        posted_at=datetime(2026, 8, 1, 12, 0, tzinfo=timezone.utc),
+        source_system="qbo",
+        source_type="Invoice",
+        source_identity="invoice-1",
+        source_digest="a" * 64,
+        posting_rule_version="qbo-v1",
+        correlation_id=UUID(int=10),
+        journal_version=11,
+    )
+
+    evidence = FinancialReportingService._line_evidence(line)
+
+    assert evidence["line_version"] == {
+        "contract": "ledger-line-evidence/v1",
+        "proof": "4a94b2d7ec7bc9997739d24cf983b6a4e4b96512f13389f6200170771ea0e01e",
+    }
+    assert FinancialReportingService._digest(evidence) == (
+        "c297d2062fc3bb6036939697921bf8872b533a3ccce4ea52b10b08096c804ed6"
+    )
 
 
 @pytest.mark.asyncio
