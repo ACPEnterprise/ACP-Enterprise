@@ -53,6 +53,12 @@ def _digest(value: object) -> str:
     return hashlib.sha256(_canonical(value)).hexdigest()
 
 
+def _compact_digest(value: object) -> str:
+    return hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
+    ).hexdigest()
+
+
 def _file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -132,7 +138,7 @@ def build_package(
     )
     plan = build_family_admission_plan(envelopes)
     plan.pop("plan_digest", None)
-    family_plan_digest = _digest(
+    family_plan_digest = _compact_digest(
         {
             key: plan.get(key)
             for key in (

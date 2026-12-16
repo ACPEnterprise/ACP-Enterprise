@@ -143,7 +143,7 @@ def test_plan_digest_binds_source_archive_register_and_execution(
     assert plan["bounded_snapshot_sha256"] == "b" * 64
     assert plan["reconciliation_register_sha256"]
     assert plan["archive_controls_sha256"]
-    assert plan["family_plan_digest"] == command._digest(
+    assert plan["family_plan_digest"] == command._compact_digest(
         {
             key: plan.get(key)
             for key in (
@@ -181,3 +181,25 @@ def test_plan_digest_binds_source_archive_register_and_execution(
     )
     assert authority.package_receipt_sha256 == first["receipt_sha256"]
     assert authority.family_plan_digest == plan["family_plan_digest"]
+
+
+def test_family_plan_digest_matches_compatibility_authority_compact_bytes() -> None:
+    family_plan = {
+        "contract": "all-county-qbo-accounting-admission-plan/v1",
+        "source_record_count": 20_748,
+        "families": [],
+        "safe_admission_definition": "exact",
+        "posting_authority": "none",
+        "qbo_write_authority": "none",
+    }
+    compact = json.dumps(
+        family_plan, sort_keys=True, separators=(",", ":")
+    ).encode()
+
+    assert command._compact_digest(family_plan) == (
+        "5e2ac9aaf176e2d92fc60edf1db159d0123d7a7bf770071bc8451c063b480560"
+    )
+    assert command._compact_digest(family_plan) == hashlib.sha256(compact).hexdigest()
+    assert command._compact_digest(family_plan) != hashlib.sha256(
+        compact + b"\n"
+    ).hexdigest()

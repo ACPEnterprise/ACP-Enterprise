@@ -144,19 +144,11 @@ class QboReviewDecisionRequest(BaseModel):
 
 
 class QboNativeApplicationRequest(BaseModel):
-    expected_source_manifest_sha256: str = Field(
-        min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$"
-    )
-    expected_bounded_snapshot_sha256: str = Field(
-        min_length=64, max_length=64, pattern=r"^[a-f0-9]{64}$"
-    )
+    source_manifest_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     admission_plan_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     admission_plan_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
-    family_plan_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
     accountant_register_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     accountant_register_digest: str = Field(pattern=r"^[a-f0-9]{64}$")
-    reconciliation_register_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    archive_controls_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     package_receipt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
@@ -329,25 +321,18 @@ async def apply_qbo_native_clean_majority(
         packet = latest_bounded_evidence(Path(settings.qbo_production_evidence_root))
         if packet is None:
             raise BoundedEvidenceError("bounded_source_unavailable")
-        if (
-            packet.manifest_sha256 != request.expected_source_manifest_sha256
-            or packet.manifest.get("bounded_snapshot_sha256")
-            != request.expected_bounded_snapshot_sha256
-        ):
+        if packet.manifest_sha256 != request.source_manifest_sha256:
             raise BoundedEvidenceError("bounded_source_expectation_mismatch")
         authority = _admission_authority(
-            packet.manifest_sha256, request.expected_bounded_snapshot_sha256
+            packet.manifest_sha256,
+            str(packet.manifest.get("bounded_snapshot_sha256") or ""),
         )
         expected_command = QboNativeApplicationRequest(
-            expected_source_manifest_sha256=authority.source_manifest_sha256,
-            expected_bounded_snapshot_sha256=authority.bounded_snapshot_sha256,
+            source_manifest_sha256=authority.source_manifest_sha256,
             admission_plan_sha256=authority.admission_plan_sha256,
             admission_plan_digest=authority.admission_plan_digest,
-            family_plan_digest=authority.family_plan_digest,
             accountant_register_sha256=authority.accountant_register_sha256,
             accountant_register_digest=authority.accountant_register_digest,
-            reconciliation_register_sha256=authority.reconciliation_register_sha256,
-            archive_controls_sha256=authority.archive_controls_sha256,
             package_receipt_sha256=authority.package_receipt_sha256,
         )
         if request != expected_command:

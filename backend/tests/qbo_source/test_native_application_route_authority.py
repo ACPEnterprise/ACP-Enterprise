@@ -9,30 +9,22 @@ from app.core.config import settings
 from app.qbo_source import router
 
 
-def _command(manifest: str, snapshot: str) -> router.QboNativeApplicationRequest:
+def _command(manifest: str) -> router.QboNativeApplicationRequest:
     return router.QboNativeApplicationRequest(
-        expected_source_manifest_sha256=manifest,
-        expected_bounded_snapshot_sha256=snapshot,
+        source_manifest_sha256=manifest,
         admission_plan_sha256="c" * 64,
         admission_plan_digest="d" * 64,
-        family_plan_digest="e" * 64,
         accountant_register_sha256="f" * 64,
         accountant_register_digest="1" * 64,
-        reconciliation_register_sha256="2" * 64,
-        archive_controls_sha256="3" * 64,
         package_receipt_sha256="4" * 64,
     )
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("requested_manifest", "requested_snapshot"),
-    [("1" * 64, "b" * 64), ("a" * 64, "2" * 64)],
-)
+@pytest.mark.parametrize("requested_manifest", ["1" * 64])
 async def test_native_application_rejects_later_or_different_packet_before_writes(
     monkeypatch: pytest.MonkeyPatch,
     requested_manifest: str,
-    requested_snapshot: str,
 ) -> None:
     company_id = UUID("00000000-0000-0000-0000-000000000001")
     packet = SimpleNamespace(
@@ -59,7 +51,7 @@ async def test_native_application_rejects_later_or_different_packet_before_write
     )
 
     response = await router.apply_qbo_native_clean_majority(
-        request=_command(requested_manifest, requested_snapshot),
+        request=_command(requested_manifest),
         authorization=SimpleNamespace(company=SimpleNamespace(id=company_id)),
         factory=object(),
     )
@@ -81,7 +73,7 @@ async def test_native_application_rejects_wrong_company_before_source_selection(
     monkeypatch.setattr(router, "latest_bounded_evidence", select_packet)
 
     response = await router.apply_qbo_native_clean_majority(
-        request=_command("a" * 64, "b" * 64),
+        request=_command("a" * 64),
         authorization=SimpleNamespace(company=SimpleNamespace(id=caller)),
         factory=object(),
     )
@@ -96,11 +88,8 @@ async def test_native_application_rejects_wrong_company_before_source_selection(
     [
         "admission_plan_sha256",
         "admission_plan_digest",
-        "family_plan_digest",
         "accountant_register_sha256",
         "accountant_register_digest",
-        "reconciliation_register_sha256",
-        "archive_controls_sha256",
         "package_receipt_sha256",
     ],
 )
@@ -125,7 +114,7 @@ async def test_native_application_rejects_any_changed_package_pin_before_writes(
         package_receipt_sha256="4" * 64,
         source_record_count=1,
     )
-    command = _command("a" * 64, "b" * 64)
+    command = _command("a" * 64)
     command = command.model_copy(update={field: "9" * 64})
     load = AsyncMock()
     record_unavailable = AsyncMock()
@@ -171,17 +160,17 @@ async def test_native_application_accepts_only_the_complete_exact_command(
         },
         bounded_manifest={"realm_id": "realm-1"},
     )
-    command = _command("a" * 64, "b" * 64)
+    command = _command("a" * 64)
     authority = SimpleNamespace(
-        source_manifest_sha256=command.expected_source_manifest_sha256,
-        bounded_snapshot_sha256=command.expected_bounded_snapshot_sha256,
+        source_manifest_sha256=command.source_manifest_sha256,
+        bounded_snapshot_sha256="b" * 64,
         admission_plan_sha256=command.admission_plan_sha256,
         admission_plan_digest=command.admission_plan_digest,
-        family_plan_digest=command.family_plan_digest,
+        family_plan_digest="e" * 64,
         accountant_register_sha256=command.accountant_register_sha256,
         accountant_register_digest=command.accountant_register_digest,
-        reconciliation_register_sha256=command.reconciliation_register_sha256,
-        archive_controls_sha256=command.archive_controls_sha256,
+        reconciliation_register_sha256="2" * 64,
+        archive_controls_sha256="3" * 64,
         package_receipt_sha256=command.package_receipt_sha256,
         source_record_count=1,
     )

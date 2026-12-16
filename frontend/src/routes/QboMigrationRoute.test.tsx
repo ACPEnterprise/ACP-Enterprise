@@ -12,6 +12,14 @@ const authorityEvidence = {
   accountant_register_digest: "3".repeat(64), reconciliation_register_sha256: "4".repeat(64),
   archive_controls_sha256: "5".repeat(64), package_receipt_sha256: "6".repeat(64),
 };
+const applicationAuthority = (manifest: string) => ({
+  source_manifest_sha256: manifest,
+  admission_plan_sha256: authorityEvidence.admission_plan_sha256,
+  admission_plan_digest: authorityEvidence.admission_plan_digest,
+  accountant_register_sha256: authorityEvidence.accountant_register_sha256,
+  accountant_register_digest: authorityEvidence.accountant_register_digest,
+  package_receipt_sha256: authorityEvidence.package_receipt_sha256,
+});
 const sourceEvidence = () => ({ available: true, source_run_id: "run-a", source_manifest_sha256: "a".repeat(64), bounded_snapshot_sha256: "b".repeat(64), acquired_at: "2026-08-31T21:00:00Z", total_source_records: 3, source_families: [{ source_family: "invoice", total_source: 3 }], native_admission_ready: true, ...authorityEvidence });
 let currentSourceEvidence = sourceEvidence();
 vi.mock("../auth", () => ({ useHasPermission: () => allowed }));
@@ -38,11 +46,7 @@ describe("QboMigrationRoute", () => {
     expect(button).toBeDisabled();
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(button);
-    expect(mutateAsync).toHaveBeenCalledWith({
-      expected_source_manifest_sha256: "a".repeat(64),
-      expected_bounded_snapshot_sha256: "b".repeat(64),
-      ...authorityEvidence,
-    });
+    expect(mutateAsync).toHaveBeenCalledWith(applicationAuthority("a".repeat(64)));
     expect(screen.getByText(/Required authority:/i)).toHaveTextContent("accountant");
     fireEvent.change(screen.getByLabelText("Decision reason"), {
       target: { value: "Await accountant confirmation" },
@@ -91,10 +95,11 @@ describe("QboMigrationRoute", () => {
     fireEvent.click(screen.getByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: /Apply safe majority/i }));
     expect(mutateAsync).toHaveBeenCalledTimes(1);
-    expect(mutateAsync).toHaveBeenCalledWith({
-      expected_source_manifest_sha256: "c".repeat(64),
-      expected_bounded_snapshot_sha256: "d".repeat(64),
-      ...authorityEvidence,
-    });
+    expect(mutateAsync).toHaveBeenCalledWith(applicationAuthority("c".repeat(64)));
+
+    currentSourceEvidence = sourceEvidence();
+    view.rerender(<QboMigrationRoute />);
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /Apply safe majority/i })).toBeDisabled();
   });
 });

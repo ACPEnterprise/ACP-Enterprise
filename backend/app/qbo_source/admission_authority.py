@@ -115,7 +115,7 @@ def _verify_plan(plan: Mapping[str, object]) -> tuple[str, str]:
             "qbo_write_authority",
         )
     }
-    if _digest(family_plan, newline=True) != family_digest:
+    if _digest(family_plan) != family_digest:
         raise QboAdmissionAuthorityError("family_plan_digest_mismatch")
     return digest, family_digest
 

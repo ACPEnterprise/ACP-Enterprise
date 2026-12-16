@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useHasPermission } from "../auth";
 import {
@@ -7,10 +7,34 @@ import {
   useQboApplicationLedger,
   useQboReviewQueue,
 } from "../hooks/useQboNativeApplication";
-import type { QboReviewItem } from "../api/qboNativeApplication";
+import type { QboReviewItem, QboSourceEvidenceReadiness } from "../api/qboNativeApplication";
 import { Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Spinner } from "../ui";
 
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase();
+
+function authorityKeyFor(source: QboSourceEvidenceReadiness | undefined) {
+  if (!source) return null;
+  return JSON.stringify({
+    source_run_id: source.source_run_id ?? null,
+    source_manifest_sha256: source.source_manifest_sha256 ?? null,
+    bounded_snapshot_sha256: source.bounded_snapshot_sha256 ?? null,
+    evidence_mode: source.evidence_mode ?? null,
+    total_source_records: source.total_source_records ?? null,
+    source_families: [...(source.source_families ?? [])]
+      .map((item) => [item.source_family, item.total_source] as const)
+      .sort(([left], [right]) => left.localeCompare(right)),
+    available: source.available,
+    native_admission_ready: source.native_admission_ready ?? null,
+    admission_plan_sha256: source.admission_plan_sha256 ?? null,
+    admission_plan_digest: source.admission_plan_digest ?? null,
+    family_plan_digest: source.family_plan_digest ?? null,
+    accountant_register_sha256: source.accountant_register_sha256 ?? null,
+    accountant_register_digest: source.accountant_register_digest ?? null,
+    reconciliation_register_sha256: source.reconciliation_register_sha256 ?? null,
+    archive_controls_sha256: source.archive_controls_sha256 ?? null,
+    package_receipt_sha256: source.package_receipt_sha256 ?? null,
+  });
+}
 
 function ReviewCard({ item }: { item: QboReviewItem }) {
   const decide = useDecideQboReview();
@@ -39,6 +63,14 @@ export function QboMigrationRoute() {
   const review = useQboReviewQueue(canReconcile);
   const apply = useApplyQboSafeMajority();
   const [confirmedAuthorityKey, setConfirmedAuthorityKey] = useState<string | null>(null);
+  const observedAuthorityKey = authorityKeyFor(ledger.data?.source_evidence);
+  const previousAuthorityKey = useRef(observedAuthorityKey);
+  useEffect(() => {
+    if (previousAuthorityKey.current !== observedAuthorityKey) {
+      previousAuthorityKey.current = observedAuthorityKey;
+      setConfirmedAuthorityKey(null);
+    }
+  }, [observedAuthorityKey]);
 
   if (!canReconcile) return <Alert variant="danger">Accounting reconciliation permission is required.</Alert>;
   if (ledger.isPending) return <Spinner label="Loading QuickBooks migration evidence" />;
@@ -56,31 +88,15 @@ export function QboMigrationRoute() {
     && source.archive_controls_sha256
     && source.package_receipt_sha256
     ? {
-        expected_source_manifest_sha256: source.source_manifest_sha256,
-        expected_bounded_snapshot_sha256: source.bounded_snapshot_sha256,
+        source_manifest_sha256: source.source_manifest_sha256,
         admission_plan_sha256: source.admission_plan_sha256,
         admission_plan_digest: source.admission_plan_digest,
-        family_plan_digest: source.family_plan_digest,
         accountant_register_sha256: source.accountant_register_sha256,
         accountant_register_digest: source.accountant_register_digest,
-        reconciliation_register_sha256: source.reconciliation_register_sha256,
-        archive_controls_sha256: source.archive_controls_sha256,
         package_receipt_sha256: source.package_receipt_sha256,
       }
     : null;
-  const authorityKey = JSON.stringify({
-    source_run_id: source.source_run_id ?? null,
-    source_manifest_sha256: source.source_manifest_sha256 ?? null,
-    bounded_snapshot_sha256: source.bounded_snapshot_sha256 ?? null,
-    evidence_mode: source.evidence_mode ?? null,
-    total_source_records: source.total_source_records ?? null,
-    source_families: [...(source.source_families ?? [])]
-      .map((item) => [item.source_family, item.total_source] as const)
-      .sort(([left], [right]) => left.localeCompare(right)),
-    available: source.available,
-    native_admission_ready: source.native_admission_ready ?? null,
-    admission_authority: admissionAuthority,
-  });
+  const authorityKey = observedAuthorityKey;
   const confirmed = confirmedAuthorityKey === authorityKey;
   const dispositionTotal = ledger.data.families.reduce((total, item) => total + item.total_source, 0);
   const appliedTotal = ledger.data.families.reduce((total, item) => total + item.applied + item.bound, 0);

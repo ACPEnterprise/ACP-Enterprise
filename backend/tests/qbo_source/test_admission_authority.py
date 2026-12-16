@@ -46,7 +46,7 @@ def _package(root: Path) -> dict[str, str]:
     }
     plan: dict[str, object] = {
         **family_plan,
-        "family_plan_digest": _digest(family_plan, newline=True),
+        "family_plan_digest": _digest(family_plan),
         "source_manifest_sha256": manifest,
         "bounded_snapshot_sha256": snapshot,
         "accountant_register_digest": register["register_digest"],

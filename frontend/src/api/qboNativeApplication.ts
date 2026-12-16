@@ -97,15 +97,11 @@ export const getQboReviewQueue = async (): Promise<QboReviewItem[]> =>
   (await apiClient.get<{ items: QboReviewItem[] }>(`${root}/review-queue`)).data.items;
 
 export interface QboApplicationAuthority {
-  expected_source_manifest_sha256: string;
-  expected_bounded_snapshot_sha256: string;
+  source_manifest_sha256: string;
   admission_plan_sha256: string;
   admission_plan_digest: string;
-  family_plan_digest: string;
   accountant_register_sha256: string;
   accountant_register_digest: string;
-  reconciliation_register_sha256: string;
-  archive_controls_sha256: string;
   package_receipt_sha256: string;
 }
 
