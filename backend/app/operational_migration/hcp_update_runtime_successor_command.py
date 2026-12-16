@@ -20,6 +20,10 @@ from app.operational_migration.hcp_current_overlay import CurrentOverlayManifest
 from app.operational_migration.hcp_current_overlay_command import (
     CurrentOverlayExecutionAuthority,
 )
+from app.operational_migration.hcp_identity_recovery_packet import (
+    EXPECTED_SCHEMA_HEAD,
+    inventory_digest,
+)
 from app.operational_migration.hcp_source4_native_binding import (
     BindingDisposition,
     HcpSource4NativeBindingBootstrap,
@@ -34,7 +38,37 @@ ADMISSIBLE = {
 }
 
 
+def _runtime_authority_binding(
+    authority: CurrentOverlayExecutionAuthority,
+    manifest: CurrentOverlayManifest,
+    repository_sha: str,
+) -> dict[str, str]:
+    if authority.expected_schema_head != EXPECTED_SCHEMA_HEAD:
+        raise ValueError("runtime inventory schema authority mismatch")
+    if repository_sha != authority.expected_repository_sha:
+        raise ValueError("runtime inventory protected authority mismatch")
+    if (
+        manifest.company_id != str(authority.company_id)
+        or manifest.branch_id != str(authority.branch_id)
+        or manifest.base_source4_digest != authority.expected_base_source4_digest
+        or manifest.digest != authority.overlay_manifest_digest
+    ):
+        raise ValueError("runtime inventory source packet authority mismatch")
+    return {
+        "acquisition_cutoff": manifest.acquired_at,
+        "base_source4_digest": manifest.base_source4_digest,
+        "branch_id": manifest.branch_id,
+        "candidate_sha": repository_sha,
+        "company_id": manifest.company_id,
+        "overlay_manifest_digest": manifest.digest,
+        "source_packet_digest": manifest.digest,
+        "tenant_id": manifest.company_id,
+    }
+
+
 def _private_json(path: Path) -> dict[str, object]:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{path.name} must be a regular private file")
     if stat.S_IMODE(path.stat().st_mode) & 0o077:
         raise ValueError(f"{path.name} permissions must be 0600")
     value = json.loads(path.read_bytes())
@@ -63,13 +97,14 @@ def _cohorts(path: Path) -> dict[tuple[str, str], str]:
 
 
 async def run(authority_path: Path, cohort_path: Path) -> dict[str, object]:
+    if authority_path.is_symlink() or not authority_path.is_file():
+        raise ValueError("runtime authority must be a regular private file")
     authority = CurrentOverlayExecutionAuthority.load(authority_path)
     manifest: CurrentOverlayManifest = authority.verify_artifacts()
     repository_sha = subprocess.run(  # noqa: ASYNC221
         ("git", "rev-parse", "HEAD"), check=True, capture_output=True, text=True
     ).stdout.strip()
-    if repository_sha != authority.expected_repository_sha:
-        raise ValueError("runtime inventory protected authority mismatch")
+    authority_binding = _runtime_authority_binding(authority, manifest, repository_sha)
     if (
         os.getenv("TARGET_ENVIRONMENT") != "preview"
         or os.getenv("PREVIEW_ACCESS_ENABLED") != "true"
@@ -126,14 +161,20 @@ async def run(authority_path: Path, cohort_path: Path) -> dict[str, object]:
                     else None
                 ),
                 "reason": candidate.reason,
+                "predecessor_source_digest": candidate.predecessor_source_digest,
+                "parent_native_ids": [
+                    {"domain": domain, "native_id": str(native_id)}
+                    for domain, native_id in candidate.parent_native_ids
+                ],
                 "evidence_digest": candidate.digest,
             }
         )
-    return {
+    result: dict[str, object] = {
         "contract": CONTRACT,
         "mutation_authority": "none",
         "protected_authority": repository_sha,
         "schema_head": authority.expected_schema_head,
+        **authority_binding,
         "database": settings.database_url.rsplit("/", 1)[-1],
         "update_count": len(candidates),
         "counts_by_domain": {key: dict(value) for key, value in sorted(counts.items())},
@@ -145,6 +186,24 @@ async def run(authority_path: Path, cohort_path: Path) -> dict[str, object]:
         "runtime_hold_contract": "not_authorized",
         "records": records,
     }
+    result["inventory_digest"] = inventory_digest(result)
+    return result
+
+
+def _write_exclusive_private_output(path: Path, value: object) -> None:
+    payload = (json.dumps(value, sort_keys=True, indent=2) + "\n").encode()
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb", closefd=False) as output:
+            output.write(payload)
+            output.flush()
+            os.fsync(output.fileno())
+    finally:
+        os.close(descriptor)
 
 
 def main() -> int:
@@ -154,8 +213,7 @@ def main() -> int:
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     result = asyncio.run(run(args.authority_file, args.cohort_file))
-    args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n")
-    args.output.chmod(0o600)
+    _write_exclusive_private_output(args.output, result)
     print(json.dumps({"status": "classified", "updates": result["update_count"]}))
     return 0
 

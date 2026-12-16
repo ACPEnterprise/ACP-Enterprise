@@ -24,6 +24,15 @@ owner-authorized outcomes. A missing legacy identity remains held; it is not
 treated as proof that the native record is absent. Conflicts, cross-scope rows,
 and graph mismatches are never mapped by names or other fuzzy attributes.
 
+The runtime inventory and source packet are now bound to the exact lowercase
+candidate commit, canonical tenant/Company and Branch UUIDs, a timezone-aware
+acquisition cutoff, schema head, sealed SOURCE.4 digest, and current-overlay
+manifest digest. The builder revalidates the source packet's cryptographic
+manifest before use and rejects extra unbound fields. Candidate, tenant,
+cutoff, source, or overlay replay therefore fails before classification. The
+result repeats this authority tuple inside the package digest so independent
+review can verify which evidence and application candidate produced it.
+
 Only exact successors whose complete parent graph is also exact appear in the
 independent recovery cohort. The package carries no mutation authority. It is a
 candidate for independent review and a later SHA/schema/Company/Branch-bound
@@ -39,3 +48,8 @@ Attachment recovery remains blocked until Laptop Master restores the sealed
 621-reference manifest and 3,088,372,246-byte media bundle, or supplies an
 approved provider GET-only retrieval manifest. No attachment URL may be
 constructed from a filename or identifier.
+
+Synthetic qualification verifies these controls only. It does not establish
+any actual identity outcome, population recovery, attachment custody, or
+protected acceptance. Protected execution must still supply the 417-row
+inventory and record-level source evidence within approved custody.

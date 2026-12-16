@@ -1,0 +1,161 @@
+{
+  "schema": "twelvehats.om2.worker-admission/v1",
+  "observed_at": "2026-12-16T15:16:22Z",
+  "authority": {
+    "plan": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
+    "integration_owner": "LAPTOP_MASTER",
+    "baseline_ref": "refs/heads/work/moab-baseline-8b7791d9-20261216",
+    "baseline_sha": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+    "baseline_parent": "426137471d0a1eb7ac4ba4e2ba52abc985c02d34",
+    "baseline_tree": "a83dff1805d9801df1b7a6b7d113cbdd638436ca"
+  },
+  "machine": {
+    "model": "iMac19,1",
+    "physical_cores": 6,
+    "memory_gib": 16,
+    "disk_free_tib": 1.5,
+    "heavyweight_limit": 1,
+    "light_lane_limit": 2,
+    "state": "ADMITTED_WITH_MEMORY_CONSTRAINT",
+    "heavyweight_start_gate": {
+      "load_1m_below": 6,
+      "memory_pressure": "NON_WORSENING",
+      "staging": [
+        "database_and_migrations",
+        "six_synthetic_payroll_cycles_and_zero_variance_accounting",
+        "authenticated_rendered_browser"
+      ],
+      "parallel_heavy_stages": 0
+    }
+  },
+  "worktrees": [
+    {
+      "worker": "OM2A",
+      "path": ".isolated/moab-om2-protected-history-20261216",
+      "branch": "work/moab-om2-protected-history-20261216",
+      "head": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+      "initial_state": "CLEAN_ISOLATED"
+    },
+    {
+      "worker": "OM2B",
+      "path": ".isolated/moab-om2-enterprise-browser-20261216",
+      "branch": "work/moab-om2-enterprise-browser-20261216",
+      "head": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+      "initial_state": "CLEAN_ISOLATED"
+    },
+    {
+      "worker": "OM2_REVIEWER",
+      "path": "read-only exact-baseline review across both designated worktrees",
+      "head": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+      "initial_state": "ADMITTED_INDEPENDENT_REVIEW"
+    }
+  ],
+  "assignments": [
+    {
+      "worker": "OM2A",
+      "assignment": "MOAB-OM2-PROTECTED-HISTORY-20261216",
+      "scope": [
+        "reuse HCP identity, population, missing-payload and media recovery work",
+        "port fail-closed corrections to the exact baseline",
+        "run synthetic and sanitized source qualification",
+        "hold protected execution for Laptop Master custody"
+      ],
+      "weight": "LIGHT_UNTIL_CUSTODY"
+    },
+    {
+      "worker": "OM2B",
+      "assignment": "MOAB-OM2-ENTERPRISE-BROWSER-20261216",
+      "scope": [
+        "accounting and banking qualification",
+        "authenticated historical and financial browser acceptance",
+        "reuse existing native payroll implementation and qualify six complete synthetic cycles",
+        "no payroll payment, tax filing, financial posting or production mutation"
+      ],
+      "weight": "HEAVY"
+    },
+    {
+      "worker": "OM2_REVIEWER",
+      "assignment": "MOAB-OM2-INDEPENDENT-REVIEW-20261216",
+      "scope": [
+        "exact-SHA evidence verification",
+        "negative controls",
+        "security and tenant isolation",
+        "zero unexplained financial variance",
+        "browser artifact and receipt verification"
+      ],
+      "weight": "LIGHT_SERIAL_REVIEW"
+    }
+  ],
+  "payroll_authority_reconciliation": {
+    "prior_owner": "OM1",
+    "prior_state": "OFFLINE",
+    "supersession_authority": "OWNER_DIRECTIVE_2026-12-16",
+    "current_direction": "OM2 may reuse and complete existing native payroll qualification on the designated OM2B branch alongside accounting",
+    "new_parallel_payroll_architecture": false,
+    "om1_worktrees_frozen": true,
+    "external_financial_execution": false,
+    "production_mutation": false,
+    "provider_action": false
+  },
+  "manual_reservations": [
+    {
+      "assignment_id": "OM2-B-NATIVE-PAYROLL-QUAL-20261216",
+      "registered_at": "2026-12-16T16:05:00Z",
+      "registration_authority": "OWNER_DIRECTIVE_2026-12-16",
+      "coordination_owner": "OM2_ENTERPRISE",
+      "execution_owner": "OM2B",
+      "integration_owner": "LAPTOP_MASTER",
+      "independent_reviewer": "OM2_REVIEWER",
+      "baseline_sha": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+      "branch": "work/moab-om2-enterprise-browser-20261216",
+      "status": "REGISTERED_CAPACITY_HELD",
+      "objective": "Reuse and complete native payroll, then qualify six consecutive synthetic payroll cycles with exact-SHA accounting and authenticated browser evidence.",
+      "allowed_paths": [
+        "backend/app/payroll/**",
+        "backend/tests/payroll/**",
+        "backend/tests/timekeeping/**",
+        "backend/app/business_economics/payroll_adapter.py",
+        "backend/tests/business_economics/test_payroll_adapter.py",
+        "backend/app/lia/payroll_guidance.py",
+        "backend/tests/lia/test_payroll_readiness_guidance.py",
+        "frontend/src/api/payroll*.ts",
+        "frontend/src/hooks/usePayroll.ts",
+        "frontend/src/routes/PayrollRoute*.tsx",
+        "frontend/src/components/payroll/**",
+        "scripts/qualify-backend-tests",
+        "scripts/qualify-application-integration.sh",
+        "scripts/qualification/real-browser-workflow.mjs",
+        "docs/quality/**"
+      ],
+      "required_gates": [
+        "supported disposable PostgreSQL 16 and Redis 7 ACL topology",
+        "six consecutive complete synthetic payroll cycles",
+        "distinct reviewer and approver",
+        "per-employee and company gross-to-net reconciliation",
+        "zero unexplained accounting variance",
+        "idempotent replay and concurrency controls",
+        "tenant isolation and permission negatives",
+        "authenticated rendered browser and restart persistence",
+        "independent exact-successor reproduction"
+      ],
+      "exclusions": [
+        "protected employee or payroll mutation",
+        "payment or money movement",
+        "tax filing or remittance",
+        "provider activation",
+        "automatic accounting posting",
+        "production deployment",
+        "Worker Control lease fabrication"
+      ],
+      "laptop_master_active_assignment_claimed": false,
+      "automated_claim": false,
+      "heavyweight_slot": "SOLE_SLOT_WHEN_CAPACITY_GATE_PASSES"
+    }
+  ],
+  "preserved": [
+    "all existing OM2A, OM2B and OM2 Enterprise worktrees",
+    "frozen candidates and published evidence",
+    "dirty coordination recovery patch digest 037bc09bbb93444758918811950fd3afe2e772c8b6e2b41074dfd933190d23ea",
+    "active Compose projects and their ports"
+  ]
+}

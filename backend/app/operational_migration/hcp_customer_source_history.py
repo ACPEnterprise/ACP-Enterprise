@@ -16,6 +16,59 @@ class HcpCustomerSourceHistoryError(ValueError):
     pass
 
 
+def _unique_source_rows(
+    rows: list[dict[str, Any]], family: str
+) -> list[dict[str, Any]]:
+    unique: dict[str, dict[str, Any]] = {}
+    for row in rows:
+        identity = row.get("id")
+        if not isinstance(identity, str) or not identity:
+            raise HcpCustomerSourceHistoryError(f"missing_{family}_identity")
+        prior = unique.get(identity)
+        if prior is not None and prior != row:
+            raise HcpCustomerSourceHistoryError(f"conflicting_{family}_identity")
+        unique.setdefault(identity, row)
+    return list(unique.values())
+
+
+def _validate_invoice_child_provenance(
+    invoices: list[dict[str, Any]], jobs_by_id: Mapping[str, Mapping[str, Any]]
+) -> None:
+    """Reject child identities claimed by conflicting Invoice/Customer parents."""
+    payments: dict[str, tuple[str, str | None, Mapping[str, Any]]] = {}
+    refunds: dict[str, tuple[str, str | None, Mapping[str, Any]]] = {}
+    for invoice in invoices:
+        invoice_id = str(invoice["id"])
+        job = jobs_by_id.get(str(invoice.get("job_id")))
+        customer_id = (
+            str((job.get("customer") or {}).get("id"))
+            if job and (job.get("customer") or {}).get("id") is not None
+            else None
+        )
+        for payment in invoice.get("payments") or []:
+            if not isinstance(payment, Mapping):
+                continue
+            identity = payment.get("id")
+            if not isinstance(identity, str) or not identity:
+                raise HcpCustomerSourceHistoryError("missing_payment_identity")
+            claim = (invoice_id, customer_id, payment)
+            prior = payments.get(identity)
+            if prior is not None and prior != claim:
+                raise HcpCustomerSourceHistoryError("conflicting_payment_identity")
+            payments.setdefault(identity, claim)
+        for refund in invoice.get("refunds") or []:
+            if not isinstance(refund, Mapping):
+                continue
+            identity = refund.get("id")
+            if not isinstance(identity, str) or not identity:
+                continue
+            claim = (invoice_id, customer_id, refund)
+            prior = refunds.get(identity)
+            if prior is not None and prior != claim:
+                raise HcpCustomerSourceHistoryError("conflicting_refund_identity")
+            refunds.setdefault(identity, claim)
+
+
 def _validate_manifest_scope(
     manifest: Mapping[str, Any], expected_company_id: str | None
 ) -> None:
@@ -30,8 +83,43 @@ def _job_details(root: Path) -> dict[str, dict[str, Any]]:
     for path in sorted((root / "raw" / "job-details").glob("*.json")):
         value = json.loads(path.read_bytes())
         if isinstance(value, dict) and isinstance(value.get("id"), str):
+            prior = details.get(value["id"])
+            if prior is not None and prior != value:
+                raise HcpCustomerSourceHistoryError("conflicting_job_detail_identity")
             details[value["id"]] = value
     return details
+
+
+def _file_sha256(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _custody_artifacts(root: Path) -> dict[str, Mapping[str, Any]]:
+    result: dict[str, Mapping[str, Any]] = {}
+    for name in (
+        "acquisition-package-manifest.json",
+        "operational-acquisition-manifest.json",
+    ):
+        path = root / name
+        if not path.exists():
+            continue
+        value = json.loads(path.read_bytes())
+        for artifact in value.get("artifacts", []):
+            if not isinstance(artifact, Mapping):
+                continue
+            artifact_path = artifact.get("artifact")
+            if isinstance(artifact_path, str) and artifact_path:
+                result[artifact_path.lstrip("./")] = artifact
+    return result
+
+
+def _is_custody_verified(
+    root: Path, path: Path, artifacts: Mapping[str, Mapping[str, Any]]
+) -> bool:
+    relative = path.relative_to(root).as_posix()
+    artifact = artifacts.get(relative)
+    expected = artifact.get("sha256") if artifact else None
+    return isinstance(expected, str) and expected == _file_sha256(path)
 
 
 def _customers_with_job_snapshots(root: Path) -> list[dict[str, Any]]:
@@ -42,16 +130,239 @@ def _customers_with_job_snapshots(root: Path) -> list[dict[str, Any]]:
     identity, so it is safe to expose as historical-only data while retaining
     the missing-collection distinction.
     """
-    by_id = {
-        str(row["id"]): row
-        for row in _rows(root, "customers")
-        if isinstance(row.get("id"), str)
-    }
-    for detail in _job_details(root).values():
+    by_id: dict[str, dict[str, Any]] = {}
+
+    def add_customer(row: Mapping[str, Any]) -> None:
+        identity = row.get("id")
+        if not isinstance(identity, str) or not identity:
+            raise HcpCustomerSourceHistoryError("missing_customer_identity")
+        value = dict(row)
+        prior = by_id.get(identity)
+        if prior is not None and prior != value:
+            raise HcpCustomerSourceHistoryError("conflicting_customer_identity")
+        by_id.setdefault(identity, value)
+
+    for row in _rows(root, "customers"):
+        add_customer(row)
+    artifacts = _custody_artifacts(root)
+    for path in sorted((root / "raw" / "job-details").glob("*.json")):
+        if not _is_custody_verified(root, path, artifacts):
+            continue
+        detail = json.loads(path.read_bytes())
         customer = detail.get("customer")
-        if isinstance(customer, Mapping) and isinstance(customer.get("id"), str):
-            by_id.setdefault(str(customer["id"]), dict(customer))
+        if (
+            isinstance(customer, Mapping)
+            and isinstance(customer.get("id"), str)
+            and str(customer["id"]) not in by_id
+        ):
+            add_customer(customer)
+    closure_path = root / "reconciliation" / "referenced-customer-closure-safe.json"
+    if closure_path.exists():
+        package = json.loads((root / "acquisition-package-manifest.json").read_bytes())
+        if package.get("referenced_customer_closure_sha256") != _file_sha256(
+            closure_path
+        ):
+            raise HcpCustomerSourceHistoryError("customer_closure_manifest_mismatch")
+        closure = json.loads(closure_path.read_bytes())
+        entries = closure.get("results")
+        if not isinstance(entries, list):
+            raise HcpCustomerSourceHistoryError("customer_closure_manifest_invalid")
+        detail_root = root / "raw" / "customer-details-referenced-not-listed"
+        for entry in entries:
+            if (
+                not isinstance(entry, Mapping)
+                or entry.get("http_status") != 200
+                or not isinstance(entry.get("reference_count"), int)
+                or entry.get("reference_count", 0) < 1
+            ):
+                continue
+            customer_hash = entry.get("customer_native_id_sha256")
+            digest = entry.get("response_sha256")
+            if not isinstance(customer_hash, str) or not isinstance(digest, str):
+                raise HcpCustomerSourceHistoryError("customer_closure_manifest_invalid")
+            path = detail_root / f"{customer_hash}.json"
+            if not path.is_file() or _file_sha256(path) != digest:
+                raise HcpCustomerSourceHistoryError("customer_closure_digest_mismatch")
+            value = json.loads(path.read_bytes())
+            candidates = value.get("customers") if isinstance(value, Mapping) else None
+            candidates = candidates if isinstance(candidates, list) else [value]
+            exact = [
+                row
+                for row in candidates
+                if isinstance(row, Mapping) and isinstance(row.get("id"), str)
+            ]
+            if len(exact) != 1:
+                raise HcpCustomerSourceHistoryError("customer_closure_layout_invalid")
+            if hashlib.sha256(str(exact[0]["id"]).encode()).hexdigest() != customer_hash:
+                raise HcpCustomerSourceHistoryError("customer_closure_identity_mismatch")
+            if str(exact[0]["id"]) not in by_id:
+                add_customer(exact[0])
     return list(by_id.values())
+
+
+def _appointment_rows(
+    root: Path, jobs_by_id: Mapping[str, Mapping[str, Any]]
+) -> list[dict[str, Any]]:
+    """Load only appointment bytes with a manifest-bound Job parent."""
+    result: list[dict[str, Any]] = []
+    relationship_path = root / "relationship-appointments-manifest.json"
+    package_path = root / "acquisition-package-manifest.json"
+    package = json.loads(package_path.read_bytes()) if package_path.exists() else {}
+    if package.get("appointments_manifest_sha256") and not relationship_path.exists():
+        raise HcpCustomerSourceHistoryError("appointment_manifest_missing")
+    if relationship_path.exists():
+        if package_path.exists() and package.get(
+            "appointments_manifest_sha256"
+        ) != _file_sha256(relationship_path):
+            raise HcpCustomerSourceHistoryError(
+                "appointment_manifest_digest_mismatch"
+            )
+        manifest = json.loads(relationship_path.read_bytes())
+        artifacts = manifest.get("artifacts")
+        if not isinstance(artifacts, list):
+            raise HcpCustomerSourceHistoryError("appointment_manifest_layout_invalid")
+        jobs_by_hash = {
+            hashlib.sha256(job_id.encode()).hexdigest(): job_id
+            for job_id in jobs_by_id
+        }
+        files: dict[str, Path] = {}
+        for folder in ("job-appointments-2023-plus", "job-appointments-retry"):
+            for path in (root / "raw" / folder).glob("*.json"):
+                files[_file_sha256(path)] = path
+        seen_relationship_jobs: set[str] = set()
+        attempted_relationship_jobs: set[str] = set()
+        for artifact in artifacts:
+            if not isinstance(artifact, Mapping):
+                continue
+            job_id = jobs_by_hash.get(str(artifact.get("job_identity_sha256")))
+            if job_id is None:
+                raise HcpCustomerSourceHistoryError(
+                    "appointment_parent_evidence_missing"
+                )
+            if job_id in attempted_relationship_jobs:
+                raise HcpCustomerSourceHistoryError("duplicate_appointment_artifact")
+            attempted_relationship_jobs.add(job_id)
+            if artifact.get("http_status") != 200:
+                continue
+            digest = artifact.get("effective_retry_sha256") or artifact.get(
+                "response_sha256"
+            )
+            selected = files.get(str(digest))
+            if selected is None:
+                raise HcpCustomerSourceHistoryError(
+                    "appointment_parent_evidence_missing"
+                )
+            if job_id in seen_relationship_jobs:
+                raise HcpCustomerSourceHistoryError("duplicate_appointment_artifact")
+            seen_relationship_jobs.add(job_id)
+            value = json.loads(selected.read_bytes())
+            rows = value.get("appointments")
+            if not isinstance(rows, list):
+                raise HcpCustomerSourceHistoryError("invalid_appointments_page")
+            if any(
+                row.get("job_id") not in (None, job_id)
+                for row in rows
+                if isinstance(row, Mapping)
+            ):
+                raise HcpCustomerSourceHistoryError(
+                    "appointment_parent_evidence_missing"
+                )
+            result.extend(
+                {**row, "_parent_job_id": job_id}
+                for row in rows
+                if isinstance(row, dict)
+            )
+        declared_records = manifest.get("appointment_record_count")
+        declared_objects = manifest.get("object_count")
+        declared_targets = manifest.get("target_job_count")
+        declared_parents = manifest.get("parent_job_count")
+        parent_count = len(seen_relationship_jobs)
+        for declared in (declared_records, declared_objects):
+            if declared is not None and declared != len(result):
+                raise HcpCustomerSourceHistoryError("appointment_count_mismatch")
+        if declared_targets is not None and declared_targets != len(attempted_relationship_jobs):
+            raise HcpCustomerSourceHistoryError("appointment_parent_count_mismatch")
+        if declared_parents is not None and declared_parents != parent_count:
+            raise HcpCustomerSourceHistoryError("appointment_parent_count_mismatch")
+
+    custody = _custody_artifacts(root)
+    direct_root = root / "raw" / "appointments"
+    current_manifest_path = root / "current-source-manifest.json"
+    current_files: set[Path] = set()
+    current_result_start = len(result)
+    if current_manifest_path.exists():
+        package_path = root / "acquisition-package-manifest.json"
+        if package_path.exists():
+            package = json.loads(package_path.read_bytes())
+            expected = package.get("current_source_manifest_sha256")
+            if expected != _file_sha256(current_manifest_path):
+                raise HcpCustomerSourceHistoryError(
+                    "appointment_manifest_digest_mismatch"
+                )
+        current = json.loads(current_manifest_path.read_bytes())
+        family = (current.get("families") or {}).get("appointments") or {}
+        results = family.get("results") or []
+        if not isinstance(results, list):
+            raise HcpCustomerSourceHistoryError("appointment_manifest_layout_invalid")
+        seen_current_jobs: set[str] = set()
+        for row in results:
+            if not isinstance(row, Mapping) or row.get("status") != 200:
+                continue
+            job_id = row.get("job_id")
+            file_name = Path(str(row.get("file") or "")).name
+            expected_name = f"job-{job_id}.json"
+            if not isinstance(job_id, str) or file_name != expected_name:
+                raise HcpCustomerSourceHistoryError("appointment_parent_evidence_missing")
+            if job_id in seen_current_jobs:
+                raise HcpCustomerSourceHistoryError("duplicate_appointment_artifact")
+            seen_current_jobs.add(job_id)
+            path = direct_root / file_name
+            if not path.is_file() or _file_sha256(path) != row.get("sha256"):
+                raise HcpCustomerSourceHistoryError("appointment_parent_evidence_missing")
+            value = json.loads(path.read_bytes())
+            rows = value.get("appointments")
+            if not isinstance(rows, list) or len(rows) != row.get("count"):
+                raise HcpCustomerSourceHistoryError("invalid_appointments_page")
+            if job_id not in jobs_by_id or any(
+                item.get("job_id") not in (None, job_id)
+                for item in rows
+                if isinstance(item, Mapping)
+            ):
+                raise HcpCustomerSourceHistoryError("appointment_parent_evidence_missing")
+            result.extend(
+                {**item, "_parent_job_id": job_id}
+                for item in rows
+                if isinstance(item, dict)
+            )
+            current_files.add(path)
+        if family.get("object_count") is not None and family.get("object_count") != (
+            len(result) - current_result_start
+        ):
+            raise HcpCustomerSourceHistoryError("appointment_count_mismatch")
+        if family.get("parent_job_count") is not None and family.get(
+            "parent_job_count"
+        ) != len(seen_current_jobs):
+            raise HcpCustomerSourceHistoryError("appointment_parent_count_mismatch")
+    for path in sorted(direct_root.rglob("*.json")):
+        if path in current_files:
+            continue
+        if not _is_custody_verified(root, path, custody):
+            continue
+        relative = path.relative_to(direct_root)
+        candidate = relative.parts[0] if len(relative.parts) > 1 else path.stem
+        job_id = candidate.removeprefix("job-")
+        if job_id not in jobs_by_id:
+            raise HcpCustomerSourceHistoryError("appointment_parent_evidence_missing")
+        value = json.loads(path.read_bytes())
+        rows = value.get("appointments")
+        if not isinstance(rows, list):
+            raise HcpCustomerSourceHistoryError("invalid_appointments_page")
+        result.extend(
+            {**row, "_parent_job_id": job_id}
+            for row in rows
+            if isinstance(row, dict)
+        )
+    return _unique_source_rows(result, "appointment")
 
 
 def _attachment_rows(
@@ -74,13 +385,10 @@ def _attachment_rows(
             continue
         source_id = str(item["source_id"])
         conflict = conflicts.get(source_id)
-        artifact = str(item.get("artifact") or "")
         body_available = bool(
             attachment_root
-            and artifact
-            and (attachment_root / artifact).is_file()
-            and item.get("status") == "RECOVERED"
             and conflict is None
+            and verified_attachment_path(attachment_root, item) is not None
         )
         row = {
             "source_id": source_id,
@@ -88,7 +396,11 @@ def _attachment_rows(
             "file_type": item.get("file_type"),
             "size_bytes": item.get("size_bytes"),
             "content_sha256": item.get("content_sha256"),
-            "status": "UNRESOLVED" if conflict else item.get("status"),
+            "status": (
+                "UNRESOLVED"
+                if conflict or (item.get("status") == "RECOVERED" and not body_available)
+                else item.get("status")
+            ),
             "body_available": body_available,
             "conflict_reason": conflict.get("reason") if conflict else None,
             "view_url": (
@@ -126,6 +438,28 @@ def _attachment_rows(
     return {key: tuple(value) for key, value in by_job.items()}
 
 
+def verified_attachment_path(
+    attachment_root: Path, item: Mapping[str, Any]
+) -> Path | None:
+    """Return a body only while its custody size and digest match exactly."""
+    if item.get("status") != "RECOVERED":
+        return None
+    artifact = item.get("artifact")
+    digest = item.get("content_sha256")
+    size = item.get("size_bytes")
+    if not isinstance(artifact, str) or not artifact:
+        return None
+    if not isinstance(digest, str) or len(digest) != 64:
+        return None
+    if not isinstance(size, int) or size < 0:
+        return None
+    root = attachment_root.resolve()
+    body = (root / artifact).resolve()
+    if body.parent != root or not body.is_file() or body.stat().st_size != size:
+        return None
+    return body if _file_sha256(body) == digest else None
+
+
 def _rows(root: Path, family: str, *, required: bool = True) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for path in sorted((root / "raw" / family).glob("*.json")):
@@ -154,45 +488,51 @@ def _source_indexes(
     del manifest_sha256
     root = Path(root_text)
     customers_by_id = {
-        str(row["id"]): row for row in _customers_with_job_snapshots(root)
+        str(row["id"]): row
+        for row in _unique_source_rows(
+            _customers_with_job_snapshots(root), "customer"
+        )
     }
     jobs_by_customer: dict[str, list[dict[str, Any]]] = {}
     jobs_by_id: dict[str, dict[str, Any]] = {}
     details = _job_details(root)
-    for source_job in _rows(root, "jobs"):
+    for source_job in _unique_source_rows(_rows(root, "jobs"), "job"):
         job_id = str(source_job["id"])
         merged_job = {**source_job, **details.get(job_id, {})}
         jobs_by_id[job_id] = merged_job
         customer_id = (merged_job.get("customer") or {}).get("id")
         if isinstance(customer_id, str):
             jobs_by_customer.setdefault(customer_id, []).append(merged_job)
+    custody = _custody_artifacts(root)
+    for path in sorted((root / "raw" / "job-details").glob("*.json")):
+        if not _is_custody_verified(root, path, custody):
+            continue
+        detail = json.loads(path.read_bytes())
+        job_id = detail.get("id")
+        if not isinstance(job_id, str) or job_id in jobs_by_id:
+            continue
+        customer_id = (detail.get("customer") or {}).get("id")
+        if isinstance(customer_id, str):
+            jobs_by_id[job_id] = detail
+            jobs_by_customer.setdefault(customer_id, []).append(detail)
     estimates_by_customer: dict[str, list[dict[str, Any]]] = {}
-    for estimate in _rows(root, "estimates"):
+    for estimate in _unique_source_rows(_rows(root, "estimates"), "estimate"):
         customer_id = (estimate.get("customer") or {}).get("id")
         if isinstance(customer_id, str):
             estimates_by_customer.setdefault(customer_id, []).append(estimate)
     appointments_by_customer: dict[str, list[dict[str, Any]]] = {}
-    job_hashes = {
-        hashlib.sha256(job_id.encode()).hexdigest(): job_id for job_id in jobs_by_id
-    }
-    for path in sorted((root / "raw" / "appointments").glob("*.json")):
-        value = json.loads(path.read_bytes())
-        parent_job_id = next(
-            (job_id for digest, job_id in job_hashes.items() if digest in path.stem),
-            None,
+    for appointment in _appointment_rows(root, jobs_by_id):
+        parent_job_id = appointment.get("_parent_job_id")
+        parent_job = jobs_by_id.get(str(parent_job_id))
+        customer_id = (
+            (parent_job.get("customer") or {}).get("id") if parent_job else None
         )
-        for appointment in value.get("appointments", []):
-            if not isinstance(appointment, dict):
-                continue
-            appointment = {**appointment, "_parent_job_id": parent_job_id}
-            parent_job = jobs_by_id.get(str(parent_job_id))
-            customer_id = (
-                (parent_job.get("customer") or {}).get("id") if parent_job else None
-            )
-            if isinstance(customer_id, str):
-                appointments_by_customer.setdefault(customer_id, []).append(appointment)
+        if isinstance(customer_id, str):
+            appointments_by_customer.setdefault(customer_id, []).append(appointment)
     invoices_by_customer: dict[str, list[dict[str, Any]]] = {}
-    for invoice in _rows(root, "invoices"):
+    invoice_rows = _unique_source_rows(_rows(root, "invoices"), "invoice")
+    _validate_invoice_child_provenance(invoice_rows, jobs_by_id)
+    for invoice in invoice_rows:
         parent_job = jobs_by_id.get(str(invoice.get("job_id")))
         customer_id = (
             (parent_job.get("customer") or {}).get("id") if parent_job else None
@@ -254,6 +594,9 @@ def project_customer_source_history(
     if len(customer_rows) != 1:
         raise HcpCustomerSourceHistoryError("exact_source_customer_unavailable")
     customer = customer_rows[0]
+    # Custody bodies can be removed or quarantined independently of the sealed
+    # source package. Never reuse their prior availability from the source cache.
+    live_attachments = _attachment_rows(root, attachment_root)
 
     location_items = [
         {
@@ -270,6 +613,7 @@ def project_customer_source_history(
     job_items = [
         {
             "source_id": job.get("id"),
+            "source_customer_id": (job.get("customer") or {}).get("id"),
             "source_location_id": (job.get("address") or {}).get("id"),
             "number": job.get("invoice_number") or job.get("job_number"),
             "status": job.get("work_status") or job.get("status"),
@@ -323,7 +667,7 @@ def project_customer_source_history(
                 if isinstance(item, Mapping)
                 and (item.get("first_name") or item.get("last_name"))
             ],
-            "attachments": list(indexes["attachments"].get(str(job.get("id")), ())),
+            "attachments": list(live_attachments.get(str(job.get("id")), ())),
             "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
         }
         for job in sorted(jobs, key=lambda row: str(row.get("id")))
@@ -349,6 +693,7 @@ def project_customer_source_history(
         estimate_items.append(
             {
                 "source_id": estimate.get("id"),
+                "source_customer_id": (estimate.get("customer") or {}).get("id"),
                 "number": estimate.get("estimate_number"),
                 "status": estimate.get("work_status"),
                 "created_at": estimate.get("created_at"),
@@ -369,13 +714,27 @@ def project_customer_source_history(
     payment_count = 0
     refund_count = 0
     invoice_items = []
+    payment_evidence: dict[str, tuple[str, Mapping[str, Any]]] = {}
+    refund_evidence: dict[str, tuple[str, Mapping[str, Any]]] = {}
     for invoice in sorted(invoices, key=lambda row: str(row.get("id"))):
+        invoice_id = str(invoice.get("id"))
         raw_payments = invoice.get("payments")
         payments = raw_payments if isinstance(raw_payments, list) else []
         payment_items = []
         for payment in payments:
             if not isinstance(payment, Mapping):
                 continue
+            payment_id = payment.get("id")
+            if not isinstance(payment_id, str) or not payment_id:
+                raise HcpCustomerSourceHistoryError("missing_payment_identity")
+            prior_payment = payment_evidence.get(payment_id)
+            if prior_payment is not None:
+                if prior_payment != (invoice_id, payment):
+                    raise HcpCustomerSourceHistoryError(
+                        "conflicting_payment_identity"
+                    )
+                continue
+            payment_evidence[payment_id] = (invoice_id, payment)
             payment_count += 1
             imported_qbo = payment.get("payment_method") == "imported_from_quickbooks"
             payment_items.append(
@@ -396,13 +755,34 @@ def project_customer_source_history(
         raw_refunds = invoice.get("refunds")
         refunds = raw_refunds if isinstance(raw_refunds, list) else []
         refund_items = []
-        for refund in refunds:
+        for refund_index, refund in enumerate(refunds):
             if not isinstance(refund, Mapping):
                 continue
+            refund_id = refund.get("id")
+            if isinstance(refund_id, str) and refund_id:
+                prior_refund = refund_evidence.get(refund_id)
+                if prior_refund is not None:
+                    if prior_refund != (invoice_id, refund):
+                        raise HcpCustomerSourceHistoryError(
+                            "conflicting_refund_identity"
+                        )
+                    continue
+                refund_evidence[refund_id] = (invoice_id, refund)
             refund_count += 1
             refund_items.append(
                 {
                     "source_id": refund.get("id"),
+                    "source_evidence_identity": hashlib.sha256(
+                        json.dumps(
+                            {
+                                "invoice_id": invoice.get("id"),
+                                "position": refund_index,
+                                "refund": refund,
+                            },
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ).encode()
+                    ).hexdigest(),
                     "status": refund.get("status"),
                     "amount_cents": refund.get("amount"),
                     "date": refund.get("refunded_at"),

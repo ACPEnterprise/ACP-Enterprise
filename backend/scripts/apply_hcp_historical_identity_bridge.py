@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 from collections import Counter, defaultdict
 from collections.abc import Iterator
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, replace
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -25,10 +27,29 @@ from app.operational_migration.hcp_historical_identity_application import (
 )
 from app.operational_migration.hcp_historical_identity_bridge import (
     AddressEvidence,
+    BridgeDisposition,
     CanonicalCustomerEvidence,
     CanonicalLocationEvidence,
+    CustomerBridgeDecision,
+    HistoricalIdentityBridgePlan,
+    LocationBridgeDecision,
     SourceCustomerEvidence,
     build_historical_identity_bridge,
+)
+from app.operational_migration.hcp_historical_identity_bridge import (
+    _address as normalized_address,
+)
+from app.operational_migration.hcp_historical_identity_bridge import (
+    _digest as bridge_digest,
+)
+from app.operational_migration.hcp_historical_identity_bridge import (
+    _email as normalized_email,
+)
+from app.operational_migration.hcp_historical_identity_bridge import (
+    _phone as normalized_phone,
+)
+from app.operational_migration.hcp_historical_identity_bridge import (
+    _text as normalized_text,
 )
 from app.operational_migration.models import (
     HcpMigrationMasterRun,
@@ -37,11 +58,113 @@ from app.operational_migration.models import (
 from app.platform.company.models import Company  # noqa: F401
 from sqlalchemy import select
 
+AUTHORITY_CONTRACT = "hcp-historical-identity-bridge-authority/v1"
+
+
+@dataclass(frozen=True, slots=True)
+class BridgeAuthority:
+    contract: str
+    master_run_id: str
+    company_id: str
+    branch_id: str
+    package_digest: str
+    acquisition_cutoff: str
+    source_root_digest: str
+    digest: str
+
+    @classmethod
+    def load(
+        cls,
+        path: Path,
+        *,
+        source_root: Path,
+        expected_digest: str,
+    ) -> BridgeAuthority:
+        root = _trusted_directory(source_root)
+        authority_path = _trusted_file(path)
+        value = json.loads(authority_path.read_bytes())
+        if not isinstance(value, dict):
+            raise TypeError("identity bridge authority must be an object")
+        authority = cls(**value)
+        payload = asdict(authority)
+        observed = payload.pop("digest")
+        calculated = bridge_digest(payload)
+        if (
+            authority.contract != AUTHORITY_CONTRACT
+            or observed != calculated
+            or observed != expected_digest
+        ):
+            raise ValueError("identity bridge authority digest mismatch")
+        if authority.source_root_digest != _source_root_digest(root):
+            raise ValueError("identity bridge source root digest mismatch")
+        try:
+            cutoff = datetime.fromisoformat(
+                authority.acquisition_cutoff.replace("Z", "+00:00")
+            )
+        except ValueError as error:
+            raise ValueError("identity bridge acquisition cutoff is invalid") from error
+        if cutoff.tzinfo is None or cutoff.utcoffset() is None:
+            raise ValueError("identity bridge acquisition cutoff is invalid")
+        return authority
+
+
+def _trusted_directory(path: Path) -> Path:
+    if path.is_symlink():
+        raise ValueError("identity bridge source root must not be a symlink")
+    resolved = path.resolve(strict=True)
+    if not resolved.is_dir():
+        raise ValueError("identity bridge source root must be a directory")
+    return resolved
+
+
+def _trusted_file(path: Path) -> Path:
+    if path.is_symlink():
+        raise ValueError("identity bridge evidence must not be a symlink")
+    resolved = path.resolve(strict=True)
+    if not resolved.is_file():
+        raise ValueError("identity bridge evidence must be a regular file")
+    return resolved
+
+
+def _source_files(root: Path) -> tuple[Path, ...]:
+    raw = root / "raw"
+    if raw.is_symlink() or not raw.is_dir():
+        raise ValueError("identity bridge raw source directory is unavailable")
+    files: list[Path] = []
+    for path in sorted(raw.glob("*/*.json")):
+        trusted = _trusted_file(path)
+        if not trusted.is_relative_to(root):
+            raise ValueError("identity bridge source file escapes the source root")
+        files.append(trusted)
+    if not files:
+        raise ValueError("identity bridge source root contains no JSON evidence")
+    return tuple(files)
+
+
+def _source_root_digest(root: Path) -> str:
+    root = _trusted_directory(root)
+    digest = hashlib.sha256()
+    for path in _source_files(root):
+        relative = path.relative_to(root).as_posix().encode()
+        body = path.read_bytes()
+        digest.update(len(relative).to_bytes(8, "big"))
+        digest.update(relative)
+        digest.update(len(body).to_bytes(8, "big"))
+        digest.update(body)
+    return digest.hexdigest()
+
 
 def _rows(root: Path, family: str) -> Iterator[dict[str, Any]]:
     for path in sorted((root / "raw" / family).glob("*.json")):
-        payload = json.loads(path.read_text())
+        trusted = _trusted_file(path)
+        if not trusted.is_relative_to(root):
+            raise ValueError("identity bridge source file escapes the source root")
+        payload = json.loads(trusted.read_bytes())
+        if not isinstance(payload, dict) or not isinstance(payload.get(family), list):
+            raise TypeError(f"identity bridge {family} evidence is malformed")
         for row in payload.get(family, []):
+            if not isinstance(row, dict):
+                raise TypeError(f"identity bridge {family} row is malformed")
             if family == "appointments" and path.stem.startswith("job-"):
                 row = {**row, "_parent_job_id": path.stem.removeprefix("job-")}
             yield row
@@ -58,9 +181,334 @@ def _address(row: dict[str, Any], identity: str) -> AddressEvidence:
     )
 
 
+def _identity_evidence_digest(
+    source: SourceCustomerEvidence,
+    candidates: tuple[CanonicalCustomerEvidence, ...],
+) -> str:
+    return bridge_digest(
+        {
+            "source": asdict(source),
+            "canonical_candidates": tuple(asdict(item) for item in candidates),
+        }
+    )
+
+
+def _strong_dimensions(
+    source: SourceCustomerEvidence,
+    target: CanonicalCustomerEvidence,
+) -> set[str]:
+    dimensions: set[str] = set()
+    source_name = normalized_text(source.display_name)
+    target_name = normalized_text(target.display_name)
+    if source_name and target_name and source_name == target_name:
+        dimensions.add("name")
+    source_email = normalized_email(source.email)
+    target_email = normalized_email(target.email)
+    if source_email and target_email and source_email == target_email:
+        dimensions.add("email")
+    source_phones = {
+        normalized_phone(item)
+        for item in source.phones
+        if len(normalized_phone(item)) >= 7
+    }
+    target_phones = {
+        normalized_phone(item)
+        for item in target.phones
+        if len(normalized_phone(item)) >= 7
+    }
+    if source_phones & target_phones:
+        dimensions.add("phone")
+    source_addresses = {
+        normalized_address(item)
+        for item in source.locations
+        if _meaningful_address(item)
+    }
+    target_addresses = {
+        normalized_address(item.address)
+        for item in target.locations
+        if _meaningful_address(item.address)
+    }
+    if source_addresses & target_addresses:
+        dimensions.add("address")
+    return dimensions
+
+
+def _meaningful_address(value: AddressEvidence) -> bool:
+    return bool(
+        normalized_text(value.line1)
+        and normalized_text(value.city)
+        and normalized_text(value.state)
+        and normalized_text(value.postal_code)
+    )
+
+
+def _strongly_qualified(dimensions: set[str]) -> bool:
+    return ("address" in dimensions and bool(dimensions & {"email", "phone"})) or {
+        "email",
+        "phone",
+    }.issubset(dimensions)
+
+
+def _held_decision(
+    source: SourceCustomerEvidence,
+    candidates: tuple[CanonicalCustomerEvidence, ...],
+    *,
+    disposition: BridgeDisposition,
+    reason: str,
+    dimensions: tuple[str, ...] = (),
+) -> CustomerBridgeDecision:
+    evidence_digest = _identity_evidence_digest(source, candidates)
+    return CustomerBridgeDecision(
+        source_customer_id=source.source_customer_id,
+        native_customer_id=None,
+        disposition=disposition,
+        evidence_dimensions=dimensions,
+        candidate_native_ids=tuple(
+            sorted(item.native_customer_id for item in candidates)
+        ),
+        locations=(),
+        reason=f"{reason}; identity_evidence_sha256={evidence_digest}",
+    )
+
+
+def _seal_decision_evidence(
+    decision: CustomerBridgeDecision,
+    source: SourceCustomerEvidence,
+    candidates: tuple[CanonicalCustomerEvidence, ...],
+) -> CustomerBridgeDecision:
+    evidence_digest = _identity_evidence_digest(source, candidates)
+    return replace(
+        decision,
+        reason=f"{decision.reason}; identity_evidence_sha256={evidence_digest}",
+    )
+
+
+def _harden_location_decisions(
+    decision: CustomerBridgeDecision,
+    source: SourceCustomerEvidence,
+    target: CanonicalCustomerEvidence | None,
+    reserved_locations: dict[str, str],
+) -> CustomerBridgeDecision:
+    if target is None or not decision.locations:
+        return decision
+    source_locations = {item.source_location_id: item for item in source.locations}
+    target_locations = {item.native_location_id: item for item in target.locations}
+    hardened: list[LocationBridgeDecision] = []
+    for item in decision.locations:
+        source_location = source_locations[item.source_location_id]
+        target_location = target_locations.get(item.native_location_id or "")
+        reserved_customer = reserved_locations.get(item.source_location_id)
+        if reserved_customer and reserved_customer != target.native_customer_id:
+            item = replace(
+                item,
+                native_location_id=None,
+                disposition=BridgeDisposition.AMBIGUOUS,
+                reason="SOURCE.4 Location identity is reserved by another Customer",
+            )
+        elif item.disposition is BridgeDisposition.CORROBORATED_EXACT and (
+            not _meaningful_address(source_location)
+            or target_location is None
+            or not _meaningful_address(target_location.address)
+        ):
+            item = replace(
+                item,
+                native_location_id=None,
+                disposition=BridgeDisposition.QUARANTINED,
+                reason="blank Location address cannot corroborate identity",
+            )
+        hardened.append(item)
+    return replace(decision, locations=tuple(hardened))
+
+
+def _harden_plan(
+    *,
+    source: tuple[SourceCustomerEvidence, ...],
+    canonical: tuple[CanonicalCustomerEvidence, ...],
+) -> HistoricalIdentityBridgePlan:
+    """Fail closed on collisions before the legacy application can mutate state."""
+    source_ids = [item.source_customer_id for item in source]
+    if any(not item.strip() for item in source_ids):
+        raise ValueError("source Customer identities must not be blank")
+    if len(source_ids) != len(set(source_ids)):
+        raise ValueError("source Customer identities must be unique")
+    by_source = {item.source_customer_id: item for item in source}
+    by_native = {item.native_customer_id: item for item in canonical}
+    if any(not item.strip() for item in by_native):
+        raise ValueError("canonical Customer identities must not be blank")
+    if len(by_native) != len(canonical):
+        raise ValueError("canonical Customer identities must be unique")
+    native_location_owners: defaultdict[str, list[str]] = defaultdict(list)
+    for customer in canonical:
+        for location in customer.locations:
+            if not location.native_location_id.strip():
+                raise ValueError(
+                    "canonical native Location identities must not be blank"
+                )
+            native_location_owners[location.native_location_id].append(
+                customer.native_customer_id
+            )
+    if any(len(owners) > 1 for owners in native_location_owners.values()):
+        raise ValueError("canonical native Location identities must be globally unique")
+    source_location_owners: defaultdict[str, list[str]] = defaultdict(list)
+    for customer in source:
+        for location in customer.locations:
+            if not location.source_location_id.strip():
+                raise ValueError("source Location identities must not be blank")
+            source_location_owners[location.source_location_id].append(
+                customer.source_customer_id
+            )
+    shared_source_locations = {
+        location_id
+        for location_id, owners in source_location_owners.items()
+        if len(owners) > 1
+    }
+    reserved_location_owners: defaultdict[str, list[str]] = defaultdict(list)
+    for customer in canonical:
+        for location in customer.locations:
+            for source_id in location.existing_source_ids:
+                if not source_id.strip():
+                    raise ValueError(
+                        "canonical Location source identities must not be blank"
+                    )
+                reserved_location_owners[source_id].append(customer.native_customer_id)
+    conflicting_reservations = {
+        source_id
+        for source_id, owners in reserved_location_owners.items()
+        if len(set(owners)) > 1 or len(owners) > 1
+    }
+    reserved_locations = {
+        source_id: owners[0]
+        for source_id, owners in reserved_location_owners.items()
+        if source_id not in conflicting_reservations
+    }
+    held_location_sources = shared_source_locations | conflicting_reservations
+    held_source_customers = {
+        customer.source_customer_id
+        for customer in source
+        if any(
+            location.source_location_id in held_location_sources
+            for location in customer.locations
+        )
+    }
+    individual: dict[str, CustomerBridgeDecision] = {}
+    for item in source:
+        decision = build_historical_identity_bridge(
+            source=(item,), canonical=canonical
+        ).decisions[0]
+        candidates = tuple(
+            by_native[candidate]
+            for candidate in decision.candidate_native_ids
+            if candidate in by_native
+        )
+        if decision.disposition is BridgeDisposition.CORROBORATED_EXACT:
+            target = by_native.get(decision.native_customer_id or "")
+            dimensions = _strong_dimensions(item, target) if target else set()
+            if target is None or not _strongly_qualified(dimensions):
+                decision = _held_decision(
+                    item,
+                    candidates,
+                    disposition=BridgeDisposition.QUARANTINED,
+                    reason="candidate lacks two strong independent exact dimensions",
+                    dimensions=tuple(sorted(dimensions)),
+                )
+            else:
+                decision = replace(
+                    decision, evidence_dimensions=tuple(sorted(dimensions))
+                )
+        if item.source_customer_id in held_source_customers:
+            decision = _held_decision(
+                item,
+                candidates,
+                disposition=BridgeDisposition.AMBIGUOUS,
+                reason="source Location identity is duplicated or inconsistently reserved",
+                dimensions=decision.evidence_dimensions,
+            )
+        target = by_native.get(decision.native_customer_id or "")
+        decision = _harden_location_decisions(
+            decision, item, target, reserved_locations
+        )
+        individual[item.source_customer_id] = decision
+
+    claimants: defaultdict[str, list[str]] = defaultdict(list)
+    for source_id, decision in individual.items():
+        for target in decision.candidate_native_ids:
+            claimants[target].append(source_id)
+
+    hardened: list[CustomerBridgeDecision] = []
+    duplicates_prevented = 0
+    for source_id in sorted(individual):
+        item = by_source[source_id]
+        decision = individual[source_id]
+        collision_targets = tuple(
+            target
+            for target in decision.candidate_native_ids
+            if len(claimants[target]) > 1
+            or (
+                decision.disposition is not BridgeDisposition.ALREADY_BOUND
+                and bool(by_native[target].existing_source_ids)
+            )
+        )
+        if collision_targets and decision.disposition not in {
+            BridgeDisposition.ALREADY_BOUND,
+        }:
+            duplicates_prevented += 1
+            candidates = tuple(by_native[target] for target in collision_targets)
+            decision = _held_decision(
+                item,
+                candidates,
+                disposition=BridgeDisposition.AMBIGUOUS,
+                reason="multiple retained Customers claim one canonical Customer",
+                dimensions=decision.evidence_dimensions,
+            )
+        else:
+            candidates = tuple(
+                by_native[target]
+                for target in decision.candidate_native_ids
+                if target in by_native
+            )
+            decision = _seal_decision_evidence(decision, item, candidates)
+        hardened.append(decision)
+
+    counts = Counter(item.disposition for item in hardened)
+    bridged = sum(
+        counts[item]
+        for item in (
+            BridgeDisposition.EXACT_LINEAGE,
+            BridgeDisposition.CORROBORATED_EXACT,
+            BridgeDisposition.ALREADY_BOUND,
+        )
+    )
+    payload = {
+        "contract": "hcp-historical-identity-bridge/v1",
+        "source_count": len(hardened),
+        "bridged": bridged,
+        "quarantined": counts[BridgeDisposition.QUARANTINED],
+        "ambiguous": counts[BridgeDisposition.AMBIGUOUS],
+        "duplicates_prevented": duplicates_prevented,
+        "unexplained": 0,
+        "decisions": tuple(hardened),
+    }
+    plan = HistoricalIdentityBridgePlan(**payload, digest=bridge_digest(payload))
+    plan.verify()
+    return plan
+
+
 async def run(
-    root: Path, *, apply: bool, master_run_id: UUID | None = None
+    root: Path,
+    *,
+    apply: bool,
+    master_run_id: UUID,
+    authority_manifest: Path,
+    expected_authority_digest: str,
 ) -> dict[str, object]:
+    root = _trusted_directory(root)
+    authority = BridgeAuthority.load(
+        authority_manifest,
+        source_root=root,
+        expected_digest=expected_authority_digest,
+    )
+    if authority.master_run_id != str(master_run_id):
+        raise ValueError("identity bridge authority master run mismatch")
     source_jobs = list(_rows(root, "jobs"))
     job_addresses: defaultdict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
     for job in source_jobs:
@@ -100,16 +548,19 @@ async def run(
         for row in _rows(root, "customers")
     )
     async with AsyncSessionFactory() as session:
-        master_query = select(HcpMigrationMasterRun)
-        if master_run_id is not None:
-            master_query = master_query.where(HcpMigrationMasterRun.id == master_run_id)
-        else:
-            master_query = master_query.order_by(
-                HcpMigrationMasterRun.created_at.desc()
+        master = await session.scalar(
+            select(HcpMigrationMasterRun).where(
+                HcpMigrationMasterRun.id == master_run_id
             )
-        master = await session.scalar(master_query)
+        )
         if master is None:
             raise RuntimeError("HCP master run is unavailable")
+        if (
+            authority.company_id != str(master.company_id)
+            or authority.branch_id != str(master.branch_id)
+            or authority.package_digest != master.package_digest
+        ):
+            raise ValueError("identity bridge authority does not bind the master run")
         customers = (
             await session.scalars(
                 select(Customer)
@@ -209,7 +660,7 @@ async def run(
             )
             for customer in customers
         )
-        plan = build_historical_identity_bridge(source=source, canonical=canonical)
+        plan = _harden_plan(source=source, canonical=canonical)
         result = None
         if apply:
             from app.customer_migration.models import CustomerMigrationRun
@@ -482,7 +933,9 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("source", type=Path)
     parser.add_argument("--apply", action="store_true")
-    parser.add_argument("--master-run-id", type=UUID)
+    parser.add_argument("--master-run-id", type=UUID, required=True)
+    parser.add_argument("--authority-manifest", type=Path, required=True)
+    parser.add_argument("--expected-authority-digest", required=True)
     args = parser.parse_args()
     print(
         json.dumps(
@@ -491,6 +944,8 @@ def main() -> None:
                     args.source,
                     apply=args.apply,
                     master_run_id=args.master_run_id,
+                    authority_manifest=args.authority_manifest,
+                    expected_authority_digest=args.expected_authority_digest,
                 )
             ),
             indent=2,

@@ -48,14 +48,18 @@ describe("CustomerOperationsPanel office workflow", () => {
       source_manifest_sha256: "digest",
       counts: { locations: 1, jobs: 1, appointments: 0, estimates: 1, invoices: 1, payments: 1, refunds: 1 },
       locations: [],
-      jobs: [],
+      jobs: [{ source_id: "job-source-1", source_customer_id: "source-customer-1", source_location_id: null, number: "HCP-1", status: "completed", created_at: null, updated_at: null, scheduled_start: null, scheduled_end: null, service_date: null, source_location: null, description: null, notes: [], work_timestamps: {}, original_estimate_id: null, original_estimate_ids: [], invoice_number: "200", total_amount: 12500, outstanding_balance: 10000, assigned_employee_source_ids: [], assigned_employee_names: [], attachments: [], authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }],
       appointments: [],
-      estimates: [{ source_id: "estimate-source-1", number: "100", status: "approved", created_at: null, updated_at: null, options: [], authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }],
-      invoices: [{ source_id: "invoice-source-1", source_job_id: "job-source-1", number: "200", status: "paid", amount_cents: 12500, balance_cents: 0, invoice_date: null, service_date: null, authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY", payments: [{ source_id: "payment-source-1", status: "succeeded", amount_cents: 12500, date: null, payment_method: "imported_from_quickbooks", overlap_disposition: "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION", authority: "HCP_SOURCE_BACKED_PAYMENT_EVIDENCE_NOT_ACCOUNTING_POSTING" }], refunds: [{ source_id: null, status: "succeeded", amount_cents: 2500, date: null, payment_method: "card", identity_disposition: "SOURCE_BACKED_UNLINKED_REFUND", aggregation_safe: false, authority: "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING" }] }],
+      estimates: [{ source_id: "estimate-source-1", source_customer_id: "source-customer-1", number: "100", status: "approved", created_at: null, updated_at: null, options: [], authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }],
+      invoices: [{ source_id: "invoice-source-1", source_job_id: "job-source-1", number: "200", status: "voided", amount_cents: 12500, balance_cents: 10000, invoice_date: null, service_date: null, authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY", payments: [{ source_id: "payment-source-1", status: "succeeded", amount_cents: 2500, date: null, payment_method: "imported_from_quickbooks", overlap_disposition: "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION", authority: "HCP_SOURCE_BACKED_PAYMENT_EVIDENCE_NOT_ACCOUNTING_POSTING" }], refunds: [{ source_id: null, status: "succeeded", amount_cents: 2500, date: null, payment_method: "card", identity_disposition: "SOURCE_BACKED_UNLINKED_REFUND", aggregation_safe: false, authority: "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING" }] }],
     }) as never);
 
     render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
     expect(screen.getByText("Audit & evidence")).toBeInTheDocument();
+    expect(screen.getAllByText("Source status: Void").length).toBeGreaterThan(0);
+    expect(screen.getByText("Historical source due: $100.00")).toBeInTheDocument();
+    expect(screen.getByText(/Collectible balance: Not collectible — void/)).toBeInTheDocument();
+    expect(screen.getByText(/Refund source identity unavailable.*\$25.00.*Source status: succeeded.*SOURCE_BACKED_UNLINKED_REFUND.*HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING.*not an accounting posting/i)).toBeInTheDocument();
     expect(screen.queryByText("Housecall Pro history")).not.toBeInTheDocument();
     expect(screen.queryByText("source-customer-1")).not.toBeInTheDocument();
   });
