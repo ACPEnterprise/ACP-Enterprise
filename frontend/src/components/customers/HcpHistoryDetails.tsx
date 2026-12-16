@@ -487,6 +487,39 @@ function HistoricalInvoice({ invoice, archived = false }: {
   );
 }
 
+function HistoryContact({ contact, sourceCustomerId, cutoff }: {
+  readonly contact: NonNullable<HcpCustomerSourceHistory["historical_contact"]>;
+  readonly sourceCustomerId: string;
+  readonly cutoff?: string;
+}) {
+  const company = contact?.company_name ?? contact?.company;
+  const person = [contact?.first_name, contact?.last_name].filter(Boolean).join(" ");
+  return (
+        <section aria-label={cutoff ? "Earlier contact details" : "Historical customer contact"} className="mt-4 rounded-lg border border-stroke bg-surface p-3">
+          {cutoff && <p className="text-sm text-content-muted">Earlier contact details as of {cutoff}. For historical lookup only.</p>}
+          <h5 className="font-medium">{contact.display_name}</h5>
+          <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
+            {[
+              ["Contact", person !== contact.display_name && person],
+              ["Company", company !== contact.display_name && company],
+              ["Customer number", contact.customer_number],
+              ["Email", contact.email],
+              ["Mobile", contact.mobile_number],
+              ["Home", contact.home_number],
+              ["Work", contact.work_number],
+              ["Phone", contact.phone],
+              ["Source customer ID", sourceCustomerId],
+            ].map(([label, value]) => value ? (
+              <div key={String(label)} className="min-w-0">
+                <dt className="text-xs text-content-muted">{label}</dt>
+                <dd className="break-words">{value}</dd>
+              </div>
+            ) : null)}
+          </dl>
+        </section>
+  );
+}
+
 export function HcpHistoryDetails({
   history,
   compact = false,
@@ -521,8 +554,6 @@ export function HcpHistoryDetails({
 
   const contact = history.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"
     ? null : history.historical_contact;
-  const company = contact?.company_name ?? contact?.company;
-  const person = [contact?.first_name, contact?.last_name].filter(Boolean).join(" ");
   return (
     <section aria-label="Historical customer journey" className="mt-4 rounded-xl border-2 border-[#c01529] bg-surface-subtle p-4 sm:p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -537,33 +568,15 @@ export function HcpHistoryDetails({
 
       {history.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" && (
         <div className="mt-3 rounded-md bg-status-warning/10 p-3 text-sm text-status-warning">
-          <p>Current source evidence references this Customer through {(history.customer_reference_domains ?? []).join(" and ") || "child records"}, but the current Customer payload is unavailable. Earlier Customer details are not substituted as current truth.</p>
+          <p>Source evidence references this Customer through {(history.customer_reference_domains ?? []).join(" and ") || "child records"}, but the current Customer payload is unavailable. Earlier Customer details are not substituted as current truth.</p>
           {history.earlier_customer_snapshot && <p className="mt-2 text-content-muted">HCP source-backed earlier snapshot ({history.earlier_customer_snapshot.acquisition_cutoff}): {history.earlier_customer_snapshot.display_name}. This separately sealed historical metadata is shown for discovery only.</p>}
         </div>
       )}
 
-      {contact && (
-        <section aria-label="Historical customer contact" className="mt-4 rounded-lg border border-stroke bg-surface p-3">
-          <h5 className="font-medium">{contact.display_name}</h5>
-          <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
-            {[
-              ["Contact", person !== contact.display_name && person],
-              ["Company", company !== contact.display_name && company],
-              ["Customer number", contact.customer_number],
-              ["Email", contact.email],
-              ["Mobile", contact.mobile_number],
-              ["Home", contact.home_number],
-              ["Work", contact.work_number],
-              ["Phone", contact.phone],
-              ["Source customer ID", history.source_customer_id],
-            ].map(([label, value]) => value ? (
-              <div key={String(label)} className="min-w-0">
-                <dt className="text-xs text-content-muted">{label}</dt>
-                <dd className="break-words">{value}</dd>
-              </div>
-            ) : null)}
-          </dl>
-        </section>
+      {contact && <HistoryContact contact={contact} sourceCustomerId={history.source_customer_id} />}
+      {history.earlier_customer_snapshot && history.earlier_contact && (
+        <HistoryContact contact={history.earlier_contact} sourceCustomerId={history.source_customer_id}
+          cutoff={history.earlier_customer_snapshot.acquisition_cutoff} />
       )}
 
       {!!history.held_appointment_attempts?.length && (

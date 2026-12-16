@@ -21,6 +21,7 @@ export type HcpCustomerSourceHistory = {
   accepted_as_acp_accounting: false;
   mutation_authority: "none";
   source_customer_id: string;
+  earlier_contact?: HcpCustomerSourceHistory["historical_contact"];
   historical_contact?: {
     display_name: string;
     first_name?: string;

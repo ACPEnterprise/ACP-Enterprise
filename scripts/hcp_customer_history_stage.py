@@ -29,6 +29,7 @@ EXPECTED = {
     "current_visits": 478,
     "earlier_customers": 44,
     "earlier_listed": 5253,
+    "changed_contacts": 6,
     "earlier_unlisted_details": 43,
     "earlier_jobs": 5801,
     "earlier_estimates": 1307,
@@ -163,6 +164,24 @@ def stage(
     active = {key: latest[key] for key in ("contract", "policy", "completed_at")}
     families: dict[str, Any] = {}
     listed: set[str] = set()
+    contact_keys = (
+        "display_name",
+        "first_name",
+        "last_name",
+        "company_name",
+        "company",
+        "customer_number",
+        "email",
+        "mobile_number",
+        "home_number",
+        "work_number",
+        "phone",
+    )
+    contact_pins = {}
+
+    def contact_values(row):
+        return {key: row[key] for key in contact_keys if row.get(key)}
+
     parents: set[str] = set()
     current_jobs: set[str] = set()
     estimates: dict[str, tuple[str, str, tuple]] = {}
@@ -191,6 +210,8 @@ def stage(
                     isinstance(key, str) and key and key not in ids, "source identity"
                 )
                 ids.add(key)
+                if family == "customers":
+                    contact_pins[key] = (contact_values(row), sha(encode(row)))
                 if family != "invoices":
                     providers.add(row["company_id"])
                 if family in ("jobs", "estimates"):
@@ -310,7 +331,17 @@ def stage(
             )
             earlier_listed.add(customer_id)
             providers.add(row["company_id"])
-            if customer_id in listed or customer_id in parents:
+            binding = {}
+            if customer_id in listed:
+                current_values, current_hash = contact_pins[customer_id]
+                if not any(
+                    current_values.get(key) != value
+                    for key, value in contact_values(row).items()
+                ):
+                    continue
+                counts["changed_contacts"] += 1
+                binding["current_row_sha256"] = current_hash
+            elif customer_id in parents:
                 continue
             digest = sha(customer_id.encode())
             name = digest + ".json"
@@ -319,6 +350,7 @@ def stage(
                     "source_customer_id": customer_id,
                     "source_customer_id_sha256": digest,
                     "file": name,
+                    **binding,
                     "original_page_sha256": pin,
                     "response_sha256": emit(
                         "raw/earlier-customer-snapshots/" + name, encode(row)
@@ -326,7 +358,7 @@ def stage(
                 }
             )
     counts["earlier_listed"] = len(earlier_listed)
-    counts["earlier_customers"] = len(customer_entries)
+    counts["earlier_customers"] = len(customer_entries) - counts["changed_contacts"]
     directory = listed | parents | earlier_listed
 
     jobs = {}

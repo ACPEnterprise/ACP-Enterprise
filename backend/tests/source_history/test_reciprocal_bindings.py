@@ -1,8 +1,7 @@
 from uuid import uuid4
 
-from sqlalchemy import create_engine
-
 from app.operational_migration.product_router import _history_bindings
+from sqlalchemy import create_engine
 
 
 def test_directory_and_detail_use_same_scoped_successor():

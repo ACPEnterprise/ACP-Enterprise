@@ -295,6 +295,7 @@ describe("HistoricalCustomerSearch", () => {
         customer_reference_domains: ["estimate"],
         earlier_history_substituted: false,
         earlier_customer_snapshot: earlier,
+        earlier_contact: { display_name: "Earlier Family Name", home_number: "727-555-0199" },
         counts: { locations: 0, jobs: 0, appointments: 0, estimates: 1, invoices: 0, payments: 0, refunds: 0 },
         locations: [], jobs: [], appointments: [], estimates: [], invoices: [],
       } : undefined,
@@ -306,6 +307,9 @@ describe("HistoricalCustomerSearch", () => {
     fireEvent.click(screen.getByRole("button", { name: /Name unavailable/ }));
     const journey = screen.getByRole("region", { name: "Historical customer journey" });
     expect(within(journey).getByText(/source-backed earlier snapshot.*Earlier Family Name/i)).toBeVisible();
+    const priorContact = within(journey).getByRole("region", { name: "Earlier contact details" });
+    expect(within(priorContact).getByText("727-555-0199")).toBeVisible();
+    expect(within(journey).queryByRole("region", { name: "Historical customer contact" })).toBeNull();
     expect(within(journey).getByText(/not substituted as current truth/i)).toBeVisible();
   });
 

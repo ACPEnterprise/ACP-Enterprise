@@ -53,7 +53,18 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     prior_jobs = [*jobs[:2], {**jobs[2], "customer": prior_owner}]
     job_page = put(old / "raw/jobs/page-0001.json", {"jobs": prior_jobs})
     customer_page = put(
-        old / "raw/customers/page-0001.json", {"customers": [listed, prior_owner]}
+        old / "raw/customers/page-0001.json",
+        {
+            "customers": [
+                {
+                    **listed,
+                    "first_name": "Earlier",
+                    "last_name": "Surname",
+                    "home_number": "7275550199",
+                },
+                prior_owner,
+            ]
+        },
     )
     estimate_page = put(
         old / "raw/estimates/page-0001.json",
@@ -213,6 +224,7 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "changed_invoices": 1,
             "earlier_customers": 2,
             "earlier_listed": 2,
+            "changed_contacts": 1,
             "earlier_unlisted_details": 1,
             "current_visit_parents": 1,
             "earlier_visit_parents": 1,
@@ -258,6 +270,14 @@ def test_stage_replays_earlier_records_and_keeps_failure_separate(
     known = project_customer_source_history(
         out, source_customer_id="known", expected_company_id=company
     )
+    for query in ("Earlier Surname", "(727) 555-0199"):
+        (hit,) = search_customer_source_history(
+            out, query=query, expected_company_id=company
+        )["items"]
+        assert hit["source_customer_id"] == "known" and hit["display_name"] == "Listed"
+        assert "7275550199" not in json.dumps(hit)
+    assert known["earlier_contact"]["home_number"] == "7275550199"
+    assert "home_number" not in known["historical_contact"]
     (version,) = known["earlier_invoice_versions"]
     assert version["disposition"] == "EARLIER_CHANGED_VERSION"
     assert version["invoice"]["amount_cents"] == 300

@@ -177,7 +177,7 @@ def _valid_sha256(value: object) -> bool:
     )
 
 
-def _earlier_customer_snapshots(root: Path) -> dict[str, dict[str, Any]]:
+def _earlier_customer_snapshots(root: Path, customers: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
     """Load an explicitly sealed earlier snapshot without making it current.
 
     The current package must bind the index.  Each row then binds one immutable
@@ -323,7 +323,17 @@ def _earlier_customer_snapshots(root: Path) -> dict[str, dict[str, Any]]:
             raise HcpCustomerSourceHistoryError(
                 "earlier_customer_snapshot_branch_mismatch"
             )
+        if customer_id in customers or "current_row_sha256" in entry:
+            current_customer = customers.get(customer_id)
+            if (
+                current_customer is None
+                or current_customer.get("company_id") != index["provider_company_id"]
+                or entry.get("current_row_sha256") != _row_digest(current_customer)
+                or not _valid_sha256(entry.get("original_page_sha256"))
+            ):
+                raise HcpCustomerSourceHistoryError("earlier_customer_snapshot_membership_mismatch")
         result[customer_id] = {
+            "_contact": _historical_contact(exact[0]),
             "display_name": exact[0].get("display_name")
             or exact[0].get("company")
             or " ".join(
@@ -2403,7 +2413,9 @@ def _source_indexes(
     for customer_id in set(held_attempts) | set(earlier_jobs_by_customer):
         if customer_id not in customers_by_id and customer_id not in referenced_customer_domains:
             referenced_customer_domains[customer_id] = {"earlier_job"}
-    earlier_snapshots = _earlier_customer_snapshots(root)
+    earlier_snapshots = _earlier_customer_snapshots(root, customers_by_id)
+    for key in set(earlier_snapshots).intersection(customers_by_id):
+        customers_by_id[key] = {**customers_by_id[key], "_earlier_snapshot": earlier_snapshots.pop(key)}
     if set(earlier_snapshots) - set(referenced_customer_domains):
         raise HcpCustomerSourceHistoryError(
             "earlier_customer_snapshot_membership_mismatch"
@@ -2713,7 +2725,12 @@ def project_customer_source_history(
             customer.get("_earlier_history_substituted", False)
         ),
         **(
-            {"earlier_customer_snapshot": customer["_earlier_snapshot"]}
+            {
+                "earlier_customer_snapshot": {
+                    key: value for key, value in customer["_earlier_snapshot"].items() if key != "_contact"
+                },
+                "earlier_contact": customer["_earlier_snapshot"]["_contact"],
+            }
             if isinstance(customer.get("_earlier_snapshot"), Mapping)
             else {}
         ),
@@ -2816,11 +2833,16 @@ def search_customer_source_history(
         if normalized:
             full_name = " ".join(contact.get(key, "") for key in ("first_name", "last_name"))
             labels = [str(customer["id"]), full_name, *contact.values()]
+            prior_contact = {}
             if isinstance(earlier_snapshot, Mapping):
+                prior_contact = earlier_snapshot["_contact"]
                 labels.append(str(earlier_snapshot.get("display_name") or ""))
+                labels.extend(prior_contact.values())
+                labels.append(" ".join(prior_contact.get(key, "") for key in ("first_name", "last_name")))
             name_match = any(normalized in _directory_text(label) for label in labels)
             phone_match = len(phone_query) >= 3 and any(
-                phone_query in _phone_digits(contact.get(key, "")) for key in _PHONE_FIELDS
+                phone_query in _phone_digits(record.get(key, ""))
+                for record in (contact, prior_contact) for key in _PHONE_FIELDS
             )
             if not name_match and not phone_match:
                 job_addresses = (
@@ -2850,7 +2872,7 @@ def search_customer_source_history(
                 "authority": "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER",
                 "accepted_as_native": False,
                 **(
-                    {"earlier_customer_snapshot": earlier_snapshot}
+                    {"earlier_customer_snapshot": {key: value for key, value in earlier_snapshot.items() if key != "_contact"}}
                     if isinstance(earlier_snapshot, Mapping)
                     else {}
                 ),
