@@ -1,0 +1,32 @@
+{
+  "schema": "twelvehats.browser-launch-qualification.v1",
+  "candidate_sha": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+  "status": "PASS",
+  "browser": {
+    "executable": "~/Library/Caches/ms-playwright/chromium-1187/chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+    "version": "140.0.7339.16",
+    "profile": "disposable mode-0700 temporary profile"
+  },
+  "credential_storage": {
+    "macos": "--use-mock-keychain",
+    "linux": "--password-store=basic",
+    "personal_profile_used": false
+  },
+  "transport": {
+    "direct_debugging": "loopback-only dynamic port",
+    "playwright": "private pipe where applicable",
+    "concurrent_port_collisions": 0
+  },
+  "launches": {
+    "sequential": 100,
+    "concurrent": 4,
+    "unique_debugging_ports": 104
+  },
+  "process_observation": {
+    "qualification_runner": "scripts/qualify-browser-launch-infrastructure.mjs and golden_workflow_qualification.py",
+    "active_browser": "pinned Playwright Chromium child of the qualification runner",
+    "owner_chrome_profile": "not used",
+    "securityd_matching_event": "none observed",
+    "keychain_item_read_or_modified": false
+  }
+}
