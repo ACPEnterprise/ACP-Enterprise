@@ -3,7 +3,13 @@ import * as api from "../api/payments";
 import { shouldRetryApiQuery } from "../api/errors";
 
 export const paymentKeys = { all: ["payments"] as const, list: (customerId?: string) => ["payments", "list", customerId ?? "all"] as const, detail: (id: string) => ["payments", id] as const, moneyPosition: (periodStart: string, periodEnd: string, asOf: string, branchId?: string) => ["payments", "money-position", periodStart, periodEnd, asOf, branchId ?? "all"] as const };
-export const usePayments = (enabled = true, customerId?: string) => useQuery({ queryKey: paymentKeys.list(customerId), queryFn: () => api.listPaymentReceipts(customerId), enabled, retry: shouldRetryApiQuery });
+export const usePayments = (enabled = true, customerId?: string, page?: { limit: number; offset: number }) =>
+  useQuery({
+    queryKey: page ? [...paymentKeys.list(customerId), page] : paymentKeys.list(customerId),
+    queryFn: () => page ? api.listPaymentReceipts(customerId, page) : api.listPaymentReceipts(customerId),
+    enabled,
+    retry: shouldRetryApiQuery,
+  });
 export const usePayment = (id: string, enabled = true) => useQuery({ queryKey: paymentKeys.detail(id), queryFn: () => api.getPaymentReceipt(id), enabled: enabled && Boolean(id), retry: shouldRetryApiQuery });
 export const useMoneyPosition = (periodStart: string, periodEnd: string, asOf: string, branchId?: string, enabled = true) => useQuery({ queryKey: paymentKeys.moneyPosition(periodStart, periodEnd, asOf, branchId), queryFn: () => api.getMoneyPosition(periodStart, periodEnd, asOf, branchId), enabled, retry: shouldRetryApiQuery });
 export function usePaymentMutations() {

@@ -18,6 +18,8 @@ const JOBS_PATH = "/api/v1/jobs";
 
 export async function listJobs(query: JobListParams): Promise<PaginatedJobs> {
   const response = await apiClient.get<PaginatedJobs>(JOBS_PATH, {
+    // FastAPI consumes repeated keys (status=a&status=b).
+    ...(query.status || query.priority || query.jobType ? { paramsSerializer: { indexes: null } } : {}),
     params: {
       search_text: query.searchText || undefined,
       status: query.status,

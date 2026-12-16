@@ -25,6 +25,25 @@ function shiftDay(day: string, days: number) {
   return value.toISOString().slice(0, 10);
 }
 
+const firstPages = { current: 1, historical: 1, estimates: 1, invoices: 1, payments: 1 };
+const receiptPageSize = 100;
+
+function PageControls({ label, page, more, change }: {
+  label: string;
+  page: number;
+  more: boolean;
+  change: (page: number) => void;
+}) {
+  if (page === 1 && !more) return null;
+  return (
+    <nav aria-label={label + " pages"} className="mt-2 flex flex-wrap items-center gap-3 text-sm">
+      <button type="button" className="min-h-11 disabled:opacity-50" disabled={page === 1} onClick={() => change(page - 1)}>Previous {label}</button>
+      <span>Page {page}</span>
+      <button type="button" className="min-h-11 disabled:opacity-50" disabled={!more} onClick={() => change(page + 1)}>More {label}</button>
+    </nav>
+  );
+}
+
 const terminalJobStates = new Set(["completed", "cancelled"]);
 const evidenceLabel = { CURRENT_AUTHORITATIVE: "Current ACP evidence", HISTORICAL_SOURCE_EVIDENCE: "Historical source evidence", STALE: "Source evidence is stale", CONFLICTING: "Evidence conflicts", PARTIAL: "Evidence is partial", UNAVAILABLE: "Evidence unavailable" } as const;
 
@@ -74,8 +93,13 @@ export function CustomerOperationsPanel({
   const canReadInvoices = useHasPermission("COMPANY_INVOICE_READ");
   const canReadPayments = useHasPermission("COMPANY_PAYMENT_READ");
   const asOf = new Date().toISOString().slice(0, 10);
-  const currentJobs = useJobs({ customerId, status: ["draft", "ready", "in_progress", "paused"], page: 1, pageSize: 25, sortField: "updated_at", sortDirection: "desc" }, canReadJobs);
-  const historicalJobs = useJobs({ customerId, status: ["completed", "cancelled"], page: 1, pageSize: 25, sortField: "updated_at", sortDirection: "desc" }, canReadJobs);
+  const [paging, setPaging] = useState({ customerId, pages: firstPages });
+  const pages = paging.customerId === customerId ? paging.pages : firstPages;
+  const changePage = (section: keyof typeof firstPages) => (page: number) => {
+    setPaging({ customerId, pages: { ...pages, [section]: page } });
+  };
+  const currentJobs = useJobs({ customerId, status: ["draft", "ready", "in_progress", "paused"], page: pages.current, pageSize: 25, sortField: "updated_at", sortDirection: "desc" }, canReadJobs);
+  const historicalJobs = useJobs({ customerId, status: ["completed", "cancelled"], page: pages.historical, pageSize: 25, sortField: "updated_at", sortDirection: "desc" }, canReadJobs);
   const [calendar, setCalendar] = useState({ customerId, start: "", page: 1 });
   const start = calendar.customerId === customerId && calendar.start ? calendar.start : shiftDay(asOf, -45);
   const appointmentPage = calendar.customerId === customerId ? calendar.page : 1;
@@ -88,10 +112,17 @@ export function CustomerOperationsPanel({
     },
     canReadScheduling,
   );
-  const estimates = useEstimates(undefined, customerId, canReadEstimates);
-  const invoices = useInvoiceWorkspace({ asOf, state: "all", customerId, limit: 100, offset: 0 }, canReadInvoices);
+  const estimates = useEstimates(undefined, customerId, canReadEstimates, 25, (pages.estimates - 1) * 25);
+  // These two list APIs have no total. Keep the lookahead row off the current page.
+  const invoices = useInvoiceWorkspace({
+    asOf, state: "all", customerId, limit: receiptPageSize + 1, offset: (pages.invoices - 1) * receiptPageSize,
+  }, canReadInvoices);
   const balance = useCustomerBalance(customerId, asOf, canReadInvoices);
-  const payments = usePayments(canReadPayments, customerId);
+  const payments = usePayments(canReadPayments, customerId, {
+    limit: receiptPageSize + 1, offset: (pages.payments - 1) * receiptPageSize,
+  });
+  const listedInvoices = canReadInvoices ? invoices.data?.slice(0, receiptPageSize) ?? [] : [];
+  const listedPayments = canReadPayments ? payments.data?.slice(0, receiptPageSize) ?? [] : [];
   const canReadHistory = canReadEstimates && canReadInvoices && canReadPayments;
   const sourceHistory = useHcpCustomerSourceHistory(customerId, canReadHistory);
   const visibleHistory = canReadHistory && !sourceHistory.isError ? sourceHistory.data : undefined;
@@ -142,8 +173,8 @@ export function CustomerOperationsPanel({
         historicalJobs={canReadJobs ? historicalJobs.data?.items ?? [] : []}
         appointments={canReadScheduling ? appointments.data?.items ?? [] : []}
         estimates={canReadEstimates ? estimates.data?.items ?? [] : []}
-        invoices={canReadInvoices ? invoices.data ?? [] : []}
-        payments={canReadPayments ? payments.data ?? [] : []}
+        invoices={listedInvoices}
+        payments={listedPayments}
         evidence={evidence}
         sourceHistory={visibleHistory}
         unavailableDomains={unavailableDomains}
@@ -162,7 +193,10 @@ export function CustomerOperationsPanel({
       )}
       {visibleHistory && <HcpHistoryDetails history={visibleHistory} />}
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
-        {canReadJobs && <section className="rounded-xl border border-stroke p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Jobs</h4><Link to={`/jobs?customerId=${encodeURIComponent(customerId)}`} className="text-xs text-action-primary">View all related Jobs</Link></div>{currentJobs.data && historicalJobs.data && <p className="mt-1 text-xs text-content-muted">Showing {currentJobs.data.items.length + historicalJobs.data.items.length} of {currentJobs.data.total_count + historicalJobs.data.total_count} related Jobs.</p>}<div className="mt-3 space-y-2"><JobList customerId={customerId} jobs={[...(currentJobs.data?.items ?? []), ...(historicalJobs.data?.items ?? [])]} empty="No Jobs are linked to this Customer." /></div></section>}
+        {canReadJobs && <section className="rounded-xl border border-stroke p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Jobs</h4><Link to={`/jobs?customerId=${encodeURIComponent(customerId)}`} className="text-xs text-action-primary">View all related Jobs</Link></div>{currentJobs.data && historicalJobs.data && <p className="mt-1 text-xs text-content-muted">Showing {currentJobs.data.items.length + historicalJobs.data.items.length} of {currentJobs.data.total_count + historicalJobs.data.total_count} related Jobs.</p>}<div className="mt-3 space-y-2"><JobList customerId={customerId} jobs={[...(currentJobs.data?.items ?? []), ...(historicalJobs.data?.items ?? [])]} empty={pages.current > 1 || pages.historical > 1 ? "This page is empty." : "No Jobs are linked to this Customer."} /></div>
+          <PageControls label="current jobs" page={pages.current} more={(currentJobs.data?.total_count ?? 0) > pages.current * 25} change={changePage("current")} />
+          <PageControls label="historical jobs" page={pages.historical} more={(historicalJobs.data?.total_count ?? 0) > pages.historical * 25} change={changePage("historical")} />
+        </section>}
         {canReadScheduling && <section className="rounded-xl border border-stroke p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Appointments</h4><Link to="/scheduling" className="text-xs text-action-primary">Open Scheduling</Link></div>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
             <button type="button" className="min-h-11 text-action-primary" onClick={() => openWindow(shiftDay(start, -appointmentDays))}>Earlier dates</button>
@@ -191,9 +225,15 @@ export function CustomerOperationsPanel({
             </nav>
           )}
         </section>}
-        {canReadEstimates && <section className="rounded-xl border border-stroke p-4"><h4 className="font-semibold">Estimates</h4><div className="mt-3 space-y-2">{(estimates.data?.items ?? []).map((item) => <Link key={item.id} to={`/estimates?id=${item.id}&returnTo=${encodeURIComponent(`/customers/${customerId}`)}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm"><span>{item.estimate_number} · {item.proposal_title}</span><Badge variant="neutral">{humanizeCommercialState(item.status)}</Badge></Link>)}{estimates.isSuccess && estimates.data.items.length === 0 && <p className="text-sm text-content-muted">No Estimates are linked to this Customer.</p>}</div></section>}
-        {canReadInvoices && <section className="rounded-xl border border-stroke p-4"><h4 className="font-semibold">Invoices</h4><p className="mt-1 text-xs text-content-muted">Customer invoices as of {asOf}, including open and closed records.</p><div className="mt-3 space-y-2">{(invoices.data ?? []).map((item) => <Link key={item.id} to={`/invoices/${item.id}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm"><span>{item.invoice_number} · {item.currency} {Number(item.open_amount) > 0 ? `${item.open_amount} open` : `${item.total_amount} total`}</span><Badge variant="neutral">{item.status}</Badge></Link>)}{invoices.isSuccess && invoices.data.length === 0 && <p className="text-sm text-content-muted">No Invoices are linked to this Customer.</p>}</div></section>}
-        {canReadPayments && <section className="rounded-xl border border-stroke p-4 lg:col-span-2"><h4 className="font-semibold">Payments</h4><p className="mt-1 text-xs text-content-muted">Customer payment receipts; showing at most 100 newest receipts.</p><div className="mt-3 grid gap-2 sm:grid-cols-2">{(payments.data ?? []).map((item) => <Link key={item.id} to={`/payments/${item.id}`} className="rounded-lg bg-surface-subtle p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{item.currency} {item.captured_amount}</span><Badge variant="neutral">{item.status.replaceAll("_", " ")}</Badge></div><p className="mt-1 text-xs text-content-muted">Captured {new Date(item.captured_at).toLocaleDateString()} · {item.currency} {item.applied_amount} applied · {item.currency} {item.available_amount} unapplied</p></Link>)}{payments.isSuccess && payments.data.length === 0 && <p className="text-sm text-content-muted">No Payments are linked to this Customer.</p>}</div></section>}
+        {canReadEstimates && <section className="rounded-xl border border-stroke p-4"><h4 className="font-semibold">Estimates</h4><div className="mt-3 space-y-2">{(estimates.data?.items ?? []).map((item) => <Link key={item.id} to={`/estimates?id=${item.id}&returnTo=${encodeURIComponent(`/customers/${customerId}`)}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm"><span>{item.estimate_number} · {item.proposal_title}</span><Badge variant="neutral">{humanizeCommercialState(item.status)}</Badge></Link>)}{estimates.isSuccess && estimates.data.items.length === 0 && <p className="text-sm text-content-muted">{pages.estimates > 1 ? "This page is empty." : "No Estimates are linked to this Customer."}</p>}</div>
+          <PageControls label="estimates" page={pages.estimates} more={(estimates.data?.total ?? 0) > pages.estimates * 25} change={changePage("estimates")} />
+        </section>}
+        {canReadInvoices && <section className="rounded-xl border border-stroke p-4"><h4 className="font-semibold">Invoices</h4><p className="mt-1 text-xs text-content-muted">Customer invoices as of {asOf}, including open and closed records.</p><div className="mt-3 space-y-2">{listedInvoices.map((item) => <Link key={item.id} to={`/invoices/${item.id}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm"><span>{item.invoice_number} · {item.currency} {Number(item.open_amount) > 0 ? `${item.open_amount} open` : `${item.total_amount} total`}</span><Badge variant="neutral">{item.status}</Badge></Link>)}{invoices.isSuccess && invoices.data.length === 0 && <p className="text-sm text-content-muted">{pages.invoices > 1 ? "This page is empty." : "No Invoices are linked to this Customer."}</p>}</div>
+          <PageControls label="invoices" page={pages.invoices} more={(invoices.data?.length ?? 0) > receiptPageSize} change={changePage("invoices")} />
+        </section>}
+        {canReadPayments && <section className="rounded-xl border border-stroke p-4 lg:col-span-2"><h4 className="font-semibold">Payments</h4><p className="mt-1 text-xs text-content-muted">Customer payment receipts, newest first.</p><div className="mt-3 grid gap-2 sm:grid-cols-2">{listedPayments.map((item) => <Link key={item.id} to={`/payments/${item.id}`} className="rounded-lg bg-surface-subtle p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{item.currency} {item.captured_amount}</span><Badge variant="neutral">{item.status.replaceAll("_", " ")}</Badge></div><p className="mt-1 text-xs text-content-muted">Captured {new Date(item.captured_at).toLocaleDateString()} · {item.currency} {item.applied_amount} applied · {item.currency} {item.available_amount} unapplied</p></Link>)}{payments.isSuccess && payments.data.length === 0 && <p className="text-sm text-content-muted">{pages.payments > 1 ? "This page is empty." : "No Payments are linked to this Customer."}</p>}</div>
+          <PageControls label="payments" page={pages.payments} more={(payments.data?.length ?? 0) > receiptPageSize} change={changePage("payments")} />
+        </section>}
       {canReadInvoices && <section className="rounded-xl border border-stroke p-4 lg:col-span-2"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Accounts receivable</h4><Link to={`/invoices?customerId=${encodeURIComponent(customerId)}`} className="text-xs text-action-primary">Open Invoice / AR workspace</Link></div>{balance.data && <>{nativeAvailable ? <><div className="mt-3 flex flex-wrap gap-2"><Badge variant={nativeEvidence.classification === "CURRENT_AUTHORITATIVE" ? "success" : nativeEvidence.classification === "CONFLICTING" ? "danger" : "warning"}>{nativeEvidence.classification === "CURRENT_AUTHORITATIVE" ? "Current record" : "Review evidence"}</Badge></div><p className="mt-2 text-xs text-content-muted">Canonical invoice and receipt authority as of {balance.data.as_of}.</p><dl className="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-4"><div><dt className="text-content-muted">Open balance</dt><dd className="font-semibold">{balance.data.currency} {balance.data.open_balance}</dd></div><div><dt className="text-content-muted">Invoices</dt><dd className="font-semibold">{balance.data.native_invoice_count}</dd></div><div><dt className="text-content-muted">Applied payments</dt><dd>{balance.data.currency} {balance.data.applied_payment_total}</dd></div><div><dt className="text-content-muted">Unapplied receipts</dt><dd>{balance.data.currency} {balance.data.unapplied_receipt_total}</dd></div></dl><p className="mt-3 text-xs text-content-muted">Applied payments reduce specific Invoice obligations. Unapplied receipts remain separate Customer credit evidence and are not presented as Invoice payments.</p></> : <p className="mt-3 text-sm text-content-muted">No Customer balance evidence is available. No zero balance is inferred.</p>}</>}{balance.isError && <Alert className="mt-3" variant="warning" title="Balance evidence unavailable">The Customer balance could not be loaded. No zero balance is inferred.</Alert>}{balance.isSuccess && !balance.data && <p className="mt-3 text-sm text-content-muted">Balance evidence unavailable; no zero balance is inferred.</p>}</section>}
       {canReadEstimates && canReadInvoices && canReadPayments && <details className="rounded-xl border border-stroke p-4 lg:col-span-2"><summary className="cursor-pointer font-semibold">Audit &amp; evidence</summary><p className="mt-2 text-sm text-content-muted">Source provenance and reconciliation evidence are secondary details; normal customer work uses the unified records above.</p><div className="mt-4 space-y-3" aria-label="Customer financial source evidence">{sourceEvidence.length ? sourceEvidence.map((item) => <div key={`${item.source_system}:${item.source_record_identity ?? "unavailable"}`} className="rounded-lg border border-stroke p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{item.source_system.replaceAll("_", " ").toUpperCase()}</span><Badge variant={item.classification === "HISTORICAL_SOURCE_EVIDENCE" ? "information" : item.classification === "CONFLICTING" ? "danger" : "warning"}>{evidenceLabel[item.classification]}</Badge></div><p className="mt-1 text-xs text-content-muted">{item.as_of ? `Source as of ${item.as_of}` : "Source as-of date unavailable"} · {item.acquired_at ? `acquired ${new Date(item.acquired_at).toLocaleDateString()}` : "acquisition time unavailable"} · {item.completeness}</p></div>) : <p className="text-sm text-content-muted">No classified source evidence is available.</p>}{sourceHistory.data ? <div className="rounded-lg border border-stroke p-3"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">Source record counts</span><Badge variant="information">Read-only</Badge></div><dl className="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-4"><div><dt className="text-content-muted">Estimates</dt><dd className="font-semibold">{sourceHistory.data.counts.estimates}</dd></div><div><dt className="text-content-muted">Invoices</dt><dd className="font-semibold">{sourceHistory.data.counts.invoices}</dd></div><div><dt className="text-content-muted">Payment assertions</dt><dd className="font-semibold">{sourceHistory.data.counts.payments}</dd></div><div><dt className="text-content-muted">Refund assertions</dt><dd className="font-semibold">{sourceHistory.data.counts.refunds}</dd></div></dl></div> : null}</div></details>}
       </div>

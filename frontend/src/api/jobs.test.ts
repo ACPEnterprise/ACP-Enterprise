@@ -1,3 +1,4 @@
+import axios from "axios";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "./client";
@@ -22,6 +23,16 @@ const post = vi.mocked(apiClient.post);
 
 describe("Jobs API", () => {
   beforeEach(() => vi.clearAllMocks());
+  it("serializes all customer job states under the backend status parameter", async () => {
+    get.mockResolvedValueOnce({ data: { items: [] } });
+    await listJobs({ customerId: "customer-1", status: ["completed", "cancelled"], page: 1, pageSize: 25, sortField: "updated_at", sortDirection: "desc" });
+    const [url, config] = get.mock.calls[0];
+    const params = new URL(axios.getUri({ ...config, url }), "https://example.test").searchParams;
+    expect(params.getAll("status")).toEqual(["completed", "cancelled"]);
+    expect(params.has("status[]")).toBe(false);
+    expect(params.get("customer_id")).toBe("customer-1");
+  });
+
   it("maps list filters and detail to the canonical endpoint", async () => {
     get.mockResolvedValueOnce({
       data: {
@@ -46,6 +57,7 @@ describe("Jobs API", () => {
       sortDirection: "asc",
     });
     expect(get).toHaveBeenCalledWith("/api/v1/jobs", {
+      paramsSerializer: { indexes: null },
       params: expect.objectContaining({
         search_text: " boiler ",
         status: ["ready"],

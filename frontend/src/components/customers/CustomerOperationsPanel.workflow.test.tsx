@@ -118,7 +118,7 @@ describe("CustomerOperationsPanel office workflow", () => {
     expect(screen.getAllByRole("link", { name: /INV-PAID/ }).every((item) => item.getAttribute("href") === "/invoices/invoice-paid")).toBe(true);
     expect(screen.getByRole("link", { name: "Open Invoice / AR workspace" })).toHaveAttribute("href", "/invoices?customerId=customer-1");
     expect(screen.getAllByRole("link", { name: /USD 35.00/ }).every((item) => item.getAttribute("href") === "/payments/receipt-1")).toBe(true);
-    expect(paymentHooks.usePayments).toHaveBeenCalledWith(true, "customer-1");
+    expect(paymentHooks.usePayments).toHaveBeenCalledWith(true, "customer-1", { limit: 101, offset: 0 });
     expect(screen.getAllByText("USD 75.00").length).toBeGreaterThan(0);
   });
 
@@ -200,5 +200,37 @@ describe("CustomerOperationsPanel office workflow", () => {
     expect(screen.queryByText("Hidden contact")).toBeNull();
     expect(screen.queryByText(/JOB-CURRENT|JOB-HISTORY|INV-1|APT-1|EST-1/)).toBeNull();
     expect(sourceHistoryHooks.useHcpCustomerSourceHistory).toHaveBeenLastCalledWith("customer-1", false);
+  });
+
+  it("pages job groups and estimates independently and resets for another customer", () => {
+    const jobs = vi.mocked(jobHooks.useJobs);
+    const estimates = vi.mocked(estimateHooks.useEstimates);
+    jobs.mockReturnValue(query({ items: [], total_count: 26 }) as never);
+    estimates.mockReturnValue(query({ items: [], total: 26 }) as never);
+    const view = render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole("button", { name: "More historical jobs" }));
+    fireEvent.click(screen.getByRole("button", { name: "More estimates" }));
+    expect(jobs.mock.calls.at(-2)?.[0].page).toBe(1);
+    expect(jobs.mock.calls.at(-1)?.[0].page).toBe(2);
+    expect(estimates).toHaveBeenLastCalledWith(undefined, "customer-1", true, 25, 25);
+    view.rerender(<MemoryRouter><CustomerOperationsPanel customerId="customer-2" locations={[]} /></MemoryRouter>);
+    expect(jobs.mock.calls.at(-1)?.[0].page).toBe(1);
+    expect(estimates).toHaveBeenLastCalledWith(undefined, "customer-2", true, 25, 0);
+  });
+
+  it("keeps the next receipt off the first page and retrieves it at offset 100", () => {
+    const hook = vi.mocked(paymentHooks.usePayments);
+    const receipts = Array.from({ length: 101 }, (_, index) => ({
+      id: "receipt-" + index, customer_id: "customer-1", currency: "USD", status: "applied",
+      captured_at: "2026-06-01T00:00:00Z", captured_amount: index === 100 ? "4321.00" : "1.00",
+      available_amount: "0.00", applied_amount: "1.00",
+    }));
+    hook.mockImplementation((_enabled, _id, page) => query(receipts.slice(page?.offset ?? 0)) as never);
+    render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
+    expect(screen.queryByText(/4321.00/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More payments" }));
+    expect(hook).toHaveBeenLastCalledWith(true, "customer-1", { limit: 101, offset: 100 });
+    expect(screen.getAllByText(/4321.00/).length).toBeGreaterThan(0);
+    expect(screen.getByRole("button", { name: "More payments" })).toBeDisabled();
   });
 });
