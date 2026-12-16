@@ -13,7 +13,7 @@
   `6d65e34fbb4f64a652c618c44e854c73406758c5`,
   `4f9d2b3395e9186da472f548c3571e3fe3e04f06`,
   `d6581e76bf9f5f059e4820ce0d53a8a75783323e`
-- Final published worker head: `c0e1b997775bf6397c58e6196ad12efbdb78d87d`
+- Final published worker head: `eb0249a24fbb452130946e40f94e69d0201e9307`
 - Remote/local state at evidence refresh: `0 / 0`; worktree clean.
 - Coordination snapshot: current protected `48f3911f20f8945f0fc183844363999e6d6c9d00`;
   Laptop Master `origin/integration/laptop-master` at
@@ -86,6 +86,10 @@ Passed:
 - affected frontend routing/LIA contract suite: `5 files / 39 tests passed`;
 - rendered intelligence qualification harness: `node --check` passed after
   adding fail-closed checks for available/denied LIA navigation metadata;
+- offline synthetic-receipt verifier: `node --test
+  frontend/tests/verify-synthetic-intelligence-receipt.test.mjs` passed `3/3`,
+  including exact serving-SHA mismatch rejection, missing permission metadata
+  rejection, and complete receipt acceptance;
 - changed-file ESLint for LIA route and voice-intent files;
 - TypeScript project build (`tsc -b`);
 - Vite production build (`2745 modules transformed`);
@@ -124,6 +128,8 @@ Not run or not passed:
 - The rendered intelligence harness has not been rerun for this successor;
   the prior synthetic receipt remains historical and is not credited to this
   SHA.
+- The offline verifier validates a receipt only after a runtime campaign has
+  produced it; no new runtime receipt was generated in this environment.
 
 The prior exact-SHA synthetic commercial chain remains historical evidence only:
 `7ede9b64fe7e86e79c10a0f198c1680310225f17`, receipt
