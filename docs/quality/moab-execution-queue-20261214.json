@@ -1,7 +1,7 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-16T00:25:00-05:00",
+  "last_updated": "2026-12-16T00:40:00-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "remote_ref": "origin/review/moab-enterprise-989e89d0-20261214",
@@ -615,6 +615,12 @@
       "candidate": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
       "result": "PASS_30_OF_30_DAILY_RECONCILIATIONS",
       "details": "Exact-SHA rendered campaign passed 30/30 business-day scenarios, 30/30 accounting validations, zero unexplained variance, and zero duplicate financial recognition. Receipt: docs/quality/30-day-reconciliation-20261216-6b0b8b47/30-day-reconciliation.json; SHA-256 3c9cfaa44dd8bc1d6b25aab50920c58cb183232f2c4238314205c51d43aa8a1e. Independent exact-SHA review remains open."
+    },
+    {
+      "id": "payroll-browser-entrypoints-rerun-20261216-6b0b8b47",
+      "candidate": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+      "result": "PASS_AUTHENTICATED_PAYROLL_ENTRYPOINTS_ONLY",
+      "details": "A fresh exact-candidate disposable runtime authenticated through the isolated browser and physically activated all five Payroll Administration entry points. The policy and pay-period forms exposed usable controls; Employee readiness truthfully exposed no controls because no pay period was configured. This does not credit any complete payroll cycle, calculation, approval, check, pay-statement or accounting-close gate. Evidence: docs/quality/payroll-browser-entrypoints-20261216-6b0b8b47.json; SHA-256 25e6005a8ef5459c5d701efb0e2cc9ce2edadd1af8750ba909774cc42d0d53bf."
     }
   ],
   "next_actions": [

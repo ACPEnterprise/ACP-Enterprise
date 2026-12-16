@@ -668,26 +668,33 @@ PY
 # application. Restore is performed with the disposable database administrator
 # into a second database so the running application database is untouched.
 backup_dump="$WORK_DIR/application-backup.dump"
-compose run --rm --no-deps --no-TTY \
-  --env PGPASSWORD="$backup_password" postgres \
-  pg_dump --host postgres --username acp_backup --dbname acp_application_acceptance \
-  --format=custom --no-owner --no-acl >"$backup_dump"
+printf '%s\n' "$backup_password" | compose run --rm --no-deps --no-TTY postgres \
+  sh -eu -c '
+    IFS= read -r PGPASSWORD
+    export PGPASSWORD
+    exec pg_dump --host postgres --username acp_backup --dbname acp_application_acceptance \
+      --format=custom --no-owner --no-acl
+  ' >"$backup_dump"
 if [[ ! -s "$backup_dump" ]]; then
   echo "backup principal produced an empty dump" >&2
   exit 1
 fi
-compose exec --no-TTY --env PGPASSWORD="$admin_password" postgres \
+compose exec --no-TTY postgres sh -eu -c '
+  export PGPASSWORD="$POSTGRES_PASSWORD"
   psql -v ON_ERROR_STOP=1 -U acceptance_admin -d postgres \
-  -c 'CREATE DATABASE acceptance_restore'
-compose run --rm --no-deps --no-TTY \
-  --env PGPASSWORD="$admin_password" postgres \
-  pg_restore --host postgres --username acceptance_admin --dbname acceptance_restore \
-  --no-owner --no-acl --exit-on-error <"$backup_dump"
-restored_tables="$(compose run --rm --no-deps --no-TTY \
-  --env PGPASSWORD="$admin_password" postgres \
-  psql --host postgres --username acceptance_admin --dbname acceptance_restore \
-  --tuples-only --no-align --command \
-  'SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = '\''public'\''')"
+    -c "CREATE DATABASE acceptance_restore"
+'
+compose exec --no-TTY postgres sh -eu -c '
+  export PGPASSWORD="$POSTGRES_PASSWORD"
+  exec pg_restore --host 127.0.0.1 --username acceptance_admin --dbname acceptance_restore \
+    --no-owner --no-acl --exit-on-error
+' <"$backup_dump"
+restored_tables="$(compose exec --no-TTY postgres sh -eu -c '
+  export PGPASSWORD="$POSTGRES_PASSWORD"
+  psql --host 127.0.0.1 --username acceptance_admin --dbname acceptance_restore \
+    --tuples-only --no-align --command \
+    "SELECT count(*) FROM pg_catalog.pg_tables WHERE schemaname = '"'"'public'"'"'"
+')"
 if [[ "${restored_tables//[[:space:]]/}" -le 0 ]]; then
   echo "isolated restore did not contain application tables" >&2
   exit 1
