@@ -30,7 +30,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
 | 8A | QBO bounded projection integrity | Successor `16e00072cc5f3f7fca03582d752d919ed00bdf2a` requires verified envelope bodies, exact included counts and identities, snapshot/realm/cutoff/currency parity, authoritative transaction dates and non-truncated A/R controls | Independent exact-SHA replay and protected packet reproduction | IN PROGRESS — 67 focused projection and admission tests plus Ruff PASS |
-| 9 | Full regression and exact-candidate seal | Successor through `41a7ef4f9c1ae20b8adb0be44a080dc4a99eb5d7` passes the complete serialized frontend regression: 180 files / 860 tests | Current-candidate production build, complete backend/database regression, migration graph, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS |
+| 9 | Full regression and exact-candidate seal | Successor through `41a7ef4f9c1ae20b8adb0be44a080dc4a99eb5d7` passes the complete serialized frontend regression: 180 files / 860 tests; exact-current TypeScript/Vite production build passes with 2,746 modules transformed | Complete backend/database regression, migration graph, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS |
 
 ## Coordinated source-reconciliation findings
 
@@ -123,11 +123,12 @@ before banking can advance.
 - The combined banking, QBO admission, payroll-accounting dependency and
   financial-reporting focused suite passes 117 tests. The complete frontend
   regression now passes 180 files / 860 tests after the banking provenance and
-  labeled-statement successors. The production frontend build passed before
-  the latest statement presentation changes; its exact-current rerun remains
-  pending because host load exceeded the six-core capacity gate after the
-  serialized suite. These results are isolated technical qualification, not
-  protected-source or actual All County financial acceptance.
+  labeled-statement successors. After host load returned below the six-core
+  capacity gate, the exact-current TypeScript/Vite production build passed with
+  2,746 modules transformed. Its sole diagnostic was the pre-existing nonfatal
+  ineffective dynamic-import warning for `AccessAgreementRoute`. These results
+  are isolated technical qualification, not protected-source or actual All
+  County financial acceptance.
 - Authoritative-baseline compatibility implementation through
   `44d61360379250924ee6a9168889a282bb1daa61` passes the complete frontend
   regression (179 files / 847 tests), the production frontend build, Ruff,
