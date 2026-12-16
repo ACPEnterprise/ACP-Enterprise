@@ -67,6 +67,8 @@ def _runtime_authority_binding(
 
 
 def _private_json(path: Path) -> dict[str, object]:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{path.name} must be a regular private file")
     if stat.S_IMODE(path.stat().st_mode) & 0o077:
         raise ValueError(f"{path.name} permissions must be 0600")
     value = json.loads(path.read_bytes())
@@ -95,6 +97,8 @@ def _cohorts(path: Path) -> dict[tuple[str, str], str]:
 
 
 async def run(authority_path: Path, cohort_path: Path) -> dict[str, object]:
+    if authority_path.is_symlink() or not authority_path.is_file():
+        raise ValueError("runtime authority must be a regular private file")
     authority = CurrentOverlayExecutionAuthority.load(authority_path)
     manifest: CurrentOverlayManifest = authority.verify_artifacts()
     repository_sha = subprocess.run(  # noqa: ASYNC221
@@ -182,6 +186,22 @@ async def run(authority_path: Path, cohort_path: Path) -> dict[str, object]:
     return result
 
 
+def _write_exclusive_private_output(path: Path, value: object) -> None:
+    payload = (json.dumps(value, sort_keys=True, indent=2) + "\n").encode()
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    if hasattr(os, "O_NOFOLLOW"):
+        flags |= os.O_NOFOLLOW
+    descriptor = os.open(path, flags, 0o600)
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb", closefd=False) as output:
+            output.write(payload)
+            output.flush()
+            os.fsync(output.fileno())
+    finally:
+        os.close(descriptor)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--authority-file", required=True, type=Path)
@@ -189,8 +209,7 @@ def main() -> int:
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     result = asyncio.run(run(args.authority_file, args.cohort_file))
-    args.output.write_text(json.dumps(result, sort_keys=True, indent=2) + "\n")
-    args.output.chmod(0o600)
+    _write_exclusive_private_output(args.output, result)
     print(json.dumps({"status": "classified", "updates": result["update_count"]}))
     return 0
 

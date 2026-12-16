@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
+from types import SimpleNamespace
+from unittest.mock import ANY, AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -34,6 +36,85 @@ from backend.tests.operational_migration.test_hcp_current_overlay_lineage import
     _manifest,
     _scope,
 )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("domain", "native_field"),
+    [
+        ("service_location", "service_location_id"),
+        ("job", "job_id"),
+        ("appointment", "appointment_id"),
+    ],
+)
+async def test_existing_source4_binding_requires_matching_parent_graph(
+    domain: str, native_field: str
+) -> None:
+    native_id = uuid4()
+    source4 = SimpleNamespace(id=uuid4(), **{native_field: native_id})
+    service = HcpSource4NativeBindingBootstrap(
+        company_id=uuid4(),
+        branch_id=uuid4(),
+        master_run_id=uuid4(),
+        customer_run_id=uuid4(),
+        operational_run_id=uuid4(),
+        package_digest="a" * 64,
+    )
+    service._identity = AsyncMock(side_effect=(source4, None))  # type: ignore[method-assign]
+    service._native_exists = AsyncMock(return_value=True)  # type: ignore[method-assign]
+    service._graph_matches = AsyncMock(return_value=False)  # type: ignore[method-assign]
+    record = OverlayRecord(
+        domain,
+        f"source-{domain}",
+        OverlayAssertion.UPDATE,
+        "d" * 64,
+        "2026-09-12T17:00:00+00:00",
+        {},
+        prior_source_digest="c" * 64,
+    )
+
+    candidate = await service._classify(SimpleNamespace(), record)  # type: ignore[arg-type]
+
+    assert candidate.disposition is BindingDisposition.PARENT_GRAPH_MISMATCH
+    assert candidate.native_id == native_id
+    service._graph_matches.assert_awaited_once_with(  # type: ignore[attr-defined]
+        ANY, domain, source4
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("domain", "native_field", "parent_fields"),
+    [
+        ("service_location", "service_location_id", ("customer_id",)),
+        ("job", "job_id", ("customer_id", "service_location_id")),
+        (
+            "appointment",
+            "appointment_id",
+            ("job_id", "customer_id", "service_location_id"),
+        ),
+    ],
+)
+async def test_source4_parent_graph_compares_every_native_parent(
+    domain: str, native_field: str, parent_fields: tuple[str, ...]
+) -> None:
+    native_id = uuid4()
+    expected_parents = {field: uuid4() for field in parent_fields}
+    native = SimpleNamespace(**expected_parents)
+    identity = SimpleNamespace(**{native_field: native_id}, **expected_parents)
+    service = HcpSource4NativeBindingBootstrap(
+        company_id=uuid4(),
+        branch_id=uuid4(),
+        master_run_id=uuid4(),
+        customer_run_id=uuid4(),
+        operational_run_id=uuid4(),
+        package_digest="a" * 64,
+    )
+    session = SimpleNamespace(get=AsyncMock(return_value=native))
+
+    assert await service._graph_matches(session, domain, identity)  # type: ignore[arg-type]
+    setattr(identity, parent_fields[0], uuid4())
+    assert not await service._graph_matches(session, domain, identity)  # type: ignore[arg-type]
 
 
 @pytest_asyncio.fixture

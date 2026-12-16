@@ -1,4 +1,5 @@
 import json
+import stat
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID
@@ -8,6 +9,7 @@ from app.operational_migration.hcp_identity_recovery_packet import EXPECTED_SCHE
 from app.operational_migration.hcp_update_runtime_successor_command import (
     _cohorts,
     _runtime_authority_binding,
+    _write_exclusive_private_output,
 )
 
 
@@ -16,6 +18,27 @@ def _write_private_json(tmp_path: Path, value: object) -> Path:
     path.write_text(json.dumps(value), encoding="utf-8")
     path.chmod(0o600)
     return path
+
+
+def test_private_output_is_exclusive_mode_0600_and_never_follows_symlinks(
+    tmp_path: Path,
+) -> None:
+    output = tmp_path / "successors.json"
+    _write_exclusive_private_output(output, {"contract": "synthetic"})
+    assert json.loads(output.read_text()) == {"contract": "synthetic"}
+    assert stat.S_IMODE(output.stat().st_mode) == 0o600
+
+    with pytest.raises(FileExistsError):
+        _write_exclusive_private_output(output, {"contract": "replacement"})
+    assert json.loads(output.read_text()) == {"contract": "synthetic"}
+
+    target = tmp_path / "target.json"
+    target.write_text("preserved")
+    symlink = tmp_path / "linked.json"
+    symlink.symlink_to(target)
+    with pytest.raises(FileExistsError):
+        _write_exclusive_private_output(symlink, {"contract": "symlink-write"})
+    assert target.read_text() == "preserved"
 
 
 def test_cohorts_loads_a_valid_record_list(tmp_path: Path) -> None:
@@ -34,6 +57,18 @@ def test_cohorts_loads_a_valid_record_list(tmp_path: Path) -> None:
     )
 
     assert _cohorts(path) == {("customer", "cus_1"): "CURRENT_OPERATIONAL"}
+
+
+def test_cohorts_rejects_symlinked_private_input(tmp_path: Path) -> None:
+    target = _write_private_json(
+        tmp_path,
+        {"contract": "hcp-update-runtime-cohorts/v1", "records": []},
+    )
+    linked = tmp_path / "linked-cohorts.json"
+    linked.symlink_to(target)
+
+    with pytest.raises(ValueError, match="regular private file"):
+        _cohorts(linked)
 
 
 @pytest.mark.parametrize("records", [None, {}, ["not-an-object"]])

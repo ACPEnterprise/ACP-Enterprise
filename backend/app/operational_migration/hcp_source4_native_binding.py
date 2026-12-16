@@ -221,6 +221,14 @@ class HcpSource4NativeBindingBootstrap:
             if await self._native_exists(
                 session, record.domain, _native_id(source4, record.domain)
             ):
+                if not await self._graph_matches(session, record.domain, source4):
+                    return self._candidate(
+                        record,
+                        BindingDisposition.PARENT_GRAPH_MISMATCH,
+                        _native_id(source4, record.domain),
+                        None,
+                        "existing SOURCE.4 identity parent graph conflicts with native graph",
+                    )
                 return self._candidate(
                     record,
                     BindingDisposition.BINDING_ALREADY_PRESENT,
