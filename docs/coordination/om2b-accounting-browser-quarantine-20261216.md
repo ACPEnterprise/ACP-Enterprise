@@ -6,28 +6,33 @@
   `/Users/michaelfouse/Development/ACP-Enterprise-OM2B-Application-20261125/.om2b-moab-accounting-01`
 - branch: `work/om2b-moab-accounting-operational-acceptance-01`
 - local HEAD: `27b972928cbd73c725656b06b6c86a1b94ab1f08`
-- parent / published upstream: `0efa551cec0fc60c9efceafc0c8879f449ded716`
+- parent: `0efa551cec0fc60c9efceafc0c8879f449ded716`
+- independently observed remote head at 2026-12-16 15:06 UTC:
+  `42a6e157b9333ad7e6aa5becf85a1df00b637f6e` (contains `27b97292`)
 - reviewed base: `41543ce4131cd018fe720be230bfac38e78eeb98`
 - final frontend delta SHA-256:
   `573311c74ec6655a30fb012dc2f50a1668148e83efd68e5a7935d3a6b9b01e52`
-- disposition: committed locally, one commit ahead, unpublished and quarantined
+- disposition: published successor observed independently, still quarantined
 
 The exact required baseline
 `8b7791d9c5ff7237423b3c242d7982e25e2e3062` is absent, so ancestry,
 migration, permission, schema, AuthProvider and reporting compatibility cannot be
-established. Do not publish, compose or treat `27b97292` as an application
-candidate until Laptop Reviewer transfers the baseline and Laptop Master assigns
-the designated branch.
+established. Publication does not make `27b97292` or `42a6e157` an authorized
+application candidate. Do not compose or integrate either until Laptop Reviewer
+transfers the baseline and Laptop Master assigns the designated branch.
 
 ## Technical evidence only
 
 - exact final frontend delta: 26 focused tests passed;
-- AP/backend focused evidence: 14 tests passed;
+- expanded offline backend evidence: 148 passed, 1 explicit sealed-custody skip;
+- AP/backend focused subset: 14 tests passed;
 - earlier subsets: 6 AuthProvider + 5 owner-route tests and 10 financial-report +
   2 financial API tests passed.
 
 No full frontend regression, lint/build, authenticated browser, tenant-negative,
-post-commit independent, hosted or protected acceptance receipt exists.
+authenticated-browser, hosted or protected acceptance receipt exists. The 148/1
+backend and 26 frontend results were independently confirmed, but remain
+technical qualification only.
 
 ## Remaining browser/security gates
 
@@ -47,7 +52,8 @@ post-commit independent, hosted or protected acceptance receipt exists.
 
 ## Financial report integrity hold
 
-The reporting service at `0efa551c` also has open synthetic evidence-integrity
+The reporting service lineage through remote successor `42a6e157` also has open
+synthetic evidence-integrity
 findings documented in
 `docs/coordination/om2-financial-report-evidence-integrity-contract-20261216.md`.
 Those gates must close before Trial Balance, Balance Sheet, Profit and Loss or

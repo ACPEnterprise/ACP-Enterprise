@@ -3,6 +3,7 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
+  "latest_om2_reviewer_receipt_sha256": "069267f8b68c649514fdab3f1b1501f79f6c23fb5da8d6a0f78ff7cb447752f0",
   "controlling_plan": {
     "name": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
     "required_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
