@@ -10,6 +10,7 @@ from app.customers.errors import (
     CustomerError,
     CustomerStatusTransitionError,
 )
+from app.customers.files import router as files_router
 from app.customers.launch import customer_launch_service
 from app.customers.lifecycle import customer_lifecycle_service
 from app.customers.schemas import (
@@ -55,6 +56,7 @@ from app.platform.reliability.correlation import current_correlation_id
 from app.platform.reliability.failures import ClientRecovery, FailureCode, SafeFailure
 
 router = APIRouter(prefix="/api/v1/customers", tags=["Customers"])
+router.include_router(files_router)
 DatabaseSession = Annotated[AsyncSession, Depends(get_database_session)]
 CustomerReadContext = Annotated[
     AuthorizationContext, Depends(require_permission(CustomerPermission.READ))

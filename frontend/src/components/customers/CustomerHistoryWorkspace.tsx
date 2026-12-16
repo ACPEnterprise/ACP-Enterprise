@@ -1,3 +1,4 @@
+import { hasRecoveredMedia } from "./recoveredMedia";
 import { Link } from "react-router";
 
 import type { CustomerProperty } from "../../types/customers";
@@ -49,6 +50,8 @@ function completeness(
 }
 
 export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
+  const references = props.sourceHistory?.jobs.flatMap(job => job.attachments ?? []) ?? [];
+  const available = references.filter(hasRecoveredMedia).length;
   const allJobs = [...props.currentJobs, ...props.historicalJobs];
   const history = buildCustomerHistoryItems(props);
   const latestJob = [...allJobs].sort((left, right) => right.updated_at.localeCompare(left.updated_at))[0];
@@ -89,11 +92,11 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
         {completeness("Invoices", invoiceState, "Use invoice paging to review earlier invoices.")}
         {completeness("Payments", domainState("Payments"), unavailable.has("Payments") ? "Payment history could not be loaded." : "Use payment paging to review earlier receipts.")}
         {completeness(
-          "Photos & attachments",
-          props.sourceHistory ? "SOURCE_BACKED" : "UNAVAILABLE",
-          props.sourceHistory
-            ? "Recovered source media and attachment status are shown in the service history below."
-            : "Photos and attachments are not yet available in this customer history view.",
+          "Imported photos & attachments",
+          !available ? "UNAVAILABLE" : available < references.length ? "PARTIAL" : "SOURCE_BACKED",
+          references.length
+            ? `${available} of ${references.length} imported files have download evidence. Files are verified when opened.`
+            : "Imported photos and attachments are unavailable for this selection.",
         )}
       </div>
       {sourceEvidence.some((item) => item.classification === "UNAVAILABLE") && <p className="mt-3 text-sm text-content-muted">Some history could not be loaded. A missing item does not mean there was no activity.</p>}

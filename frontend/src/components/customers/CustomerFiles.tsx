@@ -1,0 +1,160 @@
+import { useEffect, useRef, useState } from "react";
+
+import { apiClient } from "../../api/client";
+import { useAuth } from "../../auth";
+import { Button, Card } from "../../ui";
+
+type CustomerFile = {
+  id: string;
+  customer_id: string;
+  branch_id: string;
+  filename: string;
+  media_type: string;
+  size_bytes: number;
+  created_at: string;
+  sha256: string;
+};
+type Page = { items: CustomerFile[]; has_more: boolean };
+type Props = { customerId: string; canManage: boolean };
+const limit = 10 * 1024 * 1024;
+
+async function digest(file: Blob) {
+  const hash = await globalThis.crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+export function CustomerFiles(props: Props) {
+  const { activeCompany } = useAuth();
+  const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
+  return branch ? <BranchFiles key={JSON.stringify([props.customerId, branch])} {...props} branch={branch} />
+    : <p>Select a branch to access customer files.</p>;
+}
+
+function BranchFiles({ customerId, canManage, branch }: Props & { branch: string }) {
+  const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
+  const [page, setPage] = useState(1);
+  const [revision, setRevision] = useState(0);
+  const [result, setResult] = useState<Page>();
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [open, setOpen] = useState<{ url: string; file: CustomerFile }>();
+  const operation = useRef<AbortController | null>(null);
+  const picker = useRef<HTMLInputElement>(null);
+
+  useEffect(() => () => { operation.current?.abort(); }, []);
+  useEffect(() => () => { if (open) URL.revokeObjectURL(open.url); }, [open]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    setFailed(false);
+    setResult(undefined);
+    setOpen(undefined);
+    void apiClient.get<Page>(url, { params: { branch_id: branch, page }, signal }).then(({ data }) => {
+      if (signal.aborted) return;
+      if (!data.items.every(file => file.customer_id === customerId && file.branch_id === branch)) throw new Error();
+      setResult(data);
+    }).catch(() => { if (!signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [url, customerId, branch, page, revision]);
+
+  async function transfer(action: (signal: AbortSignal) => Promise<void>) {
+    if (operation.current) return;
+    const controller = new AbortController();
+    operation.current = controller;
+    setBusy(true);
+    setOpen(undefined);
+    setMessage("");
+    try {
+      await action(controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      const status = (error as { response?: { status: number } })?.response?.status;
+      if (status === 401 || status === 403 || status === 404) {
+        setResult(undefined);
+        setFailed(true);
+      }
+      setMessage(status === 415 ? "Check the file name and format. Choose a JPEG, PNG, WebP or PDF."
+        : status === 409 ? "File integrity check failed. This file cannot be opened."
+        : "Could not verify the transfer. Refresh files before retrying.");
+    } finally {
+      operation.current = null;
+      if (!controller.signal.aborted) setBusy(false);
+    }
+  }
+
+  function upload(file: File) {
+    if (!canManage) return;
+    if (!file.size || file.size > limit || !/\.(png|jpe?g|webp|pdf)$/i.test(file.name)) {
+      setMessage("Choose a non-empty JPEG, PNG, WebP or PDF up to 10 MiB.");
+      return;
+    }
+    void transfer(async signal => {
+      const hash = await digest(file);
+      if (signal.aborted) return;
+      const response = await apiClient.post<CustomerFile>(url, file, {
+        params: { branch_id: branch }, signal, timeout: 90000,
+        headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name), "X-Content-SHA256": hash },
+      });
+      if (signal.aborted) return;
+      const saved = response.data;
+      if (saved.customer_id !== customerId || saved.branch_id !== branch || saved.size_bytes !== file.size || saved.sha256 !== hash) throw new Error();
+      setMessage(response.status === 201 ? `Saved ${saved.filename}.` : `Already saved as ${saved.filename}.`);
+      setPage(1);
+      setRevision(n => n + 1);
+    });
+  }
+
+  function view(file: CustomerFile) {
+    void transfer(async signal => {
+      const { data } = await apiClient.get<Blob>(`${url}/${encodeURIComponent(file.id)}`, {
+        params: { branch_id: branch }, responseType: "blob", signal, timeout: 90000,
+      });
+      if (data.size > limit || data.size !== file.size_bytes || await digest(data) !== file.sha256) {
+        if (!signal.aborted) setMessage("File integrity check failed. This file cannot be opened.");
+        return;
+      }
+      if (signal.aborted) return;
+      const type = /^image\/(jpeg|png|webp)$/.test(file.media_type) ? file.media_type : "application/octet-stream";
+      setOpen({ file, url: URL.createObjectURL(new Blob([data], { type })) });
+    });
+  }
+
+  return <Card className="p-ui-4 sm:p-ui-6">
+    <section aria-label="Customer files">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xl font-semibold">Photos &amp; attachments</h3>
+        <div className="flex flex-wrap gap-2">
+          <Button type="button" variant="outline" disabled={busy} onClick={() => { setMessage(""); setRevision(n => n + 1); }}>Refresh files</Button>
+          {canManage && <>
+            <input ref={picker} type="file" hidden aria-label="Choose customer file" accept="image/jpeg,image/png,image/webp,application/pdf"
+              onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) upload(file); }} />
+            <Button type="button" disabled={busy || !result} onClick={() => picker.current?.click()}>Add photo or document</Button>
+          </>}
+        </div>
+      </div>
+      <p className="mt-2 text-sm text-content-muted">Files saved for this customer at this branch. {canManage && "JPEG, PNG, WebP or PDF up to 10 MiB."}</p>
+      <p role="status">{busy ? "Checking file…" : message}</p>
+      {failed ? <p role="alert">Could not load customer files. Refresh files to try again.</p> : !result ? <p>Loading files…</p> :
+        <>
+          {!result.items.length && <p className="mt-3">{page === 1 ? "No files saved here yet." : "No more files."}</p>}
+          {result.items.map(file => <div key={file.id} className="mt-3 border-t border-stroke pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0"><p className="break-all font-medium">{file.filename}</p>
+                <p className="text-sm text-content-muted">{new Date(file.created_at).toLocaleString()} · {Math.ceil(file.size_bytes / 1024)} KiB</p></div>
+              {open?.file.id === file.id ? <div className="flex gap-3">
+                <a className="text-action-primary underline" href={open.url} download={file.filename}>Download</a>
+                <button type="button" onClick={() => setOpen(undefined)}>Close</button></div> :
+                <Button type="button" variant="outline" disabled={busy} onClick={() => view(file)}>{file.media_type === "application/pdf" ? "Prepare download" : "View photo"}</Button>}
+            </div>
+            {open?.file.id === file.id && /^image\/(jpeg|png|webp)$/.test(file.media_type) &&
+              <img src={open.url} alt={file.filename} className="mt-3 max-h-96 max-w-full object-contain" />}
+          </div>)}
+          <div className="mt-2 flex gap-3">
+            {page > 1 && <Button type="button" variant="outline" disabled={busy} onClick={() => setPage(page - 1)}>Previous files</Button>}
+            {result.has_more && <Button type="button" variant="outline" disabled={busy} onClick={() => setPage(page + 1)}>More files</Button>}
+          </div>
+        </>}
+    </section>
+  </Card>;
+}

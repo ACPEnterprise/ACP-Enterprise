@@ -24,6 +24,7 @@ import {
 import { ContactForm } from "./ContactForm";
 import { CustomerCommunicationHistory } from "./CustomerCommunicationHistory";
 import { CustomerOperationsPanel } from "./CustomerOperationsPanel";
+import { CustomerFiles } from "./CustomerFiles";
 import { CustomerForm } from "./CustomerForm";
 import { PropertyForm } from "./PropertyForm";
 
@@ -191,6 +192,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
         This workspace combines migrated and TwelveHats records in one customer view. Missing or unavailable history is never treated as none or zero.
       </Alert>
 
+      {!archived && <CustomerFiles customerId={customerId} canManage={canManage} />}
       <CustomerOperationsPanel
         customerId={customerId}
         locations={customer.properties}

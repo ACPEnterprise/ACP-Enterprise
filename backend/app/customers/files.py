@@ -1,0 +1,226 @@
+"""Native CRM attachments. Imported evidence has a separate custody path."""
+
+import re
+from datetime import datetime
+from hashlib import sha256
+from typing import Annotated
+from urllib.parse import quote, unquote
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from pydantic import BaseModel
+from sqlalchemy import insert, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.customers.models import Customer, CustomerFile
+from app.database.session import get_database_session
+from app.platform.permissions.authorization import AuthorizationContext
+from app.platform.permissions.codes import CustomerPermission
+from app.platform.permissions.dependencies import require_permission
+
+router = APIRouter(prefix="/{customer_id}/files")
+Database = Annotated[AsyncSession, Depends(get_database_session)]
+Reader = Annotated[
+    AuthorizationContext, Depends(require_permission(CustomerPermission.READ))
+]
+LIMIT = 10 * 1024 * 1024
+PAGE = 20
+PRIVATE = {
+    "Cache-Control": "private, no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox; default-src 'none'",
+}
+files = CustomerFile.__table__
+customers = Customer.__table__
+
+
+class FileInfo(BaseModel):
+    id: UUID
+    customer_id: UUID
+    branch_id: UUID
+    filename: str
+    media_type: str
+    sha256: str
+    size_bytes: int
+    created_at: datetime
+
+
+class FilePage(BaseModel):
+    items: list[FileInfo]
+    has_more: bool
+
+
+def scope(context: AuthorizationContext, customer_id: UUID, branch_id: UUID):
+    branch = context.active_branch
+    if branch is None and len(context.authorized_branches) == 1:
+        branch = context.authorized_branches[0]
+    if (
+        branch is None
+        or branch.id != branch_id
+        or branch.id not in context.authorized_branch_ids
+        or branch.company_id != context.company.id
+    ):
+        raise HTTPException(403, "Select an authorized branch.")
+    return {
+        "company_id": context.company.id,
+        "branch_id": branch_id,
+        "customer_id": customer_id,
+    }
+
+
+def kind(name: str, data: bytes):
+    if (
+        not 1 <= len(name) <= 180
+        or not name.isprintable()
+        or name.startswith(".")
+        or name.strip() != name
+        or any(ch in name for ch in '/\\:*?"<>|')
+    ):
+        return None
+    ext = name.lower().rpartition(".")[2]
+    if (
+        ext in ("jpeg", "jpg")
+        and data.startswith(b"\xff\xd8\xff")
+        and data.endswith(b"\xff\xd9")
+    ):
+        return "image/jpeg"
+    if (
+        ext == "png"
+        and data.startswith(b"\x89PNG\r\n\x1a\n")
+        and data.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")
+    ):
+        return "image/png"
+    if (
+        ext == "webp"
+        and data.startswith(b"RIFF")
+        and data[8:12] == b"WEBP"
+        and int.from_bytes(data[4:8], "little") == len(data) - 8
+        and data[12:16] in (b"VP8 ", b"VP8L", b"VP8X")
+    ):
+        return "image/webp"
+    if ext == "pdf" and data.startswith(b"%PDF-") and data.rstrip().endswith(b"%%EOF"):
+        return "application/pdf"
+    return None
+
+
+def verified(row):
+    if (
+        not row.content
+        or row.size_bytes != len(row.content)
+        or sha256(row.content).hexdigest() != row.sha256
+        or kind(row.filename, row.content) != row.media_type
+    ):
+        raise HTTPException(409, "File integrity check failed.")
+    return FileInfo.model_validate(row._mapping)
+
+
+async def require_customer(db, owner, *, lock=False):
+    query = select(customers.c.id).where(
+        customers.c.company_id == owner["company_id"],
+        customers.c.id == owner["customer_id"],
+        customers.c.archived_at.is_(None),
+    )
+    if await db.scalar(query.with_for_update() if lock else query) is None:
+        raise HTTPException(404, "Customer unavailable.")
+
+
+@router.get("")
+async def list_files(
+    customer_id: UUID,
+    branch_id: UUID,
+    context: Reader,
+    db: Database,
+    response: Response,
+    page: Annotated[int, Query(ge=1, le=100000)] = 1,
+) -> FilePage:
+    owner = scope(context, customer_id, branch_id)
+    await require_customer(db, owner)
+    query = (
+        select(*(files.c[key] for key in FileInfo.model_fields))
+        .filter_by(**owner)
+        .order_by(files.c.created_at.desc(), files.c.id.desc())
+        .limit(PAGE + 1)
+        .offset((page - 1) * PAGE)
+    )
+    rows = (await db.execute(query)).mappings().all()
+    response.headers.update(PRIVATE)
+    return FilePage(items=rows[:PAGE], has_more=len(rows) > PAGE)
+
+
+@router.post("", dependencies=[Depends(require_permission(CustomerPermission.MANAGE))])
+async def upload_file(
+    customer_id: UUID,
+    branch_id: UUID,
+    context: Reader,
+    db: Database,
+    request: Request,
+    response: Response,
+    x_file_name: Annotated[str, Header()],
+    x_content_sha256: Annotated[str, Header()],
+) -> FileInfo:
+    owner = scope(context, customer_id, branch_id)
+    if request.headers.get("content-type") != "application/octet-stream":
+        raise HTTPException(415, "Raw file required.")
+    length = request.headers.get("content-length", "0")
+    if not re.fullmatch("[0-9]{1,10}", length) or int(length) > LIMIT:
+        raise HTTPException(413, "File exceeds 10 MiB.")
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(chunk) + len(body) > LIMIT:
+            raise HTTPException(413, "File exceeds 10 MiB.")
+        body.extend(chunk)
+    data = bytes(body)
+    digest = sha256(data).hexdigest()
+    if digest != x_content_sha256:
+        raise HTTPException(422, "Upload integrity check failed.")
+    try:
+        name = unquote(x_file_name, errors="strict")
+    except UnicodeError:
+        raise HTTPException(422, "Invalid filename.") from None
+    media = kind(name, data)
+    if not media:
+        raise HTTPException(415, "Unsupported filename or file format.")
+    response.headers.update(PRIVATE)
+    async with db.begin():
+        await require_customer(db, owner, lock=True)
+        previous = (
+            await db.execute(select(files).filter_by(**owner, sha256=digest))
+        ).first()
+        if previous is not None:
+            return verified(previous)
+        result = await db.execute(
+            insert(files)
+            .values(
+                **owner,
+                author_user_id=context.user.id,
+                filename=name,
+                media_type=media,
+                sha256=digest,
+                size_bytes=len(data),
+                content=data,
+            )
+            .returning(*files.c)
+        )
+        response.status_code = 201
+        return verified(result.one())
+
+
+@router.get("/{file_id}", response_class=Response)
+async def download_file(
+    customer_id: UUID, branch_id: UUID, file_id: UUID, context: Reader, db: Database
+) -> Response:
+    owner = scope(context, customer_id, branch_id)
+    await require_customer(db, owner)
+    row = (await db.execute(select(files).filter_by(**owner, id=file_id))).first()
+    if row is None:
+        raise HTTPException(404, "File unavailable.")
+    info = verified(row)
+    return Response(
+        row.content,
+        media_type="application/octet-stream",
+        headers={
+            **PRIVATE,
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(info.filename, safe='')}",
+            "X-Content-SHA256": info.sha256,
+        },
+    )

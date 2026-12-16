@@ -1,0 +1,229 @@
+from contextlib import asynccontextmanager
+from hashlib import sha256
+from types import SimpleNamespace
+from uuid import uuid4
+
+import httpx
+import pytest
+from app.customers.files import LIMIT, files, router
+from app.database.session import get_database_session
+from app.platform.permissions.codes import CustomerPermission
+from app.platform.permissions.dependencies import get_authorization_context
+from fastapi import FastAPI
+from sqlalchemy import create_engine, update
+from sqlalchemy.orm import Session
+
+PDF = b"%PDF-1.4\nfixture\n%%EOF"
+
+
+class Offline:
+    def __init__(self, session):
+        self.session = session
+
+    @asynccontextmanager
+    async def begin(self):
+        with self.session.begin():
+            yield
+
+    async def execute(self, query):
+        return self.session.execute(query)
+
+    async def scalar(self, query):
+        return self.session.scalar(query)
+
+
+@pytest.fixture
+def fixture():
+    engine = create_engine("sqlite://")
+    company, branch, first, second = uuid4(), uuid4(), uuid4(), uuid4()
+    permissions = {CustomerPermission.READ, CustomerPermission.MANAGE}
+    active = SimpleNamespace(id=branch, company_id=company)
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=company),
+        active_branch=active,
+        authorized_branch_ids={branch},
+        user=SimpleNamespace(id=uuid4()),
+        has_permission=permissions.__contains__,
+    )
+    app = FastAPI()
+    app.include_router(router)
+
+    async def db():
+        with Session(engine) as session:
+            yield Offline(session)
+
+    async def auth():
+        return context
+
+    app.dependency_overrides[get_database_session] = db
+    app.dependency_overrides[get_authorization_context] = auth
+    with engine.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE customers (id,company_id,archived_at)")
+        for key in (first, second):
+            conn.exec_driver_sql(
+                "INSERT INTO customers VALUES (?,?,NULL)", (key.hex, company.hex)
+            )
+        files.create(conn)
+    with engine.connect() as conn:
+        yield SimpleNamespace(
+            client=httpx.AsyncClient(
+                transport=httpx.ASGITransport(app=app), base_url="http://offline"
+            ),
+            url=f"/{first}/files",
+            other=f"/{second}/files",
+            params={"branch_id": str(branch)},
+            context=context,
+            permissions=permissions,
+            conn=conn,
+        )
+    engine.dispose()
+
+
+def headers(data=PDF):
+    return {
+        "Content-Type": "application/octet-stream",
+        "X-File-Name": "proposal%20copy.pdf",
+        "X-Content-SHA256": sha256(data).hexdigest(),
+    }
+
+
+@pytest.mark.asyncio
+async def test_customer_file_roundtrip(fixture):
+    f = fixture
+    async with f.client as client:
+        result = await client.post(
+            f.url, params=f.params, headers=headers(), content=PDF
+        )
+        assert result.status_code == 201, result.text
+        duplicate = await client.post(
+            f.url,
+            params=f.params,
+            headers={**headers(), "X-File-Name": "copy.pdf"},
+            content=PDF,
+        )
+        assert duplicate.status_code == 200 and duplicate.json() == result.json()
+        assert result.json()["filename"] == "proposal copy.pdf"
+        page = await client.get(f.url, params=f.params)
+        assert page.json() == {"items": [result.json()], "has_more": False}
+        assert "content" not in page.json()["items"][0]
+        path = "/" + result.json()["id"]
+        f.permissions.remove(CustomerPermission.MANAGE)
+        assert (
+            await client.post(f.url, params=f.params, headers=headers(), content=PDF)
+        ).status_code == 403
+        response = await client.get(f.url + path, params=f.params)
+        assert response.content == PDF
+        assert "attachment;" in response.headers["Content-Disposition"]
+        assert "no-store" in response.headers["Cache-Control"]
+        assert (await client.get(f.other + path, params=f.params)).status_code == 404
+        assert (
+            await client.get(f.url + path, params={"branch_id": str(uuid4())})
+        ).status_code == 403
+        original = f.context.active_branch.id
+        new = uuid4()
+        f.context.active_branch.id = new
+        f.context.authorized_branch_ids = {new}
+        assert (
+            await client.get(f.url + path, params={"branch_id": str(new)})
+        ).status_code == 404
+        f.context.active_branch.id = original
+        f.context.authorized_branch_ids = {original}
+        f.conn.execute(
+            update(files).values(content=PDF.replace(b"fixture", b"altered"))
+        )
+        f.conn.commit()
+        assert (await client.get(f.url + path, params=f.params)).status_code == 409
+        f.conn.exec_driver_sql("UPDATE customers SET archived_at=1")
+        f.conn.commit()
+        assert (await client.get(f.url, params=f.params)).status_code == 404
+        f.permissions.clear()
+        assert (await client.get(f.url, params=f.params)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_denials(fixture):
+    f = fixture
+    async with f.client as client:
+        for patch, code in [
+            ({"X-File-Name": "..%2Fbad.pdf"}, 415),
+            ({"X-File-Name": "x%0D%0A.pdf"}, 415),
+            ({"X-File-Name": "x.jpeg"}, 415),
+            ({"Content-Length": str(LIMIT + 1)}, 413),
+            ({"X-Content-SHA256": "0" * 64}, 422),
+        ]:
+            result = await client.post(
+                f.url, params=f.params, headers={**headers(), **patch}, content=PDF
+            )
+            assert result.status_code == code
+        assert (await client.get(f.url, params=f.params)).json()["items"] == []
+        f.context.company.id = uuid4()
+        f.context.active_branch.company_id = f.context.company.id
+        assert (
+            await client.post(f.url, params=f.params, headers=headers(), content=PDF)
+        ).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_photo_and_pagination(fixture):
+    from base64 import b64decode
+
+    data = b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+    f = fixture
+    async with f.client as client:
+        result = await client.post(
+            f.url,
+            params=f.params,
+            headers={**headers(data), "X-File-Name": "caf%C3%A9.png"},
+            content=data,
+        )
+        assert result.status_code == 201
+        assert result.json()["media_type"] == "image/png"
+        photo = await client.get(f.url + "/" + result.json()["id"], params=f.params)
+        assert photo.content == data
+        assert "caf%C3%A9.png" in photo.headers["content-disposition"]
+        for i in range(20):
+            pdf = PDF.replace(b"fixture", str(i).encode())
+            assert (
+                await client.post(
+                    f.url, params=f.params, headers=headers(pdf), content=pdf
+                )
+            ).status_code == 201
+        page = (await client.get(f.url, params=f.params)).json()
+        assert len(page["items"]) == 20 and page["has_more"]
+        last = (await client.get(f.url, params={**f.params, "page": 2})).json()
+        assert last == {"items": [result.json()], "has_more": False}
+
+
+def test_postgres_migration_offline():
+    from io import StringIO
+    from pathlib import Path
+    from runpy import run_path
+
+    from alembic.migration import MigrationContext
+    from alembic.operations import Operations
+
+    path = (
+        Path(__file__).resolve().parents[2]
+        / "alembic/versions/b8512f7ac469_customer_files.py"
+    )
+    migration = run_path(str(path))
+    out = StringIO()
+    context = MigrationContext.configure(
+        dialect_name="postgresql", opts={"as_sql": True, "output_buffer": out}
+    )
+    with Operations.context(context):
+        migration["upgrade"]()
+    sql = out.getvalue()
+    assert "FORCE ROW LEVEL SECURITY" in sql
+    assert sql.count("acp_rls_branch_allowed(branch_id)") == 2
+    assert sql.count("company_id = acp_rls_company_id()") == 2
+    assert "content BYTEA NOT NULL" in sql
+    assert (
+        "FOREIGN KEY(company_id, customer_id) REFERENCES customers (company_id, id)"
+        in sql
+    )
+    assert (
+        "FOREIGN KEY(company_id, branch_id) REFERENCES branches (company_id, id)" in sql
+    )

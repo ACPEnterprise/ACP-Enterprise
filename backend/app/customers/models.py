@@ -7,8 +7,10 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
+    LargeBinary,
     Numeric,
     String,
     Text,
@@ -435,3 +437,52 @@ class CustomerNote(Base):
     )
 
     customer: Mapped[Customer] = relationship(back_populates="notes_history")
+
+
+class CustomerFile(Base):
+    """Immutable, branch-private native customer uploads, separate from imported evidence."""
+
+    __tablename__ = "customer_files"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "customer_id"], ["customers.company_id", "customers.id"]
+        ),
+        ForeignKeyConstraint(
+            ["company_id", "branch_id"], ["branches.company_id", "branches.id"]
+        ),
+        UniqueConstraint(
+            "company_id",
+            "branch_id",
+            "customer_id",
+            "sha256",
+            name="uq_customer_files_content",
+        ),
+        CheckConstraint(
+            "size_bytes BETWEEN 1 AND 10485760 AND length(content) = size_bytes",
+            name="ck_customer_files_size",
+        ),
+        Index(
+            "ix_customer_files_page",
+            "company_id",
+            "branch_id",
+            "customer_id",
+            "created_at",
+            "id",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True))
+    branch_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True))
+    customer_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True))
+    author_user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True))
+    filename: Mapped[str] = mapped_column(String(180))
+    media_type: Mapped[str] = mapped_column(String(32))
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )

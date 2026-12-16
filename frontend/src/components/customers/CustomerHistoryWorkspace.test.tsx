@@ -31,13 +31,19 @@ describe("CustomerHistoryWorkspace", () => {
     render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} /></MemoryRouter>);
     expect(screen.getByRole("region", { name: "Customer history overview" })).toHaveTextContent("Jobs1");
     const completeness = screen.getByRole("region", { name: "History completeness" });
-    expect(completeness).toHaveTextContent("Photos & attachmentsUNAVAILABLE");
-    expect(completeness).toHaveTextContent("Photos and attachments are not yet available in this customer history view.");
+    expect(completeness).toHaveTextContent("Imported photos & attachmentsUNAVAILABLE");
+    expect(completeness).toHaveTextContent("Imported photos and attachments are unavailable for this selection.");
     const locations = screen.getByRole("region", { name: "Service Location history" });
     expect(within(locations).getByText("10 Main Street")).toBeVisible();
     expect(within(locations).getByText(/0 open · 1 closed · 1 Appointments/)).toBeVisible();
     expect(within(locations).getByRole("link", { name: "View Location Jobs" })).toHaveAttribute("href", "/jobs?customerId=customer-1&locationId=location-1");
     expect(screen.getByRole("region", { name: "Activity timeline" })).toHaveTextContent("Payment receipt");
+  });
+
+  it("does not count held import references as available files", () => {
+    const sourceHistory = { jobs: [{ attachments: [{ status: "HELD", body_available: false }] }] } as unknown as import("../../types/hcpSourceHistory").HcpCustomerSourceHistory;
+    render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} sourceHistory={sourceHistory} /></MemoryRouter>);
+    expect(screen.getByRole("region", { name: "History completeness" })).toHaveTextContent("Imported photos & attachmentsUNAVAILABLE0 of 1");
   });
 
   it("never turns unavailable domains or empty source history into complete evidence", () => {
