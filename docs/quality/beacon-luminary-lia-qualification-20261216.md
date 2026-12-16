@@ -12,7 +12,8 @@
   `fdadd3cc58cba45d8d503332cbc34e1598e196ed`,
   `6d65e34fbb4f64a652c618c44e854c73406758c5`,
   `4f9d2b3395e9186da472f548c3571e3fe3e04f06`,
-  `d6581e76bf9f5f059e4820ce0d53a8a75783323e`
+  `d6581e76bf9f5f059e4820ce0d53a8a75783323e`,
+  `944ae673fd54b43b266ec789e04a96dd0f83c974`
 - Final published worker head: `780c56ad210c2d82bac8d759eb0264656e36c40e`
 - Remote/local state at evidence refresh: `0 / 0`; worktree clean.
 - Coordination snapshot: current protected `48f3911f20f8945f0fc183844363999e6d6c9d00`;
@@ -59,6 +60,11 @@ unavailable action with no usable path and does not emit a misleading next
 action. The previous `/my-day` and owner `/jobs/{job_id}` destinations were
 disconnected from the Employee route guard.
 
+Direct owner/action destinations now also emit explicit server-owned permission
+and source metadata for Price Book, Estimates, Financial Reports, Invoice, and
+Time & Attendance. This prevents route inference from collapsing the shared
+`/employees` path to the broader Workforce permission.
+
 ## Qualification evidence
 
 Passed:
@@ -103,6 +109,9 @@ Passed:
   audit/readiness route permission binding, and mixed authorized/denied
   route-like next-action handling, and canonical permission precedence for
   known routes with colliding paths.
+- direct destination metadata correction was statically compiled and covered by
+  the added route-collision regression; Python test execution is unavailable in
+  this checkout because no compatible pytest environment is installed.
 
 The broader suite and the focused Employee-safe contract suite were rerun after
 the latest implementation correction. The final published head is the exact
