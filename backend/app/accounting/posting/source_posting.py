@@ -17,6 +17,7 @@ from app.accounting.errors import (
     AccountingValidation,
 )
 from app.accounting.models import (
+    AccountingOperationalException,
     AccountingSourcePostingReceipt,
     AccountingSourcePostingRuleLeg,
     AccountingSourcePostingRuleVersion,
@@ -35,9 +36,13 @@ from app.accounting.posting.rules import PostingRuleRegistry
 from app.accounting.posting.service import AutomatedPostingService
 from app.accounting.posting.source_facts import (
     AP_BILL_EVENT_TYPE,
+    AP_BILL_REVERSAL_EVENT_TYPE,
+    AP_BILL_REVERSAL_SOURCE_TYPE,
     AP_BILL_SOURCE_TYPE,
     AP_DISBURSEMENT_EVENT_TYPE,
     AP_DISBURSEMENT_SOURCE_TYPE,
+    AP_DISBURSEMENT_REVERSAL_EVENT_TYPE,
+    AP_DISBURSEMENT_REVERSAL_SOURCE_TYPE,
     AP_VENDOR_CREDIT_EVENT_TYPE,
     AP_VENDOR_CREDIT_SOURCE_TYPE,
     COMMISSION_EVENT_TYPE,
@@ -54,8 +59,10 @@ from app.accounting.posting.source_facts import (
     PAYMENT_SETTLEMENT_EVENT_TYPE,
     PAYMENT_SETTLEMENT_SOURCE_TYPE,
     derive_approved_bill_fact,
+    derive_bill_reversal_fact,
     derive_commission_fact,
     derive_disbursement_application_fact,
+    derive_disbursement_reversal_fact,
     derive_invoice_issued_fact,
     derive_job_labor_fact,
     derive_manual_payment_fact,
@@ -76,8 +83,10 @@ from app.platform.permissions.codes import AccountingPermission
 
 SOURCE_RULE_PAIRS = {
     (AP_BILL_SOURCE_TYPE, AP_BILL_EVENT_TYPE),
+    (AP_BILL_REVERSAL_SOURCE_TYPE, AP_BILL_REVERSAL_EVENT_TYPE),
     (AP_VENDOR_CREDIT_SOURCE_TYPE, AP_VENDOR_CREDIT_EVENT_TYPE),
     (AP_DISBURSEMENT_SOURCE_TYPE, AP_DISBURSEMENT_EVENT_TYPE),
+    (AP_DISBURSEMENT_REVERSAL_SOURCE_TYPE, AP_DISBURSEMENT_REVERSAL_EVENT_TYPE),
     (INVOICE_SOURCE_TYPE, "invoice.issued"),
     (MANUAL_PAYMENT_SOURCE_TYPE, "invoice.manual_payment_recorded"),
     (INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE, "inventory.material_issued"),
@@ -175,6 +184,40 @@ def _posting_rule(
             for leg in legs
         ),
     )
+
+
+async def _assert_source_operation_allowed(
+    session: AsyncSession, fact: PostingFact
+) -> None:
+    """Refuse new posting work covered by an active bounded exception.
+
+    Where an exact immutable receipt replay exists, callers return it before
+    this guard. This prevents a later investigation hold from changing the
+    recorded result while ensuring it blocks any new prepare, approve, post,
+    or finalize transition for the affected source fact.
+    """
+    restriction = await session.scalar(
+        select(AccountingOperationalException.id).where(
+            AccountingOperationalException.company_id == fact.company_id,
+            AccountingOperationalException.status.in_(("open", "held", "recommended")),
+            (
+                (
+                    (AccountingOperationalException.operation_restriction == "source_identity")
+                    & (AccountingOperationalException.source_identity == fact.source_identity)
+                )
+                | (
+                    (AccountingOperationalException.operation_restriction == "family")
+                    & AccountingOperationalException.family.in_(
+                        (fact.source_type, fact.event_type)
+                    )
+                )
+            ),
+        )
+    )
+    if restriction is not None:
+        raise AccountingConflict(
+            "Source posting is held by an active governed accounting exception"
+        )
 
 
 class SourcePostingAuthority:
@@ -410,6 +453,16 @@ class SourcePostingAuthority:
                 application_id=source_id,
                 source_event_id=source_event_id,
             )
+        elif source_type == AP_BILL_REVERSAL_SOURCE_TYPE:
+            fact = await derive_bill_reversal_fact(
+                session, company_id=preparer.company.id, bill_id=source_id,
+                source_event_id=source_event_id,
+            )
+        elif source_type == AP_DISBURSEMENT_REVERSAL_SOURCE_TYPE:
+            fact = await derive_disbursement_reversal_fact(
+                session, company_id=preparer.company.id, disbursement_id=source_id,
+                source_event_id=source_event_id,
+            )
         elif source_type == INVOICE_SOURCE_TYPE:
             fact = await derive_invoice_issued_fact(
                 session,
@@ -492,6 +545,7 @@ class SourcePostingAuthority:
                     "Existing source receipt conflicts with the source fact"
                 )
             return existing
+        await _assert_source_operation_allowed(session, fact)
         rule = await self.resolve_rule(session, fact=fact)
         # Fact/rule derivation is read-only, but SQLAlchemy starts an implicit
         # transaction for those reads.  Automated posting owns the next
@@ -564,6 +618,7 @@ class SourcePostingAuthority:
                     expected_version=existing_version,
                 )
             return existing
+        await _assert_source_operation_allowed(session, fact)
         rule = await self.resolve_rule(session, fact=fact)
         posting = AutomatedPostingService(rules=PostingRuleRegistry((rule,)))
         data = posting._journal_create(fact, rule, period_id)
@@ -643,6 +698,7 @@ class SourcePostingAuthority:
             ).all()
         )
         _posting_rule(rule, legs, fact)
+        await _assert_source_operation_allowed(session, fact)
         journal_id = journal.id
         journal_version = journal.version
         posted_at = journal.posted_at
@@ -745,6 +801,7 @@ class SourcePostingAuthority:
             ).all()
         )
         _posting_rule(rule, legs, fact)
+        await _assert_source_operation_allowed(session, fact)
         journal_id = journal.id
         await session.rollback()
         return await accounting_service.approve_journal(
@@ -798,6 +855,16 @@ class SourcePostingAuthority:
                 session,
                 company_id=company_id,
                 application_id=source_id,
+                source_event_id=source_event_id,
+            )
+        if source_type == AP_BILL_REVERSAL_SOURCE_TYPE:
+            return await derive_bill_reversal_fact(
+                session, company_id=company_id, bill_id=source_id,
+                source_event_id=source_event_id,
+            )
+        if source_type == AP_DISBURSEMENT_REVERSAL_SOURCE_TYPE:
+            return await derive_disbursement_reversal_fact(
+                session, company_id=company_id, disbursement_id=source_id,
                 source_event_id=source_event_id,
             )
         if source_type == INVOICE_SOURCE_TYPE:

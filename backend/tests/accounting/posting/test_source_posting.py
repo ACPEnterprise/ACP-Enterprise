@@ -23,6 +23,7 @@ from app.accounting.posting.source_posting import (
     SourcePostingAuthority,
     SourcePostingRuleDraft,
     SourcePostingRuleLegDraft,
+    _assert_source_operation_allowed,
     _posting_rule,
 )
 from app.invoicing.errors import InvoiceConflict
@@ -192,6 +193,20 @@ class TransactionSession:
 
     def add_all(self, values):
         self.added.extend(values)
+
+
+@pytest.mark.asyncio
+async def test_active_source_identity_exception_holds_new_posting() -> None:
+    fact = _fact()
+    session = TransactionSession((uuid4(),))
+
+    with pytest.raises(AccountingConflict, match="active governed accounting exception"):
+        await _assert_source_operation_allowed(session, fact)
+
+
+@pytest.mark.asyncio
+async def test_source_operation_continues_without_matching_exception() -> None:
+    await _assert_source_operation_allowed(TransactionSession((None,)), _fact())
 
 
 def _rule_draft(company_id, account_ids):
