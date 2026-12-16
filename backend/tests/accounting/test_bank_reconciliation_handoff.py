@@ -207,6 +207,61 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
 
 
 @pytest.mark.asyncio
+async def test_prepare_rejects_omitted_net_zero_statement_pair() -> None:
+    actor = context()
+    account_id = uuid4()
+    binding = f"{statement_binding_prefix('fixture-statement')}{'c' * 64}"
+    transactions = tuple(
+        SimpleNamespace(
+            id=uuid4(),
+            currency="USD",
+            amount=amount,
+            direction=direction,
+            source_system="statement_import",
+            external_transaction_id=identity,
+            source_digest=digest,
+            group_key=binding,
+        )
+        for amount, direction, identity, digest in (
+            (Decimal("100.00"), "inflow", "base", "a" * 64),
+            (Decimal("25.00"), "inflow", "net-zero-in", "b" * 64),
+            (Decimal("25.00"), "outflow", "net-zero-out", "d" * 64),
+        )
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(
+            return_value=SimpleNamespace(
+                id=account_id,
+                currency="USD",
+                ledger_account_id=uuid4(),
+                opening_balance=Decimal(0),
+                opening_balance_provenance={"currency": "USD"},
+            )
+        ),
+        scalars=AsyncMock(
+            return_value=SimpleNamespace(all=Mock(return_value=transactions))
+        ),
+    )
+
+    with pytest.raises(AccountingConflict, match="complete governed statement"):
+        await BankAuthorityService().prepare_reconciliation(
+            session,  # type: ignore[arg-type]
+            context=actor,  # type: ignore[arg-type]
+            bank_account_id=account_id,
+            statement_identity="fixture-statement",
+            period_start=date(2026, 9, 1),
+            period_end=date(2026, 9, 30),
+            ending_balance=Decimal("100.00"),
+            book_balance=Decimal("100.00"),
+            cleared_total=Decimal("100.00"),
+            outstanding_total=Decimal(0),
+            cleared_transaction_ids=(transactions[0].id,),
+            outstanding_items=[],
+            source_evidence={"source_digest": "a" * 64, "currency": "USD"},
+        )
+
+
+@pytest.mark.asyncio
 async def test_prepare_rejects_persisted_transaction_currency_mismatch() -> None:
     actor = context()
     account_id = uuid4()

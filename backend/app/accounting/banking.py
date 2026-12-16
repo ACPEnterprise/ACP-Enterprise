@@ -141,6 +141,21 @@ def statement_binding_prefix(statement_identity: str) -> str:
     return f"statement:{identity_digest}:"
 
 
+def governed_statement_transactions(
+    transactions: tuple[BankTransaction, ...], statement_identity: str
+) -> tuple[BankTransaction, ...]:
+    """Return every transaction carrying this statement's exact evidence binding."""
+
+    prefix = statement_binding_prefix(statement_identity)
+    pattern = re.compile(rf"{re.escape(prefix)}[0-9a-f]{{64}}")
+    return tuple(
+        row
+        for row in transactions
+        if isinstance(getattr(row, "group_key", None), str)
+        and pattern.fullmatch(row.group_key) is not None
+    )
+
+
 def _canonical_outstanding_items(
     outstanding_total: Decimal, items: list[dict[str, object]]
 ) -> list[dict[str, object]]:
@@ -738,18 +753,22 @@ class BankAuthorityService:
             raise AccountingValidation(
                 "Opening balance currency must match the bank account currency"
             )
-        selected = tuple(
+        scoped_transactions = tuple(
             (
                 await session.scalars(
                     select(BankTransaction).where(
                         BankTransaction.company_id == context.company.id,
                         BankTransaction.bank_account_id == bank_account_id,
-                        BankTransaction.id.in_(cleared_transaction_ids),
                         BankTransaction.state == "posted",
                         BankTransaction.posted_date.between(period_start, period_end),
                     )
                 )
             ).all()
+        )
+        selected_ids = set(cleared_transaction_ids)
+        selected = tuple(row for row in scoped_transactions if row.id in selected_ids)
+        governed = governed_statement_transactions(
+            scoped_transactions, statement_identity
         )
         if len(cleared_transaction_ids) != len(set(cleared_transaction_ids)):
             raise AccountingValidation(
@@ -786,6 +805,10 @@ class BankAuthorityService:
         ):
             raise AccountingValidation(
                 "Reconciliation transactions are not bound to authoritative statement evidence"
+            )
+        if {row.id for row in selected} != {row.id for row in governed}:
+            raise AccountingConflict(
+                "Cleared transactions must include the complete governed statement membership"
             )
         journal_rows = tuple(
             (

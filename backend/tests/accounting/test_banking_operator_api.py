@@ -21,6 +21,7 @@ from app.accounting.banking_operator import (
 from app.accounting.banking_schemas import (
     BankImportConfirmRequest,
     BankImportPreviewRequest,
+    BankReconciliationPreviewRequest,
     BankStatementParseRequest,
     BankTransactionIngest,
     CashFlowResponse,
@@ -657,6 +658,79 @@ def test_reconciliation_preview_accepts_only_valid_same_statement_binding() -> N
         statement_identity="statement",
         outstanding_total=Decimal(0),
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("include_net_zero_pair", [False, True])
+async def test_reconciliation_preview_requires_complete_statement_membership(
+    include_net_zero_pair: bool,
+) -> None:
+    company_id, account_id = uuid4(), uuid4()
+    binding = f"{statement_binding_prefix('statement')}{'a' * 64}"
+    transactions = tuple(
+        SimpleNamespace(
+            id=uuid4(),
+            currency="USD",
+            amount=amount,
+            direction=direction,
+            group_key=binding,
+            source_digest=digest,
+            state="posted",
+            posted_date=date(2026, 10, 1),
+        )
+        for amount, direction, digest in (
+            (Decimal("100.00"), "inflow", "a" * 64),
+            (Decimal("25.00"), "inflow", "b" * 64),
+            (Decimal("25.00"), "outflow", "c" * 64),
+        )
+    )
+    selected = (
+        tuple(row.id for row in transactions)
+        if include_net_zero_pair
+        else (transactions[0].id,)
+    )
+    account = SimpleNamespace(
+        id=account_id,
+        currency="USD",
+        ledger_account_id=uuid4(),
+        opening_balance=Decimal(0),
+        opening_balance_provenance={"currency": "USD"},
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(side_effect=[account, None]),
+        scalars=AsyncMock(return_value=Rows(list(transactions))),
+        execute=AsyncMock(
+            side_effect=[
+                Rows(
+                    [
+                        (
+                            SimpleNamespace(currency="USD"),
+                            SimpleNamespace(debit=Decimal("100.00"), credit=Decimal(0)),
+                        )
+                    ]
+                ),
+                Rows([]),
+            ]
+        ),
+    )
+
+    result = await BankingOperatorService().reconciliation_preview(
+        session,  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=BankReconciliationPreviewRequest(
+            statement_identity="statement",
+            period_start=date(2026, 10, 1),
+            period_end=date(2026, 10, 31),
+            ending_balance=Decimal("100.00"),
+            cleared_transaction_ids=selected,
+        ),
+    )
+
+    assert result.can_close is include_net_zero_pair
+    assert (
+        "STATEMENT_MEMBERSHIP_INCOMPLETE" in result.blocker_reasons
+    ) is not include_net_zero_pair
 
 
 @pytest.mark.asyncio

@@ -25,6 +25,7 @@ from app.accounting.bank_statement_import import (
 from app.accounting.banking import (
     NormalizedBankEvidence,
     bank_authority_service,
+    governed_statement_transactions,
     normalize_evidence,
     statement_binding_prefix,
 )
@@ -684,13 +685,12 @@ class BankingOperatorService:
             raise AccountingValidation(
                 "Opening balance currency must match the bank account currency"
             )
-        selected = tuple(
+        scoped_transactions = tuple(
             (
                 await session.scalars(
                     select(BankTransaction).where(
                         BankTransaction.company_id == company_id,
                         BankTransaction.bank_account_id == account_id,
-                        BankTransaction.id.in_(request.cleared_transaction_ids),
                         BankTransaction.state == "posted",
                         BankTransaction.posted_date.between(
                             request.period_start, request.period_end
@@ -698,6 +698,11 @@ class BankingOperatorService:
                     )
                 )
             ).all()
+        )
+        selected_ids = set(request.cleared_transaction_ids)
+        selected = tuple(row for row in scoped_transactions if row.id in selected_ids)
+        governed = governed_statement_transactions(
+            scoped_transactions, request.statement_identity
         )
         cleared = sum(
             (_signed(row.direction, row.amount) for row in selected), Decimal(0)
@@ -718,6 +723,8 @@ class BankingOperatorService:
             statement_identity=request.statement_identity,
             outstanding_total=outstanding,
         )
+        if {row.id for row in selected} != {row.id for row in governed}:
+            blockers.append("STATEMENT_MEMBERSHIP_INCOMPLETE")
         unresolved = sum(
             1
             for row in await self.review_queue(
