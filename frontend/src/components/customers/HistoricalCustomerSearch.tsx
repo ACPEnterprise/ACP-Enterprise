@@ -79,11 +79,13 @@ export function HistoricalCustomerSearch({
                   <Link className="block min-h-11 text-left" to={`/customers/${item.native_customer_id}`}>
                     <span className="flex flex-wrap items-center gap-2"><strong>{item.display_name}</strong><Badge variant="information">Customer</Badge>{standalone && <span className="sr-only">OLDER HISTORY</span>}</span>
                     <span className="mt-1 block text-sm text-content-muted">{item.primary_location ?? "Location unavailable in source evidence"}</span>
+                    {item.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" && <span className="mt-1 block text-xs text-status-warning">Current Customer payload unavailable; child history remains held and source-backed.</span>}
                   </Link>
                 ) : (
                   <button className="block min-h-11 w-full text-left" type="button" onClick={() => setSearchState({ scopeKey, query, offset: stateForQuery.offset, selectedSourceId: item.source_customer_id })}>
                     <span className="flex flex-wrap items-center gap-2"><strong>{item.display_name}</strong><Badge variant="information">Customer</Badge>{standalone && <span className="sr-only">OLDER HISTORY</span>}</span>
                     <span className="mt-1 block text-sm text-content-muted">{item.primary_location ?? "Location unavailable in source evidence"}</span>
+                    {item.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" && <span className="mt-1 block text-xs text-status-warning">Current Customer payload unavailable; child history remains held and source-backed.</span>}
                   </button>
                 )}
               </li>

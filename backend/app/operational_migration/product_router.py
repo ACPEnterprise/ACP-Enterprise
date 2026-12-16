@@ -1,12 +1,15 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import tempfile
+from collections.abc import Iterator, Mapping
 from pathlib import Path
 from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, status
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -61,6 +64,52 @@ def _history_unavailable(status_code: int = status.HTTP_404_NOT_FOUND) -> JSONRe
         status_code=status_code,
         content={"detail": "Historical source evidence is not available."},
         headers={"Cache-Control": "private, no-store"},
+    )
+
+
+def _immutable_attachment_response(
+    item: Mapping[str, object], body: Path
+) -> StreamingResponse | None:
+    """Snapshot and reverify custody bytes before returning any ASGI response."""
+    expected_digest = item.get("content_sha256")
+    expected_size = item.get("size_bytes")
+    if not isinstance(expected_digest, str) or not isinstance(expected_size, int):
+        return None
+    # The response iterator owns and closes this snapshot after ASGI delivery.
+    snapshot = tempfile.SpooledTemporaryFile(  # noqa: SIM115
+        max_size=8 * 1024 * 1024, mode="w+b"
+    )
+    digest = hashlib.sha256()
+    size = 0
+    try:
+        with body.open("rb") as source:
+            while chunk := source.read(1024 * 1024):
+                digest.update(chunk)
+                size += len(chunk)
+                snapshot.write(chunk)
+        if size != expected_size or digest.hexdigest() != expected_digest:
+            snapshot.close()
+            return None
+        snapshot.seek(0)
+    except OSError:
+        snapshot.close()
+        return None
+
+    def content() -> Iterator[bytes]:
+        try:
+            while chunk := snapshot.read(1024 * 1024):
+                yield chunk
+        finally:
+            snapshot.close()
+
+    return StreamingResponse(
+        content(),
+        media_type=str(item.get("file_type") or "application/octet-stream"),
+        headers={
+            "Cache-Control": "private, no-store",
+            "Content-Disposition": "inline",
+            "Content-Length": str(size),
+        },
     )
 
 
@@ -331,11 +380,5 @@ async def hcp_source_history_attachment(
         item, body = verified
     except (HcpCustomerSourceHistoryError, OSError, ValueError, TypeError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
-    return FileResponse(
-        body,
-        media_type=str(item.get("file_type") or "application/octet-stream"),
-        headers={
-            "Cache-Control": "private, no-store",
-            "Content-Disposition": "inline",
-        },
-    )
+    response = _immutable_attachment_response(item, body)
+    return response if response is not None else _history_unavailable()

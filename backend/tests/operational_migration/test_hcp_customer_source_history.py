@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ from app.operational_migration.hcp_customer_source_history import (
     search_customer_source_history,
     verified_source_attachment,
 )
+from app.operational_migration.product_router import _immutable_attachment_response
 
 
 def _page(root: Path, family: str, rows: list[dict[str, object]]) -> None:
@@ -204,7 +206,11 @@ def _sealed_custody_manifest(
         "conflicts": conflicts or [],
         "contract": "hcp-attachment-custody-manifest/v1",
         "count": len(attachments),
-        "total_bytes": sum(int(row["size_bytes"]) for row in attachments),
+        "total_bytes": sum(
+            int(row["size_bytes"])
+            for row in attachments
+            if row.get("status") == "RECOVERED"
+        ),
     }
     value["digest"] = hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
@@ -691,6 +697,100 @@ def test_attachment_custody_manifest_digest_is_verified(tmp_path: Path) -> None:
         )
 
 
+def test_unavailable_custody_reference_remains_visible_but_never_serves(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    _bind_company(root)
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    manifest = _sealed_custody_manifest(
+        [{
+            "source_id": "attachment-1",
+            "job_id": "job-1",
+            "customer_id": "customer-1",
+            "artifact": None,
+            "file_name": "missing-photo.jpg",
+            "file_type": "image/jpeg",
+            "status": "UNAVAILABLE",
+            "size_bytes": None,
+            "content_sha256": None,
+            "unavailable_reason": "NO_APPROVED_GET_REFERENCE",
+        }],
+        company_id="company-1",
+    )
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+
+    history = project_customer_source_history(
+        root,
+        source_customer_id="customer-1",
+        attachment_root=custody,
+        expected_company_id="company-1",
+    )
+    displayed = history["jobs"][0]["attachments"][0]
+    assert displayed["file_name"] == "missing-photo.jpg"
+    assert displayed["body_available"] is False
+    assert displayed["view_url"] is None
+    assert displayed["conflict_reason"] == "NO_APPROVED_GET_REFERENCE"
+    assert verified_source_attachment(
+        root,
+        custody,
+        attachment_id="attachment-1",
+        expected_company_id="company-1",
+    ) is None
+
+
+def test_attachment_response_uses_verified_immutable_snapshot(tmp_path: Path) -> None:
+    original = b"verified-body"
+    body = tmp_path / "body.bin"
+    body.write_bytes(original)
+    response = _immutable_attachment_response(
+        {
+            "content_sha256": hashlib.sha256(original).hexdigest(),
+            "file_type": "application/octet-stream",
+            "size_bytes": len(original),
+        },
+        body,
+    )
+    assert response is not None
+    body.write_bytes(b"replaced-body")
+
+    messages: list[dict[str, object]] = []
+
+    async def send(message: dict[str, object]) -> None:
+        messages.append(message)
+
+    async def receive() -> dict[str, object]:
+        return {"type": "http.request", "body": b"", "more_body": False}
+
+    asyncio.run(
+        response(
+            {
+                "type": "http",
+                "asgi": {"version": "3.0", "spec_version": "2.4"},
+                "http_version": "1.1",
+                "method": "GET",
+                "scheme": "https",
+                "path": "/attachment",
+                "raw_path": b"/attachment",
+                "query_string": b"",
+                "headers": [],
+                "client": ("test", 1),
+                "server": ("test", 443),
+            },
+            receive,
+            send,
+        )
+    )
+    served = b"".join(
+        message.get("body", b"")
+        for message in messages
+        if message.get("type") == "http.response.body"
+    )
+    assert served == original
+
+
 def test_relationship_appointment_manifest_binds_retry_bytes_to_job(tmp_path: Path) -> None:
     root = _source(tmp_path)
     folder = root / "raw" / "job-appointments-retry"
@@ -1096,6 +1196,56 @@ def test_verified_referenced_customer_closure_without_list_row(tmp_path: Path) -
     manifest_path.write_text(json.dumps(manifest))
     result = project_customer_source_history(root, source_customer_id="customer-other")
     assert result["source_customer_id"] == "customer-other"
+
+
+def test_holds_child_referenced_customer_without_substituting_earlier_payload(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+
+    result = project_customer_source_history(
+        root, source_customer_id="customer-other"
+    )
+    search = search_customer_source_history(root, query="customer-other")
+
+    assert result["customer_evidence_disposition"] == (
+        "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"
+    )
+    assert result["customer_reference_domains"] == ["estimate", "job"]
+    assert result["earlier_history_substituted"] is False
+    assert result["counts"]["jobs"] == 1
+    assert result["counts"]["estimates"] == 1
+    assert search["items"][0]["customer_evidence_disposition"] == (
+        "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"
+    )
+
+
+def test_holds_estimate_only_customer_identity_without_inferred_payload(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    path = root / "raw" / "estimates" / "page-0001.json"
+    page = json.loads(path.read_text())
+    page["estimates"].append(
+        {
+            "id": "estimate-held-only",
+            "customer": {"id": "customer-estimate-only"},
+            "options": [],
+        }
+    )
+    path.write_text(json.dumps(page))
+
+    result = project_customer_source_history(
+        root, source_customer_id="customer-estimate-only"
+    )
+
+    assert result["customer_evidence_disposition"] == (
+        "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"
+    )
+    assert result["customer_reference_domains"] == ["estimate"]
+    assert result["earlier_history_substituted"] is False
+    assert result["counts"]["jobs"] == 0
+    assert result["counts"]["estimates"] == 1
 
 
 def test_holds_child_identity_reused_under_different_invoice(tmp_path: Path) -> None:

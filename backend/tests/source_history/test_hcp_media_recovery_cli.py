@@ -404,6 +404,25 @@ def test_reference_without_checkpoint_has_explicit_unavailable_disposition(
         }
     ]
     assert receipt["custody"]["custody_complete"] is False
+    custody = json.loads((output / "attachment-custody-manifest.json").read_text())
+    assert custody["recovered_count"] == 0
+    assert custody["unavailable_count"] == 1
+    assert custody["attachments"] == [
+        {
+            "artifact": None,
+            "content_sha256": None,
+            "customer_id": "customer-1",
+            "file_name": None,
+            "file_type": None,
+            "job_id": "job-1",
+            "size_bytes": None,
+            "source_id": "attachment-1",
+            "source_updated_at": None,
+            "status": "UNAVAILABLE",
+            "unavailable_disposition": module.UNAVAILABLE,
+            "unavailable_reason": "NO_APPROVED_GET_REFERENCE",
+        }
+    ]
 
 
 def test_retrieved_body_is_reopened_and_classified_as_downloaded(

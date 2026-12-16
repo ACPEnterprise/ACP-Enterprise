@@ -188,6 +188,50 @@ def test_rejects_unknown_dependency_parent() -> None:
         build_recovery_package(inventory, dependencies, expected_bindings=1)
 
 
+def test_rejects_unrecognized_runtime_cohort_after_resealing() -> None:
+    row = _row("cus_1", "BINDING_ALREADY_PRESENT", native_id="native-1")
+    row["cohort"] = "NOT_ASSIGNED"
+    row["evidence_digest"] = binding_evidence_digest(row)
+    inventory = _inventory(row)
+
+    with pytest.raises(ValueError, match="cohort authority is invalid"):
+        build_recovery_package(
+            inventory,
+            {("customer", "cus_1"): ()},
+            expected_bindings=1,
+        )
+
+
+def test_rejects_nonadmissible_current_operational_disposition() -> None:
+    row = _row("cus_1", "NATIVE_SUCCESSOR_MISSING", native_id="native-1")
+    row["cohort"] = "CURRENT_OPERATIONAL"
+    row["evidence_digest"] = binding_evidence_digest(row)
+    inventory = _inventory(row)
+
+    with pytest.raises(ValueError, match="CURRENT_OPERATIONAL disposition"):
+        build_recovery_package(
+            inventory,
+            {("customer", "cus_1"): ()},
+            expected_bindings=1,
+        )
+
+
+def test_other_held_cohort_cannot_become_independently_recoverable() -> None:
+    row = _row("cus_1", "BINDING_ALREADY_PRESENT", native_id="native-1")
+    row["cohort"] = "OTHER_HELD"
+    row["evidence_digest"] = binding_evidence_digest(row)
+    inventory = _inventory(row)
+
+    result = build_recovery_package(
+        inventory,
+        {("customer", "cus_1"): ()},
+        expected_bindings=1,
+    )
+
+    assert result["classification_counts"] == {HELD: 1}
+    assert result["independent_recovery_count"] == 0
+
+
 def _inventory(*rows: dict[str, object]) -> dict[str, object]:
     result: dict[str, object] = {
         "contract": "hcp-update-runtime-successor-inventory/v1",

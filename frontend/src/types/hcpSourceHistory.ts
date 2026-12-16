@@ -14,6 +14,9 @@ export type HcpCustomerSourceHistory = {
   accepted_as_acp_accounting: false;
   mutation_authority: "none";
   source_customer_id: string;
+  customer_evidence_disposition?: "EXACT_SOURCE_CUSTOMER_PAYLOAD" | "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE";
+  customer_reference_domains?: string[];
+  earlier_history_substituted?: false;
   source_manifest_sha256: string;
   counts: {
     locations: number;
@@ -157,6 +160,7 @@ export type HcpHistoricalCustomerSearch = {
     primary_location: string | null;
     authority: "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER";
     accepted_as_native: false;
+    customer_evidence_disposition?: "EXACT_SOURCE_CUSTOMER_PAYLOAD" | "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE";
   }>;
   match_count: number;
   offset: number;

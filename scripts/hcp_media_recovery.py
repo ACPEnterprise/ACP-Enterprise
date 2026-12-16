@@ -270,6 +270,7 @@ def _custody_manifest(
     reference_manifest: object,
     references: tuple[AttachmentReference, ...],
     recovered: tuple[RecoveredMedia, ...],
+    dispositions: list[dict[str, object]],
     *,
     plan_digest: str,
     reference_manifest_sha256: str,
@@ -284,32 +285,54 @@ def _custody_manifest(
         raise ValueError("reference manifest company identity is invalid")
     references_by_id = {row.source_attachment_id: row for row in references}
     recovered_by_id = {row.source_attachment_id: row for row in recovered}
+    dispositions_by_id = {
+        str(row["source_attachment_id"]): row
+        for row in dispositions
+        if row.get("source_attachment_id")
+    }
     expected_reference_count, expected_declared_bytes = _manifest_controls(
         reference_manifest
     )
     attachments: list[dict[str, object]] = []
-    for source_id in sorted(set(references_by_id) & set(recovered_by_id)):
+    for source_id in sorted(references_by_id):
         reference = references_by_id[source_id]
-        body = recovered_by_id[source_id]
-        attachments.append(
-            {
+        body = recovered_by_id.get(source_id)
+        row: dict[str, object] = {
+            "customer_id": reference.source_customer_id,
+            "file_name": reference.original_file_name,
+            "file_type": reference.content_type,
+            "job_id": reference.source_job_id,
+            "source_id": source_id,
+            "source_updated_at": reference.source_updated_at,
+        }
+        if body is not None:
+            row.update({
                 "artifact": body.artifact_name,
                 "content_sha256": body.content_sha256,
-                "customer_id": reference.source_customer_id,
-                "file_name": reference.original_file_name,
-                "file_type": reference.content_type,
-                "job_id": reference.source_job_id,
                 "size_bytes": body.size_bytes,
-                "source_id": source_id,
-                "source_updated_at": reference.source_updated_at,
                 "status": "RECOVERED",
-            }
-        )
-    recovered_bytes = sum(int(row["size_bytes"]) for row in attachments)
+            })
+        else:
+            disposition = dispositions_by_id.get(source_id, {})
+            row.update({
+                "artifact": None,
+                "content_sha256": None,
+                "size_bytes": None,
+                "status": "UNAVAILABLE",
+                "unavailable_disposition": disposition.get("disposition"),
+                "unavailable_reason": disposition.get("reason")
+                or "BODY_CUSTODY_UNAVAILABLE",
+            })
+        attachments.append(row)
+    recovered_bytes = sum(
+        int(row["size_bytes"])
+        for row in attachments
+        if row["status"] == "RECOVERED"
+    )
     custody_complete = (
         expected_reference_count is not None
         and expected_declared_bytes is not None
-        and expected_reference_count == len(references) == len(attachments)
+        and expected_reference_count == len(references) == len(recovered)
         and expected_declared_bytes == recovered_bytes
     )
     canonical = {
@@ -323,8 +346,10 @@ def _custody_manifest(
         "expected_reference_count": expected_reference_count,
         "plan_digest": plan_digest,
         "reference_count": len(references),
+        "recovered_count": len(recovered),
         "reference_manifest_sha256": reference_manifest_sha256,
         "total_bytes": recovered_bytes,
+        "unavailable_count": len(references) - len(recovered),
     }
     canonical["digest"] = hashlib.sha256(
         json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()
@@ -564,6 +589,7 @@ def main() -> int:
         reference_manifest,
         references,
         recovered,
+        custody_dispositions,
         plan_digest=plan.plan_digest,
         reference_manifest_sha256=hashlib.sha256(args.references.read_bytes()).hexdigest(),
     )

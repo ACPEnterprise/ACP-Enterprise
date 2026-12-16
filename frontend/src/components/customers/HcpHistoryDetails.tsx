@@ -348,6 +348,12 @@ export function HcpHistoryDetails({
         <Badge variant="information">SOURCE BACKED</Badge>
       </div>
 
+      {history.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" && (
+        <p className="mt-3 rounded-md bg-status-warning/10 p-3 text-sm text-status-warning">
+          Current source evidence references this Customer through {(history.customer_reference_domains ?? []).join(" and ") || "child records"}, but the current Customer payload is unavailable. Earlier Customer details are not substituted as current truth.
+        </p>
+      )}
+
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
         <div><dt className="text-content-muted">Locations</dt><dd className="font-semibold">{history.counts.locations}</dd></div>
         <div><dt className="text-content-muted">Jobs</dt><dd className="font-semibold">{history.counts.jobs}</dd></div>

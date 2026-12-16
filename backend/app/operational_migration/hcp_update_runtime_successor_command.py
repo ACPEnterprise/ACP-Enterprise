@@ -21,7 +21,9 @@ from app.operational_migration.hcp_current_overlay_command import (
     CurrentOverlayExecutionAuthority,
 )
 from app.operational_migration.hcp_identity_recovery_packet import (
+    AUTHORIZED_COHORTS,
     EXPECTED_SCHEMA_HEAD,
+    binding_evidence_digest,
     inventory_digest,
 )
 from app.operational_migration.hcp_source4_native_binding import (
@@ -31,7 +33,7 @@ from app.operational_migration.hcp_source4_native_binding import (
 
 CONTRACT = "hcp-update-runtime-successor-inventory/v1"
 COHORT_CONTRACT = "hcp-update-runtime-cohorts/v1"
-COHORTS = {"CURRENT_OPERATIONAL", "SAFE_HISTORICAL", "SAFE_UPDATE", "OTHER_HELD"}
+COHORTS = AUTHORIZED_COHORTS
 ADMISSIBLE = {
     BindingDisposition.BINDING_ALREADY_PRESENT,
     BindingDisposition.PROVABLE_NATIVE_SUCCESSOR_BINDING,
@@ -147,28 +149,27 @@ async def run(authority_path: Path, cohort_path: Path) -> dict[str, object]:
         cohort_counts[cohort][candidate.disposition.value] += 1
         if cohort == "CURRENT_OPERATIONAL" and candidate.disposition not in ADMISSIBLE:
             current_blockers += 1
-        records.append(
-            {
-                "domain": candidate.key.domain,
-                "source_id": candidate.key.source_id,
-                "original_assertion": "update",
-                "cohort": cohort,
-                "disposition": candidate.disposition.value,
-                "native_id": str(candidate.native_id) if candidate.native_id else None,
-                "legacy_identity_id": (
-                    str(candidate.legacy_identity_id)
-                    if candidate.legacy_identity_id
-                    else None
-                ),
-                "reason": candidate.reason,
-                "predecessor_source_digest": candidate.predecessor_source_digest,
-                "parent_native_ids": [
-                    {"domain": domain, "native_id": str(native_id)}
-                    for domain, native_id in candidate.parent_native_ids
-                ],
-                "evidence_digest": candidate.digest,
-            }
-        )
+        record: dict[str, object] = {
+            "domain": candidate.key.domain,
+            "source_id": candidate.key.source_id,
+            "original_assertion": "update",
+            "cohort": cohort,
+            "disposition": candidate.disposition.value,
+            "native_id": str(candidate.native_id) if candidate.native_id else None,
+            "legacy_identity_id": (
+                str(candidate.legacy_identity_id)
+                if candidate.legacy_identity_id
+                else None
+            ),
+            "reason": candidate.reason,
+            "predecessor_source_digest": candidate.predecessor_source_digest,
+            "parent_native_ids": [
+                {"domain": domain, "native_id": str(native_id)}
+                for domain, native_id in candidate.parent_native_ids
+            ],
+        }
+        record["evidence_digest"] = binding_evidence_digest(record)
+        records.append(record)
     result: dict[str, object] = {
         "contract": CONTRACT,
         "mutation_authority": "none",

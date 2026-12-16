@@ -786,9 +786,18 @@ def _validate_custody_manifest(value: Mapping[str, Any]) -> None:
         raise HcpCustomerSourceHistoryError("attachment_custody_manifest_digest_mismatch")
     if value.get("count") != len(attachments):
         raise HcpCustomerSourceHistoryError("attachment_custody_manifest_count_mismatch")
-    sizes = [row.get("size_bytes") for row in attachments if isinstance(row, Mapping)]
+    recovered = [
+        row
+        for row in attachments
+        if isinstance(row, Mapping) and row.get("status") == "RECOVERED"
+    ]
+    sizes = [row.get("size_bytes") for row in recovered]
     if (
-        len(sizes) != len(attachments)
+        len(recovered) + sum(
+            isinstance(row, Mapping) and row.get("status") != "RECOVERED"
+            for row in attachments
+        )
+        != len(attachments)
         or any(not isinstance(size, int) or size < 0 for size in sizes)
         or value.get("total_bytes") != sum(sizes)
     ):
@@ -862,11 +871,26 @@ def _validated_attachment_index(
                     "job_id": item.get("job_id"),
                     "reason": "attachment_company_mismatch",
                 }
-            if not _valid_attachment_digest(item.get("content_sha256")):
+            if (
+                item.get("status") == "RECOVERED"
+                and not _valid_attachment_digest(item.get("content_sha256"))
+            ):
                 conflicts[source_id] = {
                     "attachment_id": source_id,
                     "job_id": item.get("job_id"),
                     "reason": "attachment_digest_invalid",
+                }
+            if (
+                manifest_index in custody_manifest_indexes
+                and item.get("status") != "RECOVERED"
+            ):
+                conflicts[source_id] = {
+                    "attachment_id": source_id,
+                    "job_id": item.get("job_id"),
+                    "reason": str(
+                        item.get("unavailable_reason")
+                        or "attachment_custody_unavailable"
+                    ),
                 }
             if (
                 manifest_index not in custody_manifest_indexes
@@ -1110,6 +1134,24 @@ def _source_indexes(
         customer_id = (estimate.get("customer") or {}).get("id")
         if isinstance(customer_id, str):
             estimates_by_customer.setdefault(customer_id, []).append(estimate)
+    # A current acquisition can contain exact child rows whose Customer is not
+    # present in its Customer collection.  Keep those identities accessible,
+    # but never substitute an earlier Customer payload as current truth.  The
+    # held row contains only the exact provider identity and reference domains.
+    referenced_customer_domains: dict[str, set[str]] = {}
+    for customer_id in jobs_by_customer:
+        if customer_id not in customers_by_id:
+            referenced_customer_domains.setdefault(customer_id, set()).add("job")
+    for customer_id in estimates_by_customer:
+        if customer_id not in customers_by_id:
+            referenced_customer_domains.setdefault(customer_id, set()).add("estimate")
+    for customer_id, domains in referenced_customer_domains.items():
+        customers_by_id[customer_id] = {
+            "id": customer_id,
+            "_history_disposition": "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE",
+            "_history_reference_domains": sorted(domains),
+            "_earlier_history_substituted": False,
+        }
     appointments_by_customer: dict[str, list[dict[str, Any]]] = {}
     appointment_rows, appointment_retrieval = _appointment_rows(root, jobs_by_id)
     for appointment in appointment_rows:
@@ -1477,6 +1519,15 @@ def project_customer_source_history(
         "accepted_as_acp_accounting": False,
         "mutation_authority": "none",
         "source_customer_id": source_customer_id,
+        "customer_evidence_disposition": customer.get(
+            "_history_disposition", "EXACT_SOURCE_CUSTOMER_PAYLOAD"
+        ),
+        "customer_reference_domains": list(
+            customer.get("_history_reference_domains") or []
+        ),
+        "earlier_history_substituted": bool(
+            customer.get("_earlier_history_substituted", False)
+        ),
         "source_manifest_sha256": manifest_sha256,
         "counts": {
             "locations": len(location_items),
@@ -1527,8 +1578,17 @@ def search_customer_source_history(
     if expected_company_id is not None:
         _validate_source_page_integrity(root, require_seal=True)
 
+    indexes = _source_indexes(
+        str(root.resolve()),
+        hashlib.sha256(manifest_bytes).hexdigest(),
+        None,
+        expected_company_id is not None,
+    )
     matches: list[dict[str, object]] = []
-    for customer in _customers_with_job_snapshots(root):
+    for customer_rows in indexes["customers"].values():
+        if len(customer_rows) != 1:
+            raise HcpCustomerSourceHistoryError("conflicting_customer_identity")
+        customer = customer_rows[0]
         addresses = [
             address
             for address in customer.get("addresses") or []
@@ -1590,6 +1650,11 @@ def search_customer_source_history(
                 ),
                 "authority": "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER",
                 "accepted_as_native": False,
+                **(
+                    {"customer_evidence_disposition": customer["_history_disposition"]}
+                    if customer.get("_history_disposition")
+                    else {}
+                ),
             }
         )
     ordered = sorted(

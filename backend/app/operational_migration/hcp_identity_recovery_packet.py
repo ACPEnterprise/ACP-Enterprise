@@ -14,6 +14,20 @@ INVENTORY_CONTRACT = "hcp-update-runtime-successor-inventory/v1"
 EXPECTED_BINDINGS = 417
 EXPECTED_SCHEMA_HEAD = "n7r9t1v3x5z7"
 BINDING_CONTRACT = "hcp-source4-native-successor-binding/v1"
+AUTHORIZED_COHORTS = frozenset(
+    {
+        "CURRENT_OPERATIONAL",
+        "SAFE_HISTORICAL",
+        "SAFE_UPDATE",
+        "OTHER_HELD",
+    }
+)
+CURRENT_OPERATIONAL_DISPOSITIONS = frozenset(
+    {
+        "BINDING_ALREADY_PRESENT",
+        "PROVABLE_NATIVE_SUCCESSOR_BINDING",
+    }
+)
 
 EXACT = "EXACT_EXISTING_NATIVE_SUCCESSOR"
 MISSING = "PROVEN_MISSING_NATIVE_RECORD"
@@ -40,6 +54,7 @@ def binding_evidence_digest(record: dict[str, Any]) -> str:
             "contract": BINDING_CONTRACT,
             "domain": record.get("domain"),
             "source_id": record.get("source_id"),
+            "cohort": record.get("cohort"),
             "disposition": record.get("disposition"),
             "native_id": record.get("native_id"),
             "legacy_identity_id": record.get("legacy_identity_id"),
@@ -199,8 +214,25 @@ def build_recovery_package(
             raise ValueError("runtime inventory keys must be complete and unique")
         if item.get("original_assertion") != "update":
             raise ValueError("runtime inventory must contain the exact UPDATE key set")
+        cohort = str(item.get("cohort") or "")
+        disposition = str(item.get("disposition") or "")
+        if cohort not in AUTHORIZED_COHORTS:
+            raise ValueError("runtime inventory cohort authority is invalid")
+        if (
+            cohort == "CURRENT_OPERATIONAL"
+            and disposition not in CURRENT_OPERATIONAL_DISPOSITIONS
+        ):
+            raise ValueError(
+                "runtime inventory CURRENT_OPERATIONAL disposition is not admissible"
+            )
         seen.add(key)
-        classification, explanation = _base_classification(item)
+        if cohort == "OTHER_HELD":
+            classification, explanation = (
+                HELD,
+                "cohort authority explicitly holds this source record",
+            )
+        else:
+            classification, explanation = _base_classification(item)
         raw_native_id = str(item.get("native_id") or "")
         native_id = raw_native_id.strip()
         if native_id != raw_native_id:
@@ -233,7 +265,7 @@ def build_recovery_package(
             native_owners[native_id] = key
         classified[key] = {
             "classification": classification,
-            "cohort": str(item.get("cohort") or ""),
+            "cohort": cohort,
             "domain": key[0],
             "evidence_digest": str(item.get("evidence_digest") or ""),
             "explanation": explanation,
