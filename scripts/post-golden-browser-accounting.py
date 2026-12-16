@@ -326,9 +326,13 @@ def main() -> int:
         material_issue_id=material_issue_id,
         labor_interval_id=labor_interval_id,
         labor_source_event_id=labor_source_event_id,
+        labor_employee_id=str(golden["scenario_ids"].get("employee_id"))
+        if not commission_only
+        else None,
         labor_not_applicable=commission_only,
         commission_id=str(commission_id) if commission_id else None,
         compensation_authority_id=str(compensation_id) if compensation_id else None,
+        compensation_mode=dimensions.get("compensation"),
         rule_prefix="golden",
     )
     golden["accounting_source_posting"] = accounting

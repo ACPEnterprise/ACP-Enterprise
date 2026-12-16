@@ -1990,9 +1990,11 @@ def accounting_source_posting_flow(
     material_issue_id: str | None = None,
     labor_interval_id: str | None = None,
     labor_source_event_id: str | None = None,
+    labor_employee_id: str | None = None,
     labor_not_applicable: bool = False,
     commission_id: str | None = None,
     compensation_authority_id: str | None = None,
+    compensation_mode: str | None = None,
     rule_prefix: str = "acceptance",
 ) -> dict[str, object]:
     """Post the real revenue-cycle source facts through governed HTTP seams.
@@ -2100,6 +2102,78 @@ def accounting_source_posting_flow(
             branch_id=branch_id,
             expected={200},
         )
+    if compensation_authority_id is None and not labor_not_applicable:
+        # The composite rendered workflow deliberately leaves payroll setup
+        # outside the customer/job path.  Labor accounting still requires an
+        # approved, effective compensation authority; create that bounded
+        # synthetic setup fact here, without creating or mutating any
+        # operational customer, job, invoice, payment, or timekeeping record.
+        if not isinstance(labor_employee_id, str) or not labor_employee_id:
+            raise AcceptanceFailure(
+                "job labor accounting requires the rendered employee identity"
+            )
+        _, setup = request(
+            base_url,
+            "GET",
+            f"/api/v1/payroll/setup/employees/{labor_employee_id}",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            expected={200},
+        )
+        compensation_rows = setup.get("compensations", []) if isinstance(setup, dict) else []
+        desired_type = "salaried" if compensation_mode == "salary_nonexempt" else "hourly"
+        existing = next(
+            (
+                row
+                for row in compensation_rows
+                if isinstance(row, dict)
+                and row.get("lifecycle") == "approved"
+                and row.get("compensation_type") == desired_type
+            ),
+            None,
+        ) if isinstance(compensation_rows, list) else None
+        if isinstance(existing, dict) and existing.get("id"):
+            compensation_authority_id = str(existing["id"])
+        else:
+            effective_start = date.today().isoformat()
+            body = {
+                "effective_start": effective_start,
+                "compensation_type": desired_type,
+                "hourly_rate": "25.00" if desired_type == "hourly" else None,
+                "salary_amount": "52000.00" if desired_type == "salaried" else None,
+                "salary_frequency": "annual" if desired_type == "salaried" else None,
+                "recurring_components": (
+                    [{
+                        "kind": "job_labor_hourly_equivalent",
+                        "hourly_rate": "35.00",
+                        "basis": "synthetic-golden-nonexempt-labor-authority-v1",
+                        "evidence_digest": digest({
+                            "company_id": company_id,
+                            "employee_id": labor_employee_id,
+                            "compensation_mode": compensation_mode,
+                            "basis": "synthetic-golden-nonexempt-labor-authority-v1",
+                        }),
+                    }]
+                    if desired_type == "salaried" else []
+                ),
+                "audit_reason": "Synthetic Golden Workflow rendered labor authority",
+            }
+            _, compensation = request(
+                base_url,
+                "POST",
+                f"/api/v1/payroll/setup/employees/{labor_employee_id}/compensations",
+                token=owner_token,
+                company_id=company_id,
+                branch_id=branch_id,
+                body=body,
+                expected={201},
+            )
+            if not isinstance(compensation, dict) or not compensation.get("id"):
+                raise AcceptanceFailure(
+                    "rendered labor compensation authority was not persisted"
+                )
+            compensation_authority_id = str(compensation["id"])
     if compensation_authority_id is not None:
         request(
             base_url,
@@ -2433,21 +2507,26 @@ def accounting_source_posting_flow(
     )
 
     def post_source(source_type: str, source_id: str, source_event_id: str) -> dict[str, object]:
-        _, journal = request(
-            base_url,
-            "POST",
-            "/api/v1/accounting/source-postings/prepare",
-            token=actor_tokens["preparer"],
-            company_id=company_id,
-            branch_id=branch_id,
-            body={
-                "source_type": source_type,
-                "source_id": source_id,
-                "source_event_id": source_event_id,
-                "period_id": str(period["id"]),
-            },
-            expected={200},
-        )
+        try:
+            _, journal = request(
+                base_url,
+                "POST",
+                "/api/v1/accounting/source-postings/prepare",
+                token=actor_tokens["preparer"],
+                company_id=company_id,
+                branch_id=branch_id,
+                body={
+                    "source_type": source_type,
+                    "source_id": source_id,
+                    "source_event_id": source_event_id,
+                    "period_id": str(period["id"]),
+                },
+                expected={200},
+            )
+        except AcceptanceFailure as error:
+            raise AcceptanceFailure(
+                f"source posting prepare failed for {source_type}: {error}"
+            ) from error
         _, journal = request(
             base_url,
             "POST",
