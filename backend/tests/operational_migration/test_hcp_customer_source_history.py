@@ -1220,6 +1220,123 @@ def test_holds_child_referenced_customer_without_substituting_earlier_payload(
     )
 
 
+def _earlier_snapshot_index(root: Path) -> tuple[Path, Path]:
+    manifest_path = root / "acquisition-package-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest.update({
+        "company_id": "company-1",
+        "provider_company_id": "provider-company-1",
+        "completed_at": "2026-10-03T19:50:27.235382+00:00",
+    })
+    detail_root = root / "raw" / "earlier-customer-snapshots"
+    detail_root.mkdir()
+    detail_path = detail_root / "customer-other.json"
+    detail_path.write_text(json.dumps({
+        "id": "customer-other",
+        "company_id": "provider-company-1",
+        "display_name": "Earlier Family Name",
+        "addresses": [{
+            "street": "44 Earlier Way",
+            "street_line_2": "Unit 7",
+            "city": "Clearwater",
+            "state": "FL",
+            "zip": "33755",
+        }],
+    }))
+    reconciliation = root / "reconciliation"
+    reconciliation.mkdir(exist_ok=True)
+    index_path = reconciliation / "earlier-customer-snapshot-index.json"
+    index_path.write_text(json.dumps({
+        "contract": "hcp-earlier-customer-snapshot-index/v1",
+        "company_id": "company-1",
+        "provider_company_id": "provider-company-1",
+        "earlier_source_manifest_sha256": "a" * 64,
+        "acquisition_cutoff": "2026-08-31T23:59:59Z",
+        "entries": [{
+            "source_customer_id": "customer-other",
+            "source_customer_id_sha256": hashlib.sha256(b"customer-other").hexdigest(),
+            "response_sha256": hashlib.sha256(detail_path.read_bytes()).hexdigest(),
+            "file": detail_path.name,
+        }],
+    }))
+    manifest["earlier_customer_snapshot_index_sha256"] = hashlib.sha256(
+        index_path.read_bytes()
+    ).hexdigest()
+    manifest_path.write_text(json.dumps(manifest))
+    return index_path, detail_path
+
+
+def test_searches_separately_sealed_earlier_snapshot_without_substitution(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    _earlier_snapshot_index(root)
+
+    search = search_customer_source_history(root, query="Earlier Family")
+    address_search = search_customer_source_history(root, query="Unit 7")
+    result = project_customer_source_history(root, source_customer_id="customer-other")
+
+    assert search["match_count"] == 1
+    assert address_search["match_count"] == 1
+    item = search["items"][0]
+    assert item["display_name"] == "Name unavailable"
+    assert item["primary_location"] is None
+    assert item["earlier_customer_snapshot"]["display_name"] == "Earlier Family Name"
+    assert result["customer_evidence_disposition"] == (
+        "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"
+    )
+    assert result["earlier_history_substituted"] is False
+    assert result["earlier_customer_snapshot"]["authority"] == (
+        "HCP_SOURCE_BACKED_EARLIER_CUSTOMER_SNAPSHOT"
+    )
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "foreign_company",
+        "future_cutoff",
+        "stale_digest",
+        "whitespace_digest",
+        "duplicate_target",
+        "foreign_row",
+    ],
+)
+def test_rejects_invalid_earlier_snapshot_authority(
+    tmp_path: Path, mutation: str
+) -> None:
+    root = _source(tmp_path)
+    index_path, detail_path = _earlier_snapshot_index(root)
+    index = json.loads(index_path.read_text())
+    if mutation == "foreign_company":
+        index["provider_company_id"] = "provider-company-2"
+    elif mutation == "future_cutoff":
+        index["acquisition_cutoff"] = "2026-11-01T00:00:00Z"
+    elif mutation == "stale_digest":
+        index["entries"][0]["response_sha256"] = "b" * 64
+    elif mutation == "whitespace_digest":
+        index["entries"][0]["response_sha256"] = " " * 64
+    elif mutation == "duplicate_target":
+        index["entries"].append(dict(index["entries"][0]))
+    else:
+        detail = json.loads(detail_path.read_text())
+        detail["company_id"] = "provider-company-2"
+        detail_path.write_text(json.dumps(detail))
+        index["entries"][0]["response_sha256"] = hashlib.sha256(
+            detail_path.read_bytes()
+        ).hexdigest()
+    index_path.write_text(json.dumps(index))
+    manifest_path = root / "acquisition-package-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["earlier_customer_snapshot_index_sha256"] = hashlib.sha256(
+        index_path.read_bytes()
+    ).hexdigest()
+    manifest_path.write_text(json.dumps(manifest))
+
+    with pytest.raises(HcpCustomerSourceHistoryError):
+        search_customer_source_history(root, query="customer-other")
+
+
 def test_holds_estimate_only_customer_identity_without_inferred_payload(
     tmp_path: Path,
 ) -> None:

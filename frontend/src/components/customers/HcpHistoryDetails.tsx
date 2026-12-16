@@ -349,9 +349,10 @@ export function HcpHistoryDetails({
       </div>
 
       {history.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" && (
-        <p className="mt-3 rounded-md bg-status-warning/10 p-3 text-sm text-status-warning">
-          Current source evidence references this Customer through {(history.customer_reference_domains ?? []).join(" and ") || "child records"}, but the current Customer payload is unavailable. Earlier Customer details are not substituted as current truth.
-        </p>
+        <div className="mt-3 rounded-md bg-status-warning/10 p-3 text-sm text-status-warning">
+          <p>Current source evidence references this Customer through {(history.customer_reference_domains ?? []).join(" and ") || "child records"}, but the current Customer payload is unavailable. Earlier Customer details are not substituted as current truth.</p>
+          {history.earlier_customer_snapshot && <p className="mt-2 text-content-muted">HCP source-backed earlier snapshot ({history.earlier_customer_snapshot.acquisition_cutoff}): {history.earlier_customer_snapshot.display_name}. This separately sealed historical metadata is shown for discovery only.</p>}
+        </div>
       )}
 
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">

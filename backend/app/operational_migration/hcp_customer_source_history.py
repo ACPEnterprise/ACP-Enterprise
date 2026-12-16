@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Final
 
 CONTRACT: Final = "hcp-customer-source-history/v3"
+EARLIER_CUSTOMER_SNAPSHOT_CONTRACT: Final = "hcp-earlier-customer-snapshot-index/v1"
 
 
 class HcpCustomerSourceHistoryError(ValueError):
@@ -93,6 +94,161 @@ def _job_details(root: Path) -> dict[str, dict[str, Any]]:
 
 def _file_sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _valid_sha256(value: object) -> bool:
+    if not isinstance(value, str) or len(value) != 64 or value == "0" * 64:
+        return False
+    try:
+        bytes.fromhex(value)
+    except ValueError:
+        return False
+    return value == value.lower()
+
+
+def _earlier_customer_snapshots(root: Path) -> dict[str, dict[str, Any]]:
+    """Load an explicitly sealed earlier snapshot without making it current.
+
+    The current package must bind the index.  Each row then binds one immutable
+    prior response by exact source Customer identity and digest.  These values
+    are search/display metadata only; they never enter the current Customer
+    payload or change its held disposition.
+    """
+    active_path = root / "acquisition-package-manifest.json"
+    if not active_path.exists():
+        active_path = root / "current-source-manifest.json"
+    active = json.loads(active_path.read_bytes())
+    expected = active.get("earlier_customer_snapshot_index_sha256")
+    index_path = root / "reconciliation" / "earlier-customer-snapshot-index.json"
+    if expected is None and not index_path.exists():
+        return {}
+    if (
+        not _valid_sha256(expected)
+        or not index_path.is_file()
+        or _file_sha256(index_path) != expected
+    ):
+        raise HcpCustomerSourceHistoryError("earlier_customer_snapshot_index_mismatch")
+    index = json.loads(index_path.read_bytes())
+    if (
+        not isinstance(index, Mapping)
+        or index.get("contract") != EARLIER_CUSTOMER_SNAPSHOT_CONTRACT
+        or not isinstance(index.get("company_id"), str)
+        or not index.get("company_id")
+        or index.get("company_id") != active.get("company_id")
+        or not isinstance(index.get("provider_company_id"), str)
+        or not index.get("provider_company_id")
+        or index.get("provider_company_id") != active.get("provider_company_id")
+        or not _valid_sha256(index.get("earlier_source_manifest_sha256"))
+        or not isinstance(index.get("acquisition_cutoff"), str)
+        or not index.get("acquisition_cutoff")
+        or not isinstance(index.get("entries"), list)
+    ):
+        raise HcpCustomerSourceHistoryError("earlier_customer_snapshot_index_invalid")
+    try:
+        cutoff = datetime.fromisoformat(
+            str(index["acquisition_cutoff"]).replace("Z", "+00:00")
+        )
+    except ValueError as error:
+        raise HcpCustomerSourceHistoryError(
+            "earlier_customer_snapshot_index_invalid"
+        ) from error
+    if cutoff.tzinfo is None:
+        raise HcpCustomerSourceHistoryError("earlier_customer_snapshot_index_invalid")
+    active_cutoff_value = next(
+        (
+            active.get(field)
+            for field in (
+                "acquisition_cutoff",
+                "acquisition_ended_at",
+                "completed_at",
+                "acquired_at",
+                "generated_at",
+            )
+            if active.get(field)
+        ),
+        None,
+    )
+    try:
+        active_cutoff = datetime.fromisoformat(
+            str(active_cutoff_value).replace("Z", "+00:00")
+        )
+    except (TypeError, ValueError) as error:
+        raise HcpCustomerSourceHistoryError(
+            "earlier_customer_snapshot_index_invalid"
+        ) from error
+    if active_cutoff.tzinfo is None or cutoff >= active_cutoff:
+        raise HcpCustomerSourceHistoryError("earlier_customer_snapshot_cutoff_invalid")
+
+    detail_root = root / "raw" / "earlier-customer-snapshots"
+    result: dict[str, dict[str, Any]] = {}
+    seen_files: set[str] = set()
+    for entry in index["entries"]:
+        if not isinstance(entry, Mapping):
+            raise HcpCustomerSourceHistoryError(
+                "earlier_customer_snapshot_index_invalid"
+            )
+        customer_id = entry.get("source_customer_id")
+        identity_digest = entry.get("source_customer_id_sha256")
+        response_digest = entry.get("response_sha256")
+        file_name = entry.get("file")
+        if (
+            not isinstance(customer_id, str)
+            or not customer_id
+            or hashlib.sha256(customer_id.encode()).hexdigest() != identity_digest
+            or not _valid_sha256(response_digest)
+            or not isinstance(file_name, str)
+            or Path(file_name).name != file_name
+            or file_name in seen_files
+            or customer_id in result
+        ):
+            raise HcpCustomerSourceHistoryError(
+                "earlier_customer_snapshot_index_invalid"
+            )
+        path = detail_root / file_name
+        seen_files.add(file_name)
+        if (
+            not path.is_file()
+            or path.is_symlink()
+            or _file_sha256(path) != response_digest
+        ):
+            raise HcpCustomerSourceHistoryError(
+                "earlier_customer_snapshot_digest_mismatch"
+            )
+        value = json.loads(path.read_bytes())
+        rows = value.get("customers") if isinstance(value, Mapping) else None
+        candidates = rows if isinstance(rows, list) else [value]
+        exact = [
+            row
+            for row in candidates
+            if isinstance(row, Mapping) and row.get("id") == customer_id
+        ]
+        if len(exact) != 1:
+            raise HcpCustomerSourceHistoryError(
+                "earlier_customer_snapshot_identity_mismatch"
+            )
+        if exact[0].get("company_id") != index["provider_company_id"]:
+            raise HcpCustomerSourceHistoryError(
+                "earlier_customer_snapshot_company_mismatch"
+            )
+        result[customer_id] = {
+            "display_name": exact[0].get("display_name")
+            or exact[0].get("company")
+            or " ".join(
+                str(part).strip()
+                for part in (exact[0].get("first_name"), exact[0].get("last_name"))
+                if part
+            )
+            or "Name unavailable",
+            "addresses": [
+                dict(address)
+                for address in exact[0].get("addresses") or []
+                if isinstance(address, Mapping)
+            ],
+            "source_manifest_sha256": index["earlier_source_manifest_sha256"],
+            "acquisition_cutoff": index["acquisition_cutoff"],
+            "authority": "HCP_SOURCE_BACKED_EARLIER_CUSTOMER_SNAPSHOT",
+        }
+    return result
 
 
 _COLLECTION_FAMILIES: Final = ("customers", "jobs", "estimates", "invoices")
@@ -1145,12 +1301,22 @@ def _source_indexes(
     for customer_id in estimates_by_customer:
         if customer_id not in customers_by_id:
             referenced_customer_domains.setdefault(customer_id, set()).add("estimate")
+    earlier_snapshots = _earlier_customer_snapshots(root)
+    if set(earlier_snapshots) - set(referenced_customer_domains):
+        raise HcpCustomerSourceHistoryError(
+            "earlier_customer_snapshot_membership_mismatch"
+        )
     for customer_id, domains in referenced_customer_domains.items():
         customers_by_id[customer_id] = {
             "id": customer_id,
             "_history_disposition": "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE",
             "_history_reference_domains": sorted(domains),
             "_earlier_history_substituted": False,
+            **(
+                {"_earlier_snapshot": earlier_snapshots[customer_id]}
+                if customer_id in earlier_snapshots
+                else {}
+            ),
         }
     appointments_by_customer: dict[str, list[dict[str, Any]]] = {}
     appointment_rows, appointment_retrieval = _appointment_rows(root, jobs_by_id)
@@ -1528,6 +1694,11 @@ def project_customer_source_history(
         "earlier_history_substituted": bool(
             customer.get("_earlier_history_substituted", False)
         ),
+        **(
+            {"earlier_customer_snapshot": customer["_earlier_snapshot"]}
+            if isinstance(customer.get("_earlier_snapshot"), Mapping)
+            else {}
+        ),
         "source_manifest_sha256": manifest_sha256,
         "counts": {
             "locations": len(location_items),
@@ -1594,6 +1765,16 @@ def search_customer_source_history(
             for address in customer.get("addresses") or []
             if isinstance(address, Mapping)
         ]
+        earlier_snapshot = customer.get("_earlier_snapshot")
+        earlier_addresses = [
+            address
+            for address in (
+                earlier_snapshot.get("addresses")
+                if isinstance(earlier_snapshot, Mapping)
+                else []
+            )
+            if isinstance(address, Mapping)
+        ]
         display_name = (
             customer.get("display_name")
             or customer.get("company")
@@ -1610,6 +1791,11 @@ def search_customer_source_history(
                 str(display_name),
                 str(customer.get("email") or ""),
                 str(customer.get("mobile_number") or customer.get("phone") or ""),
+                str(
+                    earlier_snapshot.get("display_name")
+                    if isinstance(earlier_snapshot, Mapping)
+                    else ""
+                ),
                 *[
                     " ".join(
                         str(address.get(field) or "")
@@ -1623,6 +1809,20 @@ def search_customer_source_history(
                         )
                     )
                     for address in addresses
+                ],
+                *[
+                    " ".join(
+                        str(address.get(field) or "")
+                        for field in (
+                            "street",
+                            "address",
+                            "street_line_2",
+                            "city",
+                            "state",
+                            "zip",
+                        )
+                    )
+                    for address in earlier_addresses
                 ],
             ]
         ).casefold()
@@ -1650,6 +1850,11 @@ def search_customer_source_history(
                 ),
                 "authority": "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER",
                 "accepted_as_native": False,
+                **(
+                    {"earlier_customer_snapshot": earlier_snapshot}
+                    if isinstance(earlier_snapshot, Mapping)
+                    else {}
+                ),
                 **(
                     {"customer_evidence_disposition": customer["_history_disposition"]}
                     if customer.get("_history_disposition")

@@ -17,6 +17,7 @@ export type HcpCustomerSourceHistory = {
   customer_evidence_disposition?: "EXACT_SOURCE_CUSTOMER_PAYLOAD" | "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE";
   customer_reference_domains?: string[];
   earlier_history_substituted?: false;
+  earlier_customer_snapshot?: HcpEarlierCustomerSnapshot | null;
   source_manifest_sha256: string;
   counts: {
     locations: number;
@@ -148,6 +149,21 @@ export type HcpCustomerSourceHistory = {
   }>;
 };
 
+export type HcpEarlierCustomerSnapshot = {
+  display_name: string;
+  addresses: Array<{
+    street?: string | null;
+    address?: string | null;
+    street_line_2?: string | null;
+    city?: string | null;
+    state?: string | null;
+    zip?: string | null;
+  }>;
+  source_manifest_sha256: string;
+  acquisition_cutoff: string;
+  authority: "HCP_SOURCE_BACKED_EARLIER_CUSTOMER_SNAPSHOT";
+};
+
 export type HcpHistoricalCustomerSearch = {
   contract: "hcp-customer-source-search/v1";
   authority: "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER";
@@ -161,6 +177,7 @@ export type HcpHistoricalCustomerSearch = {
     authority: "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER";
     accepted_as_native: false;
     customer_evidence_disposition?: "EXACT_SOURCE_CUSTOMER_PAYLOAD" | "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE";
+    earlier_customer_snapshot?: HcpEarlierCustomerSnapshot | null;
   }>;
   match_count: number;
   offset: number;

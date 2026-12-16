@@ -463,6 +463,43 @@ def main() -> int:
             try:
                 result = _download(item.reference.signed_get_url, target)
             except BaseException as error:
+                # Publish the current plan's held custody view before the failure
+                # receipt.  A prior successful generation must never remain
+                # eligible for display or serving after a changed source
+                # reference fails recovery.
+                failed_dispositions = [dict(row) for row in custody_dispositions]
+                failed_by_id = {
+                    str(row["source_attachment_id"]): row
+                    for row in failed_dispositions
+                }
+                for planned in plan.items:
+                    source_id = planned.reference.source_attachment_id
+                    row = failed_by_id.get(source_id)
+                    if row is None:
+                        row = {
+                            "source_attachment_id": source_id,
+                            "disposition": UNAVAILABLE,
+                            "reason": "RECOVERY_ATTEMPT_NOT_COMPLETED",
+                        }
+                        failed_dispositions.append(row)
+                        failed_by_id[source_id] = row
+                    if source_id == item.reference.source_attachment_id:
+                        row["disposition"] = UNAVAILABLE
+                        row["reason"] = "RECOVERY_ATTEMPT_FAILED"
+                failed_manifest = _custody_manifest(
+                    reference_manifest,
+                    references,
+                    recovered,
+                    failed_dispositions,
+                    plan_digest=plan.plan_digest,
+                    reference_manifest_sha256=hashlib.sha256(
+                        args.references.read_bytes()
+                    ).hexdigest(),
+                )
+                _write_private(
+                    args.output / "attachment-custody-manifest.json",
+                    failed_manifest,
+                )
                 _publish_failure_receipt(
                     args.output,
                     source_attachment_id=item.reference.source_attachment_id,

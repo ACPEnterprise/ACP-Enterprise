@@ -160,4 +160,51 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getAllByText("No work activity timestamps are present in source evidence.")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: /edit|admit|import|create/i })).not.toBeInTheDocument();
   });
+
+  it("labels separately sealed earlier metadata without making it current", () => {
+    const earlier = {
+      display_name: "Earlier Family Name",
+      addresses: [{ street: "44 Earlier Way", street_line_2: "Unit 7", city: "Clearwater", state: "FL", zip: "33755" }],
+      source_manifest_sha256: "a".repeat(64),
+      acquisition_cutoff: "2026-08-31T23:59:59Z",
+      authority: "HCP_SOURCE_BACKED_EARLIER_CUSTOMER_SNAPSHOT",
+    };
+    searchHook.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        match_count: 1,
+        limited: false,
+        items: [{
+          source_customer_id: "customer-other",
+          display_name: "Name unavailable",
+          primary_location: null,
+          customer_evidence_disposition: "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE",
+          earlier_customer_snapshot: earlier,
+        }],
+      },
+    });
+    historyHook.mockImplementation((sourceId: string | null) => ({
+      isLoading: false,
+      isError: false,
+      data: sourceId ? {
+        source_customer_id: sourceId,
+        source_manifest_sha256: "b".repeat(64),
+        customer_evidence_disposition: "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE",
+        customer_reference_domains: ["estimate"],
+        earlier_history_substituted: false,
+        earlier_customer_snapshot: earlier,
+        counts: { locations: 0, jobs: 0, appointments: 0, estimates: 1, invoices: 0, payments: 0, refunds: 0 },
+        locations: [], jobs: [], appointments: [], estimates: [], invoices: [],
+      } : undefined,
+    }));
+
+    render(<HistoricalCustomerSearch query="Earlier Family" />);
+    expect(screen.getByText(/source-backed earlier snapshot.*Earlier Family Name/i)).toBeVisible();
+    expect(screen.getByText(/Not current Customer truth/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Name unavailable/ }));
+    const journey = screen.getByRole("region", { name: "Historical customer journey" });
+    expect(within(journey).getByText(/source-backed earlier snapshot.*Earlier Family Name/i)).toBeVisible();
+    expect(within(journey).getByText(/not substituted as current truth/i)).toBeVisible();
+  });
 });

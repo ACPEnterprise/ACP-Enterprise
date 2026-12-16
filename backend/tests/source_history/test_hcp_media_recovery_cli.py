@@ -585,6 +585,16 @@ def test_failed_get_replaces_stale_complete_receipt_and_archives_it(
         "receipt_digest": "a" * 64,
     }
     (output / "recovery-receipt.json").write_text(json.dumps(stale))
+    stale_custody = {
+        "contract": "hcp-attachment-custody-manifest/v1",
+        "custody_complete": True,
+        "attachments": [{"source_id": identifier, "status": "RECOVERED"}],
+    }
+    (output / "attachment-custody-manifest.json").write_text(
+        json.dumps(stale_custody)
+    )
+    preserved_body = output / "preserved-sealed-body.bin"
+    preserved_body.write_bytes(b"preserve-me")
     references = tmp_path / "references.json"
     references.write_text(
         json.dumps(
@@ -637,9 +647,31 @@ def test_failed_get_replaces_stale_complete_receipt_and_archives_it(
     assert current["contract"] == "hcp-media-recovery-failure-receipt/v1"
     assert current["custody"]["custody_complete"] is False
     assert current["custody"]["failed_source_attachment_id"] == identifier
+    custody = json.loads((output / "attachment-custody-manifest.json").read_text())
+    assert custody["contract"] == "hcp-attachment-custody-manifest/v1"
+    assert custody["custody_complete"] is False
+    assert custody != stale_custody
+    assert custody["recovered_count"] == 0
+    assert custody["attachments"] == [
+        {
+            "artifact": None,
+            "content_sha256": None,
+            "customer_id": "customer-1",
+            "file_name": "photo.jpg",
+            "file_type": "image/jpeg",
+            "job_id": "job-1",
+            "size_bytes": None,
+            "source_id": identifier,
+            "source_updated_at": "2026-01-01T00:00:00Z",
+            "status": "UNAVAILABLE",
+            "unavailable_disposition": "UNAVAILABLE_CUSTODY",
+            "unavailable_reason": "RECOVERY_ATTEMPT_FAILED",
+        }
+    ]
     history = list((output / "recovery-receipt-history").glob("*.json"))
     assert len(history) == 1
     assert json.loads(history[0].read_text()) == stale
+    assert preserved_body.read_bytes() == b"preserve-me"
 
 
 def test_download_failure_never_deletes_foreign_partial(

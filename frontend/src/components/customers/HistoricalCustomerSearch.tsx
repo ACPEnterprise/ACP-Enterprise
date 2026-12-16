@@ -48,6 +48,14 @@ export function HistoricalCustomerSearch({
     (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id),
   );
   const standalone = controlledQuery === undefined;
+  const earlierLocation = (item: (typeof sourceItems)[number]) => {
+    const address = item.earlier_customer_snapshot?.addresses[0];
+    return address
+      ? [address.street ?? address.address, address.street_line_2, address.city, address.state, address.zip]
+        .filter(Boolean)
+        .join(", ")
+      : null;
+  };
 
   return (
     <div className="mt-5 border-t border-stroke pt-5">
@@ -80,12 +88,14 @@ export function HistoricalCustomerSearch({
                     <span className="flex flex-wrap items-center gap-2"><strong>{item.display_name}</strong><Badge variant="information">Customer</Badge>{standalone && <span className="sr-only">OLDER HISTORY</span>}</span>
                     <span className="mt-1 block text-sm text-content-muted">{item.primary_location ?? "Location unavailable in source evidence"}</span>
                     {item.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" && <span className="mt-1 block text-xs text-status-warning">Current Customer payload unavailable; child history remains held and source-backed.</span>}
+                    {item.earlier_customer_snapshot && <span className="mt-1 block text-xs text-content-muted">HCP source-backed earlier snapshot ({item.earlier_customer_snapshot.acquisition_cutoff}): {item.earlier_customer_snapshot.display_name}{earlierLocation(item) ? ` · ${earlierLocation(item)}` : ""}. Not current Customer truth.</span>}
                   </Link>
                 ) : (
                   <button className="block min-h-11 w-full text-left" type="button" onClick={() => setSearchState({ scopeKey, query, offset: stateForQuery.offset, selectedSourceId: item.source_customer_id })}>
                     <span className="flex flex-wrap items-center gap-2"><strong>{item.display_name}</strong><Badge variant="information">Customer</Badge>{standalone && <span className="sr-only">OLDER HISTORY</span>}</span>
                     <span className="mt-1 block text-sm text-content-muted">{item.primary_location ?? "Location unavailable in source evidence"}</span>
                     {item.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" && <span className="mt-1 block text-xs text-status-warning">Current Customer payload unavailable; child history remains held and source-backed.</span>}
+                    {item.earlier_customer_snapshot && <span className="mt-1 block text-xs text-content-muted">HCP source-backed earlier snapshot ({item.earlier_customer_snapshot.acquisition_cutoff}): {item.earlier_customer_snapshot.display_name}{earlierLocation(item) ? ` · ${earlierLocation(item)}` : ""}. Not current Customer truth.</span>}
                   </button>
                 )}
               </li>
