@@ -6,7 +6,7 @@ Date opened: 2026-12-16
 
 - Authoritative consolidated baseline: `8b7791d9c5ff7237423b3c242d7982e25e2e3062`.
 - Baseline branch: `origin/work/moab-baseline-8b7791d9-20261216`.
-- Successor branch: `work/om2b-moab-accounting-operational-acceptance-03`.
+- Successor branch: `work/om2b-moab-accounting-operational-acceptance-04`.
 - Migration head: `n7r9t1v3x5z7` (fresh upgrade from zero verified).
 - Environment: isolated non-production qualification only.
 - External mutation authority: none. QBO writes, bank activation, financial
@@ -30,7 +30,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, zero-variance physical count, and a source-linked balanced 49.36 native accounting preview whose replay is singular and contradiction fails closed; preview remains deliberately unposted | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
 | 7 | Duplicate prevention and corrections | Authenticated acceptance proves exact journal, AP bill, AP settlement-evidence, bank statement, and inventory receipt replay remains singular; contradictory journal, AP bill, and reversal evidence fails closed; a separately authorized posted reversal retains the immutable posted original and explicit `reversal_of_id` lineage while recomputed statements remain at zero unexplained variance | Rendered correction lineage and independent reviewer reproduction | IN PROGRESS |
 | 8 | QBO protected reconciliation | QBO source, historical archive, opening adapter, A/R-A/P readback, and close-control suites pass 221 tests; 11 protected-package tests skip explicitly because sealed Laptop custody is unavailable on this machine, and no configured production evidence root is present | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED — Laptop Master / OM2-A custody |
-| 9 | Full regression and exact-candidate seal | Consolidated successor frontend lint/build and 178 files / 839 tests pass; accounting, accounting-contract, AP, inventory, and QBO-source selection passes 469 tests against a disposable PostgreSQL database, with 11 explicit protected-custody skips | Authenticated exact-candidate API receipt, rendered browser receipt, and independent reviewer reproduction | IN PROGRESS |
+| 9 | Full regression and exact-candidate seal | Consolidated successor frontend lint/build and 179 files / 845 tests pass; accounting, accounting-contract, AP, inventory, and QBO-source selection passes 469 tests against a disposable PostgreSQL database, with 11 explicit protected-custody skips. Authenticated successor API acceptance passes with zero unexplained variance | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
 
 ## Protected source controls that must not be hidden
 
@@ -59,8 +59,15 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 - The consolidated backend selection passes 469 tests. Eleven QBO package tests
   skip only because the sealed Laptop custody package is not present; the
   qualification does not replace those inputs with synthetic All County data.
-  The complete frontend passes 178 files / 839 tests, repository lint, and the
+  The complete frontend passes 179 files / 845 tests, repository lint, and the
   production build.
+- The successor additionally preserves exact report and receivable scope,
+  operator-safe A/P Company context, decimal-safe presentation, and complete
+  ledger evidence in financial statements. An authenticated disposable runtime
+  served on loopback port 18289 passed the accounting acceptance harness with
+  `zero_unexplained_variance=true`; its mode-0600 receipt remains outside Git.
+  This is synthetic technical qualification, not protected All County or owner
+  acceptance.
 
 - Chart of Accounts drilldown now carries the exact account identity into the
   native General Ledger request and provides an explicit clear-filter action.
