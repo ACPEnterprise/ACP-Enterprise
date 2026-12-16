@@ -31,7 +31,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
 | 8A | QBO bounded projection integrity | Successor `16e00072cc5f3f7fca03582d752d919ed00bdf2a` requires verified envelope bodies, exact included counts and identities, snapshot/realm/cutoff/currency parity, authoritative transaction dates and non-truncated A/R controls | Independent exact-SHA replay and protected packet reproduction | IN PROGRESS — 67 focused projection and admission tests plus Ruff PASS |
 | 8B | QBO exact-package execution authority | Local successors through `ae9d56e949ff02bd3c41bce28c67a2a7424e1596` preserve unresolved provider-version conflicts; bind both bounded identities, archive controls, family plan, accountant register and package receipt before any application-ledger write; and reset operator confirmation whenever any authority artifact changes | Published exact SHA, PostgreSQL-backed replay, authenticated rendered execution on an authorized isolated copy, and independent reviewer reproduction | QUALIFIED LOCALLY / PUBLICATION BLOCKED — 10 isolated producer/consumer controls, 4 focused frontend controls, Ruff, full 180-file/860-test frontend regression and exact-current production build PASS; remote DNS unavailable |
-| 9 | Full regression and exact-candidate seal | Successor through `41a7ef4f9c1ae20b8adb0be44a080dc4a99eb5d7` passes the complete serialized frontend regression: 180 files / 860 tests; exact-current TypeScript/Vite production build passes with 2,746 modules transformed | Complete backend/database regression, migration graph, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS |
+| 9 | Full regression and exact-candidate seal | Successor through `54bb64d5dfa6a87cce11259021d0c190bc65ad2b` passes the complete serialized frontend regression (180 files / 863 tests), 271 database-independent accounting-domain tests, the production build, and a 235-revision single-head migration graph | Database-backed regression on the designated isolated PostgreSQL runtime, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS — configured `postgres` hostname unavailable on this host; no database acceptance inferred |
 
 ## Coordinated source-reconciliation findings
 
@@ -174,6 +174,17 @@ semantics. Custody times remain in the exact confirmation preview digest.
   files / 863 tests and the 2,746-module production build passes. This prevents
   cross-tenant source retrieval in the synthetic rendered contract; it is not
   protected-customer acceptance.
+- Broad database-independent accounting qualification at successor
+  `54bb64d5dfa6a87cce11259021d0c190bc65ad2b` passes 271 tests across native
+  Accounting, Accounts Payable, financial reporting, inventory and invoicing.
+  Five stale OFX/QFX fixtures were corrected to carry complete synthetic
+  institution, account, period and ledger-balance evidence; multi-currency
+  statement packets now explicitly assert rejection rather than cross-account
+  aggregation. The full collection separately reached 64 database-backed
+  setup errors because this isolated host cannot resolve its configured
+  `postgres` hostname; those are missing-environment evidence, not passing or
+  failing application assertions. Alembic contains 235 revisions with the
+  single head `n7r9t1v3x5z7`.
 - Authoritative-baseline compatibility implementation through
   `44d61360379250924ee6a9168889a282bb1daa61` passes the complete frontend
   regression (179 files / 847 tests), the production frontend build, Ruff,
