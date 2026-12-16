@@ -12,13 +12,12 @@ from .bounded_evidence import (
     latest_bounded_evidence,
     load_bounded_raw_rows,
 )
+from .errors import QboEvidenceProjectionError
+from .manual_archive import manual_archive_available, project_manual_archive
+from .reconciliation import load_reconciliation_register
 
 Basis = Literal["cash", "accrual"]
 _MAX_ROWS_PER_FAMILY = 2000
-
-
-class QboEvidenceProjectionError(RuntimeError):
-    pass
 
 
 def unavailable_qbo_workspace(*, basis: Basis, limitation: str) -> dict[str, object]:
@@ -45,6 +44,7 @@ def unavailable_qbo_workspace(*, basis: Basis, limitation: str) -> dict[str, obj
         "page_counts": {},
         "catalog_dispositions": [],
         "conflicts": [],
+        "reconciliation": None,
         "snapshot_id": None,
         "snapshot_digest": None,
         "is_live": False,
@@ -69,11 +69,17 @@ def unavailable_qbo_workspace(*, basis: Basis, limitation: str) -> dict[str, obj
 
 
 def project_latest_qbo_workspace(
-    *, evidence_root: Path, basis: Basis, runtime_root: Path | None = None
+    *,
+    evidence_root: Path,
+    basis: Basis,
+    runtime_root: Path | None = None,
+    manual_archive_root: Path | None = None,
 ) -> dict[str, object]:
     """Project a bounded sealed production snapshot without creating native truth."""
     root = evidence_root.expanduser().resolve()
     if not root.is_dir():
+        if manual_archive_root and manual_archive_available(manual_archive_root):
+            return project_manual_archive(root=manual_archive_root, basis=basis)
         return unavailable_qbo_workspace(
             basis=basis, limitation="production_qbo_evidence_unavailable"
         )
@@ -82,6 +88,8 @@ def project_latest_qbo_workspace(
     except BoundedEvidenceError as error:
         raise QboEvidenceProjectionError(str(error)) from error
     if run is None:
+        if manual_archive_root and manual_archive_available(manual_archive_root):
+            return project_manual_archive(root=manual_archive_root, basis=basis)
         return unavailable_qbo_workspace(
             basis=basis, limitation="sealed_production_snapshot_unavailable"
         )
@@ -133,6 +141,11 @@ def project_latest_qbo_workspace(
     )
     if incompatible_report_date:
         limitations.add("incompatible_report_date_excluded")
+    reconciliation = load_reconciliation_register(
+        root=root,
+        manifest_path=manifest_path,
+        run_id=_text(manifest.get("run_id")),
+    )
     company_identity = _company_identity_sha256(snapshot, company)
     refresh_state = (
         "available"
@@ -178,6 +191,7 @@ def project_latest_qbo_workspace(
         "page_counts": page_counts,
         "catalog_dispositions": catalog_dispositions,
         "conflicts": [],
+        "reconciliation": reconciliation,
         "snapshot_id": snapshot.get("snapshot_id"),
         "snapshot_digest": hashlib.sha256(manifest_path.read_bytes()).hexdigest(),
         "is_live": False,
