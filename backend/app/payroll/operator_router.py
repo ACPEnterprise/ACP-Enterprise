@@ -308,17 +308,16 @@ async def native_payroll_accounting_preview(
             "other_earnings": Decimal(0),
         }
         for component in gross.earning_components:
-            category = str(
-                component.get("component_type") or component.get("category") or ""
-            ).lower()
+            component_type = str(component.get("component_type") or "").lower()
+            category = str(component.get("category") or "").lower()
             amount = Decimal(str(component.get("amount", "0")))
-            target = {
+            target = "commission_pay" if category == "commission" else {
                 "regular": "regular_pay",
                 "regular_time": "regular_pay",
                 "overtime": "overtime_pay",
+                "overtime_premium": "overtime_pay",
                 "salary": "salary_pay",
-                "commission": "commission_pay",
-            }.get(category, "other_earnings")
+            }.get(component_type, "other_earnings")
             earnings[target] += amount
         positive = {key for key, value in earnings.items() if value > 0}
         if positive == {"salary_pay"}:
