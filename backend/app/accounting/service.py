@@ -529,6 +529,10 @@ class AccountingService:
                 raise AccountingConflict(
                     "Journal preparer cannot post the same journal"
                 )
+            if journal.approved_by_user_id == context.user.id:
+                raise AccountingConflict(
+                    "Journal approver cannot post the same journal"
+                )
             period = await self.repository.period(
                 session, context.company.id, journal.period_id, lock=True
             )
