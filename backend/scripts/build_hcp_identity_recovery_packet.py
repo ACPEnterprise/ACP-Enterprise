@@ -73,14 +73,27 @@ def dependency_graph(
     inventory_by_key = keyed_records(inventory_records, label="runtime inventory")
     packet_by_key = keyed_records(records, label="source packet")
     inventory_keys = set(inventory_by_key)
-    if inventory_keys - set(packet_by_key):
-        raise ValueError("runtime inventory contains records absent from source packet")
+    update_keys = {
+        key for key, item in packet_by_key.items() if item.get("assertion") == "update"
+    }
+    if inventory_keys != update_keys:
+        raise ValueError(
+            "runtime inventory must match the exact source packet UPDATE key set"
+        )
+    if any(
+        item.get("original_assertion") != "update" for item in inventory_by_key.values()
+    ):
+        raise ValueError("runtime inventory must classify only source packet UPDATEs")
     result: dict[tuple[str, str], tuple[tuple[str, str], ...]] = {}
     for key in inventory_keys:
         item = packet_by_key[key]
+        if inventory_by_key[key].get("predecessor_source_digest") != (
+            item.get("prior_source_digest") or item.get("source_digest")
+        ):
+            raise ValueError("runtime inventory predecessor evidence mismatch")
         raw_parents = item.get("parent_keys", [])
-        if not isinstance(raw_parents, list):
-            raise TypeError("source packet parent_keys must be a list")
+        if not isinstance(raw_parents, (list, tuple)):
+            raise TypeError("source packet parent_keys must be a list or tuple")
         parents: list[tuple[str, str]] = []
         for parent in raw_parents:
             if not isinstance(parent, dict):

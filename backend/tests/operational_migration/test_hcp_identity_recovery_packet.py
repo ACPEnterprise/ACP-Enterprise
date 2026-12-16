@@ -1,6 +1,9 @@
 import hashlib
 import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 from app.operational_migration.hcp_current_overlay import (
@@ -11,13 +14,17 @@ from app.operational_migration.hcp_current_overlay import (
 from app.operational_migration.hcp_identity_recovery_packet import (
     CONFLICT,
     EXACT,
+    EXPECTED_SCHEMA_HEAD,
     HELD,
     INCORRECT,
     MISSING,
+    binding_evidence_digest,
     build_recovery_package,
+    inventory_digest,
 )
 from scripts.build_hcp_identity_recovery_packet import (
     dependency_graph,
+    main,
     verified_source_packet,
     verify_authority_binding,
 )
@@ -25,7 +32,7 @@ from scripts.build_hcp_identity_recovery_packet import (
 AUTHORITY = {
     "protected_authority": "1" * 40,
     "candidate_sha": "1" * 40,
-    "schema_head": "head",
+    "schema_head": EXPECTED_SCHEMA_HEAD,
     "tenant_id": "00000000-0000-0000-0000-000000000001",
     "company_id": "00000000-0000-0000-0000-000000000001",
     "branch_id": "00000000-0000-0000-0000-000000000002",
@@ -37,17 +44,31 @@ AUTHORITY = {
 
 
 def _row(source: str, disposition: str, **values: object) -> dict[str, object]:
-    return {
+    def identity(value: object, prefix: str) -> object:
+        if isinstance(value, str) and value.startswith(prefix):
+            suffix = value.removeprefix(prefix)
+            if suffix.isdigit():
+                return str(UUID(int=int(suffix)))
+        return value
+
+    row: dict[str, object] = {
         "domain": values.pop("domain", "customer"),
         "source_id": source,
+        "original_assertion": "update",
         "cohort": "SAFE_UPDATE",
         "disposition": disposition,
         "reason": "evidence",
-        "evidence_digest": hashlib.sha256(source.encode()).hexdigest(),
-        "native_id": values.pop("native_id", None),
-        "legacy_identity_id": values.pop("legacy_identity_id", None),
+        "native_id": identity(values.pop("native_id", None), "native-"),
+        "legacy_identity_id": identity(
+            values.pop("legacy_identity_id", None), "legacy-"
+        ),
+        "predecessor_source_digest": hashlib.sha256(
+            f"predecessor:{source}".encode()
+        ).hexdigest(),
         **values,
     }
+    row["evidence_digest"] = binding_evidence_digest(row)
+    return row
 
 
 def test_builds_complete_candidate_bound_package_and_propagates_holds() -> None:
@@ -69,12 +90,7 @@ def test_builds_complete_candidate_bound_package_and_propagates_holds() -> None:
             native_id="native-6",
         ),
     ]
-    inventory = {
-        "contract": "hcp-update-runtime-successor-inventory/v1",
-        "mutation_authority": "none",
-        **AUTHORITY,
-        "records": rows,
-    }
+    inventory = _inventory(*rows)
     dependencies = {
         (row["domain"], row["source_id"]): ()
         for row in rows  # type: ignore[index]
@@ -123,12 +139,7 @@ def test_rejects_incomplete_protected_inventory() -> None:
 
 def test_rejects_unknown_dependency_parent() -> None:
     row = _row("cus_1", "BINDING_ALREADY_PRESENT", native_id="native-1")
-    inventory = {
-        "contract": "hcp-update-runtime-successor-inventory/v1",
-        "mutation_authority": "none",
-        **AUTHORITY,
-        "records": [row],
-    }
+    inventory = _inventory(row)
     dependencies = {
         ("customer", "cus_1"): (("customer", "cus_missing"),),
     }
@@ -138,12 +149,20 @@ def test_rejects_unknown_dependency_parent() -> None:
 
 
 def _inventory(*rows: dict[str, object]) -> dict[str, object]:
-    return {
+    result: dict[str, object] = {
         "contract": "hcp-update-runtime-successor-inventory/v1",
         "mutation_authority": "none",
         **AUTHORITY,
+        "update_count": len(rows),
         "records": list(rows),
     }
+    result["inventory_digest"] = inventory_digest(result)
+    return result
+
+
+def _seal_inventory(value: dict[str, object]) -> dict[str, object]:
+    value["inventory_digest"] = inventory_digest(value)
+    return value
 
 
 def _source_packet(*records: dict[str, object]) -> dict[str, object]:
@@ -155,6 +174,19 @@ def _source_packet(*records: dict[str, object]) -> dict[str, object]:
         "company_id": AUTHORITY["company_id"],
         "digest": AUTHORITY["source_packet_digest"],
         "records": list(records),
+    }
+
+
+def _packet_record(
+    row: dict[str, object], *, parents: list[dict[str, str]] | None = None
+) -> dict[str, object]:
+    return {
+        "domain": row["domain"],
+        "source_id": row["source_id"],
+        "assertion": "update",
+        "source_digest": row["predecessor_source_digest"],
+        "prior_source_digest": row["predecessor_source_digest"],
+        "parent_keys": parents or [],
     }
 
 
@@ -205,7 +237,7 @@ def test_source_packet_is_cryptographically_reverified(tmp_path: Path) -> None:
 
 def test_authority_binding_matches_exact_checkout_and_source_packet() -> None:
     row = _row("cus_1", "BINDING_ALREADY_PRESENT", native_id="native-1")
-    packet_row = {"domain": "customer", "source_id": "cus_1", "parent_keys": []}
+    packet_row = _packet_record(row)
 
     authority = verify_authority_binding(
         _source_packet(packet_row),
@@ -383,11 +415,7 @@ def test_rejects_dependency_cycles_and_incomplete_source_keys() -> None:
 
 def test_dependency_graph_rejects_duplicate_packet_source_keys() -> None:
     inventory_row = _row("cus_1", "BINDING_ALREADY_PRESENT", native_id="native-1")
-    packet_row = {
-        "domain": "customer",
-        "source_id": "cus_1",
-        "parent_keys": [],
-    }
+    packet_row = _packet_record(inventory_row)
 
     with pytest.raises(
         ValueError, match="source packet contains duplicate source keys"
@@ -416,14 +444,185 @@ def test_dependency_graph_rejects_parent_absent_from_packet_and_inventory() -> N
     inventory_row = _row(
         "job_1", "BINDING_ALREADY_PRESENT", domain="job", native_id="native-1"
     )
-    packet_row = {
-        "domain": "job",
-        "source_id": "job_1",
-        "parent_keys": [{"domain": "customer", "source_id": "cus_missing"}],
-    }
+    packet_row = _packet_record(
+        inventory_row,
+        parents=[{"domain": "customer", "source_id": "cus_missing"}],
+    )
 
     with pytest.raises(ValueError, match="parent is absent from runtime inventory"):
         dependency_graph(
             {"records": [packet_row]},
             {"records": [inventory_row]},
         )
+
+
+def test_dependency_graph_requires_exact_update_key_set_and_predecessor() -> None:
+    update = _row("cus_1", "BINDING_ALREADY_PRESENT", native_id="native-1")
+    extra = _row("cus_2", "BINDING_ALREADY_PRESENT", native_id="native-2")
+    with pytest.raises(ValueError, match="exact source packet UPDATE key set"):
+        dependency_graph(
+            {"records": [_packet_record(update), _packet_record(extra)]},
+            {"records": [update]},
+        )
+
+    wrong_predecessor = _packet_record(update)
+    wrong_predecessor["prior_source_digest"] = "9" * 64
+    with pytest.raises(ValueError, match="predecessor evidence mismatch"):
+        dependency_graph(
+            {"records": [wrong_predecessor]},
+            {"records": [update]},
+        )
+
+
+def test_inventory_rejects_nonupdate_count_schema_digest_and_uuid_alias() -> None:
+    row = _row("cus_1", "BINDING_ALREADY_PRESENT", native_id="native-1")
+    dependencies = {("customer", "cus_1"): ()}
+
+    create = dict(row, original_assertion="create")
+    with pytest.raises(ValueError, match="exact UPDATE key set"):
+        build_recovery_package(_inventory(create), dependencies, expected_bindings=1)
+
+    wrong_count = _inventory(row)
+    wrong_count["update_count"] = 2
+    with pytest.raises(ValueError, match="UPDATE count mismatch"):
+        build_recovery_package(wrong_count, dependencies, expected_bindings=1)
+
+    stale_schema = _inventory(row)
+    stale_schema["schema_head"] = "h9j1l3n5p7r9"
+    with pytest.raises(ValueError, match="schema authority"):
+        build_recovery_package(stale_schema, dependencies, expected_bindings=1)
+
+    alias = dict(row)
+    alias["native_id"] = str(row["native_id"]).replace("-", "")
+    alias["evidence_digest"] = binding_evidence_digest(alias)
+    with pytest.raises(ValueError, match="canonical UUID"):
+        build_recovery_package(_inventory(alias), dependencies, expected_bindings=1)
+
+    digest_replay = _inventory(row)
+    digest_replay["records"][0]["reason"] = "changed"  # type: ignore[index]
+    with pytest.raises(ValueError, match="inventory digest mismatch"):
+        build_recovery_package(digest_replay, dependencies, expected_bindings=1)
+
+
+def test_inventory_rejects_swapped_native_and_duplicate_legacy_identity() -> None:
+    first = _row(
+        "cus_1",
+        "BINDING_ALREADY_PRESENT",
+        native_id="native-1",
+        legacy_identity_id="legacy-11",
+    )
+    second = _row(
+        "cus_2",
+        "BINDING_ALREADY_PRESENT",
+        native_id="native-2",
+        legacy_identity_id="legacy-12",
+    )
+    dependencies = {("customer", "cus_1"): (), ("customer", "cus_2"): ()}
+    first_native, second_native = first["native_id"], second["native_id"]
+    first["native_id"], second["native_id"] = second_native, first_native
+    with pytest.raises(ValueError, match="binding evidence digest mismatch"):
+        build_recovery_package(
+            _inventory(first, second), dependencies, expected_bindings=2
+        )
+
+    duplicate_first = _row(
+        "cus_1",
+        "BINDING_ALREADY_PRESENT",
+        native_id="native-1",
+        legacy_identity_id="legacy-11",
+    )
+    duplicate_second = _row(
+        "cus_2",
+        "BINDING_ALREADY_PRESENT",
+        native_id="native-2",
+        legacy_identity_id="legacy-11",
+    )
+    with pytest.raises(ValueError, match="legacy identity is claimed"):
+        build_recovery_package(
+            _inventory(duplicate_first, duplicate_second),
+            dependencies,
+            expected_bindings=2,
+        )
+
+
+def test_builder_end_to_end_accepts_exact_417_update_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records = tuple(
+        OverlayRecord(
+            domain="customer",
+            source_id=f"cus_{index:03d}",
+            assertion=OverlayAssertion.UPDATE,
+            source_digest=hashlib.sha256(f"current:{index}".encode()).hexdigest(),
+            acquired_at=str(AUTHORITY["acquisition_cutoff"]),
+            payload={},
+            prior_source_digest=hashlib.sha256(
+                f"predecessor:cus_{index:03d}".encode()
+            ).hexdigest(),
+            parent_keys=(),
+        )
+        for index in range(417)
+    ) + (
+        OverlayRecord(
+            domain="customer",
+            source_id="new_customer",
+            assertion=OverlayAssertion.CREATE,
+            source_digest="8" * 64,
+            acquired_at=str(AUTHORITY["acquisition_cutoff"]),
+            payload={},
+            parent_keys=(),
+        ),
+    )
+    manifest = CurrentOverlayManifest.build(
+        base_source4_digest=str(AUTHORITY["base_source4_digest"]),
+        delta_digest="4" * 64,
+        company_id=str(AUTHORITY["company_id"]),
+        branch_id=str(AUTHORITY["branch_id"]),
+        acquired_at=str(AUTHORITY["acquisition_cutoff"]),
+        records=records,
+    )
+    source_path = tmp_path / "source.json"
+    source_path.write_text(json.dumps(manifest.private_payload()))
+    source_path.chmod(0o600)
+
+    inventory_rows = []
+    for index, record in enumerate(records[:417], start=1):
+        row = _row(
+            record.source_id,
+            "BINDING_ALREADY_PRESENT",
+            native_id=str(UUID(int=index)),
+        )
+        row["predecessor_source_digest"] = record.prior_source_digest
+        row["evidence_digest"] = binding_evidence_digest(row)
+        inventory_rows.append(row)
+    inventory = _inventory(*inventory_rows)
+    inventory["overlay_manifest_digest"] = manifest.digest
+    inventory["source_packet_digest"] = manifest.digest
+    _seal_inventory(inventory)
+    inventory_path = tmp_path / "inventory.json"
+    inventory_path.write_text(json.dumps(inventory))
+    inventory_path.chmod(0o600)
+    output = tmp_path / "package.json"
+
+    monkeypatch.setattr(
+        "scripts.build_hcp_identity_recovery_packet.subprocess.run",
+        lambda *args, **kwargs: SimpleNamespace(stdout="1" * 40 + "\n"),
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "build_hcp_identity_recovery_packet.py",
+            "--runtime-inventory",
+            str(inventory_path),
+            "--source-packet",
+            str(source_path),
+            "--output",
+            str(output),
+        ],
+    )
+
+    assert main() == 0
+    result = json.loads(output.read_text())
+    assert result["binding_count"] == 417
+    assert result["independent_recovery_count"] == 417

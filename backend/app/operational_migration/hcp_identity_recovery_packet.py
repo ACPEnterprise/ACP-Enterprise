@@ -12,6 +12,8 @@ from uuid import UUID
 CONTRACT = "hcp-identity-recovery-package/v1"
 INVENTORY_CONTRACT = "hcp-update-runtime-successor-inventory/v1"
 EXPECTED_BINDINGS = 417
+EXPECTED_SCHEMA_HEAD = "n7r9t1v3x5z7"
+BINDING_CONTRACT = "hcp-source4-native-successor-binding/v1"
 
 EXACT = "EXACT_EXISTING_NATIVE_SUCCESSOR"
 MISSING = "PROVEN_MISSING_NATIVE_RECORD"
@@ -24,6 +26,27 @@ def canonical_sha256(value: object) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
     ).hexdigest()
+
+
+def inventory_digest(inventory: dict[str, Any]) -> str:
+    payload = dict(inventory)
+    payload.pop("inventory_digest", None)
+    return canonical_sha256(payload)
+
+
+def binding_evidence_digest(record: dict[str, Any]) -> str:
+    return canonical_sha256(
+        {
+            "contract": BINDING_CONTRACT,
+            "domain": record.get("domain"),
+            "source_id": record.get("source_id"),
+            "disposition": record.get("disposition"),
+            "native_id": record.get("native_id"),
+            "legacy_identity_id": record.get("legacy_identity_id"),
+            "predecessor_source_digest": record.get("predecessor_source_digest"),
+            "reason": record.get("reason"),
+        }
+    )
 
 
 def _is_sha256(value: object) -> bool:
@@ -76,11 +99,7 @@ def recovery_authority(inventory: dict[str, Any]) -> dict[str, str]:
         raise ValueError("runtime inventory acquisition cutoff must be timezone-aware")
 
     schema_head = inventory.get("schema_head")
-    if (
-        not isinstance(schema_head, str)
-        or not schema_head
-        or schema_head != schema_head.strip()
-    ):
+    if schema_head != EXPECTED_SCHEMA_HEAD:
         raise ValueError("runtime inventory schema authority is invalid")
 
     digests: dict[str, str] = {}
@@ -158,10 +177,18 @@ def build_recovery_package(
         )
     if inventory.get("mutation_authority") != "none":
         raise ValueError("runtime inventory must be read-only")
+    if inventory.get("update_count") != expected_bindings:
+        raise ValueError("runtime inventory UPDATE count mismatch")
     authority = recovery_authority(inventory)
+    supplied_inventory_digest = inventory.get("inventory_digest")
+    if not _is_sha256(
+        supplied_inventory_digest
+    ) or supplied_inventory_digest != inventory_digest(inventory):
+        raise ValueError("runtime inventory digest mismatch")
 
     seen: set[tuple[str, str]] = set()
     native_owners: dict[str, tuple[str, str]] = {}
+    legacy_owners: dict[str, tuple[str, str]] = {}
     classified: dict[tuple[str, str], dict[str, Any]] = {}
     for item in records:
         if not isinstance(item, dict):
@@ -169,12 +196,33 @@ def build_recovery_package(
         key = _key(item)
         if not all(key) or key in seen:
             raise ValueError("runtime inventory keys must be complete and unique")
+        if item.get("original_assertion") != "update":
+            raise ValueError("runtime inventory must contain the exact UPDATE key set")
         seen.add(key)
         classification, explanation = _base_classification(item)
         raw_native_id = str(item.get("native_id") or "")
         native_id = raw_native_id.strip()
         if native_id != raw_native_id:
             raise ValueError("native identity must be canonical")
+        if native_id:
+            try:
+                canonical_native_id = str(UUID(native_id))
+            except ValueError as error:
+                raise ValueError("native identity must be a canonical UUID") from error
+            if native_id != canonical_native_id:
+                raise ValueError("native identity must be a canonical UUID")
+        raw_legacy_id = str(item.get("legacy_identity_id") or "")
+        if raw_legacy_id:
+            try:
+                canonical_legacy_id = str(UUID(raw_legacy_id))
+            except ValueError as error:
+                raise ValueError("legacy identity must be a canonical UUID") from error
+            if raw_legacy_id != canonical_legacy_id:
+                raise ValueError("legacy identity must be a canonical UUID")
+            prior_legacy_owner = legacy_owners.get(raw_legacy_id)
+            if prior_legacy_owner is not None and prior_legacy_owner != key:
+                raise ValueError("legacy identity is claimed by multiple source rows")
+            legacy_owners[raw_legacy_id] = key
         if classification == EXACT and not native_id:
             raise ValueError("exact binding requires an existing native target")
         if native_id:
@@ -194,6 +242,11 @@ def build_recovery_package(
         }
         if not _is_sha256(classified[key]["evidence_digest"]):
             raise ValueError("runtime evidence digest must be a valid SHA-256")
+        predecessor_digest = item.get("predecessor_source_digest")
+        if not _is_sha256(predecessor_digest):
+            raise ValueError("runtime predecessor digest must be a valid SHA-256")
+        if classified[key]["evidence_digest"] != binding_evidence_digest(item):
+            raise ValueError("runtime binding evidence digest mismatch")
 
     if set(dependencies) != seen:
         raise ValueError("dependency graph must classify every source key exactly once")

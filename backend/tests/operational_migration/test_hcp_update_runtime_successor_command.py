@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
+from app.operational_migration.hcp_identity_recovery_packet import EXPECTED_SCHEMA_HEAD
 from app.operational_migration.hcp_update_runtime_successor_command import (
     _cohorts,
     _runtime_authority_binding,
@@ -53,7 +54,7 @@ def test_runtime_authority_binding_carries_exact_candidate_scope_and_source() ->
     branch_id = UUID("00000000-0000-0000-0000-000000000002")
     authority = SimpleNamespace(
         expected_repository_sha="1" * 40,
-        expected_schema_head="head",
+        expected_schema_head=EXPECTED_SCHEMA_HEAD,
         company_id=company_id,
         branch_id=branch_id,
         expected_base_source4_digest="2" * 64,
@@ -89,6 +90,7 @@ def test_runtime_authority_binding_carries_exact_candidate_scope_and_source() ->
         ("branch_id", UUID("00000000-0000-0000-0000-000000000009")),
         ("expected_base_source4_digest", "9" * 64),
         ("overlay_manifest_digest", "9" * 64),
+        ("expected_schema_head", "h9j1l3n5p7r9"),
     ],
 )
 def test_runtime_authority_binding_rejects_authority_replay(
@@ -96,7 +98,7 @@ def test_runtime_authority_binding_rejects_authority_replay(
 ) -> None:
     authority = SimpleNamespace(
         expected_repository_sha="1" * 40,
-        expected_schema_head="head",
+        expected_schema_head=EXPECTED_SCHEMA_HEAD,
         company_id=UUID("00000000-0000-0000-0000-000000000001"),
         branch_id=UUID("00000000-0000-0000-0000-000000000002"),
         expected_base_source4_digest="2" * 64,

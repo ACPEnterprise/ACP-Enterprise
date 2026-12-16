@@ -20,6 +20,10 @@ from app.operational_migration.hcp_current_overlay import CurrentOverlayManifest
 from app.operational_migration.hcp_current_overlay_command import (
     CurrentOverlayExecutionAuthority,
 )
+from app.operational_migration.hcp_identity_recovery_packet import (
+    EXPECTED_SCHEMA_HEAD,
+    inventory_digest,
+)
 from app.operational_migration.hcp_source4_native_binding import (
     BindingDisposition,
     HcpSource4NativeBindingBootstrap,
@@ -39,6 +43,8 @@ def _runtime_authority_binding(
     manifest: CurrentOverlayManifest,
     repository_sha: str,
 ) -> dict[str, str]:
+    if authority.expected_schema_head != EXPECTED_SCHEMA_HEAD:
+        raise ValueError("runtime inventory schema authority mismatch")
     if repository_sha != authority.expected_repository_sha:
         raise ValueError("runtime inventory protected authority mismatch")
     if (
@@ -151,10 +157,11 @@ async def run(authority_path: Path, cohort_path: Path) -> dict[str, object]:
                     else None
                 ),
                 "reason": candidate.reason,
+                "predecessor_source_digest": candidate.predecessor_source_digest,
                 "evidence_digest": candidate.digest,
             }
         )
-    return {
+    result: dict[str, object] = {
         "contract": CONTRACT,
         "mutation_authority": "none",
         "protected_authority": repository_sha,
@@ -171,6 +178,8 @@ async def run(authority_path: Path, cohort_path: Path) -> dict[str, object]:
         "runtime_hold_contract": "not_authorized",
         "records": records,
     }
+    result["inventory_digest"] = inventory_digest(result)
+    return result
 
 
 def main() -> int:
