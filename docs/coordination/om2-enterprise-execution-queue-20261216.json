@@ -110,12 +110,15 @@
       "state": "HELD_FOR_REQUIRED_BASELINE",
       "observed_commit": "e4790f8c68c5b6a27c55c99c71938acf642fcff8",
       "synthetic_findings": [
-        "EUR account reconciliation preview renders statement balance as USD because result formatting defaults currency"
+        "EUR account reconciliation preview renders statement balance as USD because result formatting defaults currency",
+        "cash-flow readback combines 100 EUR and 100 USD as 200 with zero difference and reports TIED/COMPLETE",
+        "two closed statements for one USD account can satisfy aggregate coverage length while a second account has no statement and the result still reports TIED/COMPLETE"
       ],
       "required_acceptance": [
         "statement, ledger, opening, ending and difference amounts render in exact selected-account currency",
         "statement/account currency mismatch fails closed",
         "cash position and forecasts never aggregate unlike currencies without an explicit governed FX rate source and timestamp",
+        "coverage is a one-to-one account and statement-period mapping; duplicate coverage for one account cannot substitute for another",
         "authenticated browser and independent exact-SHA currency probes pass"
       ]
     },

@@ -75,6 +75,14 @@ Account's currency, reject inconsistent statement/account currency, and prevent
 cross-currency consolidation in cash position or cash-flow forecasting unless an
 explicit governed FX source and conversion timestamp exist.
 
+Backend synthetic readback at `e4790f8c` also produced false `TIED` and
+`COMPLETE` states in two cases: 100 EUR plus 100 USD was summed as 200 with zero
+difference; and two closed statements for Account A masked the complete absence
+of statement coverage for Account B because only aggregate lengths were
+compared. Currency coherence or explicit governed conversion is mandatory, and
+coverage must map each account to the exact statement period one-to-one.
+Duplicate statements for one account cannot satisfy another account's coverage.
+
 ## Financial report integrity hold
 
 The reporting service lineage through remote successor `42a6e157` also has open
