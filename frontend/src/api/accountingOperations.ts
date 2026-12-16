@@ -174,6 +174,28 @@ export interface AccountingIntelligenceEvidence {
   limitations: string[];
 }
 
+export interface AccountingArReconciliation {
+  company_id: string;
+  branch_id: string | null;
+  included_branch_ids: string[];
+  as_of: string;
+  currency: string | null;
+  state: "RECONCILED" | "VARIANCE" | "INCOMPLETE_EVIDENCE";
+  native_subledger_balance: string | null;
+  native_control_balance: string | null;
+  variance: string | null;
+  invoice_count: number;
+  entry_count: number;
+  control_line_count: number;
+  evidence_exceptions: string[];
+  operational_restriction: "NONE" | "AFFECTED_AR_OPERATIONS_HELD";
+  source_archive: {
+    included_in_native_balance: false;
+    authority: "READ_ONLY_SOURCE_ARCHIVE";
+    disclosure: string;
+  };
+}
+
 export const getAccountingDashboard = async () =>
   (await apiClient.get<AccountingDashboard>("/api/v1/accounting/dashboard"))
     .data;
@@ -231,6 +253,13 @@ export const getAccountingIntelligenceEvidence = async () =>
   (
     await apiClient.get<AccountingIntelligenceEvidence>(
       "/api/v1/accounting/intelligence-evidence",
+    )
+  ).data;
+export const getAccountingArReconciliation = async (asOf: string) =>
+  (
+    await apiClient.get<AccountingArReconciliation>(
+      "/api/v1/accounting/ar-reconciliation",
+      { params: { as_of: asOf } },
     )
   ).data;
 export const recommendAccountingException = async ({

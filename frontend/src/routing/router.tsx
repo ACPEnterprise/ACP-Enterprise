@@ -385,6 +385,15 @@ export const appRoutes: RouteObject[] = [
             }),
           },
           {
+            path: "accounting/ar-reconciliation",
+            handle: accountingHandle,
+            lazy: async () => ({
+              Component: (
+                await import("../routes/AccountingArReconciliationRoute")
+              ).AccountingArReconciliationRoute,
+            }),
+          },
+          {
             path: "business-economics",
             handle: businessEconomicsHandle,
             lazy: async () => ({

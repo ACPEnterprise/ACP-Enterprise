@@ -7,6 +7,7 @@ import {
   createAccountingOperation,
   createAccountingPeriod,
   getAccountingAccounts,
+  getAccountingArReconciliation,
   getAccountingDashboard,
   getAccountingJournals,
   getAccountingOperations,
@@ -58,6 +59,12 @@ export const useAccountingIntelligenceEvidence = () =>
   useQuery({
     queryKey: ["accounting", "intelligence-evidence"],
     queryFn: getAccountingIntelligenceEvidence,
+  });
+export const useAccountingArReconciliation = (asOf: string, enabled = true) =>
+  useQuery({
+    queryKey: ["accounting", "ar-reconciliation", asOf],
+    queryFn: () => getAccountingArReconciliation(asOf),
+    enabled,
   });
 export function useAccountingExceptionMutations() {
   const client = useQueryClient();

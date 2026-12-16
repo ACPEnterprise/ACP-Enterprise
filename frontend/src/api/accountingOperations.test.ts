@@ -5,6 +5,7 @@ import {
   createAccountingAccount,
   createAccountingChart,
   createAccountingPeriod,
+  getAccountingArReconciliation,
   getAccountingIntelligenceEvidence,
   getAccountingOperationalExceptions,
   getAccountingSourcePopulations,
@@ -63,6 +64,15 @@ describe("accounting setup API", () => {
         resolution: "Approved against immutable evidence.",
         evidence_digest: "b".repeat(64),
       },
+    );
+  });
+
+  it("requests native A/R reconciliation at the exact cutoff", async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { state: "RECONCILED" } });
+    await getAccountingArReconciliation("2026-12-16");
+    expect(apiClient.get).toHaveBeenCalledWith(
+      "/api/v1/accounting/ar-reconciliation",
+      { params: { as_of: "2026-12-16" } },
     );
   });
 
