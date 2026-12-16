@@ -1,9 +1,9 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T21:10:55Z",
+  "generated_at": "2026-12-16T21:12:32Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "637aedb582758aaa699069ca31aa206e198ccdeb490829436d6ca1fa630e28b7",
+  "latest_om2_reviewer_receipt_sha256": "93c1ce912fb4aafc14c9ab3a57e3c8e2046021feed804d4c201e70b9bf69a0a6",
   "latest_reviewer_matrix": {
     "criteria": 58,
     "failed_controls": 16,
@@ -105,7 +105,10 @@
       "attachment_supplement_sha256": "3eaaba5c0c86013381cdc65a71efd90b4511be597b858603b56af253803ebd67",
       "attachment_supplement_entrypoint": "README492.md",
       "attachment_identity_verifier": "identity485.py",
-      "reviewer_receipt_sha256": "637aedb582758aaa699069ca31aa206e198ccdeb490829436d6ca1fa630e28b7",
+      "visits_supplement_name": "All-County-Visits-5d199a7f.zip",
+      "visits_supplement_sha256": "417b1910ac525ab20119c407a4ef5e039d13f4ba0e7307d5283cedcc4a6b3a49",
+      "visits_supplement_entrypoint": "README527.md",
+      "reviewer_receipt_sha256": "93c1ce912fb4aafc14c9ab3a57e3c8e2046021feed804d4c201e70b9bf69a0a6",
       "state": "SECRET_FREE_HANDOFF_DIGEST_VERIFIED_PROTECTED_EXECUTION_NOT_AUTHORIZED"
     },
     "owner_csv_control": {
