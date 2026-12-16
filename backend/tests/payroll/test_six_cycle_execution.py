@@ -170,7 +170,7 @@ class Client:
                 "check_id": f"check-{sequence}-{json_body['employee_id']}",
                 "lifecycle": "issued",
                 "replayed": False,
-                "amount": "800.00",
+                "amount": self.state.get("paper_check_amount", "400.00"),
                 "execution": "not_performed",
             }
         if path == "/api/v1/payroll/pay-statements":
@@ -378,7 +378,6 @@ async def test_executor_fails_closed_on_native_error_and_actor_reuse() -> None:
         await execute_cycle(
             candidate_sha=SHA, plan=plan(1), actors=actors(state), probe=Probe()
         )
-
     reused = Client(uid("same-actor"), {"sequence": 1, "calls": []})
     with pytest.raises(ExecutionFailure, match="must be distinct"):
         await execute_cycle(
@@ -388,6 +387,22 @@ async def test_executor_fails_closed_on_native_error_and_actor_reuse() -> None:
             probe=Probe(),
         )
 
+
+@pytest.mark.asyncio
+async def test_executor_rejects_paper_check_amount_that_differs_from_net() -> None:
+    state: dict[str, Any] = {
+        "sequence": 1,
+        "calls": [],
+        "paper_check_amount": "399.99",
+    }
+    with pytest.raises(ExecutionFailure, match="paper-check amount does not tie"):
+        await execute_cycle(
+            candidate_sha=SHA,
+            plan=plan(1),
+            actors=actors(state),
+            probe=Probe(),
+            clock=Clock(),
+        )
 
 @pytest.mark.asyncio
 async def test_six_cycle_wrapper_rejects_incomplete_plan_before_execution() -> None:
