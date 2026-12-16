@@ -356,13 +356,22 @@ try {
             return Object.fromEntries(entries);
           };
           const rowElements = [...root.querySelectorAll('tr[data-account-id], tr[data-line-id]')];
-          const rows = rowElements.map((row) => ({
+          const rows = rowElements.map((row) => {
+            const accountLabel = row.querySelector('[data-financial-account-label]');
+            if (!accountLabel || accountLabel.textContent.trim() !== accountLabel.dataset.formattedValue) {
+              throw new Error('visible financial account label conflicts with its semantic identity');
+            }
+            if (accountLabel.dataset.formattedValue !== row.dataset.accountCode + ' · ' + row.dataset.accountName) {
+              throw new Error('financial account label is bound to the wrong account');
+            }
+            return ({
               identity: row.dataset.accountId || row.dataset.lineId || '',
               section: row.closest('[data-financial-section]')?.dataset.financialSection || '',
               account_code: row.dataset.accountCode || '',
               account_name: row.dataset.accountName || '',
               fields: labeledValues([...row.querySelectorAll('[data-financial-field]')], 'financialField'),
-            }));
+            });
+          });
           const rowLabels = rows.map((row) => row.section + ':' + row.identity);
           if (new Set(rowLabels).size !== rowLabels.length) {
             throw new Error('financial projection contains duplicate labeled rows');
