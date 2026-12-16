@@ -56,6 +56,7 @@ class AccountResponse(AccountingSchema):
 
 class AccountStatusUpdate(AccountingSchema):
     status: str
+    effective_on: date | None = None
 
 
 class SourcePostingRuleLegCreate(AccountingSchema):

@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Protocol
 from uuid import UUID, uuid4
@@ -14,7 +14,10 @@ from app.accounting.errors import (
 from app.accounting.models import (
     Account,
     AccountingPeriod,
+    AccountingSourcePostingRuleLeg,
+    AccountingSourcePostingRuleVersion,
     AccountSourceIdentity,
+    BankAccount,
     ChartVersion,
     ControlAccountAssignment,
     Journal,
@@ -247,21 +250,152 @@ class AccountingService:
         if data.status not in {"active", "archived"}:
             raise AccountingValidation("Account status is invalid")
         async with session.begin():
-            account = await self.repository.account(
-                session, context.company.id, account_id
+            account = await session.scalar(
+                select(Account)
+                .where(
+                    Account.company_id == context.company.id,
+                    Account.id == account_id,
+                )
+                .with_for_update()
             )
             if account is None:
                 raise AccountingNotFound("Accounting account was not found")
-            account.status = data.status
+            if account.status == data.status:
+                if data.effective_on is not None:
+                    expected = account.effective_to if data.status == "archived" else None
+                    if data.effective_on != expected:
+                        raise AccountingConflict(
+                            "Account status replay does not match its effective date"
+                        )
+                return account
+            if account.status == "archived":
+                raise AccountingConflict(
+                    "Archived accounts cannot be reactivated; create a governed successor account"
+                )
+            if data.effective_on is None:
+                raise AccountingValidation(
+                    "Archiving an account requires an explicit effective date"
+                )
+            if data.effective_on < account.effective_from:
+                raise AccountingValidation(
+                    "Account archive date cannot precede its effective date"
+                )
+            blockers = await self._account_archive_blockers(
+                session,
+                company_id=context.company.id,
+                account_id=account.id,
+                effective_on=data.effective_on,
+            )
+            if blockers:
+                raise AccountingConflict(
+                    "Account cannot be archived while governed dependencies remain: "
+                    + ", ".join(blockers)
+                )
+            prior_status = account.status
+            prior_effective_to = account.effective_to
+            account.status = "archived"
+            account.effective_to = data.effective_on
             self._audit(
                 session,
                 context,
                 "accounting.account.status_changed",
                 "accounting_account",
                 account.id,
-                {"status": data.status},
+                {
+                    "prior_status": prior_status,
+                    "status": "archived",
+                    "prior_effective_to": (
+                        prior_effective_to.isoformat() if prior_effective_to else None
+                    ),
+                    "effective_to": data.effective_on.isoformat(),
+                },
             )
         return account
+
+    @staticmethod
+    async def _account_archive_blockers(
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        account_id: UUID,
+        effective_on: date,
+    ) -> tuple[str, ...]:
+        """Return company-scoped governance dependencies that forbid archival."""
+        checks = (
+            (
+                "active control assignment",
+                select(ControlAccountAssignment.id).where(
+                    ControlAccountAssignment.company_id == company_id,
+                    ControlAccountAssignment.account_id == account_id,
+                    (ControlAccountAssignment.effective_to.is_(None))
+                    | (ControlAccountAssignment.effective_to >= effective_on),
+                ),
+            ),
+            (
+                "approved posting rule",
+                select(AccountingSourcePostingRuleLeg.id)
+                .join(
+                    AccountingSourcePostingRuleVersion,
+                    (
+                        AccountingSourcePostingRuleVersion.company_id
+                        == AccountingSourcePostingRuleLeg.company_id
+                    )
+                    & (
+                        AccountingSourcePostingRuleVersion.id
+                        == AccountingSourcePostingRuleLeg.rule_id
+                    ),
+                )
+                .where(
+                    AccountingSourcePostingRuleLeg.company_id == company_id,
+                    AccountingSourcePostingRuleLeg.account_id == account_id,
+                    AccountingSourcePostingRuleVersion.lifecycle == "approved",
+                    (AccountingSourcePostingRuleVersion.effective_end.is_(None))
+                    | (AccountingSourcePostingRuleVersion.effective_end > effective_on),
+                ),
+            ),
+            (
+                "unposted journal line",
+                select(JournalLine.id)
+                .join(
+                    Journal,
+                    (Journal.company_id == JournalLine.company_id)
+                    & (Journal.id == JournalLine.journal_id),
+                )
+                .where(
+                    JournalLine.company_id == company_id,
+                    JournalLine.account_id == account_id,
+                    Journal.status.in_(("draft", "prepared", "approved")),
+                ),
+            ),
+            (
+                "future posted journal line",
+                select(JournalLine.id)
+                .join(
+                    Journal,
+                    (Journal.company_id == JournalLine.company_id)
+                    & (Journal.id == JournalLine.journal_id),
+                )
+                .where(
+                    JournalLine.company_id == company_id,
+                    JournalLine.account_id == account_id,
+                    Journal.status == "posted",
+                    Journal.effective_date > effective_on,
+                ),
+            ),
+            (
+                "active bank account mapping",
+                select(BankAccount.id).where(
+                    BankAccount.company_id == company_id,
+                    BankAccount.ledger_account_id == account_id,
+                    BankAccount.status == "active",
+                ),
+            ),
+        )
+        blockers: list[str] = []
+        for label, statement in checks:
+            if await session.scalar(statement.limit(1)) is not None:
+                blockers.append(label)
+        return tuple(blockers)
 
     async def create_period(
         self,

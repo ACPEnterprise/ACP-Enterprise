@@ -544,7 +544,7 @@ async def update_account_status(
                 session, context=context, account_id=account_id, data=data
             )
         )
-    except (AccountingNotFound, AccountingValidation) as error:
+    except (AccountingConflict, AccountingNotFound, AccountingValidation) as error:
         raise translate(error) from error
 
 
