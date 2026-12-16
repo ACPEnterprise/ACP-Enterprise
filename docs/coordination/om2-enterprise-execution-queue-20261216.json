@@ -3,13 +3,13 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "dbef496e2c43aeff4e3178ca7557865c436cf25b8c3a6860ba615d045a038f3a",
+  "latest_om2_reviewer_receipt_sha256": "223d4138f700087d5585f3c2f11ed9397159742df038d83836a0e26689ba0a81",
   "latest_reviewer_matrix": {
     "criteria": 58,
-    "failed_controls": 9,
-    "partial": 11,
-    "synthetic": 13,
-    "awaiting": 25,
+    "failed_controls": 6,
+    "partial": 12,
+    "synthetic": 19,
+    "awaiting": 21,
     "state": "NOT_COMPLETE_NO_PROTECTED_OR_AUTHENTICATED_ACCEPTANCE_CLAIM"
   },
   "controlling_plan": {
@@ -68,7 +68,7 @@
     "designated_om2b_successor": "d9ffc99d0aaa0ca019d3e2401a40e6acf1ef85f2",
     "designated_om2b_result": "70 focused banking backend tests passed with Ruff and diff checks; OM2 Reviewer independently passed 16 of 16 isolated BankingRoute tests at exact d9ffc99d including stale input, late result, account-switch and exact EUR book/statement display; authenticated browser acceptance remains pending",
     "designated_qbo_successor": "c5ab021f5c619549abf437b093871da64fb55d31",
-    "designated_qbo_result": "67 focused envelope, accountant-register and projection tests passed in 3.90 seconds; Ruff and diff checks passed; exact independent replay remains pending",
+    "designated_qbo_result": "67 focused envelope, accountant-register and projection tests passed in 3.90 seconds; Ruff and diff checks passed; OM2 Reviewer independently reproduced 67 of 67 tests, 13 register negatives, 11 projection negatives, 74 pending synthetic decision hashes and 73 source matches under receipt 223d4138f700087d5585f3c2f11ed9397159742df038d83836a0e26689ba0a81",
     "local_result": "49 passed and 1 custody skip locally; OM2 Reviewer reproduced exact commit with 49 passed and 1 custody skip after matching module hashes and diff e7bf46216b849057973ad988826dd516291b126859a71499c702bac88610f641; Laptop Reviewer remains pending",
     "om2_reviewer_receipt_sha256": "1c3dd9da16f92999c508d8b2a7aedfbf5388c2896316c78d081eaae9288025d5",
     "corrections": [
