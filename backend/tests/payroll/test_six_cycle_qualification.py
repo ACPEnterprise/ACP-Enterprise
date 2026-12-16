@@ -476,6 +476,19 @@ def test_independent_review_is_a_separate_final_seal() -> None:
         qualify(payload, expected_sha=SHA)
 
 
+def test_independent_review_rejects_equivalent_actor_uuid_spelling() -> None:
+    payload = evidence()
+    payload["independent_review"]["reviewer_id"] = payload["cycles"][0][
+        "reviewer_actor_id"
+    ].upper()
+    payload["independent_review"]["evidence_digest"] = digest(
+        payload["independent_review"]["evidence"]
+    )
+
+    with pytest.raises(QualificationFailure, match="participated in a payroll cycle"):
+        qualify(payload, expected_sha=SHA)
+
+
 def test_independent_review_must_follow_all_cycle_observations() -> None:
     payload = evidence()
     payload["cycles"][5]["controls"]["authenticated_browser"]["observed_at"] = (

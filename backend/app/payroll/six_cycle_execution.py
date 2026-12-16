@@ -72,10 +72,10 @@ class ExecutionFailure(RuntimeError):
 
 def _uuid(value: str, label: str) -> str:
     try:
-        UUID(value)
+        canonical = UUID(value)
     except ValueError as error:
         raise ExecutionFailure(f"{label} must be a UUID") from error
-    return value
+    return str(canonical)
 
 
 def _sha(value: str, label: str) -> str:
@@ -567,10 +567,9 @@ class PayrollActors:
             self.reviewer.actor_id,
             self.approver.actor_id,
         )
-        if any(not value for value in identities) or len(set(identities)) != 3:
+        canonical = tuple(_uuid(value, "payroll actor identity") for value in identities)
+        if any(not value for value in identities) or len(set(canonical)) != 3:
             raise ExecutionFailure("operator, reviewer, and approver must be distinct")
-        for identity in identities:
-            _uuid(identity, "payroll actor identity")
 
 
 @dataclass(frozen=True)
@@ -588,16 +587,18 @@ class CyclePlan:
             raise ExecutionFailure("cycle plan must cover one seven-day pay period")
         if self.pay_date <= self.period_end:
             raise ExecutionFailure("pay date must follow period end")
-        if not self.employee_ids or len(set(self.employee_ids)) != len(
-            self.employee_ids
+        canonical_employee_ids = tuple(
+            _uuid(employee_id, "payroll employee identity")
+            for employee_id in self.employee_ids
+        )
+        if not canonical_employee_ids or len(set(canonical_employee_ids)) != len(
+            canonical_employee_ids
         ):
             raise ExecutionFailure(
                 "cycle employee identities must be nonempty and unique"
             )
         try:
             UUID(self.pay_period_id)
-            for employee_id in self.employee_ids:
-                UUID(employee_id)
         except ValueError as error:
             raise ExecutionFailure(
                 "pay period and employee identities must be UUIDs"
@@ -608,7 +609,9 @@ def build_synthetic_six_cycle_plans(
     *, period_start: date, employee_ids: Sequence[str]
 ) -> tuple[CyclePlan, ...]:
     """Build six deterministic weekly plans for a disposable qualification tenant."""
-    employees = tuple(employee_ids)
+    employees = tuple(
+        _uuid(employee_id, "payroll employee identity") for employee_id in employee_ids
+    )
     plans: list[CyclePlan] = []
     for offset in range(6):
         start = period_start + timedelta(days=offset * 7)
@@ -1007,7 +1010,7 @@ class DisposablePayrollActorProvisioner:
                 "social_security_wages_ytd": "0.00",
                 "medicare_wages_ytd": "0.00",
             }
-            compensation_specs = {
+            compensation_specs: dict[str, dict[str, Any]] = {
                 subject_ids[0]: {
                     "compensation_type": "hourly",
                     "hourly_rate": "24.00",

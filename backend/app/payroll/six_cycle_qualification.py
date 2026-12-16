@@ -19,6 +19,7 @@ from decimal import Decimal, InvalidOperation
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final
+from uuid import UUID
 
 SCHEMA: Final = "twelvehats.payroll-six-cycle-evidence/v1"
 QUALIFIED_SCHEMA: Final = "twelvehats.payroll-six-cycle-qualification/v1"
@@ -78,6 +79,18 @@ def _nonempty(value: object, label: str) -> str:
     if not isinstance(value, str) or not value.strip():
         raise QualificationFailure(f"{label} must be a non-empty string")
     return value
+
+
+def _identity(value: object, label: str) -> str:
+    """Normalize UUID identities and bounded synthetic reviewer identifiers."""
+
+    raw = _nonempty(value, label).strip()
+    if not raw:
+        raise QualificationFailure(f"{label} is missing")
+    try:
+        return str(UUID(raw))
+    except ValueError:
+        return raw.casefold()
 
 
 def _decimal(value: object, label: str) -> Decimal:
@@ -155,8 +168,8 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         )
 
     run_id = _nonempty(value.get("run_id"), f"cycle {index} run_id")
-    reviewer_id = _nonempty(value.get("reviewer_actor_id"), f"cycle {index} reviewer")
-    approver_id = _nonempty(value.get("approver_actor_id"), f"cycle {index} approver")
+    reviewer_id = _identity(value.get("reviewer_actor_id"), f"cycle {index} reviewer")
+    approver_id = _identity(value.get("approver_actor_id"), f"cycle {index} approver")
     if reviewer_id == approver_id:
         raise QualificationFailure(
             f"cycle {index} reviewer and approver are not distinct"
@@ -597,7 +610,7 @@ def qualify(payload: object, *, expected_sha: str) -> dict[str, Any]:
         )
 
     final_review = _object(evidence.get("independent_review"), "independent review")
-    reviewer_id = _nonempty(final_review.get("reviewer_id"), "independent reviewer_id")
+    reviewer_id = _identity(final_review.get("reviewer_id"), "independent reviewer_id")
     cycle_actor_ids = {
         item[key]
         for item in summaries

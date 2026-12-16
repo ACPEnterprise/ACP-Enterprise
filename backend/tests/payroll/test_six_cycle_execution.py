@@ -14,7 +14,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 import pytest
-
 from app.payroll.six_cycle_execution import (
     APPROVER_REQUIRED,
     OPERATOR_REQUIRED,
@@ -513,6 +512,42 @@ def test_authenticated_browser_probe_rejects_different_serving_sha() -> None:
             run_id=uid("run"),
             cycle=1,
         )
+
+
+@pytest.mark.parametrize(
+    "alias",
+    (OPERATOR_ID.upper(), OPERATOR_ID.replace("-", ""), "{" + OPERATOR_ID + "}"),
+)
+def test_actor_separation_rejects_equivalent_uuid_spellings(alias: str) -> None:
+    state: dict[str, Any] = {"sequence": 1, "calls": []}
+    payroll_actors = PayrollActors(
+        operator=Client(OPERATOR_ID, state),
+        reviewer=Client(alias, state),
+        approver=Client(APPROVER_ID, state),
+    )
+
+    with pytest.raises(ExecutionFailure, match="must be distinct"):
+        payroll_actors.validate()
+
+
+@pytest.mark.parametrize(
+    "alias",
+    (OPERATOR_ID.upper(), OPERATOR_ID.replace("-", ""), "{" + OPERATOR_ID + "}"),
+)
+def test_cycle_plan_rejects_duplicate_employee_uuid_spellings(alias: str) -> None:
+    value = plan(1)
+    duplicate = replace(value, employee_ids=(OPERATOR_ID, alias))
+
+    with pytest.raises(ExecutionFailure, match="nonempty and unique"):
+        duplicate.validate()
+
+
+def test_synthetic_plan_builder_canonicalizes_employee_uuid_spellings() -> None:
+    plans = build_synthetic_six_cycle_plans(
+        period_start=date(2026, 1, 5), employee_ids=(OPERATOR_ID.upper(),)
+    )
+
+    assert plans[0].employee_ids == (OPERATOR_ID,)
 
 
 def test_accounting_probe_rejects_component_and_ytd_variance() -> None:
