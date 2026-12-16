@@ -1,0 +1,525 @@
+#!/usr/bin/env python3
+"""Qualify native Accounting with disposable, synthetic, authenticated evidence."""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import secrets
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+from datetime import datetime, timezone
+from decimal import Decimal
+from pathlib import Path
+from uuid import uuid4
+
+
+class AcceptanceFailure(RuntimeError):
+    pass
+
+
+def protected_json(path: Path) -> dict[str, object]:
+    if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
+        raise AcceptanceFailure("acceptance input custody is unsafe")
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise AcceptanceFailure("acceptance input must be an object")
+    return value
+
+
+def call(
+    base_url: str,
+    method: str,
+    path: str,
+    *,
+    token: str | None = None,
+    company_id: str | None = None,
+    branch_id: str | None = None,
+    body: dict[str, object] | None = None,
+    expected: set[int] = frozenset({200, 201}),
+) -> tuple[int, object]:
+    headers = {"Accept": "application/json", "Content-Type": "application/json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    if company_id:
+        headers["X-Company-ID"] = company_id
+    if branch_id:
+        headers["X-Branch-ID"] = branch_id
+    request = urllib.request.Request(
+        f"{base_url.rstrip('/')}/{path.lstrip('/')}",
+        data=None if body is None else json.dumps(body).encode(),
+        headers=headers,
+        method=method,
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            status, raw = response.status, response.read()
+    except urllib.error.HTTPError as error:
+        status, raw = error.code, error.read()
+    except OSError as error:
+        raise AcceptanceFailure(f"endpoint unavailable: {method} {path}") from error
+    try:
+        value = json.loads(raw or b"{}")
+    except json.JSONDecodeError as error:
+        raise AcceptanceFailure(f"non-JSON response: {method} {path}") from error
+    if status not in expected:
+        raise AcceptanceFailure(f"unexpected status {status}: {method} {path}")
+    return status, value
+
+
+def login(base_url: str, email: str, password: str) -> str:
+    _, value = call(
+        base_url,
+        "POST",
+        "/api/v1/auth/login",
+        body={
+            "email": email,
+            "password": password,
+            "device_label": "accounting-acceptance",
+        },
+    )
+    if not isinstance(value, dict) or not isinstance(value.get("access_token"), str):
+        raise AcceptanceFailure("authentication did not return an access token")
+    return value["access_token"]
+
+
+def digest(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def object_call(*args: object, **kwargs: object) -> dict[str, object]:
+    _, value = call(*args, **kwargs)  # type: ignore[arg-type]
+    if not isinstance(value, dict):
+        raise AcceptanceFailure("endpoint did not return an object")
+    return value
+
+
+def list_call(*args: object, **kwargs: object) -> list[dict[str, object]]:
+    _, value = call(*args, **kwargs)  # type: ignore[arg-type]
+    if not isinstance(value, list) or not all(isinstance(item, dict) for item in value):
+        raise AcceptanceFailure("endpoint did not return an object list")
+    return value  # type: ignore[return-value]
+
+
+def provision_actor(
+    base_url: str,
+    *,
+    owner_token: str,
+    company_id: str,
+    branch_id: str,
+    email: str,
+    password: str,
+    request_key: str,
+) -> None:
+    object_call(
+        base_url,
+        "POST",
+        "/api/v1/workforce/administration/employee-onboarding",
+        token=owner_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "request_key": request_key,
+            "first_name": "Synthetic",
+            "last_name": "Finance Reviewer",
+            "email": email,
+            "branch_id": branch_id,
+            "access_profile": "ADMINISTRATOR",
+            "temporary_password": password,
+            "confirm_temporary_password": password,
+            "require_password_change": False,
+        },
+    )
+
+
+def assign_role_permission(
+    base_url: str,
+    *,
+    token: str,
+    company_id: str,
+    branch_id: str,
+    actor_email: str,
+    permission_codes: tuple[str, ...],
+    suffix: str,
+) -> None:
+    memberships = list_call(
+        base_url,
+        "GET",
+        "/api/v1/company-admin/memberships",
+        token=token,
+        company_id=company_id,
+        branch_id=branch_id,
+    )
+    membership = next(
+        (item for item in memberships if item.get("email") == actor_email), None
+    )
+    if membership is None:
+        raise AcceptanceFailure("synthetic reviewer membership was not discoverable")
+    role = object_call(
+        base_url,
+        "POST",
+        "/api/v1/company-admin/roles",
+        token=token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "code": f"ACC_ACCEPT_{suffix}",
+            "name": "Synthetic accounting acceptance",
+            "description": "Disposable qualification authority",
+        },
+    )
+    permissions = list_call(
+        base_url,
+        "GET",
+        "/api/v1/company-admin/permissions",
+        token=token,
+        company_id=company_id,
+        branch_id=branch_id,
+    )
+    for code in permission_codes:
+        permission = next(
+            (item for item in permissions if item.get("code") == code), None
+        )
+        if permission is None:
+            raise AcceptanceFailure(f"required permission is unavailable: {code}")
+        object_call(
+            base_url,
+            "PUT",
+            f"/api/v1/company-admin/roles/{role['id']}/permissions/{permission['id']}",
+            token=token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+    object_call(
+        base_url,
+        "PUT",
+        f"/api/v1/company-admin/memberships/{membership['id']}/roles/{role['id']}",
+        token=token,
+        company_id=company_id,
+        branch_id=branch_id,
+    )
+
+
+def report(
+    base_url: str,
+    token: str,
+    company_id: str,
+    branch_id: str,
+    name: str,
+    query: dict[str, str],
+) -> dict[str, object]:
+    return object_call(
+        base_url,
+        "GET",
+        f"/api/v1/accounting/reports/{name}?{urllib.parse.urlencode(query)}",
+        token=token,
+        company_id=company_id,
+        branch_id=branch_id,
+    )
+
+
+def decimal(value: object) -> Decimal:
+    return Decimal(str(value))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-url", required=True)
+    parser.add_argument("--credential-file", required=True, type=Path)
+    parser.add_argument("--receipt", required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        credentials = protected_json(args.credential_file)
+        owner_token = login(
+            args.base_url, str(credentials["email"]), str(credentials["password"])
+        )
+        companies = list_call(
+            args.base_url, "GET", "/api/v1/authorization/companies", token=owner_token
+        )
+        if len(companies) != 1 or not isinstance(companies[0].get("branches"), list):
+            raise AcceptanceFailure("acceptance owner is not isolated to one company")
+        company_id = str(companies[0]["id"])
+        branch_id = str(companies[0]["branches"][0]["id"])  # type: ignore[index]
+        suffix = uuid4().hex[:10]
+        reviewer_email = f"accounting-reviewer-{suffix}@example.test"
+        reviewer_password = secrets.token_urlsafe(24)
+        provision_actor(
+            args.base_url,
+            owner_token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            email=reviewer_email,
+            password=reviewer_password,
+            request_key=f"accounting-reviewer-{suffix}",
+        )
+        assign_role_permission(
+            args.base_url,
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            actor_email=reviewer_email,
+            permission_codes=(
+                "COMPANY_ACCOUNTING_FINANCE_APPROVE",
+                "COMPANY_ACCOUNTING_JOURNAL_POST",
+            ),
+            suffix=suffix,
+        )
+        reviewer_token = login(args.base_url, reviewer_email, reviewer_password)
+        today = datetime.now(timezone.utc).date()
+        chart = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/charts",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "name": "Synthetic qualification chart",
+                "currency": "USD",
+                "accounting_basis": "accrual",
+                "source_checksum": digest(f"chart:{suffix}"),
+                "effective_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+        periods = list_call(
+            args.base_url,
+            "GET",
+            "/api/v1/accounting/periods",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        period = next(
+            (
+                item
+                for item in periods
+                if item.get("start_date") == f"{today.year}-01-01"
+                and item.get("end_date") == f"{today.year}-12-31"
+            ),
+            None,
+        )
+        if period is None:
+            period = object_call(
+                args.base_url,
+                "POST",
+                "/api/v1/accounting/periods",
+                token=owner_token,
+                company_id=company_id,
+                branch_id=branch_id,
+                body={
+                    "name": f"Synthetic {today.year}",
+                    "start_date": f"{today.year}-01-01",
+                    "end_date": f"{today.year}-12-31",
+                },
+            )
+        account_specs = (
+            ("cash", f"10{suffix[:6]}", "Synthetic cash", "asset", "debit"),
+            ("receivable", f"11{suffix[:6]}", "Synthetic receivable", "asset", "debit"),
+            ("revenue", f"40{suffix[:6]}", "Synthetic revenue", "revenue", "credit"),
+        )
+        accounts: dict[str, dict[str, object]] = {}
+        for key_name, code, name, classification, normal in account_specs:
+            accounts[key_name] = object_call(
+                args.base_url,
+                "POST",
+                "/api/v1/accounting/accounts",
+                token=owner_token,
+                company_id=company_id,
+                branch_id=branch_id,
+                body={
+                    "chart_version_id": chart["id"],
+                    "code": code,
+                    "name": name,
+                    "classification": classification,
+                    "normal_balance": normal,
+                    "effective_from": f"{today.year}-01-01",
+                    "source_system": "synthetic_acceptance",
+                    "source_company_id": company_id,
+                    "source_account_id": f"{suffix}-{code}",
+                    "source_code": code,
+                    "source_type": "synthetic",
+                    "source_subtype": None,
+                    "source_checksum": digest(f"account:{suffix}:{code}"),
+                },
+            )
+        key = f"synthetic-sale-{suffix}"
+        journal_body = {
+            "period_id": period["id"],
+            "journal_type": "manual",
+            "effective_date": today.isoformat(),
+            "currency": "USD",
+            "description": "Synthetic accepted service",
+            "source_system": "synthetic_acceptance",
+            "source_type": "service_sale",
+            "source_identity": key,
+            "source_digest": digest(key),
+            "posting_rule_version": "synthetic-acceptance-v1",
+            "client_idempotency_key": key,
+            "lines": [
+                {
+                    "account_id": accounts["receivable"]["id"],
+                    "branch_id": branch_id,
+                    "debit": "125.25",
+                    "credit": "0",
+                    "description": "Synthetic receivable",
+                },
+                {
+                    "account_id": accounts["revenue"]["id"],
+                    "branch_id": branch_id,
+                    "debit": "0",
+                    "credit": "125.25",
+                    "description": "Synthetic revenue",
+                },
+            ],
+        }
+        journal = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/journals",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=journal_body,
+        )
+        replay = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/journals",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=journal_body,
+        )
+        if replay.get("id") != journal.get("id"):
+            raise AcceptanceFailure("exact journal replay created a duplicate")
+        contradictory = dict(journal_body)
+        contradictory["description"] = "Contradictory replay"
+        contradictory["source_digest"] = digest(f"contradiction:{key}")
+        call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/journals",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=contradictory,
+            expected={409},
+        )
+        prepared = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{journal['id']}/prepare",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": journal["version"]},
+        )
+        approved = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{journal['id']}/approve",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "expected_version": prepared["version"],
+                "evidence_digest": digest(f"approval:{journal['id']}"),
+                "reason": "Independent synthetic finance review",
+            },
+        )
+        posted = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{journal['id']}/post",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": approved["version"]},
+        )
+        queries = {"as_of": today.isoformat()}
+        trial = report(
+            args.base_url, owner_token, company_id, branch_id, "trial-balance", queries
+        )
+        balance = report(
+            args.base_url, owner_token, company_id, branch_id, "balance-sheet", queries
+        )
+        income = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "income-statement",
+            {"start_date": f"{today.year}-01-01", "end_date": today.isoformat()},
+        )
+        ledger = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "general-ledger",
+            {
+                "start_date": f"{today.year}-01-01",
+                "end_date": today.isoformat(),
+                "account_id": str(accounts["receivable"]["id"]),
+            },
+        )
+        variance = {
+            "trial_balance": decimal(trial["total_debits"])
+            - decimal(trial["total_credits"]),
+            "balance_sheet": decimal(balance["total_assets"])
+            - decimal(balance["liabilities_equity_and_current_earnings"]),
+            "income": decimal(income["net_income"]) - Decimal("125.25"),
+            "general_ledger": decimal(ledger["ending_balance"]) - Decimal("125.25"),
+        }
+        if any(value != 0 for value in variance.values()):
+            raise AcceptanceFailure(
+                "independent financial recomputation found variance"
+            )
+        receipt = {
+            "contract": "twelvehats.accounting-operational-acceptance/v1",
+            "fixture": "SYNTHETIC_DISPOSABLE",
+            "company_id": company_id,
+            "branch_id": branch_id,
+            "journal_id": posted["id"],
+            "distinct_preparer_and_approver": prepared["prepared_by_user_id"]
+            != approved["approved_by_user_id"],
+            "exact_replay_single_authority": True,
+            "contradictory_replay_rejected": True,
+            "zero_unexplained_variance": True,
+            "variance": {key: str(value) for key, value in variance.items()},
+            "statement_checksums": {
+                name: value["manifest"]["checksum"]
+                for name, value in (
+                    ("trial_balance", trial),
+                    ("balance_sheet", balance),
+                    ("income_statement", income),
+                    ("general_ledger", ledger),
+                )
+            },
+            "external_mutations": 0,
+            "all_county_operational_acceptance": False,
+        }
+        args.receipt.write_text(
+            json.dumps(receipt, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+        args.receipt.chmod(0o600)
+        print(
+            json.dumps(
+                {
+                    "status": "PASS",
+                    "receipt": args.receipt.name,
+                    "zero_unexplained_variance": True,
+                }
+            )
+        )
+    except (AcceptanceFailure, KeyError, ValueError, json.JSONDecodeError) as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

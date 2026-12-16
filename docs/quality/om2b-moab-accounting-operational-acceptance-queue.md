@@ -31,7 +31,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | --- | --- | --- | --- | --- |
 | 1 | Chart-to-General-Ledger traceability | The Accounting link supplied report and account query parameters, but the report route discarded them | The rendered report opens General Ledger with the selected account filter; API request retains account, Branch, and date scope across reload and browser navigation | COMPLETE — focused UI/API reload regression, lint, and production build PASS |
 | 1A | Journal approval separation | Approval incorrectly depended on journal-post authority and the UI reused the posting flag | Finance approval requires `COMPANY_ACCOUNTING_FINANCE_APPROVE`; posting remains independently gated by `COMPANY_ACCOUNTING_JOURNAL_POST` | COMPLETE — backend dependency and rendered-control regressions PASS |
-| 2 | Native GL and financial statements | Backend contracts and component tests exist | Authenticated rendered Trial Balance, Balance Sheet, Profit & Loss, and General Ledger; independently recomputed totals; zero unexplained variance | READY |
+| 2 | Native GL and financial statements | The synthetic authenticated API harness posts a journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance | Authenticated rendered browser qualification and independent reviewer reproduction | IN PROGRESS |
 | 2A | Financial-report evidence integrity | Independent synthetic projection review reproduced a ledger-cutoff collision when monetary values change without line identity/version/digest changes; malformed source digests, inconsistent per-line journal headers, and automated-source replay are not yet fully rejected | Bind economic values, account/scope and provenance into the evidence checksum; validate every projected header/digest; prove replay prevention while retaining explicitly authorized reversal/split semantics | BLOCKED — consolidated baseline and single implementation owner required |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
 | 4 | Accounts payable | Tenant/Branch-scoped vendor and bill readback plus permission-separated submit/approve queue are implemented on this successor | Rendered vendor, bill, duplicate review, approval, aging, credit, and disbursement-preview workflows with no money movement | IN PROGRESS |
@@ -126,6 +126,13 @@ silently redefined by competing patches.
   the production frontend build, and the complete frontend regression of 178
   files / 838 tests. These are isolated synthetic controls, not bank activation
   or actual All County financial acceptance.
+- Journal approval requires Finance approval authority; journal posting remains
+  a separately permissioned action.
+- `scripts/accounting-operational-acceptance.py` exercises an isolated synthetic
+  journal from creation through independent approval and posting, proves exact
+  replay does not duplicate, rejects contradictory provenance, and independently
+  recomputes four native reports to zero unexplained variance. Its receipt marks
+  the fixture synthetic and never claims All County operational acceptance.
 
 ## Coordination seams
 
