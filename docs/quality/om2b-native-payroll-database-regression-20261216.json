@@ -1,0 +1,58 @@
+{
+  "schema": "twelvehats.payroll-database-regression-evidence/v1",
+  "assignment": "OM2-B-NATIVE-PAYROLL-QUAL-20261216",
+  "observed_at": "2026-12-16T17:47:33Z",
+  "candidate_sha": "9eb782e10ab3625511b42ec8f4dce6b9c87ac4fc",
+  "fixture_classification": "SYNTHETIC_DISPOSABLE_ONLY",
+  "protected_acceptance_claimed": false,
+  "runtime": {
+    "postgres": "16-alpine pinned repository image",
+    "redis": "7-alpine pinned repository image with rendered disposable ACL",
+    "network": "existing empty internal payroll qualification network",
+    "host_ports_published": false,
+    "database_migration": "PASS",
+    "teardown": "PASS",
+    "containers_remaining": 0
+  },
+  "dependency_image": {
+    "dockerfile": "backend/Dockerfile.test",
+    "requirements": [
+      "backend/requirements.txt",
+      "backend/requirements-dev.txt"
+    ],
+    "image_id": "sha256:353750e908d2852b6a523874a4bdb41e75dd1dc9a72257b9119df71ab4a50137",
+    "pins_changed": false
+  },
+  "regression": {
+    "status": "PASS",
+    "passed": 288,
+    "failed": 0,
+    "errors": 0,
+    "duration_seconds": 34.15,
+    "paths": [
+      "backend/tests/payroll",
+      "backend/tests/timekeeping/test_timecard_payroll_operations.py",
+      "backend/tests/timekeeping/test_workday_authority.py",
+      "backend/tests/timekeeping/test_payroll_time_source_acceptance.py",
+      "backend/tests/business_economics/test_payroll_adapter.py",
+      "backend/tests/lia/test_payroll_readiness_guidance.py"
+    ]
+  },
+  "six_cycle_campaign": {
+    "status": "BLOCKED_MISSING_RUNTIME_ADAPTERS",
+    "cycles_passed": 0,
+    "cycles_required": 6,
+    "executed": false,
+    "blockers": [
+      "No concrete environment QualificationProbe implementation exists outside test fixtures.",
+      "No fresh three-role disposable authenticated actor provisioning path exists for operator, reviewer, and approver.",
+      "No authorized six-plan synthetic runtime input and authenticated rendered-browser observation path exists."
+    ]
+  },
+  "prohibited_actions": {
+    "payment_execution": "NOT_PERFORMED",
+    "remittance_execution": "NOT_PERFORMED",
+    "accounting_posting": "NOT_PERFORMED",
+    "protected_input_access": "NOT_PERFORMED"
+  }
+}
