@@ -23,6 +23,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 1 | Chart-to-General-Ledger traceability | The Accounting link supplied report and account query parameters, but the report route discarded them | The rendered report opens General Ledger with the selected account filter; API request retains that account identity | COMPLETE — focused UI/API regression, lint, and production build PASS |
 | 1A | Journal approval separation | Approval incorrectly depended on journal-post authority and the UI reused the posting flag | Finance approval requires `COMPANY_ACCOUNTING_FINANCE_APPROVE`; posting remains independently gated by `COMPANY_ACCOUNTING_JOURNAL_POST` | COMPLETE — backend dependency and rendered-control regressions PASS |
 | 2 | Native GL and financial statements | Backend contracts and component tests exist | Authenticated rendered Trial Balance, Balance Sheet, Profit & Loss, and General Ledger; independently recomputed totals; zero unexplained variance | READY |
+| 2A | Financial-report evidence integrity | Independent synthetic projection review reproduced a ledger-cutoff collision when monetary values change without line identity/version/digest changes; malformed source digests, inconsistent per-line journal headers, and automated-source replay are not yet fully rejected | Bind economic values, account/scope and provenance into the evidence checksum; validate every projected header/digest; prove replay prevention while retaining explicitly authorized reversal/split semantics | BLOCKED — consolidated baseline and single implementation owner required |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | READY |
 | 4 | Accounts payable | Tenant/Branch-scoped vendor and bill readback plus permission-separated submit/approve queue are implemented on this successor | Rendered vendor, bill, duplicate review, approval, aging, credit, and disbursement-preview workflows with no money movement | IN PROGRESS |
 | 5 | Banking synchronization and reconciliation | Import, matching, separation-of-duties, cash-flow, and immutable-history contracts exist | Rendered disconnected/import state, deterministic matching, exception review, prepare/submit/distinct close, replay readback, and zero-difference control | READY |
@@ -52,6 +53,19 @@ an exact correction SHA and replay evidence. This branch will consume that
 candidate only after Laptop Master provides the consolidated baseline; it does
 not duplicate or preempt the source owner.
 
+Independent synthetic review also identified a native financial-reporting
+integrity gap: the current ledger cutoff binds journal/line identities,
+versions, and source digest, but not the projected debit, credit, account, or
+scope facts. Consequently, changed economics can retain the same cutoff and
+report checksum when those four identity fields are held constant. The same
+review demonstrated that whitespace/non-hex source digests, contradictory
+headers on later lines of a journal, and an automated source replayed under a
+new journal identity are not all rejected by the projection validator. This is
+a synthetic projection finding, not evidence of a protected database defect.
+Implementation is held for Laptop Master's consolidated baseline and one
+designated owner so reversal and authorized-allocation semantics are not
+silently redefined by competing patches.
+
 ## Protected source controls that must not be hidden
 
 - Historical QBO source is not native TwelveHats Accounting until separately
@@ -74,6 +88,12 @@ not duplicate or preempt the source owner.
   deterministically and Branch-scoped. The rendered queue supports draft
   submission and independent approval only when the corresponding permission
   is present. It does not release payment or create a disbursement.
+- Exact successor qualification at
+  `27b972928cbd73c725656b06b6c86a1b94ab1f08`: 177 frontend test files / 830
+  tests pass; the production frontend build passes; the focused accounting,
+  reporting, A/P, posting, close-control, and QBO backend set passes 118 tests.
+  Full database-backed and authenticated rendered browser qualification remain
+  outstanding and are not represented as operational acceptance.
 
 ## Coordination seams
 
