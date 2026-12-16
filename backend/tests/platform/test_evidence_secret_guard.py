@@ -60,3 +60,13 @@ def test_guard_rejects_credential_bearing_filename(tmp_path: Path) -> None:
 
     assert result.returncode == 1
     assert "technician-credentials.json" in result.stdout
+
+
+def test_guard_rejects_token_custody_filename(tmp_path: Path) -> None:
+    token_file = tmp_path / "smoke-token"
+    token_file.write_text("synthetic-token-placeholder\n", encoding="utf-8")
+
+    result = _run(token_file)
+
+    assert result.returncode == 1
+    assert "smoke-token" in result.stdout

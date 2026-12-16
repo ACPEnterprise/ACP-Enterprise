@@ -1,0 +1,1885 @@
+{
+  "candidate_sha": "49f4936dae84c00efec903d29d7282ab6f496243",
+  "created_at": "2026-12-16T17:47:04.850567+00:00",
+  "credential_usability": "VERIFIED_LOGIN_DENIED_AND_RUNTIME_UNREACHABLE",
+  "environment_id": "acp_application_acceptance_64836+53642",
+  "environment_teardown": "VERIFIED_64836_ISOLATED_53642_RETAINED",
+  "files": [
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-001/technician-credentials.json",
+      "publishable": false,
+      "sha256": "167b2728a4c9f5066120d9dd768f758343799dcc3f6558fa753026dcc251f3bd"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-001/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "8cf7e18fcd7c738830eb27189b50afdc786984b2c2b89331ca5e828a567cfe15"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-002/technician-credentials.json",
+      "publishable": false,
+      "sha256": "ceb33182ea233e176b2e0c04de3ef640f43f03b2bfddfdd248556bbfe817b565"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-002/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "de739cc416fb4af332a432d0f64e1bc080a358a8a97d444d48fbb9ddf7d4b5bf"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-003/technician-credentials.json",
+      "publishable": false,
+      "sha256": "e829c17d7aa4b98631344bac6fd0f64e0ae6a21efec55175f0e97c50fd9cc385"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-003/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "5c655ef8abc21e3ca49d0cb00292f1b59f8c3cd9709950e92613cb955a2611b1"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-004/technician-credentials.json",
+      "publishable": false,
+      "sha256": "50c9bdfe98b56d0b7262bb98fb7f7804ed32f015ccb2508c631c89cda1603643"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-004/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "b2f989d0c1793779eeac995216cb9235146f26dc04944eaf55dbd13edf8ce36c"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-005/technician-credentials.json",
+      "publishable": false,
+      "sha256": "f2fb58b467c05392aad8965acb0b60a842f2e5534f9369647d102e246be70440"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-005/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "65b400e6cf1ac9bb6f192cfc81981e62e928340f7d4bf760dc4ff04060740996"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-006/technician-credentials.json",
+      "publishable": false,
+      "sha256": "443c9d18abb59be45c5c50ebbc622776b9ed5dbbb544ca6ec82c17c3a2b407e0"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-006/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "63d581afbecbeb77d9ea4b16826a5a7861f1cc37c222dfe3c59188ec5c6bea0e"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-007/technician-credentials.json",
+      "publishable": false,
+      "sha256": "577aca170fef8d1be6b5cde50c7acc9c64789a90b711d741432905b9ef05f3d2"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-007/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "b664a3de82a6bb079d4374368d5c8689453e28c5b408bbece4cf95fa9cc29c63"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-008/technician-credentials.json",
+      "publishable": false,
+      "sha256": "0f7a1f4c5420a114aa3dfba18af7ef87ba78a2a9458eb6cdaa713a688f261dd4"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-008/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "f187be2a6989d6666120e8a94bf75ad23f0e6dea271d8f9944ad938dc63d9579"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-009/technician-credentials.json",
+      "publishable": false,
+      "sha256": "a424795b23d76c6131697f67beeec5b919b89e4db445988f65bd7e5739a22008"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-009/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "500ece9be6bf87000bfff3be031fe8b044520eaf35c12dcce1b7216ea2a0954b"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-010/technician-credentials.json",
+      "publishable": false,
+      "sha256": "7f83c947f2fe4b0b040b1abe7ae818c087d89cfbd5287960b692c5c3fc53e699"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-010/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "dcf9f0176eeddba20f4b4d0960732079fdf4531e9946cedbac6d09b026ef0fc7"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-011/technician-credentials.json",
+      "publishable": false,
+      "sha256": "56ebbae4fac4d62877f5fe5db5952bf23bdac6283d65c3042b8745361c3dde5a"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-011/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "652e865239a2480c24fe7c338285d6fa6944cb462c3271744a3339f905446f82"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-012/technician-credentials.json",
+      "publishable": false,
+      "sha256": "ba60bbe7a14bf7e568f80222b7a3831a676ce039454f76b1b608354cd546deed"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-012/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "e0728cc8dfda53b6602b0d9acd14b9e4ca1a5d01a8ef3775cff3684ff24128c7"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-013/technician-credentials.json",
+      "publishable": false,
+      "sha256": "89931bd0a0a0d8867e958ce13aa63342b51f3e17019eba58d0168116d74d1b8f"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/tmp/golden-workflow-campaign-20261216-head-49f4936d/scenarios/gw001-013/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "06c286c8a128fee1346012b6c7099886852c7f52cd18804c395f60e99e8ee3d3"
+    },
+    {
+      "bytes": 1069,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/var/folders/x6/s88q94n97mq3nv3t1h1kdc3r0000gn/T/acp-application-acceptance.wQC4bA/api-owner-session-bundle.json",
+      "publishable": false,
+      "sha256": "3820b8249b27caa48440450b25609a0e89da28a92fa60a3228a49580a4db45aa"
+    },
+    {
+      "bytes": 127,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/var/folders/x6/s88q94n97mq3nv3t1h1kdc3r0000gn/T/acp-application-acceptance.wQC4bA/owner-credentials.json",
+      "publishable": false,
+      "sha256": "5a176ef54dad1828d0900c540b90e46a7a7b2c97c279e2e62fc8b06046deb25d"
+    },
+    {
+      "bytes": 420,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/var/folders/x6/s88q94n97mq3nv3t1h1kdc3r0000gn/T/acp-application-acceptance.wQC4bA/smoke-token",
+      "publishable": false,
+      "sha256": "8f7ecbf66220b9cb4709555bb69ba74c553386251c45d355f378cb7ac5e8abaf"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "custody_origin": "private_runtime_custody",
+      "mode": "0600",
+      "path": "/private/var/folders/x6/s88q94n97mq3nv3t1h1kdc3r0000gn/T/acp-application-acceptance.wQC4bA/technician-credentials.json",
+      "publishable": false,
+      "sha256": "daad4e509466c0bc84881ca9f4552a6570d2016ef2015574dcd40cae07595d0b"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-001/technician-credentials.json",
+      "publishable": false,
+      "sha256": "bb21cc6857e66745d67f248ccdd43cc8013466561db0461c90b7a5b630863e13"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-001/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "5ccb8945527585db3e5178cec3547512ec6cd1f8d2c7f8c9ce6646eaf169fc05"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-002/technician-credentials.json",
+      "publishable": false,
+      "sha256": "4984c7321f77e02a11455179b976f79065297017cb297f09c43670210401239e"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-002/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "1784272a3cae883487797d66783e31500201bf21289387970e037dc16ba145b7"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-003/technician-credentials.json",
+      "publishable": false,
+      "sha256": "6656c5a58a2226a79dfdfd89ca9759a763fc30f26d0d3545b1ab68cc30868bf0"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-003/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "9177280ff809bdd58a7de9e6951cb575b35f9eb9a71cf25bc2f1193fa79a7885"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-004/technician-credentials.json",
+      "publishable": false,
+      "sha256": "fe63f414052084071fa1cacc8975f364c9672053579e5ce6b3e2a0bef6e32ee2"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-004/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "527ae4a7e7b4b3b4a8e4ebeca27fddbf59c32b9fe04633cbc3705e6239f450e7"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-005/technician-credentials.json",
+      "publishable": false,
+      "sha256": "4fb66932e77547c42c1dc3c488373a9e79762c44d43a8aa301757afa2d75dc0c"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-005/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "65e046f4f477cdcd227af78031c1e9e9e7209eaf129856bfefabbec3d0caf554"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-006/technician-credentials.json",
+      "publishable": false,
+      "sha256": "d264f006f948f3027d18f8cbb5dc4602eb4d13015dc11bd1ead6a884597c385e"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-006/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "4b8e0565092e115b0eeb415b2e085a7b5d8cc3a449a421a9f324a041fdfae758"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-007/technician-credentials.json",
+      "publishable": false,
+      "sha256": "a5aea5d1385a9fff6530bf9e733f8ce0ce1227c1ed161500463d0d0de797c6c8"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-007/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "9ec120132f2513411e9307b587d4d0c4ef3d03798db39d1f6609b4c72da38460"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-008/technician-credentials.json",
+      "publishable": false,
+      "sha256": "7aee15ccc5e6f4baab58c944d27b10591c62c15cab15c4d312b569c7277bb818"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-008/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "c2ae9d2d1b5cbda35e4bf0a6ab890e1527f21c19559c7b1c7789a6f7c3f17468"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-009/technician-credentials.json",
+      "publishable": false,
+      "sha256": "93472aba4310f57cc9f61a21171ccb7fd20c2d056cbc68edc98505983624f71d"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-009/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "f1d42b61f340628c7b78a2e0eb79f41770db2808f997603d9430777612853359"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-010/technician-credentials.json",
+      "publishable": false,
+      "sha256": "b2a9d0defe758a9ab4b3bbbb691cfc0c18050c684cd24854bd69d4359bd9127a"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-010/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "43a90e3ba5acef358873391c71796b6f4e87815f57ac94f1989dec3112d0de4c"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-011/technician-credentials.json",
+      "publishable": false,
+      "sha256": "37f13f3c7ce0df56a1507edbd6df2606762700bb1575dc3e85a3f3cec3a81c97"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-011/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "c33984d663f97344e38a57ee3eddb149b2d53cba2b6554aea8e8e3c8904cf006"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-012/technician-credentials.json",
+      "publishable": false,
+      "sha256": "485ee11aabda236b905b29aaeb32468a07cc83035c8ae7721a352b2961bd1386"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-012/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "ac3a29e51543205e60fb39f1605ef659c37701f8254bc64fd55182ecf75708ba"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-013/technician-credentials.json",
+      "publishable": false,
+      "sha256": "c0e43fd0b746b4737729f49627bda862d9dfbf266e66dd761a8bda1173b74564"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-013/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "7229d2078e36bf86fe29ed093b7a91660ca012a9b320d4156ad0dcc65db99e91"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-014/technician-credentials.json",
+      "publishable": false,
+      "sha256": "9465f15b79296693269be83a332c443cc7f5ba6cad0248ee00ee1979a2a09fe8"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-014/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "4c55026579604ca9863ab158348167cab8838fee99e3d2a8e13243cc6b31bb26"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-015/technician-credentials.json",
+      "publishable": false,
+      "sha256": "9f5d0a93e92d9dba7ae5c9e8f349663c858263249b73b961c7bcdae4a2cf4f4b"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-015/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "5464386369d13b2462ec9fec42f7f06f27428791436da7e6f5bcbf62bfb61fa5"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-016/technician-credentials.json",
+      "publishable": false,
+      "sha256": "90b14b3d47241f650c38b3994ba1602ed4f9a0586a4784f27e0f04f190be0d89"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-016/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "2d90d7545d49ecac934b0919f39e2d160ee3811fbb0438400a3116db7767457e"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-017/technician-credentials.json",
+      "publishable": false,
+      "sha256": "e6944928c8d5381d8b2195b803e1768baa492da89373589e99c524bf2cba1f79"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-017/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "3f613462b953946388f3d7eb724c0afbb10d81cc9839ecd49a50fd6f532d8bb6"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-018/technician-credentials.json",
+      "publishable": false,
+      "sha256": "8bbd70e1f87f797c67c678254ec2b1a5cea91c11135d51f4ac528582a3e5d4ed"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-018/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "43931321d040ccaeb9481ce5b9eff327261f2dfc3d35025360179ac220e0f078"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-019/technician-credentials.json",
+      "publishable": false,
+      "sha256": "f6571327be218636b3bf69c6beaae585d917ef20e12a36942a74e9e06ab28558"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-019/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "79a775bfa3b40eb453d533358b3b0775e6a28229a51daf9294608513bcd18817"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-020/technician-credentials.json",
+      "publishable": false,
+      "sha256": "7364c38a187b73936f8686a793cf5236196f58be97bc07213b77b62a9a810b01"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-020/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "a8c3730ebb5e87d521c52aaaa729294fabea18e981e93290f5a5e6cad9263019"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-021/technician-credentials.json",
+      "publishable": false,
+      "sha256": "268729409e81d72f6a8fdeedac118f30ddd001a427a1be5248370ba8aaa41bd3"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-021/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "86bb7177491efbe6c07ef4b2e479eb316950a6d702bf09d95d3dedae459fb515"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-022/technician-credentials.json",
+      "publishable": false,
+      "sha256": "a576323611a66e5008f6ab844de030fa6d4acb598ed04f8af8b1d8263895e8a4"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-022/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "2295034bbaeaa93228e3a3015fefda39f08e8fcbc4daf937009f6e60edd5367b"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-023/technician-credentials.json",
+      "publishable": false,
+      "sha256": "7a406fd686c43f084da20fc4c166ff3be412da17dc9fcb8b824f1991579ec711"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-023/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "cb11ec9b6e2c859c765bb6e9abee50159ec3510f7d070eb71168eb436cf87ae5"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-024/technician-credentials.json",
+      "publishable": false,
+      "sha256": "ffebb08c5e270c6b16c51d61de113af50fb6ec9f936c8a5e55ea9dcc9d51492d"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-024/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "d479850cfe19009148eba1e6e656746a7dad6494a50344358e056c456eb50478"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-025/technician-credentials.json",
+      "publishable": false,
+      "sha256": "d019c030af121dfbef88fb7be12522f1d4e02a96e72acb0b9f9ba458b689f57f"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-025/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "a1293286ca78a9213164cdca2b4856c6376795e7e18e4bf96e3fae12bf1c46e3"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-026/technician-credentials.json",
+      "publishable": false,
+      "sha256": "350c93a94a515e8d5cde30669d2e1eb7e5944e94b9fcc463318a6924a2c5b82a"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-026/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "29ed5df727d9e17847bdf2b4b5cc46f6f9d7c83fb344ea7abc76f353be444737"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-027/technician-credentials.json",
+      "publishable": false,
+      "sha256": "f679e385c152a06c01592e4222724da584d3505b8ac5048ecf32e8eb364bb254"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-027/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "c85f87f849d7c32155146be741790a809d269f6d913548f500dc1610bae1e68a"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-028/technician-credentials.json",
+      "publishable": false,
+      "sha256": "040b827fc6f5ee5a2af40874025cfa530502b22b0b9e5f480115bd7d67469e1a"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-028/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "52f2eec9e386abe1d4c2bf7200e2feb6e2e050344624cc2c7c4970f5d238f9b4"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-029/technician-credentials.json",
+      "publishable": false,
+      "sha256": "605a6f6a7c947c0d587f40a05f5a07802a8cefbc60d697b32f6c14cec6a36c11"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-029/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "d35aca53c3cd238fecd7c8150c5ee2a12d610e406c9c8190c6e2dd725e1d2c9a"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-030/technician-credentials.json",
+      "publishable": false,
+      "sha256": "675e3394f9ed67a38d843808e939addddec978a84ca38cbe683cdf4446f9a883"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-030/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "34a61d06beacf40df8ca5b9be1afbffee0b55260a00419a639f7cbcad097a74d"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-031/technician-credentials.json",
+      "publishable": false,
+      "sha256": "02623aba00a96e73558f46c42d3d9d8ad60d7c86c954100c2bfd74eaf64f6306"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-031/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "d2082fe108ae499907149e527e55cf18e1b016d449dfe7ac0a4443bd29c0e5b6"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-032/technician-credentials.json",
+      "publishable": false,
+      "sha256": "17451e3c908eef526e9e01f4c1ef905a44eb12090c3bd69a6b3acec5c99cdd2d"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-032/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "4273b21956b52ab9f42c17ab1890a16db71623e92177f34a4a587089815f2eda"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-033/technician-credentials.json",
+      "publishable": false,
+      "sha256": "5c42267a24f1d2f24e834ac8305e4fed63c5d6e9411908a73cd3d1734389ba89"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-033/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "b13716755d8afaa35e14e7e56adb2cbfdfe0e68b8837071d2f261b18a8454653"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-034/technician-credentials.json",
+      "publishable": false,
+      "sha256": "c35c287acd077b53829a960147c81b6d259a520179dfde2a8caad06c5f9fbb70"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-034/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "a0a9d0e629b0e2414fc349917946a9372563b3d1ec77275aaaeeb1e7b864a286"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-035/technician-credentials.json",
+      "publishable": false,
+      "sha256": "415410d6f6b05066d58b706e51e78c2b24d09ee44577b7a765b2aa0d0fe0e4c0"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-035/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "0ad1215c7a0edf30a23ee1558d8d272cb8609762155309b00768bc855dd9df85"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-036/technician-credentials.json",
+      "publishable": false,
+      "sha256": "2e39566c047b7d3181b8fa2fbd6482069d042ddd8d967a063f9d007816f84ac2"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-036/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "5373c3625646d91266ec1976305eec574040b14389e82dd8733e3c0801dc43c1"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-037/technician-credentials.json",
+      "publishable": false,
+      "sha256": "3028ec3dd0035b2613f4f47a86d56f965b6bc442481c713572d35cff8c7ff336"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-037/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "b8961b4a4b4e7fb5b673179a80c4257d745c6c47bcffe3e6de7a010d0e9bdb3f"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-038/technician-credentials.json",
+      "publishable": false,
+      "sha256": "3abf259b6afe443b25fef863c98208649a0224f3143ff9005817fb4c83093d02"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-038/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "e1af1b14679d8336f73b8de4cf336bb7c53aa1ac94c61d1c308f9cd8dfaffadd"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-039/technician-credentials.json",
+      "publishable": false,
+      "sha256": "e644e5231843f01148e58cc12f3958c33027b8f97fab1bdfb8405573f0711575"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-039/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "7291e3bf8d07b952d7fcaec87b5f8c5e48494b18ae56f382d759de94b1de89f7"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-040/technician-credentials.json",
+      "publishable": false,
+      "sha256": "a73b5572e52a45c8055931848286fa3260defcfc2621baec4e7a220d52f654ba"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-040/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "7e006d9945b1a9df3243f4486abb16f44149a5e00456bed3a1287d039ddaed7a"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-041/technician-credentials.json",
+      "publishable": false,
+      "sha256": "acac2f9a7e2c10e13ea9e3e8a6ad69ffd0ec7142f83624153229efb084b402cf"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-041/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "cdfdda71d29af7a529b768d89a8ca54259120ca6ca88f6f4e408e3e5b5917a6d"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-042/technician-credentials.json",
+      "publishable": false,
+      "sha256": "2a7a7d4d5819a839eac6295ece4524334eea53adece8a6a0a33cad6e288ebf87"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-042/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "0920144f412adefea8498cdc55a3862185fb6f6e1351aa5b7b524e0bf91848f6"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-043/technician-credentials.json",
+      "publishable": false,
+      "sha256": "7cc95f0a79b7c43f25114cbd864a2b50082373fe4106ae1f0bb91c9af36cc0f6"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-043/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "cb7b043728f5a7b00f65c22d30ad1df0d07260c42a0fe75884da957acc129cb3"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-044/technician-credentials.json",
+      "publishable": false,
+      "sha256": "4648e5a4be92bd917a421f9192d400e0145a1f720443cf982951980c8b06646c"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-044/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "37ece11204b70a8360f32dd6d0f3b076c9d06326a2f8b2251c01ba351b721393"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-045/technician-credentials.json",
+      "publishable": false,
+      "sha256": "42032b717ca7dadfa055408c4b1cc626bd5295c3eb78f9cfcbc822f8872070d2"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-045/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "d2d011531799d640f53f047729afaa45383b604e36c1238572e3752630f7b412"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-046/technician-credentials.json",
+      "publishable": false,
+      "sha256": "a1ef26f03de622dfd7a58fe64950b1fd5dfd53c6ab3eaf4e15b4daab3dd0187f"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-046/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "7a62cc1309d69f9bdff0fe5b2afae8a6f754ebc8db92a0494bdbf77ae2c8ba54"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-047/technician-credentials.json",
+      "publishable": false,
+      "sha256": "5251689bfe08504e5a93a1cd06ce282183d1a4dbf189d84e67beeb5fc169ee6f"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-047/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "c17e535a6d11789fa6893acd612ffbb23a93be9de5baf096c934e0a7ee4509d2"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-048/technician-credentials.json",
+      "publishable": false,
+      "sha256": "f96c4c81934c0c57074e4dfd703fb863c86870b2ce2c52c691025fd33c97c17f"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-048/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "8704d39878afef1a3b26707a5d983abd252950abeb2378789cd085b357dbbaa4"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-049/technician-credentials.json",
+      "publishable": false,
+      "sha256": "e5fad4ab2ef8b6854b7499c7c41916b39a46d268ba9771a4fcd3cebe9b6fdbcb"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-049/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "8d4dcd204400af29def45c0eae264029f82128058fc0823d7630afb80059850c"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-050/technician-credentials.json",
+      "publishable": false,
+      "sha256": "bf8268f78ce1360c97773cd03b5d2ee0cc90802cfa2df42e7df9a986610fb89e"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-050/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "e42fcf324e94f99f6090b57f0e3969f78b354799496281c858393c01bc39bcda"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-051/technician-credentials.json",
+      "publishable": false,
+      "sha256": "7631f5a301e60091a5c9f779b8c20bf0fd61164d072d0206404c1e8cb42e55d0"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-051/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "a42c7bd343fecd55818da5aa928deb17d91b431c5e98b6aacf1c565c36ef34b2"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-052/technician-credentials.json",
+      "publishable": false,
+      "sha256": "2e4069805c0f30e6df330456e04254204de4c7f81a250fc233be0935f8f1e1fa"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-052/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "c131ef9bbf8ec6a7ef208576a96e2a6ad9e00268289f075e4fcbff9ad36b902e"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-053/technician-credentials.json",
+      "publishable": false,
+      "sha256": "7a2b8f6baf1dd254f4c26f1e595db8476e39162c1fa5f04f7849310b168dc486"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-053/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "41244f3938ad4cd86958411a142b65824f57eb9ca0772d72125d65ef9b9d52ed"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-054/technician-credentials.json",
+      "publishable": false,
+      "sha256": "2bd3d70788f0d888feac2ac843332842ce2d2c80fe4abd6ddbbf7d5fd64656de"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-054/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "863a433177f4f593a732a40a0aadf688ad74939c88179a8f23d5629cfdab4126"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-055/technician-credentials.json",
+      "publishable": false,
+      "sha256": "9a5ad5cfcbfe1cf829137152379c1263ffd3f0dc0a8965e9b2ea8fd3d8f5250d"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-055/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "5ccbcc9c25cbbf667d3b26d66781b7ab9dec15afdcbc0a665185b0b456ae6716"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-056/technician-credentials.json",
+      "publishable": false,
+      "sha256": "0548ba8d777f8e5c774ca062d12abbbf733a87bf4a8105d7d9c3bd0f9c94c5dd"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-056/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "8176a448ce60c4a78979f5c5ba3b852ea26bf281c4323988b7a2bd9437e66074"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-057/technician-credentials.json",
+      "publishable": false,
+      "sha256": "ff537b46a3ee2e477cedc001a37b96c19eeab3a55cba007d8033afeba789fe6a"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-057/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "4261d40951de6e88b7e7cd7ad0707041b2c88d4d95f2883ec9b97f8bad51c48f"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-058/technician-credentials.json",
+      "publishable": false,
+      "sha256": "b63059f1c2aa0f320ad1f2f7a14e4a2824dbe9eeef65e695584b8370fced4910"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-058/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "8ed8215be4afcb33a1c9aa25f4e586dd5ddf729caa5cff20383847e576caeec6"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-059/technician-credentials.json",
+      "publishable": false,
+      "sha256": "30937a3fe7fac1e3adac52ff47cc241a0ffda574ad41dfa497d0a651c005f058"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-059/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "92d5cb59a047e09c700a2547da47505856d76f7274cf806e911b4d3eb58af5e4"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-060/technician-credentials.json",
+      "publishable": false,
+      "sha256": "39ca8e32482e685523c90f1505a673c4f4306eaa5cc99988013ce042ea86e174"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-060/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "d43a675b4c4b02528c84116a285b81c013be48cfbec70b312f998d53434722af"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-061/technician-credentials.json",
+      "publishable": false,
+      "sha256": "14b5a1efa2f3016ea654a34c43900d42337b1c4b746bf824a85714536b9a5dd8"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-061/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "b1108b9cd9457363076bc57c95d019e1e436347ac6dfab64ee6e55ebbe82d887"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-062/technician-credentials.json",
+      "publishable": false,
+      "sha256": "53a62c795d88d7b7a7b5eef27ef7a73323329d66d60251a65edd34f23dcc44d5"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-062/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "43ad1ff1d1bf3fb6c55c9059acddf5b219f2d6ed1ac8a79d6c2776ba28699909"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-063/technician-credentials.json",
+      "publishable": false,
+      "sha256": "c48ddf314a535278834d29532222232652a1053ce41a0ca9fb83c951c188a6ec"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-063/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "3a9c646041c053325a3726904498c6a1b7673d91ce20e56f47f20e4127bb16b5"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-064/technician-credentials.json",
+      "publishable": false,
+      "sha256": "1d299107ab3f669e6382e0a484875611269717dc515d3362b285376771635be8"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-064/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "8a697433da1f62e50a6023e36fc440ae00f7f2876f0dd724a66c6f3ec3dce907"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-065/technician-credentials.json",
+      "publishable": false,
+      "sha256": "a35f36f8305690672fe4cc1a0e377913c51b6d0a4323a5b2a0d088f1953d36d5"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-065/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "ebd5fda7141b7ae49399347b31bf7b8a5ec8826b8d97bc71b1f3793488d13758"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-066/technician-credentials.json",
+      "publishable": false,
+      "sha256": "21e9ce62bfdbeea5cf7b3e19540db887ee162d4dcf46796361c78c6935830133"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-066/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "3831766ce480e6ae609ad4f1c1d8943e1eedab5d13d1d3976b2a5d85cc038bb3"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-067/technician-credentials.json",
+      "publishable": false,
+      "sha256": "f3a2b4adc27cd19b6af7706c1046de22313fd2eb4a34081268933161da04d88d"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-067/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "901bf21100e84d841c0f0bc12a82d3afa8879bafec49060b9edab8de14c2d047"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-068/technician-credentials.json",
+      "publishable": false,
+      "sha256": "98e40d4cdf1c2afc387b3023c3728028ae792d50bbfbb331848e7bddf5c86adb"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-068/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "10fa5e02008d9278652d2274dca6a1635ad99c374aa5e83f3d4587cc05ffc835"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-069/technician-credentials.json",
+      "publishable": false,
+      "sha256": "44b8110ee2d81b2d2bec3c3b507c66ee4e01e209d1ae71ecec06eaf509ade557"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-069/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "3578adc08a416a175c60edf2293be3f98c6247d3363b0c5506925b42b9dc448d"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-070/technician-credentials.json",
+      "publishable": false,
+      "sha256": "b759a5a3057b1e9aafa335e81094dad515a91a119b946239ec17930221521ff4"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-070/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "33f8208ae274ed57930dc368790389daeba3119a2429220616e127f5349397fd"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-071/technician-credentials.json",
+      "publishable": false,
+      "sha256": "bd4c83fe070003b08e7fd27bb57598d91773d093fd164573111c65e19eaa1362"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-071/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "36bc766645d0f75b17cd38f6931c1bc0d02769cd9e391bd8fa6daae6c187e8d3"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-072/technician-credentials.json",
+      "publishable": false,
+      "sha256": "a1ff1430fad0efb841de938c44812c72225b1d46358969ebd541750649eec4fa"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-072/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "9135de733307b75dd41905f1519f933d64ba9497ebb0c28705ec7d137a5eda3d"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-073/technician-credentials.json",
+      "publishable": false,
+      "sha256": "06f843cdf3f60bd744b8fbf55c7f884dec191cc3ccae412489772980cfe76623"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-073/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "fe388ec5f4f48d411c2ae943c4bcbf6859e27b7c9685e68248b3d1c1b86aa225"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-074/technician-credentials.json",
+      "publishable": false,
+      "sha256": "ff0cb19d96d273c0d3ef61fd8d8feb773dcc6ef5c771ec087a58c802e5f34ea4"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-074/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "44add118d55b2e7c5f5636629d8a14619ceb971039e958d836e70c821540988c"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-075/technician-credentials.json",
+      "publishable": false,
+      "sha256": "fcb529159c6aa4476e562d35f26c1063770f8aeaa0d04c31afec515bce564f6e"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-075/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "d2718560de5526bd9ba34299a3d950b27accfcf4123b71ec9b78342fb34e655e"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-076/technician-credentials.json",
+      "publishable": false,
+      "sha256": "95f783d45f0c8527af0e3624de925b3308acecec5a1c96205e02edf4814b2bc7"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-076/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "a9bef9213a5404796fcd3c54a0ff89bcfe1c9ab6f16b76849de7ed152cbf4cb9"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-077/technician-credentials.json",
+      "publishable": false,
+      "sha256": "4f01b69f2100db873a5d1da8eeb5a207a00bc59e669a17e17d4ae81711a29226"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-077/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "85fd4d945f78cb44e652fe9cbb2ce40b39a2b0f9e645c4497a42bc4c11b62080"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-078/technician-credentials.json",
+      "publishable": false,
+      "sha256": "b88683c7ed72babfa4640ac4cbb978e248a418692e3c3ec3ab56a8985205e298"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-078/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "1d6543e690e3e0c053555032e6f3f456cc61dc9eed1566c5992004711f93ac92"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-079/technician-credentials.json",
+      "publishable": false,
+      "sha256": "7ab38fe10495652a87922704300bb81993c0b581dd5581af399d06f4eaf1a8a7"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-079/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "766714b95dbec671492b7e2fb8a857f8a3f932c84c13b911a67cc7fdeadea3d6"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-080/technician-credentials.json",
+      "publishable": false,
+      "sha256": "8a42967a49039c37569ce07bc6e796763c9c1e50e4d381081904da917fabe0bd"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-080/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "d613fb635031ad2a53c327fc0e1d87e11cd11590c4042031e35f22634943f602"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-081/technician-credentials.json",
+      "publishable": false,
+      "sha256": "98cc7da6c26d5ac1bbdf6984b1acfa876a1977389fa72eb865e920ef0a652d90"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-081/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "6eb87db12028077e403c48466aeb7bf5f79f9613889173718f8ab6720a883906"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-082/technician-credentials.json",
+      "publishable": false,
+      "sha256": "22375b7cf1fb724eb052148dff046af5d9640fd382b02f66aec8ce11a2cabbc4"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-082/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "3e305e51cffcd2cdc59db540d5b01fc85f8a71cf087cb1490a12162bdd6cb794"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-083/technician-credentials.json",
+      "publishable": false,
+      "sha256": "fa0e0eab1991478c6b4e6cfbccbf2915d20c75182e0476a5b8aef475a00f1530"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-083/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "6cb941cd7f87c51f89f63d499387f1fa8e332a23e5c2f88667c47837d2cb849c"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-084/technician-credentials.json",
+      "publishable": false,
+      "sha256": "fe2421e3bfcd5ac6c17d4b3b47d84c4a54e6907405a8ed21b6f9411a522592a9"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-084/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "0b7518c58af0644ff27c61b120a577d0c00365a4f26210eb26d9e2f263370e3d"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-085/technician-credentials.json",
+      "publishable": false,
+      "sha256": "b916b6fcbab221558e55da449daa63837d2c56d2482fc6a33c6b3ba0b28b0534"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-085/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "675f69a4d39a683c3bfc393c393b37590134e9f02a06a741ef00d2741b7a559f"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-086/technician-credentials.json",
+      "publishable": false,
+      "sha256": "aba15d013cb0ea97e98fdb28648a34725efac4871664ab60df97a50212e68a89"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-086/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "5936f1f1cce70306d1c4312aabe8472740f1b2c992e6263a3bfe174694d3bba8"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-087/technician-credentials.json",
+      "publishable": false,
+      "sha256": "5357394cd1d2332f57aeac17b238eb9b55105fd5149e44ad6fcaf06acd39268e"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-087/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "259a5a86acfde06901c5dcd6fae360031760853990dbdb35b455682a73cc87ad"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-088/technician-credentials.json",
+      "publishable": false,
+      "sha256": "68ee178b35a95ffcafe72250ee894079d5d66af52d0fd84c1f5f0c075c5e48fd"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-088/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "934fe166013530681f632f596ff029cf7c440341cce4a9d843ba2ad456e73a6e"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-089/technician-credentials.json",
+      "publishable": false,
+      "sha256": "9f1819663d2afabf937a58921add77552f963203cd07cc68d55d6cfec2ae1662"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-089/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "161bf7f620861bf8995a881bdaaade2e8ef1a9757dce2faf88567c7c66b981d2"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-090/technician-credentials.json",
+      "publishable": false,
+      "sha256": "ea551cf8caf7d34f87402f007d925a56eecec02a3a4e87466ce7ecdb391f4d9b"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-090/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "887976246ff80956991a42e5351bc8da8dd29f12d6d56e81097b478c25b41e4e"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-091/technician-credentials.json",
+      "publishable": false,
+      "sha256": "0fe7b4ce5d8de8518318714f69d3f4523cbf8446ed72a3d6cf5e1db8458e0f7b"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-091/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "04b406ec3fa82468deb6d252d2b5a6370d812467590123125d5b62464cd8cede"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-092/technician-credentials.json",
+      "publishable": false,
+      "sha256": "835427129637b4c5b5ae83c842039a7ba39252ac606ee74dddf3a62a01c74e87"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-092/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "d081f146c270f40ff83ddf2656aaaad52ed7de7fccdfa97c2c4c60c32cd565fa"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-093/technician-credentials.json",
+      "publishable": false,
+      "sha256": "916dda36bb2eae3e7badc4925a1927853c36c3f8e7b59d37151c48b1b1504178"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-093/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "a0233352bffaebf4bd09870b93bfedeea580ee447281c97619d544988ec10618"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-094/technician-credentials.json",
+      "publishable": false,
+      "sha256": "b56c793d96ccf8bc415d84cca9908454d83dfdb250480576def6a841a27f5b69"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-094/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "61854f31e14fcd411b233a1a432b4e52ff9ba7e3d719498290ce789c8fb161dc"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-095/technician-credentials.json",
+      "publishable": false,
+      "sha256": "a183658d4d013dd1e02ed6f83e0528879d763cda1b58996298636fd90f045da8"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-095/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "ffc4a391ebb4e324c2e8e6b227a775b5efb5b308395b565bef0340a650be6f57"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-096/technician-credentials.json",
+      "publishable": false,
+      "sha256": "1a78c72252d937651922fd5818d1396395d4e90eca37853927b13eba95826a67"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-096/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "e2eaaadaa3c1d366d8baa10b5c4a637e870aad9faed4f08e4c3e211ffe567c03"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-097/technician-credentials.json",
+      "publishable": false,
+      "sha256": "e24bdd13feb10bc80501f48ecd005b3763944ab4fe6dd7eb90e790d77b717e42"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-097/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "db84b2ba9aeff3f2a618744c83cae707c9ac400bfa3ce53b97a4e62c07bec343"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-098/technician-credentials.json",
+      "publishable": false,
+      "sha256": "bc6836f7ffd523431fe572720fe3a44483966de0ce2c2b6731c0dc177a8267f6"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-098/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "c9b9223424939de95ccb690bb71d19fd23d3dd6466460dcf956ef02c07038dc6"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-099/technician-credentials.json",
+      "publishable": false,
+      "sha256": "04aea561a05e3b7b0421b7c3b887b77778cde26ef5574474aeead9dba5f24beb"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-099/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "c204f1e299aed0046c386de0f9d6dcd2bfa5d0b46e7a3bcfd6904f1edae5b017"
+    },
+    {
+      "bytes": 101,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-100/technician-credentials.json",
+      "publishable": false,
+      "sha256": "e374b095c62b0241144ed2ffa1a0630c8b253b163841e13f9f54e65e383a509f"
+    },
+    {
+      "bytes": 69,
+      "content_preserved_by_hash_only": true,
+      "mode": "0644",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-100/technician-session-bundle.json",
+      "publishable": false,
+      "sha256": "18df10eae2f830f2f72aafd1c5311515ec576533cdecc6d2f5024194a71f3990"
+    }
+  ],
+  "identity_invalidation": "VERIFIED",
+  "publishable": false,
+  "repository_head": "d65adf1e1429f1f18e2ca418a713e5506ce541e6",
+  "schema": "twelvehats.evidence-quarantine/v1",
+  "session_revocation": "VERIFIED",
+  "status": "QUARANTINED"
+}

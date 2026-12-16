@@ -17,7 +17,7 @@ from typing import Any, Iterable
 
 
 FORBIDDEN_FILENAME = re.compile(
-    r"(?:^|[-_.])(?:credentials?|passwords?|secrets?|access[-_]?tokens?|"
+    r"(?:^|[-_.])(?:credentials?|passwords?|secrets?|tokens?|access[-_]?tokens?|"
     r"refresh[-_]?tokens?|session[-_]?bundles?)(?:$|[-_.])",
     re.IGNORECASE,
 )
@@ -41,6 +41,18 @@ SAFE_METADATA_KEYS = {
     "token_issued",
     "token_required_for_live_acceptance",
     "credential_custody",
+    "credential_usability",
+    "identity_invalidation",
+    "session_revocation",
+    "environment_teardown",
+    "secret_custody_check",
+    "client_credential_read",
+    "credential_storage",
+    "linux_credential_storage",
+    "macos_credential_storage",
+    "linux_password_store",
+    "linux_password_store_basic",
+    "credential_storage_flag",
 }
 
 

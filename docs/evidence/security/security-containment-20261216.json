@@ -1,0 +1,72 @@
+{
+  "schema": "twelvehats.security-containment/v1",
+  "status": "CONTAINED",
+  "reviewed_candidate_sha": "d65adf1e1429f1f18e2ca418a713e5506ce541e6",
+  "affected_application_sha": "49f4936dae84c00efec903d29d7282ab6f496243",
+  "quarantine_manifest": {
+    "path": "docs/evidence/security/quarantine-20261216-49f4936d.json",
+    "sha256": "8cba99fb189181b7fefdff363fe31ff82182e60423b3def49c317b875c22fa7b",
+    "mode": "0600",
+    "content": "hash-only"
+  },
+  "legacy_tracked_batch": {
+    "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+    "custody_files_quarantined": 100,
+    "session_material_files_quarantined": 100,
+    "unique_identity_hashes": 100,
+    "active_identity_matches_in_running_acceptance_databases": 0,
+    "total_identity_matches_in_running_acceptance_databases": 0,
+    "databases_checked": 4,
+    "quarantine_manifest": {
+      "path": "docs/evidence/security/quarantine-legacy-tracked-20261216.json",
+      "sha256": "2166a181bc5513962a923214e44f333951e60ab48e3b2a6fdf7eacd541c18b92",
+      "mode": "0600",
+      "content": "hash-only"
+    },
+    "release_evidence_treatment": "removed_from_tracked_evidence_after_hashing"
+  },
+  "originating_environments": [
+    {
+      "environment_id": "acp_application_acceptance_64836",
+      "purpose": "exact-head Golden Workflow campaign",
+      "candidate_sha": "49f4936dae84c00efec903d29d7282ab6f496243",
+      "completed_scenarios_before_containment": 13,
+      "custody_artifact_pairs_quarantined": 13,
+      "session_artifact_pairs_quarantined": 13,
+      "runtime_frontend_port": 51618,
+      "surviving_processes": 0,
+      "surviving_containers": 0,
+      "surviving_volumes": 0,
+      "surviving_networks": 0,
+      "bound_runtime_ports": 0,
+      "runtime_custody_worktree": "absent",
+      "credential_usability": "VERIFIED_UNREACHABLE_AFTER_ISOLATED_TEARDOWN"
+    },
+    {
+      "environment_id": "acp_application_acceptance_53642",
+      "purpose": "retained protected smoke acceptance runtime",
+      "candidate_sha": "49f4936dae84c00efec903d29d7282ab6f496243",
+      "company_id": "hash-only:9b7d89972bafb9bfca68027e4beb528e",
+      "users_contained": 4,
+      "memberships_revoked": 4,
+      "identity_version_counters_invalidated": 4,
+      "sessions_revoked": 12,
+      "post_containment_active_memberships": 0,
+      "post_containment_active_sessions": 0,
+      "post_containment_valid_refresh_tokens": 0,
+      "post_containment_login_http_status": 401,
+      "runtime_state": "isolated_retained_for_review",
+      "credential_usability": "VERIFIED_DENIED_BY_LOCK_MEMBERSHIP_REVOCATION_AND_SESSION_REVOCATION"
+    }
+  ],
+  "security_controls": {
+    "passwords_or_tokens_recorded": false,
+    "production_credentials_rotated": false,
+    "unrelated_environments_terminated": false,
+    "git_history_rewritten": false,
+    "future_release_evidence_guard": "FAIL_CLOSED",
+    "guard_test_result": "4_passed",
+    "application_service_containment": "PASS",
+    "laptop_reviewer_independent_review_required": true
+  }
+}
