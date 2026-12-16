@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Fragment, useEffect, useRef, useState, type FormEvent } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 import { Bot, ChevronDown, ShieldCheck, Sparkles } from "lucide-react";
 
@@ -174,13 +174,24 @@ function Answer({ result }: { result: LiaResponse }) {
       {result.navigation.length ? (
         <div className="flex flex-wrap gap-2">
           {result.navigation.map((item) => (
-            <Button
-              variant="secondary"
-              key={item.internal_path}
-              onClick={() => navigate(item.internal_path)}
-            >
-              {item.label}
-            </Button>
+            <Fragment key={`${item.label}:${item.internal_path}`}>
+              <Button
+                variant="secondary"
+                disabled={item.available === false || !item.internal_path}
+                onClick={() => {
+                  if (item.available !== false && item.internal_path) {
+                    navigate(item.internal_path);
+                  }
+                }}
+              >
+                {item.label}
+              </Button>
+              {item.available === false && item.unavailable_reason ? (
+                <span className="self-center text-sm text-content-muted">
+                  {item.unavailable_reason}
+                </span>
+              ) : null}
+            </Fragment>
           ))}
         </div>
       ) : null}
