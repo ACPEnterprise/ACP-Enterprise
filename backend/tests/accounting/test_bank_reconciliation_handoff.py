@@ -6,7 +6,11 @@ from uuid import uuid4
 
 import pytest
 from app.accounting.banking import BankAuthorityService
-from app.accounting.errors import AccountingConflict, AccountingNotFound
+from app.accounting.errors import (
+    AccountingConflict,
+    AccountingNotFound,
+    AccountingValidation,
+)
 from app.main import app
 from fastapi.testclient import TestClient
 
@@ -41,7 +45,9 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
     actor = context()
     account_id = uuid4()
     session = SimpleNamespace(
-        scalar=AsyncMock(side_effect=[SimpleNamespace(id=account_id), 0, None]),
+        scalar=AsyncMock(
+            side_effect=[SimpleNamespace(id=account_id, currency="USD"), 0, None]
+        ),
         flush=AsyncMock(),
         add=Mock(),
     )
@@ -58,12 +64,37 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
         outstanding_total=Decimal(0),
         cleared_transaction_ids=(),
         outstanding_items=[],
-        source_evidence={"source_digest": "a" * 64},
+        source_evidence={"source_digest": "a" * 64, "currency": "USD"},
     )
     assert row.preparer_user_id == actor.user.id
     assert row.preparer_membership_id == actor.membership.id
     assert row.status == "ready_to_submit"
     assert row.version == 1
+
+
+@pytest.mark.asyncio
+async def test_prepare_rejects_statement_currency_mismatch() -> None:
+    actor = context()
+    account_id = uuid4()
+    session = SimpleNamespace(
+        scalar=AsyncMock(return_value=SimpleNamespace(id=account_id, currency="USD"))
+    )
+    with pytest.raises(AccountingValidation, match="Statement currency must match"):
+        await BankAuthorityService().prepare_reconciliation(
+            session,  # type: ignore[arg-type]
+            context=actor,  # type: ignore[arg-type]
+            bank_account_id=account_id,
+            statement_identity="foreign-statement",
+            period_start=date(2026, 9, 1),
+            period_end=date(2026, 9, 30),
+            ending_balance=Decimal("100.00"),
+            book_balance=Decimal("100.00"),
+            cleared_total=Decimal(0),
+            outstanding_total=Decimal(0),
+            cleared_transaction_ids=(),
+            outstanding_items=[],
+            source_evidence={"source_digest": "a" * 64, "currency": "EUR"},
+        )
 
 
 @pytest.mark.asyncio

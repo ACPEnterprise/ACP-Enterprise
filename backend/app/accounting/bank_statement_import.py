@@ -44,6 +44,17 @@ def _kind(description: str) -> str:
     return "other"
 
 
+def _currency(value: str | None) -> str:
+    currency = (value or "USD").strip().upper()
+    if not re.fullmatch(r"[A-Z]{3}", currency):
+        raise AccountingValidation("statement_currency_invalid")
+    return currency
+
+
+def _canonical_amount(value: Decimal) -> str:
+    return format(value.normalize(), "f")
+
+
 def _transaction(
     *,
     identity: str,
@@ -51,12 +62,20 @@ def _transaction(
     amount: Decimal,
     description: str,
     memo: str | None,
+    currency: str,
     acquired_at: datetime,
 ) -> BankTransactionIngest:
     if amount == 0:
         raise AccountingValidation("statement_zero_amount_invalid")
     canonical = "|".join(
-        (identity, posted.isoformat(), str(amount), description, memo or "")
+        (
+            identity,
+            posted.isoformat(),
+            _canonical_amount(amount),
+            currency,
+            description,
+            memo or "",
+        )
     )
     return BankTransactionIngest(
         source_system="chase_statement",
@@ -67,7 +86,7 @@ def _transaction(
         source_as_of=acquired_at,
         posted_date=posted,
         amount=abs(amount),
-        currency="USD",
+        currency=currency,
         direction="inflow" if amount > 0 else "outflow",
         kind=_kind(description),
         description=description[:500],
@@ -84,6 +103,7 @@ def _csv_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionInges
     date_key = fields.get("posting date") or fields.get("date")
     description_key = fields.get("description") or fields.get("memo")
     amount_key = fields.get("amount")
+    currency_key = fields.get("currency") or fields.get("currency code")
     if not date_key or not description_key or not amount_key:
         raise AccountingValidation("statement_columns_unsupported")
     result = []
@@ -94,6 +114,12 @@ def _csv_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionInges
         except (KeyError, AttributeError, InvalidOperation) as error:
             raise AccountingValidation(f"statement_row_invalid:{index}") from error
         description = row[description_key].strip()
+        try:
+            currency = _currency(row.get(currency_key) if currency_key else None)
+        except (AttributeError, AccountingValidation) as error:
+            raise AccountingValidation(
+                f"statement_row_currency_invalid:{index}"
+            ) from error
         raw_identity = (
             row.get(fields.get("transaction id", ""))
             or row.get(fields.get("reference", ""))
@@ -102,7 +128,14 @@ def _csv_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionInges
         identity = (
             raw_identity
             or hashlib.sha256(
-                "|".join((posted.isoformat(), str(amount), description)).encode()
+                "|".join(
+                    (
+                        posted.isoformat(),
+                        _canonical_amount(amount),
+                        currency,
+                        description,
+                    )
+                ).encode()
             ).hexdigest()
         )
         memo = (
@@ -115,6 +148,7 @@ def _csv_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionInges
                 amount=amount,
                 description=description,
                 memo=memo,
+                currency=currency,
                 acquired_at=acquired_at,
             )
         )
@@ -127,41 +161,55 @@ def _ofx_value(block: str, tag: str) -> str | None:
 
 
 def _ofx_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionIngest, ...]:
-    blocks = re.findall(
-        r"<STMTTRN>(.*?)(?:</STMTTRN>|(?=<STMTTRN>)|$)",
+    statement_sections = re.findall(
+        r"<STMTRS>(.*?)</STMTRS>",
         content,
         flags=re.IGNORECASE | re.DOTALL,
     )
+    sections = statement_sections or [content]
     result = []
-    for index, block in enumerate(blocks, start=1):
-        posted_raw, amount_raw, identity = (
-            _ofx_value(block, "DTPOSTED"),
-            _ofx_value(block, "TRNAMT"),
-            _ofx_value(block, "FITID"),
+    row_index = 0
+    for section in sections:
+        currency_raw = _ofx_value(section, "CURDEF")
+        if len(sections) > 1 and currency_raw is None:
+            raise AccountingValidation("statement_ofx_currency_missing")
+        currency = _currency(currency_raw)
+        blocks = re.findall(
+            r"<STMTTRN>(.*?)(?:</STMTTRN>|(?=<STMTTRN>)|$)",
+            section,
+            flags=re.IGNORECASE | re.DOTALL,
         )
-        description = (
-            _ofx_value(block, "NAME")
-            or _ofx_value(block, "MEMO")
-            or "Statement transaction"
-        )
-        if not posted_raw or not amount_raw or not identity:
-            raise AccountingValidation(f"statement_ofx_row_invalid:{index}")
-        try:
-            amount = Decimal(amount_raw)
-        except InvalidOperation as error:
-            raise AccountingValidation(
-                f"statement_ofx_amount_invalid:{index}"
-            ) from error
-        result.append(
-            _transaction(
-                identity=identity,
-                posted=_date(posted_raw[:8]),
-                amount=amount,
-                description=description,
-                memo=_ofx_value(block, "MEMO"),
-                acquired_at=acquired_at,
+        for block in blocks:
+            row_index += 1
+            posted_raw, amount_raw, identity = (
+                _ofx_value(block, "DTPOSTED"),
+                _ofx_value(block, "TRNAMT"),
+                _ofx_value(block, "FITID"),
             )
-        )
+            description = (
+                _ofx_value(block, "NAME")
+                or _ofx_value(block, "MEMO")
+                or "Statement transaction"
+            )
+            if not posted_raw or not amount_raw or not identity:
+                raise AccountingValidation(f"statement_ofx_row_invalid:{row_index}")
+            try:
+                amount = Decimal(amount_raw)
+            except InvalidOperation as error:
+                raise AccountingValidation(
+                    f"statement_ofx_amount_invalid:{row_index}"
+                ) from error
+            result.append(
+                _transaction(
+                    identity=identity,
+                    posted=_date(posted_raw[:8]),
+                    amount=amount,
+                    description=description,
+                    memo=_ofx_value(block, "MEMO"),
+                    currency=currency,
+                    acquired_at=acquired_at,
+                )
+            )
     return tuple(result)
 
 

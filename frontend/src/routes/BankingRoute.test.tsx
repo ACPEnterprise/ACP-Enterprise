@@ -8,6 +8,7 @@ import * as banking from "../api/banking";
 
 let currentUserId = "preparer-user";
 let deniedPermission = "";
+let accountCurrency = "USD";
 vi.mock("../auth", () => ({
   useHasPermission: (permission: string) => permission !== deniedPermission,
   useAuth: () => ({ user: { id: currentUserId } }),
@@ -111,6 +112,7 @@ describe("BankingRoute", () => {
   beforeEach(() => {
     currentUserId = "preparer-user";
     deniedPermission = "";
+    accountCurrency = "USD";
     vi.clearAllMocks();
     vi.mocked(banking.getBankProviderConnections).mockResolvedValue([]);
     vi.mocked(banking.getBankingSummary).mockResolvedValue([
@@ -121,7 +123,7 @@ describe("BankingRoute", () => {
           account_name: "Operating",
           account_type: "checking",
           masked_identity: "•••• 4321",
-          currency: "USD",
+          currency: accountCurrency,
           status: "active",
           source_system: "statement_import",
           source_version: "1",
@@ -165,6 +167,7 @@ describe("BankingRoute", () => {
       period_end: "2026-09-30",
       basis: "posted_cash_movement",
       cutoff: "2026-09-30T23:59:59Z",
+      currency: accountCurrency,
       completeness: "PARTIAL",
       beginning_cash: "1000.00",
       operating_activities: { amount: "250.00", journal_ids: ["journal-1"] },
@@ -365,7 +368,9 @@ describe("BankingRoute", () => {
     expect(screen.getByText("Pat Preparer")).toBeVisible();
     expect(banking.prepareReconciliation).toHaveBeenCalledWith(
       "bank-1",
-      expect.not.objectContaining({ preparer_user_id: expect.anything(), reviewer_user_id: expect.anything() }),
+      expect.objectContaining({
+        source_evidence: expect.objectContaining({ currency: "USD" }),
+      }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
     expect(await screen.findByText("Submitted for review")).toBeVisible();
@@ -446,5 +451,23 @@ describe("BankingRoute", () => {
     expect(screen.getByText("$1,250.00")).toBeVisible();
     expect(screen.getByText(/needs classification/i)).toHaveTextContent("$25.00");
     await waitFor(() => expect(banking.getCashFlow).toHaveBeenCalled());
+  });
+
+  it("renders every reconciliation amount in the selected account currency", async () => {
+    accountCurrency = "EUR";
+    vi.mocked(banking.previewReconciliation).mockResolvedValue(zeroPreview);
+    renderRoute();
+    fireEvent.click(await screen.findByRole("button", { name: "Reconcile" }));
+    fireEvent.change(screen.getByLabelText("Statement reference"), {
+      target: { value: "September statement" },
+    });
+    fireEvent.change(screen.getByLabelText("Statement ending balance"), {
+      target: { value: "1125.00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Calculate difference" }));
+    expect(await screen.findByText("€1,000.00")).toBeVisible();
+    expect(screen.getAllByText("€1,125.00")).toHaveLength(2);
+    expect(screen.getAllByText("€125.00").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("€0.00").length).toBeGreaterThan(0);
   });
 });

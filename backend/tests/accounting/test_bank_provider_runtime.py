@@ -139,3 +139,72 @@ def test_qfx_gap_import_preserves_fitid() -> None:
     assert result.transactions[0].external_transaction_id == "chase-fitid-1"
     assert result.transactions[0].amount == Decimal("45.67")
     assert result.transactions[0].direction == "outflow"
+
+
+def test_csv_preserves_explicit_non_usd_currency_for_account_validation() -> None:
+    request = BankStatementParseRequest(
+        statement_identity="foreign.csv",
+        format="csv",
+        content=(
+            "Posting Date,Description,Amount,Currency\n"
+            "01/05/2025,Foreign transaction,10.00,EUR\n"
+        ),
+    )
+    result = parse_statement(request)
+    assert result.transactions[0].currency == "EUR"
+
+
+def test_ofx_preserves_explicit_non_usd_currency_for_account_validation() -> None:
+    content = (
+        "<OFX><CURDEF>EUR<BANKTRANLIST><STMTTRN><DTPOSTED>20250107"
+        "<TRNAMT>10.00<FITID>eur-1<NAME>Foreign transaction</STMTTRN>"
+        "</BANKTRANLIST></OFX>"
+    )
+    result = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="foreign.ofx", format="ofx", content=content
+        )
+    )
+    assert result.transactions[0].currency == "EUR"
+
+
+def test_ofx_binds_currency_to_each_statement_section() -> None:
+    content = (
+        "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD"
+        "<BANKTRANLIST><STMTTRN><DTPOSTED>20250107<TRNAMT>10.00"
+        "<FITID>usd-1<NAME>US transaction</STMTTRN></BANKTRANLIST></STMTRS>"
+        "</STMTTRNRS><STMTTRNRS><STMTRS><CURDEF>EUR"
+        "<BANKTRANLIST><STMTTRN><DTPOSTED>20250108<TRNAMT>20.00"
+        "<FITID>eur-1<NAME>European transaction</STMTTRN></BANKTRANLIST>"
+        "</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
+    )
+    result = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="multi-currency.ofx", format="ofx", content=content
+        )
+    )
+    assert [
+        (row.external_transaction_id, row.currency) for row in result.transactions
+    ] == [
+        ("usd-1", "USD"),
+        ("eur-1", "EUR"),
+    ]
+
+
+def test_csv_fallback_identity_canonicalizes_equivalent_decimal_amounts() -> None:
+    def parse(amount: str):
+        return parse_statement(
+            BankStatementParseRequest(
+                statement_identity=f"amount-{amount}",
+                format="csv",
+                content=(
+                    "Posting Date,Description,Amount,Currency\n"
+                    f"01/05/2025,Canonical amount,{amount},USD\n"
+                ),
+            )
+        ).transactions[0]
+
+    short = parse("10.0")
+    fixed = parse("10.00")
+    assert short.external_transaction_id == fixed.external_transaction_id
+    assert short.source_digest == fixed.source_digest
