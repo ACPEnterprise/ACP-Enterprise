@@ -209,22 +209,45 @@ export function FinancialReportsRoute() {
       ? requestedReport
       : "trial-balance";
   const accountId = searchParams.get("account") ?? "";
+  const committedStartDate = searchParams.get("start") ?? yearStart;
+  const committedEndDate = searchParams.get("end") ?? today;
+  const committedBranchId = searchParams.get("branch") ?? "";
   const [reportName, setReportName] = useState<ReportName>(initialReport);
-  const [startDate, setStartDate] = useState(yearStart);
-  const [endDate, setEndDate] = useState(today);
-  const [branchId, setBranchId] = useState("");
-  const [request, setRequest] = useState({
-    report: reportName,
-    startDate,
-    endDate,
-    branchId: "",
+  const [startDate, setStartDate] = useState(committedStartDate);
+  const [endDate, setEndDate] = useState(committedEndDate);
+  const [branchId, setBranchId] = useState(committedBranchId);
+  const committedScope = [
+    initialReport,
+    committedStartDate,
+    committedEndDate,
+    committedBranchId,
+  ].join("\u0000");
+  const [renderedScope, setRenderedScope] = useState(committedScope);
+  if (renderedScope !== committedScope) {
+    setRenderedScope(committedScope);
+    setReportName(initialReport);
+    setStartDate(committedStartDate);
+    setEndDate(committedEndDate);
+    setBranchId(committedBranchId);
+  }
+  const request = {
+    report: initialReport,
+    startDate: committedStartDate,
+    endDate: committedEndDate,
+    branchId: committedBranchId,
     accountId: initialReport === "general-ledger" ? accountId : "",
-  });
+  };
   const effectiveRequest = accountId
     ? { ...request, report: "general-ledger" as const, accountId }
     : request;
   const invalidPeriod = !endDate || Boolean(startDate && startDate > endDate);
-  const report = useFinancialReport(effectiveRequest, canRead);
+  const invalidCommittedPeriod =
+    !committedEndDate ||
+    Boolean(committedStartDate && committedStartDate > committedEndDate);
+  const report = useFinancialReport(
+    effectiveRequest,
+    canRead && !invalidCommittedPeriod,
+  );
   const selectedAccountHasNoActivity =
     Boolean(effectiveRequest.accountId) &&
     report.isError &&
@@ -297,13 +320,16 @@ export function FinancialReportsRoute() {
               onSubmit={(event) => {
                 event.preventDefault();
                 if (invalidPeriod) return;
-                setRequest({
+                const next = new URLSearchParams({
                   report: reportName,
-                  startDate,
-                  endDate,
-                  branchId,
-                  accountId: reportName === "general-ledger" ? accountId : "",
+                  start: startDate,
+                  end: endDate,
                 });
+                if (branchId) next.set("branch", branchId);
+                if (reportName === "general-ledger" && accountId) {
+                  next.set("account", accountId);
+                }
+                setSearchParams(next);
               }}
             >
               <Select
@@ -311,7 +337,12 @@ export function FinancialReportsRoute() {
                 value={accountId ? "general-ledger" : reportName}
                 onChange={(event) => {
                   setReportName(event.target.value as ReportName);
-                  if (accountId) setSearchParams({});
+                  if (accountId) {
+                    const next = new URLSearchParams(searchParams);
+                    next.set("report", event.target.value);
+                    next.delete("account");
+                    setSearchParams(next);
+                  }
                 }}
               >
                 <option value="trial-balance">Trial Balance</option>
@@ -358,13 +389,12 @@ export function FinancialReportsRoute() {
                 record.{" "}
                 <Link
                   className="font-semibold text-action-primary"
-                  to="/financial-reports?report=general-ledger"
-                  onClick={() =>
-                    setRequest((current) => ({
-                      ...current,
-                      accountId: "",
-                    }))
-                  }
+                  to={`/financial-reports?${(() => {
+                    const next = new URLSearchParams(searchParams);
+                    next.set("report", "general-ledger");
+                    next.delete("account");
+                    return next.toString();
+                  })()}`}
                 >
                   Clear account filter
                 </Link>
