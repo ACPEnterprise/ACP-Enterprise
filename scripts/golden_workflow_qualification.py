@@ -14,6 +14,7 @@ import hashlib
 import json
 import os
 import re
+import signal
 import stat
 import subprocess
 import sys
@@ -398,10 +399,38 @@ def _write_json(path: Path, payload: dict[str, Any]) -> None:
 
 
 def _run(command: list[str], *, env: dict[str, str], log_path: Path) -> int:
+    # A browser/accounting child that stops producing evidence must not hold
+    # unattended qualification forever.  The process group is owned by this
+    # scenario, so bounded cleanup cannot affect unrelated sessions.
+    timeout_seconds = 180
     with log_path.open("w", encoding="utf-8") as log:
-        completed = subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=False)
+        child = subprocess.Popen(
+            command,
+            env=env,
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+        )
+        try:
+            child.wait(timeout=timeout_seconds)
+        except subprocess.TimeoutExpired:
+            log.write(f"qualification child timed out after {timeout_seconds}s; terminating owned process group\n")
+            log.flush()
+            try:
+                os.killpg(child.pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            try:
+                child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                try:
+                    os.killpg(child.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                child.wait()
+            return 124
     log_path.chmod(stat.S_IRUSR | stat.S_IWUSR)
-    return completed.returncode
+    return child.returncode
 
 
 def _log_tail(path: Path, limit: int = 24) -> str:
