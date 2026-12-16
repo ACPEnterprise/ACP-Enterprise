@@ -4,13 +4,19 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from collections.abc import Callable
 from copy import deepcopy
 from datetime import date, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
-from app.payroll.six_cycle_qualification import QualificationFailure, qualify
+from app.payroll.six_cycle_qualification import (
+    QualificationFailure,
+    qualify,
+    qualify_file,
+)
 
 SHA = "8b7791d9c5ff7237423b3c242d7982e25e2e3062"
 
@@ -258,3 +264,62 @@ def test_independent_review_is_a_separate_final_seal() -> None:
 
     with pytest.raises(QualificationFailure, match="participated in a payroll cycle"):
         qualify(payload, expected_sha=SHA)
+
+
+def test_independent_review_must_follow_all_cycle_observations() -> None:
+    payload = evidence()
+    payload["cycles"][5]["controls"]["authenticated_browser"]["observed_at"] = (
+        "2026-12-16T14:00:00+00:00"
+    )
+    resign(payload["cycles"][5])
+    payload["independent_review"]["evidence"]["cycle_digests"] = [
+        item["cycle_digest"] for item in payload["cycles"]
+    ]
+    payload["independent_review"]["evidence_digest"] = digest(
+        payload["independent_review"]["evidence"]
+    )
+
+    with pytest.raises(QualificationFailure, match="must occur after"):
+        qualify(payload, expected_sha=SHA)
+
+
+def test_file_qualification_removes_stale_pass_on_failure(tmp_path: Path) -> None:
+    source = tmp_path / "invalid.json"
+    source.write_text("{}", encoding="utf-8")
+    receipt = tmp_path / "receipt.json"
+    receipt.write_text('{"status":"PASS"}\n', encoding="utf-8")
+
+    with pytest.raises(QualificationFailure):
+        qualify_file(evidence_path=source, expected_sha=SHA, receipt_path=receipt)
+
+    assert not receipt.exists()
+
+
+def test_file_qualification_atomically_writes_private_receipt(tmp_path: Path) -> None:
+    source = tmp_path / "evidence.json"
+    source.write_text(json.dumps(evidence()), encoding="utf-8")
+    receipt = tmp_path / "receipt.json"
+
+    result = qualify_file(evidence_path=source, expected_sha=SHA, receipt_path=receipt)
+
+    assert json.loads(receipt.read_text(encoding="utf-8")) == result
+    assert os.stat(receipt).st_mode & 0o777 == 0o600
+
+
+def test_atomic_replace_failure_leaves_no_receipt_or_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    source = tmp_path / "evidence.json"
+    source.write_text(json.dumps(evidence()), encoding="utf-8")
+    receipt = tmp_path / "receipt.json"
+
+    def fail_replace(source_path: object, target_path: object) -> None:
+        del source_path, target_path
+        raise OSError("forced replacement failure")
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+    with pytest.raises(OSError, match="forced replacement failure"):
+        qualify_file(evidence_path=source, expected_sha=SHA, receipt_path=receipt)
+
+    assert not receipt.exists()
+    assert list(tmp_path.glob(".receipt.json.*.tmp")) == []

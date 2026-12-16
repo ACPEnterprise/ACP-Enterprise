@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from itertools import pairwise
@@ -183,8 +184,10 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         )
 
     controls = _object(value.get("controls"), f"cycle {index} controls")
-    for control in REQUIRED_CONTROLS:
+    control_times = [
         _require_pass(controls.get(control), f"cycle {index} control {control}")
+        for control in REQUIRED_CONTROLS
+    ]
 
     reconciliation = _object(
         value.get("reconciliation"), f"cycle {index} reconciliation"
@@ -269,6 +272,7 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         "cycle_digest": cycle_digest,
         "reviewer_actor_id": reviewer_id,
         "approver_actor_id": approver_id,
+        "latest_observed_at": max((*stage_times, *control_times)).isoformat(),
     }
 
 
@@ -331,7 +335,14 @@ def qualify(payload: object, *, expected_sha: str) -> dict[str, Any]:
         raise QualificationFailure(
             "independent review is not bound to all cycle evidence"
         )
-    _require_pass(final_review, "independent review")
+    review_time = _require_pass(final_review, "independent review")
+    latest_cycle_observation = max(
+        datetime.fromisoformat(item["latest_observed_at"]) for item in summaries
+    )
+    if review_time <= latest_cycle_observation:
+        raise QualificationFailure(
+            "independent review must occur after all cycle observations"
+        )
 
     receipt: dict[str, Any] = {
         "schema": QUALIFIED_SCHEMA,
@@ -355,17 +366,50 @@ def qualify(payload: object, *, expected_sha: str) -> dict[str, Any]:
     return receipt
 
 
+def _atomic_private_write(path: Path, payload: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def qualify_file(
+    *, evidence_path: Path, expected_sha: str, receipt_path: Path
+) -> dict[str, Any]:
+    """Invalidate stale output, qualify evidence, and atomically publish a receipt."""
+    receipt_path.unlink(missing_ok=True)
+    payload = json.loads(evidence_path.read_text(encoding="utf-8"))
+    receipt = qualify(payload, expected_sha=expected_sha)
+    _atomic_private_write(receipt_path, (json.dumps(receipt, indent=2) + "\n").encode())
+    return receipt
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--evidence", type=Path, required=True)
     parser.add_argument("--expected-sha", required=True)
     parser.add_argument("--receipt", type=Path, required=True)
     args = parser.parse_args()
-    payload = json.loads(args.evidence.read_text(encoding="utf-8"))
-    receipt = qualify(payload, expected_sha=args.expected_sha)
-    args.receipt.parent.mkdir(parents=True, exist_ok=True)
-    args.receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
-    os.chmod(args.receipt, 0o600)
+    qualify_file(
+        evidence_path=args.evidence,
+        expected_sha=args.expected_sha,
+        receipt_path=args.receipt,
+    )
     return 0
 
 
