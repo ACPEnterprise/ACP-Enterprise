@@ -19,6 +19,7 @@ def test_protected_package_configuration_requires_root_and_receipt_digest() -> N
         environment="test",
         qbo_accounting_admission_root="/protected/accounting-admission",
         qbo_accounting_admission_receipt_sha256="a" * 64,
+        qbo_historical_invoice_crosswalk_receipt_sha256="b" * 64,
     )
     assert configured.qbo_accounting_admission_root == "/protected/accounting-admission"
 
@@ -27,6 +28,13 @@ def test_protected_package_configuration_requires_root_and_receipt_digest() -> N
             _env_file=None,
             environment="test",
             qbo_accounting_admission_root="/protected/accounting-admission",
+        )
+
+    with pytest.raises(ValidationError, match="crosswalk receipt requires"):
+        Settings(
+            _env_file=None,
+            environment="test",
+            qbo_historical_invoice_crosswalk_receipt_sha256="b" * 64,
         )
 
 

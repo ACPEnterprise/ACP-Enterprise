@@ -17,6 +17,9 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core.config import settings
 from app.database.session import AsyncSessionFactory
+from app.operational_migration.hcp_qbo_invoice_crosswalk import (
+    load_immutable_receipt as load_invoice_crosswalk_receipt,
+)
 from app.payroll.permissions import PayrollPermission
 from app.platform.auth.errors import RateLimitExceededError, RateLimitUnavailableError
 from app.platform.auth.rate_limit import AuthenticationRateLimiter
@@ -63,6 +66,10 @@ from .historical_archive import (
     historical_payroll_records,
     historical_report,
     search_historical_archive,
+)
+from .historical_invoice_admission import (
+    QboHistoricalInvoiceAdmissionError,
+    qbo_historical_invoice_admission_service,
 )
 from .intuit import IntuitAuthenticationError, IntuitError, IntuitProtocolError
 from .manual_archive import (
@@ -145,6 +152,9 @@ AGED_RECEIVABLES_PATH = (
 )
 NATIVE_APPLICATION_PATH = "/api/v1/accounting/source-evidence/qbo/native-application"
 NATIVE_REVIEW_PATH = f"{NATIVE_APPLICATION_PATH}/review-queue"
+HISTORICAL_INVOICE_ADMISSION_PATH = (
+    f"{NATIVE_APPLICATION_PATH}/historical-invoice-evidence"
+)
 HISTORICAL_CATALOG_PATH = f"{ACCOUNTING_EVIDENCE_PATH}/historical/catalog"
 HISTORICAL_RECORDS_PATH = f"{ACCOUNTING_EVIDENCE_PATH}/historical/records"
 HISTORICAL_PAYROLL_PATH = f"{ACCOUNTING_EVIDENCE_PATH}/historical/payroll"
@@ -170,6 +180,16 @@ class QboNativeApplicationRequest(BaseModel):
     reconciliation_register_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     archive_controls_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     package_receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class QboHistoricalInvoiceAdmissionRequest(BaseModel):
+    source_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    bounded_snapshot_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    admission_plan_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    admission_plan_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    family_plan_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    crosswalk_receipt_file_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    crosswalk_receipt_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 def _phase_counts(payload: Mapping[str, object]) -> dict[str, int]:
@@ -629,6 +649,114 @@ async def apply_qbo_native_clean_majority(
             },
             "qbo_write_performed": False,
             "accounting_posting_performed": False,
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@router.post(
+    HISTORICAL_INVOICE_ADMISSION_PATH,
+    name="qbo-historical-invoice-evidence-admission",
+)
+async def admit_qbo_historical_invoice_evidence(
+    command: QboHistoricalInvoiceAdmissionRequest,
+    authorization: _Reconcile,
+    factory: _ApplicationFactory,
+) -> JSONResponse:
+    """Bind exact QBO evidence to existing native Invoices without mutation."""
+
+    if (
+        not settings.qbo_production_acp_company_id
+        or settings.qbo_production_acp_company_id != authorization.company.id
+        or not settings.qbo_production_evidence_root
+        or not settings.qbo_accounting_admission_root
+        or not settings.qbo_historical_invoice_crosswalk_receipt_sha256
+        or command.crosswalk_receipt_file_sha256
+        != settings.qbo_historical_invoice_crosswalk_receipt_sha256
+    ):
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={
+                "detail": "Sealed historical Invoice admission evidence is unavailable."
+            },
+            headers={"Cache-Control": "private, no-store"},
+        )
+    try:
+        packet = latest_bounded_evidence(Path(settings.qbo_production_evidence_root))
+        if packet is None:
+            raise BoundedEvidenceError("bounded_source_unavailable")
+        authority = _admission_authority(
+            packet.manifest_sha256,
+            str(packet.manifest["bounded_snapshot_sha256"]),
+        )
+        if command != QboHistoricalInvoiceAdmissionRequest(
+            source_manifest_sha256=authority.source_manifest_sha256,
+            bounded_snapshot_sha256=authority.bounded_snapshot_sha256,
+            admission_plan_sha256=authority.admission_plan_sha256,
+            admission_plan_digest=authority.admission_plan_digest,
+            family_plan_digest=authority.family_plan_digest,
+            crosswalk_receipt_file_sha256=(
+                settings.qbo_historical_invoice_crosswalk_receipt_sha256
+            ),
+            crosswalk_receipt_digest=command.crosswalk_receipt_digest,
+        ):
+            raise QboAdmissionAuthorityError(
+                "historical_invoice_admission_command_digest_mismatch"
+            )
+        crosswalk = load_invoice_crosswalk_receipt(
+            Path(settings.qbo_accounting_admission_root)
+            / "invoice-crosswalk-receipt.json",
+            expected_sha256=command.crosswalk_receipt_file_sha256,
+        )
+        if crosswalk.digest != command.crosswalk_receipt_digest:
+            raise QboAdmissionAuthorityError(
+                "historical_invoice_crosswalk_receipt_digest_mismatch"
+            )
+        result = await qbo_historical_invoice_admission_service.admit(
+            factory,
+            context=authorization,
+            authority=authority,
+            envelopes=load_bounded_envelopes(packet),
+            crosswalk=crosswalk,
+        )
+        if not result.authorized:
+            raise QboAdmissionAuthorityError(
+                "historical_invoice_family_is_not_explicitly_authorized"
+            )
+    except (
+        KeyError,
+        OSError,
+        ValueError,
+        BoundedEvidenceError,
+        QboAdmissionAuthorityError,
+        QboHistoricalInvoiceAdmissionError,
+    ):
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={"detail": "Historical Invoice evidence could not be admitted safely."},
+            headers={"Cache-Control": "private, no-store"},
+        )
+    return JSONResponse(
+        content={
+            "classification": "QBO_HISTORICAL_INVOICE_EVIDENCE_PROCESSED",
+            "source_manifest_sha256": authority.source_manifest_sha256,
+            "bounded_snapshot_sha256": authority.bounded_snapshot_sha256,
+            "admission_plan_sha256": authority.admission_plan_sha256,
+            "family_plan_digest": authority.family_plan_digest,
+            "crosswalk_receipt_file_sha256": (
+                command.crosswalk_receipt_file_sha256
+            ),
+            "crosswalk_receipt_digest": command.crosswalk_receipt_digest,
+            "processed": result.processed,
+            "created": result.created,
+            "replayed": result.replayed,
+            "held": result.held,
+            "authority_digest": result.authority_digest,
+            "native_invoice_mutation_performed": False,
+            "ar_mutation_performed": False,
+            "accounting_posting_performed": False,
+            "notification_sent": False,
+            "qbo_write_performed": False,
         },
         headers={"Cache-Control": "private, no-store"},
     )

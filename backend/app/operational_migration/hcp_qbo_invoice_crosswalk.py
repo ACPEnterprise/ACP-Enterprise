@@ -233,6 +233,12 @@ def _qualify_record(
     try:
         hcp_id = _provider_id(record.get("hcp_invoice_id"), "hcp_invoice_id")
         qbo_id = _provider_id(record.get("qbo_invoice_id"), "qbo_invoice_id")
+        hcp_customer_id = _provider_id(
+            record.get("hcp_customer_id"), "hcp_customer_id"
+        )
+        qbo_customer_id = _provider_id(
+            record.get("qbo_customer_id"), "qbo_customer_id"
+        )
     except ValueError:
         return "HOLD", _hold(record, index, ["EXPLICIT_PROVIDER_IDENTITIES_MISSING"])
 
@@ -409,6 +415,8 @@ def _qualify_record(
     return "EXACT", {
         "hcp_invoice_id": hcp_id,
         "qbo_invoice_id": qbo_id,
+        "hcp_customer_id": hcp_customer_id,
+        "qbo_customer_id": qbo_customer_id,
         **identity_values,
         "binding_method": method,
         "binding_evidence_digest": str(link["evidence_digest"]),
@@ -449,3 +457,45 @@ def write_immutable_receipt(path: Path, receipt: CrosswalkReceipt) -> None:
         os.fsync(directory)
     finally:
         os.close(directory)
+
+
+def load_immutable_receipt(
+    path: Path, *, expected_sha256: str
+) -> CrosswalkReceipt:
+    """Load one configured receipt only after exact file and embedded seals tie."""
+
+    _sha(expected_sha256, "expected receipt SHA-256")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Invoice crosswalk receipt path is invalid")
+    payload = path.read_bytes()
+    if hashlib.sha256(payload).hexdigest() != expected_sha256:
+        raise ValueError("Invoice crosswalk receipt file digest mismatch")
+    try:
+        value = json.loads(payload)
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("Invoice crosswalk receipt is invalid JSON") from error
+    if not isinstance(value, Mapping):
+        raise TypeError("Invoice crosswalk receipt must be an object")
+    try:
+        receipt = CrosswalkReceipt(
+            contract=str(value["contract"]),
+            input_digest=str(value["input_digest"]),
+            source_digests=dict(value["source_digests"]),
+            generated_at=str(value["generated_at"]),
+            counts={str(key): int(count) for key, count in value["counts"].items()},
+            exact_bindings=tuple(dict(item) for item in value["exact_bindings"]),
+            held_records=tuple(dict(item) for item in value["held_records"]),
+            authority=dict(value["authority"]),
+            digest=str(value["digest"]),
+        )
+    except (KeyError, TypeError, ValueError, AttributeError) as error:
+        raise ValueError("Invoice crosswalk receipt structure is invalid") from error
+    receipt.verify()
+    if (
+        sum(receipt.counts.get(key, 0) for key in ("exact_bindings", "held_records"))
+        != receipt.counts.get("source_records")
+        or len(receipt.exact_bindings) != receipt.counts.get("exact_bindings")
+        or len(receipt.held_records) != receipt.counts.get("held_records")
+    ):
+        raise ValueError("Invoice crosswalk receipt counts conflict")
+    return receipt

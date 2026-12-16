@@ -9,6 +9,7 @@ from uuid import uuid4
 import pytest
 from app.operational_migration.hcp_qbo_invoice_crosswalk import (
     CONTRACT,
+    load_immutable_receipt,
     qualify_invoice_crosswalk,
     write_immutable_receipt,
 )
@@ -146,6 +147,8 @@ def test_emits_only_dependency_complete_exact_binding() -> None:
     binding = result.exact_bindings[0]
     assert binding["hcp_invoice_id"].startswith("invoice_")
     assert binding["qbo_invoice_id"] == "98765"
+    assert binding["hcp_customer_id"].startswith("customer_")
+    assert binding["qbo_customer_id"] == "31415"
     assert binding["financial_tie"]["total"] == "125.00"  # type: ignore[index]
     assert result.authority["native_mutation_authority"] == "none"
 
@@ -239,3 +242,17 @@ def test_receipt_is_owner_read_only_and_never_overwritten(tmp_path: Path) -> Non
     assert persisted["digest"] == receipt.digest
     with pytest.raises(FileExistsError):
         write_immutable_receipt(path, receipt)
+
+    loaded = load_immutable_receipt(
+        path, expected_sha256=hashlib.sha256(path.read_bytes()).hexdigest()
+    )
+    assert loaded == receipt
+
+
+def test_receipt_loader_rejects_wrong_file_digest(tmp_path: Path) -> None:
+    receipt = qualify_invoice_crosswalk(document(record()))
+    path = tmp_path / "receipt.json"
+    write_immutable_receipt(path, receipt)
+
+    with pytest.raises(ValueError, match="file digest mismatch"):
+        load_immutable_receipt(path, expected_sha256="f" * 64)

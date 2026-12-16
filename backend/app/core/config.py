@@ -50,6 +50,9 @@ class Settings(BaseSettings):
     qbo_accounting_admission_receipt_sha256: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{64}$"
     )
+    qbo_historical_invoice_crosswalk_receipt_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$"
+    )
     qbo_manual_archive_root: str | None = None
     qbo_manual_archive_company_code: str | None = None
     qbo_production_acp_company_id: UUID | None = None
@@ -408,6 +411,13 @@ class Settings(BaseSettings):
             self.qbo_accounting_admission_root
         ).is_absolute():
             raise ValueError("QBO accounting admission root must be absolute")
+        if (
+            self.qbo_historical_invoice_crosswalk_receipt_sha256
+            and not self.qbo_accounting_admission_root
+        ):
+            raise ValueError(
+                "QBO historical Invoice crosswalk receipt requires the admission root"
+            )
         if (
             self.hcp_source4_evidence_root
             and not Path(self.hcp_source4_evidence_root).is_absolute()
