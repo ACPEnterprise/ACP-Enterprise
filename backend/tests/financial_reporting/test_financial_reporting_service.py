@@ -429,6 +429,19 @@ async def test_manifest_binds_amounts_and_full_reporting_provenance() -> None:
     )
     assert provenance_changed.manifest.checksum != changed.manifest.checksum
 
+    prior_line = repository.lines[0]
+    prior_proof = service._line_evidence(prior_line)["line_version_proof"]
+    repository.lines = (
+        replace(prior_line, account_name="Renamed rendered account"),
+        *repository.lines[1:],
+    )
+    renamed = await service.trial_balance(
+        cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+    )
+    renamed_proof = service._line_evidence(repository.lines[0])["line_version_proof"]
+    assert renamed.manifest.checksum != provenance_changed.manifest.checksum
+    assert renamed_proof != prior_proof
+
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(

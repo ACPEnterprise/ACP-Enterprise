@@ -659,11 +659,12 @@ class FinancialReportingService:
 
     @staticmethod
     def _line_evidence(line: LedgerLineFact) -> dict[str, object]:
-        return {
+        evidence: dict[str, object] = {
             "account": {
                 "classification": line.classification,
                 "code": line.account_code,
                 "id": str(line.account_id),
+                "name": line.account_name,
                 "normal_balance": line.normal_balance,
                 "status": line.account_status,
             },
@@ -693,7 +694,13 @@ class FinancialReportingService:
             "source_identity": line.source_identity,
             "source_system": line.source_system,
             "source_type": line.source_type,
+            "evidence_schema_version": "ledger-line-evidence/v1",
         }
+        # JournalLine has no mutable version column.  Bind the exact immutable
+        # identity and complete rendered/economic/provenance snapshot instead
+        # of inventing a version number that cannot be verified from storage.
+        evidence["line_version_proof"] = FinancialReportingService._digest(evidence)
+        return evidence
 
     @staticmethod
     def _digest(value: object) -> str:
