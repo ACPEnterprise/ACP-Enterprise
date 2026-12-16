@@ -1,6 +1,13 @@
 import hashlib
+import json
+from pathlib import Path
 
 import pytest
+from app.operational_migration.hcp_current_overlay import (
+    CurrentOverlayManifest,
+    OverlayAssertion,
+    OverlayRecord,
+)
 from app.operational_migration.hcp_identity_recovery_packet import (
     CONFLICT,
     EXACT,
@@ -9,7 +16,24 @@ from app.operational_migration.hcp_identity_recovery_packet import (
     MISSING,
     build_recovery_package,
 )
-from scripts.build_hcp_identity_recovery_packet import dependency_graph
+from scripts.build_hcp_identity_recovery_packet import (
+    dependency_graph,
+    verified_source_packet,
+    verify_authority_binding,
+)
+
+AUTHORITY = {
+    "protected_authority": "1" * 40,
+    "candidate_sha": "1" * 40,
+    "schema_head": "head",
+    "tenant_id": "00000000-0000-0000-0000-000000000001",
+    "company_id": "00000000-0000-0000-0000-000000000001",
+    "branch_id": "00000000-0000-0000-0000-000000000002",
+    "acquisition_cutoff": "2026-11-27T00:00:00Z",
+    "base_source4_digest": "2" * 64,
+    "overlay_manifest_digest": "3" * 64,
+    "source_packet_digest": "3" * 64,
+}
 
 
 def _row(source: str, disposition: str, **values: object) -> dict[str, object]:
@@ -48,8 +72,7 @@ def test_builds_complete_candidate_bound_package_and_propagates_holds() -> None:
     inventory = {
         "contract": "hcp-update-runtime-successor-inventory/v1",
         "mutation_authority": "none",
-        "protected_authority": "a" * 40,
-        "schema_head": "head",
+        **AUTHORITY,
         "records": rows,
     }
     dependencies = {
@@ -70,12 +93,27 @@ def test_builds_complete_candidate_bound_package_and_propagates_holds() -> None:
         MISSING: 1,
     }
     assert len(result["digest"]) == 64
+    assert result["authority_binding"] == {
+        key: AUTHORITY[key]
+        for key in (
+            "acquisition_cutoff",
+            "base_source4_digest",
+            "branch_id",
+            "candidate_sha",
+            "company_id",
+            "overlay_manifest_digest",
+            "schema_head",
+            "source_packet_digest",
+            "tenant_id",
+        )
+    }
 
 
 def test_rejects_incomplete_protected_inventory() -> None:
     inventory = {
         "contract": "hcp-update-runtime-successor-inventory/v1",
         "mutation_authority": "none",
+        **AUTHORITY,
         "records": [],
     }
 
@@ -88,6 +126,7 @@ def test_rejects_unknown_dependency_parent() -> None:
     inventory = {
         "contract": "hcp-update-runtime-successor-inventory/v1",
         "mutation_authority": "none",
+        **AUTHORITY,
         "records": [row],
     }
     dependencies = {
@@ -102,8 +141,164 @@ def _inventory(*rows: dict[str, object]) -> dict[str, object]:
     return {
         "contract": "hcp-update-runtime-successor-inventory/v1",
         "mutation_authority": "none",
+        **AUTHORITY,
         "records": list(rows),
     }
+
+
+def _source_packet(*records: dict[str, object]) -> dict[str, object]:
+    return {
+        "contract": "hcp-current-overlay/v1",
+        "acquired_at": AUTHORITY["acquisition_cutoff"],
+        "base_source4_digest": AUTHORITY["base_source4_digest"],
+        "branch_id": AUTHORITY["branch_id"],
+        "company_id": AUTHORITY["company_id"],
+        "digest": AUTHORITY["source_packet_digest"],
+        "records": list(records),
+    }
+
+
+def _write_overlay_packet(tmp_path: Path) -> tuple[Path, dict[str, object]]:
+    manifest = CurrentOverlayManifest.build(
+        base_source4_digest=str(AUTHORITY["base_source4_digest"]),
+        delta_digest="4" * 64,
+        company_id=str(AUTHORITY["company_id"]),
+        branch_id=str(AUTHORITY["branch_id"]),
+        acquired_at=str(AUTHORITY["acquisition_cutoff"]),
+        records=(
+            OverlayRecord(
+                domain="customer",
+                source_id="cus_1",
+                assertion=OverlayAssertion.UPDATE,
+                source_digest="5" * 64,
+                acquired_at=str(AUTHORITY["acquisition_cutoff"]),
+                payload={},
+                prior_source_digest="6" * 64,
+                parent_keys=(),
+            ),
+        ),
+    )
+    value = manifest.private_payload()
+    path = tmp_path / "source-packet.json"
+    path.write_text(json.dumps(value))
+    path.chmod(0o600)
+    return path, value
+
+
+def test_source_packet_is_cryptographically_reverified(tmp_path: Path) -> None:
+    path, value = _write_overlay_packet(tmp_path)
+    assert verified_source_packet(path) == value
+
+    value["unbound"] = "replay"
+    path.write_text(json.dumps(value))
+    with pytest.raises(ValueError, match="unbound fields"):
+        verified_source_packet(path)
+
+    value.pop("unbound")
+    records = value["records"]
+    assert isinstance(records, list)
+    records[0]["source_id"] = "cus_replayed"  # type: ignore[index]
+    path.write_text(json.dumps(value))
+    with pytest.raises(ValueError, match="digest mismatch"):
+        verified_source_packet(path)
+
+
+def test_authority_binding_matches_exact_checkout_and_source_packet() -> None:
+    row = _row("cus_1", "BINDING_ALREADY_PRESENT", native_id="native-1")
+    packet_row = {"domain": "customer", "source_id": "cus_1", "parent_keys": []}
+
+    authority = verify_authority_binding(
+        _source_packet(packet_row),
+        _inventory(row),
+        expected_candidate_sha=str(AUTHORITY["candidate_sha"]),
+    )
+
+    assert authority["company_id"] == AUTHORITY["company_id"]
+    assert authority["source_packet_digest"] == AUTHORITY["source_packet_digest"]
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        ("company_id", "00000000-0000-0000-0000-000000000009", "company_id"),
+        ("branch_id", "00000000-0000-0000-0000-000000000009", "branch_id"),
+        ("acquired_at", "2026-11-28T00:00:00Z", "acquired_at"),
+        ("base_source4_digest", "9" * 64, "base_source4_digest"),
+        ("digest", "9" * 64, "digest"),
+    ],
+)
+def test_authority_binding_rejects_replayed_source_packet(
+    field: str, value: str, message: str
+) -> None:
+    packet = _source_packet()
+    packet[field] = value
+
+    with pytest.raises(ValueError, match=message):
+        verify_authority_binding(
+            packet,
+            _inventory(),
+            expected_candidate_sha=str(AUTHORITY["candidate_sha"]),
+        )
+
+
+def test_authority_binding_rejects_candidate_tenant_and_digest_replay() -> None:
+    with pytest.raises(ValueError, match="does not match this checkout"):
+        verify_authority_binding(
+            _source_packet(),
+            _inventory(),
+            expected_candidate_sha="9" * 40,
+        )
+
+    tenant_mismatch = _inventory()
+    tenant_mismatch["tenant_id"] = "00000000-0000-0000-0000-000000000009"
+    with pytest.raises(ValueError, match="tenant and Company"):
+        build_recovery_package(tenant_mismatch, {}, expected_bindings=0)
+
+    digest_mismatch = _inventory()
+    digest_mismatch["source_packet_digest"] = "9" * 64
+    with pytest.raises(ValueError, match="source packet authority"):
+        build_recovery_package(digest_mismatch, {}, expected_bindings=0)
+
+    candidate_mismatch = _inventory()
+    candidate_mismatch["candidate_sha"] = "9" * 40
+    with pytest.raises(ValueError, match="candidate authority"):
+        build_recovery_package(candidate_mismatch, {}, expected_bindings=0)
+
+
+@pytest.mark.parametrize(
+    ("field", "message"),
+    [
+        ("candidate_sha", "candidate authority"),
+        ("tenant_id", "tenant_id"),
+        ("company_id", "company_id"),
+        ("branch_id", "branch_id"),
+        ("acquisition_cutoff", "acquisition cutoff"),
+        ("base_source4_digest", "base_source4_digest"),
+        ("overlay_manifest_digest", "overlay_manifest_digest"),
+        ("source_packet_digest", "source_packet_digest"),
+        ("schema_head", "schema authority"),
+    ],
+)
+def test_recovery_package_requires_complete_authority_binding(
+    field: str, message: str
+) -> None:
+    inventory = _inventory()
+    inventory.pop(field)
+
+    with pytest.raises((TypeError, ValueError), match=message):
+        build_recovery_package(inventory, {}, expected_bindings=0)
+
+
+def test_recovery_package_rejects_naive_cutoff_and_noncanonical_digest() -> None:
+    naive = _inventory()
+    naive["acquisition_cutoff"] = "2026-11-27T00:00:00"
+    with pytest.raises(ValueError, match="timezone-aware"):
+        build_recovery_package(naive, {}, expected_bindings=0)
+
+    uppercase = _inventory()
+    uppercase["base_source4_digest"] = "A" * 64
+    with pytest.raises(ValueError, match="base_source4_digest"):
+        build_recovery_package(uppercase, {}, expected_bindings=0)
 
 
 def test_rejects_invalid_digest_and_exact_binding_without_native_target() -> None:

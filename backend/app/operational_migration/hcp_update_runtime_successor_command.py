@@ -34,6 +34,32 @@ ADMISSIBLE = {
 }
 
 
+def _runtime_authority_binding(
+    authority: CurrentOverlayExecutionAuthority,
+    manifest: CurrentOverlayManifest,
+    repository_sha: str,
+) -> dict[str, str]:
+    if repository_sha != authority.expected_repository_sha:
+        raise ValueError("runtime inventory protected authority mismatch")
+    if (
+        manifest.company_id != str(authority.company_id)
+        or manifest.branch_id != str(authority.branch_id)
+        or manifest.base_source4_digest != authority.expected_base_source4_digest
+        or manifest.digest != authority.overlay_manifest_digest
+    ):
+        raise ValueError("runtime inventory source packet authority mismatch")
+    return {
+        "acquisition_cutoff": manifest.acquired_at,
+        "base_source4_digest": manifest.base_source4_digest,
+        "branch_id": manifest.branch_id,
+        "candidate_sha": repository_sha,
+        "company_id": manifest.company_id,
+        "overlay_manifest_digest": manifest.digest,
+        "source_packet_digest": manifest.digest,
+        "tenant_id": manifest.company_id,
+    }
+
+
 def _private_json(path: Path) -> dict[str, object]:
     if stat.S_IMODE(path.stat().st_mode) & 0o077:
         raise ValueError(f"{path.name} permissions must be 0600")
@@ -68,8 +94,7 @@ async def run(authority_path: Path, cohort_path: Path) -> dict[str, object]:
     repository_sha = subprocess.run(  # noqa: ASYNC221
         ("git", "rev-parse", "HEAD"), check=True, capture_output=True, text=True
     ).stdout.strip()
-    if repository_sha != authority.expected_repository_sha:
-        raise ValueError("runtime inventory protected authority mismatch")
+    authority_binding = _runtime_authority_binding(authority, manifest, repository_sha)
     if (
         os.getenv("TARGET_ENVIRONMENT") != "preview"
         or os.getenv("PREVIEW_ACCESS_ENABLED") != "true"
@@ -134,6 +159,7 @@ async def run(authority_path: Path, cohort_path: Path) -> dict[str, object]:
         "mutation_authority": "none",
         "protected_authority": repository_sha,
         "schema_head": authority.expected_schema_head,
+        **authority_binding,
         "database": settings.database_url.rsplit("/", 1)[-1],
         "update_count": len(candidates),
         "counts_by_domain": {key: dict(value) for key, value in sorted(counts.items())},

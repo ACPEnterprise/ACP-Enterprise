@@ -5,7 +5,9 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
+from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 CONTRACT = "hcp-identity-recovery-package/v1"
 INVENTORY_CONTRACT = "hcp-update-runtime-successor-inventory/v1"
@@ -25,13 +27,87 @@ def canonical_sha256(value: object) -> str:
 
 
 def _is_sha256(value: object) -> bool:
-    if not isinstance(value, str) or len(value) != 64:
+    if not isinstance(value, str) or len(value) != 64 or value != value.lower():
         return False
     try:
         decoded = bytes.fromhex(value)
     except ValueError:
         return False
     return len(decoded) == 32
+
+
+def _is_git_sha(value: object) -> bool:
+    if not isinstance(value, str) or len(value) != 40 or value != value.lower():
+        return False
+    try:
+        return len(bytes.fromhex(value)) == 20
+    except ValueError:
+        return False
+
+
+def recovery_authority(inventory: dict[str, Any]) -> dict[str, str]:
+    candidate_sha = inventory.get("candidate_sha")
+    protected_authority = inventory.get("protected_authority")
+    if not _is_git_sha(candidate_sha) or protected_authority != candidate_sha:
+        raise ValueError("runtime inventory candidate authority is invalid")
+    assert isinstance(candidate_sha, str)
+
+    identifiers: dict[str, str] = {}
+    for field in ("tenant_id", "company_id", "branch_id"):
+        value = inventory.get(field)
+        try:
+            canonical = str(UUID(str(value)))
+        except (TypeError, ValueError, AttributeError) as error:
+            raise ValueError(f"runtime inventory {field} is invalid") from error
+        if value != canonical:
+            raise ValueError(f"runtime inventory {field} is not canonical")
+        identifiers[field] = canonical
+    if identifiers["tenant_id"] != identifiers["company_id"]:
+        raise ValueError("runtime inventory tenant and Company authority mismatch")
+
+    acquisition_cutoff = inventory.get("acquisition_cutoff")
+    if not isinstance(acquisition_cutoff, str):
+        raise TypeError("runtime inventory acquisition cutoff is invalid")
+    try:
+        observed = datetime.fromisoformat(acquisition_cutoff.replace("Z", "+00:00"))
+    except ValueError as error:
+        raise ValueError("runtime inventory acquisition cutoff is invalid") from error
+    if observed.tzinfo is None:
+        raise ValueError("runtime inventory acquisition cutoff must be timezone-aware")
+
+    schema_head = inventory.get("schema_head")
+    if (
+        not isinstance(schema_head, str)
+        or not schema_head
+        or schema_head != schema_head.strip()
+    ):
+        raise ValueError("runtime inventory schema authority is invalid")
+
+    digests: dict[str, str] = {}
+    for field in (
+        "base_source4_digest",
+        "overlay_manifest_digest",
+        "source_packet_digest",
+    ):
+        value = inventory.get(field)
+        if not _is_sha256(value):
+            raise ValueError(f"runtime inventory {field} is invalid")
+        assert isinstance(value, str)
+        digests[field] = value
+    if digests["source_packet_digest"] != digests["overlay_manifest_digest"]:
+        raise ValueError("runtime inventory source packet authority mismatch")
+
+    return {
+        "acquisition_cutoff": acquisition_cutoff,
+        "base_source4_digest": digests["base_source4_digest"],
+        "branch_id": identifiers["branch_id"],
+        "candidate_sha": candidate_sha,
+        "company_id": identifiers["company_id"],
+        "overlay_manifest_digest": digests["overlay_manifest_digest"],
+        "schema_head": schema_head,
+        "source_packet_digest": digests["source_packet_digest"],
+        "tenant_id": identifiers["tenant_id"],
+    }
 
 
 def _key(record: dict[str, Any]) -> tuple[str, str]:
@@ -82,6 +158,7 @@ def build_recovery_package(
         )
     if inventory.get("mutation_authority") != "none":
         raise ValueError("runtime inventory must be read-only")
+    authority = recovery_authority(inventory)
 
     seen: set[tuple[str, str]] = set()
     native_owners: dict[str, tuple[str, str]] = {}
@@ -171,8 +248,9 @@ def build_recovery_package(
     payload: dict[str, Any] = {
         "contract": CONTRACT,
         "source_inventory_digest": canonical_sha256(inventory),
-        "protected_authority": inventory.get("protected_authority"),
-        "schema_head": inventory.get("schema_head"),
+        "authority_binding": authority,
+        "protected_authority": authority["candidate_sha"],
+        "schema_head": authority["schema_head"],
         "mutation_authority": "none",
         "binding_count": len(ordered),
         "classification_counts": dict(sorted(counts.items())),

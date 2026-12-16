@@ -7,11 +7,14 @@ import argparse
 import json
 import os
 import stat
+import subprocess
 from pathlib import Path
 from typing import Any
 
+from app.operational_migration.hcp_current_overlay import CurrentOverlayManifest
 from app.operational_migration.hcp_identity_recovery_packet import (
     build_recovery_package,
+    recovery_authority,
 )
 
 
@@ -24,6 +27,16 @@ def private_json(path: Path) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise TypeError("protected input must contain an object")
     return value
+
+
+def verified_source_packet(path: Path) -> dict[str, Any]:
+    supplied = private_json(path)
+    manifest = CurrentOverlayManifest.load(path)
+    verified = manifest.private_payload()
+    canonical = lambda value: json.dumps(value, sort_keys=True, separators=(",", ":"))
+    if canonical(supplied) != canonical(verified):
+        raise ValueError("source packet contains unbound fields")
+    return verified
 
 
 def dependency_graph(
@@ -92,6 +105,28 @@ def dependency_graph(
     return result
 
 
+def verify_authority_binding(
+    packet: dict[str, Any],
+    inventory: dict[str, Any],
+    *,
+    expected_candidate_sha: str,
+) -> dict[str, str]:
+    authority = recovery_authority(inventory)
+    if authority["candidate_sha"] != expected_candidate_sha:
+        raise ValueError("runtime inventory candidate does not match this checkout")
+    expected_packet = {
+        "acquired_at": authority["acquisition_cutoff"],
+        "base_source4_digest": authority["base_source4_digest"],
+        "branch_id": authority["branch_id"],
+        "company_id": authority["company_id"],
+        "digest": authority["source_packet_digest"],
+    }
+    for field, expected in expected_packet.items():
+        if packet.get(field) != expected:
+            raise ValueError(f"source packet {field} authority mismatch")
+    return authority
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runtime-inventory", required=True, type=Path)
@@ -102,7 +137,18 @@ def main() -> int:
     if args.output.exists() or args.output.is_symlink():
         raise FileExistsError("recovery package output already exists")
     inventory = private_json(args.runtime_inventory)
-    source = private_json(args.source_packet)
+    source = verified_source_packet(args.source_packet)
+    repository_sha = subprocess.run(
+        ("git", "rev-parse", "HEAD"),
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    verify_authority_binding(
+        source,
+        inventory,
+        expected_candidate_sha=repository_sha,
+    )
     result = build_recovery_package(
         inventory,
         dependency_graph(source, inventory),
