@@ -11,12 +11,15 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import os
 import re
+import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from itertools import pairwise
+from pathlib import Path
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -25,10 +28,255 @@ import httpx
 from app.payroll.six_cycle_qualification import REQUIRED_CONTROLS
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
+PERMISSION_RE = re.compile(r"^[A-Z][A-Z0-9_]{2,127}$")
+SECRET_KEY_PARTS = (
+    "password",
+    "secret",
+    "token",
+    "authorization",
+    "cookie",
+    "session",
+    "credential",
+)
+OPERATOR_REQUIRED = frozenset(
+    {
+        "COMPANY_PAYROLL_RUN_ASSEMBLE",
+        "COMPANY_PAYROLL_CALCULATION_EXECUTE",
+        "COMPANY_PAYROLL_PAYMENT_INSTRUCTION_MANAGE",
+        "COMPANY_PAYROLL_STATEMENT_READ",
+    }
+)
+REVIEWER_REQUIRED = frozenset({"COMPANY_PAYROLL_RUN_REVIEW"})
+APPROVER_REQUIRED = frozenset({"COMPANY_PAYROLL_RUN_APPROVE"})
+PROHIBITED_PERMISSIONS = frozenset(
+    {
+        "COMPANY_PAYROLL_PAYMENT_EXECUTION_AUTHORIZE",
+        "COMPANY_PAYROLL_REMITTANCE_EXECUTE",
+    }
+)
 
 
 class ExecutionFailure(RuntimeError):
     """The native workflow or a required probe failed closed."""
+
+
+def _uuid(value: str, label: str) -> str:
+    try:
+        UUID(value)
+    except ValueError as error:
+        raise ExecutionFailure(f"{label} must be a UUID") from error
+    return value
+
+
+def _sha(value: str, label: str) -> str:
+    if not DIGEST_RE.fullmatch(value):
+        raise ExecutionFailure(f"{label} must be a SHA-256 digest")
+    return value
+
+
+@dataclass(frozen=True)
+class CapabilitySnapshot:
+    actor_id: str
+    permissions: frozenset[str]
+
+    def validate(self, *, expected_actor_id: str, required: frozenset[str]) -> None:
+        if self.actor_id != expected_actor_id:
+            raise ExecutionFailure("capability snapshot actor identity conflicts")
+        if any(not PERMISSION_RE.fullmatch(value) for value in self.permissions):
+            raise ExecutionFailure("capability snapshot contains an invalid permission")
+        missing = required - self.permissions
+        if missing:
+            raise ExecutionFailure(
+                f"actor lacks required capabilities: {sorted(missing)}"
+            )
+        prohibited = PROHIBITED_PERMISSIONS & self.permissions
+        if prohibited:
+            raise ExecutionFailure(
+                f"actor has prohibited capabilities: {sorted(prohibited)}"
+            )
+
+
+@dataclass(frozen=True)
+class ControlProbeResult:
+    control: str
+    run_id: str
+    cycle: int
+    result: str
+    evidence_digest: str
+    serving_sha: str | None = None
+    status_code: int | None = None
+
+    def projection(
+        self, *, expected_control: str, run_id: str, cycle: int
+    ) -> dict[str, Any]:
+        if (
+            self.control != expected_control
+            or self.run_id != run_id
+            or self.cycle != cycle
+        ):
+            raise ExecutionFailure("control probe identity conflicts")
+        _uuid(self.run_id, "control run_id")
+        _sha(self.evidence_digest, "control evidence_digest")
+        denial = self.control in {"tenant_isolation", "permission_negative"}
+        if denial:
+            if self.result != "DENIED" or self.status_code not in {403, 404}:
+                raise ExecutionFailure(f"{self.control} did not prove denial")
+            if self.serving_sha is not None:
+                raise ExecutionFailure("denial probe contains unsupported serving SHA")
+        elif self.result != "VERIFIED":
+            raise ExecutionFailure(f"{self.control} did not verify")
+        elif self.status_code is not None:
+            raise ExecutionFailure("verified control contains unsupported status code")
+        if self.control == "authenticated_browser" and (
+            self.serving_sha is None or not SHA_RE.fullmatch(self.serving_sha)
+        ):
+            raise ExecutionFailure("browser probe lacks exact serving SHA")
+        return {
+            "control": self.control,
+            "run_id": self.run_id,
+            "cycle": self.cycle,
+            "result": self.result,
+            "evidence_digest": self.evidence_digest,
+            "serving_sha": self.serving_sha,
+            "status_code": self.status_code,
+        }
+
+
+@dataclass(frozen=True)
+class EmployeeReconciliation:
+    employee_evidence_id: str
+    gross: str
+    net: str
+    variance: str
+
+    def projection(self) -> dict[str, str]:
+        _uuid(self.employee_evidence_id, "employee evidence identity")
+        gross = _money(self.gross, "employee gross")
+        net = _money(self.net, "employee net")
+        try:
+            variance = Decimal(self.variance)
+        except Exception as error:
+            raise ExecutionFailure(
+                "employee reconciliation variance is invalid"
+            ) from error
+        if not variance.is_finite() or variance != 0:
+            raise ExecutionFailure("employee reconciliation variance is not zero")
+        return {
+            "employee_evidence_id": self.employee_evidence_id,
+            "gross": str(gross),
+            "net": str(net),
+            "variance": str(variance),
+        }
+
+
+@dataclass(frozen=True)
+class AccountingProbeResult:
+    run_id: str
+    cycle: int
+    employees: tuple[EmployeeReconciliation, ...]
+    company_gross: str
+    company_net: str
+    accounting_variance: str
+    cutoff_at: str
+    source: str
+    total_debits: str
+    total_credits: str
+    source_evidence_digest: str
+
+    def projection(self, *, run_id: str, cycle: int) -> dict[str, Any]:
+        if self.run_id != run_id or self.cycle != cycle:
+            raise ExecutionFailure("accounting probe identity conflicts")
+        _uuid(self.run_id, "accounting run_id")
+        if self.source != "native_payroll_accounting_control":
+            raise ExecutionFailure("accounting probe source is unsupported")
+        _sha(self.source_evidence_digest, "accounting source evidence")
+        try:
+            observed_cutoff = datetime.fromisoformat(
+                self.cutoff_at.replace("Z", "+00:00")
+            )
+        except ValueError as error:
+            raise ExecutionFailure("accounting cutoff is invalid") from error
+        if observed_cutoff.tzinfo is None:
+            raise ExecutionFailure("accounting cutoff must be timezone-aware")
+        employees = [item.projection() for item in self.employees]
+        if not employees:
+            raise ExecutionFailure("accounting probe has no employee rows")
+        employee_ids = [item["employee_evidence_id"] for item in employees]
+        if len(set(employee_ids)) != len(employee_ids):
+            raise ExecutionFailure("accounting probe has duplicate employee rows")
+        company_gross = _money(self.company_gross, "company gross")
+        company_net = _money(self.company_net, "company net")
+        try:
+            variance = Decimal(self.accounting_variance)
+        except Exception as error:
+            raise ExecutionFailure("accounting variance is invalid") from error
+        debits = _money(self.total_debits, "accounting debits")
+        credits = _money(self.total_credits, "accounting credits")
+        if variance != 0 or debits != credits:
+            raise ExecutionFailure("accounting probe is not zero-variance balanced")
+        if (
+            sum((Decimal(item["gross"]) for item in employees), Decimal(0))
+            != company_gross
+        ):
+            raise ExecutionFailure("employee and company gross do not tie")
+        if sum((Decimal(item["net"]) for item in employees), Decimal(0)) != company_net:
+            raise ExecutionFailure("employee and company net do not tie")
+        source_receipt: dict[str, Any] = {
+            "source": self.source,
+            "run_id": self.run_id,
+            "cutoff_at": observed_cutoff.isoformat(),
+            "payroll_gross": str(company_gross),
+            "payroll_net": str(company_net),
+            "total_debits": str(debits),
+            "total_credits": str(credits),
+            "source_projection_digest": self.source_evidence_digest,
+        }
+        source_receipt["evidence_digest"] = _digest(source_receipt)
+        return {
+            "run_id": self.run_id,
+            "cycle": self.cycle,
+            "employees": employees,
+            "company_gross": str(company_gross),
+            "company_net": str(company_net),
+            "accounting_variance": str(variance),
+            "accounting_source_receipt": source_receipt,
+        }
+
+
+@dataclass(frozen=True)
+class HistoricalProbeResult:
+    run_id: str
+    cycle: int
+    source_baseline_digest: str
+    native_register_digest: str
+    source_record_count: int
+    aggregate_gross: str
+    aggregate_net: str
+    variance: str
+
+    def projection(self, *, run_id: str, cycle: int) -> dict[str, Any]:
+        if self.run_id != run_id or self.cycle != cycle:
+            raise ExecutionFailure("historical probe identity conflicts")
+        _uuid(self.run_id, "historical run_id")
+        _sha(self.source_baseline_digest, "historical source baseline")
+        _sha(self.native_register_digest, "native register")
+        try:
+            variance = Decimal(self.variance)
+        except Exception as error:
+            raise ExecutionFailure("historical variance is invalid") from error
+        if self.source_record_count < 0 or not variance.is_finite() or variance != 0:
+            raise ExecutionFailure("historical reconciliation is not zero variance")
+        return {
+            "run_id": self.run_id,
+            "cycle": self.cycle,
+            "source_baseline_digest": self.source_baseline_digest,
+            "native_register_digest": self.native_register_digest,
+            "source_record_count": self.source_record_count,
+            "aggregate_gross": str(_money(self.aggregate_gross, "historical gross")),
+            "aggregate_net": str(_money(self.aggregate_net, "historical net")),
+            "variance": str(variance),
+        }
 
 
 class AuthenticatedPayrollClient(Protocol):
@@ -49,17 +297,19 @@ class AuthenticatedPayrollClient(Protocol):
 class QualificationProbe(Protocol):
     """A real external check such as browser, restart, or tenant denial."""
 
+    async def capabilities(self, *, actor_id: str) -> CapabilitySnapshot: ...
+
     async def observe(
         self, control: str, *, run_id: str, cycle: int
-    ) -> Mapping[str, Any]: ...
+    ) -> ControlProbeResult: ...
 
     async def accounting(
         self, *, run_id: str, cycle: int, cutoff_at: datetime
-    ) -> Mapping[str, Any]: ...
+    ) -> AccountingProbeResult: ...
 
     async def historical_reconciliation(
         self, *, run_id: str, cycle: int
-    ) -> Mapping[str, Any]: ...
+    ) -> HistoricalProbeResult: ...
 
 
 class HttpxAuthenticatedPayrollClient:
@@ -110,6 +360,8 @@ class PayrollActors:
         )
         if any(not value for value in identities) or len(set(identities)) != 3:
             raise ExecutionFailure("operator, reviewer, and approver must be distinct")
+        for identity in identities:
+            _uuid(identity, "payroll actor identity")
 
 
 @dataclass(frozen=True)
@@ -152,6 +404,21 @@ def _digest(value: object) -> str:
     ).hexdigest()
 
 
+def reject_secret_material(value: object, path: str = "raw_evidence") -> None:
+    """Reject secret-shaped keys recursively before evidence crosses a boundary."""
+    if isinstance(value, dict):
+        for key, child in value.items():
+            normalized = str(key).lower().replace("-", "_")
+            if any(part in normalized for part in SECRET_KEY_PARTS):
+                raise ExecutionFailure(
+                    f"secret-bearing field is forbidden: {path}.{key}"
+                )
+            reject_secret_material(child, f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, child in enumerate(value):
+            reject_secret_material(child, f"{path}[{index}]")
+
+
 def _object(value: object, label: str) -> dict[str, Any]:
     if not isinstance(value, dict):
         raise ExecutionFailure(f"{label} did not return an object")
@@ -169,6 +436,7 @@ def _evidence(
     safe = dict(observation)
     if not safe:
         raise ExecutionFailure("empty evidence observation")
+    reject_secret_material(safe, "observation")
     result: dict[str, Any] = {
         "status": "PASS",
         "observed_at": clock().astimezone(timezone.utc).isoformat(),
@@ -206,6 +474,61 @@ def _money(value: object, label: str) -> Decimal:
     return result
 
 
+async def _capability_preflight(
+    actors: PayrollActors, probe: QualificationProbe
+) -> None:
+    actors.validate()
+    checks = (
+        (actors.operator.actor_id, OPERATOR_REQUIRED),
+        (actors.reviewer.actor_id, REVIEWER_REQUIRED),
+        (actors.approver.actor_id, APPROVER_REQUIRED),
+    )
+    for actor_id, required in checks:
+        snapshot = await probe.capabilities(actor_id=actor_id)
+        snapshot.validate(expected_actor_id=actor_id, required=required)
+
+
+def _atomic_private_raw_write(path: Path, payload: bytes) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.unlink(missing_ok=True)
+    descriptor, temporary_name = tempfile.mkstemp(
+        prefix=f".{path.name}.", suffix=".tmp", dir=path.parent
+    )
+    temporary = Path(temporary_name)
+    try:
+        os.fchmod(descriptor, 0o600)
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(payload)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+        directory = os.open(path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def write_raw_evidence(path: Path, evidence: Mapping[str, Any]) -> None:
+    """Validate and atomically write unsigned raw evidence with mode 0600."""
+    path.unlink(missing_ok=True)
+    payload = dict(evidence)
+    reject_secret_material(payload)
+    if set(payload) != {"schema", "candidate_sha", "cycles"}:
+        raise ExecutionFailure("raw campaign contains unsupported fields")
+    if payload.get("schema") != "twelvehats.payroll-six-cycle-evidence/v1":
+        raise ExecutionFailure("raw campaign schema is invalid")
+    if not isinstance(payload.get("candidate_sha"), str) or not SHA_RE.fullmatch(
+        payload["candidate_sha"]
+    ):
+        raise ExecutionFailure("raw campaign candidate SHA is invalid")
+    if not isinstance(payload.get("cycles"), list) or len(payload["cycles"]) != 6:
+        raise ExecutionFailure("raw campaign must contain six cycles")
+    _atomic_private_raw_write(path, (json.dumps(payload, indent=2) + "\n").encode())
+
+
 async def execute_cycle(
     *,
     candidate_sha: str,
@@ -215,7 +538,7 @@ async def execute_cycle(
     clock: Clock = lambda: datetime.now(timezone.utc),
 ) -> dict[str, Any]:
     """Drive one real cycle and return unsigned, secret-free raw evidence."""
-    actors.validate()
+    await _capability_preflight(actors, probe)
     plan.validate()
     if not SHA_RE.fullmatch(candidate_sha):
         raise ExecutionFailure("candidate SHA must be an exact lowercase Git SHA")
@@ -434,7 +757,7 @@ async def execute_cycle(
         {"run_id": run_id, "statements": statements}, clock=clock, ordinal=7
     )
 
-    accounting = dict(
+    accounting = (
         await probe.accounting(
             run_id=run_id,
             cycle=plan.sequence,
@@ -442,16 +765,18 @@ async def execute_cycle(
                 plan.pay_date, datetime.max.time(), tzinfo=timezone.utc
             ),
         )
-    )
+    ).projection(run_id=run_id, cycle=plan.sequence)
     stages["accounting_close"] = _evidence(accounting, clock=clock, ordinal=8)
-    historical = dict(
+    historical = (
         await probe.historical_reconciliation(run_id=run_id, cycle=plan.sequence)
-    )
+    ).projection(run_id=run_id, cycle=plan.sequence)
     stages["historical_reconciliation"] = _evidence(historical, clock=clock, ordinal=9)
 
     controls = {
         control: _evidence(
-            dict(await probe.observe(control, run_id=run_id, cycle=plan.sequence)),
+            (
+                await probe.observe(control, run_id=run_id, cycle=plan.sequence)
+            ).projection(expected_control=control, run_id=run_id, cycle=plan.sequence),
             clock=clock,
         )
         for control in REQUIRED_CONTROLS
@@ -484,6 +809,7 @@ async def execute_cycle(
         "reconciliation": reconciliation,
     }
     result["cycle_digest"] = _digest(result)
+    reject_secret_material(result, f"cycle[{plan.sequence}]")
     return result
 
 
@@ -516,8 +842,10 @@ async def execute_six_cycles(
                 clock=clock,
             )
         )
-    return {
+    campaign = {
         "schema": "twelvehats.payroll-six-cycle-evidence/v1",
         "candidate_sha": candidate_sha,
         "cycles": cycles,
     }
+    reject_secret_material(campaign)
+    return campaign
