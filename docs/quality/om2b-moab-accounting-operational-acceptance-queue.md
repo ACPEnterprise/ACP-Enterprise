@@ -173,6 +173,12 @@ silently redefined by competing patches.
   Ledger must echo the requested account; and the newly created fixture account
   must contain exactly one fully reconciled ledger row. No protected source or
   runtime was mutated during this qualification.
+- Typed-report-contract successor
+  `771230b57432040123ff81bff8b1c8abd13ed140` passes 38 focused controls and
+  binds every manifest to its requested report name. Trial Balance and Balance
+  Sheet must be reconciled; Income Statement and General Ledger must use the
+  service contract's explicit `not_applicable` reconciliation state. This
+  prevents both false acceptance and rejection of valid native report output.
 - Journal approval requires Finance approval authority; journal posting remains
   a separately permissioned action.
 - `scripts/accounting-operational-acceptance.py` exercises an isolated synthetic
