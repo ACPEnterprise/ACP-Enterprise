@@ -108,7 +108,12 @@ class ControlProbeResult:
     status_code: int | None = None
 
     def projection(
-        self, *, expected_control: str, run_id: str, cycle: int
+        self,
+        *,
+        expected_control: str,
+        expected_candidate_sha: str,
+        run_id: str,
+        cycle: int,
     ) -> dict[str, Any]:
         if (
             self.control != expected_control
@@ -128,10 +133,11 @@ class ControlProbeResult:
             raise ExecutionFailure(f"{self.control} did not verify")
         elif self.status_code is not None:
             raise ExecutionFailure("verified control contains unsupported status code")
-        if self.control == "authenticated_browser" and (
-            self.serving_sha is None or not SHA_RE.fullmatch(self.serving_sha)
+        if (
+            self.control == "authenticated_browser"
+            and self.serving_sha != expected_candidate_sha
         ):
-            raise ExecutionFailure("browser probe lacks exact serving SHA")
+            raise ExecutionFailure("browser probe serving SHA conflicts")
         return {
             "control": self.control,
             "run_id": self.run_id,
@@ -184,7 +190,9 @@ class AccountingProbeResult:
     total_credits: str
     source_evidence_digest: str
 
-    def projection(self, *, run_id: str, cycle: int) -> dict[str, Any]:
+    def projection(
+        self, *, run_id: str, cycle: int, expected_cutoff_at: datetime
+    ) -> dict[str, Any]:
         if self.run_id != run_id or self.cycle != cycle:
             raise ExecutionFailure("accounting probe identity conflicts")
         _uuid(self.run_id, "accounting run_id")
@@ -199,6 +207,8 @@ class AccountingProbeResult:
             raise ExecutionFailure("accounting cutoff is invalid") from error
         if observed_cutoff.tzinfo is None:
             raise ExecutionFailure("accounting cutoff must be timezone-aware")
+        if observed_cutoff != expected_cutoff_at:
+            raise ExecutionFailure("accounting cutoff conflicts")
         employees = [item.projection() for item in self.employees]
         if not employees:
             raise ExecutionFailure("accounting probe has no employee rows")
@@ -757,15 +767,20 @@ async def execute_cycle(
         {"run_id": run_id, "statements": statements}, clock=clock, ordinal=7
     )
 
+    accounting_cutoff = datetime.combine(
+        plan.pay_date, datetime.max.time(), tzinfo=timezone.utc
+    )
     accounting = (
         await probe.accounting(
             run_id=run_id,
             cycle=plan.sequence,
-            cutoff_at=datetime.combine(
-                plan.pay_date, datetime.max.time(), tzinfo=timezone.utc
-            ),
+            cutoff_at=accounting_cutoff,
         )
-    ).projection(run_id=run_id, cycle=plan.sequence)
+    ).projection(
+        run_id=run_id,
+        cycle=plan.sequence,
+        expected_cutoff_at=accounting_cutoff,
+    )
     stages["accounting_close"] = _evidence(accounting, clock=clock, ordinal=8)
     historical = (
         await probe.historical_reconciliation(run_id=run_id, cycle=plan.sequence)
@@ -776,7 +791,12 @@ async def execute_cycle(
         control: _evidence(
             (
                 await probe.observe(control, run_id=run_id, cycle=plan.sequence)
-            ).projection(expected_control=control, run_id=run_id, cycle=plan.sequence),
+            ).projection(
+                expected_control=control,
+                expected_candidate_sha=candidate_sha,
+                run_id=run_id,
+                cycle=plan.sequence,
+            ),
             clock=clock,
         )
         for control in REQUIRED_CONTROLS

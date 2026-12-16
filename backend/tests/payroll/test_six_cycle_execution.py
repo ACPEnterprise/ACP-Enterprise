@@ -383,7 +383,6 @@ async def test_capability_preflight_fails_before_native_mutation() -> None:
             candidate_sha=SHA, plan=plan(1), actors=actors(state), probe=missing
         )
     assert state["calls"] == []
-
     prohibited = Probe(
         {
             OPERATOR_ID: OPERATOR_REQUIRED
@@ -395,6 +394,25 @@ async def test_capability_preflight_fails_before_native_mutation() -> None:
             candidate_sha=SHA, plan=plan(1), actors=actors(state), probe=prohibited
         )
     assert state["calls"] == []
+
+
+def test_authenticated_browser_probe_rejects_different_serving_sha() -> None:
+    result = ControlProbeResult(
+        control="authenticated_browser",
+        run_id=uid("run"),
+        cycle=1,
+        result="VERIFIED",
+        evidence_digest=digest({"control": "authenticated_browser"}),
+        serving_sha="a" * 40,
+    )
+
+    with pytest.raises(ExecutionFailure, match="serving SHA conflicts"):
+        result.projection(
+            expected_control="authenticated_browser",
+            expected_candidate_sha=SHA,
+            run_id=uid("run"),
+            cycle=1,
+        )
 
 
 def raw_campaign() -> dict[str, Any]:
