@@ -704,6 +704,7 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
         assert environment.plans[0].pay_period_id == uid("pay-period-2026-12-14")
         assert len(set(environment.actor_employee_ids)) == 3
         assert requested_permissions[0] >= OPERATOR_REQUIRED
+        assert "COMPANY_PAYROLL_TAX_RESULT_REVIEW" in requested_permissions[0]
         assert requested_permissions[0].isdisjoint(PROHIBITED_PERMISSIONS)
         assert requested_permissions[0].isdisjoint(
             {
