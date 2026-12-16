@@ -106,6 +106,13 @@ silently redefined by competing patches.
   journals, and it reports a canonical bank balance only when exactly one
   closed statement covers every active account for the requested full period.
   No conversion rate is inferred and no banking action is executed.
+- Reconciliation preparation is bound to a fresh server-derived preview rather
+  than trusting client-supplied book, cleared, or outstanding totals. Non-zero
+  or unresolved previews cannot be prepared; stale snapshots fail closed. The
+  immutable evidence digest includes cent-normalized ending, book, cleared, and
+  outstanding values and requires a lowercase hexadecimal SHA-256 source
+  digest. Posted transaction and bank-ledger currencies must match the selected
+  account.
 - Accounts Payable now exposes authorized vendor and bill readback, ordered
   deterministically and Branch-scoped. The rendered queue supports draft
   submission and independent approval only when the corresponding permission
@@ -126,6 +133,11 @@ silently redefined by competing patches.
   the production frontend build, and the complete frontend regression of 178
   files / 838 tests. These are isolated synthetic controls, not bank activation
   or actual All County financial acceptance.
+- Reconciliation-binding successor
+  `8b2fab114296c5f7ad7008d5d768ca199670c73e` passes 30 focused banking,
+  preparation, authority, and router tests plus Ruff and MyPy. The acceptance
+  harness and browser workflow hooks pass syntax/compile validation; actual
+  authenticated browser execution remains a separate gate.
 - Journal approval requires Finance approval authority; journal posting remains
   a separately permissioned action.
 - `scripts/accounting-operational-acceptance.py` exercises an isolated synthetic
