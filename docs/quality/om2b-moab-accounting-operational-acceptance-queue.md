@@ -22,7 +22,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 1 | Chart-to-General-Ledger traceability | The Accounting link supplied report and account query parameters, but the report route discarded them | The rendered report opens General Ledger with the selected account filter; API request retains account, Branch, and date scope across reload and browser navigation | COMPLETE — focused UI/API reload regression, lint, and production build PASS |
 | 1A | Journal approval separation | Approval incorrectly depended on journal-post authority and the UI reused the posting flag | Finance approval requires `COMPANY_ACCOUNTING_FINANCE_APPROVE`; posting remains independently gated by `COMPANY_ACCOUNTING_JOURNAL_POST` | COMPLETE — backend dependency and rendered-control regressions PASS |
 | 2 | Native GL and financial statements | The synthetic authenticated API harness posts a journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance | Authenticated rendered browser qualification and independent reviewer reproduction | IN PROGRESS |
-| 2A | Financial-report evidence integrity | Successor `0629ed4599045fb69a01a99f91490848daab1574` binds complete line economics, account and Branch scope, journal/line identity, approval/correlation, source and reversal provenance; malformed digests, header drift, source replay and non-inverse reversals fail closed | Repository-backed Company/Branch replay and independent authenticated rendered report reproduction | IN PROGRESS — focused integrity and report service/API regressions PASS |
+| 2A | Financial-report evidence integrity | Successor `545e3654c62b91edfbe1cae286e91f6f1fc31c5d` binds complete line economics, account and Branch scope, unique journal/line identity and ordinal, approval/correlation, matched PostingSource evidence, descriptions, source and reversal provenance; malformed digests, header drift, source replay and non-inverse reversals fail closed | Repository-backed Company/Branch replay and independent authenticated rendered report reproduction | IN PROGRESS — 13 focused integrity and report service/API regressions PASS |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
 | 4 | Accounts payable | Repeatable authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, aging, vendor-credit application, and separately authorized synthetic disbursement-evidence application with zero external money movement; operator UI exposes bill create/submit/approve, credit application, and evidence-only settlement application | Rendered browser receipt and independent reviewer reproduction (never payment release) | IN PROGRESS |
 | 5 | Banking synchronization and reconciliation | Repeatable authenticated offline acceptance proves governed cash posting, statement preview/confirm, singular replay, transaction readback, zero-difference preparation, preparer submission, distinct reviewer close, and immutable history with no provider mutation or money movement | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
@@ -67,7 +67,7 @@ not duplicate or preempt the source owner.
 ## Successor progress
 
 - Financial-report integrity successor
-  `0629ed4599045fb69a01a99f91490848daab1574` changes both ledger cutoff and
+  `545e3654c62b91edfbe1cae286e91f6f1fc31c5d` changes both ledger cutoff and
   report checksum when monetary values, account classification, posting rule,
   approval or correlation provenance changes. Every line repeats a consistent
   journal header; source identities and SHA-256 evidence are nonempty and
@@ -77,11 +77,15 @@ not duplicate or preempt the source owner.
   and bound line content is the complete version representation. A reversal is
   accepted only once, against a non-reversal predecessor, with native reversal
   source identity and the exact economic inverse by Account and Branch.
+  Duplicate line identities or ordinals fail closed, descriptions are bound,
+  and the repository rejects any mismatch between Journal and PostingSource
+  system, type, identity, digest or posting-rule evidence.
 - The combined banking, QBO admission, payroll-accounting dependency and
   financial-reporting focused suite passes 117 tests. The complete frontend
   regression passes 179 files / 850 tests after the banking successor merge.
-  These results are isolated technical qualification, not protected-source or
-  actual All County financial acceptance.
+  The successor production frontend build also passes. These results are
+  isolated technical qualification, not protected-source or actual All County
+  financial acceptance.
 - Authoritative-baseline compatibility implementation through
   `44d61360379250924ee6a9168889a282bb1daa61` passes the complete frontend
   regression (179 files / 847 tests), the production frontend build, Ruff,
