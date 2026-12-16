@@ -76,6 +76,9 @@ class SourcePostingRuleCreate(AccountingSchema):
         "bill",
         "vendor_credit",
         "disbursement",
+        "payment_receipt_capture",
+        "payment_refund",
+        "payment_settlement",
     ]
     event_type: Literal[
         "invoice.issued",
@@ -86,6 +89,9 @@ class SourcePostingRuleCreate(AccountingSchema):
         "accounts_payable.bill_approved",
         "accounts_payable.vendor_credit_issued",
         "accounts_payable.disbursement_applied",
+        "payment.receipt_captured",
+        "payment.refund_succeeded",
+        "payment.settlement_received",
     ]
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     effective_start: date

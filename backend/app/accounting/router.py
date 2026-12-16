@@ -1,4 +1,5 @@
 import logging
+from datetime import date
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
@@ -7,6 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.ar_reconciliation import (
+    ArReconciliationProjection,
+    ar_reconciliation_service,
+)
 from app.accounting.close_controls import (
     AccountantReviewProjection,
     PeriodCloseReadiness,
@@ -31,6 +36,7 @@ from app.accounting.models import (
     AccountingSourcePopulation,
     AccountingSourcePostingRuleLeg,
     AccountingSourcePostingRuleVersion,
+    ChartVersion,
     Journal,
     OpeningControlException,
     OpeningControlPackage,
@@ -222,6 +228,18 @@ async def create_source_posting_rule(
     if (
         data.source_type == "disbursement"
         and data.event_type != "accounts_payable.disbursement_applied"
+    ):
+        raise translate(
+            AccountingValidation("Source rule event does not match source type")
+        )
+    payment_pairs = {
+        "payment_receipt_capture": "payment.receipt_captured",
+        "payment_refund": "payment.refund_succeeded",
+        "payment_settlement": "payment.settlement_received",
+    }
+    if (
+        data.source_type in payment_pairs
+        and data.event_type != payment_pairs[data.source_type]
     ):
         raise translate(
             AccountingValidation("Source rule event does not match source type")
@@ -568,6 +586,35 @@ async def accountant_review_queue(
     context: ReconcileContext, session: DatabaseSession
 ) -> AccountantReviewProjection:
     return await accounting_close_control_service.review_queue(session, context=context)
+
+
+@router.get("/ar-reconciliation", response_model=ArReconciliationProjection)
+async def ar_reconciliation(
+    context: ReconcileContext,
+    session: DatabaseSession,
+    as_of: date,
+    branch_id: UUID | None = None,
+) -> ArReconciliationProjection:
+    """Tie the native operational A/R subledger to its posted GL control."""
+    if branch_id is not None and branch_id not in context.authorized_branch_ids:
+        raise translate(AccountingPermissionDenied("Branch access is required"))
+    chart = await session.scalar(
+        select(ChartVersion).where(
+            ChartVersion.company_id == context.company.id,
+            ChartVersion.is_active.is_(True),
+        )
+    )
+    if chart is None:
+        raise translate(AccountingValidation("An active chart is required"))
+    return await ar_reconciliation_service.project(
+        session,
+        company_id=context.company.id,
+        authorized_branch_ids=context.authorized_branch_ids,
+        as_of=as_of,
+        chart_currency=chart.currency,
+        company_timezone=context.company.timezone,
+        branch_id=branch_id,
+    )
 
 
 @router.get("/periods/{period_id}/close-readiness", response_model=PeriodCloseReadiness)

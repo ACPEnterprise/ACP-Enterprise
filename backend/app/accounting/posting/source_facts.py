@@ -37,6 +37,7 @@ from app.inventory.models import (
 )
 from app.invoicing.models import Invoice, ManualPaymentReceipt
 from app.jobs.models import Job
+from app.payments.models import PaymentReceipt, Refund, Settlement
 from app.payroll.commission_models import CommissionEarningAuthority
 from app.payroll.models import EmployeeCompensationAuthorityVersion
 from app.platform.employees.models import Employee
@@ -74,6 +75,20 @@ COMMISSION_COMPONENT_LIABILITY = "payroll_liability"
 COMMISSION_EARNING_SOURCE_TYPE = COMMISSION_SOURCE_TYPE
 COMMISSION_EARNING_APPROVED_EVENT = COMMISSION_EVENT_TYPE
 FACT_SCHEMA_VERSION = "1.0"
+PAYMENT_CAPTURE_SOURCE_TYPE = "payment_receipt_capture"
+PAYMENT_CAPTURE_EVENT_TYPE = EventType.PAYMENT_RECEIPT_CAPTURED.value
+PAYMENT_REFUND_SOURCE_TYPE = "payment_refund"
+PAYMENT_REFUND_EVENT_TYPE = EventType.PAYMENT_REFUND_SUCCEEDED.value
+PAYMENT_SETTLEMENT_SOURCE_TYPE = "payment_settlement"
+PAYMENT_SETTLEMENT_EVENT_TYPE = EventType.PAYMENT_SETTLEMENT_RECEIVED.value
+PAYMENT_COMPONENT_RECEIPT = "customer_payment_receipt"
+PAYMENT_COMPONENT_REFUND = "customer_payment_refund"
+PAYMENT_COMPONENT_BANK = "settlement_bank_cash"
+PAYMENT_COMPONENT_FEES = "settlement_fees"
+PAYMENT_COMPONENT_REFUNDS = "settlement_refunds"
+PAYMENT_COMPONENT_DISPUTES = "settlement_disputes"
+PAYMENT_COMPONENT_ADJUSTMENT_DEBIT = "settlement_adjustment_debit"
+PAYMENT_COMPONENT_ADJUSTMENT_CREDIT = "settlement_adjustment_credit"
 
 
 def _decimal(value: Any, field: str) -> Decimal:
@@ -104,6 +119,140 @@ def _require_payload_match(payload: dict[str, Any], field: str, expected: Any) -
         raise AccountingConflict(
             f"Source event {field} does not match the source record"
         )
+
+
+def _payment_event_match(
+    *, event: BusinessEvent, record: Any, event_type: str, entity_type: str
+) -> None:
+    if event.event_type != event_type:
+        raise AccountingValidation("Payment source event has the wrong economic type")
+    if (
+        event.company_id != record.company_id
+        or event.entity_type != entity_type
+        or event.entity_id != record.id
+        or event.branch_id != getattr(record, "branch_id", None)
+    ):
+        raise AccountingConflict("Payment source event is outside the source scope")
+    _require_payload_match(event.payload, "currency", record.currency)
+    _require_payload_match(event.payload, "evidence_digest", record.evidence_digest)
+
+
+def payment_capture_fact(
+    *, receipt: PaymentReceipt, event: BusinessEvent
+) -> PostingFact:
+    _payment_event_match(
+        event=event,
+        record=receipt,
+        event_type=PAYMENT_CAPTURE_EVENT_TYPE,
+        entity_type="paymentreceipt",
+    )
+    if receipt.captured_amount <= 0:
+        raise AccountingValidation("Captured payment amount must be positive")
+    _require_payload_match(event.payload, "amount", receipt.captured_amount)
+    amount = _decimal(receipt.captured_amount, "captured_amount")
+    return PostingFact(
+        schema_version=FACT_SCHEMA_VERSION,
+        company_id=receipt.company_id,
+        branch_id=receipt.branch_id,
+        source_event_id=event.id,
+        source_type=PAYMENT_CAPTURE_SOURCE_TYPE,
+        source_id=receipt.id,
+        event_type=event.event_type,
+        effective_date=receipt.captured_at.date(),
+        occurred_at=event.occurred_at,
+        currency=receipt.currency,
+        components={
+            PAYMENT_COMPONENT_RECEIPT: amount,
+            PAYMENT_COMPONENT_CLEARING: amount,
+        },
+        evidence_digest=_digest(receipt.evidence_digest, "evidence_digest"),
+    )
+
+
+def payment_refund_fact(*, refund: Refund, event: BusinessEvent) -> PostingFact:
+    _payment_event_match(
+        event=event,
+        record=refund,
+        event_type=PAYMENT_REFUND_EVENT_TYPE,
+        entity_type="refund",
+    )
+    if refund.status != "succeeded" or refund.evidence_digest is None:
+        raise AccountingValidation("Only a succeeded refund is an accounting fact")
+    _require_payload_match(event.payload, "amount", refund.amount)
+    amount = _decimal(refund.amount, "amount")
+    return PostingFact(
+        schema_version=FACT_SCHEMA_VERSION,
+        company_id=refund.company_id,
+        branch_id=refund.branch_id,
+        source_event_id=event.id,
+        source_type=PAYMENT_REFUND_SOURCE_TYPE,
+        source_id=refund.id,
+        event_type=event.event_type,
+        effective_date=event.occurred_at.date(),
+        occurred_at=event.occurred_at,
+        currency=refund.currency,
+        components={
+            PAYMENT_COMPONENT_REFUND: amount,
+            PAYMENT_COMPONENT_CLEARING: amount,
+        },
+        evidence_digest=_digest(refund.evidence_digest, "evidence_digest"),
+    )
+
+
+def payment_settlement_fact(
+    *, settlement: Settlement, event: BusinessEvent
+) -> PostingFact:
+    _payment_event_match(
+        event=event,
+        record=settlement,
+        event_type=PAYMENT_SETTLEMENT_EVENT_TYPE,
+        entity_type="settlement",
+    )
+    expected = (
+        settlement.gross_amount
+        - settlement.refund_amount
+        - settlement.dispute_amount
+        - settlement.fee_amount
+        + settlement.adjustment_amount
+    )
+    if settlement.status != "received" or expected != settlement.net_amount:
+        raise AccountingValidation("Only a balanced received settlement is postable")
+    components = {
+        PAYMENT_COMPONENT_CLEARING: _decimal(settlement.gross_amount, "gross_amount"),
+        PAYMENT_COMPONENT_BANK: _decimal(settlement.net_amount, "net_amount"),
+    }
+    optional = (
+        (PAYMENT_COMPONENT_REFUNDS, settlement.refund_amount),
+        (PAYMENT_COMPONENT_DISPUTES, settlement.dispute_amount),
+        (PAYMENT_COMPONENT_FEES, settlement.fee_amount),
+        (
+            PAYMENT_COMPONENT_ADJUSTMENT_DEBIT
+            if settlement.adjustment_amount < 0
+            else PAYMENT_COMPONENT_ADJUSTMENT_CREDIT,
+            abs(settlement.adjustment_amount),
+        ),
+    )
+    components.update(
+        (component, _decimal(amount, component))
+        for component, amount in optional
+        if amount > 0
+    )
+    if any(amount <= 0 for amount in components.values()):
+        raise AccountingValidation("Settlement components must be positive")
+    return PostingFact(
+        schema_version=FACT_SCHEMA_VERSION,
+        company_id=settlement.company_id,
+        branch_id=None,
+        source_event_id=event.id,
+        source_type=PAYMENT_SETTLEMENT_SOURCE_TYPE,
+        source_id=settlement.id,
+        event_type=event.event_type,
+        effective_date=settlement.settlement_date,
+        occurred_at=event.occurred_at,
+        currency=settlement.currency,
+        components=components,
+        evidence_digest=_digest(settlement.evidence_digest, "evidence_digest"),
+    )
 
 
 def _inventory_evidence_digest(
@@ -157,7 +306,9 @@ def approved_bill_fact(
 ) -> PostingFact:
     """Derive a payable fact from frozen, approved source-domain evidence."""
     if event.event_type != AP_BILL_EVENT_TYPE:
-        raise AccountingValidation("Bill source event is not accounts_payable.bill_approved")
+        raise AccountingValidation(
+            "Bill source event is not accounts_payable.bill_approved"
+        )
     if (
         event.company_id != bill.company_id
         or event.entity_type != "accounts_payable"
@@ -198,14 +349,18 @@ def approved_bill_fact(
     ):
         raise AccountingConflict("Bill lines are incomplete or outside bill scope")
 
-    components: dict[str, Decimal] = {AP_BILL_COMPONENT_CONTROL: _decimal(bill.total_amount, "total_amount")}
+    components: dict[str, Decimal] = {
+        AP_BILL_COMPONENT_CONTROL: _decimal(bill.total_amount, "total_amount")
+    }
     line_total = Decimal("0.00")
     for line in lines:
         amount = _decimal(line.net_amount, "line_net_amount") + _decimal(
             line.tax_amount, "line_tax_amount"
         )
         if amount <= 0:
-            raise AccountingValidation("Every bill line must have a positive posting amount")
+            raise AccountingValidation(
+                "Every bill line must have a positive posting amount"
+            )
         component = f"{AP_BILL_MAPPING_COMPONENT_PREFIX}{line.mapping_id}"
         components[component] = components.get(component, Decimal("0.00")) + amount
         line_total += amount
@@ -306,7 +461,9 @@ def disbursement_application_fact(
         or entry.source_id != application.id
         or entry.actor_user_id != application.actor_user_id
     ):
-        raise AccountingConflict("Disbursement evidence is not bound to the application")
+        raise AccountingConflict(
+            "Disbursement evidence is not bound to the application"
+        )
     if (
         application.status != "applied"
         or entry.entry_type != "disbursement"
@@ -874,7 +1031,9 @@ async def derive_approved_bill_fact(
     session: AsyncSession, *, company_id: UUID, bill_id: UUID, source_event_id: UUID
 ) -> PostingFact:
     bill = await session.scalar(
-        select(VendorBill).where(VendorBill.company_id == company_id, VendorBill.id == bill_id)
+        select(VendorBill).where(
+            VendorBill.company_id == company_id, VendorBill.id == bill_id
+        )
     )
     event = await session.scalar(
         select(BusinessEvent).where(
@@ -882,7 +1041,9 @@ async def derive_approved_bill_fact(
         )
     )
     if bill is None or event is None:
-        raise AccountingNotFound("Authoritative approved bill source evidence was not found")
+        raise AccountingNotFound(
+            "Authoritative approved bill source evidence was not found"
+        )
     revision = await session.scalar(
         select(BillRevision).where(
             BillRevision.company_id == company_id,
@@ -896,7 +1057,10 @@ async def derive_approved_bill_fact(
         (
             await session.scalars(
                 select(BillLine)
-                .where(BillLine.company_id == company_id, BillLine.revision_id == revision.id)
+                .where(
+                    BillLine.company_id == company_id,
+                    BillLine.revision_id == revision.id,
+                )
                 .order_by(BillLine.position, BillLine.id)
             )
         ).all()
@@ -1228,6 +1392,64 @@ async def derive_job_labor_fact(
 # Keep the bounded source-posting contract concise while retaining the
 # implementation-specific alias for compatibility with existing callers.
 derive_commission_fact = derive_commission_earning_fact
+
+
+async def derive_payment_capture_fact(
+    session: AsyncSession, *, company_id: UUID, receipt_id: UUID, source_event_id: UUID
+) -> PostingFact:
+    receipt = await session.scalar(
+        select(PaymentReceipt).where(
+            PaymentReceipt.company_id == company_id, PaymentReceipt.id == receipt_id
+        )
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id, BusinessEvent.id == source_event_id
+        )
+    )
+    if receipt is None or event is None:
+        raise AccountingNotFound("Authoritative payment capture evidence was not found")
+    return payment_capture_fact(receipt=receipt, event=event)
+
+
+async def derive_payment_refund_fact(
+    session: AsyncSession, *, company_id: UUID, refund_id: UUID, source_event_id: UUID
+) -> PostingFact:
+    refund = await session.scalar(
+        select(Refund).where(Refund.company_id == company_id, Refund.id == refund_id)
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id, BusinessEvent.id == source_event_id
+        )
+    )
+    if refund is None or event is None:
+        raise AccountingNotFound("Authoritative payment refund evidence was not found")
+    return payment_refund_fact(refund=refund, event=event)
+
+
+async def derive_payment_settlement_fact(
+    session: AsyncSession,
+    *,
+    company_id: UUID,
+    settlement_id: UUID,
+    source_event_id: UUID,
+) -> PostingFact:
+    settlement = await session.scalar(
+        select(Settlement).where(
+            Settlement.company_id == company_id, Settlement.id == settlement_id
+        )
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id, BusinessEvent.id == source_event_id
+        )
+    )
+    if settlement is None or event is None:
+        raise AccountingNotFound(
+            "Authoritative payment settlement evidence was not found"
+        )
+    return payment_settlement_fact(settlement=settlement, event=event)
 
 
 async def record_posted_source_receipt(

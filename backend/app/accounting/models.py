@@ -247,7 +247,8 @@ class AccountingSourcePostingRuleVersion(Base):
         CheckConstraint(
             "source_type IN ('invoice','invoice_manual_payment',"
             "'inventory_material_issue','payroll_commission_earning_authority',"
-            "'timekeeping_job_labor','bill','vendor_credit','disbursement')",
+            "'timekeeping_job_labor','bill','vendor_credit','disbursement',"
+            "'payment_receipt_capture','payment_refund','payment_settlement')",
             name="ck_accounting_source_rule_source_type",
         ),
         CheckConstraint(
@@ -256,7 +257,8 @@ class AccountingSourcePostingRuleVersion(Base):
             "'timekeeping.job_work_clock_recorded',"
             "'accounts_payable.bill_approved',"
             "'accounts_payable.vendor_credit_issued',"
-            "'accounts_payable.disbursement_applied')",
+            "'accounts_payable.disbursement_applied','payment.receipt_captured',"
+            "'payment.refund_succeeded','payment.settlement_received')",
             name="ck_accounting_source_rule_event_type",
         ),
         CheckConstraint(
@@ -274,7 +276,13 @@ class AccountingSourcePostingRuleVersion(Base):
             "(source_type = 'vendor_credit' AND "
             "event_type = 'accounts_payable.vendor_credit_issued') OR "
             "(source_type = 'disbursement' AND "
-            "event_type = 'accounts_payable.disbursement_applied')",
+            "event_type = 'accounts_payable.disbursement_applied') OR "
+            "(source_type = 'payment_receipt_capture' AND "
+            "event_type = 'payment.receipt_captured') OR "
+            "(source_type = 'payment_refund' AND "
+            "event_type = 'payment.refund_succeeded') OR "
+            "(source_type = 'payment_settlement' AND "
+            "event_type = 'payment.settlement_received')",
             name="ck_accounting_source_rule_pair",
         ),
         CheckConstraint(

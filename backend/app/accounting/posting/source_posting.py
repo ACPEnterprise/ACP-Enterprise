@@ -47,6 +47,12 @@ from app.accounting.posting.source_facts import (
     JOB_LABOR_EVENT_TYPE,
     JOB_LABOR_SOURCE_TYPE,
     MANUAL_PAYMENT_SOURCE_TYPE,
+    PAYMENT_CAPTURE_EVENT_TYPE,
+    PAYMENT_CAPTURE_SOURCE_TYPE,
+    PAYMENT_REFUND_EVENT_TYPE,
+    PAYMENT_REFUND_SOURCE_TYPE,
+    PAYMENT_SETTLEMENT_EVENT_TYPE,
+    PAYMENT_SETTLEMENT_SOURCE_TYPE,
     derive_approved_bill_fact,
     derive_commission_fact,
     derive_disbursement_application_fact,
@@ -54,6 +60,9 @@ from app.accounting.posting.source_facts import (
     derive_job_labor_fact,
     derive_manual_payment_fact,
     derive_material_issue_fact,
+    derive_payment_capture_fact,
+    derive_payment_refund_fact,
+    derive_payment_settlement_fact,
     derive_vendor_credit_fact,
     record_posted_source_receipt,
 )
@@ -74,6 +83,9 @@ SOURCE_RULE_PAIRS = {
     (INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE, "inventory.material_issued"),
     (COMMISSION_SOURCE_TYPE, COMMISSION_EVENT_TYPE),
     (JOB_LABOR_SOURCE_TYPE, JOB_LABOR_EVENT_TYPE),
+    (PAYMENT_CAPTURE_SOURCE_TYPE, PAYMENT_CAPTURE_EVENT_TYPE),
+    (PAYMENT_REFUND_SOURCE_TYPE, PAYMENT_REFUND_EVENT_TYPE),
+    (PAYMENT_SETTLEMENT_SOURCE_TYPE, PAYMENT_SETTLEMENT_EVENT_TYPE),
 }
 
 
@@ -434,6 +446,27 @@ class SourcePostingAuthority:
                 session,
                 company_id=preparer.company.id,
                 interval_id=source_id,
+                source_event_id=source_event_id,
+            )
+        elif source_type == PAYMENT_CAPTURE_SOURCE_TYPE:
+            fact = await derive_payment_capture_fact(
+                session,
+                company_id=preparer.company.id,
+                receipt_id=source_id,
+                source_event_id=source_event_id,
+            )
+        elif source_type == PAYMENT_REFUND_SOURCE_TYPE:
+            fact = await derive_payment_refund_fact(
+                session,
+                company_id=preparer.company.id,
+                refund_id=source_id,
+                source_event_id=source_event_id,
+            )
+        elif source_type == PAYMENT_SETTLEMENT_SOURCE_TYPE:
+            fact = await derive_payment_settlement_fact(
+                session,
+                company_id=preparer.company.id,
+                settlement_id=source_id,
                 source_event_id=source_event_id,
             )
         else:
@@ -802,6 +835,27 @@ class SourcePostingAuthority:
                 session,
                 company_id=company_id,
                 interval_id=source_id,
+                source_event_id=source_event_id,
+            )
+        if source_type == PAYMENT_CAPTURE_SOURCE_TYPE:
+            return await derive_payment_capture_fact(
+                session,
+                company_id=company_id,
+                receipt_id=source_id,
+                source_event_id=source_event_id,
+            )
+        if source_type == PAYMENT_REFUND_SOURCE_TYPE:
+            return await derive_payment_refund_fact(
+                session,
+                company_id=company_id,
+                refund_id=source_id,
+                source_event_id=source_event_id,
+            )
+        if source_type == PAYMENT_SETTLEMENT_SOURCE_TYPE:
+            return await derive_payment_settlement_fact(
+                session,
+                company_id=company_id,
+                settlement_id=source_id,
                 source_event_id=source_event_id,
             )
         raise AccountingValidation("Source posting type is unsupported")
