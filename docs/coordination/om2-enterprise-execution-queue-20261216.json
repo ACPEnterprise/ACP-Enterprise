@@ -319,12 +319,12 @@
       "integration_owner": "LAPTOP_MASTER",
       "independent_reviewer": "OM2_REVIEWER",
       "candidate": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
-      "published_successor": "bfd27dc93ed1a40a1614f557fa9725fbc2751d5c",
+      "published_successor": "836decb982bc4c05fac56b0009c622149a26a663",
       "qualification_state": {
-        "lightweight_executor_tests": "8/8 PASS",
+        "lightweight_executor_tests": "10/10 PASS; Ruff and strict MyPy PASS",
         "runtime_cycles": "0/6",
         "authenticated_browser_cycles": "0/6",
-        "independent_successor_review": "62634085 REVIEWED; BFD27DC9 STATIC CORRECTION PENDING RUNTIME REPRODUCTION",
+        "independent_successor_review": "62634085 REVIEWED; 836DECB9 PENDING EXACT-SUCCESSOR REPRODUCTION",
         "heavyweight_campaign": "CAPACITY_HELD"
       },
       "dependencies": [
