@@ -30,7 +30,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
 | 8A | QBO bounded projection integrity | Successor `16e00072cc5f3f7fca03582d752d919ed00bdf2a` requires verified envelope bodies, exact included counts and identities, snapshot/realm/cutoff/currency parity, authoritative transaction dates and non-truncated A/R controls | Independent exact-SHA replay and protected packet reproduction | IN PROGRESS — 67 focused projection and admission tests plus Ruff PASS |
-| 8B | QBO exact-package execution authority | Local successors through `ae9d56e949ff02bd3c41bce28c67a2a7424e1596` preserve unresolved provider-version conflicts; bind both bounded identities, archive controls, family plan, accountant register and package receipt before any application-ledger write; and reset operator confirmation whenever any authority artifact changes | Published exact SHA, PostgreSQL-backed replay, authenticated rendered execution on an authorized isolated copy, and independent reviewer reproduction | QUALIFIED LOCALLY / PUBLICATION BLOCKED — 10 isolated producer/consumer controls, 4 focused frontend controls, Ruff, full 180-file/860-test frontend regression and exact-current production build PASS; remote DNS unavailable |
+| 8B | QBO exact-package execution authority | Successor `60b1306bafe1214dea6ebd0932382ca81275ddd1` preserves unresolved provider-version conflicts and binds the complete ten-artifact command: both bounded identities, plan SHA and digest, family plan, accountant-register SHA and digest, reconciliation register, archive controls and package receipt before any application-ledger write; operator confirmation resets whenever any authority artifact changes | PostgreSQL-backed replay, authenticated rendered execution on an authorized isolated copy, and independent reviewer reproduction | QUALIFIED LOCALLY — 14 focused backend authority/package controls, 6 focused frontend API/UI controls, Ruff, ESLint and exact-current 2,746-module production build PASS |
 | 9 | Full regression and exact-candidate seal | Successor through `54bb64d5dfa6a87cce11259021d0c190bc65ad2b` passes the complete serialized frontend regression (180 files / 863 tests), 271 database-independent accounting-domain tests, the production build, and a 235-revision single-head migration graph | Database-backed regression on the designated isolated PostgreSQL runtime, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS — configured `postgres` hostname unavailable on this host; no database acceptance inferred |
 
 ## Coordinated source-reconciliation findings
@@ -115,17 +115,19 @@ semantics. Custody times remain in the exact confirmation preview digest.
 ## Successor progress
 
 - QBO execution successors `5a5b4433257874f80bfd6d977020719243c425b8`
-  through `ae9d56e949ff02bd3c41bce28c67a2a7424e1596` keep an unresolved
+  through `60b1306bafe1214dea6ebd0932382ca81275ddd1` keep an unresolved
   same-provider-version content conflict quarantined across exact replay, exclude
   superseded source versions from the open review queue, reject stale review
   decisions and preserve numeric zero source evidence. Execution now requires a
   protected, configured package receipt SHA-256 and validates every artifact and
   internal decision/plan digest, archive controls, bounded manifest and bounded
   snapshot against the currently selected package before recording unavailable
-  families or native dispositions. A later valid packet cannot silently replace
-  the approved package, and a changed authority clears the operator confirmation.
-  These are local commits only until remote DNS recovers; no protected execution
-  credit is claimed.
+  families or native dispositions. The receipt, readiness API, execution command
+  and execution receipt now carry the same ten-artifact authority. Resealing a
+  receipt after changing any family-plan, accountant-register, reconciliation-
+  register or archive-control identity fails closed. A later valid packet cannot
+  silently replace the approved package, and a changed authority clears the
+  operator confirmation. No protected execution credit is claimed.
 - QBO projection successor `16e00072cc5f3f7fca03582d752d919ed00bdf2a`
   projects no raw row until its bounded
   envelope body, digest, native identity, snapshot, realm, currency and
