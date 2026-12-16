@@ -12,8 +12,12 @@ from app.accounting.bank_provider import (
     BankProviderError,
     PlaidReadOnlyClient,
 )
-from app.accounting.bank_statement_import import parse_statement
+from app.accounting.bank_statement_import import (
+    legacy_statement_source_digest,
+    parse_statement,
+)
 from app.accounting.banking_schemas import BankStatementParseRequest
+from app.accounting.errors import AccountingValidation
 
 
 def test_item_token_cipher_is_tenant_bound_and_detects_tampering(tmp_path) -> None:
@@ -191,6 +195,25 @@ def test_ofx_binds_currency_to_each_statement_section() -> None:
     ]
 
 
+def test_ofx_1x_unclosed_sections_bind_each_currency() -> None:
+    content = (
+        "OFXHEADER:100\nDATA:OFXSGML\n\n<OFX><STMTRS><CURDEF>USD"
+        "<BANKTRANLIST><STMTTRN><DTPOSTED>20250107<TRNAMT>10.00"
+        "<FITID>usd-1<NAME>US transaction</STMTTRN></BANKTRANLIST>"
+        "<STMTRS><CURDEF>EUR<BANKTRANLIST><STMTTRN><DTPOSTED>20250108"
+        "<TRNAMT>20.00<FITID>eur-1<NAME>European transaction</STMTTRN>"
+        "</BANKTRANLIST></OFX>"
+    )
+    result = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="unclosed-multi-currency.ofx",
+            format="ofx",
+            content=content,
+        )
+    )
+    assert [row.currency for row in result.transactions] == ["USD", "EUR"]
+
+
 def test_csv_fallback_identity_canonicalizes_equivalent_decimal_amounts() -> None:
     def parse(amount: str):
         return parse_statement(
@@ -208,3 +231,46 @@ def test_csv_fallback_identity_canonicalizes_equivalent_decimal_amounts() -> Non
     fixed = parse("10.00")
     assert short.external_transaction_id == fixed.external_transaction_id
     assert short.source_digest == fixed.source_digest
+    assert short.related_identity == fixed.related_identity
+    assert short.related_identity != short.external_transaction_id
+    assert legacy_statement_source_digest(short) == legacy_statement_source_digest(
+        fixed
+    )
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "Posting Date,Description,Amount,Amount\n01/05/2025,Duplicate,10.00,10.00\n",
+        "Posting Date,Description,Amount\n01/05/2025,Wide,10.00,extra\n",
+        'Posting Date,Description,Amount\n01/05/2025,Bad grouping,"1,2,3"\n',
+        "Posting Date,Description,Amount\n01/05/2025,Subcent,25.015\n",
+        "Posting Date,Description,Amount\n01/05/2025,Overflow,10000000000000000.01\n",
+    ],
+)
+def test_csv_rejects_ambiguous_or_out_of_range_evidence(content: str) -> None:
+    with pytest.raises(AccountingValidation):
+        parse_statement(
+            BankStatementParseRequest(
+                statement_identity="invalid.csv", format="csv", content=content
+            )
+        )
+
+
+def test_csv_digest_uses_unambiguous_versioned_field_encoding() -> None:
+    def digest(description: str, details: str) -> str:
+        content = (
+            "Posting Date,Description,Amount,Transaction ID,Details\n"
+            f'01/05/2025,"{description}",10.00,same-id,"{details}"\n'
+        )
+        return (
+            parse_statement(
+                BankStatementParseRequest(
+                    statement_identity="canonical.csv", format="csv", content=content
+                )
+            )
+            .transactions[0]
+            .source_digest
+        )
+
+    assert digest("a|b", "c") != digest("a", "b|c")

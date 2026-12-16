@@ -5,7 +5,11 @@ from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
-from app.accounting.banking import BankAuthorityService
+from app.accounting.banking import (
+    BankAuthorityService,
+    _reconciliation_source_evidence,
+    statement_binding_prefix,
+)
 from app.accounting.errors import (
     AccountingConflict,
     AccountingNotFound,
@@ -21,6 +25,48 @@ def context(*, user_id=None, company_id=None):  # type: ignore[no-untyped-def]
         company=SimpleNamespace(id=company_id or uuid4()),
         membership=SimpleNamespace(id=uuid4()),
         active_branch=None,
+    )
+
+
+def test_authoritative_reconciliation_digest_binds_all_monetary_evidence() -> None:
+    company_id, account_id = uuid4(), uuid4()
+    base = {
+        "company_id": company_id,
+        "bank_account_id": account_id,
+        "statement_identity": "statement",
+        "period_start": date(2026, 9, 1),
+        "period_end": date(2026, 9, 30),
+        "beginning_balance": Decimal("100.00"),
+        "ending_balance": Decimal("125.00"),
+        "book_balance": Decimal("125.00"),
+        "cleared_total": Decimal("25.00"),
+        "outstanding_total": Decimal(0),
+        "difference": Decimal(0),
+        "currency": "USD",
+        "transaction_sources": [("statement_import", "deposit-25", "b" * 64, "USD")],
+    }
+    original = _reconciliation_source_evidence(**base)["source_digest"]
+    assert (
+        _reconciliation_source_evidence(**(base | {"book_balance": Decimal("120.00")}))[
+            "source_digest"
+        ]
+        != original
+    )
+    assert (
+        _reconciliation_source_evidence(**(base | {"cleared_total": Decimal("50.00")}))[
+            "source_digest"
+        ]
+        != original
+    )
+    assert (
+        _reconciliation_source_evidence(**(base | {"currency": "EUR"}))["source_digest"]
+        != original
+    )
+    assert (
+        _reconciliation_source_evidence(**(base | {"ending_balance": Decimal(125)}))[
+            "source_digest"
+        ]
+        == original
     )
 
 
@@ -41,12 +87,79 @@ def reconciliation(*, actor, state="ready_to_submit", difference=Decimal(0)):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("ending_balance", "source_evidence", "message"),
+    [
+        (Decimal("125.004"), {}, "exact cents"),
+        (Decimal("125.00"), {"source_digest": "z" * 64}, "lowercase SHA-256"),
+    ],
+)
+async def test_prepare_rejects_imprecise_money_and_invalid_digest(
+    ending_balance: Decimal,
+    source_evidence: dict[str, object],
+    message: str,
+) -> None:
+    with pytest.raises(AccountingValidation, match=message):
+        await BankAuthorityService().prepare_reconciliation(
+            SimpleNamespace(),  # type: ignore[arg-type]
+            context=context(),  # type: ignore[arg-type]
+            bank_account_id=uuid4(),
+            statement_identity="statement",
+            period_start=date(2026, 9, 1),
+            period_end=date(2026, 9, 30),
+            ending_balance=ending_balance,
+            book_balance=Decimal("125.00"),
+            cleared_total=Decimal("25.00"),
+            outstanding_total=Decimal(0),
+            cleared_transaction_ids=(uuid4(),),
+            outstanding_items=[],
+            source_evidence=source_evidence,
+        )
+
+
+@pytest.mark.asyncio
 async def test_prepare_derives_authenticated_user_and_membership() -> None:
     actor = context()
     account_id = uuid4()
+    transaction_id = uuid4()
+    transaction = SimpleNamespace(
+        id=transaction_id,
+        currency="USD",
+        amount=Decimal("25.00"),
+        direction="inflow",
+        source_system="statement_import",
+        external_transaction_id="deposit-25",
+        source_digest="b" * 64,
+        group_key=f"{statement_binding_prefix('fixture-statement')}{'c' * 64}",
+    )
     session = SimpleNamespace(
         scalar=AsyncMock(
-            side_effect=[SimpleNamespace(id=account_id, currency="USD"), 0, None]
+            side_effect=[
+                SimpleNamespace(
+                    id=account_id,
+                    currency="USD",
+                    ledger_account_id=uuid4(),
+                    opening_balance=Decimal("100.00"),
+                    opening_balance_provenance={"currency": "USD"},
+                ),
+                None,
+                None,
+            ]
+        ),
+        scalars=AsyncMock(
+            return_value=SimpleNamespace(all=Mock(return_value=(transaction,)))
+        ),
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                all=Mock(
+                    return_value=(
+                        (
+                            SimpleNamespace(currency="USD"),
+                            SimpleNamespace(debit=Decimal("125.00"), credit=Decimal(0)),
+                        ),
+                    )
+                )
+            )
         ),
         flush=AsyncMock(),
         add=Mock(),
@@ -58,28 +171,49 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
         statement_identity="fixture-statement",
         period_start=date(2026, 9, 1),
         period_end=date(2026, 9, 30),
-        ending_balance=Decimal("100.00"),
-        book_balance=Decimal("100.00"),
-        cleared_total=Decimal(0),
+        ending_balance=Decimal("125.00"),
+        book_balance=Decimal("999.00"),
+        cleared_total=Decimal("999.00"),
         outstanding_total=Decimal(0),
-        cleared_transaction_ids=(),
+        cleared_transaction_ids=(transaction_id,),
         outstanding_items=[],
-        source_evidence={"source_digest": "a" * 64, "currency": "USD"},
+        source_evidence={"source_digest": "a" * 64, "currency": "EUR"},
     )
     assert row.preparer_user_id == actor.user.id
     assert row.preparer_membership_id == actor.membership.id
     assert row.status == "ready_to_submit"
     assert row.version == 1
+    assert row.book_balance == Decimal("125.00")
+    assert row.cleared_total == Decimal("25.00")
+    assert row.outstanding_total == Decimal(0)
+    assert row.source_evidence["currency"] == "USD"
+    assert row.source_evidence["source_digest"] != "a" * 64
 
 
 @pytest.mark.asyncio
-async def test_prepare_rejects_statement_currency_mismatch() -> None:
+async def test_prepare_rejects_persisted_transaction_currency_mismatch() -> None:
     actor = context()
     account_id = uuid4()
+    transaction_id = uuid4()
     session = SimpleNamespace(
-        scalar=AsyncMock(return_value=SimpleNamespace(id=account_id, currency="USD"))
+        scalar=AsyncMock(
+            return_value=SimpleNamespace(
+                id=account_id,
+                currency="USD",
+                ledger_account_id=uuid4(),
+                opening_balance=None,
+                opening_balance_provenance={},
+            )
+        ),
+        scalars=AsyncMock(
+            return_value=SimpleNamespace(
+                all=Mock(
+                    return_value=(SimpleNamespace(id=transaction_id, currency="EUR"),)
+                )
+            )
+        ),
     )
-    with pytest.raises(AccountingValidation, match="Statement currency must match"):
+    with pytest.raises(AccountingConflict, match="currency differs"):
         await BankAuthorityService().prepare_reconciliation(
             session,  # type: ignore[arg-type]
             context=actor,  # type: ignore[arg-type]
@@ -91,9 +225,143 @@ async def test_prepare_rejects_statement_currency_mismatch() -> None:
             book_balance=Decimal("100.00"),
             cleared_total=Decimal(0),
             outstanding_total=Decimal(0),
-            cleared_transaction_ids=(),
+            cleared_transaction_ids=(transaction_id,),
             outstanding_items=[],
             source_evidence={"source_digest": "a" * 64, "currency": "EUR"},
+        )
+
+
+@pytest.mark.asyncio
+async def test_prepare_rejects_repeated_cleared_transaction_identity() -> None:
+    actor, account_id, transaction_id = context(), uuid4(), uuid4()
+    transaction = SimpleNamespace(id=transaction_id, currency="USD")
+    session = SimpleNamespace(
+        scalar=AsyncMock(
+            return_value=SimpleNamespace(
+                id=account_id,
+                currency="USD",
+                ledger_account_id=uuid4(),
+                opening_balance=None,
+                opening_balance_provenance={},
+            )
+        ),
+        scalars=AsyncMock(
+            return_value=SimpleNamespace(all=Mock(return_value=(transaction,)))
+        ),
+    )
+    with pytest.raises(AccountingValidation, match="must not be repeated"):
+        await BankAuthorityService().prepare_reconciliation(
+            session,  # type: ignore[arg-type]
+            context=actor,  # type: ignore[arg-type]
+            bank_account_id=account_id,
+            statement_identity="statement",
+            period_start=date(2026, 9, 1),
+            period_end=date(2026, 9, 30),
+            ending_balance=Decimal("100.00"),
+            book_balance=Decimal("100.00"),
+            cleared_total=Decimal(0),
+            outstanding_total=Decimal(0),
+            cleared_transaction_ids=(transaction_id, transaction_id),
+            outstanding_items=[],
+            source_evidence={},
+        )
+
+
+@pytest.mark.asyncio
+async def test_prepare_recomputes_nonzero_difference_from_persisted_books() -> None:
+    actor = context()
+    account_id, transaction_id = uuid4(), uuid4()
+    transaction = SimpleNamespace(
+        id=transaction_id,
+        currency="USD",
+        amount=Decimal("25.00"),
+        direction="inflow",
+        source_system="statement_import",
+        external_transaction_id="deposit-25",
+        source_digest="b" * 64,
+        group_key=f"{statement_binding_prefix('fixture-statement')}{'c' * 64}",
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(
+            side_effect=[
+                SimpleNamespace(
+                    id=account_id,
+                    currency="USD",
+                    ledger_account_id=uuid4(),
+                    opening_balance=Decimal("100.00"),
+                    opening_balance_provenance={"currency": "USD"},
+                ),
+                None,
+                None,
+            ]
+        ),
+        scalars=AsyncMock(
+            return_value=SimpleNamespace(all=Mock(return_value=(transaction,)))
+        ),
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                all=Mock(
+                    return_value=(
+                        (
+                            SimpleNamespace(currency="USD"),
+                            SimpleNamespace(debit=Decimal("125.00"), credit=Decimal(0)),
+                        ),
+                    )
+                )
+            )
+        ),
+        flush=AsyncMock(),
+        add=Mock(),
+    )
+    row = await BankAuthorityService().prepare_reconciliation(
+        session,  # type: ignore[arg-type]
+        context=actor,  # type: ignore[arg-type]
+        bank_account_id=account_id,
+        statement_identity="fixture-statement",
+        period_start=date(2026, 9, 1),
+        period_end=date(2026, 9, 30),
+        ending_balance=Decimal("150.00"),
+        book_balance=Decimal("150.00"),
+        cleared_total=Decimal("25.00"),
+        outstanding_total=Decimal(0),
+        cleared_transaction_ids=(transaction_id,),
+        outstanding_items=[],
+        source_evidence={"source_digest": "a" * 64, "currency": "USD"},
+    )
+    assert row.status == "draft"
+    assert row.difference == Decimal("25.00")
+
+
+@pytest.mark.asyncio
+async def test_prepare_rejects_foreign_opening_balance_provenance() -> None:
+    actor = context()
+    account_id = uuid4()
+    session = SimpleNamespace(
+        scalar=AsyncMock(
+            return_value=SimpleNamespace(
+                id=account_id,
+                currency="USD",
+                ledger_account_id=uuid4(),
+                opening_balance=Decimal("100.00"),
+                opening_balance_provenance={"currency": "EUR"},
+            )
+        )
+    )
+    with pytest.raises(AccountingValidation, match="Opening balance currency"):
+        await BankAuthorityService().prepare_reconciliation(
+            session,  # type: ignore[arg-type]
+            context=actor,  # type: ignore[arg-type]
+            bank_account_id=account_id,
+            statement_identity="foreign-opening",
+            period_start=date(2026, 9, 1),
+            period_end=date(2026, 9, 30),
+            ending_balance=Decimal("100.00"),
+            book_balance=Decimal("100.00"),
+            cleared_total=Decimal(0),
+            outstanding_total=Decimal(0),
+            cleared_transaction_ids=(),
+            outstanding_items=[],
+            source_evidence={},
         )
 
 
