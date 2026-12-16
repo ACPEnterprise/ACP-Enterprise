@@ -34,6 +34,13 @@ Date opened: 2026-12-16
   independent exact-candidate reproduction, and authorized sealed QBO/bank
   custody comparison. No duplicate application runtime was started to obtain
   those receipts; the preserved Payroll runtime remains unchanged.
+- A final machine audit found earlier mode-0600 synthetic Accounting receipts
+  in `/private/tmp`. They prove prior disposable calculations but predate the
+  runtime-identity contract: none carries a serving SHA, runtime environment,
+  rendered-browser result, or independent-review seal. They are therefore not
+  credited to the current exact candidate. The only active application runtime
+  is the preserved Payroll runtime, and no sealed current-candidate QBO or bank
+  custody receipt is present locally or on a newly published review branch.
 
 ## Candidate boundary
 
