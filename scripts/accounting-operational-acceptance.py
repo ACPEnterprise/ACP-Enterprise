@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 import urllib.error
@@ -20,6 +21,18 @@ from uuid import uuid4
 
 class AcceptanceFailure(RuntimeError):
     pass
+
+
+HEX_SHA256 = re.compile(r"[0-9a-f]{64}")
+FULL_GIT_SHA = re.compile(r"[0-9a-f]{40}")
+
+
+class RejectRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[no-untyped-def]
+        raise AcceptanceFailure("acceptance endpoint attempted a redirect")
+
+
+HTTP = urllib.request.build_opener(RejectRedirects())
 
 
 def protected_json(path: Path) -> dict[str, object]:
@@ -43,13 +56,21 @@ def require_isolated_target(base_url: str, credentials: dict[str, object]) -> No
         credentials.get("environment") != "isolated_synthetic"
         or credentials.get("allow_financial_fixture_mutation") is not True
         or not isinstance(credentials.get("company_id"), str)
+        or FULL_GIT_SHA.fullmatch(str(credentials.get("expected_serving_sha", "")))
+        is None
+        or not isinstance(credentials.get("expected_runtime_environment"), str)
+        or credentials.get("expected_runtime_environment") == "production"
     ):
         raise AcceptanceFailure("synthetic mutation authorization is incomplete")
 
 
-def write_protected_json(path: Path, value: dict[str, object]) -> None:
+def require_available_receipt(path: Path) -> None:
     if path.exists() or path.is_symlink():
         raise AcceptanceFailure("acceptance receipt already exists")
+
+
+def write_protected_json(path: Path, value: dict[str, object]) -> None:
+    require_available_receipt(path)
     descriptor = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
         json.dump(value, stream, indent=2, sort_keys=True)
@@ -81,7 +102,7 @@ def call(
         method=method,
     )
     try:
-        with urllib.request.urlopen(request, timeout=20) as response:
+        with HTTP.open(request, timeout=20) as response:
             status, raw = response.status, response.read()
     except urllib.error.HTTPError as error:
         status, raw = error.code, error.read()
@@ -251,6 +272,43 @@ def decimal(value: object) -> Decimal:
     return Decimal(str(value))
 
 
+def report_checksum(value: dict[str, object]) -> str:
+    manifest = value.get("manifest")
+    checksum = manifest.get("checksum") if isinstance(manifest, dict) else None
+    if not isinstance(checksum, str) or HEX_SHA256.fullmatch(checksum) is None:
+        raise AcceptanceFailure("financial report checksum is invalid")
+    return checksum
+
+
+def require_distinct_actors(
+    prepared: dict[str, object], approved: dict[str, object]
+) -> None:
+    preparer_id = prepared.get("prepared_by_user_id")
+    approver_id = approved.get("approved_by_user_id")
+    if (
+        not isinstance(preparer_id, str)
+        or not preparer_id
+        or not isinstance(approver_id, str)
+        or not approver_id
+        or preparer_id == approver_id
+    ):
+        raise AcceptanceFailure("journal preparation and approval are not distinct")
+
+
+def require_report_scope(
+    value: dict[str, object], *, company_id: str, branch_id: str
+) -> None:
+    scope = value.get("scope")
+    manifest = value.get("manifest")
+    for evidence in (scope, manifest):
+        if (
+            not isinstance(evidence, dict)
+            or evidence.get("company_id") != company_id
+            or evidence.get("branch_id") != branch_id
+        ):
+            raise AcceptanceFailure("financial report escaped the authorized scope")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
@@ -258,8 +316,17 @@ def main() -> int:
     parser.add_argument("--receipt", required=True, type=Path)
     args = parser.parse_args()
     try:
+        require_available_receipt(args.receipt)
         credentials = protected_json(args.credential_file)
         require_isolated_target(args.base_url, credentials)
+        health = object_call(args.base_url, "GET", "/backend-health")
+        if (
+            health.get("status") != "healthy"
+            or health.get("version") != credentials["expected_serving_sha"]
+            or health.get("environment") != credentials["expected_runtime_environment"]
+            or health.get("environment") == "production"
+        ):
+            raise AcceptanceFailure("runtime identity does not match authorization")
         owner_token = login(
             args.base_url, str(credentials["email"]), str(credentials["password"])
         )
@@ -270,7 +337,9 @@ def main() -> int:
             raise AcceptanceFailure("acceptance owner is not isolated to one company")
         company_id = str(companies[0]["id"])
         if company_id != credentials["company_id"]:
-            raise AcceptanceFailure("authenticated company does not match authorization")
+            raise AcceptanceFailure(
+                "authenticated company does not match authorization"
+            )
         branch_id = str(companies[0]["branches"][0]["id"])  # type: ignore[index]
         suffix = uuid4().hex[:10]
         reviewer_email = f"accounting-reviewer-{suffix}@example.test"
@@ -441,6 +510,7 @@ def main() -> int:
             "start_date": f"{today.year}-01-01",
             "end_date": today.isoformat(),
         }
+        queries = {"as_of": today.isoformat()}
         income_before = report(
             args.base_url,
             owner_token,
@@ -448,6 +518,12 @@ def main() -> int:
             branch_id,
             "income-statement",
             income_query,
+        )
+        trial_before = report(
+            args.base_url, owner_token, company_id, branch_id, "trial-balance", queries
+        )
+        balance_before = report(
+            args.base_url, owner_token, company_id, branch_id, "balance-sheet", queries
         )
         prepared = object_call(
             args.base_url,
@@ -471,6 +547,7 @@ def main() -> int:
                 "reason": "Independent synthetic finance review",
             },
         )
+        require_distinct_actors(prepared, approved)
         posted = object_call(
             args.base_url,
             "POST",
@@ -480,7 +557,6 @@ def main() -> int:
             branch_id=branch_id,
             body={"expected_version": approved["version"]},
         )
-        queries = {"as_of": today.isoformat()}
         trial = report(
             args.base_url, owner_token, company_id, branch_id, "trial-balance", queries
         )
@@ -507,20 +583,84 @@ def main() -> int:
                 "account_id": str(accounts["receivable"]["id"]),
             },
         )
+        for financial_report in (
+            trial_before,
+            balance_before,
+            income_before,
+            trial,
+            balance,
+            income,
+            ledger,
+        ):
+            require_report_scope(
+                financial_report, company_id=company_id, branch_id=branch_id
+            )
+        fixture_amount = Decimal("125.25")
+        ledger_rows = ledger.get("rows")
+        traced_rows = (
+            [
+                row
+                for row in ledger_rows
+                if isinstance(row, dict)
+                and row.get("journal_id") == posted.get("id")
+                and row.get("account_id") == accounts["receivable"]["id"]
+                and row.get("branch_id") == branch_id
+                and row.get("source_identity") == key
+                and row.get("source_digest") == digest(key)
+                and decimal(row.get("debit")) == fixture_amount
+                and decimal(row.get("credit")) == 0
+            ]
+            if isinstance(ledger_rows, list)
+            else []
+        )
+        if len(traced_rows) != 1:
+            raise AcceptanceFailure(
+                "fixture journal is not traceable in General Ledger"
+            )
         variance = {
             "trial_balance": decimal(trial["total_debits"])
             - decimal(trial["total_credits"]),
+            "trial_debit_delta": decimal(trial["total_debits"])
+            - decimal(trial_before["total_debits"])
+            - fixture_amount,
+            "trial_credit_delta": decimal(trial["total_credits"])
+            - decimal(trial_before["total_credits"])
+            - fixture_amount,
             "balance_sheet": decimal(balance["total_assets"])
             - decimal(balance["liabilities_equity_and_current_earnings"]),
+            "asset_delta": decimal(balance["total_assets"])
+            - decimal(balance_before["total_assets"])
+            - fixture_amount,
+            "liability_equity_delta": decimal(
+                balance["liabilities_equity_and_current_earnings"]
+            )
+            - decimal(balance_before["liabilities_equity_and_current_earnings"])
+            - fixture_amount,
             "income": decimal(income["net_income"])
             - decimal(income_before["net_income"])
-            - Decimal("125.25"),
-            "general_ledger": decimal(ledger["ending_balance"]) - Decimal("125.25"),
+            - fixture_amount,
+            "revenue_delta": decimal(income["total_revenue"])
+            - decimal(income_before["total_revenue"])
+            - fixture_amount,
+            "general_ledger_debit": decimal(ledger["total_debits"]) - fixture_amount,
+            "general_ledger_credit": decimal(ledger["total_credits"]),
+            "general_ledger": decimal(ledger["ending_balance"]) - fixture_amount,
         }
         if any(value != 0 for value in variance.values()):
             raise AcceptanceFailure(
                 "independent financial recomputation found variance"
             )
+        checksums = {
+            name: report_checksum(value)
+            for name, value in (
+                ("trial_balance", trial),
+                ("balance_sheet", balance),
+                ("income_statement", income),
+                ("general_ledger", ledger),
+            )
+        }
+        if len(set(checksums.values())) != len(checksums):
+            raise AcceptanceFailure("financial report checksums are not independent")
         receipt = {
             "contract": "twelvehats.accounting-operational-acceptance/v1",
             "fixture": "SYNTHETIC_DISPOSABLE",
@@ -528,21 +668,13 @@ def main() -> int:
             "branch_id": branch_id,
             "journal_id": posted["id"],
             "receivable_account_id": accounts["receivable"]["id"],
-            "distinct_preparer_and_approver": prepared["prepared_by_user_id"]
-            != approved["approved_by_user_id"],
+            "serving_sha": health["version"],
+            "distinct_preparer_and_approver": True,
             "exact_replay_single_authority": True,
             "contradictory_replay_rejected": True,
             "zero_unexplained_variance": True,
             "variance": {key: str(value) for key, value in variance.items()},
-            "statement_checksums": {
-                name: value["manifest"]["checksum"]
-                for name, value in (
-                    ("trial_balance", trial),
-                    ("balance_sheet", balance),
-                    ("income_statement", income),
-                    ("general_ledger", ledger),
-                )
-            },
+            "statement_checksums": checksums,
             "external_mutations": 0,
             "all_county_operational_acceptance": False,
         }
@@ -556,7 +688,13 @@ def main() -> int:
                 }
             )
         )
-    except (AcceptanceFailure, KeyError, ValueError, json.JSONDecodeError) as error:
+    except (
+        AcceptanceFailure,
+        ArithmeticError,
+        KeyError,
+        ValueError,
+        json.JSONDecodeError,
+    ) as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 1
     return 0
