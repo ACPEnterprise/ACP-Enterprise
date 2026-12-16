@@ -66,7 +66,13 @@ def call(
     except json.JSONDecodeError as error:
         raise AcceptanceFailure(f"non-JSON response: {method} {path}") from error
     if status not in expected:
-        raise AcceptanceFailure(f"unexpected status {status}: {method} {path}")
+        detail = value.get("detail") if isinstance(value, dict) else None
+        safe_code = detail.get("code") if isinstance(detail, dict) else None
+        recovery = detail.get("recovery") if isinstance(detail, dict) else None
+        raise AcceptanceFailure(
+            f"unexpected status {status}: {method} {path}; "
+            f"code={safe_code}; recovery={recovery}"
+        )
     return status, value
 
 
@@ -264,6 +270,7 @@ def main() -> int:
             permission_codes=(
                 "COMPANY_ACCOUNTING_FINANCE_APPROVE",
                 "COMPANY_ACCOUNTING_JOURNAL_POST",
+                "COMPANY_ACCOUNTS_PAYABLE_BILL_APPROVE",
             ),
             suffix=suffix,
         )
@@ -318,7 +325,21 @@ def main() -> int:
         account_specs = (
             ("cash", f"10{suffix[:6]}", "Synthetic cash", "asset", "debit"),
             ("receivable", f"11{suffix[:6]}", "Synthetic receivable", "asset", "debit"),
+            (
+                "payable",
+                f"20{suffix[:6]}",
+                "Synthetic accounts payable",
+                "liability",
+                "credit",
+            ),
             ("revenue", f"40{suffix[:6]}", "Synthetic revenue", "revenue", "credit"),
+            (
+                "expense",
+                f"60{suffix[:6]}",
+                "Synthetic supplies expense",
+                "expense",
+                "debit",
+            ),
         )
         accounts: dict[str, dict[str, object]] = {}
         for key_name, code, name, classification, normal in account_specs:
@@ -345,6 +366,149 @@ def main() -> int:
                     "source_checksum": digest(f"account:{suffix}:{code}"),
                 },
             )
+        object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/control-accounts",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "account_id": accounts["payable"]["id"],
+                "control_role": "accounts_payable",
+                "qualifier": f"synthetic-{suffix}",
+                "effective_from": f"{today.year}-01-01",
+            },
+        )
+        ap_mapping = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounts-payable/account-mappings",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "mapping_key": f"synthetic-supplies-{suffix}",
+                "classification": "expense",
+                "account_id": accounts["expense"]["id"],
+                "effective_from": f"{today.year}-01-01",
+                "policy_version": "synthetic-acceptance-v1",
+            },
+        )
+        vendor = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounts-payable/vendors",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "code": f"SYN-{suffix.upper()}",
+                "legal_name": f"Synthetic Supply {suffix}",
+                "display_name": f"Synthetic Supply {suffix}",
+                "provenance": "synthetic_acceptance",
+                "default_terms": "Net 30",
+            },
+        )
+        ap_source_identity = f"synthetic-bill-{suffix}"
+        ap_bill_body = {
+            "branch_id": branch_id,
+            "vendor_id": vendor["id"],
+            "vendor_document_number": f"SYN-{suffix}",
+            "bill_date": today.isoformat(),
+            "received_date": today.isoformat(),
+            "due_date": today.isoformat(),
+            "terms_snapshot": "Synthetic due on receipt",
+            "currency": "USD",
+            "source_system": "synthetic_acceptance",
+            "source_identity": ap_source_identity,
+            "source_digest": digest(ap_source_identity),
+            "evidence_reference": f"synthetic://accounts-payable/{suffix}",
+            "idempotency_key": ap_source_identity,
+            "lines": [
+                {
+                    "description": "Synthetic qualification supplies",
+                    "quantity": "1",
+                    "unit": "each",
+                    "net_amount": "87.40",
+                    "tax_amount": "0",
+                    "mapping_id": ap_mapping["id"],
+                    "branch_id": branch_id,
+                }
+            ],
+        }
+        ap_bill = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounts-payable/bills",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=ap_bill_body,
+        )
+        ap_replay = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounts-payable/bills",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=ap_bill_body,
+        )
+        if ap_replay.get("id") != ap_bill.get("id"):
+            raise AcceptanceFailure("exact AP replay created a duplicate bill")
+        ap_contradiction = dict(ap_bill_body)
+        ap_contradiction["source_digest"] = digest(
+            f"contradiction:{ap_source_identity}"
+        )
+        call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounts-payable/bills",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=ap_contradiction,
+            expected={409},
+        )
+        ap_submitted = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounts-payable/bills/{ap_bill['id']}/submit",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": ap_bill["version"]},
+        )
+        ap_approved = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounts-payable/bills/{ap_bill['id']}/approve",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": ap_submitted["version"]},
+        )
+        ap_readback = list_call(
+            args.base_url,
+            "GET",
+            "/api/v1/accounts-payable/bills",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        ap_aging = list_call(
+            args.base_url,
+            "GET",
+            f"/api/v1/accounts-payable/aging?as_of={today.isoformat()}",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        if not any(item.get("id") == ap_bill["id"] for item in ap_readback):
+            raise AcceptanceFailure("approved AP bill was absent from readback")
+        if not any(item.get("bill_id") == ap_bill["id"] for item in ap_aging):
+            raise AcceptanceFailure("approved AP bill was absent from aging")
         key = f"synthetic-sale-{suffix}"
         journal_body = {
             "period_id": period["id"],
@@ -499,6 +663,15 @@ def main() -> int:
             "branch_id": branch_id,
             "journal_id": posted["id"],
             "receivable_account_id": accounts["receivable"]["id"],
+            "accounts_payable": {
+                "bill_id": ap_bill["id"],
+                "bill_number": ap_bill["bill_number"],
+                "status": ap_approved["status"],
+                "amount": ap_approved["total_amount"],
+                "exact_replay_single_authority": True,
+                "contradictory_replay_rejected": True,
+                "money_movement": 0,
+            },
             "distinct_preparer_and_approver": prepared["prepared_by_user_id"]
             != approved["approved_by_user_id"],
             "exact_replay_single_authority": True,

@@ -162,7 +162,7 @@ try {
         name: "accounts-payable",
         path: "/accounts-payable",
         viewport: { width: 1440, height: 1000 },
-        expected: ["Accounts Payable", "vendor liabilities", "AP is fail-closed"],
+        expected: ["Accounts Payable", "Bill review queue", "Enter vendor bill", "AP is fail-closed", receipt.accounts_payable.bill_number],
       },
       {
         name: "banking",
