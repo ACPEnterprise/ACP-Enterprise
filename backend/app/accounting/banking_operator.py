@@ -84,6 +84,47 @@ def _legacy_statement_semantics_match(
     )
 
 
+def _reconciliation_scope_blockers(
+    selected: tuple[BankTransaction, ...],
+    requested_ids: tuple[UUID, ...],
+    *,
+    account_currency: str,
+    statement_identity: str,
+    outstanding_total: Decimal,
+) -> list[str]:
+    blockers: list[str] = []
+    if not selected:
+        blockers.append("PERSISTED_STATEMENT_EVIDENCE_REQUIRED")
+    if len(requested_ids) != len(set(requested_ids)):
+        blockers.append("DUPLICATE_CLEARED_TRANSACTION")
+    if len(selected) != len(set(requested_ids)):
+        blockers.append("CLEARED_TRANSACTION_SCOPE_MISMATCH")
+    if any(row.currency != account_currency for row in selected):
+        blockers.append("CLEARED_TRANSACTION_CURRENCY_MISMATCH")
+    if any(
+        not isinstance(getattr(row, "source_digest", None), str)
+        or len(row.source_digest) != 64
+        or any(character not in "0123456789abcdef" for character in row.source_digest)
+        for row in selected
+    ):
+        blockers.append("PERSISTED_TRANSACTION_EVIDENCE_INVALID")
+    prefix = statement_binding_prefix(statement_identity)
+    bindings = {getattr(row, "group_key", None) for row in selected}
+    binding = next(iter(bindings), None)
+    suffix = binding.removeprefix(prefix) if isinstance(binding, str) else ""
+    if selected and (
+        len(bindings) != 1
+        or not isinstance(binding, str)
+        or not binding.startswith(prefix)
+        or len(suffix) != 64
+        or any(character not in "0123456789abcdef" for character in suffix)
+    ):
+        blockers.append("STATEMENT_EVIDENCE_UNBOUND")
+    if outstanding_total != 0:
+        blockers.append("OUTSTANDING_EVIDENCE_UNAVAILABLE")
+    return blockers
+
+
 @dataclass(frozen=True)
 class _BankFeedHealth:
     state: Literal["CURRENT", "STALE", "NO_EVIDENCE"]
@@ -286,17 +327,18 @@ class BankingOperatorService:
         request: BankImportPreviewRequest,
     ) -> BankImportPreviewResponse:
         account = await self._account(session, company_id, account_id)
-        identities = [
-            (row.source_system, row.external_transaction_id)
-            for row in request.transactions
-        ]
         query_identities = {
             identity
             for row in request.transactions
             for identity in (row.external_transaction_id, row.related_identity)
             if identity is not None
         }
-        duplicates = Counter(identities)
+        alias_counts = Counter(
+            (row.source_system, alias)
+            for row in request.transactions
+            for alias in {row.external_transaction_id, row.related_identity}
+            if alias is not None
+        )
         existing = {
             (row.source_system, row.external_transaction_id): row
             for row in (
@@ -314,7 +356,22 @@ class BankingOperatorService:
         dispositions: list[BankImportDisposition] = []
         for row in request.transactions:
             disposition, reason = "new", "New source identity."
-            if row.currency != account.currency:
+            account_binding = (
+                f"statement-account:"
+                f"{hashlib.sha256(account.source_account_id.encode()).hexdigest()}"
+                if getattr(account, "source_account_id", None)
+                else None
+            )
+            if (
+                row.group_key
+                and row.group_key.startswith("statement-account:")
+                and (account_binding is None or row.group_key != account_binding)
+            ):
+                disposition, reason = (
+                    "invalid",
+                    "Statement account differs from selected bank account.",
+                )
+            elif row.currency != account.currency:
                 disposition, reason = (
                     "invalid",
                     "Transaction currency differs from bank account.",
@@ -335,7 +392,11 @@ class BankingOperatorService:
                     if row.related_identity
                     else None
                 )
-                if duplicates[identity] > 1:
+                if any(
+                    alias_counts[(row.source_system, alias)] > 1
+                    for alias in {row.external_transaction_id, row.related_identity}
+                    if alias is not None
+                ):
                     disposition, reason = "duplicate", "Repeated in this batch."
                 elif prior and (
                     prior.source_digest == row.source_digest
@@ -545,9 +606,13 @@ class BankingOperatorService:
         )
         outstanding = book - beginning - cleared
         difference = request.ending_balance - book
-        blockers: list[str] = []
-        if len(selected) != len(set(request.cleared_transaction_ids)):
-            blockers.append("CLEARED_TRANSACTION_SCOPE_MISMATCH")
+        blockers = _reconciliation_scope_blockers(
+            selected,
+            request.cleared_transaction_ids,
+            account_currency=account.currency,
+            statement_identity=request.statement_identity,
+            outstanding_total=outstanding,
+        )
         unresolved = sum(
             1
             for row in await self.review_queue(
@@ -737,9 +802,10 @@ class BankingOperatorService:
             "loan_proceeds",
             "loan_payment",
         }
+        controlled_transfers = _controlled_cash_transfer_journals(rows, set(ledger_ids))
         for journal, line in rows:
             amount = line.debit - line.credit
-            if journal.source_type == "bank_transfer":
+            if journal.id in controlled_transfers:
                 continue
             section_name = (
                 "operating"
@@ -752,12 +818,20 @@ class BankingOperatorService:
             )
             sections[section_name].append((journal.id, amount))
         beginning = Decimal(0)
+        ending_by_account: dict[UUID, Decimal] = {}
         for account in accounts:
             beginning += await self._book_cash_balance(
                 session,
                 company_id,
                 account.ledger_account_id,
                 date.fromordinal(period_start.toordinal() - 1),
+                account.currency,
+            )
+            ending_by_account[account.id] = await self._book_cash_balance(
+                session,
+                company_id,
+                account.ledger_account_id,
+                period_end,
                 account.currency,
             )
 
@@ -797,6 +871,7 @@ class BankingOperatorService:
             reconciliations,
             period_start=period_start,
             period_end=period_end,
+            book_cash_by_account=ending_by_account,
         )
         difference = ending - canonical if canonical is not None else None
         completeness = (
@@ -839,6 +914,7 @@ def _covered_reconciled_cash(
     *,
     period_start: date,
     period_end: date,
+    book_cash_by_account: dict[UUID, Decimal],
 ) -> Decimal | None:
     """Return cash only for exact one-to-one account and statement-period coverage."""
 
@@ -855,7 +931,33 @@ def _covered_reconciled_cash(
         for row in reconciliations
     ):
         return None
+    if any(
+        book_cash_by_account.get(row.bank_account_id) != row.ending_balance
+        for row in reconciliations
+    ):
+        return None
     return sum((row.ending_balance for row in reconciliations), Decimal(0))
+
+
+def _controlled_cash_transfer_journals(
+    rows: tuple[tuple[Journal, JournalLine], ...], ledger_ids: set[UUID]
+) -> set[UUID]:
+    grouped: dict[UUID, list[JournalLine]] = {}
+    for journal, line in rows:
+        if journal.source_type == "bank_transfer":
+            grouped.setdefault(journal.id, []).append(line)
+    controlled: set[UUID] = set()
+    for journal_id, lines in grouped.items():
+        amounts = [line.debit - line.credit for line in lines]
+        if (
+            len(lines) == 2
+            and len({line.account_id for line in lines}) == 2
+            and all(line.account_id in ledger_ids for line in lines)
+            and amounts[0] == -amounts[1]
+            and amounts[0] != 0
+        ):
+            controlled.add(journal_id)
+    return controlled
 
 
 def _cash_currency(accounts: tuple[BankAccount, ...]) -> str | None:

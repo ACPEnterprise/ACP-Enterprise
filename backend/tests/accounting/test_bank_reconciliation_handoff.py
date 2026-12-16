@@ -7,6 +7,7 @@ from uuid import uuid4
 import pytest
 from app.accounting.banking import (
     BankAuthorityService,
+    _canonical_outstanding_items,
     _reconciliation_source_evidence,
     statement_binding_prefix,
 )
@@ -70,6 +71,20 @@ def test_authoritative_reconciliation_digest_binds_all_monetary_evidence() -> No
     )
 
 
+@pytest.mark.parametrize(
+    ("total", "items"),
+    [
+        (Decimal("1.00"), []),
+        (Decimal(0), [{"identity": "caller-only", "amount": "1.00"}]),
+    ],
+)
+def test_outstanding_items_fail_closed_without_persisted_coverage(
+    total: Decimal, items: list[dict[str, object]]
+) -> None:
+    with pytest.raises(AccountingValidation, match="persisted authoritative coverage"):
+        _canonical_outstanding_items(total, items)
+
+
 def reconciliation(*, actor, state="ready_to_submit", difference=Decimal(0)):
     return SimpleNamespace(
         id=uuid4(),
@@ -91,6 +106,7 @@ def reconciliation(*, actor, state="ready_to_submit", difference=Decimal(0)):
     ("ending_balance", "source_evidence", "message"),
     [
         (Decimal("125.004"), {}, "exact cents"),
+        (Decimal("10000000000000000.01"), {}, "Numeric\\(18,2\\)"),
         (Decimal("125.00"), {"source_digest": "z" * 64}, "lowercase SHA-256"),
     ],
 )

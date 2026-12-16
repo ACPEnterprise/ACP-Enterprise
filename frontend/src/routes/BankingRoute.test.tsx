@@ -472,8 +472,29 @@ describe("BankingRoute", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Calculate difference" }));
     expect(await screen.findByText("€1,000.00")).toBeVisible();
-    expect(screen.getAllByText("€1,125.00")).toHaveLength(2);
+    expect(screen.getAllByText("€1,125.00")).toHaveLength(3);
     expect(screen.getAllByText("€125.00").length).toBeGreaterThan(0);
     expect(screen.getAllByText("€0.00").length).toBeGreaterThan(0);
+  });
+
+  it("invalidates a calculated preview when reconciliation inputs change", async () => {
+    vi.mocked(banking.previewReconciliation).mockResolvedValue(zeroPreview);
+    renderRoute();
+    fireEvent.click(await screen.findByRole("button", { name: "Reconcile" }));
+    fireEvent.change(screen.getByLabelText("Statement reference"), {
+      target: { value: "September statement" },
+    });
+    fireEvent.change(screen.getByLabelText("Statement ending balance"), {
+      target: { value: "1125.00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Calculate difference" }));
+    expect(await screen.findByText("Book balance")).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Statement ending balance"), {
+      target: { value: "1126.00" },
+    });
+    expect(screen.queryByText("Book balance")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Prepare reconciliation" }),
+    ).not.toBeInTheDocument();
   });
 });
