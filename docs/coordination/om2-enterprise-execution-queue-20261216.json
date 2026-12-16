@@ -3,7 +3,7 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "b69cfe60f283a87dce42aaace58a9cff1f4685589d030455a1b4f0651baa316a",
+  "latest_om2_reviewer_receipt_sha256": "6cc60e01683d508a7387198720f90e58ade7b2e53ccf8cfcf5d81798b7ee201f",
   "latest_reviewer_matrix": {
     "criteria": 58,
     "failed_controls": 12,
