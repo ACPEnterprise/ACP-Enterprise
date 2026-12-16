@@ -13,13 +13,21 @@
   `6d65e34fbb4f64a652c618c44e854c73406758c5`
 - Final published worker head: `6d65e34fbb4f64a652c618c44e854c73406758c5`
 - Remote/local state at evidence refresh: `0 / 0`; worktree clean.
+- Coordination snapshot: current protected `48f3911f20f8945f0fc183844363999e6d6c9d00`;
+  Laptop Master `origin/integration/laptop-master` at
+  `3d415c07f4438bbb0cdd93bbf7c6a78f3798457c`; Laptop Reviewer frozen ref
+  `origin/review/moab-enterprise-989e89d0-20261214` at
+  `28a1abe7c5b715812d19d71538155fe6e7d237bf`; Product A handoff
+  `origin/handoff/product-customer-operational-ui-c2066c64` at
+  `c2066c6452d11470a3853e3fe5d8639d46fe56c0`. The Product A ref contains
+  customer-operations UX work and no acceptance of this intelligence candidate.
 - Deployment: none
 - Production or Beta mutation: none
 
 This is a Laptop1 worker successor for Laptop Master integration. Laptop Master
 remains the integration authority. Laptop Reviewer is the independent exact-SHA
-reviewer. Product A acceptance ownership was not independently observable in
-the repository, so no Product A acceptance is claimed.
+reviewer. Product A ownership is observable through the handoff ref above, but
+no Product A acceptance of this intelligence candidate is claimed.
 
 ## Bounded correction
 
