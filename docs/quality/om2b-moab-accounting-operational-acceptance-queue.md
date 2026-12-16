@@ -66,6 +66,16 @@ not duplicate or preempt the source owner.
 
 ## Successor progress
 
+- Authoritative-baseline compatibility implementation through
+  `44d613603cf9d7c63f7fa03a53c419bc27d058c7` passes the complete frontend
+  regression (179 files / 847 tests), the production frontend build, Ruff,
+  eight fail-closed acceptance-harness tests, and 48 focused accounting,
+  banking, A/P, inventory, invoicing, and release tests. One additional
+  inventory test did not enter its assertion because this managed host cannot
+  resolve the configured `postgres` service; it is an environment setup error,
+  not an application failure. Alembic reports the single head
+  `n7r9t1v3x5z7`. Database-backed, authenticated rendered-browser, protected
+  QBO, and independent-review gates remain open.
 - Chart of Accounts drilldown now carries the exact account identity into the
   native General Ledger request, retains account, Branch, and date scope across
   full reload and browser history, and clears the account explicitly without
