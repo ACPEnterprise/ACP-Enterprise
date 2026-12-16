@@ -930,10 +930,16 @@ class DisposablePayrollActorProvisioner:
             raise ExecutionFailure("synthetic Payroll policy endpoint is unavailable")
         policy = policy_response.json()
         if not isinstance(policy, dict) or not policy.get("configured"):
-            draft = await self._owner_json(
-                "POST",
-                "/api/v1/payroll/operator/policy/draft",
-                json={
+            drafts = policy.get("drafts") if isinstance(policy, dict) else None
+            draft = next(
+                (item for item in drafts if isinstance(item, dict) and item.get("id")),
+                None,
+            ) if isinstance(drafts, list) else None
+            if draft is None:
+                draft = await self._owner_json(
+                    "POST",
+                    "/api/v1/payroll/operator/policy/draft",
+                    json={
                     "policy_version": 1,
                     "effective_start": period_start.isoformat(),
                     "pay_frequency": "weekly",
@@ -960,8 +966,8 @@ class DisposablePayrollActorProvisioner:
                     "required_time_approvals": 1,
                     "compensation_authority_required": True,
                     "audit_reason": "Synthetic six-cycle qualification policy",
-                },
-            )
+                    },
+                )
             if not isinstance(draft, dict) or not draft.get("id"):
                 raise ExecutionFailure("synthetic Payroll policy draft omitted identity")
             await self._actor_json(
