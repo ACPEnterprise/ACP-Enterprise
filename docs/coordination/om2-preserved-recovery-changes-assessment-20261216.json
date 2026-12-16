@@ -1,0 +1,52 @@
+{
+  "schema": "twelvehats.om2.preserved-recovery-changes-assessment/v1",
+  "observed_at": "2026-12-16T14:51:32Z",
+  "coordination_head": "cd23066d15e7b55410c574fc7044147dc958d8a0",
+  "required_application_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+  "required_baseline_available": false,
+  "classification": "PRESERVED_UNCOMMITTED_PREEXISTING_WORK",
+  "application_patch_sha256": "037bc09bbb93444758918811950fd3afe2e772c8b6e2b41074dfd933190d23ea",
+  "application_files": [
+    "backend/app/accounting/bank_statement_import.py",
+    "backend/app/operational_migration/hcp_identity_recovery_packet.py",
+    "backend/app/qbo_source/accounting_admission_package.py",
+    "backend/app/source_history/hcp_media_recovery.py",
+    "backend/scripts/build_hcp_identity_recovery_packet.py",
+    "backend/tests/accounting/test_bank_provider_runtime.py",
+    "backend/tests/operational_migration/test_hcp_identity_recovery_packet.py",
+    "backend/tests/qbo_source/test_accounting_admission_package.py",
+    "backend/tests/source_history/test_hcp_media_recovery.py"
+  ],
+  "qualification": {
+    "pytest": {
+      "status": "PASS",
+      "passed": 36,
+      "failed": 0,
+      "command_scope": [
+        "tests/accounting/test_bank_provider_runtime.py",
+        "tests/operational_migration/test_hcp_identity_recovery_packet.py",
+        "tests/qbo_source/test_accounting_admission_package.py",
+        "tests/source_history/test_hcp_media_recovery.py"
+      ]
+    },
+    "ruff_check": "PASS",
+    "ruff_format_check": "PASS"
+  },
+  "disposition": {
+    "committed_as_application_candidate": false,
+    "integrated": false,
+    "protected_execution_authorized": false,
+    "reason": "Exact Laptop Reviewer baseline is unavailable; application changes cannot be composed or accepted speculatively."
+  },
+  "restrictions_observed": [
+    "no reset",
+    "no stash",
+    "no clean",
+    "no overwrite",
+    "no protected data access",
+    "no source mutation",
+    "no financial execution",
+    "no provider activation",
+    "no payroll implementation"
+  ]
+}
