@@ -144,7 +144,40 @@ try {
   });
 
   const revenue = receipt.revenue_cycle;
-  const checks = process.env.PAYROLL_ACCEPTANCE === "true"
+  const checks = process.env.ACCOUNTING_ACCEPTANCE === "true"
+    ? [
+      {
+        name: "accounting-command-center",
+        path: "/accounting",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Accounting command center", "Chart of Accounts", "Journal detail and workflow", "Trial Balance"],
+      },
+      {
+        name: "account-scoped-general-ledger",
+        path: `/financial-reports?report=general-ledger&account=${receipt.receivable_account_id}`,
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Financial Reports", "General Ledger", "Account drilldown is active", "Synthetic receivable", "$125.25"],
+      },
+      {
+        name: "accounts-payable",
+        path: "/accounts-payable",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Accounts Payable", "vendor liabilities", "AP is fail-closed"],
+      },
+      {
+        name: "banking",
+        path: "/accounting/banking",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Banking", "No bank account has been connected"],
+      },
+      {
+        name: "inventory",
+        path: "/inventory",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Inventory control"],
+      },
+    ]
+    : process.env.PAYROLL_ACCEPTANCE === "true"
     ? [{
       name: "payroll-administration",
       path: "/payroll",
@@ -265,7 +298,9 @@ try {
     browser: process.env.OM2B_BROWSER_LABEL ?? "Chromium-compatible browser",
     base_url: baseUrl,
     serving_sha: servingSha,
-    fixture: process.env.PAYROLL_ACCEPTANCE === "true"
+    fixture: process.env.ACCOUNTING_ACCEPTANCE === "true"
+      ? "SYNTHETIC_DISPOSABLE_ACCOUNTING"
+      : process.env.PAYROLL_ACCEPTANCE === "true"
       ? "SYNTHETIC_DISPOSABLE_PAYROLL"
       : process.env.QBO_HISTORICAL_ACCEPTANCE === "true"
       ? "ISOLATED_QBO_HISTORICAL_CUSTODY"
