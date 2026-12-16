@@ -8,8 +8,21 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
 from app.accounts_payable.models import AccountingVendor, VendorSourceMapping
 from app.core.config import settings
+from app.database.session import apply_database_tenant_context
+from app.database.tenant_context import (
+    clear_database_tenant_context,
+    set_database_tenant_context,
+)
 from app.platform.branch.models import Branch
 from app.platform.company.membership_models import Membership
 from app.platform.company.models import Company
@@ -30,22 +43,17 @@ from app.qbo_source.native_application import (
     _display_evidence,
     _is_exact_source_replay,
 )
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import (
-    AsyncEngine,
-    AsyncSession,
-    async_sessionmaker,
-    create_async_engine,
-)
 
 
 @pytest_asyncio.fixture
 async def database() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
+    clear_database_tenant_context()
     engine: AsyncEngine = create_async_engine(settings.database_url)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         yield factory
     finally:
+        clear_database_tenant_context()
         await engine.dispose()
 
 
@@ -82,6 +90,8 @@ async def seed_context(
         )
         session.add_all([user, company])
         await session.flush()
+        set_database_tenant_context(company.id)
+        await apply_database_tenant_context(session)
         branch = Branch(
             company_id=company.id,
             name="MAIN",
@@ -92,6 +102,8 @@ async def seed_context(
         )
         session.add(branch)
         await session.flush()
+        set_database_tenant_context(company.id, (branch.id,))
+        await apply_database_tenant_context(session)
         membership = Membership(
             user_id=user.id,
             company_id=company.id,
@@ -111,6 +123,12 @@ async def seed_context(
         effective_permissions=(permission,),
         credential_version=1,
         authorization_version=1,
+    )
+
+
+def activate(context: AuthorizationContext) -> None:
+    set_database_tenant_context(
+        context.company.id, tuple(branch.id for branch in context.authorized_branches)
     )
 
 
@@ -383,6 +401,7 @@ async def test_review_decision_authority_and_company_isolation_fail_closed(
     owner = await seed_context(factory, name="QBO Review Owner")
     foreign = await seed_context(factory, name="QBO Review Foreign")
     service = QboNativeApplicationService()
+    activate(owner)
     await service.apply_clean_majority(
         factory,
         context=owner,
@@ -400,6 +419,7 @@ async def test_review_decision_authority_and_company_isolation_fail_closed(
             ),
         )
     with pytest.raises(QboApplicationError, match="not found"):
+        activate(foreign)
         await service.decide_review(
             factory,
             context=foreign,
@@ -519,9 +539,11 @@ async def test_company_isolation_and_permission_fail_closed(database) -> None:
     first = await seed_context(factory, name="QBO First Company")
     second = await seed_context(factory, name="QBO Second Company")
     service = QboNativeApplicationService()
+    activate(first)
     await service.apply_clean_majority(
         factory, context=first, envelopes=(evidence(envelope("invoice", "i-1")),)
     )
+    activate(second)
     assert await service.family_counts(factory, context=second) == ()
     unauthorized = AuthorizationContext(
         user=second.user,
