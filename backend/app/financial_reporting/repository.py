@@ -14,6 +14,7 @@ from app.accounting.models import (
     JournalLine,
     PostingSource,
 )
+from app.financial_reporting.errors import ReportingIntegrityError
 from app.platform.company.models import Company
 
 
@@ -77,6 +78,20 @@ class LedgerLineFact:
     correlation_id: UUID | None
     reversal_of_id: UUID | None
     journal_version: int
+
+
+def posting_source_matches_journal(
+    posting_source: PostingSource, journal: Journal
+) -> bool:
+    return (
+        posting_source.company_id == journal.company_id
+        and posting_source.journal_id == journal.id
+        and posting_source.source_system == journal.source_system
+        and posting_source.source_type == journal.source_type
+        and posting_source.source_identity == journal.source_identity
+        and posting_source.source_digest == journal.source_digest
+        and posting_source.posting_rule_version == journal.posting_rule_version
+    )
 
 
 class FinancialReportingRepository:
@@ -171,8 +186,14 @@ class FinancialReportingRepository:
         if branch_id is not None:
             query = query.where(JournalLine.branch_id == branch_id)
         rows = await session.execute(query)
-        return tuple(
-            LedgerLineFact(
+        facts: list[LedgerLineFact] = []
+        for line, journal, account, period, posting_source in rows:
+            if posting_source is not None and not posting_source_matches_journal(
+                posting_source, journal
+            ):
+                raise ReportingIntegrityError("posting_source_journal_mismatch")
+            facts.append(
+                LedgerLineFact(
                 line_id=line.id,
                 journal_id=journal.id,
                 ordinal=line.ordinal,
@@ -214,9 +235,9 @@ class FinancialReportingRepository:
                 else None,
                 reversal_of_id=journal.reversal_of_id,
                 journal_version=journal.version,
+                )
             )
-            for line, journal, account, period, posting_source in rows
-        )
+        return tuple(facts)
 
 
 financial_reporting_repository = FinancialReportingRepository()
