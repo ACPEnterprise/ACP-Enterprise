@@ -22,12 +22,15 @@ from app.payroll.six_cycle_execution import (
     CapabilitySnapshot,
     ControlProbeResult,
     CyclePlan,
+    DisposablePayrollActorProvisioner,
     EmployeeReconciliation,
     ExecutionFailure,
     HistoricalEmployeeReconciliation,
     HistoricalProbeResult,
+    HttpEnvironmentQualificationProbe,
     HttpxAuthenticatedPayrollClient,
     PayrollActors,
+    build_synthetic_six_cycle_plans,
     execute_cycle,
     execute_six_cycles,
     execute_six_cycles_to_evidence,
@@ -404,6 +407,7 @@ async def test_executor_rejects_paper_check_amount_that_differs_from_net() -> No
             clock=Clock(),
         )
 
+
 @pytest.mark.asyncio
 async def test_six_cycle_wrapper_rejects_incomplete_plan_before_execution() -> None:
     state: dict[str, Any] = {"sequence": 1, "calls": []}
@@ -569,3 +573,138 @@ def test_raw_writer_replace_failure_leaves_no_partial_file(
         write_raw_evidence(target, raw_campaign())
     assert not target.exists()
     assert list(tmp_path.glob(".raw.json.*.tmp")) == []
+
+
+def test_builds_exactly_six_contiguous_synthetic_plans() -> None:
+    employees = tuple(uid(f"synthetic-subject-{basis}") for basis in BASES)
+    plans = build_synthetic_six_cycle_plans(
+        period_start=date(2026, 12, 14), employee_ids=employees
+    )
+    assert len(plans) == 6
+    assert [plan.sequence for plan in plans] == list(range(1, 7))
+    assert all(plan.employee_ids == employees for plan in plans)
+    assert all(plan.pay_date == plan.period_end + timedelta(days=3) for plan in plans)
+    assert all(
+        plans[index].period_start == plans[index - 1].period_end + timedelta(days=1)
+        for index in range(1, 6)
+    )
+    assert plans == build_synthetic_six_cycle_plans(
+        period_start=date(2026, 12, 14), employee_ids=employees
+    )
+
+
+@pytest.mark.asyncio
+async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> None:
+    requested_permissions: list[set[str]] = []
+    permission_codes = sorted(
+        OPERATOR_REQUIRED
+        | REVIEWER_REQUIRED
+        | APPROVER_REQUIRED
+        | {
+            "COMPANY_PAYROLL_RUN_READ",
+            "COMPANY_PAYROLL_ACCOUNTING_READ",
+            "COMPANY_PAYROLL_REPORTING_READ",
+        }
+    )
+    permission_id_to_code = {
+        uid(f"permission-{code}"): code for code in permission_codes
+    }
+    actor_index = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal actor_index
+        if request.url.path == "/api/v1/company-admin/roles":
+            return httpx.Response(
+                200, json=[{"id": uid("company-user"), "code": "COMPANY_USER"}]
+            )
+        if request.url.path == "/api/v1/company-admin/permissions":
+            return httpx.Response(
+                200,
+                json=[
+                    {"id": key, "code": value}
+                    for key, value in permission_id_to_code.items()
+                ],
+            )
+        if request.url.path == "/api/v1/identity-onboarding":
+            payload = json.loads(request.content)
+            requested_permissions.append(
+                {
+                    permission_id_to_code[item]
+                    for item in payload["additional_permission_ids"]
+                }
+            )
+            actor_index += 1
+            return httpx.Response(
+                201, json={"employee_id": uid(f"actor-employee-{actor_index}")}
+            )
+        if request.url.path == "/api/v1/auth/login":
+            return httpx.Response(
+                200,
+                json={
+                    "access_token": f"private-bearer-{actor_index}",
+                    "user": {"id": uid(f"provisioned-actor-{actor_index}")},
+                },
+            )
+        return httpx.Response(404, json={})
+
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(
+        base_url="https://qualification.invalid", transport=transport
+    ) as owner:
+        provisioner = DisposablePayrollActorProvisioner(
+            owner_client=owner,
+            base_url="https://qualification.invalid",
+            company_id=uid("synthetic-company"),
+            branch_id=uid("synthetic-branch"),
+            transport=transport,
+        )
+        environment = await provisioner.provision(
+            payroll_employee_ids=tuple(uid(f"subject-{basis}") for basis in BASES),
+            period_start=date(2026, 12, 14),
+        )
+        environment.actors.validate()
+        assert len(environment.plans) == 6
+        assert len(set(environment.actor_employee_ids)) == 3
+        assert requested_permissions[0] >= OPERATOR_REQUIRED
+        assert requested_permissions[1] == REVIEWER_REQUIRED
+        assert requested_permissions[2] == APPROVER_REQUIRED
+        await environment.aclose()
+
+
+@pytest.mark.asyncio
+async def test_http_environment_probe_reads_capabilities_and_fails_closed() -> None:
+    actor_id = uid("probe-operator")
+    calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        if request.url.path == "/api/v1/authorization/context":
+            return httpx.Response(
+                200,
+                json={"permission_codes": sorted(OPERATOR_REQUIRED)},
+            )
+        if "/accounting-controls/runs/" in request.url.path:
+            return httpx.Response(200, json={"status": "REVIEW_REQUIRED"})
+        if request.url.path == "/api/v1/payroll/history":
+            return httpx.Response(200, json={"items": []})
+        return httpx.Response(404, json={})
+
+    async with httpx.AsyncClient(
+        base_url="https://qualification.invalid", transport=httpx.MockTransport(handler)
+    ) as raw_client:
+        client = HttpxAuthenticatedPayrollClient(actor_id=actor_id, client=raw_client)
+        probe = HttpEnvironmentQualificationProbe(
+            clients={actor_id: client}, operator=client, control_results={}
+        )
+        snapshot = await probe.capabilities(actor_id=actor_id)
+        assert snapshot.permissions == OPERATOR_REQUIRED
+        with pytest.raises(ExecutionFailure, match="external control receipt"):
+            await probe.observe("authenticated_browser", run_id=uid("run"), cycle=1)
+        with pytest.raises(ExecutionFailure, match="cannot post accounting"):
+            await probe.accounting(
+                run_id=uid("run"), cycle=1, cutoff_at=datetime.now(timezone.utc)
+            )
+        with pytest.raises(ExecutionFailure, match="source/native employee YTD"):
+            await probe.historical_reconciliation(run_id=uid("run"), cycle=1)
+    assert "/api/v1/authorization/context" in calls
+    assert "/api/v1/payroll/history" in calls
