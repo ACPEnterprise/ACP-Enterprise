@@ -25,7 +25,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 2 | Native GL and financial statements | The synthetic authenticated API harness posts a journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance | Authenticated rendered browser qualification and independent reviewer reproduction | IN PROGRESS |
 | 2A | Financial-report evidence integrity | Independent synthetic projection review reproduced a ledger-cutoff collision when monetary values change without line identity/version/digest changes; malformed source digests, inconsistent per-line journal headers, and automated-source replay are not yet fully rejected | Bind economic values, account/scope and provenance into the evidence checksum; validate every projected header/digest; prove replay prevention while retaining explicitly authorized reversal/split semantics | BLOCKED — consolidated baseline and single implementation owner required |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
-| 4 | Accounts payable | Tenant/Branch-scoped vendor and bill readback plus permission-separated submit/approve queue are implemented on this successor | Rendered vendor, bill, duplicate review, approval, aging, credit, and disbursement-preview workflows with no money movement | IN PROGRESS |
+| 4 | Accounts payable | Authenticated API acceptance covers bounded Company/Branch readback, vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, and aging with zero money movement; the operator UI exposes governed create/submit/approve workflows | Rendered browser receipt, credit workflow, and disbursement preview with no money movement | IN PROGRESS |
 | 5 | Banking synchronization and reconciliation | Import, matching, separation-of-duties, cash-flow, and immutable-history contracts exist; reconciliation display and cash-flow aggregation now preserve explicit currency and exact statement coverage | Rendered disconnected/import state, deterministic matching, exception review, prepare/submit/distinct close, replay readback, and zero-difference control | IN PROGRESS — focused rendered/backend currency and coverage regressions PASS |
 | 6 | Inventory valuation | Inventory ledger, receiving, adjustments, counts, and valuation operations exist | Rendered receipts/issues/counts and independently recomputed quantity and value controls tie to accounting preview | READY |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
@@ -118,6 +118,11 @@ not duplicate or preempt the source owner.
   Laptop Master's qualified Chromium runtime with the mode-0600 synthetic
   credential and accounting receipt files; this managed host did not expose a
   Chrome debugging endpoint, so local rendered acceptance remains pending.
+- Accounts Payable publishes bounded, deterministic, Company-scoped vendor and
+  mapping readback plus Branch-scoped bill readback. The operator interface now
+  supports vendor and mapping setup, source-backed draft entry, submission,
+  distinct approval, and aging. Repeatable synthetic acceptance proves replay
+  and contradiction controls and records zero disbursements.
 ## Coordination seams
 
 - OM2-A: protected QBO/HCP evidence custody, manifests, source definitions, and

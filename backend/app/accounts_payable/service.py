@@ -62,13 +62,52 @@ def normalize_document(value: str) -> str:
 
 
 class AccountsPayableService:
+    @staticmethod
+    def _validate_page(limit: int, offset: int) -> None:
+        if not 1 <= limit <= 200 or offset < 0:
+            raise APValidation("AP page is invalid.")
+
     async def list_vendors(
-        self, session: AsyncSession, company_id: UUID
+        self,
+        session: AsyncSession,
+        company_id: UUID,
+        *,
+        limit: int = 100,
+        offset: int = 0,
     ) -> tuple[AccountingVendor, ...]:
+        self._validate_page(limit, offset)
         rows = await session.scalars(
             select(AccountingVendor)
             .where(AccountingVendor.company_id == company_id)
-            .order_by(AccountingVendor.display_name, AccountingVendor.id)
+            .order_by(
+                AccountingVendor.display_name,
+                AccountingVendor.code,
+                AccountingVendor.id,
+            )
+            .limit(limit)
+            .offset(offset)
+        )
+        return tuple(rows)
+
+    async def list_account_mappings(
+        self,
+        session: AsyncSession,
+        company_id: UUID,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> tuple[APAccountMapping, ...]:
+        self._validate_page(limit, offset)
+        rows = await session.scalars(
+            select(APAccountMapping)
+            .where(APAccountMapping.company_id == company_id)
+            .order_by(
+                APAccountMapping.mapping_key,
+                APAccountMapping.effective_from.desc(),
+                APAccountMapping.id,
+            )
+            .limit(limit)
+            .offset(offset)
         )
         return tuple(rows)
 
@@ -77,7 +116,11 @@ class AccountsPayableService:
         session: AsyncSession,
         company_id: UUID,
         authorized_branch_ids: Collection[UUID],
+        *,
+        limit: int = 100,
+        offset: int = 0,
     ) -> tuple[VendorBill, ...]:
+        self._validate_page(limit, offset)
         if not authorized_branch_ids:
             return ()
         rows = await session.scalars(
@@ -86,7 +129,13 @@ class AccountsPayableService:
                 VendorBill.company_id == company_id,
                 VendorBill.branch_id.in_(authorized_branch_ids),
             )
-            .order_by(VendorBill.due_date, VendorBill.bill_number, VendorBill.id)
+            .order_by(
+                VendorBill.due_date,
+                VendorBill.bill_number,
+                VendorBill.id,
+            )
+            .limit(limit)
+            .offset(offset)
         )
         return tuple(rows)
 
@@ -1262,8 +1311,7 @@ class AccountsPayableService:
         limit: int = 100,
         offset: int = 0,
     ) -> list[dict[str, object]]:
-        if not 1 <= limit <= 200 or offset < 0:
-            raise APValidation("AP aging page is invalid.")
+        self._validate_page(limit, offset)
         rows = (
             await session.scalars(
                 select(VendorBill)
