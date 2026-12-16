@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 import urllib.error
@@ -25,6 +26,14 @@ from uuid import uuid4
 
 class AcceptanceFailure(RuntimeError):
     pass
+
+
+def exact_git_sha(value: str) -> str:
+    if re.fullmatch(r"[0-9a-f]{40}", value) is None:
+        raise argparse.ArgumentTypeError(
+            "candidate SHA must be an exact lowercase 40-character Git SHA"
+        )
+    return value
 
 
 ACCEPTANCE_REQUEST_TIMEOUT_SECONDS = 60
@@ -2763,7 +2772,10 @@ def initial_flow(
     golden_receipt_path: Path | None = None,
     technician_credential_path: Path | None = None,
     require_golden_pass: bool = False,
+    candidate_sha: str | None = None,
 ) -> None:
+    if candidate_sha is None:
+        raise AcceptanceFailure("exact candidate SHA is required")
     defer_golden_accounting = (
         accounting_source_posting
         and golden_workflow
@@ -3245,6 +3257,7 @@ def initial_flow(
 
     receipt = {
         "contract": "twelvehats.application-integration-acceptance/v1",
+        "candidate_sha": candidate_sha,
         "company_id": company_id,
         "branch_id": branch_id,
         "customer_id": customer_id,
@@ -3298,8 +3311,15 @@ def initial_flow(
     print(json.dumps(summary))
 
 
-def readback(base_url: str, credentials: dict[str, object], receipt_path: Path) -> None:
+def readback(
+    base_url: str,
+    credentials: dict[str, object],
+    receipt_path: Path,
+    candidate_sha: str,
+) -> None:
     receipt = read_json(receipt_path)
+    if receipt.get("candidate_sha") != candidate_sha:
+        raise AcceptanceFailure("readback receipt candidate SHA mismatch")
     owner = login(base_url, str(credentials["email"]), str(credentials["password"]))
     token = str(owner["access_token"])
     company_id = str(receipt["company_id"])
@@ -3345,6 +3365,7 @@ def readback(base_url: str, credentials: dict[str, object], receipt_path: Path) 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
+    parser.add_argument("--candidate-sha", required=True, type=exact_git_sha)
     parser.add_argument("--credential-file", type=Path, required=True)
     parser.add_argument("--receipt", type=Path, required=True)
     parser.add_argument("--smoke-token-file", type=Path)
@@ -3370,7 +3391,7 @@ def main() -> int:
     try:
         credentials = read_json(args.credential_file)
         if args.readback:
-            readback(args.base_url, credentials, args.receipt)
+            readback(args.base_url, credentials, args.receipt, args.candidate_sha)
         else:
             initial_flow(
                 args.base_url,
@@ -3386,6 +3407,7 @@ def main() -> int:
                 args.golden_receipt,
                 args.technician_credential_file,
                 args.require_golden_pass,
+                args.candidate_sha,
             )
     except AcceptanceFailure as error:
         print(f"FAIL: {error}", file=sys.stderr)

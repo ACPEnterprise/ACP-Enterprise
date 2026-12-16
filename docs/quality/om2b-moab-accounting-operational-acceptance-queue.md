@@ -125,8 +125,11 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   requires live healthy PostgreSQL and Redis connectivity and an explicitly
   non-production runtime whose reported version equals that candidate SHA.
   `scripts/verify-accounting-operational-acceptance.py` independently verifies
-  both mode-0600 receipts, their exact digest join, required rendered routes,
-  correction lineage, zero financial variance, and every no-mutation safeguard.
+  the mode-0600 Accounting and A/R API/browser receipt pairs, both exact digest
+  joins, required rendered routes, correction lineage, zero financial variance,
+  and every no-mutation safeguard. A/R cannot pass this combined verifier until
+  its API and rendered receipts are regenerated with exact-candidate binding;
+  the earlier unbound API receipt is retained as historical evidence only.
 - Accounts Payable publishes bounded, deterministic, Company-scoped vendor and
   mapping readback plus Branch-scoped bill readback. The operator interface now
   supports vendor and mapping setup, source-backed draft entry, submission,

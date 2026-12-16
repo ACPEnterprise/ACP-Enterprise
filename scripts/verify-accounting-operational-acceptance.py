@@ -27,6 +27,9 @@ REQUIRED_RENDERED_CHECKS = frozenset(
         "inventory",
     }
 )
+REQUIRED_REVENUE_CHECKS = frozenset(
+    {"estimate-desktop", "invoice-tablet", "direct-invoice-desktop", "revenue-cycle-mobile"}
+)
 
 
 def _private_json(path: Path) -> tuple[dict[str, object], str]:
@@ -64,6 +67,9 @@ def verify(
     *,
     api_digest: str,
     candidate_sha: str,
+    revenue_api: dict[str, object],
+    revenue_browser: dict[str, object],
+    revenue_api_digest: str,
 ) -> dict[str, object]:
     if re.fullmatch(r"[0-9a-f]{40}", candidate_sha) is None:
         raise VerificationFailure("candidate SHA must be exact lowercase Git SHA")
@@ -140,12 +146,56 @@ def verify(
     missing = REQUIRED_RENDERED_CHECKS - passed
     if missing:
         raise VerificationFailure(f"rendered Accounting checks missing: {sorted(missing)}")
+    if (
+        revenue_api.get("contract")
+        != "twelvehats.application-integration-acceptance/v1"
+        or revenue_api.get("candidate_sha") != candidate_sha
+    ):
+        raise VerificationFailure("receivables API receipt identity failed")
+    revenue = _object(revenue_api, "revenue_cycle")
+    _zero(revenue.get("open_balance"), "receivables_open_balance")
+    if (
+        revenue.get("payment_count") != 2
+        or revenue.get("settlement_state") != "not_asserted"
+        or revenue.get("accounting_state") != "not_posted"
+        or re.fullmatch(r"[0-9a-f]{64}", str(revenue.get("signature_digest"))) is None
+    ):
+        raise VerificationFailure("receivables lifecycle or provenance failed")
+    if (
+        revenue_browser.get("schema") != "twelvehats.om2b.real-browser-workflow.v1"
+        or revenue_browser.get("serving_sha") != candidate_sha
+        or revenue_browser.get("fixture") != "SYNTHETIC_REVENUE_CYCLE_DISPOSABLE"
+        or revenue_browser.get("authenticated") is not True
+        or revenue_browser.get("all_county_operational_acceptance") is not False
+    ):
+        raise VerificationFailure("rendered receivables identity or safety failed")
+    revenue_join = _object(revenue_browser, "source_api_receipt")
+    if (
+        revenue_join.get("candidate_sha") != candidate_sha
+        or revenue_join.get("sha256") != revenue_api_digest
+        or revenue_join.get("contract") != revenue_api.get("contract")
+    ):
+        raise VerificationFailure("receivables API-to-rendered receipt join failed")
+    revenue_results = revenue_browser.get("results")
+    if not isinstance(revenue_results, list):
+        raise VerificationFailure("rendered receivables results are missing")
+    revenue_passed = {
+        str(item.get("name"))
+        for item in revenue_results
+        if isinstance(item, dict) and item.get("status") == "PASS"
+    }
+    revenue_missing = REQUIRED_REVENUE_CHECKS - revenue_passed
+    if revenue_missing:
+        raise VerificationFailure(
+            f"rendered receivables checks missing: {sorted(revenue_missing)}"
+        )
     return {
         "contract": "twelvehats.accounting-operational-verification/v1",
         "status": "PASS",
         "candidate_sha": candidate_sha,
         "api_receipt_sha256": api_digest,
         "rendered_checks": sorted(REQUIRED_RENDERED_CHECKS),
+        "rendered_receivables_checks": sorted(REQUIRED_REVENUE_CHECKS),
         "zero_unexplained_variance": True,
         "external_mutations": 0,
         "all_county_operational_acceptance": False,
@@ -157,6 +207,8 @@ def main() -> int:
     parser.add_argument("--candidate-sha", required=True)
     parser.add_argument("--api-receipt", required=True, type=Path)
     parser.add_argument("--browser-receipt", required=True, type=Path)
+    parser.add_argument("--revenue-api-receipt", required=True, type=Path)
+    parser.add_argument("--revenue-browser-receipt", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
     try:
@@ -166,11 +218,16 @@ def main() -> int:
             raise VerificationFailure("unsafe verification output custody")
         api, api_digest = _private_json(args.api_receipt)
         browser, _ = _private_json(args.browser_receipt)
+        revenue_api, revenue_api_digest = _private_json(args.revenue_api_receipt)
+        revenue_browser, _ = _private_json(args.revenue_browser_receipt)
         result = verify(
             api,
             browser,
             api_digest=api_digest,
             candidate_sha=args.candidate_sha,
+            revenue_api=revenue_api,
+            revenue_browser=revenue_browser,
+            revenue_api_digest=revenue_api_digest,
         )
         args.output.write_text(
             json.dumps(result, indent=2, sort_keys=True) + "\n", encoding="utf-8"

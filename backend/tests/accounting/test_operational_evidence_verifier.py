@@ -23,7 +23,9 @@ SHA = "a" * 40
 DIGEST = "b" * 64
 
 
-def evidence() -> tuple[dict[str, object], dict[str, object]]:
+def evidence() -> tuple[
+    dict[str, object], dict[str, object], dict[str, object], dict[str, object]
+]:
     api: dict[str, object] = {
         "contract": "twelvehats.accounting-operational-acceptance/v1",
         "candidate_sha": SHA,
@@ -77,12 +79,47 @@ def evidence() -> tuple[dict[str, object], dict[str, object]]:
             for name in VERIFIER.REQUIRED_RENDERED_CHECKS
         ],
     }
-    return api, browser
+    revenue_api: dict[str, object] = {
+        "contract": "twelvehats.application-integration-acceptance/v1",
+        "candidate_sha": SHA,
+        "revenue_cycle": {
+            "open_balance": "0.00",
+            "payment_count": 2,
+            "settlement_state": "not_asserted",
+            "accounting_state": "not_posted",
+            "signature_digest": "d" * 64,
+        },
+    }
+    revenue_browser: dict[str, object] = {
+        "schema": "twelvehats.om2b.real-browser-workflow.v1",
+        "serving_sha": SHA,
+        "fixture": "SYNTHETIC_REVENUE_CYCLE_DISPOSABLE",
+        "authenticated": True,
+        "all_county_operational_acceptance": False,
+        "source_api_receipt": {
+            "candidate_sha": SHA,
+            "sha256": DIGEST,
+            "contract": revenue_api["contract"],
+        },
+        "results": [
+            {"name": name, "status": "PASS"}
+            for name in VERIFIER.REQUIRED_REVENUE_CHECKS
+        ],
+    }
+    return api, browser, revenue_api, revenue_browser
 
 
 def test_verifies_exact_candidate_zero_variance_receipt_join() -> None:
-    api, browser = evidence()
-    result = VERIFIER.verify(api, browser, api_digest=DIGEST, candidate_sha=SHA)
+    api, browser, revenue_api, revenue_browser = evidence()
+    result = VERIFIER.verify(
+        api,
+        browser,
+        api_digest=DIGEST,
+        candidate_sha=SHA,
+        revenue_api=revenue_api,
+        revenue_browser=revenue_browser,
+        revenue_api_digest=DIGEST,
+    )
     assert result["status"] == "PASS"
     assert result["zero_unexplained_variance"] is True
     assert result["external_mutations"] == 0
@@ -100,7 +137,7 @@ def test_verifies_exact_candidate_zero_variance_receipt_join() -> None:
 def test_rejects_variance_mutation_posting_or_digest_conflict(
     target: str, section: str, key: str, value: object
 ) -> None:
-    api, browser = evidence()
+    api, browser, revenue_api, revenue_browser = evidence()
     document = copy.deepcopy(api if target == "api" else browser)
     nested = document[section]
     assert isinstance(nested, dict)
@@ -110,4 +147,31 @@ def test_rejects_variance_mutation_posting_or_digest_conflict(
     else:
         browser = document
     with pytest.raises(VERIFIER.VerificationFailure):
-        VERIFIER.verify(api, browser, api_digest=DIGEST, candidate_sha=SHA)
+        VERIFIER.verify(
+            api,
+            browser,
+            api_digest=DIGEST,
+            candidate_sha=SHA,
+            revenue_api=revenue_api,
+            revenue_browser=revenue_browser,
+            revenue_api_digest=DIGEST,
+        )
+
+
+def test_rejects_missing_or_unjoined_rendered_receivables() -> None:
+    api, browser, revenue_api, revenue_browser = evidence()
+    revenue_browser["source_api_receipt"] = {
+        "candidate_sha": SHA,
+        "sha256": "c" * 64,
+        "contract": revenue_api["contract"],
+    }
+    with pytest.raises(VERIFIER.VerificationFailure):
+        VERIFIER.verify(
+            api,
+            browser,
+            api_digest=DIGEST,
+            candidate_sha=SHA,
+            revenue_api=revenue_api,
+            revenue_browser=revenue_browser,
+            revenue_api_digest=DIGEST,
+        )

@@ -30,12 +30,9 @@ const servingSha = process.env.OM2B_SERVING_SHA;
 if (!/^[0-9a-f]{40}$/.test(servingSha ?? "")) {
   throw new Error("OM2B_SERVING_SHA must be an exact lowercase Git SHA");
 }
-if (
-  process.env.ACCOUNTING_ACCEPTANCE === "true"
-  && receipt.candidate_sha !== servingSha
-) {
+if (receipt.candidate_sha !== servingSha) {
   throw new Error(
-    `accounting API receipt candidate ${receipt.candidate_sha ?? "missing"} does not match serving SHA ${servingSha}`,
+    `API receipt candidate ${receipt.candidate_sha ?? "missing"} does not match serving SHA ${servingSha}`,
   );
 }
 if (
@@ -419,6 +416,11 @@ try {
     browser: process.env.OM2B_BROWSER_LABEL ?? "Chromium-compatible browser",
     base_url: baseUrl,
     serving_sha: servingSha,
+    source_api_receipt: {
+      candidate_sha: receipt.candidate_sha,
+      sha256: receiptSha256,
+      contract: receipt.contract,
+    },
     accounting_api_receipt: process.env.ACCOUNTING_ACCEPTANCE === "true"
       ? {
           candidate_sha: receipt.candidate_sha,

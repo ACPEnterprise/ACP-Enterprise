@@ -195,6 +195,7 @@ if (( ${#acceptance_args[@]} > 0 )); then
 fi
 "${acceptance_command[@]}" \
   --base-url "http://127.0.0.1:${published_frontend_port}" \
+  --candidate-sha "$QUALIFICATION_CANDIDATE" \
   --credential-file "$CREDENTIAL_FILE" \
   --receipt "$RECEIPT_FILE" \
   --smoke-token-file "$SMOKE_TOKEN_FILE" \
@@ -417,6 +418,7 @@ for attempt in {1..30}; do
 done
 "$PYTHON_BIN" "$ROOT_DIR/scripts/application-integration-acceptance.py" \
   --base-url "http://127.0.0.1:${published_frontend_port}" \
+  --candidate-sha "$QUALIFICATION_CANDIDATE" \
   --credential-file "$CREDENTIAL_FILE" \
   --receipt "$RECEIPT_FILE" \
   --readback
