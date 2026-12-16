@@ -18,6 +18,9 @@ from decimal import Decimal, InvalidOperation
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, Final
+from uuid import UUID
+
+from .six_cycle_accounting_evidence import SCHEMA as ACCOUNTING_EVIDENCE_SCHEMA
 
 SCHEMA: Final = "twelvehats.payroll-six-cycle-evidence/v1"
 QUALIFIED_SCHEMA: Final = "twelvehats.payroll-six-cycle-qualification/v1"
@@ -108,6 +111,21 @@ def _timestamp(value: object, label: str) -> datetime:
     return parsed
 
 
+def _uuid(value: object, label: str) -> str:
+    text = _nonempty(value, label)
+    try:
+        return str(UUID(text))
+    except ValueError as error:
+        raise QualificationFailure(f"{label} must be a UUID") from error
+
+
+def _digest_value(value: object, label: str) -> str:
+    text = _nonempty(value, label)
+    if not DIGEST_RE.fullmatch(text):
+        raise QualificationFailure(f"{label} must be a SHA-256 digest")
+    return text
+
+
 def _reject_secrets(value: object, path: str = "evidence") -> None:
     if isinstance(value, dict):
         for key, child in value.items():
@@ -140,6 +158,129 @@ def _require_pass(value: object, label: str, *, ordinal: int | None = None) -> d
     return observed_at
 
 
+def _validate_accounting_receipt(
+    receipt: object,
+    *,
+    index: int,
+    candidate_sha: str,
+    run_id: str,
+    company_id: str,
+    branch_id: str | None,
+    pay_date: date,
+    accounting_close_digest: str,
+    company_gross: Decimal,
+    company_net: Decimal,
+    accounting_variance: Decimal,
+) -> tuple[str, str, str]:
+    value = _object(receipt, f"cycle {index} accounting source receipt")
+    if value.get("schema") != ACCOUNTING_EVIDENCE_SCHEMA:
+        raise QualificationFailure(
+            f"cycle {index} accounting source receipt is not authoritative"
+        )
+    if value.get("source") != "native_accounting_posted_evidence":
+        raise QualificationFailure(f"cycle {index} accounting source is invalid")
+    if (
+        value.get("candidate_sha") != candidate_sha
+        or value.get("cycle_sequence") != index
+        or value.get("stage") != "accounting_close"
+        or value.get("payroll_run_id") != run_id
+        or value.get("company_id") != company_id
+        or value.get("branch_id") != branch_id
+        or value.get("accounting_close_stage_evidence_digest")
+        != accounting_close_digest
+    ):
+        raise QualificationFailure(
+            f"cycle {index} accounting receipt identity conflicts"
+        )
+    digest = value.get("evidence_digest")
+    unsigned = {key: child for key, child in value.items() if key != "evidence_digest"}
+    if digest != _digest(unsigned):
+        raise QualificationFailure(
+            f"cycle {index} accounting source receipt digest is invalid"
+        )
+    _digest_value(value.get("payroll_run_digest"), "payroll run digest")
+    source_gross = _decimal(value.get("payroll_gross"), "source payroll gross")
+    source_net = _decimal(value.get("payroll_net"), "source payroll net")
+    source_debits = _decimal(value.get("total_debits"), "source total debits")
+    source_credits = _decimal(value.get("total_credits"), "source total credits")
+    if min(source_gross, source_net, source_debits, source_credits) < 0:
+        raise QualificationFailure(
+            f"cycle {index} accounting receipt has negative totals"
+        )
+    if source_gross != company_gross or source_net != company_net:
+        raise QualificationFailure(f"cycle {index} accounting source totals do not tie")
+    if source_debits != source_credits or source_debits - source_credits != accounting_variance:
+        raise QualificationFailure(
+            f"cycle {index} accounting source receipt is unbalanced"
+        )
+
+    consumption = _object(value.get("consumption"), "accounting consumption")
+    journal = _object(value.get("journal"), "accounting journal")
+    approval = _object(value.get("approval"), "accounting approval")
+    policy = _object(value.get("policy"), "accounting policy")
+    if consumption.get("lifecycle") != "posted" or journal.get("status") != "posted":
+        raise QualificationFailure(f"cycle {index} accounting evidence is not posted")
+    if (
+        consumption.get("journal_id") != journal.get("id")
+        or consumption.get("journal_version") != journal.get("version")
+    ):
+        raise QualificationFailure(f"cycle {index} accounting journal linkage conflicts")
+    if _date(journal.get("effective_date"), "journal effective date") != pay_date:
+        raise QualificationFailure(
+            f"cycle {index} accounting journal is not bound to pay date"
+        )
+    if _timestamp(consumption.get("posted_at"), "consumption posted_at") != _timestamp(
+        journal.get("posted_at"), "journal posted_at"
+    ):
+        raise QualificationFailure(f"cycle {index} accounting posting time conflicts")
+    for label, candidate in (
+        ("consumption source", consumption.get("source_digest")),
+        ("consumption fact", consumption.get("fact_digest")),
+        ("journal source", journal.get("source_digest")),
+        ("journal lines", journal.get("line_evidence_digest")),
+        ("approval", approval.get("evidence_digest")),
+        ("policy", policy.get("digest")),
+        ("policy decision", policy.get("decision_evidence_digest")),
+    ):
+        _digest_value(candidate, f"{label} digest")
+    if journal.get("source_digest") != consumption.get("fact_digest"):
+        raise QualificationFailure(f"cycle {index} Accounting fact digest conflicts")
+    if approval.get("evidence_digest") != consumption.get("source_digest"):
+        raise QualificationFailure(f"cycle {index} Accounting approval digest conflicts")
+
+    mappings = value.get("mappings")
+    if not isinstance(mappings, list) or not mappings:
+        raise QualificationFailure(f"cycle {index} has no Accounting mappings")
+    mapping_ids: set[str] = set()
+    mapping_components: set[str] = set()
+    for mapping_index, mapping_value in enumerate(mappings):
+        mapping = _object(mapping_value, f"accounting mapping {mapping_index}")
+        mapping_id = _uuid(mapping.get("id"), "accounting mapping id")
+        component = _nonempty(mapping.get("component"), "accounting component")
+        if mapping_id in mapping_ids or component in mapping_components:
+            raise QualificationFailure(f"cycle {index} has duplicate Accounting mappings")
+        mapping_ids.add(mapping_id)
+        mapping_components.add(component)
+        if mapping.get("side") not in {"debit", "credit"}:
+            raise QualificationFailure(f"cycle {index} Accounting mapping side is invalid")
+        _uuid(mapping.get("account_id"), "accounting mapping account")
+        _digest_value(mapping.get("digest"), "accounting mapping digest")
+        _digest_value(
+            mapping.get("approval_evidence_digest"),
+            "accounting mapping approval digest",
+        )
+
+    actors = _object(value.get("actors"), "accounting actors")
+    preparer = _uuid(actors.get("preparer"), "accounting preparer")
+    approver = _uuid(actors.get("approver"), "accounting approver")
+    poster = _uuid(actors.get("poster"), "accounting poster")
+    if len({preparer, approver, poster}) != 3:
+        raise QualificationFailure(
+            f"cycle {index} Accounting actors are not distinct"
+        )
+    return preparer, approver, poster
+
+
 def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[str, Any]:
     value = _object(cycle, f"cycles[{index - 1}]")
     if value.get("sequence") != index:
@@ -153,7 +294,14 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
             f"cycle {index} is not explicitly synthetic/disposable"
         )
 
-    run_id = _nonempty(value.get("run_id"), f"cycle {index} run_id")
+    run_id = _uuid(value.get("run_id"), f"cycle {index} run_id")
+    company_id = _uuid(value.get("company_id"), f"cycle {index} company_id")
+    raw_branch_id = value.get("branch_id")
+    branch_id = (
+        _uuid(raw_branch_id, f"cycle {index} branch_id")
+        if raw_branch_id is not None
+        else None
+    )
     reviewer_id = _nonempty(value.get("reviewer_actor_id"), f"cycle {index} reviewer")
     approver_id = _nonempty(value.get("approver_actor_id"), f"cycle {index} approver")
     if reviewer_id == approver_id:
@@ -185,6 +333,22 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
     controls = _object(value.get("controls"), f"cycle {index} controls")
     for control in REQUIRED_CONTROLS:
         _require_pass(controls.get(control), f"cycle {index} control {control}")
+    for control in ("tenant_isolation", "authenticated_browser"):
+        observation = _object(
+            _object(controls[control], f"cycle {index} control {control}").get(
+                "evidence"
+            ),
+            f"cycle {index} control {control} evidence",
+        )
+        if (
+            observation.get("candidate_sha") != candidate_sha
+            or observation.get("run_id") != run_id
+            or observation.get("company_id") != company_id
+            or observation.get("branch_id") != branch_id
+        ):
+            raise QualificationFailure(
+                f"cycle {index} {control} observation conflicts with tenant evidence"
+            )
 
     reconciliation = _object(
         value.get("reconciliation"), f"cycle {index} reconciliation"
@@ -224,37 +388,24 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
     if accounting_variance != 0:
         raise QualificationFailure(f"cycle {index} has unexplained accounting variance")
 
-    source_receipt = _object(
+    accounting_actors = _validate_accounting_receipt(
         reconciliation.get("accounting_source_receipt"),
-        f"cycle {index} accounting source receipt",
+        index=index,
+        candidate_sha=candidate_sha,
+        run_id=run_id,
+        company_id=company_id,
+        branch_id=branch_id,
+        pay_date=pay_date,
+        accounting_close_digest=_digest_value(
+            _object(stages["accounting_close"], "accounting close stage").get(
+                "evidence_digest"
+            ),
+            "accounting close stage digest",
+        ),
+        company_gross=company_gross,
+        company_net=company_net,
+        accounting_variance=accounting_variance,
     )
-    source_digest = source_receipt.get("evidence_digest")
-    unsigned_source = {
-        key: child for key, child in source_receipt.items() if key != "evidence_digest"
-    }
-    if source_digest != _digest(unsigned_source):
-        raise QualificationFailure(
-            f"cycle {index} accounting source receipt digest is invalid"
-        )
-    source_gross = _decimal(source_receipt.get("payroll_gross"), "source payroll gross")
-    source_net = _decimal(source_receipt.get("payroll_net"), "source payroll net")
-    source_debits = _decimal(source_receipt.get("total_debits"), "source total debits")
-    source_credits = _decimal(
-        source_receipt.get("total_credits"), "source total credits"
-    )
-    if min(source_gross, source_net, source_debits, source_credits) < 0:
-        raise QualificationFailure(
-            f"cycle {index} accounting receipt has negative totals"
-        )
-    if source_gross != company_gross or source_net != company_net:
-        raise QualificationFailure(f"cycle {index} accounting source totals do not tie")
-    if (
-        source_debits != source_credits
-        or source_debits - source_credits != accounting_variance
-    ):
-        raise QualificationFailure(
-            f"cycle {index} accounting source receipt is unbalanced"
-        )
 
     cycle_digest = value.get("cycle_digest")
     unsigned = {key: child for key, child in value.items() if key != "cycle_digest"}
@@ -263,12 +414,15 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
     return {
         "sequence": index,
         "run_id": run_id,
+        "company_id": company_id,
+        "branch_id": branch_id,
         "period_start": period_start.isoformat(),
         "period_end": period_end.isoformat(),
         "pay_date": pay_date.isoformat(),
         "cycle_digest": cycle_digest,
         "reviewer_actor_id": reviewer_id,
         "approver_actor_id": approver_id,
+        "accounting_actor_ids": accounting_actors,
     }
 
 
@@ -314,6 +468,11 @@ def qualify(payload: object, *, expected_sha: str) -> dict[str, Any]:
         for item in summaries
         for key in ("reviewer_actor_id", "approver_actor_id")
     }
+    cycle_actor_ids.update(
+        actor_id
+        for item in summaries
+        for actor_id in item["accounting_actor_ids"]
+    )
     if reviewer_id in cycle_actor_ids:
         raise QualificationFailure(
             "independent reviewer participated in a payroll cycle"
