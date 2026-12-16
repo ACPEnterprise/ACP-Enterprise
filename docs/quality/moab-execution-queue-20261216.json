@@ -119,7 +119,7 @@
         "bound_ports": 0
       },
       "evidence_guard": "PASS",
-      "release_secret_custody_check": "PASS",
+      "release_custody_check": "PASS",
       "laptop_reviewer_status": "PENDING_SECURITY_ACCEPTANCE"
     }
   },
