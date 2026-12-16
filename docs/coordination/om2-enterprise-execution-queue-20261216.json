@@ -223,11 +223,11 @@
       "owner": "OM2_ENTERPRISE",
       "weight": "HEAVY",
       "status": "PUBLISHED_NATIVE_ACCOUNTING_SUCCESSOR_WAITING_PROTECTED_CUSTODY_AND_EXCLUSIVE_HEAVYWEIGHT_DATABASE_QUALIFICATION",
-      "candidate": "ad257363e7f1c2b804b6afcd4b6ce1c2847ef3c7",
+      "candidate": "168ad5285243d226b18cedcfc6a1ddac08cbfd6e",
       "published_branch": "work/om2-native-accounting-completion-20261216",
       "handoff_owner": "LAPTOP_MASTER",
       "qualification_boundary": "synthetic isolated accounting runtime; protected QBO and owner acceptance not asserted",
-      "implementation_qualification": "Published successor adds exact 20,748-to-20,702 population custody with 46 record-level bounded-only dispositions; source-backed 131-account native chart admission without balances, controls or posting; governed AP bill, credit, settlement and reversal facts; governed payment capture, refund and balanced-settlement facts; native AR-to-GL reconciliation and UI; canonical cash-flow and payroll-aware close evidence; native setup and governed exception workspaces. Focused backend and frontend suites, Ruff, MyPy, TypeScript and a single Alembic head pass. Protected package regeneration, accountant decisions, isolated PostgreSQL execution, authenticated browser evidence and independent review remain mandatory.",
+      "implementation_qualification": "Published successor adds exact 20,748-to-20,702 population custody with 46 record-level bounded-only dispositions; source-backed 131-account native chart admission without balances, controls or posting; exact-only HCP-to-QBO invoice crosswalk evidence; append-only fully unapplied receipt evidence with tenant RLS and exact-cent enforcement; governed AP bill, credit, settlement and reversal facts; economically bound AR/AP reconciliation; three-actor journal posting; period-scoped exception audit evidence; and mutation-bound operational holds across AR, payments and AP. The combined exact-candidate run passes 89 focused tests, exact-diff Ruff and the single Alembic head q8d0f2h4j6l8. Qualification remains read-only and does not claim protected execution or operational acceptance. Protected package regeneration, accountant decisions, isolated PostgreSQL execution, authenticated browser evidence, zero source-to-native variance and independent review remain mandatory.",
       "dependencies": [
         "internal accounting decision-register corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "Laptop Master protected-host isolated recovery database",
@@ -301,7 +301,7 @@
       "owner": "OM2_ENTERPRISE",
       "weight": "LIGHT",
       "status": "PUBLISHED_UNIFIED_DECISION_AND_ADMISSION_SUCCESSOR_WAITING_ACCOUNTANT_DECISIONS_AND_PROTECTED_REPRODUCTION",
-      "candidate": "ad257363e7f1c2b804b6afcd4b6ce1c2847ef3c7",
+      "candidate": "168ad5285243d226b18cedcfc6a1ddac08cbfd6e",
       "published_branch": "work/om2-native-accounting-completion-20261216",
       "dependencies": [
         "internal accountant-register fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
@@ -320,7 +320,7 @@
       "owner": "OM2B",
       "weight": "LIGHT",
       "status": "PUBLISHED_IMMUTABLE_STATEMENT_PROVENANCE_SUCCESSOR_WAITING_AUTHENTICATED_REVIEW_AND_ACCOUNTING_BASELINE",
-      "candidate": "ad257363e7f1c2b804b6afcd4b6ce1c2847ef3c7",
+      "candidate": "168ad5285243d226b18cedcfc6a1ddac08cbfd6e",
       "dependencies": [
         "internal bank currency and stable-identity corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "accounting reconciliation baseline and approved synthetic or sanitized statements"
