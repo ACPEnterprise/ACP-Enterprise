@@ -70,6 +70,13 @@ def test_report_scope_must_match_authenticated_company_and_branch() -> None:
             "branch_id": "branch-1",
             "currency": "USD",
         },
+        "quality": {
+            "completeness": "complete",
+            "freshness": "current",
+            "reconciliation": "reconciled",
+            "integrity": "passed",
+            "variance": "0",
+        },
     }
     MODULE.require_report_scope(
         report, company_id="company-1", branch_id="branch-1", currency="USD"
@@ -88,6 +95,25 @@ def test_report_scope_must_match_authenticated_company_and_branch() -> None:
         "currency": "EUR",
     }
     with pytest.raises(MODULE.AcceptanceFailure, match="currency"):
+        MODULE.require_report_scope(
+            report,
+            company_id="company-1",
+            branch_id="branch-1",
+            currency="USD",
+        )
+    report["manifest"] = {
+        "company_id": "company-1",
+        "branch_id": "branch-1",
+        "currency": "USD",
+    }
+    report["quality"] = {
+        "completeness": "partial",
+        "freshness": "current",
+        "reconciliation": "unreconciled",
+        "integrity": "failed",
+        "variance": "25.00",
+    }
+    with pytest.raises(MODULE.AcceptanceFailure, match="quality"):
         MODULE.require_report_scope(
             report,
             company_id="company-1",
@@ -135,7 +161,7 @@ def test_general_ledger_trace_rejects_duplicate_and_collapsed_actor_rows() -> No
         "amount": Decimal("125.25"),
     }
     MODULE.require_ledger_trace([row], **arguments)
-    with pytest.raises(MODULE.AcceptanceFailure, match="not unique"):
+    with pytest.raises(MODULE.AcceptanceFailure, match="unexpected rows"):
         MODULE.require_ledger_trace([row, {**row, "debit": "1.00"}], **arguments)
     with pytest.raises(MODULE.AcceptanceFailure, match="contradictory"):
         MODULE.require_ledger_trace(

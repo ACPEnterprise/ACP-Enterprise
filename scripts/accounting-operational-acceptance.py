@@ -301,6 +301,7 @@ def require_report_scope(
 ) -> None:
     scope = value.get("scope")
     manifest = value.get("manifest")
+    quality = value.get("quality")
     for evidence in (scope, manifest):
         if (
             not isinstance(evidence, dict)
@@ -310,6 +311,15 @@ def require_report_scope(
             raise AcceptanceFailure("financial report escaped the authorized scope")
     if manifest.get("currency") != currency:
         raise AcceptanceFailure("financial report currency is not authorized")
+    if (
+        not isinstance(quality, dict)
+        or quality.get("completeness") != "complete"
+        or quality.get("freshness") != "current"
+        or quality.get("reconciliation") != "reconciled"
+        or quality.get("integrity") != "passed"
+        or decimal(quality.get("variance")) != 0
+    ):
+        raise AcceptanceFailure("financial report quality is not acceptable")
 
 
 def select_authorized_scope(
@@ -342,22 +352,13 @@ def require_ledger_trace(
     approved_by_user_id: str,
     amount: Decimal,
 ) -> None:
-    matching = (
-        [
-            row
-            for row in rows
-            if isinstance(row, dict)
-            and row.get("journal_id") == journal_id
-            and row.get("account_id") == account_id
-        ]
-        if isinstance(rows, list)
-        else []
-    )
-    if len(matching) != 1:
-        raise AcceptanceFailure("fixture journal is not unique in General Ledger")
-    row = matching[0]
+    if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
+        raise AcceptanceFailure("fixture General Ledger contains unexpected rows")
+    row = rows[0]
     if (
-        row.get("branch_id") != branch_id
+        row.get("journal_id") != journal_id
+        or row.get("account_id") != account_id
+        or row.get("branch_id") != branch_id
         or row.get("source_system") != "synthetic_acceptance"
         or row.get("source_identity") != source_identity
         or row.get("source_digest") != source_digest
@@ -638,6 +639,8 @@ def main() -> int:
                 "account_id": str(accounts["receivable"]["id"]),
             },
         )
+        if ledger.get("account_id") != accounts["receivable"]["id"]:
+            raise AcceptanceFailure("General Ledger account scope is contradictory")
         for financial_report in (
             trial_before,
             balance_before,
