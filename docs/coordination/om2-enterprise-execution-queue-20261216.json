@@ -47,7 +47,7 @@
     ]
   },
   "exclusions": [
-    "OM1-owned native payroll implementation",
+    "native payroll implementation outside registered OM2B reservation OM2-B-NATIVE-PAYROLL-QUAL-20261216",
     "production deployment",
     "HCP or QBO source writes",
     "financial posting or execution",
@@ -291,6 +291,57 @@
     },
     {
       "sequence": 6,
+      "assignment": "OM2-B-NATIVE-PAYROLL-QUAL-20261216",
+      "owner": "OM2B",
+      "execution_identity": "OM2B_ON_OM2_ENTERPRISE_IMAC19_1",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "HEAVY",
+      "status": "REGISTERED_CAPACITY_HELD_LIGHT_HARNESS_WORK_AUTHORIZED",
+      "automated_claims_blocked": true,
+      "registration_authority": "OWNER_DIRECTIVE_2026-12-16",
+      "integration_owner": "LAPTOP_MASTER",
+      "independent_reviewer": "OM2_REVIEWER",
+      "candidate": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+      "dependencies": [
+        "single-heavyweight capacity gate below six-core load with non-worsening memory pressure",
+        "supported disposable PostgreSQL 16 and Redis 7 ACL topology",
+        "fresh secret-free disposable payroll identities and evidence manifest"
+      ],
+      "allowed_paths": [
+        "backend/app/payroll/**",
+        "backend/tests/payroll/**",
+        "backend/tests/timekeeping/**",
+        "backend/app/business_economics/payroll_adapter.py",
+        "backend/tests/business_economics/test_payroll_adapter.py",
+        "backend/app/lia/payroll_guidance.py",
+        "backend/tests/lia/test_payroll_readiness_guidance.py",
+        "frontend/src/api/payroll*.ts",
+        "frontend/src/hooks/usePayroll.ts",
+        "frontend/src/routes/PayrollRoute*.tsx",
+        "frontend/src/components/payroll/**",
+        "scripts/qualify-backend-tests",
+        "scripts/qualify-application-integration.sh",
+        "scripts/qualification/real-browser-workflow.mjs",
+        "docs/quality/**"
+      ],
+      "acceptance": [
+        "six consecutive complete synthetic payroll cycles on one exact successor",
+        "assemble, calculate, review, distinct-user approve, close, paper-check or pay-statement preparation and accounting close",
+        "per-employee and company gross-to-net reconciliation with zero unexplained accounting variance",
+        "idempotent replay, concurrency, tenant isolation, permission and restart-persistence controls",
+        "authenticated rendered-browser evidence with no committed credentials or session tokens",
+        "independent exact-successor reproduction"
+      ],
+      "stop_conditions": [
+        "payment, money movement, tax filing, remittance or provider activation requested",
+        "protected employee or payroll mutation required",
+        "production deployment required",
+        "a conflicting Laptop Master reservation is published"
+      ],
+      "reason": "The owner placed OM1 offline and expressly assigned bounded native-payroll completion and mandatory 6/6 qualification to coordinated OM2. No active Laptop Master payroll reservation exists; Laptop Master retains final integration authority."
+    },
+    {
+      "sequence": 7,
       "assignment": "OM2-ENTERPRISE-SUCCESSOR-INTEGRATION-01",
       "owner": "OM2_ENTERPRISE",
       "weight": "HEAVY",
