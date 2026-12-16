@@ -1,9 +1,9 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T20:20:30Z",
+  "generated_at": "2026-12-16T20:29:47Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "cdd983c445a389761c7d99d3b39f4df0052d39ea10220cdfcc80f056343b56d7",
+  "latest_om2_reviewer_receipt_sha256": "70e6649a179025a26ac6279fd18c12341e6d9ea53e37998496d37ed17967605d",
   "latest_reviewer_matrix": {
     "criteria": 58,
     "failed_controls": 16,
@@ -224,7 +224,7 @@
       "owner": "OM2A",
       "weight": "LIGHT",
       "status": "PUBLISHED_CUMULATIVE_HISTORY_AND_CUSTODY_SUCCESSOR_AWAITING_PROTECTED_SCOPE_BINDING_AND_REVIEW",
-      "candidate": "cb901de7cf0511a897d422ea0fb560ca357620e0",
+      "candidate": "cff7562a15b453686423a80f1cb89c77d534fab3",
       "qualification": "The cumulative HCP successor binds company-scoped sealed pages, customer/job/location/appointment/payment/refund relationships, exact financial-readiness evidence, tenant/session query isolation and one validated media display/serve custody index. Focused backend and shared-view tests pass. Protected scope binding, runtime successor evidence, actual media bodies and authenticated review remain pending.",
       "dependencies": [
         "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
@@ -250,7 +250,7 @@
       "owner": "OM2A",
       "weight": "LIGHT",
       "status": "PUBLISHED_CUSTODY_INDEX_AND_RECOVERY_MANIFEST_SUCCESSOR_AWAITING_PROTECTED_BODIES",
-      "candidate": "cb901de7cf0511a897d422ea0fb560ca357620e0",
+      "candidate": "cff7562a15b453686423a80f1cb89c77d534fab3",
       "supporting_candidates": [
         "84e56aa453cf9ce7b6ef241e9b2a79e6a5de32ac",
         "6b629e4c3fdd7bf9e47671b93271f8fdac7c2e1a"
