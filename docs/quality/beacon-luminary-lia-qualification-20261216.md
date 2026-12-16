@@ -10,8 +10,9 @@
   `9c35b2055ed93bd0c6e2c7493314df9f3ac18c6f`,
   `dbb6bdeab8566d6e33257732cd6b3282f16f513e`,
   `fdadd3cc58cba45d8d503332cbc34e1598e196ed`,
-  `6d65e34fbb4f64a652c618c44e854c73406758c5`
-- Final published worker head: `e6b32dde113914af900e91893b18cbc2d88b20ab`
+  `6d65e34fbb4f64a652c618c44e854c73406758c5`,
+  `4f9d2b3395e9186da472f548c3571e3fe3e04f06`
+- Final published worker head: `4f9d2b3395e9186da472f548c3571e3fe3e04f06`
 - Remote/local state at evidence refresh: `0 / 0`; worktree clean.
 - Coordination snapshot: current protected `48f3911f20f8945f0fc183844363999e6d6c9d00`;
   Laptop Master `origin/integration/laptop-master` at
@@ -50,17 +51,26 @@ Employee-safe LIA remains an allowlisted, assignment-scoped route and was not
 expanded. Beacon remains recommendation-only; Luminary remains the economic
 interpretation authority; LIA remains composition/navigation-only.
 
+The Employee-safe action boundary now uses the actual field routes: `/technician`
+for My Day and `/technician/jobs/{job_id}` for an assigned Job. Both are bound
+to `COMPANY_JOB_EXECUTE`; when that permission is absent, the server returns an
+unavailable action with no usable path and does not emit a misleading next
+action. The previous `/my-day` and owner `/jobs/{job_id}` destinations were
+disconnected from the Employee route guard.
+
 ## Qualification evidence
 
 Passed:
 
 - focused web LIA tests: `3 files, 22 tests`;
+- Employee-safe LIA server suite: `17 passed`, including route-bound action
+  metadata and field-execution denial;
 - broader owner-intelligence web suite: `9 files, 77 tests` covering Beacon,
   Command Center, Luminary, Business Economics, LIA, and spoken delivery;
 - backend Beacon/Luminary/LIA suite under Python 3.12 compatibility venv:
   `284 passed`; this includes all selected non-database intelligence tests;
 - complete available LIA test directory excluding the two PostgreSQL-backed
-  contextual/customer-composition files: `251 passed`;
+  contextual/customer-composition files: `252 passed`;
 - Beacon and Luminary test directories excluding the PostgreSQL-backed
   evaluation-history file: `197 passed`;
 - Business Economics suite: `251 passed`;
@@ -72,6 +82,7 @@ Passed:
   executable because the admitted environment has no `postgres` hostname;
   no assertion failure occurred in those cases;
 - complete configured frontend suite: `177 files / 830 tests passed`;
+- affected frontend routing/LIA contract suite: `5 files / 39 tests passed`;
 - changed-file ESLint for LIA route and voice-intent files;
 - TypeScript project build (`tsc -b`);
 - Vite production build (`2745 modules transformed`);
@@ -86,9 +97,10 @@ Passed:
   route-like next-action handling, and canonical permission precedence for
   known routes with colliding paths.
 
-The broader suite was rerun after the latest implementation correction. The
-final published head is the exact SHA to review and integrate; no post-
-qualification code changes were made.
+The broader suite and the focused Employee-safe contract suite were rerun after
+the latest implementation correction. The final published head is the exact
+SHA to review and integrate; subsequent changes are limited to this evidence
+record.
 
 Not run or not passed:
 
