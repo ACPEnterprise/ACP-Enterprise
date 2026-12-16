@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from dataclasses import asdict, dataclass
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -286,7 +287,10 @@ def reconciliation_preview(
     outstanding_total: Decimal,
     unresolved_count: int,
 ) -> ReconciliationPreview:
-    difference = ending_balance - (book_balance + cleared_total - outstanding_total)
+    # book_balance is the canonical posted balance at the statement cutoff.
+    # Cleared and outstanding totals explain its composition; applying them a
+    # second time would double-count the selected transactions.
+    difference = ending_balance - book_balance
     status = (
         "ready_to_close"
         if difference == 0 and unresolved_count == 0
@@ -624,7 +628,7 @@ class BankAuthorityService:
         statement_source_digest = source_evidence.get("source_digest")
         if (
             not isinstance(statement_source_digest, str)
-            or len(statement_source_digest) != 64
+            or re.fullmatch(r"[0-9a-f]{64}", statement_source_digest) is None
         ):
             raise AccountingValidation(
                 "Statement source evidence requires a SHA-256 digest"
@@ -637,6 +641,17 @@ class BankAuthorityService:
         )
         if account is None:
             raise AccountingNotFound("Bank account was not found")
+        monetary_evidence = {
+            "ending_balance": ending_balance,
+            "book_balance": book_balance,
+            "cleared_total": cleared_total,
+            "outstanding_total": outstanding_total,
+        }
+        cent = Decimal("0.01")
+        if any(value != value.quantize(cent) for value in monetary_evidence.values()):
+            raise AccountingValidation(
+                "Bank reconciliation monetary evidence must resolve to cents"
+            )
         preview = reconciliation_preview(
             ending_balance=ending_balance,
             book_balance=book_balance,
@@ -663,7 +678,10 @@ class BankAuthorityService:
             "account": str(bank_account_id),
             "statement": statement_identity,
             "period": [period_start.isoformat(), period_end.isoformat()],
-            "ending_balance": str(ending_balance),
+            "monetary_evidence": {
+                key: format(value.quantize(cent), "f")
+                for key, value in sorted(monetary_evidence.items())
+            },
             "cleared": sorted(str(value) for value in cleared_transaction_ids),
             "outstanding": outstanding_items,
             "source": source_evidence,

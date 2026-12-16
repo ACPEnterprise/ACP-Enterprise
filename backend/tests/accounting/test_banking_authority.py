@@ -169,7 +169,7 @@ def test_company_bank_transfer_is_balance_sheet_neutral() -> None:
 def test_reconciliation_closes_only_at_zero_with_explained_cutoff_items() -> None:
     ready = reconciliation_preview(
         ending_balance=Decimal(1000),
-        book_balance=Decimal(900),
+        book_balance=Decimal(1000),
         cleared_total=Decimal(125),
         outstanding_total=Decimal(25),
         unresolved_count=0,
@@ -179,7 +179,7 @@ def test_reconciliation_closes_only_at_zero_with_explained_cutoff_items() -> Non
     assert (
         reconciliation_preview(
             ending_balance=Decimal(1001),
-            book_balance=Decimal(900),
+            book_balance=Decimal(1000),
             cleared_total=Decimal(125),
             outstanding_total=Decimal(25),
             unresolved_count=0,
@@ -189,7 +189,7 @@ def test_reconciliation_closes_only_at_zero_with_explained_cutoff_items() -> Non
     assert (
         reconciliation_preview(
             ending_balance=Decimal(1000),
-            book_balance=Decimal(900),
+            book_balance=Decimal(1000),
             cleared_total=Decimal(125),
             outstanding_total=Decimal(25),
             unresolved_count=1,

@@ -489,8 +489,16 @@ class BankingOperatorService:
         cleared = sum(
             (_signed(row.direction, row.amount) for row in selected), Decimal(0)
         )
+        if any(row.currency != account.currency for row in selected):
+            raise AccountingConflict(
+                "Reconciliation transaction currency does not match bank account"
+            )
         book = await self._book_cash_balance(
-            session, company_id, account.ledger_account_id, request.period_end
+            session,
+            company_id,
+            account.ledger_account_id,
+            request.period_end,
+            account.currency,
         )
         outstanding = book - beginning - cleared
         difference = request.ending_balance - book
@@ -530,7 +538,28 @@ class BankingOperatorService:
         company_id: UUID,
         ledger_account_id: UUID,
         cutoff: date,
+        currency: str,
     ) -> Decimal:
+        currencies = set(
+            (
+                await session.scalars(
+                    select(Journal.currency)
+                    .join(JournalLine, JournalLine.journal_id == Journal.id)
+                    .where(
+                        Journal.company_id == company_id,
+                        Journal.status == "posted",
+                        Journal.effective_date <= cutoff,
+                        JournalLine.company_id == company_id,
+                        JournalLine.account_id == ledger_account_id,
+                    )
+                    .distinct()
+                )
+            ).all()
+        )
+        if currencies - {currency}:
+            raise AccountingConflict(
+                "Bank ledger currency does not match bank account currency"
+            )
         value = await session.scalar(
             select(func.coalesce(func.sum(JournalLine.debit - JournalLine.credit), 0))
             .join(Journal, Journal.id == JournalLine.journal_id)
@@ -538,6 +567,7 @@ class BankingOperatorService:
                 Journal.company_id == company_id,
                 Journal.status == "posted",
                 Journal.effective_date <= cutoff,
+                Journal.currency == currency,
                 JournalLine.company_id == company_id,
                 JournalLine.account_id == ledger_account_id,
             )
@@ -709,6 +739,7 @@ class BankingOperatorService:
                 company_id,
                 account.ledger_account_id,
                 date.fromordinal(period_start.toordinal() - 1),
+                account.currency,
             )
 
         def build_section(name: str) -> CashFlowSection:

@@ -6,7 +6,16 @@ from uuid import uuid4
 
 import pytest
 from app.accounting.banking import BankAuthorityService
-from app.accounting.errors import AccountingConflict, AccountingNotFound
+from app.accounting.banking_router import validate_reconciliation_snapshot
+from app.accounting.banking_schemas import (
+    BankReconciliationPrepare,
+    BankReconciliationPreviewResponse,
+)
+from app.accounting.errors import (
+    AccountingConflict,
+    AccountingNotFound,
+    AccountingValidation,
+)
 from app.main import app
 from fastapi.testclient import TestClient
 
@@ -34,6 +43,50 @@ def reconciliation(*, actor, state="ready_to_submit", difference=Decimal(0)):
         reviewer_user_id=None,
         closed_at=None,
     )
+
+
+def test_prepare_requires_current_authoritative_preview() -> None:
+    account_id = uuid4()
+    data = BankReconciliationPrepare(
+        statement_identity="fixture-statement",
+        period_start=date(2026, 9, 1),
+        period_end=date(2026, 9, 30),
+        ending_balance=Decimal("150.00"),
+        book_balance=Decimal("125.00"),
+        cleared_total=Decimal("25.00"),
+        outstanding_total=Decimal(0),
+        cleared_transaction_ids=(),
+        source_evidence={"source_digest": "a" * 64},
+    )
+    authoritative = BankReconciliationPreviewResponse(
+        bank_account_id=account_id,
+        statement_identity=data.statement_identity,
+        period_start=data.period_start,
+        period_end=data.period_end,
+        beginning_balance=Decimal("100.00"),
+        ending_balance=data.ending_balance,
+        book_balance=Decimal("125.00"),
+        cleared_total=Decimal("25.00"),
+        outstanding_total=Decimal(0),
+        difference=Decimal("25.00"),
+        unresolved_exceptions=0,
+        can_close=False,
+        blocker_reasons=("NON_ZERO_DIFFERENCE",),
+    )
+    with pytest.raises(AccountingConflict, match="not ready"):
+        validate_reconciliation_snapshot(data, authoritative)
+    ready = authoritative.model_copy(
+        update={
+            "ending_balance": Decimal("125.00"),
+            "difference": Decimal(0),
+            "can_close": True,
+            "blocker_reasons": (),
+        }
+    )
+    with pytest.raises(AccountingConflict, match="snapshot changed"):
+        validate_reconciliation_snapshot(
+            data.model_copy(update={"book_balance": Decimal("120.00")}), ready
+        )
 
 
 @pytest.mark.asyncio
@@ -64,6 +117,42 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
     assert row.preparer_membership_id == actor.membership.id
     assert row.status == "ready_to_submit"
     assert row.version == 1
+
+
+@pytest.mark.asyncio
+async def test_prepare_digest_binds_money_and_rejects_invalid_evidence() -> None:
+    actor = context()
+    account_id = uuid4()
+
+    async def prepare(book: str, *, source_digest: str = "a" * 64):
+        session = SimpleNamespace(
+            scalar=AsyncMock(side_effect=[SimpleNamespace(id=account_id), 0, None]),
+            flush=AsyncMock(),
+            add=Mock(),
+        )
+        return await BankAuthorityService().prepare_reconciliation(
+            session,  # type: ignore[arg-type]
+            context=actor,  # type: ignore[arg-type]
+            bank_account_id=account_id,
+            statement_identity="fixture-statement",
+            period_start=date(2026, 9, 1),
+            period_end=date(2026, 9, 30),
+            ending_balance=Decimal("125.00"),
+            book_balance=Decimal(book),
+            cleared_total=Decimal("25.00"),
+            outstanding_total=Decimal(0),
+            cleared_transaction_ids=(),
+            outstanding_items=[],
+            source_evidence={"source_digest": source_digest},
+        )
+
+    tied = await prepare("125.00")
+    changed = await prepare("120.00")
+    assert tied.evidence_digest != changed.evidence_digest
+    with pytest.raises(AccountingValidation, match="SHA-256"):
+        await prepare("125.00", source_digest="z" * 64)
+    with pytest.raises(AccountingValidation, match="resolve to cents"):
+        await prepare("125.004")
 
 
 @pytest.mark.asyncio
