@@ -4,7 +4,9 @@
 
 - Worker branch: `work/beacon-luminary-lia-20261216`
 - Protected/base SHA: `8b7791d9c5ff7237423b3c242d7982e25e2e3062`
-- Implementation commit: `0f579dcec539b7273bc72ed7907053d16cf6f532`
+- Implementation commits: `0f579dcec539b7273bc72ed7907053d16cf6f532`,
+  `bad04bf92c2beed9618ecab65725ac67f7d12e14`
+- Current worker head before this evidence update: `bad04bf92c2beed9618ecab65725ac67f7d12e14`
 - Deployment: none
 - Production or Beta mutation: none
 
@@ -27,6 +29,8 @@ The shared LIA response boundary now:
 - preserves available paths only when authorized;
 - clears the path and returns an explicit unavailable reason otherwise;
 - prevents web voice navigation from matching unavailable or pathless actions.
+- rejects unknown destinations that have neither a known route permission nor an
+  explicit server-declared permission.
 
 Employee-safe LIA remains an allowlisted, assignment-scoped route and was not
 expanded. Beacon remains recommendation-only; Luminary remains the economic
