@@ -63,3 +63,14 @@ def test_server_binds_route_permission_and_removes_unauthorized_destination() ->
     assert authorized[1].available is True
     assert authorized[1].internal_path == "/jobs/123"
     assert authorized[1].required_permission == "COMPANY_JOB_READ"
+
+
+def test_server_rejects_unknown_destination_without_explicit_permission() -> None:
+    authorized = _authorize_navigation(
+        _Context(),
+        (NavigationSuggestion(label="Unknown", internal_path="/future-route"),),
+    )
+
+    assert authorized[0].available is False
+    assert authorized[0].internal_path == ""
+    assert authorized[0].unavailable_reason
