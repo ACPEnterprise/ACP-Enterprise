@@ -11,7 +11,15 @@ import { BankProviderPanel } from "./BankProviderPanel";
 
 const today = new Date().toISOString().slice(0, 10);
 const monthStart = `${today.slice(0, 8)}01`;
-const money = (value: string | null, currency = "USD") => value === null ? "Unavailable" : new Intl.NumberFormat(undefined, { style: "currency", currency }).format(Number(value));
+export const money = (value: string | null, currency = "USD") => {
+  if (value === null) return "Unavailable";
+  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(value);
+  if (!match) return "Invalid amount";
+  const [, sign, whole, fraction = ""] = match;
+  const parts = new Intl.NumberFormat(undefined, { style: "currency", currency }).formatToParts(BigInt(whole));
+  const rendered = parts.map((part) => part.type === "fraction" ? fraction.padEnd(2, "0") : part.value).join("");
+  return sign ? `-${rendered}` : rendered;
+};
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/^./, (letter) => letter.toUpperCase());
 const feedLabel = (value: "CURRENT" | "STALE" | "NO_EVIDENCE") => value === "CURRENT" ? "Feed current" : value === "STALE" ? "Feed stale" : "No feed evidence";
 const bankingSectionOptions = [
@@ -65,7 +73,7 @@ export function BankingRoute() {
   const latestReconciliation = activeReconciliation ?? reconciliationStates.data?.find((item) => item.statement_identity === reconciliationPreview?.statement_identity) ?? null;
   const refreshReconciliations = async () => { await Promise.all([queryClient.invalidateQueries({ queryKey: ["banking", selectedId, "reconciliations"] }), queryClient.invalidateQueries({ queryKey: ["banking", selectedId, "history"] }), queryClient.invalidateQueries({ queryKey: ["banking", "summary"] })]); };
   const transitionFailed = async (error: unknown) => { setTransitionNotice(axios.isAxiosError(error) && error.response?.status === 409 ? "This reconciliation changed. Review the latest version before continuing." : "The reconciliation action could not be completed. Review the latest state and try again."); setActiveReconciliation(null); await refreshReconciliations(); };
-  const preparedSnapshot: ReconciliationPrepare | null = reconciliationPreview && importPreview?.statement_identity === reconciliationPreview.statement_identity ? { statement_identity: reconciliationPreview.statement_identity, period_start: reconciliationPreview.period_start, period_end: reconciliationPreview.period_end, ending_balance: reconciliationPreview.ending_balance, book_balance: reconciliationPreview.book_balance, cleared_total: reconciliationPreview.cleared_total, outstanding_total: reconciliationPreview.outstanding_total, cleared_transaction_ids: reconciliation.cleared_transaction_ids, outstanding_items: [], source_evidence: { source_digest: importPreview.preview_digest, source_system: selected?.account.source_system, source_as_of: selected?.account.source_as_of, currency: selected?.account.currency } } : null;
+  const preparedSnapshot: ReconciliationPrepare | null = reconciliationPreview && importPreview?.statement_identity === reconciliationPreview.statement_identity ? { statement_identity: reconciliationPreview.statement_identity, period_start: reconciliationPreview.period_start, period_end: reconciliationPreview.period_end, ending_balance: reconciliationPreview.ending_balance, book_balance: reconciliationPreview.book_balance, cleared_total: reconciliationPreview.cleared_total, outstanding_total: reconciliationPreview.outstanding_total, cleared_transaction_ids: reconciliation.cleared_transaction_ids, outstanding_items: [], source_evidence: {} } : null;
   const prepare = useMutation({ mutationFn: () => prepareReconciliation(selectedId, preparedSnapshot as ReconciliationPrepare), onSuccess: async (result) => { setActiveReconciliation(result); setTransitionNotice(""); await refreshReconciliations(); }, onError: transitionFailed });
   const submit = useMutation({ mutationFn: () => submitReconciliation(selectedId, (latestReconciliation as Reconciliation).id, (latestReconciliation as Reconciliation).version), onSuccess: async (result) => { setActiveReconciliation(result); setTransitionNotice(""); await refreshReconciliations(); }, onError: transitionFailed });
   const close = useMutation({ mutationFn: () => closeReconciliation(selectedId, (latestReconciliation as Reconciliation).id, (latestReconciliation as Reconciliation).version), onSuccess: async (result) => { setActiveReconciliation(result); setTransitionNotice(""); await refreshReconciliations(); }, onError: transitionFailed });

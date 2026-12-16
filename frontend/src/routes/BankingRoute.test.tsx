@@ -3,12 +3,18 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BankingRoute } from "./BankingRoute";
+import { BankingRoute, money } from "./BankingRoute";
 import * as banking from "../api/banking";
 
 let currentUserId = "preparer-user";
 let deniedPermission = "";
 let accountCurrency = "USD";
+
+it("formats Numeric(18,2) currency without Number precision loss", () => {
+  expect(money("9007199254740991.19", "USD")).toBe(
+    "$9,007,199,254,740,991.19",
+  );
+});
 vi.mock("../auth", () => ({
   useHasPermission: (permission: string) => permission !== deniedPermission,
   useAuth: () => ({ user: { id: currentUserId } }),
@@ -369,7 +375,7 @@ describe("BankingRoute", () => {
     expect(banking.prepareReconciliation).toHaveBeenCalledWith(
       "bank-1",
       expect.objectContaining({
-        source_evidence: expect.objectContaining({ currency: "USD" }),
+        source_evidence: {},
       }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));

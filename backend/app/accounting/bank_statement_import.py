@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import json
 import re
 from datetime import date, datetime, timezone
 from decimal import Decimal, InvalidOperation
@@ -55,6 +56,46 @@ def _canonical_amount(value: Decimal) -> str:
     return format(value.normalize(), "f")
 
 
+def _validated_amount(value: str, row_index: int) -> Decimal:
+    text = value.replace("$", "").strip()
+    if not (
+        re.fullmatch(r"-?\d+(?:\.\d+)?", text)
+        or re.fullmatch(r"-?\d{1,3}(?:,\d{3})+(?:\.\d+)?", text)
+    ):
+        raise AccountingValidation(f"statement_row_invalid:{row_index}")
+    try:
+        amount = Decimal(text.replace(",", ""))
+    except InvalidOperation as error:
+        raise AccountingValidation(f"statement_row_invalid:{row_index}") from error
+    if (
+        not amount.is_finite()
+        or amount.as_tuple().exponent < -2
+        or abs(amount) >= Decimal(10000000000000000)
+    ):
+        raise AccountingValidation(f"statement_row_amount_invalid:{row_index}")
+    return amount
+
+
+def _canonical_fields(*values: str) -> str:
+    return json.dumps(values, ensure_ascii=False, separators=(",", ":"))
+
+
+def legacy_statement_source_digest(row: BankTransactionIngest) -> str:
+    identity = row.related_identity or row.external_transaction_id
+    signed_amount = row.amount if row.direction == "inflow" else -row.amount
+    canonical = "|".join(
+        (
+            identity,
+            row.posted_date.isoformat(),
+            _canonical_amount(signed_amount),
+            row.currency,
+            row.description,
+            row.memo or "",
+        )
+    )
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
 def _transaction(
     *,
     identity: str,
@@ -67,20 +108,19 @@ def _transaction(
 ) -> BankTransactionIngest:
     if amount == 0:
         raise AccountingValidation("statement_zero_amount_invalid")
-    canonical = "|".join(
-        (
-            identity,
-            posted.isoformat(),
-            _canonical_amount(amount),
-            currency,
-            description,
-            memo or "",
-        )
+    canonical = _canonical_fields(
+        "chase.statement.v2",
+        identity,
+        posted.isoformat(),
+        _canonical_amount(amount),
+        currency,
+        description,
+        memo or "",
     )
     return BankTransactionIngest(
         source_system="chase_statement",
         external_transaction_id=identity,
-        source_version="chase.statement.v1",
+        source_version="chase.statement.v2",
         source_digest=hashlib.sha256(canonical.encode()).hexdigest(),
         acquired_at=acquired_at,
         source_as_of=acquired_at,
@@ -99,6 +139,9 @@ def _csv_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionInges
     reader = csv.DictReader(io.StringIO(content.lstrip("\ufeff")))
     if not reader.fieldnames:
         raise AccountingValidation("statement_header_missing")
+    normalized_fields = [field.strip().casefold() for field in reader.fieldnames]
+    if len(normalized_fields) != len(set(normalized_fields)):
+        raise AccountingValidation("statement_header_duplicate")
     fields = {field.strip().casefold(): field for field in reader.fieldnames}
     date_key = fields.get("posting date") or fields.get("date")
     description_key = fields.get("description") or fields.get("memo")
@@ -108,10 +151,12 @@ def _csv_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionInges
         raise AccountingValidation("statement_columns_unsupported")
     result = []
     for index, row in enumerate(reader, start=2):
+        if None in row or any(value is None for value in row.values()):
+            raise AccountingValidation(f"statement_row_width_invalid:{index}")
         try:
             posted = _date(row[date_key])
-            amount = Decimal(row[amount_key].replace(",", "").replace("$", "").strip())
-        except (KeyError, AttributeError, InvalidOperation) as error:
+            amount = _validated_amount(row[amount_key], index)
+        except (KeyError, AttributeError) as error:
             raise AccountingValidation(f"statement_row_invalid:{index}") from error
         description = row[description_key].strip()
         try:
@@ -125,7 +170,7 @@ def _csv_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionInges
             or row.get(fields.get("reference", ""))
             or ""
         ).strip()
-        identity = (
+        legacy_identity = (
             raw_identity
             or hashlib.sha256(
                 "|".join(
@@ -138,20 +183,35 @@ def _csv_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionInges
                 ).encode()
             ).hexdigest()
         )
+        identity = (
+            raw_identity
+            or hashlib.sha256(
+                _canonical_fields(
+                    "chase.statement.identity.v2",
+                    posted.isoformat(),
+                    _canonical_amount(amount),
+                    currency,
+                    description,
+                ).encode()
+            ).hexdigest()
+        )
         memo = (
             row.get(fields.get("details", "")) or row.get(fields.get("type", "")) or ""
         ).strip() or None
-        result.append(
-            _transaction(
-                identity=identity,
-                posted=posted,
-                amount=amount,
-                description=description,
-                memo=memo,
-                currency=currency,
-                acquired_at=acquired_at,
-            )
+        transaction = _transaction(
+            identity=identity,
+            posted=posted,
+            amount=amount,
+            description=description,
+            memo=memo,
+            currency=currency,
+            acquired_at=acquired_at,
         )
+        if legacy_identity != identity:
+            transaction = transaction.model_copy(
+                update={"related_identity": legacy_identity}
+            )
+        result.append(transaction)
     return tuple(result)
 
 
@@ -162,7 +222,7 @@ def _ofx_value(block: str, tag: str) -> str | None:
 
 def _ofx_rows(content: str, acquired_at: datetime) -> tuple[BankTransactionIngest, ...]:
     statement_sections = re.findall(
-        r"<STMTRS>(.*?)</STMTRS>",
+        r"<STMTRS>(.*?)(?:</STMTRS>|(?=<STMTRS>)|$)",
         content,
         flags=re.IGNORECASE | re.DOTALL,
     )

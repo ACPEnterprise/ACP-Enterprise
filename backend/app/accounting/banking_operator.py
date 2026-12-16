@@ -12,13 +12,15 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.bank_statement_import import legacy_statement_source_digest
 from app.accounting.banking import (
     NormalizedBankEvidence,
     bank_authority_service,
     normalize_evidence,
+    statement_binding_prefix,
 )
 from app.accounting.banking_schemas import (
     BankAccountResponse,
@@ -33,6 +35,7 @@ from app.accounting.banking_schemas import (
     BankReconciliationPreviewRequest,
     BankReconciliationPreviewResponse,
     BankReconciliationResponse,
+    BankTransactionIngest,
     BankTransactionResponse,
     CashFlowResponse,
     CashFlowSection,
@@ -63,6 +66,22 @@ def _digest(value: object) -> str:
 
 def _signed(direction: str, amount: Decimal) -> Decimal:
     return amount if direction == "inflow" else -amount
+
+
+def _legacy_statement_semantics_match(
+    prior: BankTransaction, row: BankTransactionIngest
+) -> bool:
+    fields = (
+        "posted_date",
+        "amount",
+        "currency",
+        "direction",
+        "description",
+        "memo",
+    )
+    return all(hasattr(prior, field) for field in fields) and all(
+        getattr(prior, field) == getattr(row, field) for field in fields
+    )
 
 
 @dataclass(frozen=True)
@@ -271,6 +290,12 @@ class BankingOperatorService:
             (row.source_system, row.external_transaction_id)
             for row in request.transactions
         ]
+        query_identities = {
+            identity
+            for row in request.transactions
+            for identity in (row.external_transaction_id, row.related_identity)
+            if identity is not None
+        }
         duplicates = Counter(identities)
         existing = {
             (row.source_system, row.external_transaction_id): row
@@ -280,7 +305,7 @@ class BankingOperatorService:
                         BankTransaction.company_id == company_id,
                         BankTransaction.bank_account_id == account_id,
                         BankTransaction.external_transaction_id.in_(
-                            tuple(identity for _, identity in identities)
+                            tuple(query_identities)
                         ),
                     )
                 )
@@ -305,10 +330,21 @@ class BankingOperatorService:
                     disposition, reason = "invalid", str(error)
             if disposition != "invalid":
                 identity = (row.source_system, row.external_transaction_id)
-                prior = existing.get(identity)
+                prior = existing.get(identity) or (
+                    existing.get((row.source_system, row.related_identity))
+                    if row.related_identity
+                    else None
+                )
                 if duplicates[identity] > 1:
                     disposition, reason = "duplicate", "Repeated in this batch."
-                elif prior and prior.source_digest == row.source_digest:
+                elif prior and (
+                    prior.source_digest == row.source_digest
+                    or (
+                        getattr(prior, "source_version", None) == "chase.statement.v1"
+                        and prior.source_digest == legacy_statement_source_digest(row)
+                        and _legacy_statement_semantics_match(prior, row)
+                    )
+                ):
                     disposition, reason = (
                         "replay",
                         "Identical evidence is already stored.",
@@ -372,19 +408,28 @@ class BankingOperatorService:
                 quarantined += 1
                 dispositions.append(disposition)
                 continue
+            if disposition.disposition == "replay":
+                replayed += 1
+                dispositions.append(disposition)
+                continue
             await bank_authority_service.ingest(
                 session,
                 context=context,
                 bank_account_id=account_id,
                 source_system=row.source_system,
                 evidence=NormalizedBankEvidence(
-                    **row.model_dump(exclude={"source_system"})
+                    **(
+                        row.model_dump(exclude={"source_system", "group_key"})
+                        | {
+                            "group_key": (
+                                f"{statement_binding_prefix(request.statement_identity)}"
+                                f"{preview.preview_digest}"
+                            )
+                        }
+                    )
                 ),
             )
-            if disposition.disposition == "replay":
-                replayed += 1
-            else:
-                persisted += 1
+            persisted += 1
             dispositions.append(disposition)
         return BankImportConfirmResponse(
             preview_digest=preview.preview_digest,
@@ -465,6 +510,14 @@ class BankingOperatorService:
         beginning = (
             prior.ending_balance if prior else (account.opening_balance or Decimal(0))
         )
+        if (
+            prior is None
+            and account.opening_balance is not None
+            and account.opening_balance_provenance.get("currency") != account.currency
+        ):
+            raise AccountingValidation(
+                "Opening balance currency must match the bank account currency"
+            )
         selected = tuple(
             (
                 await session.scalars(
@@ -484,7 +537,11 @@ class BankingOperatorService:
             (_signed(row.direction, row.amount) for row in selected), Decimal(0)
         )
         book = await self._book_cash_balance(
-            session, company_id, account.ledger_account_id, request.period_end
+            session,
+            company_id,
+            account.ledger_account_id,
+            request.period_end,
+            account.currency,
         )
         outstanding = book - beginning - cleared
         difference = request.ending_balance - book
@@ -524,19 +581,25 @@ class BankingOperatorService:
         company_id: UUID,
         ledger_account_id: UUID,
         cutoff: date,
+        currency: str,
     ) -> Decimal:
-        value = await session.scalar(
-            select(func.coalesce(func.sum(JournalLine.debit - JournalLine.credit), 0))
-            .join(Journal, Journal.id == JournalLine.journal_id)
-            .where(
-                Journal.company_id == company_id,
-                Journal.status == "posted",
-                Journal.effective_date <= cutoff,
-                JournalLine.company_id == company_id,
-                JournalLine.account_id == ledger_account_id,
-            )
+        rows = tuple(
+            (
+                await session.execute(
+                    select(Journal, JournalLine)
+                    .join(Journal, Journal.id == JournalLine.journal_id)
+                    .where(
+                        Journal.company_id == company_id,
+                        Journal.status == "posted",
+                        Journal.effective_date <= cutoff,
+                        JournalLine.company_id == company_id,
+                        JournalLine.account_id == ledger_account_id,
+                    )
+                )
+            ).all()
         )
-        return Decimal(value or 0)
+        _require_cash_journal_currency(rows, currency)
+        return sum((line.debit - line.credit for _, line in rows), Decimal(0))
 
     async def history(
         self, session: AsyncSession, *, company_id: UUID, account_id: UUID
@@ -695,6 +758,7 @@ class BankingOperatorService:
                 company_id,
                 account.ledger_account_id,
                 date.fromordinal(period_start.toordinal() - 1),
+                account.currency,
             )
 
         def build_section(name: str) -> CashFlowSection:
