@@ -22,9 +22,9 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | --- | --- | --- | --- | --- |
 | 1 | Chart-to-General-Ledger traceability | The Accounting link supplied report and account query parameters, but the report route discarded them | The rendered report opens General Ledger with the selected account filter; API request retains that account identity | COMPLETE — focused UI/API regression, lint, and production build PASS |
 | 1A | Journal approval separation | Approval incorrectly depended on journal-post authority and the UI reused the posting flag | Finance approval requires `COMPANY_ACCOUNTING_FINANCE_APPROVE`; posting remains independently gated by `COMPANY_ACCOUNTING_JOURNAL_POST` | COMPLETE — backend dependency and rendered-control regressions PASS |
-| 2 | Native GL and financial statements | Backend contracts and component tests exist | Authenticated rendered Trial Balance, Balance Sheet, Profit & Loss, and General Ledger; independently recomputed totals; zero unexplained variance | READY |
+| 2 | Native GL and financial statements | Authenticated API workflow posts a synthetic journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance | Rendered browser qualification and independent reviewer reproduction | IN PROGRESS |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | READY |
-| 4 | Accounts payable | Tenant/Branch-scoped vendor and bill readback plus permission-separated submit/approve queue are implemented on this successor | Rendered vendor, bill, duplicate review, approval, aging, credit, and disbursement-preview workflows with no money movement | IN PROGRESS |
+| 4 | Accounts payable | AP contracts and route tests exist | Rendered vendor, bill, duplicate review, approval, aging, credit, and disbursement-preview workflows with no money movement | READY |
 | 5 | Banking synchronization and reconciliation | Import, matching, separation-of-duties, cash-flow, and immutable-history contracts exist | Rendered disconnected/import state, deterministic matching, exception review, prepare/submit/distinct close, replay readback, and zero-difference control | READY |
 | 6 | Inventory valuation | Inventory ledger, receiving, adjustments, counts, and valuation operations exist | Rendered receipts/issues/counts and independently recomputed quantity and value controls tie to accounting preview | READY |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
@@ -46,13 +46,14 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 ## Successor progress
 
 - Chart of Accounts drilldown now carries the exact account identity into the
-  native General Ledger request, retains it across browser history, and clears
-  it explicitly. A scoped 404 is reported neutrally and never converted into a
-  zero balance or a claim that all native Accounting is absent.
-- Accounts Payable now exposes authorized vendor and bill readback, ordered
-  deterministically and Branch-scoped. The rendered queue supports draft
-  submission and independent approval only when the corresponding permission
-  is present. It does not release payment or create a disbursement.
+  native General Ledger request and provides an explicit clear-filter action.
+- Journal approval requires Finance approval authority; journal posting remains
+  a separately permissioned action.
+- `scripts/accounting-operational-acceptance.py` exercises an isolated synthetic
+  journal from creation through independent approval and posting, proves exact
+  replay does not duplicate, rejects contradictory provenance, and independently
+  recomputes four native reports to zero unexplained variance. Its receipt marks
+  the fixture synthetic and never claims All County operational acceptance.
 
 ## Coordination seams
 
