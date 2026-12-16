@@ -150,6 +150,24 @@ try {
         expected: ["Financial Reports", "General Ledger", "Account drilldown is active", "Synthetic receivable", "$125.25"],
       },
       {
+        name: "trial-balance",
+        path: "/financial-reports?report=trial-balance",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Financial reports", "Trial Balance", "Integrity: passed", "Reconciliation: reconciled", "Debits", "Credits"],
+      },
+      {
+        name: "balance-sheet",
+        path: "/financial-reports?report=balance-sheet",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Financial reports", "Balance Sheet", "Assets", "Liabilities", "Total assets", "Liabilities, equity, and current earnings"],
+      },
+      {
+        name: "profit-and-loss",
+        path: "/financial-reports?report=income-statement",
+        viewport: { width: 1440, height: 1000 },
+        expected: ["Financial reports", "Profit & Loss", "Revenue", "Expenses", "Net income", "Integrity: passed"],
+      },
+      {
         name: "accounts-payable",
         path: "/accounts-payable",
         viewport: { width: 1440, height: 1000 },
