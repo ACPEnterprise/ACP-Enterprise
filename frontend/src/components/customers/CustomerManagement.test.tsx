@@ -104,6 +104,35 @@ describe("CustomerManagement", () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ last_name: "Names", reviewed_duplicate_ids: ["match"] }), expect.anything());
   });
 
+  it("keeps archived activity accessible and gates restoration without opening hidden detail", async () => {
+    const user = userEvent.setup();
+    const restore = vi.fn();
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({
+      data: { items: [{ id: "prior", customer_number: "CUS-1", display_name: "Archived Name", archived_at: "2026-01-01" }], page: 1, total_count: 1, total_pages: 1, page_size: 20 },
+    } as never);
+    vi.mocked(customerHooks.useCustomerTimeline).mockReturnValue({
+      data: { items: [{ id: "one", timestamp: "2026-01-01", summary: "Archive recorded" }], total_count: 26, total_pages: 2 },
+    } as never);
+    vi.mocked(customerHooks.useCustomerMutations).mockReturnValue({
+      create: mutation, duplicateCheck: mutation, restore: { ...mutation, mutate: restore },
+    } as never);
+    const view = render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+    expect(screen.queryByRole("link", { name: /Archived Name/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "View activity" }));
+    expect(screen.getByText(/Archive recorded/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Next activity" }));
+    expect(customerHooks.useCustomerTimeline).toHaveBeenLastCalledWith("prior", 2, 25);
+    await user.click(screen.getByRole("button", { name: "Restore customer" }));
+    expect(restore).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Confirm restore" }));
+    expect(restore).toHaveBeenCalledOnce();
+    view.unmount();
+    permissions.clear();
+    render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+    expect(screen.queryByRole("button", { name: "Restore customer" })).toBeNull();
+    expect(screen.getByRole("button", { name: "View activity" })).toBeVisible();
+  });
+
   it("renders phone-safe customer links to durable detail routes", () => {
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({
       isLoading: false,

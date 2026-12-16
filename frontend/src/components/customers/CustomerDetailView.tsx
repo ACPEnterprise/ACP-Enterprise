@@ -326,7 +326,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
           onConfirm={() => {
             setActionError(null);
             mutations.archive.mutate(undefined, {
-              onSuccess: () => setConfirmArchive(false),
+              onSuccess: () => { setConfirmArchive(false); onBack(); },
               onError: setActionError,
             });
           }}

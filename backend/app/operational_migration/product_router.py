@@ -222,6 +222,7 @@ def _history_bindings(company_id: UUID, branch_id: UUID):
         .select_from(bindings.join(native, native.c.id == bindings.c.customer_id))
         .where(
             native.c.company_id == company_id,
+            native.c.archived_at.is_(None),
             bindings.c.company_id == company_id,
             bindings.c.branch_id == branch_id,
             or_(
