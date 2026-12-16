@@ -1638,6 +1638,31 @@ def main() -> int:
             "zero_unexplained_variance": True,
             "variance": {key: str(value) for key, value in variance.items()},
             "statement_checksums": checksums,
+            "financial_reports": {
+                "currency": "USD",
+                "trial_balance": {
+                    "total_debits": format(decimal(trial["total_debits"]), ".2f"),
+                    "total_credits": format(decimal(trial["total_credits"]), ".2f"),
+                },
+                "balance_sheet": {
+                    "total_assets": format(decimal(balance["total_assets"]), ".2f"),
+                    "liabilities_equity_and_current_earnings": format(
+                        decimal(balance["liabilities_equity_and_current_earnings"]),
+                        ".2f",
+                    ),
+                },
+                "income_statement": {
+                    "total_revenue": format(decimal(income["total_revenue"]), ".2f"),
+                    "total_expenses": format(decimal(income["total_expenses"]), ".2f"),
+                    "net_income": format(decimal(income["net_income"]), ".2f"),
+                },
+                "general_ledger": {
+                    "fixture_debit": format(fixture_amount, ".2f"),
+                    "total_debits": format(decimal(ledger["total_debits"]), ".2f"),
+                    "total_credits": format(decimal(ledger["total_credits"]), ".2f"),
+                    "ending_balance": format(decimal(ledger["ending_balance"]), ".2f"),
+                },
+            },
             "external_mutations": 0,
             "all_county_operational_acceptance": False,
         }

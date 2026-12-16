@@ -3,6 +3,7 @@ import {
   requireAccountingAuthorization,
   requireAuthorizedRuntimeHealth,
   requireFixtureScope,
+  requireFinancialReportEvidence,
   requireRenderedLocation,
   requireServingSha,
 } from "./real-browser-workflow-contract.mjs";
@@ -91,5 +92,35 @@ describe("real browser workflow evidence contract", () => {
       health,
       SHA,
     )).toThrow(/do not match/);
+  });
+
+  it("requires exact decimal statement evidence for rendered accounting", () => {
+    const receipt = {
+      financial_reports: {
+        currency: "USD",
+        trial_balance: { total_debits: "1175.25", total_credits: "1175.25" },
+        balance_sheet: { total_assets: "175.25", liabilities_equity_and_current_earnings: "175.25" },
+        income_statement: { total_revenue: "175.25", total_expenses: "0.00", net_income: "175.25" },
+        general_ledger: { fixture_debit: "125.25" },
+      },
+    };
+    expect(requireFinancialReportEvidence(receipt).rendered).toMatchObject({
+      trialDebits: "USD 1,175.25",
+      totalAssets: "USD 175.25",
+      netIncome: "USD 175.25",
+      ledgerFixtureDebit: "USD 125.25",
+    });
+    expect(() => requireFinancialReportEvidence({})).toThrow(/exact rendered/);
+    expect(() => requireFinancialReportEvidence({
+      ...receipt,
+      financial_reports: { ...receipt.financial_reports, currency: "US dollars" },
+    })).toThrow(/exact rendered/);
+    expect(() => requireFinancialReportEvidence({
+      ...receipt,
+      financial_reports: {
+        ...receipt.financial_reports,
+        trial_balance: { total_debits: "175.2", total_credits: "175.25" },
+      },
+    })).toThrow(/exact rendered/);
   });
 });

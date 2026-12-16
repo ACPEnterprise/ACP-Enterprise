@@ -116,6 +116,15 @@ function ReportBody({ report }: { report: FinancialReport }) {
             </tr>
           ))}
         </tbody>
+        <tfoot>
+          <tr className="border-t-2 border-stroke font-bold">
+            <th className="py-2 text-left">Total</th>
+            <td />
+            <td>{formatAmount(report.total_debits, report.manifest.currency)}</td>
+            <td>{formatAmount(report.total_credits, report.manifest.currency)}</td>
+            <td />
+          </tr>
+        </tfoot>
       </table>
     );
   }
@@ -153,6 +162,14 @@ function ReportBody({ report }: { report: FinancialReport }) {
       <div className="space-y-6">
         <StatementSection title="Revenue" rows={report.revenue} currency={report.manifest.currency} />
         <StatementSection title="Expenses" rows={report.expenses} currency={report.manifest.currency} />
+        <p className="font-semibold">
+          Total revenue{" "}
+          <span className="float-right tabular-nums">{formatAmount(report.total_revenue, report.manifest.currency)}</span>
+        </p>
+        <p className="font-semibold">
+          Total expenses{" "}
+          <span className="float-right tabular-nums">{formatAmount(report.total_expenses, report.manifest.currency)}</span>
+        </p>
         <p className="font-bold">
           Net income{" "}
           <span className="float-right tabular-nums">{formatAmount(report.net_income, report.manifest.currency)}</span>

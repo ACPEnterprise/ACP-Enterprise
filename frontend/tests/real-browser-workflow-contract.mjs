@@ -61,6 +61,35 @@ export function requireAccountingAuthorization(credentials, receipt, health, ser
   return true;
 }
 
+export function requireFinancialReportEvidence(receipt) {
+  const reports = receipt?.financial_reports;
+  const currency = reports?.currency;
+  const values = {
+    trialDebits: reports?.trial_balance?.total_debits,
+    trialCredits: reports?.trial_balance?.total_credits,
+    totalAssets: reports?.balance_sheet?.total_assets,
+    totalLiabilitiesEquity: reports?.balance_sheet?.liabilities_equity_and_current_earnings,
+    totalRevenue: reports?.income_statement?.total_revenue,
+    totalExpenses: reports?.income_statement?.total_expenses,
+    netIncome: reports?.income_statement?.net_income,
+    ledgerFixtureDebit: reports?.general_ledger?.fixture_debit,
+  };
+  if (!/^[A-Z]{3}$/.test(currency ?? "") || Object.values(values).some((value) => !/^-?\d+\.\d{2}$/.test(value ?? ""))) {
+    throw new Error("accounting fixture receipt lacks exact rendered financial-report evidence");
+  }
+  const money = (value) => {
+    const sign = value.startsWith("-") ? "-" : "";
+    const unsigned = sign ? value.slice(1) : value;
+    const [whole, fraction] = unsigned.split(".");
+    return `${currency} ${sign}${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${fraction}`;
+  };
+  return {
+    ...values,
+    currency,
+    rendered: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, money(value)])),
+  };
+}
+
 export function requireRenderedLocation(actual, requestedPath, baseUrl, context) {
   const expected = new URL(requestedPath, baseUrl);
   const expectedLocation = expected.pathname + expected.search;

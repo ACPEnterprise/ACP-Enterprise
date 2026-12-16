@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { assertBrowserRunning, attachDiagnostics, chromiumLaunchArgs, removeDisposableProfile, reserveDebugPort, resolveBrowserExecutable } from "./browser-launch.mjs";
-import { requireAccountingAuthorization, requireAuthorizedRuntimeHealth, requireFixtureScope, requireRenderedLocation, requireServingSha } from "./real-browser-workflow-contract.mjs";
+import { requireAccountingAuthorization, requireAuthorizedRuntimeHealth, requireFinancialReportEvidence, requireFixtureScope, requireRenderedLocation, requireServingSha } from "./real-browser-workflow-contract.mjs";
 
 const [baseUrl, credentialPath, receiptPath, outputPath, phase = "initial"] = process.argv.slice(2);
 if (!baseUrl || !credentialPath || !receiptPath || !outputPath) {
@@ -29,6 +29,9 @@ const runtimeHealth = requireAuthorizedRuntimeHealth(await healthResponse.json()
 if (process.env.ACCOUNTING_ACCEPTANCE === "true") {
   requireAccountingAuthorization(credentials, receipt, runtimeHealth, servingSha);
 }
+const financialReportEvidence = process.env.ACCOUNTING_ACCEPTANCE === "true"
+  ? requireFinancialReportEvidence(receipt)
+  : null;
 const profile = mkdtempSync(join(tmpdir(), "om2b-chrome-"));
 const debuggingPort = await reserveDebugPort();
 const browserExecutable = resolveBrowserExecutable();
@@ -159,25 +162,25 @@ try {
         name: "account-scoped-general-ledger",
         path: `/financial-reports?report=general-ledger&account=${receipt.receivable_account_id}&branch=${receipt.branch_id}`,
         viewport: { width: 1440, height: 1000 },
-        expected: ["Financial reports", "General Ledger", "Account drilldown is active", "Synthetic receivable", "USD 125.25"],
+        expected: ["Financial reports", "General Ledger", "Account drilldown is active", "Synthetic receivable", financialReportEvidence.rendered.ledgerFixtureDebit],
       },
       {
         name: "trial-balance",
         path: `/financial-reports?report=trial-balance&branch=${receipt.branch_id}`,
         viewport: { width: 1440, height: 1000 },
-        expected: ["Financial reports", "Trial Balance", "Integrity: passed", "Reconciliation: reconciled", "Debits", "Credits"],
+        expected: ["Financial reports", "Trial Balance", "Integrity: passed", "Reconciliation: reconciled", "Debits", "Credits", financialReportEvidence.rendered.trialDebits, financialReportEvidence.rendered.trialCredits],
       },
       {
         name: "balance-sheet",
         path: `/financial-reports?report=balance-sheet&branch=${receipt.branch_id}`,
         viewport: { width: 1440, height: 1000 },
-        expected: ["Financial reports", "Balance Sheet", "Assets", "Liabilities", "Total assets", "Liabilities, equity, and current earnings"],
+        expected: ["Financial reports", "Balance Sheet", "Assets", "Liabilities", "Total assets", "Liabilities, equity, and current earnings", financialReportEvidence.rendered.totalAssets, financialReportEvidence.rendered.totalLiabilitiesEquity],
       },
       {
         name: "profit-and-loss",
         path: `/financial-reports?report=income-statement&branch=${receipt.branch_id}`,
         viewport: { width: 1440, height: 1000 },
-        expected: ["Financial reports", "Profit & Loss", "Revenue", "Expenses", "Net income", "Integrity: passed"],
+        expected: ["Financial reports", "Profit & Loss", "Revenue", "Expenses", "Total revenue", "Total expenses", "Net income", "Integrity: passed", financialReportEvidence.rendered.totalRevenue, financialReportEvidence.rendered.totalExpenses, financialReportEvidence.rendered.netIncome],
       },
       {
         name: "accounts-payable",

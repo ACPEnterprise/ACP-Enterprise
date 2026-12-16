@@ -22,6 +22,7 @@ function renderFinancialReports(initialEntry = "/financial-reports") {
 let allowed = false;
 let reportRows: Array<Record<string, string>> = [];
 let reportErrorStatus: number | null = null;
+let reportOverride: Record<string, unknown> | null = null;
 vi.mock("../auth", () => ({
   useHasPermission: () => allowed,
   useAuth: () => ({
@@ -36,7 +37,7 @@ vi.mock("../hooks/useFinancialReporting", () => ({
       ? {
           isPending: false,
           isError: false,
-          data: {
+          data: reportOverride ?? {
             scope: {
               scope_label: "Company",
               branch_id: null,
@@ -115,6 +116,7 @@ describe("FinancialReportsRoute", () => {
   beforeEach(() => {
     allowed = false;
     reportErrorStatus = null;
+    reportOverride = null;
     reportRows = [
       {
         account_id: "account-1",
@@ -153,9 +155,43 @@ describe("FinancialReportsRoute", () => {
     expect(screen.queryByLabelText(/Branch ID/i)).not.toBeInTheDocument();
     expect(screen.getByText("USD 125.50")).toBeVisible();
     expect(screen.getByText("USD 140.50")).toBeVisible();
+    expect(screen.getByText("Total")).toBeVisible();
+    expect(screen.getAllByText("USD 0.00")).toHaveLength(2);
     expect(
       screen.getByRole("link", { name: "Open Cash Flow" }),
     ).toHaveAttribute("href", "/accounting/banking?section=cash-flow");
+  });
+
+  it("renders Profit & Loss revenue and expense totals", () => {
+    allowed = true;
+    reportOverride = {
+      scope: { scope_label: "Main Branch", branch_id: "branch-1", includes_company_unassigned: false },
+      manifest: {
+        report_name: "income_statement",
+        definition_version: "acc-rpt-1.1",
+        currency: "USD",
+        accounting_basis: "accrual",
+        ledger_cutoff: "a".repeat(64),
+        checksum: "b".repeat(64),
+      },
+      quality: {
+        integrity: "passed",
+        completeness: "complete",
+        freshness: "current",
+        reconciliation: "not_applicable",
+        review: "unreviewed",
+      },
+      revenue: [{ account_id: "revenue-1", code: "4000", name: "Revenue", classification: "revenue", amount: "175.25" }],
+      expenses: [],
+      total_revenue: "175.25",
+      total_expenses: "0.00",
+      net_income: "175.25",
+    };
+    renderFinancialReports("/financial-reports?report=income-statement&branch=branch-1");
+    expect(screen.getByText("Total revenue")).toBeVisible();
+    expect(screen.getByText("Total expenses")).toBeVisible();
+    expect(screen.getAllByText("USD 175.25")).toHaveLength(3);
+    expect(screen.getByText("USD 0.00")).toBeVisible();
   });
 
   it("honors the Chart of Accounts General Ledger drilldown", () => {
