@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -11,6 +12,9 @@ SCRIPT = Path(__file__).parents[3] / "scripts/accounting-operational-acceptance.
 FIXTURE = (
     Path(__file__).parents[3]
     / "frontend/tests/fixtures/accounting-financial-report-expectations.v1.json"
+)
+CONSUMER = (
+    Path(__file__).parents[3] / "frontend/tests/real-browser-workflow-contract.mjs"
 )
 SHA = "a" * 40
 
@@ -42,9 +46,9 @@ def manifest(name: str, suffix: str = "") -> dict[str, object]:
 
 def scope() -> dict[str, object]:
     return {
-        "branch_id": None,
-        "scope_label": "Company-wide",
-        "includes_company_unassigned": True,
+        "branch_id": "branch-1",
+        "scope_label": "Branch branch-1",
+        "includes_company_unassigned": False,
     }
 
 
@@ -211,6 +215,54 @@ def test_python_producer_matches_cross_language_consumer_fixture() -> None:
     assert consumer_shape == json.loads(FIXTURE.read_text(encoding="utf-8"))
 
 
+def test_actual_generated_receipt_passes_javascript_accounting_checks() -> None:
+    module = load_script()
+    expectations, seal = module.seal_financial_report_expectations(
+        candidate_sha=SHA,
+        runtime_identity=identity(module),
+        company_id="company-1",
+        branch_id="branch-1",
+        as_of="2026-12-16",
+        start_date="2026-01-01",
+        reports=reports(),
+    )
+    receipt = {
+        "candidate_sha": SHA,
+        "serving_sha": SHA,
+        "environment": "preview",
+        "company_id": "company-1",
+        "branch_id": "branch-1",
+        "receivable_account_id": "account-ar",
+        "statement_checksums": seal["manifest_checksums"],
+        "financial_report_expectations": expectations,
+        "financial_report_expectations_seal": seal,
+    }
+    javascript = """
+      import { pathToFileURL } from 'node:url';
+      let raw = '';
+      for await (const chunk of process.stdin) raw += chunk;
+      const receipt = JSON.parse(raw);
+      const consumer = await import(pathToFileURL(process.argv[1]).href);
+      const runtime = {
+        candidate_sha: receipt.candidate_sha,
+        serving_sha: receipt.serving_sha,
+        environment: receipt.environment,
+        company_id: receipt.company_id,
+        branch_id: receipt.branch_id,
+      };
+      const checks = consumer.accountingAcceptanceChecks(receipt, runtime);
+      if (checks.filter((item) => item.financialExpectation).length !== 4) process.exit(2);
+    """
+    result = subprocess.run(
+        ["node", "--input-type=module", "-e", javascript, str(CONSUMER)],
+        input=json.dumps(receipt, ensure_ascii=False),
+        capture_output=True,
+        check=False,
+        encoding="utf-8",
+    )
+    assert result.returncode == 0, result.stderr
+
+
 def test_seal_changes_for_value_scope_and_manifest_changes() -> None:
     module = load_script()
 
@@ -237,7 +289,10 @@ def test_seal_changes_for_value_scope_and_manifest_changes() -> None:
     assert seal(changed_manifest) != original
     assert seal(changed_scope) != original
     assert seal(reports(), company_id="company-2") != original
-    assert seal(reports(), branch_id="branch-2") != original
+    changed_branch = reports()
+    for value in changed_branch.values():
+        value["scope"]["branch_id"] = "branch-2"
+    assert seal(changed_branch, branch_id="branch-2") != original
     changed_period = reports()
     for value in changed_period.values():
         value["manifest"]["as_of_date"] = "2026-12-17"
@@ -268,6 +323,32 @@ def test_invalid_manifest_cutoff_and_period_fail_closed() -> None:
             start_date="2026-12-16",
             reports=reports(),
         )
+
+
+def test_company_wide_or_wrong_branch_reports_fail_closed() -> None:
+    module = load_script()
+    for branch_id, includes_unassigned in (
+        (None, True),
+        ("branch-2", False),
+        ("branch-1", True),
+    ):
+        invalid = reports()
+        invalid["trial_balance"]["scope"].update(
+            {
+                "branch_id": branch_id,
+                "includes_company_unassigned": includes_unassigned,
+            }
+        )
+        with pytest.raises(module.AcceptanceFailure, match="scope is not branch exact"):
+            module.seal_financial_report_expectations(
+                candidate_sha=SHA,
+                runtime_identity=identity(module),
+                company_id="company-1",
+                branch_id="branch-1",
+                as_of="2026-12-16",
+                start_date="2026-01-01",
+                reports=invalid,
+            )
 
 
 def test_duplicate_rows_and_incomplete_report_set_fail_closed() -> None:
@@ -305,3 +386,14 @@ def test_credentials_are_read_only_after_runtime_preflight() -> None:
     assert source.index(
         'object_call(args.base_url, "GET", "/health/live")'
     ) < source.index("credentials = protected_json(args.credential_file)")
+
+
+def test_every_financial_report_query_is_branch_scoped() -> None:
+    source = SCRIPT.read_text(encoding="utf-8")
+    assert 'income_query = {\n            "start_date"' in source
+    assert (
+        '"end_date": today.isoformat(),\n            "branch_id": branch_id,' in source
+    )
+    assert 'queries = {"as_of": today.isoformat(), "branch_id": branch_id}' in source
+    ledger = source.rsplit('"general-ledger",', 1)[1].split("},", 1)[0]
+    assert '"branch_id": branch_id' in ledger

@@ -111,6 +111,7 @@ def financial_report_expectation(
     *,
     as_of: str,
     start_date: str,
+    branch_id: str,
 ) -> dict[str, object]:
     if not isinstance(value, dict) or not isinstance(value.get("manifest"), dict):
         raise AcceptanceFailure("financial report evidence is incomplete")
@@ -139,6 +140,11 @@ def financial_report_expectation(
     scope = value.get("scope")
     if not isinstance(scope, dict):
         raise AcceptanceFailure("financial report scope is unavailable")
+    if (
+        scope.get("branch_id") != branch_id
+        or scope.get("includes_company_unassigned") is not False
+    ):
+        raise AcceptanceFailure("financial report scope is not branch exact")
     if report_name == "trial_balance":
         rows = _rows(
             value.get("rows"),
@@ -249,7 +255,11 @@ def seal_financial_report_expectations(
         raise AcceptanceFailure("financial expectation report set is incomplete")
     expectations = {
         name: financial_report_expectation(
-            name, reports[name], as_of=as_of, start_date=start_date
+            name,
+            reports[name],
+            as_of=as_of,
+            start_date=start_date,
+            branch_id=branch_id,
         )
         for name in expected_names
     }
@@ -1389,6 +1399,7 @@ def main() -> int:
         income_query = {
             "start_date": f"{today.year}-01-01",
             "end_date": today.isoformat(),
+            "branch_id": branch_id,
         }
         income_before = report(
             args.base_url,
@@ -1776,7 +1787,7 @@ def main() -> int:
             raise AcceptanceFailure(
                 "posted reversal did not retain immutable original lineage"
             )
-        queries = {"as_of": today.isoformat()}
+        queries = {"as_of": today.isoformat(), "branch_id": branch_id}
         trial = report(
             args.base_url, owner_token, company_id, branch_id, "trial-balance", queries
         )
@@ -1801,6 +1812,7 @@ def main() -> int:
                 "start_date": f"{today.year}-01-01",
                 "end_date": today.isoformat(),
                 "account_id": str(accounts["receivable"]["id"]),
+                "branch_id": branch_id,
             },
         )
         variance = {
