@@ -45,7 +45,10 @@ describe("RecoveredAttachment source evidence integrity", () => {
   beforeEach(() => {
     get.mockReset();
     vi.stubGlobal("IntersectionObserver", class {
-      constructor(private readonly callback: IntersectionObserverCallback) {}
+      private readonly callback: IntersectionObserverCallback;
+      constructor(callback: IntersectionObserverCallback) {
+        this.callback = callback;
+      }
       observe(element: Element) {
         this.callback([{ isIntersecting: true, target: element } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
       }

@@ -4,6 +4,10 @@ export type HcpSourcePayment = {
   amount_cents: number;
   date: string | null;
   payment_method: string | null;
+  source_note?: {
+    content: string;
+    authority: "HCP_SOURCE_BACKED_PAYMENT_NOTE_NOT_TRANSACTION_AUTHORITY";
+  } | null;
   overlap_disposition: "HCP_ONLY_SOURCE_EVIDENCE" | "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION";
   authority: "HCP_SOURCE_BACKED_PAYMENT_EVIDENCE_NOT_ACCOUNTING_POSTING";
 };
@@ -71,6 +75,8 @@ export type HcpCustomerSourceHistory = {
       completed_at?: string | null;
       on_my_way_at?: string | null;
     };
+    deleted_at?: string | null;
+    canceled_at?: string | null;
     appointment_retrieval?: {
       source_job_id: string;
       disposition: "AVAILABLE" | "EMPTY_SUCCESS" | "RETRIEVAL_FAILED" | "RETRY_EXHAUSTED" | "NOT_REQUESTED" | "HELD_INVALID_EVIDENCE";
@@ -124,7 +130,16 @@ export type HcpCustomerSourceHistory = {
       postal_code: string | null;
       authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY";
     } | null;
-    options: Array<{ source_id: string; name: string | null; amount_cents: number | null }>;
+    options: Array<{
+      source_id: string;
+      name: string | null;
+      amount_cents: number | null;
+      notes?: Array<{
+        source_id: string | null;
+        content: string;
+        authority: "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE";
+      }>;
+    }>;
     authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY";
   }>;
   invoices: Array<{

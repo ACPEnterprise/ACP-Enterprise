@@ -93,7 +93,7 @@ describe("HistoricalCustomerSearch", () => {
         counts: { locations: 1, jobs: 4, appointments: 3, estimates: 2, invoices: 2, payments: 1, refunds: 0 },
         locations: [{ source_id: "location-1", address: "123 Main St", address_line_2: "Suite 100", city: "Clearwater", state: "FL", postal_code: "33755" }],
         jobs: [
-          { source_id: "job-1", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: { source_id: null, address: "456 Oak St", address_line_2: "Unit B", city: "Clearwater", state: "FL", postal_code: "33755", authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }, number: "J-100", status: "completed", scheduled_start: "2026-01-01T12:00:00Z", notes: [{ source_id: "note-1", content: "Payment recorded by office" }], work_timestamps: { on_my_way_at: "2026-01-01T11:30:00Z", started_at: "2026-01-01T12:10:00Z", completed_at: "2026-01-01T13:20:00Z" }, appointment_retrieval: { source_job_id: "job-1", disposition: "AVAILABLE", http_status: 200, request_timestamp: null, response_sha256: "b".repeat(64), authority: "HCP_SOURCE_BACKED_APPOINTMENT_RETRIEVAL_EVIDENCE" }, assigned_employee_source_ids: [], original_estimate_id: "option-1", original_estimate_ids: ["option-1"] },
+          { source_id: "job-1", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: { source_id: null, address: "456 Oak St", address_line_2: "Unit B", city: "Clearwater", state: "FL", postal_code: "33755", authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }, number: "J-100", status: "completed", scheduled_start: "2026-01-01T12:00:00Z", deleted_at: "2026-01-03T15:00:00Z", canceled_at: "2026-01-02T14:00:00Z", notes: [{ source_id: "note-1", content: "Payment recorded by office" }], work_timestamps: { on_my_way_at: "2026-01-01T11:30:00Z", started_at: "2026-01-01T12:10:00Z", completed_at: "2026-01-01T13:20:00Z" }, appointment_retrieval: { source_job_id: "job-1", disposition: "RETRIEVAL_FAILED", http_status: 400, request_timestamp: null, response_sha256: "b".repeat(64), authority: "HCP_SOURCE_BACKED_APPOINTMENT_RETRIEVAL_EVIDENCE" }, assigned_employee_source_ids: [], original_estimate_id: "option-1", original_estimate_ids: ["option-1"] },
           { source_id: "job-2", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: null, number: "J-200", status: "completed", notes: [{ source_id: "note-2", content: "Inspect each fixture" }], work_timestamps: {}, assigned_employee_source_ids: [], original_estimate_id: null, original_estimate_ids: [] },
           { source_id: "job-3", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: null, number: "J-300", status: "completed", notes: [{ source_id: "note-3", content: "Payment attempt failed" }], work_timestamps: {}, assigned_employee_source_ids: [], original_estimate_id: null, original_estimate_ids: [] },
         ],
@@ -103,12 +103,12 @@ describe("HistoricalCustomerSearch", () => {
           { source_id: "appointment-3", source_job_id: "job-1", scheduled_start: "2026-01-02T10:00:00Z", assigned_employee_source_ids: [] },
         ],
         estimates: [
-          { source_id: "estimate-1", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: { source_id: null, address: "456 Oak St", address_line_2: "Unit B", city: "Clearwater", state: "FL", postal_code: "33755", authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }, number: "E-100", status: "approved", options: [{ source_id: "option-1", name: "Repair", amount_cents: 12500 }] },
+          { source_id: "estimate-1", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: { source_id: null, address: "456 Oak St", address_line_2: "Unit B", city: "Clearwater", state: "FL", postal_code: "33755", authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }, number: "E-100", status: "approved", options: [{ source_id: "option-1", name: "Repair", amount_cents: 12500, notes: [{ source_id: "same-note", content: "Repair option note", authority: "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE" }] }, { source_id: "option-2", name: "Replace", amount_cents: 22500, notes: [{ source_id: "same-note", content: "Replacement option note", authority: "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE" }] }] },
           { source_id: "estimate-2", source_customer_id: "hcp-customer-1", number: "E-200", status: "draft", options: [] },
           { source_id: "estimate-foreign", source_customer_id: "other-customer", number: "PRIVATE", status: "draft", options: [{ source_id: "foreign-option", name: "Do not expose", amount_cents: 99999 }] },
         ],
         invoices: [
-          { source_id: "invoice-1", source_job_id: "job-1", number: "I-100", status: "canceled", amount_cents: 0, balance_cents: 0, payments: [{ source_id: "payment-1", status: "succeeded", amount_cents: 12500, payment_method: "imported_from_quickbooks", overlap_disposition: "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION" }], refunds: [] },
+          { source_id: "invoice-1", source_job_id: "job-1", number: "I-100", status: "canceled", amount_cents: 0, balance_cents: 0, payments: [{ source_id: "payment-1", status: "succeeded", amount_cents: 12500, payment_method: "imported_from_quickbooks", overlap_disposition: "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION", source_note: { content: "Provider deposit note", authority: "HCP_SOURCE_BACKED_PAYMENT_NOTE_NOT_TRANSACTION_AUTHORITY" } }], refunds: [] },
           { source_id: "invoice-2", source_job_id: "job-1", number: "I-101", status: "cancelled", amount_cents: 12500, balance_cents: 10000, payments: [], refunds: [] },
           { source_id: "invoice-3", source_job_id: "job-2", number: "I-200", status: "open", amount_cents: 5000, balance_cents: 5000, payments: [], refunds: [] },
           { source_id: "invoice-4", source_job_id: "job-3", number: "I-300", status: "open", amount_cents: 5000, balance_cents: 5000, payments: [{ source_id: "payment-failed", status: "failed", amount_cents: 5000, payment_method: "card", overlap_disposition: "HCP_ONLY_SOURCE_EVIDENCE" }], refunds: [] },
@@ -153,7 +153,7 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getAllByText(/Collectible balance: Not collectible — canceled/)).toHaveLength(2);
     expect(within(journey).queryByText("Paid")).not.toBeInTheDocument();
     expect(within(journey).getByText(/Payment payment-1/)).toBeVisible();
-    expect(within(journey).getByText(/Appointment retrieval succeeded/)).toBeVisible();
+    expect(within(journey).getByText(/Appointment retrieval failed with HTTP 400/)).toBeVisible();
     expect(within(journey).getByText(/Request timestamp unavailable/)).toBeVisible();
     expect(within(journey).getAllByText(/Payment payment-failed/).length).toBeGreaterThan(0);
     expect(within(journey).getAllByText(/Source status: paid; no successful payment transaction in source evidence/).length).toBeGreaterThan(0);
@@ -164,6 +164,13 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getByText("Work started")).toBeVisible();
     expect(within(journey).getByText("Work completed")).toBeVisible();
     expect(within(journey).getAllByText(/HCP source timestamp/)).toHaveLength(3);
+    expect(within(journey).getByText("Job canceled")).toBeVisible();
+    expect(within(journey).getByText("Job deleted")).toBeVisible();
+    expect(within(journey).getByText(/Lifecycle timestamps do not establish why appointment evidence/)).toBeVisible();
+    expect(within(journey).getByText(/Repair option note/)).toBeVisible();
+    expect(within(journey).getByText(/Replacement option note/)).toBeVisible();
+    expect(within(journey).getByText(/Provider deposit note/)).toBeVisible();
+    expect(within(journey).getByText(/This note is not transaction authority/)).toBeVisible();
     expect(within(journey).getAllByText("No work activity timestamps are present in source evidence.")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: /edit|admit|import|create/i })).not.toBeInTheDocument();
   });

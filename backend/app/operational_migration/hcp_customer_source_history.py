@@ -12,6 +12,12 @@ from typing import Any, Final
 
 CONTRACT: Final = "hcp-customer-source-history/v3"
 EARLIER_CUSTOMER_SNAPSHOT_CONTRACT: Final = "hcp-earlier-customer-snapshot-index/v1"
+EARLIER_APPOINTMENT_INDEX_CONTRACT: Final = (
+    "hcp-earlier-appointment-snapshot-index/v1"
+)
+EARLIER_APPOINTMENT_SOURCE_CONTRACT: Final = (
+    "hcp-earlier-appointment-source-manifest/v1"
+)
 
 
 class HcpCustomerSourceHistoryError(ValueError):
@@ -270,6 +276,290 @@ def _earlier_customer_snapshots(root: Path) -> dict[str, dict[str, Any]]:
             "authority": "HCP_SOURCE_BACKED_EARLIER_CUSTOMER_SNAPSHOT",
         }
     return result
+
+
+def _earlier_appointment_versions(
+    root: Path,
+    *,
+    active_manifest: Mapping[str, Any],
+    active_manifest_sha256: str,
+    jobs_by_id: Mapping[str, Mapping[str, Any]],
+    current_appointments: list[dict[str, Any]],
+) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
+    """Load explicitly sealed prior Visit versions without making them current.
+
+    The active package seals the index. The index, in turn, seals an earlier
+    manifest and every response body. Stable Customer/Job edges may be shown as
+    separately dated history. A changed Customer edge is retained only as held
+    evidence under its earlier Customer and is never transferred to the current
+    Customer.
+    """
+    expected_index_digest = active_manifest.get(
+        "earlier_appointment_snapshot_index_sha256"
+    )
+    index_path = root / "reconciliation" / "earlier-appointment-snapshot-index.json"
+    if expected_index_digest is None and not index_path.exists():
+        return {}, {}
+    if (
+        not _valid_sha256(expected_index_digest)
+        or not index_path.is_file()
+        or index_path.is_symlink()
+        or _file_sha256(index_path) != expected_index_digest
+    ):
+        raise HcpCustomerSourceHistoryError(
+            "earlier_appointment_snapshot_index_mismatch"
+        )
+    index = json.loads(index_path.read_bytes())
+    active_company_id = active_manifest.get("company_id")
+    active_branch_id = active_manifest.get("branch_id")
+    if (
+        not isinstance(index, Mapping)
+        or index.get("contract") != EARLIER_APPOINTMENT_INDEX_CONTRACT
+        or not isinstance(active_company_id, str)
+        or not active_company_id
+        or index.get("company_id") != active_company_id
+        or not _valid_sha256(index.get("earlier_source_manifest_sha256"))
+        or not _valid_sha256(index.get("original_source_manifest_sha256"))
+        or not isinstance(index.get("earlier_acquisition_cutoff"), str)
+        or not isinstance(index.get("entries"), list)
+        or (
+            active_branch_id is not None
+            and str(index.get("branch_id") or "") != str(active_branch_id)
+        )
+    ):
+        raise HcpCustomerSourceHistoryError(
+            "earlier_appointment_snapshot_index_invalid"
+        )
+
+    source_manifest_path = (
+        root / "reconciliation" / "earlier-appointment-source-manifest.json"
+    )
+    if (
+        not source_manifest_path.is_file()
+        or source_manifest_path.is_symlink()
+        or _file_sha256(source_manifest_path)
+        != index["earlier_source_manifest_sha256"]
+    ):
+        raise HcpCustomerSourceHistoryError(
+            "earlier_appointment_source_manifest_mismatch"
+        )
+    source_manifest = json.loads(source_manifest_path.read_bytes())
+    source_responses = (
+        source_manifest.get("responses")
+        if isinstance(source_manifest, Mapping)
+        else None
+    )
+    if (
+        not isinstance(source_manifest, Mapping)
+        or source_manifest.get("contract") != EARLIER_APPOINTMENT_SOURCE_CONTRACT
+        or source_manifest.get("company_id") != active_company_id
+        or source_manifest.get("branch_id") != index.get("branch_id")
+        or source_manifest.get("original_source_manifest_sha256")
+        != index.get("original_source_manifest_sha256")
+        or source_manifest.get("acquisition_cutoff")
+        != index.get("earlier_acquisition_cutoff")
+        or not isinstance(source_responses, list)
+    ):
+        raise HcpCustomerSourceHistoryError(
+            "earlier_appointment_source_manifest_invalid"
+        )
+
+    def parsed_cutoff(value: object) -> datetime:
+        if not isinstance(value, str) or not value:
+            raise HcpCustomerSourceHistoryError(
+                "earlier_appointment_snapshot_cutoff_invalid"
+            )
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError as error:
+            raise HcpCustomerSourceHistoryError(
+                "earlier_appointment_snapshot_cutoff_invalid"
+            ) from error
+        if parsed.tzinfo is None:
+            raise HcpCustomerSourceHistoryError(
+                "earlier_appointment_snapshot_cutoff_invalid"
+            )
+        return parsed
+
+    active_cutoff = parsed_cutoff(_source_cutoff(root, active_manifest))
+    earlier_cutoff = parsed_cutoff(index["earlier_acquisition_cutoff"])
+    if earlier_cutoff >= active_cutoff:
+        raise HcpCustomerSourceHistoryError(
+            "earlier_appointment_snapshot_cutoff_invalid"
+        )
+
+    def response_key(value: object) -> tuple[str, str, str, str, int]:
+        if not isinstance(value, Mapping):
+            raise HcpCustomerSourceHistoryError(
+                "earlier_appointment_source_manifest_invalid"
+            )
+        job_id = value.get("source_job_id")
+        customer_id = value.get("source_customer_id")
+        file_name = value.get("file")
+        response_sha256 = value.get("response_sha256")
+        count = value.get("count")
+        if (
+            not isinstance(job_id, str)
+            or not job_id
+            or not isinstance(customer_id, str)
+            or not customer_id
+            or not isinstance(file_name, str)
+            or Path(file_name).name != file_name
+            or not _valid_sha256(response_sha256)
+            or not isinstance(count, int)
+            or isinstance(count, bool)
+            or count < 0
+        ):
+            raise HcpCustomerSourceHistoryError(
+                "earlier_appointment_source_manifest_invalid"
+            )
+        return job_id, customer_id, file_name, response_sha256, count
+
+    manifest_response_keys = [response_key(value) for value in source_responses]
+    if len(set(manifest_response_keys)) != len(manifest_response_keys):
+        raise HcpCustomerSourceHistoryError(
+            "earlier_appointment_source_manifest_invalid"
+        )
+
+    current_by_id = {str(row["id"]): row for row in current_appointments}
+    earlier_by_customer: dict[str, list[dict[str, Any]]] = {}
+    held_by_customer: dict[str, list[dict[str, Any]]] = {}
+    seen_appointment_ids: set[str] = set()
+    seen_response_keys: set[tuple[str, str, str, str, int]] = set()
+    earlier_root = root / "raw" / "earlier-appointment-snapshots"
+    for entry in index["entries"]:
+        key = response_key(entry)
+        job_id, customer_id, file_name, response_sha256, count = key
+        customer_id = entry.get("source_customer_id") if isinstance(entry, Mapping) else None
+        if (
+            key not in manifest_response_keys
+            or key in seen_response_keys
+            or not isinstance(customer_id, str)
+            or not customer_id
+            or entry.get("source_job_id_sha256")
+            != hashlib.sha256(job_id.encode()).hexdigest()
+            or entry.get("source_customer_id_sha256")
+            != hashlib.sha256(customer_id.encode()).hexdigest()
+        ):
+            raise HcpCustomerSourceHistoryError(
+                "earlier_appointment_snapshot_index_invalid"
+            )
+        seen_response_keys.add(key)
+        path = earlier_root / file_name
+        if (
+            not path.is_file()
+            or path.is_symlink()
+            or _file_sha256(path) != response_sha256
+        ):
+            raise HcpCustomerSourceHistoryError(
+                "earlier_appointment_snapshot_digest_mismatch"
+            )
+        value = json.loads(path.read_bytes())
+        rows = value.get("appointments") if isinstance(value, Mapping) else None
+        if not isinstance(rows, list) or len(rows) != count:
+            raise HcpCustomerSourceHistoryError(
+                "earlier_appointment_snapshot_layout_invalid"
+            )
+        current_job = jobs_by_id.get(job_id)
+        current_customer_id = (
+            (current_job.get("customer") or {}).get("id")
+            if current_job is not None
+            else None
+        )
+        stable_edge = current_job is not None and current_customer_id == customer_id
+        for row in rows:
+            if not isinstance(row, Mapping):
+                raise HcpCustomerSourceHistoryError(
+                    "earlier_appointment_snapshot_layout_invalid"
+                )
+            appointment_id = row.get("id")
+            if (
+                not isinstance(appointment_id, str)
+                or not appointment_id
+                or appointment_id in seen_appointment_ids
+                or row.get("job_id") not in (None, job_id)
+                or row.get("customer_id") not in (None, customer_id)
+            ):
+                raise HcpCustomerSourceHistoryError(
+                    "earlier_appointment_snapshot_identity_invalid"
+                )
+            seen_appointment_ids.add(appointment_id)
+            evidence = {
+                "source_id": appointment_id,
+                "source_job_id": job_id,
+                "source_customer_id": customer_id,
+                "source_cutoff": index["earlier_acquisition_cutoff"],
+                "source_manifest_sha256": index["earlier_source_manifest_sha256"],
+                "original_source_manifest_sha256": index[
+                    "original_source_manifest_sha256"
+                ],
+                "source_response_sha256": response_sha256,
+                "active_source_manifest_sha256": active_manifest_sha256,
+                "authority": (
+                    "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT"
+                ),
+            }
+            current = current_by_id.get(appointment_id)
+            current_parent_job_id = (
+                current.get("_parent_job_id") if current is not None else None
+            )
+            if not stable_edge or (
+                current is not None and current_parent_job_id != job_id
+            ):
+                held_by_customer.setdefault(customer_id, []).append(
+                    {
+                        **evidence,
+                        "current_source_customer_id": current_customer_id,
+                        "current_source_job_id": current_parent_job_id,
+                        "disposition": (
+                            "HELD_JOB_PARENT_CHANGED"
+                            if current is not None and current_parent_job_id != job_id
+                            else "HELD_CUSTOMER_PARENT_CHANGED"
+                        ),
+                    }
+                )
+                continue
+            # Parent edges are validated independently above. Do not classify an
+            # otherwise identical Visit as changed merely because one derivative
+            # carries explicit parent fields and the provider body omits them.
+            comparable = {
+                key: item
+                for key, item in row.items()
+                if not key.startswith("_") and key not in {"job_id", "customer_id"}
+            }
+            current_comparable = (
+                {
+                    key: item
+                    for key, item in current.items()
+                    if not key.startswith("_")
+                    and key not in {"job_id", "customer_id"}
+                }
+                if current is not None
+                else None
+            )
+            if current_comparable == comparable:
+                continue
+            earlier_by_customer.setdefault(customer_id, []).append(
+                {
+                    **evidence,
+                    "scheduled_start": row.get("start_time")
+                    or row.get("start_date"),
+                    "scheduled_end": row.get("end_time"),
+                    "assigned_employee_source_ids": list(
+                        row.get("dispatched_employees_ids") or []
+                    ),
+                    "version_disposition": (
+                        "EARLIER_CHANGED_VERSION"
+                        if current is not None
+                        else "EARLIER_PRIOR_ONLY"
+                    ),
+                }
+            )
+    if set(manifest_response_keys) != seen_response_keys:
+        raise HcpCustomerSourceHistoryError(
+            "earlier_appointment_snapshot_membership_mismatch"
+        )
+    return earlier_by_customer, held_by_customer
 
 
 _COLLECTION_FAMILIES: Final = ("customers", "jobs", "estimates", "invoices")
@@ -1303,7 +1593,6 @@ def _source_indexes(
 ) -> dict[str, dict[str, tuple[dict[str, Any], ...]]]:
     # The manifest digest is intentionally part of the cache key. Deployments mount
     # this evidence read-only; a newly sealed package receives a new digest.
-    del manifest_sha256
     root = Path(root_text)
     _validate_source_page_integrity(root, require_seal=require_page_seal)
     customers_by_id = {
@@ -1339,6 +1628,30 @@ def _source_indexes(
         customer_id = (estimate.get("customer") or {}).get("id")
         if isinstance(customer_id, str):
             estimates_by_customer.setdefault(customer_id, []).append(estimate)
+    appointments_by_customer: dict[str, list[dict[str, Any]]] = {}
+    appointment_rows, appointment_retrieval = _appointment_rows(root, jobs_by_id)
+    for appointment in appointment_rows:
+        parent_job_id = appointment.get("_parent_job_id")
+        parent_job = jobs_by_id.get(str(parent_job_id))
+        customer_id = (
+            (parent_job.get("customer") or {}).get("id") if parent_job else None
+        )
+        if isinstance(customer_id, str):
+            appointments_by_customer.setdefault(customer_id, []).append(appointment)
+    active_manifest_path = root / "acquisition-package-manifest.json"
+    if not active_manifest_path.exists():
+        active_manifest_path = root / "current-source-manifest.json"
+    active_manifest = json.loads(active_manifest_path.read_bytes())
+    (
+        earlier_appointments_by_customer,
+        held_earlier_appointments_by_customer,
+    ) = _earlier_appointment_versions(
+        root,
+        active_manifest=active_manifest,
+        active_manifest_sha256=manifest_sha256,
+        jobs_by_id=jobs_by_id,
+        current_appointments=appointment_rows,
+    )
     # A current acquisition can contain exact child rows whose Customer is not
     # present in its Customer collection.  Keep those identities accessible,
     # but never substitute an earlier Customer payload as current truth.  The
@@ -1350,6 +1663,11 @@ def _source_indexes(
     for customer_id in estimates_by_customer:
         if customer_id not in customers_by_id:
             referenced_customer_domains.setdefault(customer_id, set()).add("estimate")
+    for customer_id in held_earlier_appointments_by_customer:
+        if customer_id not in customers_by_id:
+            referenced_customer_domains.setdefault(customer_id, set()).add(
+                "earlier_appointment_held"
+            )
     earlier_snapshots = _earlier_customer_snapshots(root)
     if set(earlier_snapshots) - set(referenced_customer_domains):
         raise HcpCustomerSourceHistoryError(
@@ -1367,16 +1685,6 @@ def _source_indexes(
                 else {}
             ),
         }
-    appointments_by_customer: dict[str, list[dict[str, Any]]] = {}
-    appointment_rows, appointment_retrieval = _appointment_rows(root, jobs_by_id)
-    for appointment in appointment_rows:
-        parent_job_id = appointment.get("_parent_job_id")
-        parent_job = jobs_by_id.get(str(parent_job_id))
-        customer_id = (
-            (parent_job.get("customer") or {}).get("id") if parent_job else None
-        )
-        if isinstance(customer_id, str):
-            appointments_by_customer.setdefault(customer_id, []).append(appointment)
     invoices_by_customer: dict[str, list[dict[str, Any]]] = {}
     invoice_rows = _unique_source_rows(_rows(root, "invoices"), "invoice")
     _validate_invoice_child_provenance(invoice_rows, jobs_by_id)
@@ -1392,6 +1700,14 @@ def _source_indexes(
         "jobs": {key: tuple(value) for key, value in jobs_by_customer.items()},
         "appointments": {
             key: tuple(value) for key, value in appointments_by_customer.items()
+        },
+        "earlier_appointment_versions": {
+            key: tuple(value)
+            for key, value in earlier_appointments_by_customer.items()
+        },
+        "held_earlier_appointment_versions": {
+            key: tuple(value)
+            for key, value in held_earlier_appointments_by_customer.items()
         },
         "appointment_retrieval": {
             key: (value,) for key, value in appointment_retrieval.items()
@@ -1444,6 +1760,12 @@ def project_customer_source_history(
     customer_rows = indexes["customers"].get(source_customer_id, ())
     jobs = indexes["jobs"].get(source_customer_id, ())
     appointments = indexes["appointments"].get(source_customer_id, ())
+    earlier_appointment_versions = indexes["earlier_appointment_versions"].get(
+        source_customer_id, ()
+    )
+    held_earlier_appointment_versions = indexes[
+        "held_earlier_appointment_versions"
+    ].get(source_customer_id, ())
     appointment_retrieval = indexes["appointment_retrieval"]
     estimates = indexes["estimates"].get(source_customer_id, ())
     invoices = indexes["invoices"].get(source_customer_id, ())
@@ -1502,6 +1824,8 @@ def project_customer_source_history(
             "status": job.get("work_status") or job.get("status"),
             "created_at": job.get("created_at"),
             "updated_at": job.get("updated_at"),
+            "deleted_at": job.get("deleted_at"),
+            "canceled_at": job.get("canceled_at"),
             "scheduled_start": (job.get("schedule") or {}).get("scheduled_start")
             or job.get("start_time"),
             "scheduled_end": (job.get("schedule") or {}).get("scheduled_end")
@@ -1619,6 +1943,17 @@ def project_customer_source_history(
                         "source_id": option.get("id"),
                         "name": option.get("name"),
                         "amount_cents": option.get("total_amount"),
+                        "notes": [
+                            {
+                                "source_id": note.get("id"),
+                                "content": note.get("content"),
+                                "authority": "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE",
+                            }
+                            for note in option.get("notes") or []
+                            if isinstance(note, Mapping)
+                            and isinstance(note.get("content"), str)
+                            and note["content"].strip()
+                        ],
                     }
                     for option in option_rows
                     if isinstance(option, Mapping)
@@ -1660,6 +1995,15 @@ def project_customer_source_history(
                     "amount_cents": payment.get("amount"),
                     "date": payment.get("created_at") or payment.get("paid_at"),
                     "payment_method": payment.get("payment_method"),
+                    "source_note": (
+                        {
+                            "content": payment["note"],
+                            "authority": "HCP_SOURCE_BACKED_PAYMENT_NOTE_NOT_TRANSACTION_AUTHORITY",
+                        }
+                        if isinstance(payment.get("note"), str)
+                        and payment["note"].strip()
+                        else None
+                    ),
                     "overlap_disposition": (
                         "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION"
                         if imported_qbo
@@ -1770,6 +2114,10 @@ def project_customer_source_history(
             "locations": len(location_items),
             "jobs": len(job_items),
             "appointments": len(appointment_items),
+            "earlier_appointment_versions": len(earlier_appointment_versions),
+            "held_earlier_appointment_versions": len(
+                held_earlier_appointment_versions
+            ),
             "estimates": len(estimate_items),
             "invoices": len(invoice_items),
             "payments": payment_count,
@@ -1778,6 +2126,10 @@ def project_customer_source_history(
         "locations": location_items,
         "jobs": job_items,
         "appointments": appointment_items,
+        "earlier_appointment_versions": list(earlier_appointment_versions),
+        "held_earlier_appointment_versions": list(
+            held_earlier_appointment_versions
+        ),
         "estimates": estimate_items,
         "invoices": invoice_items,
     }

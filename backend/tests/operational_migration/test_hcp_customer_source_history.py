@@ -69,7 +69,23 @@ def _source(root: Path) -> Path:
                 },
                 "work_status": "approved",
                 "options": [
-                    {"id": "option-1", "name": "Repair", "total_amount": 12500}
+                    {
+                        "id": "option-1",
+                        "name": "Repair",
+                        "total_amount": 12500,
+                        "notes": [
+                            {"id": "shared-note", "content": "Repair access note"},
+                            {"id": "blank-note", "content": "   "},
+                        ],
+                    },
+                    {
+                        "id": "option-2",
+                        "name": "Replace",
+                        "total_amount": 22500,
+                        "notes": [
+                            {"id": "shared-note", "content": "Replacement access note"}
+                        ],
+                    },
                 ],
             },
             {
@@ -94,6 +110,8 @@ def _source(root: Path) -> Path:
                     "state": "FL",
                     "zip": "33755",
                 },
+                "deleted_at": "2026-06-02T13:00:00Z",
+                "canceled_at": "2026-06-01T12:00:00Z",
             },
             {"id": "job-other", "customer": {"id": "customer-other"}},
         ],
@@ -115,6 +133,7 @@ def _source(root: Path) -> Path:
                         "status": "succeeded",
                         "amount": 12500,
                         "payment_method": "imported_from_quickbooks",
+                        "note": "Deposit recorded by provider",
                     }
                 ],
                 "refunds": [
@@ -247,11 +266,15 @@ def test_projects_exact_customer_history_without_accounting_promotion(
         "invoices": 1,
         "payments": 1,
         "refunds": 1,
+        "earlier_appointment_versions": 0,
+        "held_earlier_appointment_versions": 0,
     }
     assert result["locations"][0]["source_id"] == "location-1"
     assert result["locations"][0]["address_line_2"] == "Suite 100"
     assert result["jobs"][0]["source_location_id"] == "location-1"
     assert result["jobs"][0]["source_location"]["address_line_2"] == "Suite 100"
+    assert result["jobs"][0]["deleted_at"] == "2026-06-02T13:00:00Z"
+    assert result["jobs"][0]["canceled_at"] == "2026-06-01T12:00:00Z"
     assert result["jobs"][0]["appointment_retrieval"]["disposition"] == (
         "NOT_REQUESTED"
     )
@@ -260,10 +283,24 @@ def test_projects_exact_customer_history_without_accounting_promotion(
     assert result["estimates"][0]["source_id"] == "estimate-1"
     assert result["estimates"][0]["source_location_id"] == "location-1"
     assert result["estimates"][0]["source_location"]["address_line_2"] == "Suite 100"
+    assert result["estimates"][0]["options"][0]["notes"] == [
+        {
+            "source_id": "shared-note",
+            "content": "Repair access note",
+            "authority": "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE",
+        }
+    ]
+    assert result["estimates"][0]["options"][1]["notes"][0]["source_id"] == (
+        "shared-note"
+    )
     payment = result["invoices"][0]["payments"][0]
     assert payment["overlap_disposition"] == (
         "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION"
     )
+    assert payment["source_note"] == {
+        "content": "Deposit recorded by provider",
+        "authority": "HCP_SOURCE_BACKED_PAYMENT_NOTE_NOT_TRANSACTION_AUTHORITY",
+    }
     refund = result["invoices"][0]["refunds"][0]
     assert refund["identity_disposition"] == "SOURCE_BACKED_UNLINKED_REFUND"
     assert refund["aggregation_safe"] is False
@@ -1017,6 +1054,8 @@ def test_preserves_failed_appointment_retrieval_disposition(
     retrieval = result["jobs"][0]["appointment_retrieval"]
 
     assert retrieval["disposition"] == expected
+    assert result["jobs"][0]["canceled_at"] == "2026-06-01T12:00:00Z"
+    assert result["jobs"][0]["deleted_at"] == "2026-06-02T13:00:00Z"
     if expected in {"RETRIEVAL_FAILED", "RETRY_EXHAUSTED"}:
         assert retrieval["request_timestamp"] == (
             artifact.get("retry_requested_at") or "2026-08-31T12:00:00Z"
@@ -1531,3 +1570,316 @@ def test_holds_child_identity_conflict_outside_requested_customer(tmp_path: Path
     invoice_path.write_text(json.dumps(page))
     with pytest.raises(HcpCustomerSourceHistoryError, match="conflicting_payment_identity"):
         project_customer_source_history(root, source_customer_id="customer-1")
+
+
+def _earlier_appointment_index(root: Path) -> tuple[Path, Path, Path]:
+    _seal_collection_pages(
+        root, acquisition_completed_at="2026-10-03T00:00:00Z"
+    )
+    direct = root / "raw" / "appointments"
+    direct.mkdir(parents=True, exist_ok=True)
+    current_response = direct / "job-job-1.json"
+    current_response.write_text(
+        json.dumps(
+            {
+                "appointments": [
+                    {
+                        "id": "appointment-shared",
+                        "job_id": "job-1",
+                        "start_time": "2026-10-03T16:00:00Z",
+                        "end_time": "2026-10-03T17:00:00Z",
+                    }
+                ]
+            }
+        )
+    )
+    current_manifest = root / "current-source-manifest.json"
+    current_manifest.write_text(
+        json.dumps(
+            {
+                "families": {
+                    "appointments": {
+                        "object_count": 1,
+                        "parent_job_count": 1,
+                        "results": [
+                            {
+                                "job_id": "job-1",
+                                "status": 200,
+                                "count": 1,
+                                "file": str(current_response),
+                                "sha256": hashlib.sha256(
+                                    current_response.read_bytes()
+                                ).hexdigest(),
+                            }
+                        ],
+                    }
+                }
+            }
+        )
+    )
+
+    earlier_root = root / "raw" / "earlier-appointment-snapshots"
+    earlier_root.mkdir(parents=True)
+    earlier_response = earlier_root / "job-job-1.json"
+    earlier_response.write_text(
+        json.dumps(
+            {
+                "appointments": [
+                    {
+                        "id": "appointment-prior-only",
+                        "job_id": "job-1",
+                        "customer_id": "customer-1",
+                        "start_time": "2026-08-01T10:00:00Z",
+                        "end_time": "2026-08-01T11:00:00Z",
+                    },
+                    {
+                        "id": "appointment-shared",
+                        "job_id": "job-1",
+                        "customer_id": "customer-1",
+                        "start_time": "2026-08-02T10:00:00Z",
+                        "end_time": "2026-08-02T11:00:00Z",
+                    },
+                ]
+            }
+        )
+    )
+    response = {
+        "source_job_id": "job-1",
+        "source_customer_id": "customer-1",
+        "file": earlier_response.name,
+        "response_sha256": hashlib.sha256(earlier_response.read_bytes()).hexdigest(),
+        "count": 2,
+    }
+    reconciliation = root / "reconciliation"
+    reconciliation.mkdir(exist_ok=True)
+    source_manifest = reconciliation / "earlier-appointment-source-manifest.json"
+    source_manifest.write_text(
+        json.dumps(
+            {
+                "contract": "hcp-earlier-appointment-source-manifest/v1",
+                "company_id": "company-1",
+                "branch_id": "branch-1",
+                "acquisition_cutoff": "2026-08-03T00:00:00Z",
+                "original_source_manifest_sha256": "a" * 64,
+                "responses": [response],
+            }
+        )
+    )
+    index = reconciliation / "earlier-appointment-snapshot-index.json"
+    index.write_text(
+        json.dumps(
+            {
+                "contract": "hcp-earlier-appointment-snapshot-index/v1",
+                "company_id": "company-1",
+                "branch_id": "branch-1",
+                "earlier_acquisition_cutoff": "2026-08-03T00:00:00Z",
+                "earlier_source_manifest_sha256": hashlib.sha256(
+                    source_manifest.read_bytes()
+                ).hexdigest(),
+                "original_source_manifest_sha256": "a" * 64,
+                "entries": [
+                    {
+                        **response,
+                        "source_job_id_sha256": hashlib.sha256(
+                            b"job-1"
+                        ).hexdigest(),
+                        "source_customer_id_sha256": hashlib.sha256(
+                            b"customer-1"
+                        ).hexdigest(),
+                    }
+                ],
+            }
+        )
+    )
+    package = root / "acquisition-package-manifest.json"
+    value = json.loads(package.read_text())
+    value.update(
+        {
+            "company_id": "company-1",
+            "branch_id": "branch-1",
+            "completed_at": "2026-10-03T00:00:00Z",
+            "current_source_manifest_sha256": hashlib.sha256(
+                current_manifest.read_bytes()
+            ).hexdigest(),
+            "earlier_appointment_snapshot_index_sha256": hashlib.sha256(
+                index.read_bytes()
+            ).hexdigest(),
+        }
+    )
+    package.write_text(json.dumps(value))
+    return index, source_manifest, earlier_response
+
+
+def test_exposes_prior_only_and_changed_appointment_versions_separately(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    _earlier_appointment_index(root)
+
+    result = project_customer_source_history(
+        root,
+        source_customer_id="customer-1",
+        expected_company_id="company-1",
+    )
+
+    assert [row["source_id"] for row in result["appointments"]] == [
+        "appointment-shared"
+    ]
+    assert {
+        row["source_id"]: row["version_disposition"]
+        for row in result["earlier_appointment_versions"]
+    } == {
+        "appointment-prior-only": "EARLIER_PRIOR_ONLY",
+        "appointment-shared": "EARLIER_CHANGED_VERSION",
+    }
+    assert result["held_earlier_appointment_versions"] == []
+    assert all(
+        row["source_cutoff"] == "2026-08-03T00:00:00Z"
+        and row["active_source_manifest_sha256"]
+        == result["source_manifest_sha256"]
+        and row["original_source_manifest_sha256"] == "a" * 64
+        for row in result["earlier_appointment_versions"]
+    )
+
+
+def test_holds_earlier_appointment_versions_when_customer_parent_moved(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    _earlier_appointment_index(root)
+    jobs = root / "raw" / "jobs" / "page-0001.json"
+    value = json.loads(jobs.read_text())
+    value["jobs"][0]["customer"]["id"] = "customer-other"
+    jobs.write_text(json.dumps(value))
+    _seal_collection_pages(
+        root, acquisition_completed_at="2026-10-03T00:00:00Z"
+    )
+
+    result = project_customer_source_history(
+        root,
+        source_customer_id="customer-1",
+        expected_company_id="company-1",
+    )
+
+    assert result["earlier_appointment_versions"] == []
+    assert {
+        row["source_id"] for row in result["held_earlier_appointment_versions"]
+    } == {"appointment-prior-only", "appointment-shared"}
+    assert all(
+        row["disposition"] == "HELD_CUSTOMER_PARENT_CHANGED"
+        and row["current_source_customer_id"] == "customer-other"
+        and "scheduled_start" not in row
+        for row in result["held_earlier_appointment_versions"]
+    )
+
+
+def test_holds_same_appointment_identity_when_job_parent_changed(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    _earlier_appointment_index(root)
+    current_response = root / "raw" / "appointments" / "job-job-other.json"
+    current_response.write_text(
+        json.dumps(
+            {
+                "appointments": [
+                    {
+                        "id": "appointment-shared",
+                        "job_id": "job-other",
+                        "start_time": "2026-08-02T10:00:00Z",
+                        "end_time": "2026-08-02T11:00:00Z",
+                    }
+                ]
+            }
+        )
+    )
+    current_manifest_path = root / "current-source-manifest.json"
+    current_manifest = json.loads(current_manifest_path.read_text())
+    current_manifest["families"]["appointments"]["results"] = [
+        {
+            "job_id": "job-other",
+            "status": 200,
+            "count": 1,
+            "file": str(current_response),
+            "sha256": hashlib.sha256(current_response.read_bytes()).hexdigest(),
+        }
+    ]
+    current_manifest_path.write_text(json.dumps(current_manifest))
+    package_path = root / "acquisition-package-manifest.json"
+    package = json.loads(package_path.read_text())
+    package["current_source_manifest_sha256"] = hashlib.sha256(
+        current_manifest_path.read_bytes()
+    ).hexdigest()
+    package_path.write_text(json.dumps(package))
+
+    result = project_customer_source_history(
+        root,
+        source_customer_id="customer-1",
+        expected_company_id="company-1",
+    )
+
+    changed = next(
+        row
+        for row in result["held_earlier_appointment_versions"]
+        if row["source_id"] == "appointment-shared"
+    )
+    assert changed["disposition"] == "HELD_JOB_PARENT_CHANGED"
+    assert changed["source_job_id"] == "job-1"
+    assert changed["current_source_job_id"] == "job-other"
+
+
+@pytest.mark.parametrize(
+    ("mutation", "error"),
+    [
+        ("response_digest", "earlier_appointment_snapshot_digest_mismatch"),
+        ("future_cutoff", "earlier_appointment_snapshot_cutoff_invalid"),
+        ("missing_branch", "earlier_appointment_snapshot_index_invalid"),
+        ("wrong_customer", "earlier_appointment_snapshot_identity_invalid"),
+    ],
+)
+def test_rejects_unbound_earlier_appointment_evidence(
+    tmp_path: Path, mutation: str, error: str
+) -> None:
+    root = _source(tmp_path)
+    index_path, source_manifest_path, response_path = _earlier_appointment_index(root)
+    index = json.loads(index_path.read_text())
+    if mutation == "response_digest":
+        response = json.loads(response_path.read_text())
+        response["appointments"][0]["start_time"] = "2020-01-01T00:00:00Z"
+        response_path.write_text(json.dumps(response))
+    elif mutation == "future_cutoff":
+        index["earlier_acquisition_cutoff"] = "2026-11-03T00:00:00Z"
+        source = json.loads(source_manifest_path.read_text())
+        source["acquisition_cutoff"] = index["earlier_acquisition_cutoff"]
+        source_manifest_path.write_text(json.dumps(source))
+        index["earlier_source_manifest_sha256"] = hashlib.sha256(
+            source_manifest_path.read_bytes()
+        ).hexdigest()
+    elif mutation == "missing_branch":
+        index.pop("branch_id")
+    else:
+        response = json.loads(response_path.read_text())
+        response["appointments"][0]["customer_id"] = "customer-other"
+        response_path.write_text(json.dumps(response))
+        digest = hashlib.sha256(response_path.read_bytes()).hexdigest()
+        index["entries"][0]["response_sha256"] = digest
+        source = json.loads(source_manifest_path.read_text())
+        source["responses"][0]["response_sha256"] = digest
+        source_manifest_path.write_text(json.dumps(source))
+        index["earlier_source_manifest_sha256"] = hashlib.sha256(
+            source_manifest_path.read_bytes()
+        ).hexdigest()
+    index_path.write_text(json.dumps(index))
+    package = root / "acquisition-package-manifest.json"
+    value = json.loads(package.read_text())
+    value["earlier_appointment_snapshot_index_sha256"] = hashlib.sha256(
+        index_path.read_bytes()
+    ).hexdigest()
+    package.write_text(json.dumps(value))
+
+    with pytest.raises(HcpCustomerSourceHistoryError, match=error):
+        project_customer_source_history(
+            root,
+            source_customer_id="customer-1",
+            expected_company_id="company-1",
+        )
