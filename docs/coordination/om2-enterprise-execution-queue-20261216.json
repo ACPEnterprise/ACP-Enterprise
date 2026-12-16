@@ -3,7 +3,7 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "9cc11bb9a7fc94cb13a8e876e7f293e25b4586012f80bc367780e9bc1179c14d",
+  "latest_om2_reviewer_receipt_sha256": "08660e528ea2cf4fb91f63327b497eafc5f898441dc6a1a62b2b64c726cf7c2c",
   "controlling_plan": {
     "name": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
     "required_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
@@ -35,6 +35,10 @@
     "memory_gib": 16,
     "disk_free_tib": 1.5,
     "heavyweight_limit": 1,
+    "heavyweight_launch_state": "PAUSED_RESOURCE_PRESSURE",
+    "last_observed_at": "2026-12-16T15:24:40Z",
+    "last_observed_load_average": [34.18, 19.14, 14.56],
+    "docker_inspection_state": "UNRESPONSIVE_ASSUME_PRESERVED_STACKS_ACTIVE",
     "light_lane_limit": 2,
     "test_worker_limit": 2,
     "preserved_compose_projects": [
