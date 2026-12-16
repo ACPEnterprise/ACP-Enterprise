@@ -680,8 +680,13 @@ async def draft_input(
         raise HTTPException(
             422, "Payroll input key is not supported by this operating contract."
         )
+    native_domain = (
+        "employer_contribution"
+        if body.authority_key in _EMPLOYER_TAX_KEYS
+        else "tax"
+    )
     if body.authority_key in _NATIVE_CALCULATION_TAX_KEYS and (
-        body.domain != "tax"
+        body.domain != native_domain
         or body.applicability != "required"
         or not body.jurisdiction_reference
         or body.protected_values is None
