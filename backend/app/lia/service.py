@@ -115,6 +115,8 @@ ROUTE_PERMISSIONS = {
     "dispatch": "COMPANY_DISPATCH_READ",
     "price-book": "COMPANY_PRICE_BOOK_READ",
     "communications": "COMPANY_COMMUNICATIONS_READ",
+    "launch-readiness": "COMPANY_AUDIT_READ",
+    "audit": "COMPANY_AUDIT_READ",
 }
 
 
@@ -822,10 +824,7 @@ class LiaService:
                     "Invoice, payment, settlement, collected cash, revenue, and income were not collapsed into one amount.",
                 ),
                 navigation=tuple(
-                    NavigationSuggestion(
-                        label=f"Open {item.label}",
-                        internal_path=_evidence_route(item),
-                    )
+                    _evidence_navigation(item)
                     for item in evidence
                     if item.domain in ROUTES
                 ),
@@ -899,10 +898,7 @@ class LiaService:
                     "No external AI provider was invoked.",
                 ),
                 navigation=tuple(
-                    NavigationSuggestion(
-                        label=f"Open {item.label}",
-                        internal_path=_evidence_route(item),
-                    )
+                    _evidence_navigation(item)
                     for item in evidence
                     if item.domain in ROUTES
                 ),
@@ -947,9 +943,7 @@ class LiaService:
             "Counts are not a substitute for domain approval, settlement, posting, or payroll authority.",
         )
         navigation = tuple(
-            NavigationSuggestion(
-                label=f"Open {item.label}", internal_path=_evidence_route(item)
-            )
+            _evidence_navigation(item)
             for item in evidence
             if item.domain in ROUTES
         )
@@ -1076,6 +1070,15 @@ def _evidence_route(item: EvidenceReference) -> str:
         if entity_base is not None:
             return f"{entity_base}/{item.entity_id}"
     return base
+
+
+def _evidence_navigation(item: EvidenceReference) -> NavigationSuggestion:
+    return NavigationSuggestion(
+        label=f"Open {item.label}",
+        internal_path=_evidence_route(item),
+        required_permission=ROUTE_PERMISSIONS.get(item.domain),
+        source_identity=f"LIA.EVIDENCE.{item.domain}.v1",
+    )
 
 
 def _authorize_navigation(
