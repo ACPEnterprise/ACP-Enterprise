@@ -342,6 +342,23 @@ async def test_manifest_binds_economic_values_and_reporting_provenance() -> None
     )
     assert description_changed.manifest.checksum != provenance_changed.manifest.checksum
 
+    repository.lines = tuple(
+        replace(line, account_name="Renamed rendered account")
+        if line.account_id == repository.lines[0].account_id
+        else line
+        for line in repository.lines
+    )
+    account_name_changed = await service.trial_balance(
+        cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+    )
+    renamed = next(
+        row
+        for row in account_name_changed.rows
+        if row.account_id == repository.lines[0].account_id
+    )
+    assert renamed.name == "Renamed rendered account"
+    assert account_name_changed.manifest.checksum != description_changed.manifest.checksum
+
 
 @pytest.mark.asyncio
 async def test_empty_digest_header_drift_and_source_replay_fail_closed() -> None:

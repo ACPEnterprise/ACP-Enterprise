@@ -666,6 +666,7 @@ class FinancialReportingService:
                 "classification": line.classification,
                 "code": line.account_code,
                 "id": str(line.account_id),
+                "name": line.account_name,
                 "normal_balance": line.normal_balance,
                 "status": line.account_status,
             },
