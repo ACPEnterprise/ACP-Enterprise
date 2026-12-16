@@ -13,6 +13,9 @@ if (!baseUrl || !credentialPath || !receiptPath || !outputPath) {
 if ((statSync(credentialPath).mode & 0o077) !== 0) {
   throw new Error("credential file must not be accessible by group or other users (mode 0600 required)");
 }
+if ((statSync(receiptPath).mode & 0o077) !== 0) {
+  throw new Error("acceptance receipt must not be accessible by group or other users (mode 0600 required)");
+}
 
 const credentials = JSON.parse(readFileSync(credentialPath, "utf8"));
 const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
@@ -24,6 +27,14 @@ const browserExecutable = resolveBrowserExecutable();
 const servingSha = process.env.OM2B_SERVING_SHA;
 if (!/^[0-9a-f]{40}$/.test(servingSha ?? "")) {
   throw new Error("OM2B_SERVING_SHA must be an exact lowercase Git SHA");
+}
+if (
+  process.env.ACCOUNTING_ACCEPTANCE === "true"
+  && receipt.candidate_sha !== servingSha
+) {
+  throw new Error(
+    `accounting API receipt candidate ${receipt.candidate_sha ?? "missing"} does not match serving SHA ${servingSha}`,
+  );
 }
 const healthResponse = await fetch(new URL("/backend-health", baseUrl), { redirect: "error" });
 if (!healthResponse.ok) {

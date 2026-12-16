@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import secrets
 import sys
 import urllib.error
@@ -21,6 +22,14 @@ class AcceptanceFailure(RuntimeError):
     pass
 
 
+def exact_git_sha(value: str) -> str:
+    if re.fullmatch(r"[0-9a-f]{40}", value) is None:
+        raise argparse.ArgumentTypeError(
+            "candidate SHA must be an exact lowercase 40-character Git SHA"
+        )
+    return value
+
+
 def protected_json(path: Path) -> dict[str, object]:
     if path.is_symlink() or not path.is_file() or path.stat().st_mode & 0o077:
         raise AcceptanceFailure("acceptance input custody is unsafe")
@@ -28,6 +37,11 @@ def protected_json(path: Path) -> dict[str, object]:
     if not isinstance(value, dict):
         raise AcceptanceFailure("acceptance input must be an object")
     return value
+
+
+def protected_output(path: Path) -> None:
+    if path.is_symlink() or (path.exists() and path.stat().st_mode & 0o077):
+        raise AcceptanceFailure("acceptance receipt custody is unsafe")
 
 
 def call(
@@ -236,10 +250,12 @@ def decimal(value: object) -> Decimal:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base-url", required=True)
+    parser.add_argument("--candidate-sha", required=True, type=exact_git_sha)
     parser.add_argument("--credential-file", required=True, type=Path)
     parser.add_argument("--receipt", required=True, type=Path)
     args = parser.parse_args()
     try:
+        protected_output(args.receipt)
         credentials = protected_json(args.credential_file)
         owner_token = login(
             args.base_url, str(credentials["email"]), str(credentials["password"])
@@ -1555,6 +1571,8 @@ def main() -> int:
             )
         receipt = {
             "contract": "twelvehats.accounting-operational-acceptance/v1",
+            "candidate_sha": args.candidate_sha,
+            "base_url": args.base_url,
             "fixture": "SYNTHETIC_DISPOSABLE",
             "company_id": company_id,
             "branch_id": branch_id,

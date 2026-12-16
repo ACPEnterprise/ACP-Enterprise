@@ -116,6 +116,9 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   The browser receipt must identify the exact serving SHA and retain
   `all_county_operational_acceptance=false`. A PASS proves rendered synthetic
   qualification only; it does not satisfy protected QBO or owner acceptance.
+  The API receipt is bound to a required exact lowercase candidate SHA, and the
+  rendered-browser harness refuses Accounting qualification unless that receipt
+  SHA equals the independently supplied serving SHA.
 - Accounts Payable publishes bounded, deterministic, Company-scoped vendor and
   mapping readback plus Branch-scoped bill readback. The operator interface now
   supports vendor and mapping setup, source-backed draft entry, submission,
