@@ -324,6 +324,7 @@ try {
           .catch(() => undefined);
       }
       if (response?.url?.includes("/api/v1/invoices/") && response.url.includes("/manual-payments") && message.params.requestId) {
+        const requestMethod = requestMetadata.get(message.params.requestId)?.method;
         const paymentResponse = {
           status: response.status,
           url: response.url,
@@ -334,7 +335,9 @@ try {
           .then((body) => {
             try {
               const result = JSON.parse(body.body);
-              if (response.status < 400) paymentId = result?.payment?.id ?? result?.id ?? null;
+              if (requestMethod === "POST" && response.status < 400) {
+                paymentId = result?.payment?.id ?? result?.id ?? null;
+              }
               paymentResponse.body = {
                 id: result?.payment?.id ?? result?.id ?? null,
                 invoice_id: result?.payment?.invoice_id ?? result?.invoice_id ?? null,
