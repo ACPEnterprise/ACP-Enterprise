@@ -10,6 +10,7 @@ export interface QboSourceEvidenceReadiness {
   reason: string | null;
   source_run_id?: string;
   source_manifest_sha256?: string;
+  bounded_snapshot_sha256?: string;
   acquired_at?: string;
   total_source_records?: number;
   source_families?: QboSourceFamilyAvailability[];
@@ -67,6 +68,7 @@ export interface QboApplicationReceipt {
   classification: string;
   source_run_id: string | null;
   source_manifest_sha256: string;
+  bounded_snapshot_sha256: string;
   admission_plan_sha256: string;
   admission_plan_digest: string;
   accountant_register_sha256: string;
@@ -90,6 +92,7 @@ export const getQboReviewQueue = async (): Promise<QboReviewItem[]> =>
 
 export interface QboAdmissionAuthorityInput {
   source_manifest_sha256: string;
+  bounded_snapshot_sha256: string;
   admission_plan_sha256: string;
   admission_plan_digest: string;
   accountant_register_sha256: string;

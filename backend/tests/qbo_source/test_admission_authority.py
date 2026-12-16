@@ -46,6 +46,7 @@ def _write(path: Path, value: object) -> str:
 
 
 def _package(root: Path, manifest: str = "a" * 64) -> dict[str, str]:
+    bounded_snapshot = "b" * 64
     aggregate: dict[str, object] = {
         "decision_id": "QBO-AR-BRIDGE-2026-11-19",
         "family": "accounts_receivable_control",
@@ -81,8 +82,9 @@ def _package(root: Path, manifest: str = "a" * 64) -> dict[str, str]:
         "family_plan_digest": _digest(family_plan),
         "source_run_id": "run-1",
         "source_manifest_sha256": manifest,
-        "bounded_snapshot_sha256": "b" * 64,
+        "bounded_snapshot_sha256": bounded_snapshot,
         "reconciliation_register_sha256": "c" * 64,
+        "archive_controls_sha256": "d" * 64,
         "accountant_register_digest": register["register_digest"],
         "execution": {"required_environment": "authorized isolated recovery copy"},
     }
@@ -94,7 +96,9 @@ def _package(root: Path, manifest: str = "a" * 64) -> dict[str, str]:
         "state": "EXECUTABLE_PACKAGE_READY",
         "source_record_count": 1,
         "source_manifest_sha256": manifest,
+        "bounded_snapshot_sha256": bounded_snapshot,
         "reconciliation_register_sha256": "c" * 64,
+        "admission_plan_digest": plan["plan_digest"],
         "admission_plan_sha256": plan_sha,
         "accountant_register_sha256": register_sha,
         "accountant_decisions_required": 1,
@@ -102,7 +106,11 @@ def _package(root: Path, manifest: str = "a" * 64) -> dict[str, str]:
         "qbo_write_authority": "none",
     }
     receipt_sha = _write(root / "accounting-admission-package-receipt.json", receipt)
-    return {"manifest": manifest, "receipt": receipt_sha}
+    return {
+        "manifest": manifest,
+        "bounded_snapshot": bounded_snapshot,
+        "receipt": receipt_sha,
+    }
 
 
 def test_loads_only_the_exact_digest_linked_package(tmp_path: Path) -> None:
@@ -112,6 +120,7 @@ def test_loads_only_the_exact_digest_linked_package(tmp_path: Path) -> None:
         tmp_path,
         expected_receipt_sha256=expected["receipt"],
         expected_source_manifest_sha256=expected["manifest"],
+        expected_bounded_snapshot_sha256=expected["bounded_snapshot"],
     )
 
     assert authority.source_manifest_sha256 == expected["manifest"]
@@ -119,7 +128,7 @@ def test_loads_only_the_exact_digest_linked_package(tmp_path: Path) -> None:
     assert authority.source_record_count == 1
 
 
-@pytest.mark.parametrize("field", ["manifest", "receipt"])
+@pytest.mark.parametrize("field", ["manifest", "bounded_snapshot", "receipt"])
 def test_rejects_a_different_runtime_authority(tmp_path: Path, field: str) -> None:
     expected = _package(tmp_path)
     expected[field] = "f" * 64
@@ -129,6 +138,7 @@ def test_rejects_a_different_runtime_authority(tmp_path: Path, field: str) -> No
             tmp_path,
             expected_receipt_sha256=expected["receipt"],
             expected_source_manifest_sha256=expected["manifest"],
+            expected_bounded_snapshot_sha256=expected["bounded_snapshot"],
         )
 
 
@@ -146,6 +156,7 @@ def test_rejects_changed_register_even_if_receipt_is_unchanged(tmp_path: Path) -
             tmp_path,
             expected_receipt_sha256=expected["receipt"],
             expected_source_manifest_sha256=expected["manifest"],
+            expected_bounded_snapshot_sha256=expected["bounded_snapshot"],
         )
 
 
@@ -162,4 +173,5 @@ def test_rejects_symlinked_package_artifact(tmp_path: Path) -> None:
             tmp_path,
             expected_receipt_sha256=expected["receipt"],
             expected_source_manifest_sha256=expected["manifest"],
+            expected_bounded_snapshot_sha256=expected["bounded_snapshot"],
         )

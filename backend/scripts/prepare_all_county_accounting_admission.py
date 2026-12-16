@@ -69,6 +69,13 @@ def _canonical(value: object) -> bytes:
     ).encode()
 
 
+def _evidence_digest(value: object) -> str:
+    payload = json.dumps(
+        value, sort_keys=True, separators=(",", ":"), default=str
+    ).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
 def _write_idempotent(path: Path, value: object) -> str:
     payload = _canonical(value)
     digest = hashlib.sha256(payload).hexdigest()
@@ -133,6 +140,9 @@ def build_package(
             "source_manifest_sha256": packet.manifest_sha256,
             "bounded_snapshot_sha256": packet.manifest.get("bounded_snapshot_sha256"),
             "reconciliation_register_sha256": reconciliation_register_sha256,
+            "archive_controls_sha256": _evidence_digest(
+                {"D-002": dict(ar), "D-003": dict(unapplied)}
+            ),
             "accountant_register_digest": decision_register["register_digest"],
             "execution": {
                 "application_endpoint": (
@@ -167,7 +177,9 @@ def build_package(
         "state": "EXECUTABLE_PACKAGE_READY",
         "source_record_count": len(envelopes),
         "source_manifest_sha256": packet.manifest_sha256,
+        "bounded_snapshot_sha256": packet.manifest.get("bounded_snapshot_sha256"),
         "reconciliation_register_sha256": reconciliation_register_sha256,
+        "admission_plan_digest": plan["plan_digest"],
         "admission_plan_sha256": plan_sha,
         "accountant_register_sha256": register_sha,
         "accountant_decisions_required": decision_register["decision_count"],

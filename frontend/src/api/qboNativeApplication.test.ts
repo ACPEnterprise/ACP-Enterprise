@@ -15,6 +15,7 @@ describe("QBO native application API", () => {
     await getQboReviewQueue();
     const authority = {
       source_manifest_sha256: "a".repeat(64),
+      bounded_snapshot_sha256: "1".repeat(64),
       admission_plan_sha256: "b".repeat(64),
       admission_plan_digest: "c".repeat(64),
       accountant_register_sha256: "d".repeat(64),

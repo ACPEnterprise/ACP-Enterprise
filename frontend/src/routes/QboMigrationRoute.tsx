@@ -46,6 +46,7 @@ export function QboMigrationRoute() {
 
   const source = ledger.data.source_evidence;
   const admissionAuthority = source.source_manifest_sha256
+    && source.bounded_snapshot_sha256
     && source.admission_plan_sha256
     && source.admission_plan_digest
     && source.accountant_register_sha256
@@ -53,6 +54,7 @@ export function QboMigrationRoute() {
     && source.package_receipt_sha256
     ? {
         source_manifest_sha256: source.source_manifest_sha256,
+        bounded_snapshot_sha256: source.bounded_snapshot_sha256,
         admission_plan_sha256: source.admission_plan_sha256,
         admission_plan_digest: source.admission_plan_digest,
         accountant_register_sha256: source.accountant_register_sha256,

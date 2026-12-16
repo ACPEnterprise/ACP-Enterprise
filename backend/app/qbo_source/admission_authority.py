@@ -17,6 +17,7 @@ class QboAdmissionAuthorityError(ValueError):
 @dataclass(frozen=True, slots=True)
 class QboAdmissionAuthority:
     source_manifest_sha256: str
+    bounded_snapshot_sha256: str
     admission_plan_sha256: str
     admission_plan_digest: str
     accountant_register_sha256: str
@@ -123,6 +124,7 @@ def load_qbo_admission_authority(
     *,
     expected_receipt_sha256: str,
     expected_source_manifest_sha256: str,
+    expected_bounded_snapshot_sha256: str,
 ) -> QboAdmissionAuthority:
     """Validate the complete package before any application-ledger mutation."""
 
@@ -131,6 +133,9 @@ def load_qbo_admission_authority(
     )
     expected_source_manifest_sha256 = _hex_digest(
         expected_source_manifest_sha256, "expected_source_manifest_sha256"
+    )
+    expected_bounded_snapshot_sha256 = _hex_digest(
+        expected_bounded_snapshot_sha256, "expected_bounded_snapshot_sha256"
     )
     root = root.expanduser()
     if root.is_symlink() or not root.is_dir():
@@ -157,11 +162,18 @@ def load_qbo_admission_authority(
         raise QboAdmissionAuthorityError("accountant_register_sha256_mismatch")
     if receipt.get("source_manifest_sha256") != expected_source_manifest_sha256:
         raise QboAdmissionAuthorityError("package_source_manifest_mismatch")
+    if receipt.get("bounded_snapshot_sha256") != expected_bounded_snapshot_sha256:
+        raise QboAdmissionAuthorityError("package_bounded_snapshot_mismatch")
 
     plan_digest, _ = _verify_plan(plan)
     register_digest = _verify_register(register)
     if plan.get("source_manifest_sha256") != expected_source_manifest_sha256:
         raise QboAdmissionAuthorityError("plan_source_manifest_mismatch")
+    if plan.get("bounded_snapshot_sha256") != expected_bounded_snapshot_sha256:
+        raise QboAdmissionAuthorityError("plan_bounded_snapshot_mismatch")
+    if plan.get("plan_digest") != receipt.get("admission_plan_digest"):
+        raise QboAdmissionAuthorityError("receipt_admission_plan_digest_mismatch")
+    _hex_digest(plan.get("archive_controls_sha256"), "archive_controls_sha256")
     if plan.get("accountant_register_digest") != register_digest:
         raise QboAdmissionAuthorityError("plan_accountant_register_mismatch")
     if plan.get("reconciliation_register_sha256") != receipt.get(
@@ -178,6 +190,7 @@ def load_qbo_admission_authority(
 
     return QboAdmissionAuthority(
         source_manifest_sha256=expected_source_manifest_sha256,
+        bounded_snapshot_sha256=expected_bounded_snapshot_sha256,
         admission_plan_sha256=plan_sha,
         admission_plan_digest=plan_digest,
         accountant_register_sha256=register_sha,

@@ -111,6 +111,10 @@ def test_package_binds_reconciliation_register_and_complete_plan(
     plan = json.loads((output / "accounting-admission-plan.json").read_text())
     plan_digest = plan.pop("plan_digest")
     assert plan["family_plan_digest"] == "d" * 64
+    assert plan["bounded_snapshot_sha256"] == "b" * 64
+    assert len(plan["archive_controls_sha256"]) == 64
     assert plan["reconciliation_register_sha256"] == source_digest
     assert receipt["reconciliation_register_sha256"] == source_digest
+    assert receipt["bounded_snapshot_sha256"] == "b" * 64
     assert plan_digest == hashlib.sha256(admission._canonical(plan)).hexdigest()
+    assert receipt["admission_plan_digest"] == plan_digest
