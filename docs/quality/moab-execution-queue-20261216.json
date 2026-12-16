@@ -24,7 +24,8 @@
       "status": "PASS",
       "process_group_teardown": true,
       "orphaned_owned_browser_processes_after_run": 0,
-      "profile_cleanup": true
+      "profile_cleanup": true,
+      "audit_evidence": "docs/quality/browser-process-audit-20261216-current.json"
     },
     "golden_workflow_001_rendered": {
       "status": "PASS",
