@@ -16,8 +16,17 @@ from app.accounting.errors import (
     AccountingNotFound,
     AccountingValidation,
 )
-from app.accounting.models import AccountingSourcePostingReceipt
+from app.accounting.models import (
+    AccountingSourcePostingReceipt,
+    ControlAccountAssignment,
+)
 from app.accounting.posting.contracts import PostingFact, PostingOutcome, PostingReceipt
+from app.accounts_payable.models import (
+    APAccountMapping,
+    BillLine,
+    BillRevision,
+    VendorBill,
+)
 from app.events.models import BusinessEvent
 from app.events.types import EventType
 from app.inventory.models import (
@@ -38,6 +47,9 @@ MANUAL_PAYMENT_SOURCE_TYPE = "invoice_manual_payment"
 INVOICE_COMPONENT_AR = "accounts_receivable_control"
 INVOICE_COMPONENT_REVENUE = "sales_revenue"
 INVOICE_COMPONENT_TAX = "sales_tax_payable"
+ACCOUNTS_PAYABLE_BILL_SOURCE_TYPE = "accounts_payable_bill"
+ACCOUNTS_PAYABLE_BILL_EVENT_TYPE = "accounts_payable.bill_approved"
+ACCOUNTS_PAYABLE_CONTROL_COMPONENT = "accounts_payable_control"
 PAYMENT_COMPONENT_CLEARING = "payment_clearing"
 INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE = "inventory_material_issue"
 INVENTORY_COMPONENT_ASSET = "inventory_asset"
@@ -56,6 +68,7 @@ COMMISSION_COMPONENT_LIABILITY = "payroll_liability"
 COMMISSION_EARNING_SOURCE_TYPE = COMMISSION_SOURCE_TYPE
 COMMISSION_EARNING_APPROVED_EVENT = COMMISSION_EVENT_TYPE
 FACT_SCHEMA_VERSION = "1.0"
+ACCOUNT_BOUND_FACT_SCHEMA_VERSION = "1.1"
 
 
 def _decimal(value: Any, field: str) -> Decimal:
@@ -245,6 +258,114 @@ def manual_payment_fact(
             INVOICE_COMPONENT_AR: amount,
         },
         evidence_digest=evidence_digest,
+    )
+
+
+def accounts_payable_bill_fact(
+    *,
+    bill: VendorBill,
+    revision: BillRevision,
+    lines: tuple[BillLine, ...],
+    mappings: tuple[APAccountMapping, ...],
+    control: ControlAccountAssignment,
+    event: BusinessEvent,
+) -> PostingFact:
+    """Derive an approved bill fact from frozen AP and Accounting authorities."""
+    if event.event_type != ACCOUNTS_PAYABLE_BILL_EVENT_TYPE:
+        raise AccountingValidation(
+            "Accounts Payable source event is not accounts_payable.bill_approved"
+        )
+    if (
+        event.company_id != bill.company_id
+        or event.entity_type != "accounts_payable"
+        or event.entity_id != bill.id
+        or bill.approval_event_id != event.id
+        or event.user_id != bill.approved_by_user_id
+        or event.branch_id not in {None, bill.branch_id}
+    ):
+        raise AccountingConflict("Accounts Payable event is not bound to the bill")
+    if (
+        bill.status not in {"approved", "posted", "partially_paid", "paid", "credited"}
+        or bill.accounting_status not in {"pending", "posted"}
+        or bill.approved_by_user_id is None
+        or bill.prepared_by_user_id == bill.approved_by_user_id
+    ):
+        raise AccountingValidation("Only an independently approved bill can post")
+    _require_payload_match(event.payload, "bill_id", bill.id)
+    _require_payload_match(event.payload, "amount", bill.total_amount)
+    _require_payload_match(event.payload, "currency", bill.currency)
+    if (
+        revision.company_id != bill.company_id
+        or revision.bill_id != bill.id
+        or revision.revision != bill.current_revision
+        or revision.frozen_at is None
+    ):
+        raise AccountingConflict("Bill revision is not the frozen approved revision")
+    evidence_digest = _digest(revision.canonical_digest, "revision.canonical_digest")
+    _digest(bill.source_digest, "bill.source_digest")
+    if not lines:
+        raise AccountingValidation("Approved bill has no frozen lines")
+
+    mapping_by_id = {mapping.id: mapping for mapping in mappings}
+    if len(mapping_by_id) != len(mappings):
+        raise AccountingConflict("Bill account mapping evidence is duplicated")
+    components: dict[str, Decimal] = {}
+    account_bindings: dict[str, UUID] = {}
+    total = Decimal("0.00")
+    for line in lines:
+        mapping = mapping_by_id.get(line.mapping_id)
+        if (
+            line.company_id != bill.company_id
+            or line.revision_id != revision.id
+            or line.branch_id != bill.branch_id
+            or mapping is None
+            or mapping.company_id != bill.company_id
+            or mapping.effective_from > bill.bill_date
+            or (
+                mapping.effective_to is not None
+                and mapping.effective_to <= bill.bill_date
+            )
+        ):
+            raise AccountingConflict(
+                "Bill line is not bound to an effective company account mapping"
+            )
+        amount = _decimal(line.net_amount, "line.net_amount") + _decimal(
+            line.tax_amount, "line.tax_amount"
+        )
+        if amount <= 0:
+            raise AccountingValidation("Bill line posting amount must be positive")
+        component = f"ap_mapping:{mapping.id}"
+        components[component] = components.get(component, Decimal("0.00")) + amount
+        account_bindings[component] = mapping.account_id
+        total += amount
+    if total != _decimal(bill.total_amount, "bill.total_amount"):
+        raise AccountingConflict("Bill lines do not reconcile to the approved total")
+    if set(mapping_by_id) != {line.mapping_id for line in lines}:
+        raise AccountingConflict("Unreferenced account mapping evidence was supplied")
+    if (
+        control.company_id != bill.company_id
+        or control.control_role != "accounts_payable"
+        or control.qualifier != ""
+        or control.effective_from > bill.bill_date
+        or (control.effective_to is not None and control.effective_to <= bill.bill_date)
+    ):
+        raise AccountingConflict("Bill lacks the effective primary AP control account")
+    components[ACCOUNTS_PAYABLE_CONTROL_COMPONENT] = total
+    account_bindings[ACCOUNTS_PAYABLE_CONTROL_COMPONENT] = control.account_id
+    return PostingFact(
+        schema_version=ACCOUNT_BOUND_FACT_SCHEMA_VERSION,
+        company_id=bill.company_id,
+        branch_id=bill.branch_id,
+        source_event_id=event.id,
+        source_type=ACCOUNTS_PAYABLE_BILL_SOURCE_TYPE,
+        source_id=bill.id,
+        event_type=event.event_type,
+        effective_date=bill.bill_date,
+        occurred_at=event.occurred_at,
+        currency=bill.currency,
+        components=components,
+        evidence_digest=evidence_digest,
+        account_bindings=account_bindings,
     )
 
 
@@ -633,6 +754,90 @@ def job_labor_fact(
 # Public contract name used by source-posting callers; retain the descriptive
 # implementation name for callers that already use the commission-earning term.
 commission_fact = commission_earning_fact
+
+
+async def derive_accounts_payable_bill_fact(
+    session: AsyncSession,
+    *,
+    company_id: UUID,
+    bill_id: UUID,
+    source_event_id: UUID,
+) -> PostingFact:
+    bill = await session.scalar(
+        select(VendorBill).where(
+            VendorBill.company_id == company_id, VendorBill.id == bill_id
+        )
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id,
+            BusinessEvent.id == source_event_id,
+        )
+    )
+    if bill is None or event is None:
+        raise AccountingNotFound(
+            "Authoritative Accounts Payable bill evidence was not found"
+        )
+    revision = await session.scalar(
+        select(BillRevision).where(
+            BillRevision.company_id == company_id,
+            BillRevision.bill_id == bill.id,
+            BillRevision.revision == bill.current_revision,
+        )
+    )
+    if revision is None:
+        raise AccountingConflict("Approved bill revision was not found")
+    lines = tuple(
+        (
+            await session.scalars(
+                select(BillLine)
+                .where(
+                    BillLine.company_id == company_id,
+                    BillLine.revision_id == revision.id,
+                )
+                .order_by(BillLine.position, BillLine.id)
+            )
+        ).all()
+    )
+    mapping_ids = {line.mapping_id for line in lines}
+    mappings = tuple(
+        (
+            await session.scalars(
+                select(APAccountMapping).where(
+                    APAccountMapping.company_id == company_id,
+                    APAccountMapping.id.in_(mapping_ids),
+                )
+            )
+        ).all()
+    )
+    controls = tuple(
+        (
+            await session.scalars(
+                select(ControlAccountAssignment).where(
+                    ControlAccountAssignment.company_id == company_id,
+                    ControlAccountAssignment.control_role == "accounts_payable",
+                    ControlAccountAssignment.qualifier == "",
+                    ControlAccountAssignment.effective_from <= bill.bill_date,
+                    (
+                        ControlAccountAssignment.effective_to.is_(None)
+                        | (ControlAccountAssignment.effective_to > bill.bill_date)
+                    ),
+                )
+            )
+        ).all()
+    )
+    if len(controls) != 1:
+        raise AccountingConflict(
+            "Exactly one effective primary AP control account is required"
+        )
+    return accounts_payable_bill_fact(
+        bill=bill,
+        revision=revision,
+        lines=lines,
+        mappings=mappings,
+        control=controls[0],
+        event=event,
+    )
 
 
 async def derive_invoice_issued_fact(

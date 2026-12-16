@@ -203,7 +203,7 @@ async def test_posting_receipt_replay_binds_complete_source_authority(
     spec = PostingReceiptSpec(
         company_id=company_id,
         source_event_id=uuid4(),
-        source_type="bill",
+        source_type="accounts_payable_bill",
         source_id=bill_id,
         journal_id=uuid4(),
         journal_version=1,
@@ -219,6 +219,10 @@ async def test_posting_receipt_replay_binds_complete_source_authority(
     first, replay = await asyncio.gather(record(spec), record(spec))
     assert first.id == replay.id
     async with factory() as session:
+        bill = await session.get(VendorBill, bill_id)
+        assert bill is not None
+        assert bill.status == "posted"
+        assert bill.accounting_status == "posted"
         assert (
             await session.scalar(
                 select(func.count(APPostingReceipt.id)).where(

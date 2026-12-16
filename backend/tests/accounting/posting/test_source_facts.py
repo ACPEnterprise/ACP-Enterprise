@@ -6,6 +6,8 @@ from uuid import uuid4
 import pytest
 from app.accounting.errors import AccountingConflict, AccountingValidation
 from app.accounting.posting.source_facts import (
+    ACCOUNTS_PAYABLE_BILL_SOURCE_TYPE,
+    ACCOUNTS_PAYABLE_CONTROL_COMPONENT,
     COMMISSION_COMPONENT,
     COMMISSION_COMPONENT_LIABILITY,
     COMMISSION_EVENT_TYPE,
@@ -13,6 +15,7 @@ from app.accounting.posting.source_facts import (
     INVENTORY_COMPONENT_ASSET,
     INVENTORY_COMPONENT_COGS,
     INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
+    accounts_payable_bill_fact,
     commission_earning_fact,
     invoice_issued_fact,
     manual_payment_fact,
@@ -21,6 +24,158 @@ from app.accounting.posting.source_facts import (
 from app.events.types import EventType
 
 NOW = datetime(2026, 12, 14, 12, tzinfo=timezone.utc)
+
+
+def approved_bill_evidence():
+    company_id, branch_id, bill_id, revision_id, mapping_id, event_id = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
+    preparer_id, approver_id = uuid4(), uuid4()
+    bill = SimpleNamespace(
+        id=bill_id,
+        company_id=company_id,
+        branch_id=branch_id,
+        bill_date=date(2026, 12, 14),
+        currency="USD",
+        status="approved",
+        accounting_status="pending",
+        total_amount=Decimal("87.40"),
+        source_digest="a" * 64,
+        current_revision=1,
+        prepared_by_user_id=preparer_id,
+        approved_by_user_id=approver_id,
+        approval_event_id=event_id,
+    )
+    revision = SimpleNamespace(
+        id=revision_id,
+        company_id=company_id,
+        bill_id=bill_id,
+        revision=1,
+        canonical_digest="b" * 64,
+        frozen_at=NOW,
+    )
+    line = SimpleNamespace(
+        company_id=company_id,
+        revision_id=revision_id,
+        mapping_id=mapping_id,
+        branch_id=branch_id,
+        net_amount=Decimal("80.00"),
+        tax_amount=Decimal("7.40"),
+    )
+    mapping = SimpleNamespace(
+        id=mapping_id,
+        company_id=company_id,
+        account_id=uuid4(),
+        effective_from=date(2026, 1, 1),
+        effective_to=None,
+    )
+    control = SimpleNamespace(
+        company_id=company_id,
+        account_id=uuid4(),
+        control_role="accounts_payable",
+        qualifier="",
+        effective_from=date(2026, 1, 1),
+        effective_to=None,
+    )
+    event = SimpleNamespace(
+        id=event_id,
+        event_type=EventType.ACCOUNTS_PAYABLE_BILL_APPROVED.value,
+        company_id=company_id,
+        branch_id=None,
+        entity_type="accounts_payable",
+        entity_id=bill_id,
+        user_id=approver_id,
+        occurred_at=NOW,
+        payload={
+            "bill_id": str(bill_id),
+            "amount": "87.40",
+            "currency": "USD",
+        },
+    )
+    return bill, revision, (line,), (mapping,), control, event
+
+
+def test_ap_bill_fact_binds_frozen_lines_mapping_and_control_account() -> None:
+    bill, revision, lines, mappings, control, event = approved_bill_evidence()
+
+    fact = accounts_payable_bill_fact(
+        bill=bill,
+        revision=revision,
+        lines=lines,
+        mappings=mappings,
+        control=control,
+        event=event,
+    )
+
+    mapping_component = f"ap_mapping:{mappings[0].id}"
+    assert fact.source_type == ACCOUNTS_PAYABLE_BILL_SOURCE_TYPE
+    assert fact.components == {
+        mapping_component: Decimal("87.40"),
+        ACCOUNTS_PAYABLE_CONTROL_COMPONENT: Decimal("87.40"),
+    }
+    assert fact.account_bindings == {
+        mapping_component: mappings[0].account_id,
+        ACCOUNTS_PAYABLE_CONTROL_COMPONENT: control.account_id,
+    }
+    assert fact.evidence_digest == revision.canonical_digest
+    assert len(fact.canonical_digest()) == 64
+
+    original_digest = fact.canonical_digest()
+    revision.canonical_digest = "c" * 64
+    changed_evidence = accounts_payable_bill_fact(
+        bill=bill,
+        revision=revision,
+        lines=lines,
+        mappings=mappings,
+        control=control,
+        event=event,
+    )
+    assert changed_evidence.canonical_digest() != original_digest
+    revision.canonical_digest = "b" * 64
+    mappings[0].account_id = uuid4()
+    changed_account = accounts_payable_bill_fact(
+        bill=bill,
+        revision=revision,
+        lines=lines,
+        mappings=mappings,
+        control=control,
+        event=event,
+    )
+    assert changed_account.canonical_digest() != original_digest
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    (
+        (lambda bill, revision, lines, mappings, control, event: setattr(
+            event, "id", uuid4()
+        ), "not bound"),
+        (lambda bill, revision, lines, mappings, control, event: setattr(
+            lines[0], "net_amount", Decimal("81.00")
+        ), "reconcile"),
+        (lambda bill, revision, lines, mappings, control, event: setattr(
+            control, "qualifier", "other"
+        ), "primary AP control"),
+    ),
+)
+def test_ap_bill_fact_rejects_unbound_financial_evidence(change, message) -> None:
+    bill, revision, lines, mappings, control, event = approved_bill_evidence()
+    change(bill, revision, lines, mappings, control, event)
+
+    with pytest.raises((AccountingConflict, AccountingValidation), match=message):
+        accounts_payable_bill_fact(
+            bill=bill,
+            revision=revision,
+            lines=lines,
+            mappings=mappings,
+            control=control,
+            event=event,
+        )
 
 
 def invoice_and_event():

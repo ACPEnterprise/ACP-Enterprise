@@ -370,6 +370,7 @@ def require_ledger_trace(
     prepared_by_user_id: str,
     approved_by_user_id: str,
     amount: Decimal,
+    source_system: str = "synthetic_acceptance",
 ) -> None:
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
         raise AcceptanceFailure("fixture General Ledger contains unexpected rows")
@@ -378,7 +379,7 @@ def require_ledger_trace(
         row.get("journal_id") != journal_id
         or row.get("account_id") != account_id
         or row.get("branch_id") != branch_id
-        or row.get("source_system") != "synthetic_acceptance"
+        or row.get("source_system") != source_system
         or row.get("source_identity") != source_identity
         or row.get("source_digest") != source_digest
         or row.get("prepared_by_user_id") != prepared_by_user_id
@@ -595,7 +596,7 @@ def main() -> int:
             body={
                 "account_id": accounts["payable"]["id"],
                 "control_role": "accounts_payable",
-                "qualifier": f"synthetic-{suffix}",
+                "qualifier": "",
                 "effective_from": f"{today.year}-01-01",
             },
         )
@@ -627,6 +628,44 @@ def main() -> int:
                 "effective_from": f"{today.year}-01-01",
                 "policy_version": "synthetic-acceptance-v1",
             },
+        )
+        ap_posting_rule = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/source-posting-rules",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "rule_version": f"synthetic-ap-{suffix}",
+                "source_type": "accounts_payable_bill",
+                "event_type": "accounts_payable.bill_approved",
+                "currency": "USD",
+                "effective_start": f"{today.year}-01-01",
+                "decision_evidence_digest": digest(f"ap-rule:{suffix}"),
+                "legs": [
+                    {
+                        "component": f"ap_mapping:{ap_mapping['id']}",
+                        "account_id": accounts["expense"]["id"],
+                        "posting_side": "debit",
+                        "description": "Approved synthetic AP expense",
+                    },
+                    {
+                        "component": "accounts_payable_control",
+                        "account_id": accounts["payable"]["id"],
+                        "posting_side": "credit",
+                        "description": "Approved synthetic AP control",
+                    },
+                ],
+            },
+        )
+        object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/source-posting-rules/{ap_posting_rule['id']}/approve",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
         )
         vendor = object_call(
             args.base_url,
@@ -722,6 +761,198 @@ def main() -> int:
             branch_id=branch_id,
             body={"expected_version": ap_submitted["version"]},
         )
+        if not ap_approved.get("approval_event_id"):
+            raise AcceptanceFailure("approved AP bill lacks source-event evidence")
+        ap_report_queries = {"as_of": today.isoformat()}
+        ap_income_query = {
+            "start_date": f"{today.year}-01-01",
+            "end_date": today.isoformat(),
+        }
+        ap_trial_before = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "trial-balance",
+            ap_report_queries,
+        )
+        ap_balance_before = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "balance-sheet",
+            ap_report_queries,
+        )
+        ap_income_before = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "income-statement",
+            ap_income_query,
+        )
+        ap_journal = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/source-postings/prepare",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "source_type": "accounts_payable_bill",
+                "source_id": ap_bill["id"],
+                "source_event_id": ap_approved["approval_event_id"],
+                "period_id": period["id"],
+            },
+        )
+        ap_journal_approved = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/source-postings/approve",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "source_type": "accounts_payable_bill",
+                "source_id": ap_bill["id"],
+                "source_event_id": ap_approved["approval_event_id"],
+                "journal_id": ap_journal["id"],
+                "expected_version": ap_journal["version"],
+                "reason": "Independent synthetic AP posting review",
+            },
+        )
+        ap_journal_posted = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/journals/{ap_journal['id']}/post",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={"expected_version": ap_journal_approved["version"]},
+        )
+        ap_posting_receipt = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/source-postings/finalize",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "source_type": "accounts_payable_bill",
+                "source_id": ap_bill["id"],
+                "source_event_id": ap_approved["approval_event_id"],
+                "journal_id": ap_journal_posted["id"],
+            },
+        )
+        if ap_posting_receipt.get("status") != "posted":
+            raise AcceptanceFailure("AP source posting did not finalize")
+        ap_trial_after = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "trial-balance",
+            ap_report_queries,
+        )
+        ap_balance_after = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "balance-sheet",
+            ap_report_queries,
+        )
+        ap_income_after = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "income-statement",
+            ap_income_query,
+        )
+        ap_ledger = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "general-ledger",
+            {
+                "start_date": f"{today.year}-01-01",
+                "end_date": today.isoformat(),
+                "account_id": str(accounts["expense"]["id"]),
+            },
+        )
+        for financial_report, report_name, expected_reconciliation in (
+            (ap_trial_before, "trial_balance", "reconciled"),
+            (ap_balance_before, "balance_sheet", "reconciled"),
+            (ap_income_before, "income_statement", "not_applicable"),
+            (ap_trial_after, "trial_balance", "reconciled"),
+            (ap_balance_after, "balance_sheet", "reconciled"),
+            (ap_income_after, "income_statement", "not_applicable"),
+            (ap_ledger, "general_ledger", "not_applicable"),
+        ):
+            require_report_scope(
+                financial_report,
+                company_id=company_id,
+                branch_id=branch_id,
+                currency="USD",
+                report_name=report_name,
+                reconciliation=expected_reconciliation,
+            )
+        ap_amount = Decimal("87.40")
+        require_ledger_trace(
+            ap_ledger.get("rows"),
+            journal_id=ap_journal_posted.get("id"),
+            account_id=accounts["expense"]["id"],
+            branch_id=branch_id,
+            source_identity=str(ap_journal_posted["source_identity"]),
+            source_digest=str(ap_journal_posted["source_digest"]),
+            prepared_by_user_id=str(ap_journal["prepared_by_user_id"]),
+            approved_by_user_id=str(ap_journal_approved["approved_by_user_id"]),
+            amount=ap_amount,
+            source_system="acp_enterprise",
+        )
+        ap_variance = {
+            "trial_balance": decimal(ap_trial_after["total_debits"])
+            - decimal(ap_trial_after["total_credits"]),
+            "trial_debit_delta": decimal(ap_trial_after["total_debits"])
+            - decimal(ap_trial_before["total_debits"])
+            - ap_amount,
+            "trial_credit_delta": decimal(ap_trial_after["total_credits"])
+            - decimal(ap_trial_before["total_credits"])
+            - ap_amount,
+            "asset_delta": decimal(ap_balance_after["total_assets"])
+            - decimal(ap_balance_before["total_assets"]),
+            "liability_equity_delta": decimal(
+                ap_balance_after["liabilities_equity_and_current_earnings"]
+            )
+            - decimal(
+                ap_balance_before["liabilities_equity_and_current_earnings"]
+            ),
+            "revenue_delta": decimal(ap_income_after["total_revenue"])
+            - decimal(ap_income_before["total_revenue"]),
+            "expense_delta": decimal(ap_income_after["total_expenses"])
+            - decimal(ap_income_before["total_expenses"])
+            - ap_amount,
+            "net_income_delta": decimal(ap_income_after["net_income"])
+            - decimal(ap_income_before["net_income"])
+            + ap_amount,
+            "general_ledger_debit": decimal(ap_ledger["total_debits"])
+            - ap_amount,
+            "general_ledger_credit": decimal(ap_ledger["total_credits"]),
+            "general_ledger": decimal(ap_ledger["ending_balance"]) - ap_amount,
+        }
+        if any(value != 0 for value in ap_variance.values()):
+            raise AcceptanceFailure("AP source-to-ledger recomputation found variance")
+        ap_checksums = {
+            "trial_balance": report_checksum(ap_trial_after),
+            "balance_sheet": report_checksum(ap_balance_after),
+            "income_statement": report_checksum(ap_income_after),
+            "general_ledger": report_checksum(ap_ledger),
+        }
+        if len(set(ap_checksums.values())) != len(ap_checksums):
+            raise AcceptanceFailure("AP report checksums are not independent")
         ap_readback = list_call(
             args.base_url,
             "GET",
@@ -1770,6 +2001,15 @@ def main() -> int:
                 "disbursement_id": disbursement["id"],
                 "disbursement_application_id": disbursement_application["id"],
                 "ending_open_amount": ap_final["open_amount"],
+                "posting_journal_id": ap_journal_posted["id"],
+                "posting_receipt_id": ap_posting_receipt["id"],
+                "source_event_id": ap_approved["approval_event_id"],
+                "source_to_ledger_tied": True,
+                "zero_unexplained_variance": True,
+                "variance": {
+                    key: str(value) for key, value in ap_variance.items()
+                },
+                "statement_checksums": ap_checksums,
                 "exact_replay_single_authority": True,
                 "contradictory_replay_rejected": True,
                 "disbursement_replay_single_authority": True,

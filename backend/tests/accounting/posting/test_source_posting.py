@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
@@ -104,6 +105,52 @@ def test_resolved_rule_rejects_wrong_company() -> None:
     rule.company_id = uuid4()
 
     with pytest.raises(AccountingConflict, match="outside the fact company"):
+        _posting_rule(rule, legs, fact)
+
+
+def test_account_bound_fact_selects_only_matching_governed_rule_legs() -> None:
+    fact = _fact()
+    selected = {
+        "accounts_receivable_control": uuid4(),
+        "sales_revenue": uuid4(),
+    }
+    fact = replace(
+        fact,
+        schema_version="1.1",
+        components={key: fact.components[key] for key in selected},
+        account_bindings=selected,
+    )
+    rule, legs = _rule_and_legs(fact)
+    legs = tuple(
+        SimpleNamespace(
+            component=leg.component,
+            account_id=selected.get(leg.component, leg.account_id),
+            posting_side=leg.posting_side,
+            description=leg.description,
+        )
+        for leg in legs
+    )
+
+    resolved = _posting_rule(rule, legs, fact)
+
+    assert {leg.component for leg in resolved.legs} == set(selected)
+    assert len(resolved.legs) == 2
+
+
+def test_account_bound_fact_rejects_rule_account_substitution() -> None:
+    fact = _fact()
+    bindings = {
+        component: leg.account_id
+        for component, leg in zip(fact.components, _rule_and_legs(fact)[1])
+    }
+    fact = replace(
+        fact,
+        schema_version="1.1",
+        account_bindings=bindings,
+    )
+    rule, legs = _rule_and_legs(fact)
+
+    with pytest.raises(AccountingConflict, match="account binding"):
         _posting_rule(rule, legs, fact)
 
 

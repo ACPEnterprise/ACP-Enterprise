@@ -68,6 +68,7 @@ class SourcePostingRuleLegCreate(AccountingSchema):
 class SourcePostingRuleCreate(AccountingSchema):
     rule_version: str = Field(min_length=1, max_length=80)
     source_type: Literal[
+        "accounts_payable_bill",
         "invoice",
         "invoice_manual_payment",
         "inventory_material_issue",
@@ -75,6 +76,7 @@ class SourcePostingRuleCreate(AccountingSchema):
         "timekeeping_job_labor",
     ]
     event_type: Literal[
+        "accounts_payable.bill_approved",
         "invoice.issued",
         "invoice.manual_payment_recorded",
         "inventory.material_issued",
@@ -187,6 +189,7 @@ class JournalTransition(AccountingSchema):
 
 class SourcePostingPrepareRequest(AccountingSchema):
     source_type: Literal[
+        "accounts_payable_bill",
         "invoice",
         "invoice_manual_payment",
         "inventory_material_issue",
@@ -200,6 +203,7 @@ class SourcePostingPrepareRequest(AccountingSchema):
 
 class SourcePostingFinalizeRequest(AccountingSchema):
     source_type: Literal[
+        "accounts_payable_bill",
         "invoice",
         "invoice_manual_payment",
         "inventory_material_issue",
@@ -213,6 +217,7 @@ class SourcePostingFinalizeRequest(AccountingSchema):
 
 class SourcePostingApproveRequest(AccountingSchema):
     source_type: Literal[
+        "accounts_payable_bill",
         "invoice",
         "invoice_manual_payment",
         "inventory_material_issue",

@@ -152,6 +152,11 @@ class VendorBill(Base):
             ["ap_vendors.company_id", "ap_vendors.id"],
             ondelete="RESTRICT",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "approval_event_id"],
+            ["business_events.company_id", "business_events.id"],
+            ondelete="RESTRICT",
+        ),
         CheckConstraint(
             "status IN ('draft','submitted','approved','posted','rejected','cancelled','partially_paid','paid','credited','reversed')",
             name="ck_ap_bills_status",
@@ -181,6 +186,9 @@ class VendorBill(Base):
             name="uq_ap_bills_source_identity",
         ),
         UniqueConstraint("company_id", "id", name="uq_ap_bills_company_id"),
+        UniqueConstraint(
+            "approval_event_id", name="uq_ap_bills_approval_event"
+        ),
         Index("ix_ap_bills_aging", "company_id", "vendor_id", "status", "due_date"),
     )
     id: Mapped[UUID] = mapped_column(
@@ -217,6 +225,7 @@ class VendorBill(Base):
         PGUUID(as_uuid=True), nullable=False
     )
     approved_by_user_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
+    approval_event_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     replacement_for_bill_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now

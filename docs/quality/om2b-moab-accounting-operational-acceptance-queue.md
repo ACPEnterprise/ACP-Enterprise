@@ -123,9 +123,27 @@ semantics. Custody times remain in the exact confirmation preview digest.
   source types retain only their existing generic source receipt because they do
   not expose a separate domain posting-receipt seam. Fifty-five focused posting,
   routing and API-boundary tests plus Ruff pass. PostgreSQL-backed source-status
-  readback remains open. Accounts Payable has a receipt seam but still lacks an
-  admitted AP source fact in the source-posting API, so AP-to-GL is explicitly
-  retained as incomplete rather than inferred from subledger workflow tests.
+  readback remains open.
+
+- The AP-to-GL successor admits `accounts_payable_bill` only from a frozen,
+  independently approved bill revision and its exact approval event. Every
+  frozen bill line is reconciled to the approved total and bound to its effective
+  AP mapping; the credit leg is bound to exactly one effective unqualified
+  Accounts Payable control account. An account-bound fact schema includes the
+  revision evidence digest and every resolved account in its canonical digest.
+  The governed company source rule may contain the superset of approved AP
+  mappings, but only fact-referenced legs are selected and any account
+  substitution fails closed. Finalization sends the immutable journal receipt
+  back to AP and transitions the source bill to posted accounting status without
+  releasing payment. Migration `n9v1x3z5b7d9` persists the approval-event link,
+  backfills only unambiguous tenant-and-approver-matched history, and preserves
+  a single Alembic head. The synthetic acceptance harness independently compares
+  Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger
+  before and after the AP posting, requires zero unexplained variance, and ties
+  the exact journal/source/event IDs into its protected receipt. Seventy-one focused
+  source-fact, rule, receipt, API, AP-contract, and harness tests, Ruff, MyPy,
+  compilation, Alembic-head, and diff checks pass. PostgreSQL and authenticated
+  rendered-runtime qualification remain open and are not inferred.
 
 - QBO execution successors `5a5b4433257874f80bfd6d977020719243c425b8`
   through `60b1306bafe1214dea6ebd0932382ca81275ddd1` keep an unresolved

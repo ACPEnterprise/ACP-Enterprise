@@ -101,6 +101,7 @@ class BillItem(APSchema):
     accounting_status: str
     total_amount: Decimal
     open_amount: Decimal
+    approval_event_id: UUID | None
     version: int
 
 

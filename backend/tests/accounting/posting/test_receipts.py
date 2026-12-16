@@ -53,3 +53,28 @@ def test_domain_sink_supports_only_source_domains_with_receipt_seams() -> None:
     assert DomainPostingReceiptSink.supports("accounts_payable_bill")
     assert not DomainPostingReceiptSink.supports("inventory_material_issue")
     assert not DomainPostingReceiptSink.supports("timekeeping_job_labor")
+
+
+@pytest.mark.asyncio
+async def test_ap_bill_receipt_routes_to_accounts_payable_domain() -> None:
+    invoice = SimpleNamespace(record_posting_receipt=AsyncMock())
+    payment = SimpleNamespace(record_posting_receipt=AsyncMock())
+    accounts_payable = SimpleNamespace(record_posting_receipt=AsyncMock())
+    sink = DomainPostingReceiptSink(
+        SimpleNamespace(),
+        invoices=invoice,
+        payments=payment,
+        accounts_payable=accounts_payable,
+    )
+    receipt = _receipt("accounts_payable_bill")
+
+    await sink.deliver(receipt)
+
+    accounts_payable.record_posting_receipt.assert_awaited_once()
+    fact = accounts_payable.record_posting_receipt.await_args.args[1]
+    assert fact.source_type == receipt.source_type
+    assert fact.source_id == receipt.source_id
+    assert fact.source_event_id == receipt.source_event_id
+    assert fact.journal_id == receipt.journal_id
+    invoice.record_posting_receipt.assert_not_awaited()
+    payment.record_posting_receipt.assert_not_awaited()

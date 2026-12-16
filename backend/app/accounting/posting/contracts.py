@@ -1,6 +1,6 @@
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
@@ -35,6 +35,7 @@ class PostingFact:
     currency: str
     components: Mapping[str, Decimal]
     evidence_digest: str
+    account_bindings: Mapping[str, UUID] = field(default_factory=dict)
 
     @property
     def source_identity(self) -> str:
@@ -57,6 +58,11 @@ class PostingFact:
             "source_id": str(self.source_id),
             "source_type": self.source_type,
         }
+        if self.schema_version != "1.0":
+            document["evidence_digest"] = self.evidence_digest
+            document["account_bindings"] = {
+                key: str(value) for key, value in sorted(self.account_bindings.items())
+            }
         return sha256(
             json.dumps(document, separators=(",", ":"), sort_keys=True).encode()
         ).hexdigest()

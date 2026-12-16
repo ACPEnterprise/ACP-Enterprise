@@ -34,6 +34,8 @@ from app.accounting.posting.contracts import (
 from app.accounting.posting.rules import PostingRuleRegistry
 from app.accounting.posting.service import AutomatedPostingService
 from app.accounting.posting.source_facts import (
+    ACCOUNTS_PAYABLE_BILL_EVENT_TYPE,
+    ACCOUNTS_PAYABLE_BILL_SOURCE_TYPE,
     COMMISSION_EVENT_TYPE,
     COMMISSION_SOURCE_TYPE,
     INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
@@ -41,6 +43,7 @@ from app.accounting.posting.source_facts import (
     JOB_LABOR_EVENT_TYPE,
     JOB_LABOR_SOURCE_TYPE,
     MANUAL_PAYMENT_SOURCE_TYPE,
+    derive_accounts_payable_bill_fact,
     derive_commission_fact,
     derive_invoice_issued_fact,
     derive_job_labor_fact,
@@ -57,6 +60,7 @@ from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import AccountingPermission
 
 SOURCE_RULE_PAIRS = {
+    (ACCOUNTS_PAYABLE_BILL_SOURCE_TYPE, ACCOUNTS_PAYABLE_BILL_EVENT_TYPE),
     (INVOICE_SOURCE_TYPE, "invoice.issued"),
     (MANUAL_PAYMENT_SOURCE_TYPE, "invoice.manual_payment_recorded"),
     (INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE, "inventory.material_issued"),
@@ -129,9 +133,28 @@ def _posting_rule(
             "Source posting rule approval evidence is incomplete"
         )
     components = {leg.component for leg in legs}
-    if components != set(fact.components) or len(legs) != len(components):
+    fact_components = set(fact.components)
+    if (
+        len(legs) != len(components)
+        or (
+            fact.account_bindings
+            and (
+                set(fact.account_bindings) != fact_components
+                or not fact_components.issubset(components)
+            )
+        )
+        or (not fact.account_bindings and components != fact_components)
+    ):
         raise AccountingValidation(
             "Approved source posting rule does not map the fact exactly"
+        )
+    selected_legs = tuple(leg for leg in legs if leg.component in fact.components)
+    if any(
+        fact.account_bindings.get(leg.component, leg.account_id) != leg.account_id
+        for leg in selected_legs
+    ):
+        raise AccountingConflict(
+            "Approved source posting rule contradicts a source-owned account binding"
         )
     return PostingRule(
         company_id=rule.company_id,
@@ -148,7 +171,7 @@ def _posting_rule(
                 side=PostingSide(leg.posting_side),
                 description=leg.description,
             )
-            for leg in legs
+            for leg in selected_legs
         ),
     )
 
@@ -365,7 +388,14 @@ class SourcePostingAuthority:
         approver: AuthorizationContext,
         poster: AuthorizationContext,
     ) -> object:
-        if source_type == INVOICE_SOURCE_TYPE:
+        if source_type == ACCOUNTS_PAYABLE_BILL_SOURCE_TYPE:
+            fact = await derive_accounts_payable_bill_fact(
+                session,
+                company_id=preparer.company.id,
+                bill_id=source_id,
+                source_event_id=source_event_id,
+            )
+        elif source_type == INVOICE_SOURCE_TYPE:
             fact = await derive_invoice_issued_fact(
                 session,
                 company_id=preparer.company.id,
@@ -713,6 +743,13 @@ class SourcePostingAuthority:
         source_id: UUID,
         source_event_id: UUID,
     ) -> PostingFact:
+        if source_type == ACCOUNTS_PAYABLE_BILL_SOURCE_TYPE:
+            return await derive_accounts_payable_bill_fact(
+                session,
+                company_id=company_id,
+                bill_id=source_id,
+                source_event_id=source_event_id,
+            )
         if source_type == INVOICE_SOURCE_TYPE:
             return await derive_invoice_issued_fact(
                 session,

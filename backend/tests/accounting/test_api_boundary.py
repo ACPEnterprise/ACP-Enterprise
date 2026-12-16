@@ -17,7 +17,13 @@ from app.accounting.router import (
     router,
     translate,
 )
-from app.accounting.schemas import PeriodTransitionRequest, SourcePostingFinalizeRequest
+from app.accounting.schemas import (
+    PeriodTransitionRequest,
+    SourcePostingApproveRequest,
+    SourcePostingFinalizeRequest,
+    SourcePostingPrepareRequest,
+    SourcePostingRuleCreate,
+)
 from app.platform.permissions.codes import AccountingPermission
 from fastapi import HTTPException
 
@@ -28,6 +34,61 @@ class PermissionContext:
 
     def has_permission(self, permission: str) -> bool:
         return permission in self.permissions
+
+
+def test_ap_bill_is_admitted_across_the_complete_source_posting_contract() -> None:
+    source_id, event_id, period_id, journal_id, account_id = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
+    prepared = SourcePostingPrepareRequest(
+        source_type="accounts_payable_bill",
+        source_id=source_id,
+        source_event_id=event_id,
+        period_id=period_id,
+    )
+    approved = SourcePostingApproveRequest(
+        source_type="accounts_payable_bill",
+        source_id=source_id,
+        source_event_id=event_id,
+        journal_id=journal_id,
+        expected_version=1,
+        reason="Independent synthetic review",
+    )
+    finalized = SourcePostingFinalizeRequest(
+        source_type="accounts_payable_bill",
+        source_id=source_id,
+        source_event_id=event_id,
+        journal_id=journal_id,
+    )
+    rule = SourcePostingRuleCreate(
+        rule_version="ap-v1",
+        source_type="accounts_payable_bill",
+        event_type="accounts_payable.bill_approved",
+        currency="USD",
+        effective_start=date(2026, 1, 1),
+        decision_evidence_digest="a" * 64,
+        legs=(
+            {
+                "component": "ap_mapping:one",
+                "account_id": account_id,
+                "posting_side": "debit",
+                "description": "Expense",
+            },
+            {
+                "component": "accounts_payable_control",
+                "account_id": uuid4(),
+                "posting_side": "credit",
+                "description": "AP control",
+            },
+        ),
+    )
+
+    assert prepared.source_type == approved.source_type == finalized.source_type
+    assert rule.event_type == "accounts_payable.bill_approved"
 
 
 @pytest.mark.parametrize(

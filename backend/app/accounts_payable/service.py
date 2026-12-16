@@ -647,6 +647,7 @@ class AccountsPayableService:
                     "currency": bill.currency,
                 },
             )
+            bill.approval_event_id = event.id
             await session.flush()
             entry.idempotency_key = f"event:{event.id}"
             self._audit(
@@ -1290,7 +1291,7 @@ class AccountsPayableService:
             receipt = APPostingReceipt(**spec.__dict__)
             session.add(receipt)
             await session.flush()
-            if spec.source_type == "bill":
+            if spec.source_type in {"bill", "accounts_payable_bill"}:
                 bill = await self._bill(
                     session, spec.company_id, spec.source_id, lock=True
                 )
