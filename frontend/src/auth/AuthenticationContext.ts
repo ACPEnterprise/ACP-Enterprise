@@ -6,6 +6,7 @@ import type { AccessibleCompany } from "./companyTypes";
 export interface AuthenticationContextValue {
   status: AuthenticationStatus;
   user: AuthenticatedUser | null;
+  sessionId?: string | null;
   activeCompany: AccessibleCompany | null;
   permissionCodes?: readonly string[];
   signIn: (credentials: LoginCredentials) => Promise<void>;

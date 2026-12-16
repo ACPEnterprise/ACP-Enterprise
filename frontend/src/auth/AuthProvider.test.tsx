@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -25,6 +26,7 @@ const company = {
   has_all_branch_access: true,
   branches: [],
 };
+const company2 = { ...company, id: "company-2", code: "SECOND", name: "Second Company", membership_id: "membership-2" };
 
 const result: AuthenticationResult = {
   token_type: "bearer",
@@ -46,7 +48,7 @@ const result: AuthenticationResult = {
 };
 
 function Harness() {
-  const { signIn, signOut, refreshAuthorization, status, user, permissionCodes } = useAuth();
+  const { signIn, signOut, switchCompany, refreshAuthorization, status, user, permissionCodes } = useAuth();
   return (
     <div>
       <span>{status}</span>
@@ -54,9 +56,18 @@ function Harness() {
       <span>{permissionCodes?.join(",")}</span>
       <button type="button" onClick={() => void signIn({ email: "admin@example.com", password: "password" })}>Sign in</button>
       <button type="button" onClick={() => void signOut()}>Sign out</button>
+      <button type="button" onClick={() => void switchCompany?.("company-2")}>Switch company</button>
       <button type="button" onClick={() => void refreshAuthorization()}>Refresh authorization</button>
     </div>
   );
+}
+
+function renderAuth() {
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return {
+    queryClient,
+    ...render(<QueryClientProvider client={queryClient}><AuthProvider><Harness /></AuthProvider></QueryClientProvider>),
+  };
 }
 
 describe("AuthProvider", () => {
@@ -73,7 +84,7 @@ describe("AuthProvider", () => {
   it("restores a session by rotating the session-scoped refresh token", async () => {
     window.sessionStorage.setItem("acp.auth.refresh-token", "stored-refresh-token");
     vi.mocked(authenticationApi.refreshSession).mockResolvedValue(result);
-    render(<AuthProvider><Harness /></AuthProvider>);
+    renderAuth();
     expect(await screen.findByText("Preview Administrator")).toBeInTheDocument();
     expect(authenticationApi.refreshSession).toHaveBeenCalledWith("stored-refresh-token");
     expect(window.sessionStorage.getItem("acp.auth.refresh-token")).toBe("rotated-refresh-token");
@@ -81,7 +92,7 @@ describe("AuthProvider", () => {
 
   it("signs in and keeps credentials out of browser storage", async () => {
     vi.mocked(authenticationApi.login).mockResolvedValue(result);
-    render(<AuthProvider><Harness /></AuthProvider>);
+    renderAuth();
     await screen.findByText("unauthenticated");
     await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(await screen.findByText("Preview Administrator")).toBeInTheDocument();
@@ -90,12 +101,37 @@ describe("AuthProvider", () => {
     expect(window.sessionStorage.getItem("acp.auth.refresh-token")).toBe("rotated-refresh-token");
   });
 
+  it("clears tenant-scoped queries on sign-out", async () => {
+    vi.mocked(authenticationApi.login).mockResolvedValue(result);
+    const { queryClient } = renderAuth();
+    await screen.findByText("unauthenticated");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByText("Preview Administrator");
+    queryClient.setQueryData(["hcp-source-history", "session-1", "company-1"], { marker: "company-1" });
+    await userEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByText("unauthenticated");
+    expect(queryClient.getQueryCache().findAll()).toHaveLength(0);
+  });
+
+  it("clears tenant-scoped queries on direct company switch", async () => {
+    vi.mocked(authenticationApi.login).mockResolvedValue(result);
+    vi.mocked(authorizationApi.listAccessibleCompanies).mockResolvedValue([company, company2]);
+    const { queryClient } = renderAuth();
+    await screen.findByText("unauthenticated");
+    await userEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByText("Preview Administrator");
+    queryClient.setQueryData(["hcp-source-history", "session-1", "company-1"], { marker: "company-1" });
+    await userEvent.click(screen.getByRole("button", { name: "Switch company" }));
+    await waitFor(() => expect(window.sessionStorage.getItem("acp.auth.active-company")).toBe("company-2"));
+    expect(queryClient.getQueryCache().findAll()).toHaveLength(0);
+  });
+
   it("clears authentication after logout", async () => {
     const user = userEvent.setup();
     window.sessionStorage.setItem("acp.auth.refresh-token", "stored-refresh-token");
     vi.mocked(authenticationApi.refreshSession).mockResolvedValue(result);
     vi.mocked(authenticationApi.logout).mockResolvedValue();
-    render(<AuthProvider><Harness /></AuthProvider>);
+    renderAuth();
     await screen.findByText("Preview Administrator");
     await user.click(screen.getByRole("button", { name: "Sign out" }));
     await waitFor(() => expect(screen.getByText("unauthenticated")).toBeInTheDocument());
@@ -105,7 +141,7 @@ describe("AuthProvider", () => {
   it("fails closed when restoration cannot rotate the token", async () => {
     window.sessionStorage.setItem("acp.auth.refresh-token", "expired-refresh-token");
     vi.mocked(authenticationApi.refreshSession).mockRejectedValue(new Error("expired"));
-    render(<AuthProvider><Harness /></AuthProvider>);
+    renderAuth();
     expect(await screen.findByText("unauthenticated")).toBeInTheDocument();
     expect(window.sessionStorage.getItem("acp.auth.refresh-token")).toBeNull();
   });
@@ -118,7 +154,7 @@ describe("AuthProvider", () => {
       .mockResolvedValueOnce({
         permission_codes: ["COMPANY_ROLE_READ", "PLATFORM_FACTORY_CONTROL_READ"],
       });
-    render(<AuthProvider><Harness /></AuthProvider>);
+    renderAuth();
     expect(await screen.findByText("COMPANY_ROLE_READ")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Refresh authorization" }));
     expect(

@@ -5,6 +5,9 @@ import { HistoricalCustomerSearch } from "./HistoricalCustomerSearch";
 
 const searchHook = vi.fn();
 const historyHook = vi.fn();
+const authState = { activeCompany: { id: "company-1", default_branch_id: "branch-1", branches: [] }, sessionId: "session-1" };
+
+vi.mock("../../auth", () => ({ useAuth: () => authState }));
 
 vi.mock("../../hooks/useHcpSourceHistory", () => ({
   useHcpHistoricalCustomerSearch: (query: string) => searchHook(query),
@@ -13,8 +16,32 @@ vi.mock("../../hooks/useHcpSourceHistory", () => ({
 
 describe("HistoricalCustomerSearch", () => {
   beforeEach(() => {
+    authState.activeCompany.id = "company-1";
+    authState.activeCompany.default_branch_id = "branch-1";
+    authState.sessionId = "session-1";
     searchHook.mockReturnValue({ isLoading: false, isError: false, data: undefined });
     historyHook.mockReturnValue({ isLoading: false, isError: false, data: undefined });
+  });
+
+  it("drops a selected source customer synchronously when tenant scope changes", () => {
+    searchHook.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        match_count: 1,
+        limited: false,
+        items: [{ source_customer_id: "hcp-customer-1", display_name: "First tenant", primary_location: "One Main" }],
+      },
+    });
+    const view = render(<HistoricalCustomerSearch query="First" />);
+    fireEvent.click(screen.getByRole("button", { name: /First tenant/ }));
+    expect(historyHook).toHaveBeenLastCalledWith("hcp-customer-1");
+
+    authState.activeCompany.id = "company-2";
+    authState.activeCompany.default_branch_id = "branch-2";
+    view.rerender(<HistoricalCustomerSearch query="First" />);
+
+    expect(historyHook).toHaveBeenLastCalledWith(null);
   });
 
   it("searches independently and explains older history in operator language", () => {
