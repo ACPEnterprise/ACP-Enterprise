@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Final
@@ -372,6 +373,54 @@ def _appointment_rows(
         declared_status: int,
         files_by_digest: Mapping[str, Path],
     ) -> tuple[bool, str | None, str | None, int]:
+        def parsed_timestamp(value: object) -> datetime | None:
+            if not isinstance(value, str) or not value.strip():
+                return None
+            try:
+                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+            return parsed if parsed.tzinfo is not None else None
+
+        def verified_stage(
+            *,
+            digest: object,
+            status: object,
+            artifact_timestamp: object,
+        ) -> tuple[bool, str | None, str | None, datetime | None]:
+            if (
+                not isinstance(digest, str)
+                or len(digest) != 64
+                or not isinstance(status, int)
+            ):
+                return False, digest if isinstance(digest, str) else None, None, None
+            selected = files_by_digest.get(digest)
+            if selected is None:
+                return False, digest, None, None
+            envelope = json.loads(selected.read_bytes())
+            if not isinstance(envelope, Mapping):
+                return False, digest, None, None
+            envelope_job_id = envelope.get("native_job_id") or envelope.get("job_id")
+            envelope_status = envelope.get("http_status")
+            envelope_timestamp = envelope.get("request_timestamp") or envelope.get(
+                "requested_at"
+            )
+            artifact_parsed = parsed_timestamp(artifact_timestamp)
+            envelope_parsed = parsed_timestamp(envelope_timestamp)
+            valid = (
+                envelope_job_id == job_id
+                and envelope_status == status
+                and artifact_parsed is not None
+                and envelope_parsed is not None
+                and artifact_parsed == envelope_parsed
+            )
+            return (
+                valid,
+                digest,
+                artifact_timestamp if isinstance(artifact_timestamp, str) else None,
+                artifact_parsed,
+            )
+
         retry_attempted = artifact.get("retry_attempted")
         retry_fields_present = any(
             artifact.get(field) is not None
@@ -384,46 +433,42 @@ def _appointment_rows(
         )
         if retry_attempted is False and retry_fields_present:
             return False, None, None, declared_status
-        effective_status = (
-            artifact.get("effective_retry_http_status")
-            or artifact.get("retry_http_status")
-            or declared_status
+        retry_evidence = retry_attempted is True or retry_fields_present
+        original_timestamp = artifact.get("request_timestamp") or artifact.get(
+            "requested_at"
         )
-        if not isinstance(effective_status, int):
-            return False, None, None, declared_status
-        digest = (
-            artifact.get("effective_retry_sha256")
-            or artifact.get("retry_response_sha256")
-            or artifact.get("response_sha256")
-            or artifact.get("sha256")
+        original_valid, original_digest, original_time, original_parsed = verified_stage(
+            digest=artifact.get("response_sha256") or artifact.get("sha256"),
+            status=declared_status,
+            artifact_timestamp=original_timestamp,
         )
-        if not isinstance(digest, str) or len(digest) != 64:
-            return False, None, None, effective_status
-        selected = files_by_digest.get(digest)
-        if selected is None:
-            return False, digest, None, effective_status
-        envelope = json.loads(selected.read_bytes())
-        if not isinstance(envelope, Mapping):
-            return False, digest, None, effective_status
-        envelope_job_id = envelope.get("native_job_id") or envelope.get("job_id")
-        envelope_status = envelope.get("http_status")
-        request_timestamp = (
-            artifact.get("request_timestamp")
-            or artifact.get("requested_at")
-            or envelope.get("request_timestamp")
-            or envelope.get("requested_at")
+        if not retry_evidence:
+            return original_valid, original_digest, original_time, declared_status
+
+        effective_status = artifact.get("effective_retry_http_status") or artifact.get(
+            "retry_http_status"
+        )
+        retry_timestamp = artifact.get("effective_retry_request_timestamp") or artifact.get(
+            "retry_request_timestamp"
+        ) or artifact.get("retry_requested_at")
+        retry_valid, retry_digest, retry_time, retry_parsed = verified_stage(
+            digest=artifact.get("effective_retry_sha256")
+            or artifact.get("retry_response_sha256"),
+            status=effective_status,
+            artifact_timestamp=retry_timestamp,
         )
         valid = (
-            envelope_job_id == job_id
-            and envelope_status == effective_status
-            and isinstance(request_timestamp, str)
-            and bool(request_timestamp.strip())
+            original_valid
+            and retry_valid
+            and original_parsed is not None
+            and retry_parsed is not None
+            and retry_parsed >= original_parsed
         )
         return (
             valid,
-            digest,
-            request_timestamp if isinstance(request_timestamp, str) else None,
-            effective_status,
+            retry_digest,
+            retry_time,
+            effective_status if isinstance(effective_status, int) else declared_status,
         )
     relationship_path = root / "relationship-appointments-manifest.json"
     package_path = root / "acquisition-package-manifest.json"

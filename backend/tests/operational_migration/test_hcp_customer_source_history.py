@@ -544,7 +544,11 @@ def test_relationship_appointment_manifest_binds_retry_bytes_to_job(tmp_path: Pa
     [
         (
             {"http_status": 400, "requested_at": "2026-08-31T12:00:00Z"},
-            {"native_job_id": "job-1", "http_status": 400},
+            {
+                "native_job_id": "job-1",
+                "http_status": 400,
+                "requested_at": "2026-08-31T12:00:00Z",
+            },
             "response_sha256",
             "RETRIEVAL_FAILED",
         ),
@@ -554,20 +558,33 @@ def test_relationship_appointment_manifest_binds_retry_bytes_to_job(tmp_path: Pa
                 "retry_attempted": True,
                 "retry_http_status": 400,
                 "requested_at": "2026-08-31T12:00:00Z",
+                "retry_requested_at": "2026-08-31T12:01:00Z",
             },
-            {"native_job_id": "job-1", "http_status": 400},
+            {
+                "native_job_id": "job-1",
+                "http_status": 400,
+                "requested_at": "2026-08-31T12:01:00Z",
+            },
             "retry_response_sha256",
             "RETRY_EXHAUSTED",
         ),
         (
             {"http_status": 400, "requested_at": "2026-08-31T12:00:00Z"},
-            {"native_job_id": "job-other", "http_status": 400},
+            {
+                "native_job_id": "job-other",
+                "http_status": 400,
+                "requested_at": "2026-08-31T12:00:00Z",
+            },
             "response_sha256",
             "HELD_INVALID_EVIDENCE",
         ),
         (
             {"http_status": 400, "requested_at": "2026-08-31T12:00:00Z"},
-            {"native_job_id": "job-1", "http_status": 200},
+            {
+                "native_job_id": "job-1",
+                "http_status": 200,
+                "requested_at": "2026-08-31T12:00:00Z",
+            },
             "response_sha256",
             "HELD_INVALID_EVIDENCE",
         ),
@@ -578,7 +595,11 @@ def test_relationship_appointment_manifest_binds_retry_bytes_to_job(tmp_path: Pa
                 "retry_http_status": 400,
                 "requested_at": "2026-08-31T12:00:00Z",
             },
-            {"native_job_id": "job-1", "http_status": 400},
+            {
+                "native_job_id": "job-1",
+                "http_status": 400,
+                "requested_at": "2026-08-31T12:00:00Z",
+            },
             "retry_response_sha256",
             "HELD_INVALID_EVIDENCE",
         ),
@@ -590,7 +611,31 @@ def test_relationship_appointment_manifest_binds_retry_bytes_to_job(tmp_path: Pa
         ),
         (
             {"http_status": 400},
-            {"native_job_id": "job-1", "http_status": 400},
+            {
+                "native_job_id": "job-1",
+                "http_status": 400,
+                "requested_at": "2026-08-31T12:00:00Z",
+            },
+            "response_sha256",
+            "HELD_INVALID_EVIDENCE",
+        ),
+        (
+            {"http_status": 400, "requested_at": "2026-08-31T12:00:00Z"},
+            {
+                "native_job_id": "job-1",
+                "http_status": 400,
+                "requested_at": "2026-08-31T12:02:00Z",
+            },
+            "response_sha256",
+            "HELD_INVALID_EVIDENCE",
+        ),
+        (
+            {"http_status": 400, "requested_at": "not-a-timestamp"},
+            {
+                "native_job_id": "job-1",
+                "http_status": 400,
+                "requested_at": "not-a-timestamp",
+            },
             "response_sha256",
             "HELD_INVALID_EVIDENCE",
         ),
@@ -610,6 +655,20 @@ def test_preserves_failed_appointment_retrieval_disposition(
         failure = folder / "failure.json"
         failure.write_text(json.dumps(envelope))
         artifact[digest_field] = hashlib.sha256(failure.read_bytes()).hexdigest()
+        if artifact.get("retry_attempted") is True:
+            original = folder / "original.json"
+            original.write_text(
+                json.dumps(
+                    {
+                        "native_job_id": "job-1",
+                        "http_status": artifact["http_status"],
+                        "requested_at": artifact["requested_at"],
+                    }
+                )
+            )
+            artifact["response_sha256"] = hashlib.sha256(
+                original.read_bytes()
+            ).hexdigest()
     relationship_path = root / "relationship-appointments-manifest.json"
     relationship_path.write_text(
         json.dumps(
@@ -635,9 +694,70 @@ def test_preserves_failed_appointment_retrieval_disposition(
 
     assert retrieval["disposition"] == expected
     if expected in {"RETRIEVAL_FAILED", "RETRY_EXHAUSTED"}:
-        assert retrieval["request_timestamp"] == "2026-08-31T12:00:00Z"
+        assert retrieval["request_timestamp"] == (
+            artifact.get("retry_requested_at") or "2026-08-31T12:00:00Z"
+        )
     if digest_field is None:
         assert retrieval["response_sha256"] is None
+
+
+@pytest.mark.parametrize(
+    ("original_job_id", "original_status"),
+    [(None, 400), ("job-other", 400), ("job-1", 200)],
+)
+def test_retry_requires_matching_original_failure_envelope(
+    tmp_path: Path, original_job_id: str | None, original_status: int
+) -> None:
+    root = _source(tmp_path)
+    folder = root / "raw" / "job-appointments-retry"
+    folder.mkdir(parents=True)
+    retry = folder / "retry.json"
+    retry.write_text(
+        json.dumps(
+            {
+                "native_job_id": "job-1",
+                "http_status": 400,
+                "requested_at": "2026-08-31T12:01:00Z",
+            }
+        )
+    )
+    artifact: dict[str, object] = {
+        "http_status": 400,
+        "retry_attempted": True,
+        "retry_http_status": 400,
+        "requested_at": "2026-08-31T12:00:00Z",
+        "retry_requested_at": "2026-08-31T12:01:00Z",
+        "retry_response_sha256": hashlib.sha256(retry.read_bytes()).hexdigest(),
+        "job_identity_sha256": hashlib.sha256(b"job-1").hexdigest(),
+    }
+    if original_job_id is not None:
+        original = folder / "original.json"
+        original.write_text(
+            json.dumps(
+                {
+                    "native_job_id": original_job_id,
+                    "http_status": original_status,
+                    "requested_at": "2026-08-31T12:00:00Z",
+                }
+            )
+        )
+        artifact["response_sha256"] = hashlib.sha256(
+            original.read_bytes()
+        ).hexdigest()
+    relationship_path = root / "relationship-appointments-manifest.json"
+    relationship_path.write_text(json.dumps({"artifacts": [artifact]}))
+    package_path = root / "acquisition-package-manifest.json"
+    package = json.loads(package_path.read_text())
+    package["appointments_manifest_sha256"] = hashlib.sha256(
+        relationship_path.read_bytes()
+    ).hexdigest()
+    package_path.write_text(json.dumps(package))
+
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+
+    assert result["jobs"][0]["appointment_retrieval"]["disposition"] == (
+        "HELD_INVALID_EVIDENCE"
+    )
 
 
 def test_distinguishes_empty_success_from_not_requested(tmp_path: Path) -> None:
@@ -724,7 +844,13 @@ def test_current_manifest_failure_digest_is_held_as_retrieval_evidence(
     direct.mkdir(parents=True)
     failure = direct / "job-job-1.json"
     failure.write_text(
-        json.dumps({"native_job_id": "job-1", "http_status": 400})
+        json.dumps(
+            {
+                "native_job_id": "job-1",
+                "http_status": 400,
+                "requested_at": "2026-10-03T12:00:00Z",
+            }
+        )
     )
     current = root / "current-source-manifest.json"
     manifest = json.loads(current.read_text())
