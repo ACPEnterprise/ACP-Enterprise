@@ -152,14 +152,123 @@ class ControlProbeResult:
 @dataclass(frozen=True)
 class EmployeeReconciliation:
     employee_evidence_id: str
+    compensation_basis: str
+    regular_pay: str
+    overtime_pay: str
+    salary_pay: str
+    commission_pay: str
+    other_earnings: str
     gross: str
+    employee_withholding: str
+    employee_payroll_taxes: str
+    employee_deductions: str
+    employer_taxes: str
     net: str
+    prior_ytd_gross: str
+    prior_ytd_net: str
+    prior_ytd_employee_taxes: str
+    prior_ytd_deductions: str
+    prior_ytd_employer_taxes: str
+    current_ytd_gross: str
+    current_ytd_net: str
+    current_ytd_employee_taxes: str
+    current_ytd_deductions: str
+    current_ytd_employer_taxes: str
     variance: str
 
     def projection(self) -> dict[str, str]:
         _uuid(self.employee_evidence_id, "employee evidence identity")
+        if self.compensation_basis not in {
+            "hourly",
+            "salaried",
+            "commission",
+            "mixed",
+        }:
+            raise ExecutionFailure("employee compensation basis is unsupported")
+        earnings = {
+            "regular_pay": _money(self.regular_pay, "regular pay"),
+            "overtime_pay": _money(self.overtime_pay, "overtime pay"),
+            "salary_pay": _money(self.salary_pay, "salary pay"),
+            "commission_pay": _money(self.commission_pay, "commission pay"),
+            "other_earnings": _money(self.other_earnings, "other earnings"),
+        }
         gross = _money(self.gross, "employee gross")
+        employee_withholding = _money(
+            self.employee_withholding, "employee withholding"
+        )
+        employee_payroll_taxes = _money(
+            self.employee_payroll_taxes, "employee payroll taxes"
+        )
+        employee_deductions = _money(
+            self.employee_deductions, "employee deductions"
+        )
+        employer_taxes = _money(self.employer_taxes, "employer taxes")
         net = _money(self.net, "employee net")
+        if sum(earnings.values(), Decimal(0)) != gross:
+            raise ExecutionFailure("employee earnings do not tie to gross")
+        if self.compensation_basis == "hourly" and (
+            earnings["regular_pay"] <= 0
+            or earnings["overtime_pay"] <= 0
+            or earnings["salary_pay"] != 0
+        ):
+            raise ExecutionFailure("hourly/overtime evidence is incomplete")
+        if self.compensation_basis == "salaried" and (
+            earnings["salary_pay"] <= 0 or earnings["regular_pay"] != 0
+        ):
+            raise ExecutionFailure("salary evidence is incomplete")
+        if self.compensation_basis == "commission" and (
+            earnings["commission_pay"] <= 0
+            or gross != earnings["commission_pay"]
+        ):
+            raise ExecutionFailure("commission evidence is incomplete")
+        if self.compensation_basis == "mixed" and sum(
+            value > 0 for value in earnings.values()
+        ) < 2:
+            raise ExecutionFailure("mixed compensation evidence is incomplete")
+        if (
+            gross
+            - employee_withholding
+            - employee_payroll_taxes
+            - employee_deductions
+            != net
+        ):
+            raise ExecutionFailure("employee gross-to-net does not tie")
+        prior_ytd = {
+            "gross": _money(self.prior_ytd_gross, "prior YTD gross"),
+            "net": _money(self.prior_ytd_net, "prior YTD net"),
+            "employee_taxes": _money(
+                self.prior_ytd_employee_taxes, "prior YTD employee taxes"
+            ),
+            "deductions": _money(self.prior_ytd_deductions, "prior YTD deductions"),
+            "employer_taxes": _money(
+                self.prior_ytd_employer_taxes, "prior YTD employer taxes"
+            ),
+        }
+        current_ytd = {
+            "gross": _money(self.current_ytd_gross, "current YTD gross"),
+            "net": _money(self.current_ytd_net, "current YTD net"),
+            "employee_taxes": _money(
+                self.current_ytd_employee_taxes, "current YTD employee taxes"
+            ),
+            "deductions": _money(
+                self.current_ytd_deductions, "current YTD deductions"
+            ),
+            "employer_taxes": _money(
+                self.current_ytd_employer_taxes, "current YTD employer taxes"
+            ),
+        }
+        expected_movements = {
+            "gross": gross,
+            "net": net,
+            "employee_taxes": employee_withholding + employee_payroll_taxes,
+            "deductions": employee_deductions,
+            "employer_taxes": employer_taxes,
+        }
+        if any(
+            current_ytd[key] - prior_ytd[key] != movement
+            for key, movement in expected_movements.items()
+        ):
+            raise ExecutionFailure("employee YTD movement does not tie")
         try:
             variance = Decimal(self.variance)
         except Exception as error:
@@ -170,8 +279,16 @@ class EmployeeReconciliation:
             raise ExecutionFailure("employee reconciliation variance is not zero")
         return {
             "employee_evidence_id": self.employee_evidence_id,
+            "compensation_basis": self.compensation_basis,
+            **{key: str(value) for key, value in earnings.items()},
             "gross": str(gross),
+            "employee_withholding": str(employee_withholding),
+            "employee_payroll_taxes": str(employee_payroll_taxes),
+            "employee_deductions": str(employee_deductions),
+            "employer_taxes": str(employer_taxes),
             "net": str(net),
+            **{f"prior_ytd_{key}": str(value) for key, value in prior_ytd.items()},
+            **{f"current_ytd_{key}": str(value) for key, value in current_ytd.items()},
             "variance": str(variance),
         }
 
@@ -217,13 +334,33 @@ class AccountingProbeResult:
             raise ExecutionFailure("accounting probe has duplicate employee rows")
         company_gross = _money(self.company_gross, "company gross")
         company_net = _money(self.company_net, "company net")
+        employee_taxes = sum(
+            (
+                Decimal(item["employee_withholding"])
+                + Decimal(item["employee_payroll_taxes"])
+                for item in employees
+            ),
+            Decimal(0),
+        )
+        employee_deductions = sum(
+            (Decimal(item["employee_deductions"]) for item in employees), Decimal(0)
+        )
+        employer_taxes = sum(
+            (Decimal(item["employer_taxes"]) for item in employees), Decimal(0)
+        )
         try:
             variance = Decimal(self.accounting_variance)
         except Exception as error:
             raise ExecutionFailure("accounting variance is invalid") from error
         debits = _money(self.total_debits, "accounting debits")
         credits = _money(self.total_credits, "accounting credits")
-        if variance != 0 or debits != credits:
+        if (
+            variance != 0
+            or debits != credits
+            or debits != company_gross + employer_taxes
+            or credits
+            != company_net + employee_taxes + employee_deductions + employer_taxes
+        ):
             raise ExecutionFailure("accounting probe is not zero-variance balanced")
         if (
             sum((Decimal(item["gross"]) for item in employees), Decimal(0))
@@ -238,6 +375,9 @@ class AccountingProbeResult:
             "cutoff_at": observed_cutoff.isoformat(),
             "payroll_gross": str(company_gross),
             "payroll_net": str(company_net),
+            "employee_taxes": str(employee_taxes),
+            "employee_deductions": str(employee_deductions),
+            "employer_taxes": str(employer_taxes),
             "total_debits": str(debits),
             "total_credits": str(credits),
             "source_projection_digest": self.source_evidence_digest,
@@ -249,9 +389,48 @@ class AccountingProbeResult:
             "employees": employees,
             "company_gross": str(company_gross),
             "company_net": str(company_net),
+            "employee_taxes": str(employee_taxes),
+            "employee_deductions": str(employee_deductions),
+            "employer_taxes": str(employer_taxes),
             "accounting_variance": str(variance),
             "accounting_source_receipt": source_receipt,
         }
+
+
+@dataclass(frozen=True)
+class HistoricalEmployeeReconciliation:
+    employee_evidence_id: str
+    source_gross_ytd: str
+    native_gross_ytd: str
+    source_net_ytd: str
+    native_net_ytd: str
+    source_employee_taxes_ytd: str
+    native_employee_taxes_ytd: str
+    source_deductions_ytd: str
+    native_deductions_ytd: str
+    source_employer_taxes_ytd: str
+    native_employer_taxes_ytd: str
+
+    def projection(self) -> dict[str, str]:
+        _uuid(self.employee_evidence_id, "historical employee evidence identity")
+        result = {"employee_evidence_id": self.employee_evidence_id}
+        for field in (
+            "gross_ytd",
+            "net_ytd",
+            "employee_taxes_ytd",
+            "deductions_ytd",
+            "employer_taxes_ytd",
+        ):
+            source = _money(getattr(self, f"source_{field}"), f"source {field}")
+            native = _money(getattr(self, f"native_{field}"), f"native {field}")
+            if source != native:
+                raise ExecutionFailure(
+                    "historical employee source/native totals do not tie"
+                )
+            result[f"source_{field}"] = str(source)
+            result[f"native_{field}"] = str(native)
+        result["variance"] = "0"
+        return result
 
 
 @dataclass(frozen=True)
@@ -261,6 +440,7 @@ class HistoricalProbeResult:
     source_baseline_digest: str
     native_register_digest: str
     source_record_count: int
+    employees: tuple[HistoricalEmployeeReconciliation, ...]
     aggregate_gross: str
     aggregate_net: str
     variance: str
@@ -277,14 +457,29 @@ class HistoricalProbeResult:
             raise ExecutionFailure("historical variance is invalid") from error
         if self.source_record_count < 0 or not variance.is_finite() or variance != 0:
             raise ExecutionFailure("historical reconciliation is not zero variance")
+        employees = [item.projection() for item in self.employees]
+        if not employees or len(employees) != self.source_record_count:
+            raise ExecutionFailure("historical employee reconciliation is incomplete")
+        employee_ids = [item["employee_evidence_id"] for item in employees]
+        if len(set(employee_ids)) != len(employee_ids):
+            raise ExecutionFailure("historical reconciliation has duplicate employees")
+        aggregate_gross = _money(self.aggregate_gross, "historical gross")
+        aggregate_net = _money(self.aggregate_net, "historical net")
+        if sum(
+            (Decimal(item["native_gross_ytd"]) for item in employees), Decimal(0)
+        ) != aggregate_gross or sum(
+            (Decimal(item["native_net_ytd"]) for item in employees), Decimal(0)
+        ) != aggregate_net:
+            raise ExecutionFailure("historical employee aggregates do not tie")
         return {
             "run_id": self.run_id,
             "cycle": self.cycle,
             "source_baseline_digest": self.source_baseline_digest,
             "native_register_digest": self.native_register_digest,
             "source_record_count": self.source_record_count,
-            "aggregate_gross": str(_money(self.aggregate_gross, "historical gross")),
-            "aggregate_net": str(_money(self.aggregate_net, "historical net")),
+            "employees": employees,
+            "aggregate_gross": str(aggregate_gross),
+            "aggregate_net": str(aggregate_net),
             "variance": str(variance),
         }
 
@@ -809,6 +1004,9 @@ async def execute_cycle(
         "employees": employee_rows,
         "company_gross": accounting.get("company_gross"),
         "company_net": accounting.get("company_net"),
+        "employee_taxes": accounting.get("employee_taxes"),
+        "employee_deductions": accounting.get("employee_deductions"),
+        "employer_taxes": accounting.get("employer_taxes"),
         "accounting_variance": accounting.get("accounting_variance"),
         "accounting_source_receipt": source_receipt,
     }
@@ -868,4 +1066,31 @@ async def execute_six_cycles(
         "cycles": cycles,
     }
     reject_secret_material(campaign)
+    return campaign
+
+
+async def execute_six_cycles_to_evidence(
+    *,
+    candidate_sha: str,
+    plans: Sequence[CyclePlan],
+    actors: PayrollActors,
+    probe: QualificationProbe,
+    evidence_path: Path,
+    clock: Clock = lambda: datetime.now(timezone.utc),
+) -> dict[str, Any]:
+    """Run one bounded campaign and persist only complete unsigned evidence.
+
+    Stale evidence is invalidated before any runtime request. The caller owns
+    authenticated clients and probe custody; this seam never reads or persists
+    their credentials.
+    """
+    evidence_path.unlink(missing_ok=True)
+    campaign = await execute_six_cycles(
+        candidate_sha=candidate_sha,
+        plans=plans,
+        actors=actors,
+        probe=probe,
+        clock=clock,
+    )
+    write_raw_evidence(evidence_path, campaign)
     return campaign
