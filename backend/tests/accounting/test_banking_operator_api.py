@@ -721,7 +721,7 @@ async def test_reconciliation_preview_requires_complete_statement_membership(
         request=BankReconciliationPreviewRequest(
             statement_identity="statement",
             period_start=date(2026, 10, 1),
-            period_end=date(2026, 10, 31),
+            period_end=date(2026, 10, 1),
             ending_balance=Decimal("100.00"),
             cleared_transaction_ids=selected,
         ),
@@ -731,6 +731,82 @@ async def test_reconciliation_preview_requires_complete_statement_membership(
     assert (
         "STATEMENT_MEMBERSHIP_INCOMPLETE" in result.blocker_reasons
     ) is not include_net_zero_pair
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("malformed_binding", [False, True])
+async def test_reconciliation_preview_holds_narrow_period_and_malformed_binding(
+    malformed_binding: bool,
+) -> None:
+    company_id, account_id = uuid4(), uuid4()
+    prefix = statement_binding_prefix("statement")
+    transactions = tuple(
+        SimpleNamespace(
+            id=uuid4(),
+            currency="USD",
+            amount=Decimal("25.00"),
+            direction="inflow",
+            group_key=(
+                f"{prefix}truncated"
+                if malformed_binding and offset == 2
+                else f"{prefix}{'1' * 64}"
+            ),
+            source_digest=str(offset + 1) * 64,
+            state="posted",
+            posted_date=date(2026, 1, 1 + offset),
+        )
+        for offset in range(3)
+    )
+    selected = tuple(
+        row.id
+        for row in transactions
+        if not (malformed_binding and row.group_key.endswith("truncated"))
+    )
+    account = SimpleNamespace(
+        id=account_id,
+        currency="USD",
+        ledger_account_id=uuid4(),
+        opening_balance=Decimal(0),
+        opening_balance_provenance={"currency": "USD"},
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(side_effect=[account, None]),
+        scalars=AsyncMock(return_value=Rows(list(transactions))),
+        execute=AsyncMock(
+            side_effect=[
+                Rows(
+                    [
+                        (
+                            SimpleNamespace(currency="USD"),
+                            SimpleNamespace(debit=Decimal("75.00"), credit=Decimal(0)),
+                        )
+                    ]
+                ),
+                Rows([]),
+            ]
+        ),
+    )
+
+    result = await BankingOperatorService().reconciliation_preview(
+        session,  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=BankReconciliationPreviewRequest(
+            statement_identity="statement",
+            period_start=date(2026, 1, 1),
+            period_end=date(2026, 1, 1),
+            ending_balance=Decimal("75.00"),
+            cleared_transaction_ids=selected,
+        ),
+    )
+
+    assert not result.can_close
+    expected = (
+        "STATEMENT_BINDING_INVALID"
+        if malformed_binding
+        else "STATEMENT_PERIOD_MISMATCH"
+    )
+    assert expected in result.blocker_reasons
 
 
 @pytest.mark.asyncio

@@ -156,6 +156,20 @@ def governed_statement_transactions(
     )
 
 
+def malformed_statement_transactions(
+    transactions: tuple[BankTransaction, ...], statement_identity: str
+) -> tuple[BankTransaction, ...]:
+    prefix = statement_binding_prefix(statement_identity)
+    valid = re.compile(rf"{re.escape(prefix)}[0-9a-f]{{64}}")
+    return tuple(
+        row
+        for row in transactions
+        if isinstance(getattr(row, "group_key", None), str)
+        and row.group_key.startswith(prefix)
+        and valid.fullmatch(row.group_key) is None
+    )
+
+
 def _canonical_outstanding_items(
     outstanding_total: Decimal, items: list[dict[str, object]]
 ) -> list[dict[str, object]]:
@@ -763,7 +777,6 @@ class BankAuthorityService:
                         BankTransaction.company_id == context.company.id,
                         BankTransaction.bank_account_id == bank_account_id,
                         BankTransaction.state == "posted",
-                        BankTransaction.posted_date.between(period_start, period_end),
                     )
                 )
             ).all()
@@ -771,6 +784,9 @@ class BankAuthorityService:
         selected_ids = set(cleared_transaction_ids)
         selected = tuple(row for row in scoped_transactions if row.id in selected_ids)
         governed = governed_statement_transactions(
+            scoped_transactions, statement_identity
+        )
+        malformed = malformed_statement_transactions(
             scoped_transactions, statement_identity
         )
         if len(cleared_transaction_ids) != len(set(cleared_transaction_ids)):
@@ -809,9 +825,21 @@ class BankAuthorityService:
             raise AccountingValidation(
                 "Reconciliation transactions are not bound to authoritative statement evidence"
             )
+        if malformed:
+            raise AccountingValidation(
+                "Statement evidence contains a malformed persisted binding"
+            )
         if {row.id for row in selected} != {row.id for row in governed}:
             raise AccountingConflict(
                 "Cleared transactions must include the complete governed statement membership"
+            )
+        authoritative_period = (
+            min(row.posted_date for row in governed),
+            max(row.posted_date for row in governed),
+        )
+        if authoritative_period != (period_start, period_end):
+            raise AccountingConflict(
+                "Requested period must equal the persisted governed statement period"
             )
         journal_rows = tuple(
             (

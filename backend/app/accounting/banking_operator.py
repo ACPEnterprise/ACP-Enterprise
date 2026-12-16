@@ -26,6 +26,7 @@ from app.accounting.banking import (
     NormalizedBankEvidence,
     bank_authority_service,
     governed_statement_transactions,
+    malformed_statement_transactions,
     normalize_evidence,
     statement_binding_prefix,
 )
@@ -692,9 +693,6 @@ class BankingOperatorService:
                         BankTransaction.company_id == company_id,
                         BankTransaction.bank_account_id == account_id,
                         BankTransaction.state == "posted",
-                        BankTransaction.posted_date.between(
-                            request.period_start, request.period_end
-                        ),
                     )
                 )
             ).all()
@@ -702,6 +700,9 @@ class BankingOperatorService:
         selected_ids = set(request.cleared_transaction_ids)
         selected = tuple(row for row in scoped_transactions if row.id in selected_ids)
         governed = governed_statement_transactions(
+            scoped_transactions, request.statement_identity
+        )
+        malformed = malformed_statement_transactions(
             scoped_transactions, request.statement_identity
         )
         cleared = sum(
@@ -729,6 +730,13 @@ class BankingOperatorService:
         )
         if {row.id for row in selected} != {row.id for row in governed}:
             blockers.append("STATEMENT_MEMBERSHIP_INCOMPLETE")
+        if malformed:
+            blockers.append("STATEMENT_BINDING_INVALID")
+        if governed and (
+            request.period_start != min(row.posted_date for row in governed)
+            or request.period_end != max(row.posted_date for row in governed)
+        ):
+            blockers.append("STATEMENT_PERIOD_MISMATCH")
         unresolved = sum(
             1
             for row in await self.review_queue(
