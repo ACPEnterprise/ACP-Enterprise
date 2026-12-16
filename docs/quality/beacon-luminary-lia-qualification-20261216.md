@@ -41,12 +41,17 @@ interpretation authority; LIA remains composition/navigation-only.
 Passed:
 
 - focused web LIA tests: `3 files, 22 tests`;
+- broader owner-intelligence web suite: `9 files, 77 tests` covering Beacon,
+  Command Center, Luminary, Business Economics, LIA, and spoken delivery;
 - changed-file ESLint for LIA route and voice-intent files;
 - Vite production build (`2745 modules transformed`);
 - Python compilation for `backend/app` and `backend/tests`;
 - `git diff --check`;
 - focused server contract regression added for authorized and unauthorized
   navigation.
+
+The broader suite was run against the code at parent `bad04bf92c2beed9618ecab65725ac67f7d12e14`; the final
+head adds documentation only.
 
 Not run or not passed:
 
