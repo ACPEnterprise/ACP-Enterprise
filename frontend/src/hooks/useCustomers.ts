@@ -25,9 +25,13 @@ import { useAuth } from "../auth";
 import type { CustomerSearchCriteria } from "../types/customers";
 
 export function useCustomerList(search: string, limit: number, offset: number) {
+  const normalizedSearch = search.trim();
   return useQuery({
-    queryKey: ["customers", search, limit, offset],
-    queryFn: () => listCustomers(search, limit, offset),
+    queryKey: ["customers", normalizedSearch, limit, offset],
+    queryFn: () => listCustomers(normalizedSearch, limit, offset),
+    // The customer picker is search-driven. Avoid issuing an empty query that
+    // the API intentionally rejects with a min-length validation error.
+    enabled: normalizedSearch.length > 0,
   });
 }
 export function useCustomerSearch(
