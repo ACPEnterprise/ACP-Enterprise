@@ -118,9 +118,13 @@ def _validate_declared_page_counts(
         raise HcpCustomerSourceHistoryError("source_page_count_mismatch")
 
 
-def _validate_collection_pages(root: Path, package: Mapping[str, Any]) -> None:
+def _validate_collection_pages(
+    root: Path, package: Mapping[str, Any], *, require_seal: bool
+) -> None:
     expected_collection = package.get("collection_manifest_sha256")
     if expected_collection is None:
+        if require_seal:
+            raise HcpCustomerSourceHistoryError("source_page_manifest_missing")
         return
     collection_path = root / "collection-manifest.json"
     if (
@@ -189,13 +193,13 @@ def _validate_current_pages(root: Path, manifest: Mapping[str, Any]) -> None:
         _validate_declared_page_counts(declaration, family=family, pages=pages)
 
 
-def _validate_source_page_integrity(root: Path) -> None:
+def _validate_source_page_integrity(root: Path, *, require_seal: bool = False) -> None:
     package_path = root / "acquisition-package-manifest.json"
     if package_path.exists():
         package = json.loads(package_path.read_bytes())
         if not isinstance(package, Mapping):
             raise HcpCustomerSourceHistoryError("source_collection_manifest_invalid")
-        _validate_collection_pages(root, package)
+        _validate_collection_pages(root, package, require_seal=require_seal)
         return
     current_path = root / "current-source-manifest.json"
     if not current_path.is_file():
@@ -593,13 +597,16 @@ def _rows(root: Path, family: str, *, required: bool = True) -> list[dict[str, A
 
 @lru_cache(maxsize=2)
 def _source_indexes(
-    root_text: str, manifest_sha256: str, attachment_root_text: str | None
+    root_text: str,
+    manifest_sha256: str,
+    attachment_root_text: str | None,
+    require_page_seal: bool,
 ) -> dict[str, dict[str, tuple[dict[str, Any], ...]]]:
     # The manifest digest is intentionally part of the cache key. Deployments mount
     # this evidence read-only; a newly sealed package receives a new digest.
     del manifest_sha256
     root = Path(root_text)
-    _validate_source_page_integrity(root)
+    _validate_source_page_integrity(root, require_seal=require_page_seal)
     customers_by_id = {
         str(row["id"]): row
         for row in _unique_source_rows(
@@ -698,6 +705,7 @@ def project_customer_source_history(
         str(root.resolve()),
         manifest_sha256,
         str(attachment_root.resolve()) if attachment_root else None,
+        expected_company_id is not None,
     )
     customer_rows = indexes["customers"].get(source_customer_id, ())
     jobs = indexes["jobs"].get(source_customer_id, ())
@@ -1017,6 +1025,9 @@ def search_customer_source_history(
         or manifest.get("policy") == "GET_ONLY"
     ):
         raise HcpCustomerSourceHistoryError("source_package_not_read_only")
+
+    if expected_company_id is not None:
+        _validate_source_page_integrity(root, require_seal=True)
 
     matches: list[dict[str, object]] = []
     for customer in _customers_with_job_snapshots(root):

@@ -182,6 +182,15 @@ def _replace_with_current_page_manifest(root: Path) -> None:
     )
 
 
+def _bind_company(root: Path, company_id: str = "company-1") -> None:
+    manifest = root / "acquisition-package-manifest.json"
+    if not manifest.exists():
+        manifest = root / "current-source-manifest.json"
+    value = json.loads(manifest.read_text())
+    value["company_id"] = company_id
+    manifest.write_text(json.dumps(value))
+
+
 def test_projects_exact_customer_history_without_accounting_promotion(
     tmp_path: Path,
 ) -> None:
@@ -299,12 +308,41 @@ def test_manifest_bound_source_pages_project_when_exact(
         _seal_collection_pages(root)
     else:
         _replace_with_current_page_manifest(root)
+    _bind_company(root)
 
     result = project_customer_source_history(
-        root, source_customer_id="customer-1"
+        root,
+        source_customer_id="customer-1",
+        expected_company_id="company-1",
+    )
+    search = search_customer_source_history(
+        root, query="richard", expected_company_id="company-1"
     )
 
     assert result["counts"]["invoices"] == 1
+    assert search["match_count"] == 1
+
+
+@pytest.mark.parametrize("operation", ["project", "search"])
+def test_company_bound_source_rejects_unsealed_page_fixture(
+    tmp_path: Path, operation: str
+) -> None:
+    root = _source(tmp_path)
+    _bind_company(root)
+
+    with pytest.raises(HcpCustomerSourceHistoryError, match="source_page_manifest_missing"):
+        if operation == "project":
+            project_customer_source_history(
+                root,
+                source_customer_id="customer-1",
+                expected_company_id="company-1",
+            )
+        else:
+            search_customer_source_history(
+                root,
+                query="richard",
+                expected_company_id="company-1",
+            )
 
 
 def test_projects_incomplete_job_facts_and_recovered_attachments_as_history(
