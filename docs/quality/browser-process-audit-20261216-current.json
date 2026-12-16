@@ -1,0 +1,64 @@
+{
+  "schema": "twelvehats.browser-process-audit.v2",
+  "observed_at": "2026-12-16T17:00:23Z",
+  "scope": "disposable synthetic browser qualification only",
+  "requesting_process": {
+    "status": "identified_as_owned_disposable_test_process",
+    "executable": "~/Library/Caches/ms-playwright/chromium-1187/chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+    "version": "140.0.7339.16",
+    "pid": 32420,
+    "parent_pid_at_observation": 1,
+    "profile": "/var/folders/.../T/twelvehats-golden-chrome-FgkqQR",
+    "qualification_command": "node scripts/qualify-browser-launch-infrastructure.mjs and frontend/tests/golden-workflow-browser.mjs",
+    "working_directory": "/Users/michaelfouse/Development/ACP-Enterprise-Master",
+    "branch": "work/payroll-commission-mixed-compensation-20261214",
+    "personal_browser_profile": false,
+    "application_credentials": false
+  },
+  "keychain_diagnostics": {
+    "live_securityd_event_matching_chrome_or_chromium": false,
+    "requested_item": "not_observed; no keychain item was read",
+    "owner_keychain_modified": false,
+    "interpretation": "The observed qualification process used Chromium --use-mock-keychain. No evidence attributes a live prompt to Git, SSH, signing, or a personal Chrome profile."
+  },
+  "root_cause": {
+    "code": "browser_process_group_orphan",
+    "detail": "Launchers terminated only the top-level Chromium child; helper and renderer processes could survive after runner exit and be reparented to PID 1.",
+    "not_keychain_bypass": true
+  },
+  "correction": {
+    "commit": "942c7a889ea5f118c631bfeff5be96c9aa5d7d4b",
+    "changes": [
+      "detached disposable Chromium process groups on POSIX",
+      "group-aware graceful termination with bounded SIGKILL fallback",
+      "shared teardown across direct Chromium qualification launchers",
+      "profile cleanup after process-group termination",
+      "preserved mock credential storage and loopback-only CDP"
+    ]
+  },
+  "qualification": {
+    "sequential_launches": 100,
+    "concurrent_launches": 4,
+    "unique_loopback_debug_ports": 104,
+    "mock_keychain": true,
+    "loopback_only": true,
+    "orphaned_owned_browser_processes_after_corrected_run": 0,
+    "status": "PASS"
+  },
+  "protected_smoke": {
+    "status": "PASS",
+    "authentication": "PASS",
+    "authorization": "PASS",
+    "tenant_isolation": "PASS",
+    "session_lifecycle": "PASS",
+    "least_privilege_and_rls": "PASS",
+    "backup_and_isolated_restore": "PASS",
+    "application_integration": "PASS",
+    "embedded_golden_workflow": "GAP",
+    "gap": "disposable acceptance tenant lacked financial-report evidence and accounting was not posted"
+  },
+  "concurrency": {
+    "live_audit": "one orphaned owned profile was observed; no simultaneous personal-browser use was observed",
+    "controlled_test": "four concurrent disposable sessions passed with unique ports"
+  }
+}
