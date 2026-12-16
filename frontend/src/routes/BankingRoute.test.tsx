@@ -166,6 +166,7 @@ describe("BankingRoute", () => {
       basis: "posted_cash_movement",
       cutoff: "2026-09-30T23:59:59Z",
       completeness: "PARTIAL",
+      currency: "USD",
       beginning_cash: "1000.00",
       operating_activities: { amount: "250.00", journal_ids: ["journal-1"] },
       investing_activities: { amount: "0.00", journal_ids: [] },
@@ -358,7 +359,7 @@ describe("BankingRoute", () => {
     fireEvent.change(screen.getByLabelText("Statement reference"), { target: { value: "September statement" } });
     fireEvent.change(screen.getByLabelText("Statement ending balance"), { target: { value: "1125.00" } });
     fireEvent.click(screen.getByRole("button", { name: "Calculate difference" }));
-    await screen.findAllByText("$0.00");
+    await screen.findAllByText("USD 0.00");
     fireEvent.click(screen.getByRole("button", { name: "Prepare reconciliation" }));
 
     expect(await screen.findByText("Ready to submit")).toBeVisible();
@@ -436,15 +437,34 @@ describe("BankingRoute", () => {
     expect(screen.queryByRole("button", { name: "Close reconciliation" })).not.toBeInTheDocument();
   });
 
+  it("renders reconciliation values in the selected account currency", async () => {
+    const current = (await banking.getBankingSummary())[0];
+    vi.mocked(banking.getBankingSummary).mockResolvedValueOnce([
+      { ...current, account: { ...current.account, currency: "EUR" } },
+    ]);
+    vi.mocked(banking.previewReconciliation).mockResolvedValue(zeroPreview);
+    renderRoute();
+    fireEvent.click(await screen.findByRole("button", { name: "Reconcile" }));
+    fireEvent.change(screen.getByLabelText("Statement reference"), {
+      target: { value: "EUR statement" },
+    });
+    fireEvent.change(screen.getByLabelText("Statement ending balance"), {
+      target: { value: "1125.00" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Calculate difference" }));
+    expect(await screen.findByText("EUR 1,125.00")).toBeVisible();
+    expect(screen.queryByText("USD 1,125.00")).not.toBeInTheDocument();
+  });
+
   it("renders formal partial cash flow without turning missing authority into completeness", async () => {
     renderRoute();
     fireEvent.click(await screen.findByRole("button", { name: "Cash Flow" }));
 
     expect(await screen.findByText("Statement of Cash Flows")).toBeVisible();
     expect(await screen.findByText("Partial")).toBeVisible();
-    expect(screen.getByText("$1,000.00")).toBeVisible();
-    expect(screen.getByText("$1,250.00")).toBeVisible();
-    expect(screen.getByText(/needs classification/i)).toHaveTextContent("$25.00");
+    expect(screen.getByText("USD 1,000.00")).toBeVisible();
+    expect(screen.getByText("USD 1,250.00")).toBeVisible();
+    expect(screen.getByText(/needs classification/i)).toHaveTextContent("USD 25.00");
     await waitFor(() => expect(banking.getCashFlow).toHaveBeenCalled());
   });
 });

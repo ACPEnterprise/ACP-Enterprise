@@ -15,6 +15,7 @@ import { useAuth, useHasPermission } from "../auth";
 import { QboHistoricalArchive } from "../components/accounting/QboHistoricalArchive";
 import { QboSourceEvidence } from "../components/accounting/QboSourceEvidence";
 import { useFinancialReport } from "../hooks/useFinancialReporting";
+import { exactMoney } from "../presentation/decimalMoney";
 import {
   Alert,
   Button,
@@ -45,12 +46,11 @@ function reportLabel(value: string): string {
 }
 
 function formatAmount(value: string, currency: string): string {
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return "Unavailable";
-  return new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency,
-  }).format(amount);
+  try {
+    return exactMoney(value, currency);
+  } catch {
+    return "Unavailable";
+  }
 }
 
 function StatementSection({
