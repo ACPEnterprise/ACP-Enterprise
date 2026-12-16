@@ -37,7 +37,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
 | 4 | Accounts payable | Tenant/Branch-scoped vendor and bill readback plus permission-separated submit/approve queue are implemented on this successor | Rendered vendor, bill, duplicate review, approval, aging, credit, and disbursement-preview workflows with no money movement | IN PROGRESS |
 | 5 | Banking synchronization and reconciliation | Import, matching, separation-of-duties, cash-flow, and immutable-history contracts exist; reconciliation display and cash-flow aggregation now preserve explicit currency and exact statement coverage | Rendered disconnected/import state, deterministic matching, exception review, prepare/submit/distinct close, replay readback, and zero-difference control | IN PROGRESS — focused rendered/backend currency and coverage regressions PASS |
-| 6 | Inventory valuation | Inventory ledger, receiving, adjustments, counts, and valuation operations exist | Rendered receipts/issues/counts and independently recomputed quantity and value controls tie to accounting preview | READY |
+| 6 | Inventory valuation | Inventory ledger, receiving, adjustments, counts, and receipt-cost readiness exist; positive on-hand inventory is explicitly blocked pending a valuation-method policy | Rendered receipts/issues/counts and independently recomputed quantity and value controls tie to accounting preview | BLOCKED — explicit valuation policy and database-backed qualification runtime required |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
 | 9 | Full regression and exact-candidate seal | Frozen baseline passed 4,178 backend and 825 frontend tests | Successor focused and complete regressions, migration graph, build, authenticated browser receipt, and independent reviewer reproduction | PENDING |
@@ -87,6 +87,18 @@ silently redefined by competing patches.
   never deleted or posted automatically.
 - Synthetic qualification can prove calculation and workflow behavior; it is
   not actual All County financial acceptance.
+
+## Inventory qualification boundary
+
+The isolated shell's inventory/purchasing run passed 17 non-database tests and
+encountered 77 fixture-setup errors before application assertions because its
+configured PostgreSQL host `postgres` is not resolvable from this runtime.
+Docker inspection is also outside this managed sandbox. These are qualification
+infrastructure errors, not application failures or operational acceptance.
+Existing receipt-cost evidence deliberately reports
+`VALUATION_METHOD_POLICY_REQUIRED` for positive on-hand stock. No FIFO,
+weighted-average, standard-cost, or other valuation policy is inferred, and no
+inventory or financial record was changed.
 
 ## Successor progress
 
