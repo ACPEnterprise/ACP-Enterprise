@@ -8,7 +8,7 @@ import {
   accountingAcceptanceChecks,
   requireCandidateSha,
   requireExactRenderedPath,
-  requireRuntimeServingSha,
+  requireRuntimeServingIdentity,
 } from "./real-browser-workflow-contract.mjs";
 
 const [baseUrl, credentialPath, receiptPath, outputPath, phase = "initial"] = process.argv.slice(2);
@@ -117,6 +117,27 @@ try {
   await setViewport({ width: 1440, height: 1000 });
 
   await navigate("/login");
+  const runtimeIdentity = await eventually(async () => requireRuntimeServingIdentity(
+    servingSha,
+    await evaluate(`(async () => {
+      const response = await fetch('/health/live', {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+      });
+      if (!response.ok) throw new Error('runtime health preflight failed');
+      const health = await response.json();
+      const meta = document.querySelector('meta[name="application-sha"]')?.content;
+      const dataset = document.documentElement.dataset.servingSha;
+      return {
+        markerSha: meta || dataset || null,
+        markerEnvironment: document.documentElement.dataset.servingEnvironment || null,
+        healthSha: health.version,
+        healthEnvironment: health.environment,
+        healthStatus: health.status,
+      };
+    })()`),
+  ));
   await eventually(async () => {
     const ready = await evaluate("Boolean(document.querySelector('#login-email') && document.querySelector('#login-password'))");
     if (!ready) throw new Error("login form unavailable");
@@ -136,15 +157,7 @@ try {
     const location = await evaluate("location.pathname");
     if (location === "/login") throw new Error("login has not completed");
   });
-  const runtimeServingSha = requireRuntimeServingSha(
-    servingSha,
-    await evaluate(`(() => {
-      const meta = document.querySelector('meta[name="application-sha"]')?.content;
-      const dataset = document.documentElement.dataset.servingSha;
-      const global = window.__TWELVEHATS_SERVING_SHA__;
-      return meta || dataset || global || null;
-    })()`),
-  );
+  const runtimeServingSha = runtimeIdentity.servingSha;
 
   const revenue = receipt.revenue_cycle;
   const checks = process.env.ACCOUNTING_ACCEPTANCE === "true"
@@ -332,6 +345,7 @@ try {
     browser: process.env.OM2B_BROWSER_LABEL ?? "Chromium-compatible browser",
     base_url: baseUrl,
     serving_sha: runtimeServingSha,
+    serving_environment: runtimeIdentity.environment,
     expected_serving_sha: servingSha,
     scenario_id: process.env.GOLDEN_SCENARIO_ID ?? null,
     fixture: process.env.ACCOUNTING_ACCEPTANCE === "true"

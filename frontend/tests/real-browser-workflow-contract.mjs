@@ -7,15 +7,33 @@ export function requireCandidateSha(value) {
   return value;
 }
 
-export function requireRuntimeServingSha(expected, observed) {
+export function requireRuntimeServingIdentity(expected, observed) {
   requireCandidateSha(expected);
-  if (!SHA_PATTERN.test(observed ?? "")) {
+  if (!observed || typeof observed !== "object" || Array.isArray(observed)) {
+    throw new Error("the rendered runtime did not expose its serving identity");
+  }
+  if (!SHA_PATTERN.test(observed.markerSha ?? "")) {
     throw new Error("the rendered runtime did not expose an exact serving SHA");
   }
-  if (observed !== expected) {
-    throw new Error(`rendered runtime SHA ${observed} does not match candidate ${expected}`);
+  if (observed.markerSha !== expected) {
+    throw new Error(`rendered runtime SHA ${observed.markerSha} does not match candidate ${expected}`);
   }
-  return observed;
+  if (observed.markerEnvironment !== "preview") {
+    throw new Error("rendered runtime is not the authorized preview environment");
+  }
+  if (observed.healthStatus !== "alive") {
+    throw new Error("runtime health preflight is not alive");
+  }
+  if (observed.healthSha !== observed.markerSha) {
+    throw new Error("runtime marker does not match the health preflight SHA");
+  }
+  if (observed.healthEnvironment !== observed.markerEnvironment) {
+    throw new Error("runtime marker does not match the health preflight environment");
+  }
+  return {
+    environment: observed.markerEnvironment,
+    servingSha: observed.markerSha,
+  };
 }
 
 export function requireExactRenderedPath(requested, rendered) {

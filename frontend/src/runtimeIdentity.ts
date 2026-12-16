@@ -1,5 +1,5 @@
 const SHA40 = /^[0-9a-f]{40}$/;
-const AUTHORIZED_ENVIRONMENTS = new Set(["preview", "production"]);
+const ACCEPTANCE_ENVIRONMENT = "preview";
 
 type RuntimeIdentity = {
   application: string;
@@ -19,7 +19,8 @@ function parseRuntimeIdentity(value: unknown): RuntimeIdentity | null {
   if (
     candidate.status !== "alive" ||
     typeof candidate.application !== "string" ||
-    !AUTHORIZED_ENVIRONMENTS.has(String(candidate.environment)) ||
+    typeof candidate.environment !== "string" ||
+    candidate.environment !== ACCEPTANCE_ENVIRONMENT ||
     typeof candidate.version !== "string" ||
     !SHA40.test(candidate.version)
   ) {
@@ -27,7 +28,7 @@ function parseRuntimeIdentity(value: unknown): RuntimeIdentity | null {
   }
   return {
     application: candidate.application,
-    environment: String(candidate.environment),
+    environment: candidate.environment,
     status: "alive",
     version: candidate.version,
   };
@@ -69,10 +70,19 @@ export function exposeRuntimeServingIdentity(
   documentTarget.documentElement.dataset.servingEnvironment = identity.environment;
 }
 
+export function clearRuntimeServingIdentity(
+  documentTarget: Document = document,
+): void {
+  documentTarget.querySelector('meta[name="application-sha"]')?.remove();
+  delete documentTarget.documentElement.dataset.servingSha;
+  delete documentTarget.documentElement.dataset.servingEnvironment;
+}
+
 export async function bindRuntimeServingIdentity(
   fetchRuntimeIdentity: FetchRuntimeIdentity = globalThis.fetch,
   documentTarget: Document = document,
 ): Promise<RuntimeIdentity | null> {
+  clearRuntimeServingIdentity(documentTarget);
   const identity = await readRuntimeServingIdentity(fetchRuntimeIdentity);
   if (identity) exposeRuntimeServingIdentity(identity, documentTarget);
   return identity;

@@ -5,7 +5,7 @@ import {
   accountingAcceptanceChecks,
   requireCandidateSha,
   requireExactRenderedPath,
-  requireRuntimeServingSha,
+  requireRuntimeServingIdentity,
 } from "./real-browser-workflow-contract.mjs";
 
 const SHA = "a".repeat(40);
@@ -26,14 +26,33 @@ test("accounting checks use the rendered financial-report contract", () => {
   );
 });
 
-test("candidate and runtime SHAs must be exact and equal", () => {
+const IDENTITY = {
+  healthEnvironment: "preview",
+  healthSha: SHA,
+  healthStatus: "alive",
+  markerEnvironment: "preview",
+  markerSha: SHA,
+};
+
+test("candidate, preview marker, and health identity must be exact and equal", () => {
   assert.equal(requireCandidateSha(SHA), SHA);
-  assert.equal(requireRuntimeServingSha(SHA, SHA), SHA);
+  assert.deepEqual(requireRuntimeServingIdentity(SHA, IDENTITY), {
+    environment: "preview",
+    servingSha: SHA,
+  });
   assert.throws(() => requireCandidateSha("a".repeat(39)), /exact lowercase Git SHA/);
-  assert.throws(() => requireRuntimeServingSha(SHA, undefined), /did not expose/);
+  assert.throws(() => requireRuntimeServingIdentity(SHA, undefined), /did not expose/);
   assert.throws(
-    () => requireRuntimeServingSha(SHA, "b".repeat(40)),
+    () => requireRuntimeServingIdentity(SHA, { ...IDENTITY, markerSha: "b".repeat(40) }),
     /does not match candidate/,
+  );
+  assert.throws(
+    () => requireRuntimeServingIdentity(SHA, { ...IDENTITY, markerEnvironment: "production" }),
+    /not the authorized preview/,
+  );
+  assert.throws(
+    () => requireRuntimeServingIdentity(SHA, { ...IDENTITY, healthSha: "b".repeat(40) }),
+    /does not match the health preflight SHA/,
   );
 });
 
