@@ -102,6 +102,35 @@ def _checkpoint(value: object) -> tuple[CheckpointMedia, ...]:
     return tuple(CheckpointMedia(**row) for row in value["recovered"])
 
 
+def _validate_checkpoint_scope(
+    checkpoint: object, reference_manifest: object
+) -> dict[str, str] | None:
+    """Require bridge-generated checkpoints to retain their full authority scope."""
+    if not isinstance(reference_manifest, dict):
+        raise TypeError("reference manifest is invalid")
+    bridge_digest = reference_manifest.get("bridge_authority_digest")
+    if bridge_digest is None:
+        return None
+    if not isinstance(checkpoint, dict):
+        raise TypeError("checkpoint is invalid")
+    fields = (
+        "bridge_authority_digest",
+        "company_id",
+        "branch_id",
+        "provider_company_id",
+        "application_sha",
+        "mode",
+    )
+    scope: dict[str, str] = {}
+    for field in fields:
+        expected = reference_manifest.get(field)
+        actual = checkpoint.get(field)
+        if not isinstance(expected, str) or not expected or actual != expected:
+            raise ValueError(f"media checkpoint {field} mismatch")
+        scope[field] = expected
+    return scope
+
+
 def _reference_digest(reference: AttachmentReference) -> str:
     """Bind recovered bytes to the immutable source parent/version evidence."""
     return hashlib.sha256(
@@ -439,9 +468,15 @@ def main() -> int:
     )
     if args.checkpoint.is_symlink():
         raise ValueError("media checkpoint cannot be a symlink")
-    checkpoint_metadata = (
-        _checkpoint(_load(args.checkpoint)) if args.checkpoint.exists() else ()
+    checkpoint_value = _load(args.checkpoint) if args.checkpoint.exists() else None
+    checkpoint_scope = (
+        _validate_checkpoint_scope(checkpoint_value, reference_manifest)
+        if checkpoint_value is not None
+        else None
     )
+    if reference_manifest.get("bridge_authority_digest") is not None and checkpoint_value is None:
+        raise ValueError("bridge-generated references require a scoped checkpoint")
+    checkpoint_metadata = _checkpoint(checkpoint_value) if checkpoint_value is not None else ()
     _ensure_output_directory(args.output)
     recovered, custody_dispositions = _reverify_checkpoint(
         args.output, checkpoint_metadata, reference_digests
@@ -450,12 +485,7 @@ def main() -> int:
     downloaded_ids: set[str] = set()
 
     if args.recover:
-        recovered_ids = {row.source_attachment_id for row in recovered}
-        current = {
-            row.source_attachment_id: row
-            for row in checkpoint_metadata
-            if row.source_attachment_id in recovered_ids
-        }
+        current = {row.source_attachment_id: row for row in checkpoint_metadata}
         for item in plan.items:
             if item.disposition != "RETRIEVE" or item.reference.signed_get_url is None:
                 continue
@@ -514,19 +544,19 @@ def main() -> int:
                 reference_digests[item.reference.source_attachment_id],
             )
             downloaded_ids.add(item.reference.source_attachment_id)
-            _write_private(
-                args.checkpoint,
-                {
-                    "contract": "hcp-media-recovery-checkpoint/v1",
-                    "recovered": [
-                        _checkpoint_dict(row)
-                        for row in sorted(
-                            current.values(),
-                            key=lambda value: value.source_attachment_id,
-                        )
-                    ],
-                },
-            )
+            checkpoint_payload: dict[str, object] = {
+                "contract": "hcp-media-recovery-checkpoint/v1",
+                "recovered": [
+                    _checkpoint_dict(row)
+                    for row in sorted(
+                        current.values(),
+                        key=lambda value: value.source_attachment_id,
+                    )
+                ],
+            }
+            if checkpoint_scope is not None:
+                checkpoint_payload.update(checkpoint_scope)
+            _write_private(args.checkpoint, checkpoint_payload)
         recovered, final_dispositions = _reverify_checkpoint(
             args.output, tuple(current.values()), reference_digests
         )
