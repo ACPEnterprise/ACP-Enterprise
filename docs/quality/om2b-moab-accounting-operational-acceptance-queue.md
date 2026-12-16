@@ -29,7 +29,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, and zero-variance physical count | Rendered browser receipt and accounting-posting preview tie | IN PROGRESS |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
-| 9 | Full regression and exact-candidate seal | Successor frontend lint/build and 177 files / 827 tests pass; focused financial backend suite passes 360 tests | Migration graph, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS |
+| 9 | Full regression and exact-candidate seal | Successor frontend lint/build and 178 files / 832 tests pass; current accounting, accounting-contract, AP, and inventory backend selection passes 186 tests against the disposable PostgreSQL test database | Migration graph, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS |
 
 ## Protected source controls that must not be hidden
 
