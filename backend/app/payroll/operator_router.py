@@ -773,10 +773,15 @@ async def assemble_run(
             item.employee_id: (item.disposition, item.tax_result_id)
             for item in active_members
         }
+        pending_resume = all(
+            disposition == "pending_calculation" and tax_result_id is None
+            for disposition, tax_result_id in requested.values()
+        )
         if (
             active.currency != payload.currency
             or active.population_digest != population.evidence_digest
-            or persisted != requested
+            or set(persisted) != set(requested)
+            or (not pending_resume and persisted != requested)
         ):
             raise HTTPException(
                 409, "Active Payroll run conflicts with the requested population."
