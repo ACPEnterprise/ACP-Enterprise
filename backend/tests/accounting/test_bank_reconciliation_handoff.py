@@ -147,6 +147,7 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
         external_transaction_id="deposit-25",
         source_digest="b" * 64,
         group_key=f"{statement_binding_prefix('fixture-statement')}{'c' * 64}",
+        posted_date=date(2026, 9, 1),
     )
     session = SimpleNamespace(
         scalar=AsyncMock(
@@ -186,7 +187,7 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
         bank_account_id=account_id,
         statement_identity="fixture-statement",
         period_start=date(2026, 9, 1),
-        period_end=date(2026, 9, 30),
+        period_end=date(2026, 9, 1),
         ending_balance=Decimal("125.00"),
         book_balance=Decimal("999.00"),
         cleared_total=Decimal("999.00"),
@@ -256,6 +257,75 @@ async def test_prepare_rejects_omitted_net_zero_statement_pair() -> None:
             cleared_total=Decimal("100.00"),
             outstanding_total=Decimal(0),
             cleared_transaction_ids=(transactions[0].id,),
+            outstanding_items=[],
+            source_evidence={"source_digest": "a" * 64, "currency": "USD"},
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("malformed_binding", [False, True])
+async def test_prepare_holds_narrow_period_and_malformed_statement_binding(
+    malformed_binding: bool,
+) -> None:
+    actor, account_id = context(), uuid4()
+    prefix = statement_binding_prefix("fixture-statement")
+    transactions = tuple(
+        SimpleNamespace(
+            id=uuid4(),
+            currency="USD",
+            amount=Decimal("25.00"),
+            direction="inflow",
+            source_system="statement_import",
+            external_transaction_id=f"row-{offset}",
+            source_digest=str(offset + 1) * 64,
+            group_key=(
+                f"{prefix}truncated"
+                if malformed_binding and offset == 2
+                else f"{prefix}{'1' * 64}"
+            ),
+            posted_date=date(2026, 1, 1 + offset),
+        )
+        for offset in range(3)
+    )
+    selected = tuple(
+        row.id
+        for row in transactions
+        if not (malformed_binding and row.group_key.endswith("truncated"))
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(
+            return_value=SimpleNamespace(
+                id=account_id,
+                currency="USD",
+                ledger_account_id=uuid4(),
+                opening_balance=Decimal(0),
+                opening_balance_provenance={"currency": "USD"},
+            )
+        ),
+        scalars=AsyncMock(
+            return_value=SimpleNamespace(all=Mock(return_value=transactions))
+        ),
+    )
+
+    message = (
+        "malformed persisted binding"
+        if malformed_binding
+        else "governed statement period"
+    )
+    error = AccountingValidation if malformed_binding else AccountingConflict
+    with pytest.raises(error, match=message):
+        await BankAuthorityService().prepare_reconciliation(
+            session,  # type: ignore[arg-type]
+            context=actor,  # type: ignore[arg-type]
+            bank_account_id=account_id,
+            statement_identity="fixture-statement",
+            period_start=date(2026, 1, 1),
+            period_end=date(2026, 1, 1),
+            ending_balance=Decimal("75.00"),
+            book_balance=Decimal("75.00"),
+            cleared_total=Decimal("75.00"),
+            outstanding_total=Decimal(0),
+            cleared_transaction_ids=selected,
             outstanding_items=[],
             source_evidence={"source_digest": "a" * 64, "currency": "USD"},
         )
@@ -351,6 +421,7 @@ async def test_prepare_recomputes_nonzero_difference_from_persisted_books() -> N
         external_transaction_id="deposit-25",
         source_digest="b" * 64,
         group_key=f"{statement_binding_prefix('fixture-statement')}{'c' * 64}",
+        posted_date=date(2026, 9, 1),
     )
     session = SimpleNamespace(
         scalar=AsyncMock(
@@ -390,7 +461,7 @@ async def test_prepare_recomputes_nonzero_difference_from_persisted_books() -> N
         bank_account_id=account_id,
         statement_identity="fixture-statement",
         period_start=date(2026, 9, 1),
-        period_end=date(2026, 9, 30),
+        period_end=date(2026, 9, 1),
         ending_balance=Decimal("150.00"),
         book_balance=Decimal("150.00"),
         cleared_total=Decimal("25.00"),
