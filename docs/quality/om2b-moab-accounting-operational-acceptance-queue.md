@@ -25,7 +25,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 2A | Financial-report evidence integrity | Successor `545e3654c62b91edfbe1cae286e91f6f1fc31c5d` binds complete line economics, account and Branch scope, unique journal/line identity and ordinal, approval/correlation, matched PostingSource evidence, descriptions, source and reversal provenance; malformed digests, header drift, source replay and non-inverse reversals fail closed | Repository-backed Company/Branch replay and independent authenticated rendered report reproduction | IN PROGRESS — 13 focused integrity and report service/API regressions PASS |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
 | 4 | Accounts payable | Repeatable authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, aging, vendor-credit application, and separately authorized synthetic disbursement-evidence application with zero external money movement; operator UI exposes bill create/submit/approve, credit application, and evidence-only settlement application | Rendered browser receipt and independent reviewer reproduction (never payment release) | IN PROGRESS |
-| 5 | Banking synchronization and reconciliation | Repeatable authenticated offline acceptance proves governed cash posting, statement preview/confirm, singular replay, transaction readback, zero-difference preparation, preparer submission, distinct reviewer close, and immutable history with no provider mutation or money movement | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
+| 5 | Banking synchronization and reconciliation | Repeatable authenticated offline acceptance proves governed cash posting, statement preview/confirm, singular replay, transaction readback, zero-difference preparation, preparer submission, distinct reviewer close, and immutable history with no provider mutation or money movement | Canonical statement-row digest revalidation, rendered browser receipt, and independent reviewer reproduction | BLOCKED FOR CORRECTION — altered CSV/OFX/QFX row evidence can retain or bypass source binding before confirmation; no protected credit |
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, and zero-variance physical count | Rendered browser receipt and accounting-posting preview tie | IN PROGRESS |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
@@ -52,6 +52,22 @@ These findings are assigned to the historical-source reconciliation lane for
 an exact correction SHA and replay evidence. This branch will consume that
 candidate only after Laptop Master provides the consolidated baseline; it does
 not duplicate or preempt the source owner.
+
+Independent synthetic banking review has also placed statement admission on
+hold. A parsed CSV amount could be changed from `25.01` to `925.01` while
+retaining its prior source digest; a new preview and confirmation staged the
+changed amount, while an existing original was classified as replay. OFX/QFX
+probes also found that a missing v3 group key could bypass account binding and
+that a second statement section without its own account identity could inherit
+the first account. Descriptions differing only beyond the stored 500-character
+representation produced indistinguishable displayed evidence with different
+digests. These are isolated mock/session observations—no database, provider,
+posting, or protected source was touched—but they contradict completed banking
+integrity. The designated banking owner must bind every represented row to a
+canonical statement digest, account and section before disposition and
+confirmation, while preserving explicit legacy replay semantics. OM2-B will
+consume one coordinated successor rather than creating an overlapping banking
+lineage.
 
 ## Protected source controls that must not be hidden
 
@@ -152,7 +168,8 @@ not duplicate or preempt the source owner.
   recomputes four native reports to zero unexplained variance. Its receipt marks
   the fixture synthetic and never claims All County operational acceptance.
 - Published harness successor
-  `66bd5aeb7d2a62c89f4ad3615b49525b8185e644` supersedes
+  `7311036b14318cf8cd13788d57551b1c4c5dd2df` supersedes
+  `66bd5aeb7d2a62c89f4ad3615b49525b8185e644`,
   `5789d040ef113a8877abcb7645d0e8f65d9f0722` and
   `40753914fbf2ee0d7a3e8ca8e579922ac15fc3cd` and extends
   `ACCOUNTING_ACCEPTANCE=true` in
@@ -174,7 +191,11 @@ not duplicate or preempt the source owner.
   contract and Financial Reports tests pass, along with Python identity checks,
   shell and Node syntax, lint, and diff checks. Execute it in Laptop Master's
   qualified Chromium runtime with the mode-0600 synthetic credential and
-  accounting receipt files; this managed host did not expose a Chrome debugging
+  accounting receipt files. Trial Balance now visibly totals debits and credits,
+  Profit & Loss visibly totals revenue and expenses, and the harness requires
+  those exact independently reconciled receipt amounts in the rendered reports.
+  Nineteen focused browser-contract and Financial Reports tests pass. This
+  managed host did not expose a Chrome debugging
   endpoint, so authenticated rendered acceptance remains pending and is not
   inferred from the harness checks.
 - Accounts Payable publishes bounded, deterministic, Company-scoped vendor and
