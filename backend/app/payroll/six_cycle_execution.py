@@ -13,6 +13,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import tempfile
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from decimal import Decimal
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, Protocol
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 import httpx
 
@@ -193,15 +194,11 @@ class EmployeeReconciliation:
             "other_earnings": _money(self.other_earnings, "other earnings"),
         }
         gross = _money(self.gross, "employee gross")
-        employee_withholding = _money(
-            self.employee_withholding, "employee withholding"
-        )
+        employee_withholding = _money(self.employee_withholding, "employee withholding")
         employee_payroll_taxes = _money(
             self.employee_payroll_taxes, "employee payroll taxes"
         )
-        employee_deductions = _money(
-            self.employee_deductions, "employee deductions"
-        )
+        employee_deductions = _money(self.employee_deductions, "employee deductions")
         employer_taxes = _money(self.employer_taxes, "employer taxes")
         net = _money(self.net, "employee net")
         if sum(earnings.values(), Decimal(0)) != gross:
@@ -217,19 +214,16 @@ class EmployeeReconciliation:
         ):
             raise ExecutionFailure("salary evidence is incomplete")
         if self.compensation_basis == "commission" and (
-            earnings["commission_pay"] <= 0
-            or gross != earnings["commission_pay"]
+            earnings["commission_pay"] <= 0 or gross != earnings["commission_pay"]
         ):
             raise ExecutionFailure("commission evidence is incomplete")
-        if self.compensation_basis == "mixed" and sum(
-            value > 0 for value in earnings.values()
-        ) < 2:
+        if (
+            self.compensation_basis == "mixed"
+            and sum(value > 0 for value in earnings.values()) < 2
+        ):
             raise ExecutionFailure("mixed compensation evidence is incomplete")
         if (
-            gross
-            - employee_withholding
-            - employee_payroll_taxes
-            - employee_deductions
+            gross - employee_withholding - employee_payroll_taxes - employee_deductions
             != net
         ):
             raise ExecutionFailure("employee gross-to-net does not tie")
@@ -250,9 +244,7 @@ class EmployeeReconciliation:
             "employee_taxes": _money(
                 self.current_ytd_employee_taxes, "current YTD employee taxes"
             ),
-            "deductions": _money(
-                self.current_ytd_deductions, "current YTD deductions"
-            ),
+            "deductions": _money(self.current_ytd_deductions, "current YTD deductions"),
             "employer_taxes": _money(
                 self.current_ytd_employer_taxes, "current YTD employer taxes"
             ),
@@ -465,11 +457,12 @@ class HistoricalProbeResult:
             raise ExecutionFailure("historical reconciliation has duplicate employees")
         aggregate_gross = _money(self.aggregate_gross, "historical gross")
         aggregate_net = _money(self.aggregate_net, "historical net")
-        if sum(
-            (Decimal(item["native_gross_ytd"]) for item in employees), Decimal(0)
-        ) != aggregate_gross or sum(
-            (Decimal(item["native_net_ytd"]) for item in employees), Decimal(0)
-        ) != aggregate_net:
+        if (
+            sum((Decimal(item["native_gross_ytd"]) for item in employees), Decimal(0))
+            != aggregate_gross
+            or sum((Decimal(item["native_net_ytd"]) for item in employees), Decimal(0))
+            != aggregate_net
+        ):
             raise ExecutionFailure("historical employee aggregates do not tie")
         return {
             "run_id": self.run_id,
@@ -598,6 +591,280 @@ class CyclePlan:
             raise ExecutionFailure(
                 "pay period and employee identities must be UUIDs"
             ) from error
+
+
+def build_synthetic_six_cycle_plans(
+    *, period_start: date, employee_ids: Sequence[str]
+) -> tuple[CyclePlan, ...]:
+    """Build six deterministic weekly plans for a disposable qualification tenant."""
+    employees = tuple(employee_ids)
+    plans: list[CyclePlan] = []
+    for offset in range(6):
+        start = period_start + timedelta(days=offset * 7)
+        end = start + timedelta(days=6)
+        plan = CyclePlan(
+            sequence=offset + 1,
+            pay_period_id=str(
+                uuid5(
+                    NAMESPACE_URL,
+                    f"synthetic-payroll-qualification:{start.isoformat()}:{','.join(employees)}",
+                )
+            ),
+            period_start=start,
+            period_end=end,
+            pay_date=end + timedelta(days=3),
+            employee_ids=employees,
+        )
+        plan.validate()
+        plans.append(plan)
+    return tuple(plans)
+
+
+@dataclass
+class DisposablePayrollEnvironment:
+    """Secret-free handle to disposable actors and their synthetic plans."""
+
+    actors: PayrollActors
+    actor_employee_ids: tuple[str, str, str]
+    plans: tuple[CyclePlan, ...]
+    _clients: tuple[httpx.AsyncClient, ...]
+
+    async def aclose(self) -> None:
+        await asyncio.gather(*(client.aclose() for client in self._clients))
+
+
+class DisposablePayrollActorProvisioner:
+    """Provision least-privilege actors using the native onboarding seam.
+
+    Passwords and bearer credentials exist only in memory and are never part
+    of the returned environment or qualification evidence.
+    """
+
+    def __init__(
+        self,
+        *,
+        owner_client: httpx.AsyncClient,
+        base_url: str,
+        company_id: str,
+        branch_id: str,
+        transport: httpx.AsyncBaseTransport | None = None,
+    ) -> None:
+        self._owner = owner_client
+        self._base_url = base_url
+        self._company_id = _uuid(company_id, "company identity")
+        self._branch_id = _uuid(branch_id, "branch identity")
+        self._transport = transport
+
+    async def _owner_json(self, method: str, path: str, **kwargs: Any) -> object:
+        response = await self._owner.request(method, path, **kwargs)
+        if response.status_code not in {200, 201}:
+            raise ExecutionFailure(
+                f"actor provisioning {method} {path} failed with {response.status_code}"
+            )
+        try:
+            return response.json()
+        except ValueError as error:
+            raise ExecutionFailure(
+                "actor provisioning returned non-JSON data"
+            ) from error
+
+    async def provision(
+        self, *, payroll_employee_ids: Sequence[str], period_start: date
+    ) -> DisposablePayrollEnvironment:
+        roles = await self._owner_json("GET", "/api/v1/company-admin/roles")
+        permissions = await self._owner_json("GET", "/api/v1/company-admin/permissions")
+        if not isinstance(roles, list) or not isinstance(permissions, list):
+            raise ExecutionFailure("role or permission catalog is unavailable")
+        baseline = next(
+            (
+                item
+                for item in roles
+                if isinstance(item, dict) and item.get("code") == "COMPANY_USER"
+            ),
+            None,
+        )
+        if not isinstance(baseline, dict) or not baseline.get("id"):
+            raise ExecutionFailure("COMPANY_USER baseline role is unavailable")
+        permission_ids = {
+            str(item.get("code")): str(item.get("id"))
+            for item in permissions
+            if isinstance(item, dict) and item.get("code") and item.get("id")
+        }
+        specs = (
+            (
+                "operator",
+                OPERATOR_REQUIRED
+                | frozenset(
+                    {
+                        "COMPANY_PAYROLL_RUN_READ",
+                        "COMPANY_PAYROLL_ACCOUNTING_READ",
+                        "COMPANY_PAYROLL_REPORTING_READ",
+                    }
+                ),
+            ),
+            ("reviewer", REVIEWER_REQUIRED),
+            ("approver", APPROVER_REQUIRED),
+        )
+        created: list[httpx.AsyncClient] = []
+        adapters: dict[str, HttpxAuthenticatedPayrollClient] = {}
+        employee_ids: list[str] = []
+        try:
+            for label, required in specs:
+                if required & PROHIBITED_PERMISSIONS:
+                    raise ExecutionFailure(
+                        "actor specification contains prohibited authority"
+                    )
+                missing = required - permission_ids.keys()
+                if missing:
+                    raise ExecutionFailure(
+                        f"payroll permissions are unavailable: {sorted(missing)}"
+                    )
+                suffix = uuid4().hex
+                email = f"synthetic-payroll-{label}-{suffix}@example.invalid"
+                password = secrets.token_urlsafe(28) + "Aa1!"
+                onboarding = await self._owner_json(
+                    "POST",
+                    "/api/v1/identity-onboarding",
+                    json={
+                        "request_key": f"synthetic-payroll-{label}-{suffix}",
+                        "branch_id": self._branch_id,
+                        "first_name": "Synthetic",
+                        "last_name": f"Payroll {label.title()}",
+                        "display_name": f"Synthetic Payroll {label.title()}",
+                        "employee_type": "employee",
+                        "employee_number_prefix": "SYN-",
+                        "employee_number_width": 6,
+                        "role_ids": [str(baseline["id"])],
+                        "additional_permission_ids": [
+                            permission_ids[code] for code in sorted(required)
+                        ],
+                        "login_email": email,
+                        "admin_password": password,
+                        "require_password_change": False,
+                    },
+                )
+                if not isinstance(onboarding, dict) or not onboarding.get(
+                    "employee_id"
+                ):
+                    raise ExecutionFailure("onboarding omitted the employee identity")
+                employee_ids.append(_uuid(str(onboarding["employee_id"]), "employee"))
+                login = await self._owner_json(
+                    "POST",
+                    "/api/v1/auth/login",
+                    json={
+                        "email": email,
+                        "password": password,
+                        "device_label": "synthetic-payroll-qualification",
+                    },
+                )
+                if not isinstance(login, dict) or not isinstance(
+                    login.get("user"), dict
+                ):
+                    raise ExecutionFailure("login omitted the actor identity")
+                actor_id = _uuid(str(login["user"].get("id")), "actor")
+                bearer = login.get("access_token")
+                if not isinstance(bearer, str) or not bearer:
+                    raise ExecutionFailure("login omitted the bearer credential")
+                client = httpx.AsyncClient(
+                    base_url=self._base_url,
+                    transport=self._transport,
+                    headers={
+                        "Authorization": f"Bearer {bearer}",
+                        "X-Company-ID": self._company_id,
+                        "X-Branch-ID": self._branch_id,
+                    },
+                )
+                created.append(client)
+                adapters[label] = HttpxAuthenticatedPayrollClient(
+                    actor_id=actor_id, client=client
+                )
+            actors = PayrollActors(
+                operator=adapters["operator"],
+                reviewer=adapters["reviewer"],
+                approver=adapters["approver"],
+            )
+            actors.validate()
+            return DisposablePayrollEnvironment(
+                actors=actors,
+                actor_employee_ids=(employee_ids[0], employee_ids[1], employee_ids[2]),
+                plans=build_synthetic_six_cycle_plans(
+                    period_start=period_start, employee_ids=payroll_employee_ids
+                ),
+                _clients=tuple(created),
+            )
+        except Exception:
+            await asyncio.gather(*(client.aclose() for client in created))
+            raise
+
+
+class HttpEnvironmentQualificationProbe:
+    """Read real environment state and fail closed at unsupported evidence seams."""
+
+    def __init__(
+        self,
+        *,
+        clients: Mapping[str, AuthenticatedPayrollClient],
+        operator: AuthenticatedPayrollClient,
+        control_results: Mapping[tuple[str, int], ControlProbeResult],
+    ) -> None:
+        self._clients = dict(clients)
+        self._operator = operator
+        self._controls = dict(control_results)
+
+    async def capabilities(self, *, actor_id: str) -> CapabilitySnapshot:
+        client = self._clients.get(actor_id)
+        if client is None:
+            raise ExecutionFailure("capability actor has no authenticated client")
+        status, body = await client.request("GET", "/api/v1/authorization/context")
+        document = _object(body, "authorization context")
+        if status != 200 or not isinstance(document.get("permission_codes"), list):
+            raise ExecutionFailure("authorization context is unavailable")
+        return CapabilitySnapshot(
+            actor_id=actor_id,
+            permissions=frozenset(str(item) for item in document["permission_codes"]),
+        )
+
+    async def observe(
+        self, control: str, *, run_id: str, cycle: int
+    ) -> ControlProbeResult:
+        result = self._controls.get((control, cycle))
+        if result is None:
+            raise ExecutionFailure(
+                f"external control receipt is unavailable: {control} cycle {cycle}"
+            )
+        return result
+
+    async def accounting(
+        self, *, run_id: str, cycle: int, cutoff_at: datetime
+    ) -> AccountingProbeResult:
+        status, body = await self._operator.request(
+            "GET",
+            f"/api/v1/payroll/operator/accounting-controls/runs/{run_id}",
+            query={"cutoff_at": cutoff_at.isoformat()},
+        )
+        document = _object(body, "native accounting control")
+        if status != 200:
+            raise ExecutionFailure("native accounting control is unavailable")
+        if document.get("status") != "MATCHED":
+            raise ExecutionFailure(
+                "native accounting control is not MATCHED; qualification cannot post accounting"
+            )
+        raise ExecutionFailure(
+            "native accounting control API lacks employee financial rows required by six-cycle evidence"
+        )
+
+    async def historical_reconciliation(
+        self, *, run_id: str, cycle: int
+    ) -> HistoricalProbeResult:
+        status, body = await self._operator.request(
+            "GET", "/api/v1/payroll/history", query={"limit": "200"}
+        )
+        _object(body, "native historical payroll")
+        if status != 200:
+            raise ExecutionFailure("native historical payroll is unavailable")
+        raise ExecutionFailure(
+            "native historical API lacks source/native employee YTD pairing required by six-cycle evidence"
+        )
 
 
 Clock = Callable[[], datetime]
