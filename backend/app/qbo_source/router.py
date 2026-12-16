@@ -3,10 +3,10 @@ from __future__ import annotations
 import hashlib
 import json
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import date, datetime
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, status
@@ -37,6 +37,11 @@ from .admission_authority import (
     QboAdmissionAuthority,
     QboAdmissionAuthorityError,
     load_qbo_admission_authority,
+)
+from .admission_run_ledger import (
+    AdmissionRunHandle,
+    QboAdmissionRunLedgerError,
+    qbo_admission_run_ledger,
 )
 from .application_models import (
     QboNativeApplicationRecord,
@@ -165,6 +170,57 @@ class QboNativeApplicationRequest(BaseModel):
     reconciliation_register_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     archive_controls_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     package_receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def _phase_counts(payload: Mapping[str, object]) -> dict[str, int]:
+    return {
+        key: value
+        for key, value in payload.items()
+        if isinstance(value, int) and not isinstance(value, bool)
+    }
+
+
+async def _execute_admission_phase(
+    *,
+    factory: async_sessionmaker[AsyncSession],
+    authorization: AuthorizationContext,
+    run: AdmissionRunHandle,
+    phase_name: str,
+    operation: Callable[[], Awaitable[Any]],
+    encode: Callable[[Any], dict[str, object]],
+) -> dict[str, object]:
+    """Checkpoint one independently committing phase and safely resume replay."""
+    decision = await qbo_admission_run_ledger.begin_phase(
+        factory,
+        context=authorization,
+        run=run,
+        phase_name=phase_name,
+    )
+    if not decision.execute:
+        if decision.result_payload is None:
+            raise QboAdmissionRunLedgerError("completed_phase_payload_is_missing")
+        return decision.result_payload
+    try:
+        result = await operation()
+        payload = encode(result)
+        await qbo_admission_run_ledger.complete_phase(
+            factory,
+            context=authorization,
+            run=run,
+            decision=decision,
+            result_counts=_phase_counts(payload),
+            result_payload=payload,
+        )
+        return payload
+    except Exception as exc:
+        await qbo_admission_run_ledger.fail_phase(
+            factory,
+            context=authorization,
+            run=run,
+            decision=decision,
+            reason_code=type(exc).__name__,
+        )
+        raise
 
 
 _PRODUCTION_CALLBACK_URI = (
@@ -352,63 +408,171 @@ async def apply_qbo_native_clean_majority(
         if not isinstance(catalog_dispositions, list):
             raise BoundedEvidenceError("bounded_catalog_dispositions_invalid")
         acquired_at = datetime.fromisoformat(str(packet.manifest["ended_at"]))
-        for disposition in catalog_dispositions:
-            if not isinstance(disposition, Mapping):
-                raise BoundedEvidenceError("bounded_catalog_dispositions_invalid")
-            state = str(disposition.get("disposition", ""))
-            family = str(disposition.get("entity_kind", ""))
-            if "UNAVAILABLE" not in state or not family:
-                continue
-            encoded = json.dumps(
-                dict(disposition), sort_keys=True, separators=(",", ":")
-            ).encode()
-            await qbo_native_application_service.record_provider_unavailable(
+        run = await qbo_admission_run_ledger.prepare(
+            factory,
+            context=authorization,
+            source_run_id=str(packet.manifest.get("run_id") or packet.manifest_sha256),
+            authority_digests=command.model_dump(),
+        )
+
+        async def record_provider_unavailable() -> dict[str, object]:
+            recorded = 0
+            for disposition in catalog_dispositions:
+                if not isinstance(disposition, Mapping):
+                    raise BoundedEvidenceError("bounded_catalog_dispositions_invalid")
+                state = str(disposition.get("disposition", ""))
+                family = str(disposition.get("entity_kind", ""))
+                if "UNAVAILABLE" not in state or not family:
+                    continue
+                encoded = json.dumps(
+                    dict(disposition), sort_keys=True, separators=(",", ":")
+                ).encode()
+                await qbo_native_application_service.record_provider_unavailable(
+                    factory,
+                    context=authorization,
+                    realm_id=str(packet.bounded_manifest["realm_id"]),
+                    source_family=family,
+                    reason_code="provider_family_unavailable",
+                    explanation=(
+                        "QuickBooks did not provide this source family in the sealed "
+                        "bounded acquisition."
+                    ),
+                    evidence_digest=hashlib.sha256(encoded).hexdigest(),
+                    acquired_at=acquired_at,
+                )
+                recorded += 1
+            return {"processed": len(catalog_dispositions), "recorded": recorded}
+
+        provider_payload = await _execute_admission_phase(
+            factory=factory,
+            authorization=authorization,
+            run=run,
+            phase_name="provider_unavailable",
+            operation=record_provider_unavailable,
+            encode=lambda value: value,
+        )
+        chart_payload = await _execute_admission_phase(
+            factory=factory,
+            authorization=authorization,
+            run=run,
+            phase_name="chart_admission",
+            operation=lambda: qbo_chart_admission_service.admit(
                 factory,
                 context=authorization,
-                realm_id=str(packet.bounded_manifest["realm_id"]),
-                source_family=family,
-                reason_code="provider_family_unavailable",
-                explanation=(
-                    "QuickBooks did not provide this source family in the sealed "
-                    "bounded acquisition."
-                ),
-                evidence_digest=hashlib.sha256(encoded).hexdigest(),
-                acquired_at=acquired_at,
-            )
-        chart_result = await qbo_chart_admission_service.admit(
-            factory,
-            context=authorization,
-            authority=authority,
-            envelopes=envelopes,
+                authority=authority,
+                envelopes=envelopes,
+            ),
+            encode=lambda value: {
+                "authorized": value.authorized,
+                "processed": value.processed,
+                "created": value.created,
+                "replayed": value.replayed,
+                "held": value.held,
+                "chart_id": str(value.chart_id) if value.chart_id else None,
+                "authority_digest": value.authority_digest,
+                "opening_balance_authority": "none",
+                "control_assignment_authority": "none",
+            },
         )
-        vendor_result = await qbo_vendor_admission_service.admit(
-            factory,
-            context=authorization,
-            authority=authority,
-            envelopes=envelopes,
+        vendor_payload = await _execute_admission_phase(
+            factory=factory,
+            authorization=authorization,
+            run=run,
+            phase_name="vendor_admission",
+            operation=lambda: qbo_vendor_admission_service.admit(
+                factory, context=authorization, authority=authority, envelopes=envelopes
+            ),
+            encode=lambda value: {
+                "authorized": value.authorized,
+                "processed": value.processed,
+                "created": value.created,
+                "replayed": value.replayed,
+                "held": value.held,
+                "authority_digest": value.authority_digest,
+                "bill_authority": "none",
+                "posting_authority": "none",
+                "payment_authority": "none",
+            },
         )
-        bill_result = await qbo_bill_admission_service.admit(
-            factory,
-            context=authorization,
-            authority=authority,
-            envelopes=envelopes,
+        bill_payload = await _execute_admission_phase(
+            factory=factory,
+            authorization=authorization,
+            run=run,
+            phase_name="bill_admission",
+            operation=lambda: qbo_bill_admission_service.admit(
+                factory, context=authorization, authority=authority, envelopes=envelopes
+            ),
+            encode=lambda value: {
+                "authorized": value.authorized,
+                "processed": value.processed,
+                "created": value.created,
+                "replayed": value.replayed,
+                "held": value.held,
+                "authority_digest": value.authority_digest,
+                "posting_authority": "none",
+                "payment_authority": "none",
+            },
         )
-        vendor_credit_result = await qbo_vendor_credit_admission_service.admit(
-            factory,
-            context=authorization,
-            authority=authority,
-            envelopes=envelopes,
+        vendor_credit_payload = await _execute_admission_phase(
+            factory=factory,
+            authorization=authorization,
+            run=run,
+            phase_name="vendor_credit_admission",
+            operation=lambda: qbo_vendor_credit_admission_service.admit(
+                factory, context=authorization, authority=authority, envelopes=envelopes
+            ),
+            encode=lambda value: {
+                "authorized": value.authorized,
+                "processed": value.processed,
+                "created": value.created,
+                "replayed": value.replayed,
+                "held": value.held,
+                "authority_digest": value.authority_digest,
+                "application_authority": "none",
+                "posting_authority": "none",
+                "payment_authority": "none",
+            },
         )
-        unapplied_receipt_result = await qbo_unapplied_receipt_admission_service.admit(
-            factory,
-            context=authorization,
-            authority=authority,
-            envelopes=envelopes,
+        unapplied_receipt_payload = await _execute_admission_phase(
+            factory=factory,
+            authorization=authorization,
+            run=run,
+            phase_name="unapplied_receipt_admission",
+            operation=lambda: qbo_unapplied_receipt_admission_service.admit(
+                factory, context=authorization, authority=authority, envelopes=envelopes
+            ),
+            encode=lambda value: {
+                "authorized": value.authorized,
+                "processed": value.processed,
+                "created": value.created,
+                "replayed": value.replayed,
+                "held": value.held,
+                "authority_digest": value.authority_digest,
+                "invoice_application_authority": "none",
+                "ar_mutation_authority": "none",
+                "posting_authority": "none",
+                "cash_mutation_authority": "none",
+            },
         )
-        result = await qbo_native_application_service.apply_clean_majority(
-            factory,
-            context=authorization,
-            envelopes=envelopes,
+        result_payload = await _execute_admission_phase(
+            factory=factory,
+            authorization=authorization,
+            run=run,
+            phase_name="clean_majority_disposition",
+            operation=lambda: qbo_native_application_service.apply_clean_majority(
+                factory, context=authorization, envelopes=envelopes
+            ),
+            encode=lambda value: {
+                "processed": value.processed,
+                "created": value.created,
+                "replayed": value.replayed,
+                "families": [
+                    _family_count_response(item) for item in value.family_counts
+                ],
+            },
+        )
+        completion_digest = await qbo_admission_run_ledger.finalize(
+            factory, context=authorization, run=run
         )
     except (
         KeyError,
@@ -421,6 +585,7 @@ async def apply_qbo_native_clean_majority(
         QboVendorAdmissionError,
         QboVendorCreditAdmissionError,
         QboUnappliedReceiptAdmissionError,
+        QboAdmissionRunLedgerError,
     ):
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
@@ -443,66 +608,24 @@ async def apply_qbo_native_clean_majority(
             ),
             "archive_controls_sha256": authority.archive_controls_sha256,
             "package_receipt_sha256": authority.package_receipt_sha256,
-            "processed": result.processed,
-            "created": result.created,
-            "replayed": result.replayed,
-            "families": [_family_count_response(item) for item in result.family_counts],
-            "chart_admission": {
-                "authorized": chart_result.authorized,
-                "processed": chart_result.processed,
-                "created": chart_result.created,
-                "replayed": chart_result.replayed,
-                "held": chart_result.held,
-                "chart_id": str(chart_result.chart_id)
-                if chart_result.chart_id
-                else None,
-                "authority_digest": chart_result.authority_digest,
-                "opening_balance_authority": "none",
-                "control_assignment_authority": "none",
-            },
-            "vendor_admission": {
-                "authorized": vendor_result.authorized,
-                "processed": vendor_result.processed,
-                "created": vendor_result.created,
-                "replayed": vendor_result.replayed,
-                "held": vendor_result.held,
-                "authority_digest": vendor_result.authority_digest,
-                "bill_authority": "none",
-                "posting_authority": "none",
-                "payment_authority": "none",
-            },
-            "bill_admission": {
-                "authorized": bill_result.authorized,
-                "processed": bill_result.processed,
-                "created": bill_result.created,
-                "replayed": bill_result.replayed,
-                "held": bill_result.held,
-                "authority_digest": bill_result.authority_digest,
-                "posting_authority": "none",
-                "payment_authority": "none",
-            },
-            "vendor_credit_admission": {
-                "authorized": vendor_credit_result.authorized,
-                "processed": vendor_credit_result.processed,
-                "created": vendor_credit_result.created,
-                "replayed": vendor_credit_result.replayed,
-                "held": vendor_credit_result.held,
-                "authority_digest": vendor_credit_result.authority_digest,
-                "application_authority": "none",
-                "posting_authority": "none",
-                "payment_authority": "none",
-            },
-            "unapplied_receipt_admission": {
-                "authorized": unapplied_receipt_result.authorized,
-                "processed": unapplied_receipt_result.processed,
-                "created": unapplied_receipt_result.created,
-                "replayed": unapplied_receipt_result.replayed,
-                "held": unapplied_receipt_result.held,
-                "authority_digest": unapplied_receipt_result.authority_digest,
-                "invoice_application_authority": "none",
-                "ar_mutation_authority": "none",
-                "posting_authority": "none",
-                "cash_mutation_authority": "none",
+            "processed": result_payload["processed"],
+            "created": result_payload["created"],
+            "replayed": result_payload["replayed"],
+            "families": result_payload["families"],
+            "provider_unavailable_admission": provider_payload,
+            "chart_admission": chart_payload,
+            "vendor_admission": vendor_payload,
+            "bill_admission": bill_payload,
+            "vendor_credit_admission": vendor_credit_payload,
+            "unapplied_receipt_admission": unapplied_receipt_payload,
+            "admission_run": {
+                "id": str(run.id),
+                "branch_id": str(run.branch_id),
+                "package_digest": run.package_digest,
+                "completion_receipt_digest": completion_digest,
+                "state": "COMPLETED",
+                "independent_phase_commits": True,
+                "rollback_performed": False,
             },
             "qbo_write_performed": False,
             "accounting_posting_performed": False,
@@ -522,6 +645,9 @@ async def qbo_native_application_ledger(
     summary = await qbo_native_application_service.ledger_summary(
         factory, context=authorization
     )
+    admission_run = await qbo_admission_run_ledger.latest_status(
+        factory, context=authorization
+    )
     return JSONResponse(
         content={
             "source_evidence": _sealed_evidence_readiness(authorization),
@@ -534,6 +660,7 @@ async def qbo_native_application_ledger(
                     else None
                 ),
             },
+            "admission_run": admission_run,
             "qbo_write_performed": False,
             "accounting_posting_performed": False,
         },
