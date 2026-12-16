@@ -25,7 +25,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 2A | Financial-report evidence integrity | Successor `545e3654c62b91edfbe1cae286e91f6f1fc31c5d` binds complete line economics, account and Branch scope, unique journal/line identity and ordinal, approval/correlation, matched PostingSource evidence, descriptions, source and reversal provenance; malformed digests, header drift, source replay and non-inverse reversals fail closed | Repository-backed Company/Branch replay and independent authenticated rendered report reproduction | IN PROGRESS — 13 focused integrity and report service/API regressions PASS |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
 | 4 | Accounts payable | Repeatable authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, aging, vendor-credit application, and separately authorized synthetic disbursement-evidence application with zero external money movement; operator UI exposes bill create/submit/approve, credit application, and evidence-only settlement application | Rendered browser receipt and independent reviewer reproduction (never payment release) | IN PROGRESS |
-| 5 | Banking synchronization and reconciliation | Repeatable authenticated offline acceptance proves governed cash posting, statement preview/confirm, singular replay, transaction readback, zero-difference preparation, preparer submission, distinct reviewer close, and immutable history with no provider mutation or money movement | Canonical statement-row digest revalidation, rendered browser receipt, and independent reviewer reproduction | BLOCKED FOR CORRECTION — altered CSV/OFX/QFX row evidence can retain or bypass source binding before confirmation; no protected credit |
+| 5 | Banking synchronization and reconciliation | Successor `2b7e8aead70b7ac1d56dd5d5a5708289f95d4af6` revalidates canonical statement-row digest, account/section binding, replay semantics, and representable source text before preview/confirmation | Full governed account/period/statement membership for every reconciliation selection, rendered browser receipt, and independent reviewer reproduction | BLOCKED FOR CORRECTION — a selected subset can omit an offsetting same-statement row and still appear closeable; no protected credit |
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, and zero-variance physical count | Rendered browser receipt and accounting-posting preview tie | IN PROGRESS |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
@@ -63,11 +63,24 @@ the first account. Descriptions differing only beyond the stored 500-character
 representation produced indistinguishable displayed evidence with different
 digests. These are isolated mock/session observations—no database, provider,
 posting, or protected source was touched—but they contradict completed banking
-integrity. The designated banking owner must bind every represented row to a
-canonical statement digest, account and section before disposition and
-confirmation, while preserving explicit legacy replay semantics. OM2-B will
-consume one coordinated successor rather than creating an overlapping banking
+integrity. These findings required every represented row to bind to a canonical
+statement digest, account and section before disposition and confirmation,
+while preserving explicit legacy replay semantics. OM2-B consumed the
+coordinated single-owner successor rather than creating an overlapping banking
 lineage.
+
+The coordinated provenance successor
+`2b7e8aead70b7ac1d56dd5d5a5708289f95d4af6` is now present. Six independent
+service/parser probes pass: altered amount is invalid with or without an
+existing original, exact original replay remains replay, unbound v3 account
+rows fail, mixed-account OFX sections fail, and unrepresentable descriptions
+fail. Ruff passes. This closes the row-provenance findings only. A subsequent
+synthetic preview demonstrated that selecting `+100` alone from a governed
+same-statement set of `+100`, `+25`, and `-25` can still report closeable when
+the omitted rows net to zero; omitting only `-25` blocks. Preview and prepare
+must reconcile the selected set against complete governed account, period and
+statement membership, with explicit dispositions for permitted exclusions,
+before banking can advance.
 
 ## Protected source controls that must not be hidden
 
