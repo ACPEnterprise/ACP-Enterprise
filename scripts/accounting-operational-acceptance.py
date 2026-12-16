@@ -198,7 +198,7 @@ def assign_role_permission(
     actor_email: str,
     permission_codes: tuple[str, ...],
     suffix: str,
-) -> None:
+) -> dict[str, object]:
     memberships = list_call(
         base_url,
         "GET",
@@ -255,6 +255,7 @@ def assign_role_permission(
         company_id=company_id,
         branch_id=branch_id,
     )
+    return membership
 
 
 def report(
@@ -434,11 +435,30 @@ def main() -> int:
                 "COMPANY_ACCOUNTING_FINANCE_APPROVE",
                 "COMPANY_ACCOUNTING_JOURNAL_POST",
                 "COMPANY_ACCOUNTS_PAYABLE_BILL_APPROVE",
+                "COMPANY_ACCOUNTS_PAYABLE_DISBURSEMENT_RECORD",
                 "COMPANY_PURCHASING_APPROVE",
             ),
             suffix=suffix,
         )
         reviewer_token = login(args.base_url, reviewer_email, reviewer_password)
+        memberships = list_call(
+            args.base_url,
+            "GET",
+            "/api/v1/company-admin/memberships",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        owner_membership = next(
+            (
+                item
+                for item in memberships
+                if item.get("email") == str(credentials["email"])
+            ),
+            None,
+        )
+        if owner_membership is None:
+            raise AcceptanceFailure("acceptance owner membership was not discoverable")
         today = datetime.now(timezone.utc).date()
         chart = object_call(
             args.base_url,
@@ -687,6 +707,109 @@ def main() -> int:
             raise AcceptanceFailure("approved AP bill was absent from readback")
         if not any(item.get("bill_id") == ap_bill["id"] for item in ap_aging):
             raise AcceptanceFailure("approved AP bill was absent from aging")
+        credit_identity = f"synthetic-credit-{suffix}"
+        vendor_credit = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounts-payable/credits",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "vendor_id": vendor["id"],
+                "credit_number": f"SYN-CREDIT-{suffix.upper()}",
+                "credit_date": today.isoformat(),
+                "currency": "USD",
+                "amount": "7.40",
+                "reason": "Synthetic returned supplies",
+                "mapping_id": ap_mapping["id"],
+                "source_system": "synthetic_acceptance",
+                "source_identity": credit_identity,
+                "source_digest": digest(credit_identity),
+            },
+        )
+        credit_application = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounts-payable/credits/{vendor_credit['id']}/applications",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "bill_id": ap_bill["id"],
+                "amount": "7.40",
+                "idempotency_key": f"synthetic-credit-application-{suffix}",
+            },
+        )
+        disbursement_identity = f"synthetic-disbursement-{suffix}"
+        disbursement_body = {
+            "branch_id": branch_id,
+            "vendor_id": vendor["id"],
+            "approver_user_id": owner_membership["user_id"],
+            "amount": "80.00",
+            "currency": "USD",
+            "effective_date": today.isoformat(),
+            "method_category": "synthetic_check_evidence",
+            "external_reference": f"SYNTHETIC-NONPAYMENT-{suffix}",
+            "source_system": "synthetic_acceptance",
+            "source_identity": disbursement_identity,
+            "evidence_digest": digest(disbursement_identity),
+        }
+        disbursement = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounts-payable/disbursements",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=disbursement_body,
+        )
+        disbursement_replay = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounts-payable/disbursements",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body=disbursement_body,
+        )
+        if disbursement_replay.get("id") != disbursement.get("id"):
+            raise AcceptanceFailure(
+                "AP disbursement evidence replay created a duplicate"
+            )
+        disbursement_application = object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounts-payable/disbursements/{disbursement['id']}/applications",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "bill_id": ap_bill["id"],
+                "amount": "80.00",
+                "idempotency_key": f"synthetic-disbursement-application-{suffix}",
+            },
+        )
+        ap_final_readback = list_call(
+            args.base_url,
+            "GET",
+            "/api/v1/accounts-payable/bills",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        ap_final = next(
+            (item for item in ap_final_readback if item.get("id") == ap_bill["id"]),
+            None,
+        )
+        if (
+            ap_final is None
+            or ap_final.get("status") != "paid"
+            or decimal(ap_final["open_amount"]) != 0
+        ):
+            raise AcceptanceFailure(
+                "AP credit and synthetic settlement did not close the bill"
+            )
         inventory_item = object_call(
             args.base_url,
             "PUT",
@@ -1459,11 +1582,18 @@ def main() -> int:
             "accounts_payable": {
                 "bill_id": ap_bill["id"],
                 "bill_number": ap_bill["bill_number"],
-                "status": ap_approved["status"],
+                "approval_status": ap_approved["status"],
+                "final_status": ap_final["status"],
                 "amount": ap_approved["total_amount"],
+                "credit_id": vendor_credit["id"],
+                "credit_application_id": credit_application["id"],
+                "disbursement_id": disbursement["id"],
+                "disbursement_application_id": disbursement_application["id"],
+                "ending_open_amount": ap_final["open_amount"],
                 "exact_replay_single_authority": True,
                 "contradictory_replay_rejected": True,
-                "money_movement": 0,
+                "disbursement_replay_single_authority": True,
+                "external_money_movement": 0,
             },
             "banking": {
                 "bank_account_id": bank_account["id"],
