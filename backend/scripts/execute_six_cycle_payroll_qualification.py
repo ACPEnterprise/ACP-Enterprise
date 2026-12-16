@@ -144,6 +144,43 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
         employer_taxes = sum(
             (Decimal(item.employer_taxes) for item in accounting.employees), Decimal(0)
         )
+        checks_status, checks_value = await self._operator.request(
+            "GET",
+            "/api/v1/payroll/operator/paper-checks",
+            query={"limit": "200", "offset": "0"},
+        )
+        statements_status, statements_value = await self._operator.request(
+            "GET",
+            "/api/v1/payroll/pay-statements",
+            query={"limit": "200", "offset": "0"},
+        )
+        if (
+            checks_status != 200
+            or statements_status != 200
+            or not isinstance(checks_value, list)
+            or not isinstance(statements_value, list)
+        ):
+            raise RuntimeError("browser expectation lacks payment-document readback")
+        check_ids = sorted(
+            str(item["id"])
+            for item in checks_value
+            if isinstance(item, dict)
+            and item.get("run_id") == run_id
+            and item.get("lifecycle") in {"issued", "reissued"}
+            and item.get("id")
+        )
+        statement_ids = sorted(
+            str(item["id"])
+            for item in statements_value
+            if isinstance(item, dict)
+            and item.get("pay_period_id") == plan.pay_period_id
+            and item.get("lifecycle") == "issued"
+            and item.get("id")
+        )
+        if len(check_ids) != len(plan.employee_ids) or len(statement_ids) != len(
+            plan.employee_ids
+        ):
+            raise RuntimeError("payment-document population conflicts with the cycle")
         browser_input = {
             "schema": "twelvehats.payroll-six-cycle-browser-input/v1",
             "candidate_sha": self._candidate_sha,
@@ -157,6 +194,8 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
                     "gross": accounting.company_gross,
                     "net": accounting.company_net,
                     "employer_taxes": str(employer_taxes),
+                    "paper_check_ids": check_ids,
+                    "pay_statement_ids": statement_ids,
                 }
             ],
         }
@@ -217,6 +256,8 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
             or observation.get("serving_sha") != self._candidate_sha
             or observation.get("authenticated_api") is not True
             or observation.get("rendered") is not True
+            or observation.get("paper_checks_rendered") != len(check_ids)
+            or observation.get("pay_statements_rendered") != len(statement_ids)
         ):
             raise RuntimeError("browser output lacks exact authenticated cycle evidence")
         details = {

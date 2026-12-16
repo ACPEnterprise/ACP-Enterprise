@@ -321,6 +321,11 @@ try {
       if (registerResponse?.status !== 200 || !Array.isArray(registerResponse.body)) {
         throw new Error("authenticated payroll register readback failed");
       }
+      const paperCheckResponse = await evaluate(`fetch('/api/v1/payroll/operator/paper-checks?limit=200&offset=0', { credentials: 'same-origin' }).then(async (response) => ({ status: response.status, body: await response.json() }))`);
+      const statementResponse = await evaluate(`fetch('/api/v1/payroll/pay-statements?limit=200&offset=0', { credentials: 'same-origin' }).then(async (response) => ({ status: response.status, body: await response.json() }))`);
+      if (paperCheckResponse?.status !== 200 || !Array.isArray(paperCheckResponse.body) || statementResponse?.status !== 200 || !Array.isArray(statementResponse.body)) {
+        throw new Error("authenticated payroll payment-document readback failed");
+      }
       for (const expected of receipt.payroll_cycles) {
         const periodLabel = `${expected.period_start} – ${expected.period_end}`;
         const rendered = await evaluate(`(() => {
@@ -345,6 +350,17 @@ try {
         if (apiMemberGross !== String(expected.gross) || apiMemberNet !== String(expected.net)) {
           throw new Error(`cycle ${expected.sequence} authenticated register totals conflict`);
         }
+        const paperChecks = paperCheckResponse.body.filter((item) => expected.paper_check_ids.includes(item.id));
+        const payStatements = statementResponse.body.filter((item) => expected.pay_statement_ids.includes(item.id));
+        if (paperChecks.length !== expected.paper_check_ids.length || payStatements.length !== expected.pay_statement_ids.length) {
+          throw new Error(`cycle ${expected.sequence} payment-document coverage conflicts`);
+        }
+        const pageText = await evaluate("document.body.innerText");
+        const missingChecks = paperChecks.filter((item) => !pageText.includes(String(item.check_number)) || !pageText.includes(String(item.employee_name)));
+        const missingStatements = payStatements.filter((item) => !pageText.includes(String(item.employee_name)) || !pageText.includes(String(item.content?.gross_pay)) || !pageText.includes(String(item.content?.net_pay)));
+        if (missingChecks.length || missingStatements.length) {
+          throw new Error(`cycle ${expected.sequence} payment documents are not rendered`);
+        }
         const observation = {
           cycle: expected.sequence,
           run_id: expected.run_id,
@@ -355,6 +371,8 @@ try {
           employer_taxes: String(expected.employer_taxes),
           rendered: true,
           authenticated_api: true,
+          paper_checks_rendered: paperChecks.length,
+          pay_statements_rendered: payStatements.length,
           serving_sha: servingSha,
         };
         payrollCycleObservations.push({
