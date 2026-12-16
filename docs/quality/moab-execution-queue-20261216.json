@@ -1,7 +1,7 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-16T16:05:00-05:00",
+  "last_updated": "2026-12-16T18:15:00-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "mutable": false
@@ -10,6 +10,16 @@
     "sha": "630b4bdfd09de4a56016c5bf8b62cab115933ccc",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
+  },
+  "consolidated_candidate": {
+    "sha": "ba3f53351667cdecef862776e831361d91e5b505",
+    "branch": "integration/moab-consolidated-20261216",
+    "parent_code_candidate": "f25f2a628c9ca9dadb002e1f49afa2681e3721f0",
+    "frozen_review_candidate_ancestor": true,
+    "migration_head": "n7r9t1v3x5z7",
+    "deployment": "not_deployed",
+    "runtime_evidence": "docs/quality/moab-consolidated-runtime-20261216-f25f2a62.json",
+    "review_status": "PENDING_EXACT_SHA_INDEPENDENT_REVIEW"
   },
   "completed_this_run": {
     "browser_launch": {
@@ -104,7 +114,7 @@
       "runtime_work_dir": "/var/folders/x6/s88q94n97mq3nv3t1h1kdc3r0000gn/T/acp-application-acceptance.wQC4bA"
     },
     "security_containment": {
-      "status": "PASS",
+      "status": "PASS_CONTROLS_OPEN_EXACT_SHA_BINDING",
       "reviewed_commit": "d65adf1e1429f1f18e2ca418a713e5506ce541e6",
       "qualified_successor": "efceffdaa953f00042078e4a36d0a4b1317a4c1d",
       "integrated_head": "e8e22fbe357252522fb241186511c680b8fb9d9e",
@@ -142,20 +152,23 @@
       "successor_review_receipt": "docs/evidence/security/security-containment-successor-review-20261216.json",
       "successor_reviewed_candidate": "38aec26264a8a4019f38230be68fd965487433de",
       "successor_review_decision": "PASS",
-      "blocking_requirements": []
+      "blocking_requirements": [
+        "reissue security containment receipt against consolidated candidate ba3f53351667cdecef862776e831361d91e5b505"
+      ]
     }
   },
   "active_work": {
     "commercial_onboarding": {
       "required": 10,
       "completed": 10,
-      "status": "PASS",
+      "status": "PASS_STALE_CANDIDATE_NOT_CURRENT_RELEASE_EVIDENCE",
       "serving_sha": "b387240188b3366ffd0c3586bd1cc7738c6dec1f",
       "output": "/tmp/commercial-onboarding-qualification-20261216-current/aggregate.json",
       "network_cleanup": "PASS"
     }
   },
   "open_gates": [
+    "candidate-bound qualification receipts for ba3f53351667cdecef862776e831361d91e5b505",
     "30 daily reconciliations",
     "6 payroll cycles",
     "complete Beacon/Luminary/LIA qualification",
