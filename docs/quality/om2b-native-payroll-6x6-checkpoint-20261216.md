@@ -36,7 +36,7 @@ seal its own independent review.
 
 ## Lightweight qualification
 
-- Focused payroll evidence and executor tests: **36 passed**
+- Focused payroll evidence and executor tests: **38 passed**
 - Ruff `0.16.8`: **PASS**
 - strict MyPy, Python 3.12 target: **PASS**
 - Python AST/compile and Git whitespace checks: **PASS**

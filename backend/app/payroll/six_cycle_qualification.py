@@ -201,6 +201,7 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
     employee_deductions = Decimal(0)
     employer_taxes = Decimal(0)
     employee_ids: set[str] = set()
+    employee_net_by_id: dict[str, Decimal] = {}
     compensation_bases: set[str] = set()
     employee_ytd: dict[str, dict[str, str]] = {}
     for employee_index, employee in enumerate(employees):
@@ -304,6 +305,7 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
                 for field in movements
             },
         }
+        employee_net_by_id[employee_id] = net
         employee_gross += gross
         employee_net += net
         employee_taxes += withholding + payroll_taxes
@@ -323,6 +325,65 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         raise QualificationFailure(f"cycle {index} employee/company totals do not tie")
     if accounting_variance != 0:
         raise QualificationFailure(f"cycle {index} has unexplained accounting variance")
+
+    paper_check_stage = _object(
+        stages["paper_check"], f"cycle {index} paper-check stage"
+    )
+    paper_check_evidence = _object(
+        paper_check_stage.get("evidence"), f"cycle {index} paper-check evidence"
+    )
+    if paper_check_evidence.get("money_movement") != "not_performed":
+        raise QualificationFailure(f"cycle {index} paper checks moved money")
+    checks = paper_check_evidence.get("checks")
+    if not isinstance(checks, list) or len(checks) != len(employee_net_by_id):
+        raise QualificationFailure(f"cycle {index} paper-check population is incomplete")
+    check_ids: set[str] = set()
+    check_employee_ids: set[str] = set()
+    for check_value in checks:
+        check = _object(check_value, "paper-check evidence")
+        check_id = _nonempty(check.get("check_id"), "paper-check identity")
+        employee_id = _nonempty(
+            check.get("employee_id"), "paper-check employee identity"
+        )
+        if check_id in check_ids or employee_id in check_employee_ids:
+            raise QualificationFailure(f"cycle {index} has duplicate paper checks")
+        if employee_id not in employee_net_by_id or _decimal(
+            check.get("amount"), "paper-check amount"
+        ) != employee_net_by_id[employee_id]:
+            raise QualificationFailure(
+                f"cycle {index} paper-check amount does not tie to employee net"
+            )
+        check_ids.add(check_id)
+        check_employee_ids.add(employee_id)
+    if check_employee_ids != set(employee_net_by_id):
+        raise QualificationFailure(f"cycle {index} paper-check population is incomplete")
+
+    statement_stage = _object(
+        stages["pay_statement"], f"cycle {index} pay-statement stage"
+    )
+    statement_evidence = _object(
+        statement_stage.get("evidence"), f"cycle {index} pay-statement evidence"
+    )
+    statements = statement_evidence.get("statements")
+    if not isinstance(statements, list) or len(statements) != len(employee_net_by_id):
+        raise QualificationFailure(f"cycle {index} pay-statement population is incomplete")
+    statement_ids: set[str] = set()
+    statement_employee_ids: set[str] = set()
+    for statement_value in statements:
+        statement = _object(statement_value, "pay-statement evidence")
+        statement_id = _nonempty(statement.get("id"), "pay-statement identity")
+        employee_id = _nonempty(
+            statement.get("employee_id"), "pay-statement employee identity"
+        )
+        digest = _nonempty(statement.get("digest"), "pay-statement digest")
+        if not DIGEST_RE.fullmatch(digest):
+            raise QualificationFailure(f"cycle {index} pay-statement digest is invalid")
+        if statement_id in statement_ids or employee_id in statement_employee_ids:
+            raise QualificationFailure(f"cycle {index} has duplicate pay statements")
+        statement_ids.add(statement_id)
+        statement_employee_ids.add(employee_id)
+    if statement_employee_ids != set(employee_net_by_id):
+        raise QualificationFailure(f"cycle {index} pay-statement population is incomplete")
     for field, expected in (
         ("employee_taxes", employee_taxes),
         ("employee_deductions", employee_deductions),

@@ -149,6 +149,49 @@ def cycle(sequence: int) -> dict[str, Any]:
         "evidence": historical_observation,
         "evidence_digest": digest(historical_observation),
     }
+    paper_check_observation = {
+        "run_id": f"synthetic-run-{sequence}",
+        "checks": [
+            {
+                "employee_id": item["employee_evidence_id"],
+                "check_id": f"check-{sequence}-{item['employee_evidence_id']}",
+                "amount": item["net"],
+            }
+            for item in employees
+        ],
+        "money_movement": "not_performed",
+    }
+    value["stages"]["paper_check"] = {
+        "status": "PASS",
+        "observed_at": datetime(
+            2026, 12, 16, 12, 6, tzinfo=timezone.utc
+        ).isoformat(),
+        "ordinal": 6,
+        "evidence": paper_check_observation,
+        "evidence_digest": digest(paper_check_observation),
+    }
+    statement_observation = {
+        "run_id": f"synthetic-run-{sequence}",
+        "statements": [
+            {
+                "id": f"statement-{sequence}-{item['employee_evidence_id']}",
+                "employee_id": item["employee_evidence_id"],
+                "digest": digest(
+                    {"cycle": sequence, "employee": item["employee_evidence_id"]}
+                ),
+            }
+            for item in employees
+        ],
+    }
+    value["stages"]["pay_statement"] = {
+        "status": "PASS",
+        "observed_at": datetime(
+            2026, 12, 16, 12, 7, tzinfo=timezone.utc
+        ).isoformat(),
+        "ordinal": 7,
+        "evidence": statement_observation,
+        "evidence_digest": digest(statement_observation),
+    }
     value["cycle_digest"] = digest(value)
     return value
 
@@ -364,6 +407,26 @@ def test_rejects_historical_employee_ytd_mismatch_even_when_resigned() -> None:
     resign(cycle_value)
 
     with pytest.raises(QualificationFailure, match="historical employee YTD does not tie"):
+        qualify(payload, expected_sha=SHA)
+
+
+def test_rejects_check_amount_or_statement_population_mismatch_when_resigned() -> None:
+    payload = evidence()
+    cycle_value = payload["cycles"][0]
+    check_stage = cycle_value["stages"]["paper_check"]
+    check_stage["evidence"]["checks"][0]["amount"] = "479.99"
+    check_stage["evidence_digest"] = digest(check_stage["evidence"])
+    resign(cycle_value)
+    with pytest.raises(QualificationFailure, match="paper-check amount does not tie"):
+        qualify(payload, expected_sha=SHA)
+
+    payload = evidence()
+    cycle_value = payload["cycles"][0]
+    statement_stage = cycle_value["stages"]["pay_statement"]
+    statement_stage["evidence"]["statements"].pop()
+    statement_stage["evidence_digest"] = digest(statement_stage["evidence"])
+    resign(cycle_value)
+    with pytest.raises(QualificationFailure, match="pay-statement population"):
         qualify(payload, expected_sha=SHA)
 
 

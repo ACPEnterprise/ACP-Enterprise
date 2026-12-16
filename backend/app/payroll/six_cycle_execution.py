@@ -1000,6 +1000,21 @@ async def execute_cycle(
     source_receipt = accounting.get("accounting_source_receipt")
     if not isinstance(employee_rows, list) or not isinstance(source_receipt, dict):
         raise ExecutionFailure("accounting probe lacks reconciliation/source receipt")
+    employee_net_by_id = {
+        str(item.get("employee_evidence_id")): _money(
+            item.get("net"), "employee reconciliation net"
+        )
+        for item in employee_rows
+        if isinstance(item, dict)
+    }
+    if set(employee_net_by_id) != set(plan.employee_ids):
+        raise ExecutionFailure("accounting employee population conflicts with cycle")
+    if any(
+        employee_net_by_id[str(check["employee_id"])]
+        != _money(check["amount"], "paper-check amount")
+        for check in issued
+    ):
+        raise ExecutionFailure("paper-check amount does not tie to employee net")
     reconciliation = {
         "employees": employee_rows,
         "company_gross": accounting.get("company_gross"),
