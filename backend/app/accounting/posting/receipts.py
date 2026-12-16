@@ -26,6 +26,20 @@ class DomainPostingReceiptSink:
         self.payments = payments
         self.accounts_payable = accounts_payable
 
+    @staticmethod
+    def supports(source_type: str) -> bool:
+        return (
+            source_type
+            in {
+                "invoice",
+                "invoice_manual_payment",
+                "bill",
+                "vendor_credit",
+                "disbursement",
+            }
+            or source_type.startswith(("payment", "accounts_payable"))
+        )
+
     async def deliver(self, receipt: PostingReceipt) -> None:
         if receipt.status is not PostingOutcome.POSTED:
             raise AccountingValidation(
@@ -56,7 +70,9 @@ class DomainPostingReceiptSink:
                 ),
             )
             return
-        if receipt.source_type.startswith("payment"):
+        if receipt.source_type == "invoice_manual_payment" or receipt.source_type.startswith(
+            "payment"
+        ):
             await self.payments.record_posting_receipt(
                 self.session,
                 PaymentPostingReceipt(
