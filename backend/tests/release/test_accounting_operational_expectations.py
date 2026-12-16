@@ -4,7 +4,12 @@ import importlib.util
 import json
 import subprocess
 import sys
+from dataclasses import replace
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
+from typing import Any, cast
+from uuid import uuid4
 
 import pytest
 
@@ -15,6 +20,10 @@ FIXTURE = (
 )
 CONSUMER = (
     Path(__file__).parents[3] / "frontend/tests/real-browser-workflow-contract.mjs"
+)
+SERVICE_TEST = (
+    Path(__file__).parents[1]
+    / "financial_reporting/test_financial_reporting_service.py"
 )
 SHA = "a" * 40
 
@@ -30,11 +39,24 @@ def load_script():
     return module
 
 
+def load_service_test():
+    spec = importlib.util.spec_from_file_location(
+        "financial_reporting_service_fixture", SERVICE_TEST
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
 def manifest(name: str, suffix: str = "") -> dict[str, object]:
     return {
         "report_name": name,
         "checksum": ("b" * 63) + (suffix or "b"),
-        "ledger_cutoff": "2026-12-16T12:00:00+00:00",
+        "ledger_cutoff": "c" * 64,
+        "company_id": "company-1",
+        "branch_id": "branch-1",
         "as_of_date": "2026-12-16",
         "start_date": (
             "2026-01-01" if name in {"income_statement", "general_ledger"} else None
@@ -46,6 +68,7 @@ def manifest(name: str, suffix: str = "") -> dict[str, object]:
 
 def scope() -> dict[str, object]:
     return {
+        "company_id": "company-1",
         "branch_id": "branch-1",
         "scope_label": "Branch branch-1",
         "includes_company_unassigned": False,
@@ -107,6 +130,7 @@ def reports() -> dict[str, object]:
         "general_ledger": {
             "manifest": manifest("general_ledger"),
             "scope": scope(),
+            "account_id": "account-ar",
             "rows": [
                 {
                     "line_id": "line-1",
@@ -171,6 +195,7 @@ def test_expectations_are_labeled_and_sealed_to_runtime_scope() -> None:
         runtime_identity=identity(module),
         company_id="company-1",
         branch_id="branch-1",
+        receivable_account_id="account-ar",
         as_of="2026-12-16",
         start_date="2026-01-01",
         reports=reports(),
@@ -202,6 +227,7 @@ def test_python_producer_matches_cross_language_consumer_fixture() -> None:
         runtime_identity=identity(module),
         company_id="company-1",
         branch_id="branch-1",
+        receivable_account_id="account-ar",
         as_of="2026-12-16",
         start_date="2026-01-01",
         reports=reports(),
@@ -222,6 +248,7 @@ def test_actual_generated_receipt_passes_javascript_accounting_checks() -> None:
         runtime_identity=identity(module),
         company_id="company-1",
         branch_id="branch-1",
+        receivable_account_id="account-ar",
         as_of="2026-12-16",
         start_date="2026-01-01",
         reports=reports(),
@@ -263,6 +290,100 @@ def test_actual_generated_receipt_passes_javascript_accounting_checks() -> None:
     assert result.returncode == 0, result.stderr
 
 
+@pytest.mark.asyncio
+async def test_actual_service_serialization_holds_unavailable_structural_zero() -> None:
+    module = load_script()
+    service_test = load_service_test()
+    service, repository, context, branch_id, accounts = service_test._runtime()
+    cents = Decimal("0.01")
+    repository.lines = tuple(
+        replace(
+            line,
+            debit=line.debit.quantize(cents),
+            credit=line.credit.quantize(cents),
+            journal_total_debits=line.journal_total_debits.quantize(cents),
+            journal_total_credits=line.journal_total_credits.quantize(cents),
+        )
+        for line in repository.lines
+    )
+    for code, classification, amount in (
+        ("2000", "liability", Decimal("10.25")),
+        ("3000", "equity", Decimal("5.25")),
+    ):
+        journal_id = uuid4()
+        repository.lines += (
+            service_test._line(
+                company_id=context.company.id,
+                branch_id=branch_id,
+                journal_id=journal_id,
+                ordinal=1,
+                account_id=accounts["cash"],
+                code="1000",
+                classification="asset",
+                normal_balance="debit",
+                effective_date=date(2026, 2, 3),
+                debit=amount,
+                credit=Decimal("0.00"),
+                journal_total=amount,
+            ),
+            service_test._line(
+                company_id=context.company.id,
+                branch_id=branch_id,
+                journal_id=journal_id,
+                ordinal=2,
+                account_id=uuid4(),
+                code=code,
+                classification=classification,
+                normal_balance="credit",
+                effective_date=date(2026, 2, 3),
+                debit=Decimal("0.00"),
+                credit=amount,
+                journal_total=amount,
+            ),
+        )
+    session = cast(Any, object())
+    as_of = date(2026, 12, 31)
+    start = date(2026, 1, 1)
+    values = {
+        "trial_balance": await service.trial_balance(
+            session, context=context, as_of=as_of, branch_id=branch_id
+        ),
+        "balance_sheet": await service.balance_sheet(
+            session, context=context, as_of=as_of, branch_id=branch_id
+        ),
+        "income_statement": await service.income_statement(
+            session,
+            context=context,
+            start_date=start,
+            end_date=as_of,
+            branch_id=branch_id,
+        ),
+        "general_ledger": await service.general_ledger(
+            session,
+            context=context,
+            start_date=start,
+            end_date=as_of,
+            account_id=accounts["receivable"],
+            branch_id=branch_id,
+        ),
+    }
+    serialized = {
+        name: json.loads(result.model_dump_json()) for name, result in values.items()
+    }
+    with pytest.raises(module.AcceptanceFailure, match="canonical money"):
+        module.seal_financial_report_expectations(
+            candidate_sha=SHA,
+            runtime_identity=identity(module),
+            company_id=str(context.company.id),
+            branch_id=str(branch_id),
+            receivable_account_id=str(accounts["receivable"]),
+            as_of=as_of.isoformat(),
+            start_date=start.isoformat(),
+            reports=serialized,
+        )
+    assert serialized["trial_balance"]["rows"][0]["beginning_balance"] == "0"
+
+
 def test_seal_changes_for_value_scope_and_manifest_changes() -> None:
     module = load_script()
 
@@ -272,6 +393,7 @@ def test_seal_changes_for_value_scope_and_manifest_changes() -> None:
             runtime_identity=identity(module),
             company_id=scope.get("company_id", "company-1"),
             branch_id=scope.get("branch_id", "branch-1"),
+            receivable_account_id=scope.get("receivable_account_id", "account-ar"),
             as_of=scope.get("as_of", "2026-12-16"),
             start_date=scope.get("start_date", "2026-01-01"),
             reports=values,
@@ -288,10 +410,15 @@ def test_seal_changes_for_value_scope_and_manifest_changes() -> None:
     assert seal(changed_value) != original
     assert seal(changed_manifest) != original
     assert seal(changed_scope) != original
-    assert seal(reports(), company_id="company-2") != original
+    changed_company = reports()
+    for value in changed_company.values():
+        value["scope"]["company_id"] = "company-2"
+        value["manifest"]["company_id"] = "company-2"
+    assert seal(changed_company, company_id="company-2") != original
     changed_branch = reports()
     for value in changed_branch.values():
         value["scope"]["branch_id"] = "branch-2"
+        value["manifest"]["branch_id"] = "branch-2"
     assert seal(changed_branch, branch_id="branch-2") != original
     changed_period = reports()
     for value in changed_period.values():
@@ -309,6 +436,7 @@ def test_invalid_manifest_cutoff_and_period_fail_closed() -> None:
             runtime_identity=identity(module),
             company_id="company-1",
             branch_id="branch-1",
+            receivable_account_id="account-ar",
             as_of="2026-12-16",
             start_date="2026-01-01",
             reports=invalid,
@@ -319,6 +447,7 @@ def test_invalid_manifest_cutoff_and_period_fail_closed() -> None:
             runtime_identity=identity(module),
             company_id="company-1",
             branch_id="branch-1",
+            receivable_account_id="account-ar",
             as_of="2026-01-01",
             start_date="2026-12-16",
             reports=reports(),
@@ -345,10 +474,44 @@ def test_company_wide_or_wrong_branch_reports_fail_closed() -> None:
                 runtime_identity=identity(module),
                 company_id="company-1",
                 branch_id="branch-1",
+                receivable_account_id="account-ar",
                 as_of="2026-12-16",
                 start_date="2026-01-01",
                 reports=invalid,
             )
+
+
+def test_manifest_tenant_and_general_ledger_account_fail_closed() -> None:
+    module = load_script()
+    for field, value in (("company_id", "company-2"), ("branch_id", "branch-2")):
+        invalid = reports()
+        invalid["trial_balance"]["manifest"][field] = value
+        with pytest.raises(
+            module.AcceptanceFailure, match="manifest tenant scope is invalid"
+        ):
+            module.seal_financial_report_expectations(
+                candidate_sha=SHA,
+                runtime_identity=identity(module),
+                company_id="company-1",
+                branch_id="branch-1",
+                receivable_account_id="account-ar",
+                as_of="2026-12-16",
+                start_date="2026-01-01",
+                reports=invalid,
+            )
+    invalid_account = reports()
+    invalid_account["general_ledger"]["account_id"] = "account-other"
+    with pytest.raises(module.AcceptanceFailure, match="ledger account scope"):
+        module.seal_financial_report_expectations(
+            candidate_sha=SHA,
+            runtime_identity=identity(module),
+            company_id="company-1",
+            branch_id="branch-1",
+            receivable_account_id="account-ar",
+            as_of="2026-12-16",
+            start_date="2026-01-01",
+            reports=invalid_account,
+        )
 
 
 def test_duplicate_rows_and_incomplete_report_set_fail_closed() -> None:
@@ -363,6 +526,7 @@ def test_duplicate_rows_and_incomplete_report_set_fail_closed() -> None:
             runtime_identity=identity(module),
             company_id="company-1",
             branch_id="branch-1",
+            receivable_account_id="account-ar",
             as_of="2026-12-16",
             start_date="2026-01-01",
             reports=duplicate,
@@ -375,6 +539,7 @@ def test_duplicate_rows_and_incomplete_report_set_fail_closed() -> None:
             runtime_identity=identity(module),
             company_id="company-1",
             branch_id="branch-1",
+            receivable_account_id="account-ar",
             as_of="2026-12-16",
             start_date="2026-01-01",
             reports=incomplete,

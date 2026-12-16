@@ -63,10 +63,9 @@ def _text(value: object, field: str) -> str:
 
 
 def _money(value: object, field: str) -> str:
-    result = _text(value, field)
-    if not MONEY.fullmatch(result) or result == "-0.00":
+    if not isinstance(value, str) or not MONEY.fullmatch(value) or value == "-0.00":
         raise AcceptanceFailure(f"financial report {field} is not canonical money")
-    return result
+    return value
 
 
 def _rows(
@@ -111,7 +110,9 @@ def financial_report_expectation(
     *,
     as_of: str,
     start_date: str,
+    company_id: str,
     branch_id: str,
+    receivable_account_id: str,
 ) -> dict[str, object]:
     if not isinstance(value, dict) or not isinstance(value.get("manifest"), dict):
         raise AcceptanceFailure("financial report evidence is incomplete")
@@ -122,12 +123,13 @@ def financial_report_expectation(
     if not DIGEST64.fullmatch(checksum):
         raise AcceptanceFailure("financial report manifest checksum is invalid")
     cutoff = _text(manifest.get("ledger_cutoff"), "manifest.ledger_cutoff")
-    try:
-        parsed_cutoff = datetime.fromisoformat(cutoff.replace("Z", "+00:00"))
-    except ValueError as error:
-        raise AcceptanceFailure("financial report ledger cutoff is invalid") from error
-    if parsed_cutoff.tzinfo is None or parsed_cutoff.utcoffset() is None:
-        raise AcceptanceFailure("financial report ledger cutoff lacks timezone")
+    if not DIGEST64.fullmatch(cutoff):
+        raise AcceptanceFailure("financial report ledger cutoff is invalid")
+    if (
+        manifest.get("company_id") != company_id
+        or manifest.get("branch_id") != branch_id
+    ):
+        raise AcceptanceFailure("financial report manifest tenant scope is invalid")
     if manifest.get("as_of_date") != as_of:
         raise AcceptanceFailure(
             "financial report cutoff date conflicts with acceptance"
@@ -141,7 +143,8 @@ def financial_report_expectation(
     if not isinstance(scope, dict):
         raise AcceptanceFailure("financial report scope is unavailable")
     if (
-        scope.get("branch_id") != branch_id
+        scope.get("company_id") != company_id
+        or scope.get("branch_id") != branch_id
         or scope.get("includes_company_unassigned") is not False
     ):
         raise AcceptanceFailure("financial report scope is not branch exact")
@@ -194,6 +197,8 @@ def financial_report_expectation(
             )
         total_names = ("total_revenue", "total_expenses", "net_income")
     elif report_name == "general_ledger":
+        if value.get("account_id") != receivable_account_id:
+            raise AcceptanceFailure("general ledger account scope is invalid")
         rows = _rows(
             value.get("rows"),
             section="",
@@ -211,6 +216,11 @@ def financial_report_expectation(
         "source_manifest": {
             "checksum": checksum,
             "ledger_cutoff": cutoff,
+            "company_id": company_id,
+            "branch_id": branch_id,
+            "account_id": (
+                receivable_account_id if report_name == "general_ledger" else None
+            ),
             "as_of_date": as_of,
             "start_date": expected_start,
             "currency": _text(manifest.get("currency"), "manifest.currency"),
@@ -218,6 +228,7 @@ def financial_report_expectation(
                 manifest.get("accounting_basis"), "manifest.accounting_basis"
             ),
             "scope": {
+                "company_id": scope.get("company_id"),
                 "branch_id": scope.get("branch_id"),
                 "scope_label": _text(scope.get("scope_label"), "scope.scope_label"),
                 "includes_company_unassigned": scope.get("includes_company_unassigned"),
@@ -232,11 +243,12 @@ def seal_financial_report_expectations(
     runtime_identity: dict[str, str],
     company_id: str,
     branch_id: str,
+    receivable_account_id: str,
     as_of: str,
     start_date: str,
     reports: dict[str, object],
 ) -> tuple[dict[str, object], dict[str, object]]:
-    if not company_id or not branch_id:
+    if not company_id or not branch_id or not receivable_account_id:
         raise AcceptanceFailure("financial expectation tenant scope is incomplete")
     try:
         parsed_start = date.fromisoformat(start_date)
@@ -259,7 +271,9 @@ def seal_financial_report_expectations(
             reports[name],
             as_of=as_of,
             start_date=start_date,
+            company_id=company_id,
             branch_id=branch_id,
+            receivable_account_id=receivable_account_id,
         )
         for name in expected_names
     }
@@ -269,6 +283,7 @@ def seal_financial_report_expectations(
         "environment": runtime_identity["environment"],
         "company_id": company_id,
         "branch_id": branch_id,
+        "receivable_account_id": receivable_account_id,
         "as_of": as_of,
         "start_date": start_date,
         "manifest_checksums": {
@@ -762,7 +777,7 @@ def main() -> int:
                     "quantity": "1",
                     "unit": "each",
                     "net_amount": "87.40",
-                    "tax_amount": "0",
+                    "tax_amount": "0.00",
                     "mapping_id": ap_mapping["id"],
                     "branch_id": branch_id,
                 }
@@ -1223,13 +1238,13 @@ def main() -> int:
                         "account_id": accounts["inventory"]["id"],
                         "branch_id": branch_id,
                         "debit": str(valuation_amount),
-                        "credit": "0",
+                        "credit": "0.00",
                         "description": "Synthetic inventory asset preview",
                     },
                     {
                         "account_id": accounts["inventory_accrual"]["id"],
                         "branch_id": branch_id,
-                        "debit": "0",
+                        "debit": "0.00",
                         "credit": str(valuation_amount),
                         "description": "Synthetic inventory accrual preview",
                     },
@@ -1351,13 +1366,13 @@ def main() -> int:
                     "account_id": accounts["receivable"]["id"],
                     "branch_id": branch_id,
                     "debit": "125.25",
-                    "credit": "0",
+                    "credit": "0.00",
                     "description": "Synthetic receivable",
                 },
                 {
                     "account_id": accounts["revenue"]["id"],
                     "branch_id": branch_id,
-                    "debit": "0",
+                    "debit": "0.00",
                     "credit": "125.25",
                     "description": "Synthetic revenue",
                 },
@@ -1467,13 +1482,13 @@ def main() -> int:
                         "account_id": accounts["cash"]["id"],
                         "branch_id": branch_id,
                         "debit": "50.00",
-                        "credit": "0",
+                        "credit": "0.00",
                         "description": "Synthetic deposited cash",
                     },
                     {
                         "account_id": accounts["revenue"]["id"],
                         "branch_id": branch_id,
-                        "debit": "0",
+                        "debit": "0.00",
                         "credit": "50.00",
                         "description": "Synthetic deposited revenue",
                     },
@@ -1531,7 +1546,7 @@ def main() -> int:
                 "source_version": "1",
                 "source_digest": digest(bank_source),
                 "source_as_of": datetime.now(timezone.utc).isoformat(),
-                "opening_balance": "0",
+                "opening_balance": "0.00",
                 "opening_balance_date": f"{today.year}-01-01",
                 "opening_balance_provenance": {
                     "fixture": "synthetic_disposable",
@@ -1545,7 +1560,7 @@ def main() -> int:
             "statement_identity": f"synthetic-statement-{suffix}",
             "period_start": today.isoformat(),
             "period_end": today.isoformat(),
-            "opening_balance": "0",
+            "opening_balance": "0.00",
             "ending_balance": "50.00",
             "transactions": [
                 {
@@ -1835,6 +1850,7 @@ def main() -> int:
                 runtime_identity=runtime_identity,
                 company_id=company_id,
                 branch_id=branch_id,
+                receivable_account_id=str(accounts["receivable"]["id"]),
                 as_of=today.isoformat(),
                 start_date=f"{today.year}-01-01",
                 reports={

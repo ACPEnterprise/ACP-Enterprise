@@ -23,12 +23,15 @@ const CHECKSUM = "b".repeat(64);
 function sealedAccountingReceipt() {
   const sourceManifest = (reportName) => ({
     checksum: CHECKSUM,
-    ledger_cutoff: "2026-12-16T12:00:00+00:00",
+    ledger_cutoff: "c".repeat(64),
+    company_id: "company-1",
+    branch_id: "branch-1",
+    account_id: reportName === "general_ledger" ? "account-1" : null,
     as_of_date: "2026-12-16",
     start_date: reportName === "income_statement" || reportName === "general_ledger" ? "2026-01-01" : null,
     currency: "USD",
     accounting_basis: "accrual",
-    scope: { branch_id: "branch-1", scope_label: "Main", includes_company_unassigned: false },
+    scope: { company_id: "company-1", branch_id: "branch-1", scope_label: "Main", includes_company_unassigned: false },
   });
   const financial_report_expectations = {
     trial_balance: {
@@ -57,10 +60,10 @@ function sealedAccountingReceipt() {
     },
   };
   const scope = {
-    candidate_sha: SHA, serving_sha: SHA, environment: "preview", company_id: "company-1", branch_id: "branch-1",
+    candidate_sha: SHA, serving_sha: SHA, environment: "preview", company_id: "company-1", branch_id: "branch-1", receivable_account_id: "account-1",
     as_of: "2026-12-16", start_date: "2026-01-01",
     manifest_checksums: Object.fromEntries(Object.keys(financial_report_expectations).map((name) => [name, CHECKSUM])),
-    ledger_cutoffs: Object.fromEntries(Object.keys(financial_report_expectations).map((name) => [name, "2026-12-16T12:00:00+00:00"])),
+    ledger_cutoffs: Object.fromEntries(Object.keys(financial_report_expectations).map((name) => [name, "c".repeat(64)])),
   };
   return {
     candidate_sha: SHA, serving_sha: SHA, environment: "preview", company_id: "company-1", branch_id: "branch-1", receivable_account_id: "account-1",
@@ -100,6 +103,7 @@ test("financial expectations require an exact canonical runtime and tenant seal"
     ["expectations_digest", "c".repeat(64)],
     ["company_id", "company-2"],
     ["branch_id", "branch-2"],
+    ["receivable_account_id", "account-2"],
     ["serving_sha", "c".repeat(40)],
   ]) {
     const changed = structuredClone(original);
@@ -114,6 +118,19 @@ test("financial expectations require an exact canonical runtime and tenant seal"
   assert.throws(
     () => accountingAcceptanceChecks(changedChecksum, RUNTIME_SCOPE),
     /checksum binding|canonical seal/,
+  );
+  const changedLedgerAccount = structuredClone(original);
+  changedLedgerAccount.financial_report_expectations.general_ledger.source_manifest.account_id = "account-2";
+  assert.throws(
+    () => accountingAcceptanceChecks(changedLedgerAccount, RUNTIME_SCOPE),
+    /account scope/,
+  );
+  const timestampCutoff = structuredClone(original);
+  timestampCutoff.financial_report_expectations.trial_balance.source_manifest.ledger_cutoff = "2026-12-16T12:00:00+00:00";
+  timestampCutoff.financial_report_expectations_seal.ledger_cutoffs.trial_balance = "2026-12-16T12:00:00+00:00";
+  assert.throws(
+    () => accountingAcceptanceChecks(timestampCutoff, RUNTIME_SCOPE),
+    /cutoff binding/,
   );
 });
 
@@ -191,6 +208,20 @@ test("visible financial values bind raw decimal, currency, and visibility", () =
       "USD",
     ),
     /not visibly rendered/,
+  );
+  assert.throws(
+    () => requireVisibleFinancialValue(
+      { raw: "Unavailable", text: "Unavailable", visible: true },
+      "USD",
+    ),
+    /not canonical Numeric/,
+  );
+  assert.throws(
+    () => requireVisibleFinancialValue(
+      { raw: "", text: "$0.00", visible: true },
+      "USD",
+    ),
+    /not canonical Numeric/,
   );
 });
 

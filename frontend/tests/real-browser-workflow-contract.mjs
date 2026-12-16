@@ -223,7 +223,7 @@ export function requireSealedFinancialExpectations(receipt, runtime) {
   }
   const exactSealKeys = [
     "as_of", "branch_id", "candidate_sha", "canonicalization", "company_id", "contract",
-    "environment", "expectations_digest", "ledger_cutoffs", "manifest_checksums", "serving_sha", "start_date",
+    "environment", "expectations_digest", "ledger_cutoffs", "manifest_checksums", "receivable_account_id", "serving_sha", "start_date",
   ];
   if (JSON.stringify(Object.keys(seal).sort()) !== JSON.stringify(exactSealKeys.sort())) {
     throw new Error("financial expectation seal shape is invalid");
@@ -244,6 +244,9 @@ export function requireSealedFinancialExpectations(receipt, runtime) {
       throw new Error(`financial expectation seal ${field} is not bound to the acceptance scope`);
     }
   }
+  if (typeof seal.receivable_account_id !== "string" || !seal.receivable_account_id || seal.receivable_account_id !== receipt.receivable_account_id) {
+    throw new Error("financial expectation seal receivable account is not bound to the receipt");
+  }
   if (!/^\d{4}-\d{2}-\d{2}$/.test(seal.as_of ?? "") || !/^\d{4}-\d{2}-\d{2}$/.test(seal.start_date ?? "") || seal.start_date > seal.as_of) {
     throw new Error("financial expectation seal period is invalid");
   }
@@ -253,6 +256,7 @@ export function requireSealedFinancialExpectations(receipt, runtime) {
     environment: seal.environment,
     company_id: seal.company_id,
     branch_id: seal.branch_id,
+    receivable_account_id: seal.receivable_account_id,
     as_of: seal.as_of,
     start_date: seal.start_date,
     manifest_checksums: seal.manifest_checksums,
@@ -277,15 +281,19 @@ export function requireSealedFinancialExpectations(receipt, runtime) {
     if (!DIGEST_PATTERN.test(manifest.checksum ?? "") || seal.manifest_checksums?.[reportName] !== manifest.checksum || receipt.statement_checksums?.[reportName] !== manifest.checksum) {
       throw new Error("financial expectation checksum binding is invalid");
     }
-    if (seal.ledger_cutoffs?.[reportName] !== manifest.ledger_cutoff || typeof manifest.ledger_cutoff !== "string" || !/^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:\d{2})$/.test(manifest.ledger_cutoff) || Number.isNaN(Date.parse(manifest.ledger_cutoff))) {
+    if (seal.ledger_cutoffs?.[reportName] !== manifest.ledger_cutoff || !DIGEST_PATTERN.test(manifest.ledger_cutoff ?? "")) {
       throw new Error("financial expectation cutoff binding is invalid");
     }
     const expectedStart = reportName === "income_statement" || reportName === "general_ledger" ? seal.start_date : null;
     if (manifest.as_of_date !== seal.as_of || manifest.start_date !== expectedStart || manifest.currency !== expectation.currency) {
       throw new Error("financial expectation manifest period or currency is invalid");
     }
-    if (manifest.scope?.branch_id !== seal.branch_id) {
-      throw new Error("financial expectation manifest branch is invalid");
+    if (manifest.company_id !== seal.company_id || manifest.branch_id !== seal.branch_id || manifest.scope?.company_id !== seal.company_id || manifest.scope?.branch_id !== seal.branch_id) {
+      throw new Error("financial expectation manifest tenant scope is invalid");
+    }
+    const expectedAccountId = reportName === "general_ledger" ? seal.receivable_account_id : null;
+    if (manifest.account_id !== expectedAccountId) {
+      throw new Error("financial expectation manifest account scope is invalid");
     }
     if (typeof manifest.scope.scope_label !== "string" || !manifest.scope.scope_label || manifest.scope.includes_company_unassigned !== false) {
       throw new Error("financial expectation manifest branch scope is invalid");
