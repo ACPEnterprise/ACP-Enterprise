@@ -93,6 +93,7 @@ def test_reconciles_bill_disbursement_and_reversal_to_credit_normal_control() ->
             ApApplicationFact(
                 application_id=application_id,
                 bill_id=bill_id,
+                source_id=disbursement_id,
                 kind="disbursement",
                 status="reversed",
                 amount=Decimal("40.00"),
@@ -100,7 +101,10 @@ def test_reconciles_bill_disbursement_and_reversal_to_credit_normal_control() ->
         ),
         sources=(
             ApSourceFact(
-                source_id=disbursement_id, kind="disbursement", currency="USD"
+                source_id=disbursement_id,
+                kind="disbursement",
+                currency="USD",
+                amount=Decimal("40.00"),
             ),
         ),
         controls=(control(branch_id, "100.00"),),
@@ -123,6 +127,82 @@ def test_variance_holds_affected_ap_operations() -> None:
     assert result.state == "VARIANCE"
     assert result.variance == Decimal("-25.00")
     assert result.operational_restriction == "AFFECTED_AP_OPERATIONS_HELD"
+
+
+def test_matching_control_cannot_hide_bill_obligation_amount_conflict() -> None:
+    branch_id, bill_id = uuid4(), uuid4()
+    result = project(
+        branch_id=branch_id,
+        bills=(bill(bill_id, branch_id),),
+        entries=(entry("bill", bill_id, "99.00", branch_id),),
+        controls=(control(branch_id, "99.00"),),
+    )
+
+    assert result.state == "INCOMPLETE_EVIDENCE"
+    assert result.evidence_exceptions == ("BILL_OBLIGATION_AMOUNT_CONFLICT",)
+    assert result.native_subledger_balance is None
+
+
+def test_application_entry_amount_and_source_must_match_application_fact() -> None:
+    branch_id, bill_id, application_id, disbursement_id = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
+    result = project(
+        branch_id=branch_id,
+        bills=(bill(bill_id, branch_id),),
+        entries=(
+            entry("bill", bill_id, "100.00", branch_id),
+            entry("disbursement", application_id, "-39.00", branch_id),
+        ),
+        applications=(
+            ApApplicationFact(
+                application_id=application_id,
+                bill_id=bill_id,
+                source_id=disbursement_id,
+                kind="disbursement",
+                status="applied",
+                amount=Decimal("40.00"),
+            ),
+        ),
+        sources=(
+            ApSourceFact(
+                source_id=disbursement_id,
+                kind="disbursement",
+                currency="USD",
+                amount=Decimal("40.00"),
+            ),
+        ),
+        controls=(control(branch_id, "61.00"),),
+    )
+    assert result.state == "INCOMPLETE_EVIDENCE"
+    assert result.evidence_exceptions == ("AP_APPLICATION_AMOUNT_CONFLICT",)
+
+    missing_source = project(
+        branch_id=branch_id,
+        bills=(bill(bill_id, branch_id),),
+        entries=(
+            entry("bill", bill_id, "100.00", branch_id),
+            entry("disbursement", application_id, "-40.00", branch_id),
+        ),
+        applications=(
+            ApApplicationFact(
+                application_id=application_id,
+                bill_id=bill_id,
+                source_id=disbursement_id,
+                kind="disbursement",
+                status="applied",
+                amount=Decimal("40.00"),
+            ),
+        ),
+        controls=(control(branch_id, "60.00"),),
+    )
+    assert missing_source.state == "INCOMPLETE_EVIDENCE"
+    assert missing_source.evidence_exceptions == (
+        "AP_APPLICATION_SOURCE_EVIDENCE_MISSING",
+    )
 
 
 def test_missing_obligation_and_control_fail_closed_without_balances() -> None:
@@ -156,7 +236,12 @@ def test_orphan_application_and_missing_bill_fail_closed() -> None:
 
 
 def test_application_without_subledger_entry_fails_closed() -> None:
-    branch_id, bill_id, application_id = uuid4(), uuid4(), uuid4()
+    branch_id, bill_id, application_id, disbursement_id = (
+        uuid4(),
+        uuid4(),
+        uuid4(),
+        uuid4(),
+    )
     result = project(
         branch_id=branch_id,
         bills=(bill(bill_id, branch_id),),
@@ -165,8 +250,17 @@ def test_application_without_subledger_entry_fails_closed() -> None:
             ApApplicationFact(
                 application_id=application_id,
                 bill_id=bill_id,
+                source_id=disbursement_id,
                 kind="disbursement",
                 status="applied",
+                amount=Decimal("10.00"),
+            ),
+        ),
+        sources=(
+            ApSourceFact(
+                source_id=disbursement_id,
+                kind="disbursement",
+                currency="USD",
                 amount=Decimal("10.00"),
             ),
         ),
@@ -203,7 +297,14 @@ def test_branch_projection_rejects_unallocated_credit_evidence() -> None:
             entry("bill", bill_id, "100.00", branch_id),
             entry("credit", credit_id, "-25.00", None),
         ),
-        sources=(ApSourceFact(source_id=credit_id, kind="credit", currency="USD"),),
+        sources=(
+            ApSourceFact(
+                source_id=credit_id,
+                kind="credit",
+                currency="USD",
+                amount=Decimal("25.00"),
+            ),
+        ),
     )
     assert result.state == "INCOMPLETE_EVIDENCE"
     assert result.evidence_exceptions == ("BRANCH_SCOPE_EVIDENCE_CONFLICT",)

@@ -123,6 +123,17 @@ def reconcile_native_ar(
     )
     if any(obligations[invoice_id] != 1 for invoice_id in known_invoice_ids):
         exceptions.append("INVOICE_OBLIGATION_EVIDENCE_INCOMPLETE")
+    invoice_amounts = {row.invoice_id: row.total_amount for row in invoices}
+    if any(
+        row.entry_type == "obligation"
+        and row.amount != invoice_amounts.get(row.invoice_id)
+        for row in entries
+    ):
+        exceptions.append("INVOICE_OBLIGATION_AMOUNT_CONFLICT")
+    if any(
+        not row.total_amount.is_finite() or row.total_amount < 0 for row in invoices
+    ) or any(not row.amount.is_finite() for row in entries):
+        exceptions.append("AR_AMOUNT_EVIDENCE_INVALID")
     currencies = {
         *(row.currency for row in invoices),
         *(row.currency for row in entries),

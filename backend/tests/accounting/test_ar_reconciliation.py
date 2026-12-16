@@ -110,6 +110,21 @@ def test_reports_exact_unexplained_control_variance_and_holds_ar_operations() ->
     assert result.operational_restriction == "AFFECTED_AR_OPERATIONS_HELD"
 
 
+def test_matching_control_cannot_hide_invoice_obligation_amount_conflict() -> None:
+    branch_id, invoice_id = uuid4(), uuid4()
+    result = project(
+        (invoice(invoice_id, branch_id),),
+        (entry(invoice_id, branch_id, "99.00", "obligation"),),
+        (control(branch_id, "99.00"),),
+        branch_id=branch_id,
+    )
+
+    assert result.state == "INCOMPLETE_EVIDENCE"
+    assert result.evidence_exceptions == ("INVOICE_OBLIGATION_AMOUNT_CONFLICT",)
+    assert result.native_subledger_balance is None
+    assert result.operational_restriction == "AFFECTED_AR_OPERATIONS_HELD"
+
+
 def test_missing_invoice_obligation_fails_closed_without_presenting_balances() -> None:
     branch_id, invoice_id = uuid4(), uuid4()
     result = project((invoice(invoice_id, branch_id),), (), (), branch_id=branch_id)

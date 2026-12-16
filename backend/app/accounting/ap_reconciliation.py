@@ -49,6 +49,7 @@ class ApApplicationFact(BaseModel):
 
     application_id: UUID
     bill_id: UUID
+    source_id: UUID
     kind: Literal["credit", "disbursement"]
     status: str
     amount: Decimal
@@ -60,6 +61,7 @@ class ApSourceFact(BaseModel):
     source_id: UUID
     kind: Literal["credit", "disbursement"]
     currency: str
+    amount: Decimal
 
 
 class ApControlLineFact(BaseModel):
@@ -145,6 +147,18 @@ def reconcile_native_ap(
     obligations = Counter(row.source_id for row in entries if row.entry_type == "bill")
     if any(obligations[bill_id] != 1 for bill_id in known_bills):
         exceptions.append("BILL_OBLIGATION_EVIDENCE_INCOMPLETE")
+    bill_amounts = {row.bill_id: row.total_amount for row in bills}
+    if any(
+        row.entry_type == "bill" and row.amount != bill_amounts.get(row.source_id)
+        for row in entries
+    ):
+        exceptions.append("BILL_OBLIGATION_AMOUNT_CONFLICT")
+    if any(
+        row.entry_type == "bill_reversal"
+        and row.amount != -bill_amounts.get(row.source_id, Decimal("NaN"))
+        for row in entries
+    ):
+        exceptions.append("BILL_REVERSAL_AMOUNT_CONFLICT")
     if any(
         row.entry_type in {"bill", "bill_reversal"} and row.source_id not in known_bills
         for row in entries
@@ -173,6 +187,8 @@ def reconcile_native_ap(
         exceptions.append("AP_APPLICATION_STATUS_EVIDENCE_AMBIGUOUS")
 
     known_sources = {(row.kind, row.source_id) for row in sources}
+    if any((row.kind, row.source_id) not in known_sources for row in applications):
+        exceptions.append("AP_APPLICATION_SOURCE_EVIDENCE_MISSING")
     required_sources = {
         ("credit", row.source_id) for row in entries if row.entry_type == "credit"
     } | {
@@ -188,6 +204,65 @@ def reconcile_native_ap(
     }
     if credit_source_ids - credited_entry_ids:
         exceptions.append("CREDIT_ENTRY_EVIDENCE_MISSING")
+
+    entries_by_application = {
+        application.application_id: tuple(
+            row
+            for row in entries
+            if row.source_id == application.application_id
+            and row.entry_type
+            in {"credit_application", "credit_unapplication", "disbursement"}
+        )
+        for application in applications
+    }
+    for application in applications:
+        application_entries = entries_by_application[application.application_id]
+        if application.kind == "disbursement":
+            if any(
+                row.entry_type != "disbursement" or row.amount != -application.amount
+                for row in application_entries
+            ):
+                exceptions.append("AP_APPLICATION_AMOUNT_CONFLICT")
+        elif any(
+            row.entry_type not in {"credit_application", "credit_unapplication"}
+            or row.amount != 0
+            for row in application_entries
+        ):
+            exceptions.append("AP_APPLICATION_AMOUNT_CONFLICT")
+
+    source_amounts = {(row.kind, row.source_id): row.amount for row in sources}
+    if any(
+        row.entry_type == "credit"
+        and row.amount != -source_amounts.get(("credit", row.source_id), Decimal("NaN"))
+        for row in entries
+    ):
+        exceptions.append("AP_SOURCE_AMOUNT_CONFLICT")
+    disbursement_reversal_amounts = {
+        source_id: sum(
+            (
+                row.amount
+                for row in applications
+                if row.kind == "disbursement" and row.source_id == source_id
+            ),
+            Decimal("0.00"),
+        )
+        for kind, source_id in known_sources
+        if kind == "disbursement"
+    }
+    if any(
+        row.entry_type == "disbursement_reversal"
+        and row.amount
+        != disbursement_reversal_amounts.get(row.source_id, Decimal("NaN"))
+        for row in entries
+    ):
+        exceptions.append("AP_SOURCE_AMOUNT_CONFLICT")
+    if (
+        any(not row.total_amount.is_finite() or row.total_amount < 0 for row in bills)
+        or any(not row.amount.is_finite() for row in entries)
+        or any(not row.amount.is_finite() or row.amount <= 0 for row in applications)
+        or any(not row.amount.is_finite() or row.amount <= 0 for row in sources)
+    ):
+        exceptions.append("AP_AMOUNT_EVIDENCE_INVALID")
 
     currencies = {
         *(row.currency for row in bills),
@@ -418,6 +493,7 @@ class ApReconciliationService:
                     ApApplicationFact(
                         application_id=row.id,
                         bill_id=row.bill_id,
+                        source_id=row.credit_id,
                         kind="credit",
                         status=row.status,
                         amount=row.amount,
@@ -428,6 +504,7 @@ class ApReconciliationService:
                     ApApplicationFact(
                         application_id=row.id,
                         bill_id=row.bill_id,
+                        source_id=row.disbursement_id,
                         kind="disbursement",
                         status=row.status,
                         amount=row.amount,
@@ -437,12 +514,20 @@ class ApReconciliationService:
             ),
             sources=tuple(
                 [
-                    ApSourceFact(source_id=row.id, kind="credit", currency=row.currency)
+                    ApSourceFact(
+                        source_id=row.id,
+                        kind="credit",
+                        currency=row.currency,
+                        amount=row.amount,
+                    )
                     for row in credits
                 ]
                 + [
                     ApSourceFact(
-                        source_id=row.id, kind="disbursement", currency=row.currency
+                        source_id=row.id,
+                        kind="disbursement",
+                        currency=row.currency,
+                        amount=row.amount,
                     )
                     for row in disbursements
                 ]
