@@ -292,6 +292,7 @@
     {
       "sequence": 6,
       "assignment": "OM2-B-NATIVE-PAYROLL-QUAL-20261216",
+      "assignment_id": "OM2-B-NATIVE-PAYROLL-QUAL-20261216",
       "owner": "OM2B",
       "execution_identity": "OM2B_ON_OM2_ENTERPRISE_IMAC19_1",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
