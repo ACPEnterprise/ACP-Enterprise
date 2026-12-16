@@ -32,6 +32,22 @@ source assessment and OM2B may continue read-only accounting package and banking
 evidence assessment. Neither lane may make application changes that would need
 to be rebased speculatively.
 
+## Preserved correction patch discovered during reactivation
+
+Fail-closed reconciliation changes were already in progress in the shared
+coordination worktree when this controlling baseline requirement was observed.
+They are preserved at
+`f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e` so validated work is not destroyed
+or silently lost. That commit is **not** a designated application candidate, is
+not integrated, and is not authorized for protected execution. Its disposition
+is recorded in
+`docs/coordination/om2-correction-patch-quarantine-20261216.json`.
+
+After the exact baseline is transferred, the correction must be compared or
+reapplied in the designated isolated branch and independently qualified against
+the resulting exact SHA. No further application changes proceed on the
+coordination branch while baseline transfer is unresolved.
+
 ## Reused assignments
 
 The controlling plan reuses rather than duplicates:

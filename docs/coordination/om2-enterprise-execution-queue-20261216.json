@@ -43,7 +43,8 @@
     "credential transfer or exposure"
   ],
   "internal_correction_gate": {
-    "state": "LOCAL_PASS_AWAITING_EXACT_SHA_INDEPENDENT_REVIEW",
+    "state": "QUARANTINED_PATCH_AWAITING_REQUIRED_BASELINE_AND_EXACT_SHA_REVIEW",
+    "correction_commit": "f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e",
     "local_result": "49 passed and 1 custody skip locally; independent reviewer matched module hashes and passed 38 focused tests plus missing-parent and whitespace negative controls against diff e7bf46216b849057973ad988826dd516291b126859a71499c702bac88610f641",
     "corrections": [
       "HCP recovery fails closed for malformed or blank evidence digests, missing or duplicate native targets, duplicate source keys, incomplete graphs and dependency cycles",
@@ -76,7 +77,7 @@
       "assignment": "OM2B-PROTECTED-ACCOUNTING-ADMISSION-01",
       "owner": "OM2B",
       "weight": "HEAVY",
-      "status": "WAITING_PROTECTED_CUSTODY",
+      "status": "WAITING_REQUIRED_BASELINE_AND_PROTECTED_CUSTODY",
       "candidate": "a6b14e7c1d95f8ddd6e0f49d2169410bf1988c70",
       "dependencies": [
         "internal accounting decision-register corrections reproduced against the exact successor SHA by Laptop Reviewer",
@@ -97,7 +98,7 @@
       "assignment": "OM2A-HCP-IDENTITY-RECONCILIATION-01",
       "owner": "OM2A",
       "weight": "LIGHT",
-      "status": "WAITING_PROTECTED_EVIDENCE",
+      "status": "WAITING_REQUIRED_BASELINE_AND_PROTECTED_EVIDENCE",
       "candidate": "628ab1aa8ca0d382ff0298f5393d857462b40c3b",
       "dependencies": [
         "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
@@ -121,7 +122,7 @@
       "assignment": "OM2A-HCP-MEDIA-APPOINTMENT-RECONCILIATION-01",
       "owner": "OM2A",
       "weight": "LIGHT",
-      "status": "WAITING_PROTECTED_EVIDENCE",
+      "status": "WAITING_REQUIRED_BASELINE_AND_PROTECTED_EVIDENCE",
       "candidate": "6c79c8db2b5c64c192399e8bd108cd8b8f6a6bb9",
       "supporting_candidates": [
         "84e56aa453cf9ce7b6ef241e9b2a79e6a5de32ac",
@@ -147,7 +148,7 @@
       "assignment": "OM2B-ACCOUNTING-EXCEPTION-DECISIONS-01",
       "owner": "OM2B",
       "weight": "LIGHT",
-      "status": "WAITING_ACCOUNTANT_DECISIONS",
+      "status": "WAITING_REQUIRED_BASELINE_AND_ACCOUNTANT_DECISIONS",
       "candidate": "a6b14e7c1d95f8ddd6e0f49d2169410bf1988c70",
       "dependencies": [
         "internal accountant-register fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
@@ -165,7 +166,7 @@
       "assignment": "OM2B-BANKING-HISTORICAL-QUALIFICATION-01",
       "owner": "OM2B",
       "weight": "LIGHT",
-      "status": "READY_AFTER_ACCOUNTING_BASELINE",
+      "status": "WAITING_REQUIRED_BASELINE_AND_ACCOUNTING_BASELINE",
       "candidate": "9b28900c1ed89ae3be7a92a1b4d6c3cc62bc1b9f",
       "dependencies": [
         "internal bank currency and stable-identity corrections reproduced against the exact successor SHA by Laptop Reviewer",

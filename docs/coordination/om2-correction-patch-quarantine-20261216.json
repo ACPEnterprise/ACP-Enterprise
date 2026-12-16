@@ -1,0 +1,20 @@
+{
+  "schema": "twelvehats.om2.correction-patch-quarantine/v1",
+  "observed_at": "2026-12-16T15:20:00Z",
+  "controlling_plan": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
+  "required_application_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+  "required_baseline_available": false,
+  "correction_commit": "f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e",
+  "branch": "work/om2-enterprise-coordination-20261216",
+  "disposition": "QUARANTINED_REPRODUCIBLE_PATCH_NOT_APPLICATION_CANDIDATE",
+  "reason": "The fail-closed corrections began as preserved work before the exact-baseline transfer requirement was observed. They are retained without rewriting history, but cannot be composed, integrated, or used for protected execution until Laptop Reviewer transfers and verifies the required baseline.",
+  "qualification": {
+    "local": "49 passed, 1 explicit sealed-custody skip; Ruff, format, MyPy and diff checks passed",
+    "independent_worktree": "38 focused tests and synthetic negative controls passed against the precommit diff",
+    "exact_commit_reproduction": "PENDING_LAPTOP_REVIEWER"
+  },
+  "protected_acceptance": false,
+  "integration_authorized": false,
+  "deployment_authorized": false,
+  "next_action": "Verify exact baseline object, ancestry and tree; reapply or compare this patch in the designated isolated branch; rerun exact-SHA qualification; Laptop Master decides integration."
+}
