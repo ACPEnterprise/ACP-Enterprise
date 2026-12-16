@@ -134,7 +134,15 @@ def test_chase_csv_gap_import_is_stable_and_transfer_aware() -> None:
 
 
 def test_qfx_gap_import_preserves_fitid() -> None:
-    content = "<OFX><BANKTRANLIST><STMTTRN><TRNTYPE>DEBIT<DTPOSTED>20250107120000<TRNAMT>-45.67<FITID>chase-fitid-1<NAME>Capital loan payment<MEMO>Monthly debt service</STMTTRN></BANKTRANLIST></OFX>"
+    content = (
+        "<OFX><STMTRS><CURDEF>USD<BANKID>synthetic-bank<ACCTID>checking-1"
+        "<BANKTRANLIST><DTSTART>20250101<DTEND>20250131<STMTTRN>"
+        "<TRNTYPE>DEBIT<DTPOSTED>20250107120000<TRNAMT>-45.67"
+        "<FITID>chase-fitid-1<NAME>Capital loan payment"
+        "<MEMO>Monthly debt service</STMTTRN></BANKTRANLIST>"
+        "<LEDGERBAL><BALAMT>-45.67<DTASOF>20250131</LEDGERBAL>"
+        "</STMTRS></OFX>"
+    )
     result = parse_statement(
         BankStatementParseRequest(
             statement_identity="statement.qfx", format="qfx", content=content
@@ -160,9 +168,12 @@ def test_csv_preserves_explicit_non_usd_currency_for_account_validation() -> Non
 
 def test_ofx_preserves_explicit_non_usd_currency_for_account_validation() -> None:
     content = (
-        "<OFX><CURDEF>EUR<BANKTRANLIST><STMTTRN><DTPOSTED>20250107"
+        "<OFX><STMTRS><CURDEF>EUR<BANKID>synthetic-bank<ACCTID>checking-eur"
+        "<BANKTRANLIST><DTSTART>20250101<DTEND>20250131"
+        "<STMTTRN><DTPOSTED>20250107"
         "<TRNAMT>10.00<FITID>eur-1<NAME>Foreign transaction</STMTTRN>"
-        "</BANKTRANLIST></OFX>"
+        "</BANKTRANLIST><LEDGERBAL><BALAMT>10.00<DTASOF>20250131"
+        "</LEDGERBAL></STMTRS></OFX>"
     )
     result = parse_statement(
         BankStatementParseRequest(
@@ -172,7 +183,7 @@ def test_ofx_preserves_explicit_non_usd_currency_for_account_validation() -> Non
     assert result.transactions[0].currency == "EUR"
 
 
-def test_ofx_binds_currency_to_each_statement_section() -> None:
+def test_ofx_rejects_multiple_statement_currencies() -> None:
     content = (
         "<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><CURDEF>USD"
         "<BANKTRANLIST><STMTTRN><DTPOSTED>20250107<TRNAMT>10.00"
@@ -182,20 +193,15 @@ def test_ofx_binds_currency_to_each_statement_section() -> None:
         "<FITID>eur-1<NAME>European transaction</STMTTRN></BANKTRANLIST>"
         "</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>"
     )
-    result = parse_statement(
-        BankStatementParseRequest(
-            statement_identity="multi-currency.ofx", format="ofx", content=content
+    with pytest.raises(AccountingValidation, match="multiple_currencies"):
+        parse_statement(
+            BankStatementParseRequest(
+                statement_identity="multi-currency.ofx", format="ofx", content=content
+            )
         )
-    )
-    assert [
-        (row.external_transaction_id, row.currency) for row in result.transactions
-    ] == [
-        ("usd-1", "USD"),
-        ("eur-1", "EUR"),
-    ]
 
 
-def test_ofx_1x_unclosed_sections_bind_each_currency() -> None:
+def test_ofx_1x_unclosed_sections_reject_multiple_currencies() -> None:
     content = (
         "OFXHEADER:100\nDATA:OFXSGML\n\n<OFX><STMTRS><CURDEF>USD"
         "<BANKTRANLIST><STMTTRN><DTPOSTED>20250107<TRNAMT>10.00"
@@ -204,14 +210,14 @@ def test_ofx_1x_unclosed_sections_bind_each_currency() -> None:
         "<TRNAMT>20.00<FITID>eur-1<NAME>European transaction</STMTTRN>"
         "</BANKTRANLIST></OFX>"
     )
-    result = parse_statement(
-        BankStatementParseRequest(
-            statement_identity="unclosed-multi-currency.ofx",
-            format="ofx",
-            content=content,
+    with pytest.raises(AccountingValidation, match="multiple_currencies"):
+        parse_statement(
+            BankStatementParseRequest(
+                statement_identity="unclosed-multi-currency.ofx",
+                format="ofx",
+                content=content,
+            )
         )
-    )
-    assert [row.currency for row in result.transactions] == ["USD", "EUR"]
 
 
 def test_csv_fallback_identity_canonicalizes_equivalent_decimal_amounts() -> None:
@@ -301,9 +307,11 @@ def test_ofx_digest_binds_account_and_rejects_mixed_statement_accounts() -> None
                 statement_identity=f"{account}.ofx",
                 format="ofx",
                 content=(
-                    f"<OFX><STMTRS><CURDEF>USD<ACCTID>{account}"
-                    "<BANKTRANLIST><STMTTRN><DTPOSTED>20250107<TRNAMT>10.00"
+                    f"<OFX><STMTRS><CURDEF>USD<BANKID>synthetic-bank<ACCTID>{account}"
+                    "<BANKTRANLIST><DTSTART>20250101<DTEND>20250131"
+                    "<STMTTRN><DTPOSTED>20250107<TRNAMT>10.00"
                     "<FITID>same-id<NAME>Deposit</STMTTRN></BANKTRANLIST>"
+                    "<LEDGERBAL><BALAMT>10.00<DTASOF>20250131</LEDGERBAL>"
                     "</STMTRS></OFX>"
                 ),
             )
