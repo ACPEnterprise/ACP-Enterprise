@@ -28,7 +28,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 5 | Banking synchronization and reconciliation | Repeatable authenticated offline acceptance proves governed cash posting, statement preview/confirm, singular replay, transaction readback, zero-difference preparation, preparer submission, distinct reviewer close, and immutable history with no provider mutation or money movement | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, zero-variance physical count, and a source-linked balanced 49.36 native accounting preview whose replay is singular and contradiction fails closed; preview remains deliberately unposted | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
 | 7 | Duplicate prevention and corrections | Authenticated acceptance proves exact journal, AP bill, AP settlement-evidence, bank statement, and inventory receipt replay remains singular; contradictory journal, AP bill, and reversal evidence fails closed; a separately authorized posted reversal retains the immutable posted original and explicit `reversal_of_id` lineage while recomputed statements remain at zero unexplained variance | Rendered correction lineage and independent reviewer reproduction | IN PROGRESS |
-| 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
+| 8 | QBO protected reconciliation | QBO source, historical archive, opening adapter, A/R-A/P readback, and close-control suites pass 221 tests; 11 protected-package tests skip explicitly because sealed Laptop custody is unavailable on this machine, and no configured production evidence root is present | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED — Laptop Master / OM2-A custody |
 | 9 | Full regression and exact-candidate seal | Successor frontend lint/build and 178 files / 832 tests pass; current accounting, accounting-contract, AP, and inventory backend selection passes 186 tests against the disposable PostgreSQL test database | Migration graph, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS |
 
 ## Protected source controls that must not be hidden
@@ -42,6 +42,10 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   never deleted or posted automatically.
 - Synthetic qualification can prove calculation and workflow behavior; it is
   not actual All County financial acceptance.
+- This machine has no `/var/lib/acp-qbo-production-evidence`,
+  `/opt/acp/qbo-production-evidence`, or disposable equivalent. Protected QBO
+  archive tests therefore identify their custody dependency by explicit skip;
+  synthetic fixtures are not substituted for the missing All County package.
 
 ## Successor progress
 
