@@ -314,19 +314,25 @@
       "execution_identity": "OM2B_ON_OM2_ENTERPRISE_IMAC19_1",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY",
-      "status": "ADMITTED_SINGLE_HEAVYWEIGHT_CAMPAIGN_RUNNING",
+      "status": "DATABASE_REGRESSION_PASS_LIGHT_RUNTIME_ADAPTER_IN_PROGRESS",
       "automated_claims_blocked": true,
       "registration_authority": "OWNER_DIRECTIVE_2026-12-16",
       "integration_owner": "LAPTOP_MASTER",
       "independent_reviewer": "OM2_REVIEWER",
       "candidate": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
       "published_successor": "9eb782e10ab3625511b42ec8f4dce6b9c87ac4fc",
+      "database_regression_receipt": {
+        "branch": "work/om2b-moab-native-payroll-6x6-01",
+        "commit": "d1f9e667102cf238432b6db68c67904e68115b39",
+        "sha256": "78f375c9df0b920e916137033f04fe90f1f7d6a35b9bdc9bfcc24590b93f6bd5",
+        "result": "288/288 PASS; PostgreSQL 16, Redis 7 ACL, Alembic head and teardown PASS"
+      },
       "qualification_state": {
         "lightweight_executor_tests": "39/39 focused and 182/182 dependency-free payroll regressions PASS",
         "runtime_cycles": "0/6",
         "authenticated_browser_cycles": "0/6",
         "independent_successor_review": "9EB782E1 PENDING EXACT-SUCCESSOR REPRODUCTION",
-        "heavyweight_campaign": "ADMITTED_SOLE_SLOT"
+        "heavyweight_campaign": "DATABASE_REGRESSION_COMPLETE; RUNTIME 0/6"
       },
       "dependencies": [
         "single-heavyweight capacity gate below six-core load with non-worsening memory pressure",
