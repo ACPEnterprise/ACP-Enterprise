@@ -24,10 +24,30 @@ EXPECTED_RECORDS = 20_748
 
 
 def _read(path: Path) -> Mapping[str, object]:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"source evidence must be a regular file: {path.name}")
     value = json.loads(path.read_text(encoding="utf-8"))
     if not isinstance(value, Mapping):
         raise TypeError(f"expected JSON object: {path.name}")
     return value
+
+
+def _source_sha256(path: Path) -> str:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"source evidence must be a regular file: {path.name}")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _discrepancy_index(discrepancies: list[object]) -> dict[str, Mapping[str, object]]:
+    result: dict[str, Mapping[str, object]] = {}
+    for item in discrepancies:
+        if not isinstance(item, Mapping) or not isinstance(item.get("id"), str):
+            continue
+        identity = str(item["id"])
+        if identity in result:
+            raise ValueError(f"duplicate_reconciliation_discrepancy_id:{identity}")
+        result[identity] = item
+    return result
 
 
 def _mapping(value: object, label: str) -> Mapping[str, object]:
@@ -83,15 +103,13 @@ def build_package(
     if len(envelopes) != EXPECTED_RECORDS:
         raise ValueError("corrected QBO record count mismatch")
 
-    register = _read(archive_root / "reconciliation-register.json")
+    reconciliation_register_path = archive_root / "reconciliation-register.json"
+    register = _read(reconciliation_register_path)
+    reconciliation_register_sha256 = _source_sha256(reconciliation_register_path)
     discrepancies = register.get("discrepancies")
     if not isinstance(discrepancies, list):
         raise TypeError("reconciliation discrepancies are missing")
-    by_id = {
-        str(item.get("id")): item
-        for item in discrepancies
-        if isinstance(item, Mapping) and isinstance(item.get("id"), str)
-    }
+    by_id = _discrepancy_index(discrepancies)
     ar = _mapping(by_id.get("D-002"), "D-002 A/R bridge")
     unapplied = _mapping(by_id.get("D-003"), "D-003 unapplied payments")
     decision_register = build_accountant_register(
@@ -107,11 +125,14 @@ def build_package(
         ),
     )
     plan = build_family_admission_plan(envelopes)
+    family_plan_digest = str(plan.pop("plan_digest"))
     plan.update(
         {
+            "family_plan_digest": family_plan_digest,
             "source_run_id": packet.manifest.get("run_id"),
             "source_manifest_sha256": packet.manifest_sha256,
             "bounded_snapshot_sha256": packet.manifest.get("bounded_snapshot_sha256"),
+            "reconciliation_register_sha256": reconciliation_register_sha256,
             "accountant_register_digest": decision_register["register_digest"],
             "execution": {
                 "application_endpoint": (
@@ -130,6 +151,7 @@ def build_package(
             },
         }
     )
+    plan["plan_digest"] = hashlib.sha256(_canonical(plan)).hexdigest()
 
     output_dir = output_dir.expanduser().resolve()
     if not output_dir.is_dir() or output_dir.is_symlink():
@@ -145,6 +167,7 @@ def build_package(
         "state": "EXECUTABLE_PACKAGE_READY",
         "source_record_count": len(envelopes),
         "source_manifest_sha256": packet.manifest_sha256,
+        "reconciliation_register_sha256": reconciliation_register_sha256,
         "admission_plan_sha256": plan_sha,
         "accountant_register_sha256": register_sha,
         "accountant_decisions_required": decision_register["decision_count"],
