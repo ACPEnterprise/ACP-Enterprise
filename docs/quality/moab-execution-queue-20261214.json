@@ -10,7 +10,7 @@
   "controlled_successor": {
     "sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
     "application_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
-    "qualification_tooling_sha": "417d5dbe8dfeaf5d68f94656373dc8efd85a4998",
+    "qualification_tooling_sha": "efb40cc03bf2c524995e4f70c48109d38e562d1f",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
