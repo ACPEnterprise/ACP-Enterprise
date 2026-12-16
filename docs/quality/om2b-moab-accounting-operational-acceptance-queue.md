@@ -185,6 +185,13 @@ semantics. Custody times remain in the exact confirmation preview digest.
   `postgres` hostname; those are missing-environment evidence, not passing or
   failing application assertions. Alembic contains 235 revisions with the
   single head `n7r9t1v3x5z7`.
+- The QBO source-admission and accounting-migration collection adds 279 passing
+  tests and 11 explicit skips. Its remaining nine cases are all
+  `test_native_application.py` database workflows and fail during setup at the
+  same unresolved `postgres` hostname before an application assertion runs.
+  This strengthens offline projection, archive, authority and migration
+  evidence; it does not replace PostgreSQL-backed native-application or
+  protected-source acceptance.
 - Authoritative-baseline compatibility implementation through
   `44d61360379250924ee6a9168889a282bb1daa61` passes the complete frontend
   regression (179 files / 847 tests), the production frontend build, Ruff,
