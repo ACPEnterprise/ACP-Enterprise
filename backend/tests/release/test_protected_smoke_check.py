@@ -79,6 +79,15 @@ def test_assembled_acceptance_stages_smoke_token_for_runtime_identity() -> None:
     assert ":ro" in source
 
 
+def test_assembled_acceptance_preserves_explicit_candidate_binding() -> None:
+    source = (ROOT / "scripts" / "qualify-application-integration.sh").read_text()
+
+    assert 'QUALIFICATION_CANDIDATE="${OM2B_SERVING_SHA:-$(git -C "$ROOT_DIR" rev-parse HEAD)}"' in source
+    assert 'OM2B_SERVING_SHA="$QUALIFICATION_CANDIDATE"' in source
+    assert '--candidate "$QUALIFICATION_CANDIDATE"' in source
+    assert 'OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)"' not in source
+
+
 def test_accounting_readonly_smoke_accepts_archive_and_classifies_native_absence(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
