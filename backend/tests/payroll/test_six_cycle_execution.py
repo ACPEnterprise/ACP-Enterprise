@@ -17,6 +17,7 @@ import pytest
 from app.payroll.six_cycle_execution import (
     APPROVER_REQUIRED,
     OPERATOR_REQUIRED,
+    PROHIBITED_PERMISSIONS,
     REVIEWER_REQUIRED,
     AccountingProbeResult,
     CapabilitySnapshot,
@@ -693,6 +694,14 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
         assert environment.plans[0].pay_period_id == uid("pay-period-2026-12-14")
         assert len(set(environment.actor_employee_ids)) == 3
         assert requested_permissions[0] >= OPERATOR_REQUIRED
+        assert requested_permissions[0].isdisjoint(PROHIBITED_PERMISSIONS)
+        assert requested_permissions[0].isdisjoint(
+            {
+                "COMPANY_PAYROLL_ACCOUNTING_PREPARE",
+                "COMPANY_PAYROLL_PAYMENT_RELEASE_APPROVE",
+                "COMPANY_PAYROLL_REMITTANCE_APPROVE",
+            }
+        )
         assert requested_permissions[1] == REVIEWER_REQUIRED
         assert requested_permissions[2] >= APPROVER_REQUIRED
         await environment.aclose()
