@@ -1,0 +1,70 @@
+{
+  "schema": "twelvehats.security-containment-successor-review/v1",
+  "status": "PASS",
+  "decision": "PASS",
+  "reviewed_candidate_sha": "38aec26264a8a4019f38230be68fd965487433de",
+  "application_code_basis": {
+    "prior_application_successor_sha": "962acb45619609eca64eac8b852061b5a6c35b87",
+    "current_commit_changes": [
+      "docs/quality/moab-execution-queue-20261216.json"
+    ],
+    "application_code_changed_since_prior_successor": false,
+    "security_evidence_changed_since_prior_review": false
+  },
+  "review_basis": {
+    "security_evidence_baseline": "3648cbb20354f410adb3ab1725ac51f82495480c",
+    "security_evidence_diff_exit": 0,
+    "prior_containment_review_receipt": "docs/evidence/security/security-containment-final-review-20261216.json",
+    "prior_containment_reviewed_packet_commit": "afecd3a92e071640336f7a4c539271645e0ce8c4"
+  },
+  "verified_controls": {
+    "legacy_origin_binding": {
+      "status": "PASS",
+      "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+      "environment": "acp_application_acceptance_10907",
+      "frontend_port": 62673,
+      "evidence": "docs/evidence/security/legacy-6b0b8b47-origin-teardown-20261216.json"
+    },
+    "runtime_isolation_and_non_usability": {
+      "status": "PASS",
+      "evidence": "docs/evidence/security/containment-independent-verification-20261216.json",
+      "runtime_local_postgresql": true,
+      "external_identity_store": false,
+      "destroyed_runtime_containers": 0,
+      "destroyed_runtime_volumes": 0,
+      "destroyed_runtime_networks": 0,
+      "destroyed_runtime_bound_listeners": 0,
+      "destroyed_runtime_database_reachable": false,
+      "private_custody_files": 0,
+      "retained_runtime_active_memberships": 0,
+      "retained_runtime_active_sessions": 0,
+      "retained_runtime_valid_refresh_tokens": 0,
+      "retained_runtime_login_status": 401
+    },
+    "hash_only_quarantine_manifests": {
+      "status": "PASS",
+      "legacy_manifest": {
+        "path": "docs/evidence/security/quarantine-legacy-tracked-20261216.json",
+        "sha256": "823c57cd68023dd358c8ad6f7eabc9735905c2893ee55675bd6d868f567b901d"
+      },
+      "campaign_manifest": {
+        "path": "docs/evidence/security/quarantine-20261216-49f4936d.json",
+        "sha256": "8cba99fb189181b7fefdff363fe31ff82182e60423b3def49c317b875c22fa7b"
+      },
+      "content": "hash-only"
+    },
+    "evidence_guard": "PASS",
+    "release_custody_check": "PASS",
+    "frozen_review_candidate_preserved": true,
+    "production_credentials_rotated": false,
+    "unrelated_environments_terminated": false,
+    "git_history_rewritten": false
+  },
+  "review_integrity": {
+    "sensitive_values_inspected": false,
+    "sensitive_values_recorded": false,
+    "sensitive_values_published": false,
+    "review_scope": "read-only security containment and evidence preservation"
+  },
+  "release_scope_note": "This receipt qualifies security containment preservation only; it does not qualify the enterprise operational release or the unrun six-cycle payroll campaign."
+}

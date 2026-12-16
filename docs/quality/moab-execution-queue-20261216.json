@@ -139,9 +139,10 @@
       "release_custody_check": "PASS",
       "laptop_reviewer_status": "PASS",
       "final_review_receipt": "docs/evidence/security/security-containment-final-review-20261216.json",
-      "blocking_requirements": [
-        "reissue exact-SHA security successor review for 630b4bdfd09de4a56016c5bf8b62cab115933ccc"
-      ]
+      "successor_review_receipt": "docs/evidence/security/security-containment-successor-review-20261216.json",
+      "successor_reviewed_candidate": "38aec26264a8a4019f38230be68fd965487433de",
+      "successor_review_decision": "PASS",
+      "blocking_requirements": []
     }
   },
   "active_work": {
