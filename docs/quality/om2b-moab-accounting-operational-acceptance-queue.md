@@ -6,7 +6,7 @@ Date opened: 2026-12-16
 
 - Frozen application baseline: `989e89d08046083067fc345862a124b8ba5557bb`.
 - Frozen review packet: `28a1abe7c5b715812d19d71538155fe6e7d237bf`.
-- Successor branch: `work/om2b-moab-accounting-operational-acceptance-01`.
+- Successor branch: `work/om2b-moab-accounting-operational-acceptance-02`.
 - Environment: isolated non-production qualification only.
 - External mutation authority: none. QBO writes, bank activation, financial
   posting outside the disposable runtime, money movement, and deployment are
@@ -29,7 +29,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 6 | Inventory valuation | Inventory ledger, receiving, adjustments, counts, and valuation operations exist | Rendered receipts/issues/counts and independently recomputed quantity and value controls tie to accounting preview | READY |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
-| 9 | Full regression and exact-candidate seal | Frozen baseline passed 4,178 backend and 825 frontend tests | Successor focused and complete regressions, migration graph, build, authenticated browser receipt, and independent reviewer reproduction | PENDING |
+| 9 | Full regression and exact-candidate seal | Successor frontend lint/build and 177 files / 827 tests pass; focused financial backend suite passes 360 tests | Migration graph, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS |
 
 ## Protected source controls that must not be hidden
 
