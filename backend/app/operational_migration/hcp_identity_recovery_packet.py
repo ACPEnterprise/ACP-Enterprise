@@ -44,6 +44,7 @@ def binding_evidence_digest(record: dict[str, Any]) -> str:
             "native_id": record.get("native_id"),
             "legacy_identity_id": record.get("legacy_identity_id"),
             "predecessor_source_digest": record.get("predecessor_source_digest"),
+            "parent_native_ids": record.get("parent_native_ids", []),
             "reason": record.get("reason"),
         }
     )
@@ -247,15 +248,36 @@ def build_recovery_package(
             raise ValueError("runtime predecessor digest must be a valid SHA-256")
         if classified[key]["evidence_digest"] != binding_evidence_digest(item):
             raise ValueError("runtime binding evidence digest mismatch")
+        raw_parents = item.get("parent_native_ids", [])
+        if not isinstance(raw_parents, list):
+            raise TypeError("runtime parent binding evidence must be a list")
+        parent_bindings: list[tuple[str, str]] = []
+        for parent in raw_parents:
+            if not isinstance(parent, dict) or set(parent) != {"domain", "native_id"}:
+                raise ValueError("runtime parent binding evidence is invalid")
+            domain = str(parent["domain"])
+            raw_parent_id = str(parent["native_id"])
+            try:
+                parent_id = str(UUID(raw_parent_id))
+            except ValueError as error:
+                raise ValueError("runtime parent native identity is invalid") from error
+            if parent_id != raw_parent_id:
+                raise ValueError("runtime parent native identity is not canonical")
+            parent_bindings.append((domain, parent_id))
+        if parent_bindings != sorted(parent_bindings) or len(parent_bindings) != len(
+            set(parent_bindings)
+        ):
+            raise ValueError("runtime parent binding evidence is not canonical")
+        classified[key]["parent_native_ids"] = parent_bindings
 
     if set(dependencies) != seen:
         raise ValueError("dependency graph must classify every source key exactly once")
     for parents in dependencies.values():
         if any(parent not in seen for parent in parents):
             raise ValueError("dependency graph contains an unknown parent")
-
     visiting: set[tuple[str, str]] = set()
     visited: set[tuple[str, str]] = set()
+    topological: list[tuple[str, str]] = []
 
     def visit(key: tuple[str, str]) -> None:
         if key in visiting:
@@ -263,33 +285,46 @@ def build_recovery_package(
         if key in visited:
             return
         visiting.add(key)
-        for parent in dependencies[key]:
+        for parent in sorted(dependencies[key]):
             visit(parent)
         visiting.remove(key)
         visited.add(key)
+        topological.append(key)
 
     for key in sorted(seen):
         visit(key)
 
-    changed = True
-    while changed:
-        changed = False
-        for key, parents in dependencies.items():
-            row = classified[key]
-            if row["classification"] != EXACT:
-                continue
-            blockers = [
-                parent
-                for parent in parents
-                if classified[parent]["classification"] != EXACT
-            ]
-            if blockers:
-                row["classification"] = HELD
-                row["explanation"] = (
-                    "dependent native identity is not independently recoverable"
-                )
-                row["blocked_parent_count"] = len(blockers)
-                changed = True
+    for key, parents in dependencies.items():
+        row = classified[key]
+        expected_parent_bindings = sorted(
+            (parent[0], str(classified[parent]["native_id"]))
+            for parent in parents
+            if classified[parent]["native_id"] is not None
+        )
+        if (
+            row["classification"] == EXACT
+            and row["parent_native_ids"] != expected_parent_bindings
+        ):
+            raise ValueError(
+                "runtime parent binding evidence conflicts with dependency graph"
+            )
+
+    for key in topological:
+        parents = dependencies[key]
+        row = classified[key]
+        if row["classification"] != EXACT:
+            continue
+        blockers = [
+            parent
+            for parent in parents
+            if classified[parent]["classification"] != EXACT
+        ]
+        if blockers:
+            row["classification"] = HELD
+            row["explanation"] = (
+                "dependent native identity is not independently recoverable"
+            )
+            row["blocked_parent_count"] = len(blockers)
 
     ordered = [classified[key] for key in sorted(classified)]
     counts = Counter(row["classification"] for row in ordered)

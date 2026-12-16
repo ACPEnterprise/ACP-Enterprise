@@ -9,6 +9,7 @@ import pytest
 from app.operational_migration.hcp_current_overlay import (
     CurrentOverlayManifest,
     OverlayAssertion,
+    OverlayKey,
     OverlayRecord,
 )
 from app.operational_migration.hcp_identity_recovery_packet import (
@@ -88,6 +89,7 @@ def test_builds_complete_candidate_bound_package_and_propagates_holds() -> None:
             "PROVABLE_NATIVE_SUCCESSOR_BINDING",
             domain="job",
             native_id="native-6",
+            parent_native_ids=[{"domain": "customer", "native_id": str(UUID(int=2))}],
         ),
     ]
     inventory = _inventory(*rows)
@@ -123,6 +125,44 @@ def test_builds_complete_candidate_bound_package_and_propagates_holds() -> None:
             "tenant_id",
         )
     }
+
+
+def test_hold_propagation_is_topological_complete_and_order_independent() -> None:
+    root = _row("root", "NATIVE_SUCCESSOR_MISSING")
+    middle = _row("middle", "BINDING_ALREADY_PRESENT", native_id="native-2")
+    child = _row(
+        "child",
+        "BINDING_ALREADY_PRESENT",
+        native_id="native-3",
+        parent_native_ids=[{"domain": "customer", "native_id": str(UUID(int=2))}],
+    )
+    inventory = _inventory(root, middle, child)
+    first = {
+        ("customer", "child"): (
+            ("customer", "middle"),
+            ("customer", "root"),
+        ),
+        ("customer", "middle"): (("customer", "root"),),
+        ("customer", "root"): (),
+    }
+    second = {
+        ("customer", "root"): (),
+        ("customer", "middle"): (("customer", "root"),),
+        ("customer", "child"): (
+            ("customer", "root"),
+            ("customer", "middle"),
+        ),
+    }
+
+    first_result = build_recovery_package(inventory, first, expected_bindings=3)
+    second_result = build_recovery_package(inventory, second, expected_bindings=3)
+
+    assert first_result == second_result
+    child_result = next(
+        row for row in first_result["records"] if row["source_id"] == "child"
+    )
+    assert child_result["classification"] == HELD
+    assert child_result["blocked_parent_count"] == 2
 
 
 def test_rejects_incomplete_protected_inventory() -> None:
@@ -561,8 +601,18 @@ def test_builder_end_to_end_accepts_exact_417_update_manifest(
             ).hexdigest(),
             parent_keys=(),
         )
-        for index in range(417)
+        for index in range(416)
     ) + (
+        OverlayRecord(
+            domain="service_location",
+            source_id="location_416",
+            assertion=OverlayAssertion.UPDATE,
+            source_digest=hashlib.sha256(b"current:location_416").hexdigest(),
+            acquired_at=str(AUTHORITY["acquisition_cutoff"]),
+            payload={},
+            prior_source_digest=hashlib.sha256(b"predecessor:location_416").hexdigest(),
+            parent_keys=(OverlayKey("customer", "cus_000"),),
+        ),
         OverlayRecord(
             domain="customer",
             source_id="new_customer",
@@ -590,9 +640,14 @@ def test_builder_end_to_end_accepts_exact_417_update_manifest(
         row = _row(
             record.source_id,
             "BINDING_ALREADY_PRESENT",
+            domain=record.domain,
             native_id=str(UUID(int=index)),
         )
         row["predecessor_source_digest"] = record.prior_source_digest
+        if record.domain == "service_location":
+            row["parent_native_ids"] = [
+                {"domain": "customer", "native_id": str(UUID(int=1))}
+            ]
         row["evidence_digest"] = binding_evidence_digest(row)
         inventory_rows.append(row)
     inventory = _inventory(*inventory_rows)

@@ -162,6 +162,10 @@ async def run(authority_path: Path, cohort_path: Path) -> dict[str, object]:
                 ),
                 "reason": candidate.reason,
                 "predecessor_source_digest": candidate.predecessor_source_digest,
+                "parent_native_ids": [
+                    {"domain": domain, "native_id": str(native_id)}
+                    for domain, native_id in candidate.parent_native_ids
+                ],
                 "evidence_digest": candidate.digest,
             }
         )

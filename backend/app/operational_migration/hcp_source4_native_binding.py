@@ -50,6 +50,7 @@ class NativeBindingCandidate:
     legacy_identity_id: UUID | None
     predecessor_source_digest: str
     reason: str
+    parent_native_ids: tuple[tuple[str, UUID], ...] = ()
 
     @property
     def digest(self) -> str:
@@ -64,6 +65,10 @@ class NativeBindingCandidate:
                     str(self.legacy_identity_id) if self.legacy_identity_id else None
                 ),
                 "predecessor_source_digest": self.predecessor_source_digest,
+                "parent_native_ids": [
+                    {"domain": domain, "native_id": str(native_id)}
+                    for domain, native_id in self.parent_native_ids
+                ],
                 "reason": self.reason,
             }
         )
@@ -229,12 +234,24 @@ class HcpSource4NativeBindingBootstrap:
                         None,
                         "existing SOURCE.4 identity parent graph conflicts with native graph",
                     )
+                parent_native_ids = await self._packet_parent_native_ids(
+                    session, record, _native_id(source4, record.domain)
+                )
+                if parent_native_ids is None:
+                    return self._candidate(
+                        record,
+                        BindingDisposition.PARENT_GRAPH_MISMATCH,
+                        _native_id(source4, record.domain),
+                        None,
+                        "existing SOURCE.4 identity conflicts with packet parent graph",
+                    )
                 return self._candidate(
                     record,
                     BindingDisposition.BINDING_ALREADY_PRESENT,
                     _native_id(source4, record.domain),
                     None,
                     "existing exact SOURCE.4 binding",
+                    parent_native_ids,
                 )
             return self._candidate(
                 record,
@@ -290,12 +307,24 @@ class HcpSource4NativeBindingBootstrap:
                 legacy.id,
                 "legacy identity parent graph conflicts with native graph",
             )
+        parent_native_ids = await self._packet_parent_native_ids(
+            session, record, native_id
+        )
+        if parent_native_ids is None:
+            return self._candidate(
+                record,
+                BindingDisposition.PARENT_GRAPH_MISMATCH,
+                native_id,
+                legacy.id,
+                "legacy identity conflicts with packet parent graph",
+            )
         return self._candidate(
             record,
             BindingDisposition.PROVABLE_NATIVE_SUCCESSOR_BINDING,
             native_id,
             legacy.id,
             "exact legacy provider identity and native parent graph",
+            parent_native_ids,
         )
 
     def _candidate(
@@ -305,6 +334,7 @@ class HcpSource4NativeBindingBootstrap:
         native_id: UUID | None,
         legacy_id: UUID | None,
         reason: str,
+        parent_native_ids: tuple[tuple[str, UUID], ...] = (),
     ) -> NativeBindingCandidate:
         return NativeBindingCandidate(
             record.key,
@@ -313,7 +343,70 @@ class HcpSource4NativeBindingBootstrap:
             legacy_id,
             record.prior_source_digest or record.source_digest,
             reason,
+            parent_native_ids,
         )
+
+    async def _packet_parent_native_ids(
+        self, session: AsyncSession, record: OverlayRecord, native_id: UUID
+    ) -> tuple[tuple[str, UUID], ...] | None:
+        expected_domains = {
+            "customer": (),
+            "service_location": ("customer",),
+            "job": ("customer", "service_location"),
+            "appointment": ("job",),
+        }[record.domain]
+        parents = {parent.domain: parent for parent in record.parent_keys}
+        if len(parents) != len(record.parent_keys) or set(parents) != set(
+            expected_domains
+        ):
+            return None
+        resolved: list[tuple[str, UUID]] = []
+        for domain in expected_domains:
+            key = parents[domain]
+            source4 = await self._identity(session, key, SOURCE4_SOURCE)
+            legacy = await self._identity(session, key, LEGACY_SOURCE)
+            targets = {
+                _native_id(identity, domain)
+                for identity in (source4, legacy)
+                if identity is not None
+            }
+            if len(targets) != 1:
+                return None
+            target = targets.pop()
+            if not await self._native_exists(session, domain, target):
+                return None
+            resolved.append((domain, target))
+
+        native: Any = await session.get(
+            {
+                "customer": Customer,
+                "service_location": ServiceLocation,
+                "job": Job,
+                "appointment": Appointment,
+            }[record.domain],
+            native_id,
+        )
+        if native is None:
+            return None
+        parent_targets = dict(resolved)
+        if record.domain == "customer":
+            matches = True
+        elif record.domain == "service_location":
+            matches = native.customer_id == parent_targets["customer"]
+        elif record.domain == "job":
+            matches = (
+                native.customer_id == parent_targets["customer"]
+                and native.service_location_id == parent_targets["service_location"]
+            )
+        else:
+            parent_job: Any = await session.get(Job, parent_targets["job"])
+            matches = (
+                parent_job is not None
+                and native.job_id == parent_job.id
+                and native.customer_id == parent_job.customer_id
+                and native.service_location_id == parent_job.service_location_id
+            )
+        return tuple(resolved) if matches else None
 
     async def _identity_exists_outside_scope(
         self, session: AsyncSession, key: OverlayKey, source: str
