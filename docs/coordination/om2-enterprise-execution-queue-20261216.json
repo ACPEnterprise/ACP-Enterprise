@@ -330,7 +330,8 @@
         "frontend/src/components/payroll/**",
         "scripts/qualify-backend-tests",
         "scripts/qualify-application-integration.sh",
-        "scripts/qualification/real-browser-workflow.mjs",
+        "scripts/application-integration-acceptance.py",
+        "frontend/tests/real-browser-workflow.mjs",
         "docs/quality/**"
       ],
       "acceptance": [
