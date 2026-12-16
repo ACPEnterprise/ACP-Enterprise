@@ -16,9 +16,16 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.banking_operator import (
+    BankingOperatorService,
+    banking_operator_service,
+)
+from app.accounting.errors import AccountingConflict
 from app.accounting.models import (
     AccountingOperationalException,
     AccountingPeriod,
+    BankAccount,
+    BankReconciliation,
     OpeningControlException,
     OpeningControlPackage,
 )
@@ -279,9 +286,11 @@ class CanonicalCloseReportEvidenceProvider:
         self,
         *,
         financial_service: FinancialReportingService | None = None,
+        banking_service: BankingOperatorService | None = None,
         qbo_evidence_root: Path | None = None,
     ) -> None:
         self.financial_service = financial_service or FinancialReportingService()
+        self.banking_service = banking_service or banking_operator_service
         self.qbo_evidence_root = qbo_evidence_root
 
     async def evidence(
@@ -299,6 +308,7 @@ class CanonicalCloseReportEvidenceProvider:
         except (
             ReportingIntegrityError,
             ReportingNotFound,
+            AccountingConflict,
             ValueError,
             ZoneInfoNotFoundError,
         ):
@@ -456,7 +466,189 @@ class CanonicalCloseReportEvidenceProvider:
                     for row in report_gl.rows
                 ),
             )
+        if family is ReportFamily.CASH_FLOW:
+            return await self._native_cash_flow(
+                session, context=context, period=period, common=common
+            )
         return None
+
+    async def _native_cash_flow(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        period: AccountingPeriod,
+        common: dict[str, object],
+    ) -> CanonicalReportEvidence | None:
+        """Adapt complete, reconciled cash movement into sealed close evidence."""
+
+        membership = getattr(context, "membership", None)
+        authorized_branches = getattr(context, "authorized_branches", None)
+        if (
+            membership is None
+            or not membership.has_all_branch_access
+            or authorized_branches is None
+        ):
+            return None
+        branch_ids = tuple(sorted(str(branch.id) for branch in authorized_branches))
+        if not branch_ids or len(branch_ids) != len(set(branch_ids)):
+            return None
+
+        report = await self.banking_service.cash_flow(
+            session,
+            company_id=context.company.id,
+            period_start=period.start_date,
+            period_end=period.end_date,
+            basis="posted_cash_movement",
+        )
+        if (
+            report.period_start != period.start_date
+            or report.period_end != period.end_date
+            or report.cutoff != period.end_date
+            or report.basis != "posted_cash_movement"
+            or report.currency is None
+            or report.completeness != "COMPLETE"
+            or report.tie_status != "TIED"
+            or report.difference != 0
+            or report.canonical_bank_cash is None
+            or report.unclassified_amount != 0
+            or report.unclassified_journal_ids
+        ):
+            return None
+
+        accounts = tuple(
+            (
+                await session.scalars(
+                    select(BankAccount).where(
+                        BankAccount.company_id == context.company.id,
+                        BankAccount.status == "active",
+                    )
+                )
+            ).all()
+        )
+        reconciliations = tuple(
+            (
+                await session.scalars(
+                    select(BankReconciliation).where(
+                        BankReconciliation.company_id == context.company.id,
+                        BankReconciliation.bank_account_id.in_(
+                            tuple(account.id for account in accounts)
+                        ),
+                        BankReconciliation.period_start == period.start_date,
+                        BankReconciliation.period_end == period.end_date,
+                        BankReconciliation.status == "closed",
+                    )
+                )
+            ).all()
+        )
+        account_ids = {account.id for account in accounts}
+        if (
+            not accounts
+            or len(account_ids) != len(accounts)
+            or {row.bank_account_id for row in reconciliations} != account_ids
+            or len(reconciliations) != len(accounts)
+            or any(account.currency != report.currency for account in accounts)
+            or any(not account.source_digest for account in accounts)
+            or any(not row.evidence_digest for row in reconciliations)
+            or sum((row.ending_balance for row in reconciliations), Decimal(0))
+            != report.canonical_bank_cash
+        ):
+            return None
+
+        reported_journal_ids = (
+            *report.operating_activities.journal_ids,
+            *report.investing_activities.journal_ids,
+            *report.financing_activities.journal_ids,
+        )
+        if len(reported_journal_ids) != len(set(reported_journal_ids)):
+            return None
+        journal_ids = tuple(sorted(reported_journal_ids, key=str))
+        evidence_document = {
+            "contract": CANONICAL_CLOSE_REPORT_VERSION,
+            "company_id": str(context.company.id),
+            "legal_company_identity": context.company.code,
+            "branch_ids": branch_ids,
+            "includes_company_unassigned": True,
+            "period_start": period.start_date.isoformat(),
+            "period_end": period.end_date.isoformat(),
+            "basis": report.basis,
+            "currency": report.currency,
+            "bank_accounts": [
+                {
+                    "id": str(account.id),
+                    "ledger_account_id": str(account.ledger_account_id),
+                    "source_digest": account.source_digest,
+                }
+                for account in sorted(accounts, key=lambda value: str(value.id))
+            ],
+            "reconciliations": [
+                {
+                    "id": str(row.id),
+                    "bank_account_id": str(row.bank_account_id),
+                    "statement_identity": row.statement_identity,
+                    "evidence_digest": row.evidence_digest,
+                }
+                for row in sorted(reconciliations, key=lambda value: str(value.id))
+            ],
+            "journal_ids": [str(identity) for identity in journal_ids],
+            "beginning_cash": report.beginning_cash,
+            "net_change": report.net_change,
+            "ending_cash": report.ending_cash,
+            "canonical_bank_cash": report.canonical_bank_cash,
+        }
+        manifest_digest = _digest(evidence_document)
+        parameters_digest = _digest(
+            {
+                "contract": CANONICAL_CLOSE_REPORT_VERSION,
+                "company_id": str(context.company.id),
+                "branch_ids": branch_ids,
+                "includes_company_unassigned": True,
+                "family": ReportFamily.CASH_FLOW.value,
+                "accounting_basis": report.basis,
+                "start_date": period.start_date.isoformat(),
+                "end_date": period.end_date.isoformat(),
+            }
+        )
+        sections = (
+            ("operating", report.operating_activities),
+            ("investing", report.investing_activities),
+            ("financing", report.financing_activities),
+        )
+        return CanonicalReportEvidence(
+            **{
+                **common,
+                "accounting_basis": report.basis,
+                "parameters_digest": parameters_digest,
+            },
+            currency=report.currency,
+            manifest_digest=manifest_digest,
+            provenance=(
+                f"native-cash-flow:{manifest_digest}",
+                *(
+                    f"native-bank-account:{account.id}:{account.source_digest}"
+                    for account in accounts
+                ),
+                *(
+                    f"native-bank-reconciliation:{row.id}:{row.evidence_digest}"
+                    for row in reconciliations
+                ),
+                *(f"native-journal:{identity}" for identity in journal_ids),
+            ),
+            total=report.net_change,
+            lines=tuple(
+                ReportLine(
+                    identity=name,
+                    label=f"{name.title()} activities",
+                    amount=section.amount,
+                    classification=name,
+                    evidence_reference=(
+                        f"native-cash-flow:{name}:"
+                        f"{_digest([str(value) for value in section.journal_ids])}"
+                    ),
+                )
+                for name, section in sections
+            ),
+        )
 
     def _qbo(
         self,
@@ -571,8 +763,7 @@ class NativePayrollCloseEvidenceProvider:
             )
             posting = await session.scalar(
                 select(PayrollAccountingConsumptionRecord).where(
-                    PayrollAccountingConsumptionRecord.company_id
-                    == context.company.id,
+                    PayrollAccountingConsumptionRecord.company_id == context.company.id,
                     PayrollAccountingConsumptionRecord.source_id == run.id,
                     PayrollAccountingConsumptionRecord.recognition_event
                     == "payroll_accrual",
@@ -862,7 +1053,9 @@ class AccountingCloseControlService:
                 await session.scalars(
                     select(AccountingOperationalException).where(
                         AccountingOperationalException.company_id == context.company.id,
-                        AccountingOperationalException.status.in_(("open", "held", "recommended")),
+                        AccountingOperationalException.status.in_(
+                            ("open", "held", "recommended")
+                        ),
                         AccountingOperationalException.severity == "blocking",
                         AccountingOperationalException.operation_restriction
                         == "period_close",

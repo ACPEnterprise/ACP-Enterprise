@@ -5,6 +5,7 @@ from unittest.mock import ANY, AsyncMock
 from uuid import UUID
 
 import pytest
+from app.accounting.banking_schemas import CashFlowResponse, CashFlowSection
 from app.accounting.close_controls import (
     AccountingCloseControlService,
     CanonicalCloseReportEvidenceProvider,
@@ -327,6 +328,146 @@ async def test_native_trial_balance_is_adapted_to_canonical_close_evidence() -> 
         start_date=period.start_date,
         period_id=period.id,
     )
+
+
+@pytest.mark.asyncio
+async def test_complete_cash_flow_is_sealed_as_canonical_close_evidence() -> None:
+    branch_id = UUID("22222222-2222-4222-8222-222222222222")
+    account_id = UUID("33333333-3333-4333-8333-333333333333")
+    ledger_id = UUID("44444444-4444-4444-8444-444444444444")
+    reconciliation_id = UUID("55555555-5555-4555-8555-555555555555")
+    journal_id = UUID("66666666-6666-4666-8666-666666666666")
+    report = CashFlowResponse(
+        period_start=date(2026, 5, 1),
+        period_end=date(2026, 5, 31),
+        basis="posted_cash_movement",
+        cutoff=date(2026, 5, 31),
+        currency="USD",
+        completeness="COMPLETE",
+        beginning_cash=Decimal("100.00"),
+        operating_activities=CashFlowSection(
+            amount=Decimal("25.00"), journal_ids=(journal_id,)
+        ),
+        investing_activities=CashFlowSection(amount=Decimal(0), journal_ids=()),
+        financing_activities=CashFlowSection(amount=Decimal(0), journal_ids=()),
+        unclassified_amount=Decimal(0),
+        unclassified_journal_ids=(),
+        net_change=Decimal("25.00"),
+        ending_cash=Decimal("125.00"),
+        canonical_bank_cash=Decimal("125.00"),
+        difference=Decimal(0),
+        tie_status="TIED",
+    )
+    banking_service = SimpleNamespace(cash_flow=AsyncMock(return_value=report))
+    account = SimpleNamespace(
+        id=account_id,
+        ledger_account_id=ledger_id,
+        currency="USD",
+        source_digest="a" * 64,
+    )
+    reconciliation = SimpleNamespace(
+        id=reconciliation_id,
+        bank_account_id=account_id,
+        statement_identity="chase-statement-2026-05",
+        evidence_digest="b" * 64,
+        ending_balance=Decimal("125.00"),
+    )
+    session = AsyncMock()
+    session.scalars.side_effect = [
+        SimpleNamespace(all=lambda: [account]),
+        SimpleNamespace(all=lambda: [reconciliation]),
+    ]
+    provider = CanonicalCloseReportEvidenceProvider(
+        banking_service=banking_service  # type: ignore[arg-type]
+    )
+    period = SimpleNamespace(
+        id=UUID("77777777-7777-4777-8777-777777777777"),
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 5, 31),
+    )
+    context = SimpleNamespace(
+        company=SimpleNamespace(
+            id=COMPANY_ID, code="ALL_COUNTY", timezone="America/New_York"
+        ),
+        membership=SimpleNamespace(has_all_branch_access=True),
+        authorized_branches=(SimpleNamespace(id=branch_id),),
+    )
+
+    native, _ = await provider.evidence(
+        session,
+        context=context,  # type: ignore[arg-type]
+        family=ReportFamily.CASH_FLOW,
+        period=period,  # type: ignore[arg-type]
+    )
+
+    assert native is not None
+    assert native.accounting_basis == "posted_cash_movement"
+    assert native.total == Decimal("25.00")
+    assert native.lines[0].evidence_reference.startswith("native-cash-flow:operating:")
+    assert f"native-bank-account:{account_id}:{'a' * 64}" in native.provenance
+    assert (
+        f"native-bank-reconciliation:{reconciliation_id}:{'b' * 64}"
+        in native.provenance
+    )
+    assert f"native-journal:{journal_id}" in native.provenance
+    banking_service.cash_flow.assert_awaited_once_with(
+        session,
+        company_id=COMPANY_ID,
+        period_start=period.start_date,
+        period_end=period.end_date,
+        basis="posted_cash_movement",
+    )
+
+
+@pytest.mark.asyncio
+async def test_cash_flow_close_evidence_fails_closed_without_complete_tie() -> None:
+    report = CashFlowResponse(
+        period_start=date(2026, 5, 1),
+        period_end=date(2026, 5, 31),
+        basis="posted_cash_movement",
+        cutoff=date(2026, 5, 31),
+        currency="USD",
+        completeness="PARTIAL",
+        beginning_cash=Decimal(0),
+        operating_activities=CashFlowSection(amount=Decimal(0), journal_ids=()),
+        investing_activities=CashFlowSection(amount=Decimal(0), journal_ids=()),
+        financing_activities=CashFlowSection(amount=Decimal(0), journal_ids=()),
+        unclassified_amount=Decimal(0),
+        unclassified_journal_ids=(),
+        net_change=Decimal(0),
+        ending_cash=Decimal(0),
+        canonical_bank_cash=None,
+        difference=None,
+        tie_status="UNAVAILABLE",
+    )
+    provider = CanonicalCloseReportEvidenceProvider(
+        banking_service=SimpleNamespace(  # type: ignore[arg-type]
+            cash_flow=AsyncMock(return_value=report)
+        )
+    )
+    context = SimpleNamespace(
+        company=SimpleNamespace(
+            id=COMPANY_ID, code="ALL_COUNTY", timezone="America/New_York"
+        ),
+        membership=SimpleNamespace(has_all_branch_access=True),
+        authorized_branches=(
+            SimpleNamespace(id=UUID("22222222-2222-4222-8222-222222222222")),
+        ),
+    )
+    period = SimpleNamespace(
+        id=UUID("77777777-7777-4777-8777-777777777777"),
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 5, 31),
+    )
+
+    native, _ = await provider.evidence(
+        AsyncMock(),
+        context=context,  # type: ignore[arg-type]
+        family=ReportFamily.CASH_FLOW,
+        period=period,  # type: ignore[arg-type]
+    )
+
+    assert native is None
 
 
 def test_registered_qbo_general_ledger_is_digest_bound(
