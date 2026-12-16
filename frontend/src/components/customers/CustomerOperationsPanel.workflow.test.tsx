@@ -56,8 +56,10 @@ describe("CustomerOperationsPanel office workflow", () => {
       ],
       earlier_appointment_versions: [{ source_id: "appointment-source-1", source_job_id: "job-source-1", source_customer_id: "source-customer-1", scheduled_start: "2026-08-12T10:00:00Z", scheduled_end: "2026-08-12T11:00:00Z", assigned_employee_source_ids: [], version_disposition: "EARLIER_CHANGED_VERSION", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "b".repeat(64), original_source_manifest_sha256: "c".repeat(64), source_response_sha256: "d".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT" }],
       held_earlier_appointment_versions: [],
+      earlier_job_versions: [{ source_id: "job-source-1", source_customer_id: "source-customer-1", description: "Earlier office Job description", notes: [{ source_id: "earlier-office-note", content: "Earlier office Job note" }], work_timestamps: { started_at: "2026-08-12T10:15:00Z", completed_at: "2026-08-12T11:00:00Z" }, status: "completed", schedule: { scheduled_start: "2026-08-12T10:00:00Z", scheduled_end: "2026-08-12T11:00:00Z" }, assigned_employee_source_ids: ["employee-earlier-office"], deleted_at: null, canceled_at: null, version_disposition: "EARLIER_CHANGED_VERSION", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "1".repeat(64), original_source_manifest_sha256: "2".repeat(64), source_body_sha256: "3".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT" }],
+      held_earlier_job_versions: [{ source_id: "private-held-job", source_customer_id: "source-customer-1", current_source_customer_id: "private-other-customer", disposition: "HELD_CUSTOMER_PARENT_CHANGED", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "1".repeat(64), original_source_manifest_sha256: "2".repeat(64), source_body_sha256: "4".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT" }],
       estimates: [{ source_id: "estimate-source-1", source_customer_id: "source-customer-1", number: "100", status: "approved", created_at: null, updated_at: null, options: [{ source_id: "option-a", name: "Repair", amount_cents: 1000, notes: [{ source_id: "repeat", content: "Repair note", authority: "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE" }] }, { source_id: "option-b", name: "Replace", amount_cents: 2000, notes: [{ source_id: "repeat", content: "Replace note", authority: "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE" }] }], authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }],
-      invoices: [{ source_id: "invoice-source-1", source_job_id: "job-source-1", number: "200", status: "voided", amount_cents: 12500, balance_cents: 10000, invoice_date: null, service_date: null, authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY", payments: [{ source_id: "payment-source-1", status: "succeeded", amount_cents: 2500, date: null, payment_method: "imported_from_quickbooks", overlap_disposition: "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION", authority: "HCP_SOURCE_BACKED_PAYMENT_EVIDENCE_NOT_ACCOUNTING_POSTING", source_note: { content: "Payment provider note", authority: "HCP_SOURCE_BACKED_PAYMENT_NOTE_NOT_TRANSACTION_AUTHORITY" } }], refunds: [{ source_id: null, status: "succeeded", amount_cents: 2500, date: null, payment_method: "card", identity_disposition: "SOURCE_BACKED_UNLINKED_REFUND", aggregation_safe: false, authority: "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING" }] }],
+      invoices: [{ source_id: "invoice-source-1", source_job_id: "job-source-1", number: "200", status: "voided", amount_cents: 12500, balance_cents: 10000, invoice_date: null, service_date: null, authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY", line_items: [{ source_id: "line-1", source_evidence_identity: "line-evidence-1", source_invoice_id: "invoice-source-1", source_job_id: "job-source-1", description: "Leak repair", source_amount_cents: 12500, invoiced_amount_cents: 10000, source_total_cents: 11000 }, { source_id: "line-zero", source_evidence_identity: "line-evidence-zero", source_invoice_id: "invoice-source-1", source_job_id: "job-source-1", description: "Zero billed", source_amount_cents: 2500, invoiced_amount_cents: 0, source_total_cents: 0 }, { source_id: null, source_evidence_identity: "line-evidence-null", source_invoice_id: "invoice-source-1", source_job_id: "job-source-1", description: "Unavailable values", source_amount_cents: null, invoiced_amount_cents: null, source_total_cents: null }], payments: [{ source_id: "payment-source-1", status: "succeeded", amount_cents: 2500, date: null, payment_method: "imported_from_quickbooks", overlap_disposition: "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION", authority: "HCP_SOURCE_BACKED_PAYMENT_EVIDENCE_NOT_ACCOUNTING_POSTING", source_note: { content: "Payment provider note", authority: "HCP_SOURCE_BACKED_PAYMENT_NOTE_NOT_TRANSACTION_AUTHORITY" } }], refunds: [{ source_id: null, status: "succeeded", amount_cents: 2500, date: null, payment_method: "card", identity_disposition: "SOURCE_BACKED_UNLINKED_REFUND", aggregation_safe: false, authority: "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING" }] }],
     }) as never);
 
     render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
@@ -73,20 +75,34 @@ describe("CustomerOperationsPanel office workflow", () => {
     expect(screen.getByText(/789 Pine St, Unit 9/)).toBeInTheDocument();
     expect(screen.getByText("Payment imported for review")).toBeInTheDocument();
     expect(screen.queryByText(/source evidence contains no payment record/i)).not.toBeInTheDocument();
-    expect(screen.getByText("Work started")).toBeInTheDocument();
+    expect(screen.getAllByText("Work started").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/retry was exhausted with HTTP 400/)).toBeInTheDocument();
     expect(screen.getByText("Job canceled")).toBeInTheDocument();
     expect(screen.getByText("Job deleted")).toBeInTheDocument();
     expect(screen.getByText("Changed earlier version")).toBeInTheDocument();
     expect(screen.getByText(/not a current appointment/)).toBeInTheDocument();
+    expect(screen.getByText("Changed earlier Job version")).toBeInTheDocument();
+    expect(screen.getByText("Earlier office Job description")).toBeInTheDocument();
+    expect(screen.getByText("Earlier office Job note")).toBeInTheDocument();
+    expect(screen.getByText("employee-earlier-office")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Held earlier Job relationships" })).toBeInTheDocument();
+    expect(screen.queryByText("private-held-job")).not.toBeInTheDocument();
+    expect(screen.queryByText("private-other-customer")).not.toBeInTheDocument();
     expect(screen.getByText(/Repair note/)).toBeInTheDocument();
     expect(screen.getByText(/Replace note/)).toBeInTheDocument();
     expect(screen.getByText(/Payment provider note/)).toBeInTheDocument();
     expect(screen.getByText(/Response body evidence unavailable/)).toBeInTheDocument();
-    expect(screen.getByText(/HCP source timestamp/)).toBeInTheDocument();
+    expect(screen.getAllByText(/HCP source timestamp/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Sep 12, 2026, 10:00 AM UTC/)).toBeInTheDocument();
     expect(screen.getByText(/Sep 12, 2026, 4:00 PM UTC/)).toBeInTheDocument();
     expect(screen.getByText(/Refund source identity unavailable.*\$25.00.*Source status: succeeded.*SOURCE_BACKED_UNLINKED_REFUND.*HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING.*not an accounting posting/i)).toBeInTheDocument();
+    expect(screen.getByText("Source item amount: $125.00")).toBeInTheDocument();
+    expect(screen.getByText("Invoiced amount: $100.00")).toBeInTheDocument();
+    expect(screen.getByText("Source item total: $110.00")).toBeInTheDocument();
+    expect(screen.getByText("Invoiced amount: $0.00")).toBeInTheDocument();
+    expect(screen.getByText("Source item total: $0.00")).toBeInTheDocument();
+    expect(screen.getAllByText(/Amount unavailable in source evidence/)).toHaveLength(3);
+    expect(screen.getByText(/Source item ID: line-1 · Invoice invoice-source-1 · Job job-source-1/)).toBeInTheDocument();
     expect(screen.queryByText("Housecall Pro history")).not.toBeInTheDocument();
     expect(screen.queryByText("source-customer-1")).not.toBeInTheDocument();
   });

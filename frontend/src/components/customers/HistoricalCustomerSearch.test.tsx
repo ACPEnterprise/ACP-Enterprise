@@ -109,13 +109,20 @@ describe("HistoricalCustomerSearch", () => {
         held_earlier_appointment_versions: [
           { source_id: "appointment-held", source_job_id: "job-old", source_customer_id: "hcp-customer-1", current_source_customer_id: "other-customer", current_source_job_id: "job-other", disposition: "HELD_CUSTOMER_PARENT_CHANGED", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "b".repeat(64), original_source_manifest_sha256: "c".repeat(64), source_response_sha256: "f".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT" },
         ],
+        earlier_job_versions: [
+          { source_id: "job-1", source_customer_id: "hcp-customer-1", description: "Earlier leak description", notes: [{ source_id: "earlier-note-1", content: "Earlier source Job note" }], work_timestamps: { on_my_way_at: "2025-12-01T09:30:00Z", started_at: "2025-12-01T10:15:00Z", completed_at: "2025-12-01T11:30:00Z" }, status: "completed", schedule: { scheduled_start: "2025-12-01T10:00:00Z", scheduled_end: "2025-12-01T12:00:00Z" }, assigned_employee_source_ids: ["employee-earlier"], deleted_at: null, canceled_at: "2025-12-02T12:00:00Z", version_disposition: "EARLIER_CHANGED_VERSION", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "1".repeat(64), original_source_manifest_sha256: "2".repeat(64), source_body_sha256: "3".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT" },
+          { source_id: "job-prior-only", source_customer_id: "hcp-customer-1", description: "Prior-only source Job", notes: [], work_timestamps: {}, status: "complete", schedule: {}, assigned_employee_source_ids: [], deleted_at: null, canceled_at: null, version_disposition: "EARLIER_PRIOR_ONLY", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "1".repeat(64), original_source_manifest_sha256: "2".repeat(64), source_body_sha256: "4".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT" },
+        ],
+        held_earlier_job_versions: [
+          { source_id: "job-held-private", source_customer_id: "hcp-customer-1", current_source_customer_id: "other-customer-private", disposition: "HELD_CUSTOMER_PARENT_CHANGED", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "1".repeat(64), original_source_manifest_sha256: "2".repeat(64), source_body_sha256: "5".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT" },
+        ],
         estimates: [
           { source_id: "estimate-1", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: { source_id: null, address: "456 Oak St", address_line_2: "Unit B", city: "Clearwater", state: "FL", postal_code: "33755", authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }, number: "E-100", status: "approved", options: [{ source_id: "option-1", name: "Repair", amount_cents: 12500, notes: [{ source_id: "same-note", content: "Repair option note", authority: "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE" }] }, { source_id: "option-2", name: "Replace", amount_cents: 22500, notes: [{ source_id: "same-note", content: "Replacement option note", authority: "HCP_SOURCE_BACKED_ESTIMATE_OPTION_NOTE" }] }] },
           { source_id: "estimate-2", source_customer_id: "hcp-customer-1", number: "E-200", status: "draft", options: [] },
           { source_id: "estimate-foreign", source_customer_id: "other-customer", number: "PRIVATE", status: "draft", options: [{ source_id: "foreign-option", name: "Do not expose", amount_cents: 99999 }] },
         ],
         invoices: [
-          { source_id: "invoice-1", source_job_id: "job-1", number: "I-100", status: "canceled", amount_cents: 0, balance_cents: 0, payments: [{ source_id: "payment-1", status: "succeeded", amount_cents: 12500, payment_method: "imported_from_quickbooks", overlap_disposition: "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION", source_note: { content: "Provider deposit note", authority: "HCP_SOURCE_BACKED_PAYMENT_NOTE_NOT_TRANSACTION_AUTHORITY" } }], refunds: [] },
+          { source_id: "invoice-1", source_job_id: "job-1", number: "I-100", status: "canceled", amount_cents: 0, balance_cents: 0, line_items: [{ source_id: "line-1", source_evidence_identity: "line-evidence-1", source_invoice_id: "invoice-1", source_job_id: "job-1", description: "Leak repair", source_amount_cents: 12500, invoiced_amount_cents: 10000, source_total_cents: 11000 }, { source_id: "line-zero", source_evidence_identity: "line-evidence-zero", source_invoice_id: "invoice-1", source_job_id: "job-1", description: "Zero billed", source_amount_cents: 2500, invoiced_amount_cents: 0, source_total_cents: 0 }, { source_id: null, source_evidence_identity: "line-evidence-null", source_invoice_id: "invoice-1", source_job_id: "job-1", description: "Unavailable values", source_amount_cents: null, invoiced_amount_cents: null, source_total_cents: null }], payments: [{ source_id: "payment-1", status: "succeeded", amount_cents: 12500, payment_method: "imported_from_quickbooks", overlap_disposition: "HOLD_FROM_AGGREGATION_PENDING_QBO_RECONCILIATION", source_note: { content: "Provider deposit note", authority: "HCP_SOURCE_BACKED_PAYMENT_NOTE_NOT_TRANSACTION_AUTHORITY" } }], refunds: [] },
           { source_id: "invoice-2", source_job_id: "job-1", number: "I-101", status: "cancelled", amount_cents: 12500, balance_cents: 10000, payments: [], refunds: [] },
           { source_id: "invoice-3", source_job_id: "job-2", number: "I-200", status: "open", amount_cents: 5000, balance_cents: 5000, payments: [], refunds: [] },
           { source_id: "invoice-4", source_job_id: "job-3", number: "I-300", status: "open", amount_cents: 5000, balance_cents: 5000, payments: [{ source_id: "payment-failed", status: "failed", amount_cents: 5000, payment_method: "card", overlap_disposition: "HCP_ONLY_SOURCE_EVIDENCE" }], refunds: [] },
@@ -149,6 +156,16 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getByRole("heading", { name: "Held earlier appointment relationships" })).toBeVisible();
     expect(within(journey).getByText(/Schedule and unrelated current identities are withheld/)).toBeVisible();
     expect(within(journey).queryByText("appointment-held")).not.toBeInTheDocument();
+    expect(within(journey).getByText("Changed earlier Job version")).toBeVisible();
+    expect(within(journey).getByText("Earlier leak description")).toBeVisible();
+    expect(within(journey).getByText("Earlier source Job note")).toBeVisible();
+    expect(within(journey).getByText("employee-earlier")).toBeVisible();
+    expect(within(journey).getByRole("heading", { name: "Earlier Job history with no current Job record" })).toBeVisible();
+    expect(within(journey).getByText("Prior-only source Job")).toBeVisible();
+    expect(within(journey).getByRole("heading", { name: "Held earlier Job relationships" })).toBeVisible();
+    expect(within(journey).getByText(/Narrative, activity, assignment, and identity details are withheld/)).toBeVisible();
+    expect(within(journey).queryByText("job-held-private")).not.toBeInTheDocument();
+    expect(within(journey).queryByText("other-customer-private")).not.toBeInTheDocument();
     expect(within(journey).getAllByText("3")[0]).toBeVisible();
     expect(within(journey).getByText(/Jan 1, 2026, 10:00 AM UTC/)).toBeVisible();
     expect(within(journey).getByText(/Jan 1, 2026, 4:00 PM UTC/)).toBeVisible();
@@ -158,6 +175,13 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getByText(/1 estimate record\(s\) have missing or conflicting/)).toBeVisible();
     expect(within(journey).queryByText("PRIVATE")).not.toBeInTheDocument();
     expect(within(journey).queryByText("Do not expose")).not.toBeInTheDocument();
+    expect(within(journey).getByText("Source item amount: $125.00")).toBeVisible();
+    expect(within(journey).getByText("Invoiced amount: $100.00")).toBeVisible();
+    expect(within(journey).getByText("Source item total: $110.00")).toBeVisible();
+    expect(within(journey).getByText("Invoiced amount: $0.00")).toBeVisible();
+    expect(within(journey).getByText("Source item total: $0.00")).toBeVisible();
+    expect(within(journey).getAllByText(/Amount unavailable in source evidence/)).toHaveLength(3);
+    expect(within(journey).getByText(/Source item ID: line-1 · Invoice invoice-1 · Job job-1/)).toBeVisible();
     expect(within(journey).getAllByText(/Held relationship: source Location unavailable/).length).toBeGreaterThan(0);
     expect(within(journey).getByText("Invoice I-100")).toBeVisible();
     expect(within(journey).getByText("Invoice I-101")).toBeVisible();
@@ -174,11 +198,11 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getAllByText(/Source status: paid; successful payment evidence is fully refunded/).length).toBeGreaterThan(0);
     expect(within(journey).getByText("Inspect each fixture")).toBeVisible();
     expect(within(journey).queryByText(/source evidence contains no payment record/i)).not.toBeInTheDocument();
-    expect(within(journey).getByText("On my way")).toBeVisible();
-    expect(within(journey).getByText("Work started")).toBeVisible();
-    expect(within(journey).getByText("Work completed")).toBeVisible();
-    expect(within(journey).getAllByText(/HCP source timestamp/)).toHaveLength(3);
-    expect(within(journey).getByText("Job canceled")).toBeVisible();
+    expect(within(journey).getAllByText("On my way").length).toBeGreaterThanOrEqual(2);
+    expect(within(journey).getAllByText("Work started").length).toBeGreaterThanOrEqual(2);
+    expect(within(journey).getAllByText("Work completed").length).toBeGreaterThanOrEqual(2);
+    expect(within(journey).getAllByText(/HCP source timestamp/).length).toBeGreaterThanOrEqual(3);
+    expect(within(journey).getAllByText("Job canceled").length).toBeGreaterThanOrEqual(2);
     expect(within(journey).getByText("Job deleted")).toBeVisible();
     expect(within(journey).getByText(/Lifecycle timestamps do not establish why appointment evidence/)).toBeVisible();
     expect(within(journey).getByText(/Repair option note/)).toBeVisible();

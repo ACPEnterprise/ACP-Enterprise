@@ -142,6 +142,46 @@ export type HcpCustomerSourceHistory = {
     active_source_manifest_sha256: string;
     authority: "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT";
   }>;
+  earlier_job_versions?: Array<{
+    source_id: string;
+    source_customer_id: string;
+    description: string | null;
+    notes: Array<{ source_id?: string | null; content?: string | null }>;
+    work_timestamps: {
+      started_at?: string | null;
+      completed_at?: string | null;
+      on_my_way_at?: string | null;
+    };
+    status: string | null;
+    schedule: {
+      scheduled_start?: string | null;
+      scheduled_end?: string | null;
+      start_time?: string | null;
+      end_time?: string | null;
+    };
+    assigned_employee_source_ids: string[];
+    deleted_at: string | null;
+    canceled_at: string | null;
+    version_disposition: "EARLIER_PRIOR_ONLY" | "EARLIER_CHANGED_VERSION";
+    source_cutoff: string;
+    source_manifest_sha256: string;
+    original_source_manifest_sha256: string;
+    source_body_sha256: string;
+    active_source_manifest_sha256: string;
+    authority: "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT";
+  }>;
+  held_earlier_job_versions?: Array<{
+    source_id: string;
+    source_customer_id: string;
+    current_source_customer_id: string | null;
+    disposition: "HELD_CUSTOMER_PARENT_CHANGED";
+    source_cutoff: string;
+    source_manifest_sha256: string;
+    original_source_manifest_sha256: string;
+    source_body_sha256: string;
+    active_source_manifest_sha256: string;
+    authority: "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT";
+  }>;
   estimates: Array<{
     source_id: string;
     source_customer_id: string;
@@ -181,8 +221,14 @@ export type HcpCustomerSourceHistory = {
     invoice_date: string | null;
     service_date: string | null;
     line_items: Array<{
+      source_id: string | null;
+      source_evidence_identity: string;
+      source_invoice_id: string;
+      source_job_id: string;
       description: string | null;
-      amount_cents: number | null;
+      source_amount_cents: number | null;
+      invoiced_amount_cents: number | null;
+      source_total_cents: number | null;
     }>;
     payments: HcpSourcePayment[];
     refunds: Array<{

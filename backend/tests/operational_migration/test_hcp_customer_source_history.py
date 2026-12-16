@@ -127,6 +127,28 @@ def _source(root: Path) -> Path:
                 "status": "paid",
                 "amount": 12500,
                 "due_amount": 0,
+                "items": [
+                    {
+                        "id": "invoice-line-1",
+                        "name": "Source and billed values differ",
+                        "amount": 12500,
+                        "invoiced_amount": 10000,
+                        "total": 11000,
+                    },
+                    {
+                        "id": "invoice-line-zero",
+                        "name": "Explicit zero billed value",
+                        "amount": 2500,
+                        "invoiced_amount": 0,
+                        "total": 0,
+                    },
+                    {
+                        "name": "Unavailable source values",
+                        "amount": None,
+                        "invoiced_amount": None,
+                        "total": None,
+                    },
+                ],
                 "payments": [
                     {
                         "id": "payment-1",
@@ -268,6 +290,8 @@ def test_projects_exact_customer_history_without_accounting_promotion(
         "refunds": 1,
         "earlier_appointment_versions": 0,
         "held_earlier_appointment_versions": 0,
+        "earlier_job_versions": 0,
+        "held_earlier_job_versions": 0,
     }
     assert result["locations"][0]["source_id"] == "location-1"
     assert result["locations"][0]["address_line_2"] == "Suite 100"
@@ -304,6 +328,104 @@ def test_projects_exact_customer_history_without_accounting_promotion(
     refund = result["invoices"][0]["refunds"][0]
     assert refund["identity_disposition"] == "SOURCE_BACKED_UNLINKED_REFUND"
     assert refund["aggregation_safe"] is False
+    lines = result["invoices"][0]["line_items"]
+    assert lines[0] == {
+        "source_id": "invoice-line-1",
+        "source_evidence_identity": lines[0]["source_evidence_identity"],
+        "source_invoice_id": "invoice-1",
+        "source_job_id": "job-1",
+        "description": "Source and billed values differ",
+        "source_amount_cents": 12500,
+        "invoiced_amount_cents": 10000,
+        "source_total_cents": 11000,
+    }
+    assert lines[1]["source_amount_cents"] == 2500
+    assert lines[1]["invoiced_amount_cents"] == 0
+    assert lines[1]["source_total_cents"] == 0
+    assert lines[2]["source_id"] is None
+    assert lines[2]["source_amount_cents"] is None
+    assert lines[2]["invoiced_amount_cents"] is None
+    assert lines[2]["source_total_cents"] is None
+    assert len({line["source_evidence_identity"] for line in lines}) == 3
+
+
+def test_invoice_line_identity_is_parent_bound_and_exact_duplicates_deduplicate(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    path = root / "raw" / "invoices" / "page-0001.json"
+    page = json.loads(path.read_text())
+    original = page["invoices"][0]["items"][0]
+    page["invoices"][0]["items"].append(dict(original))
+    path.write_text(json.dumps(page))
+
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+    assert [line["source_id"] for line in result["invoices"][0]["line_items"]].count(
+        "invoice-line-1"
+    ) == 1
+
+    conflict_root = _source(tmp_path / "conflict")
+    conflict_path = conflict_root / "raw" / "invoices" / "page-0001.json"
+    conflict_page = json.loads(conflict_path.read_text())
+    conflict_page["invoices"][1]["items"] = [dict(original)]
+    conflict_path.write_text(json.dumps(conflict_page))
+    with pytest.raises(
+        HcpCustomerSourceHistoryError, match="conflicting_invoice_line_identity"
+    ):
+        project_customer_source_history(conflict_root, source_customer_id="customer-1")
+
+
+def test_invoice_line_identity_rejects_changed_value_within_invoice(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    path = root / "raw" / "invoices" / "page-0001.json"
+    page = json.loads(path.read_text())
+    changed = dict(page["invoices"][0]["items"][0])
+    changed["invoiced_amount"] = 9999
+    page["invoices"][0]["items"].append(changed)
+    path.write_text(json.dumps(page))
+
+    with pytest.raises(
+        HcpCustomerSourceHistoryError, match="conflicting_invoice_line_identity"
+    ):
+        project_customer_source_history(root, source_customer_id="customer-1")
+
+
+def test_invoice_line_alias_uses_populated_items_when_line_items_is_empty(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    path = root / "raw" / "invoices" / "page-0001.json"
+    page = json.loads(path.read_text())
+    page["invoices"][0]["line_items"] = []
+    path.write_text(json.dumps(page))
+
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+    assert [line["source_id"] for line in result["invoices"][0]["line_items"]] == [
+        "invoice-line-1",
+        "invoice-line-zero",
+        None,
+    ]
+    assert result["invoices"][0]["line_items"][0]["source_total_cents"] == 11000
+
+
+def test_invoice_line_alias_rejects_conflicting_populated_collections(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    path = root / "raw" / "invoices" / "page-0001.json"
+    page = json.loads(path.read_text())
+    page["invoices"][0]["line_items"] = [
+        {"id": "other-line", "amount": 1, "invoiced_amount": 1, "total": 1}
+    ]
+    path.write_text(json.dumps(page))
+
+    with pytest.raises(
+        HcpCustomerSourceHistoryError,
+        match="conflicting_invoice_line_collections",
+    ):
+        project_customer_source_history(root, source_customer_id="customer-1")
 
 
 def test_rejects_non_read_only_source_package(tmp_path: Path) -> None:
@@ -1708,6 +1830,163 @@ def _earlier_appointment_index(root: Path) -> tuple[Path, Path, Path]:
     )
     package.write_text(json.dumps(value))
     return index, source_manifest, earlier_response
+
+
+def _earlier_job_index(root: Path) -> tuple[Path, Path, Path]:
+    _seal_collection_pages(root, acquisition_completed_at="2026-10-03T00:00:00Z")
+    reconciliation = root / "reconciliation"
+    reconciliation.mkdir(exist_ok=True)
+    earlier_root = root / "raw" / "earlier-job-snapshots"
+    earlier_root.mkdir()
+    body = earlier_root / "job-job-1.json"
+    body.write_text(
+        json.dumps(
+            {
+                "id": "job-1",
+                "customer": {"id": "customer-1"},
+                "description": "Earlier leak description",
+                "notes": [{"id": "note-1", "content": "Earlier field note"}],
+                "work_status": "scheduled",
+                "schedule": {"scheduled_start": "2026-08-01T10:00:00Z"},
+                "assigned_employees": [{"id": "employee-1"}],
+                "work_timestamps": {"on_my_way_at": "2026-08-01T09:30:00Z"},
+            }
+        )
+    )
+    entry = {
+        "source_job_id": "job-1",
+        "source_customer_id": "customer-1",
+        "file": body.name,
+        "body_sha256": hashlib.sha256(body.read_bytes()).hexdigest(),
+        "source_job_id_sha256": hashlib.sha256(b"job-1").hexdigest(),
+        "source_customer_id_sha256": hashlib.sha256(b"customer-1").hexdigest(),
+    }
+    source = reconciliation / "earlier-job-source-manifest.json"
+    source.write_text(
+        json.dumps(
+            {
+                "contract": "hcp-earlier-job-source-manifest/v1",
+                "company_id": "company-1",
+                "branch_id": "branch-1",
+                "acquisition_cutoff": "2026-08-03T00:00:00Z",
+                "original_source_manifest_sha256": "b" * 64,
+                "jobs": [entry],
+            }
+        )
+    )
+    index = reconciliation / "earlier-job-snapshot-index.json"
+    index.write_text(
+        json.dumps(
+            {
+                "contract": "hcp-earlier-job-snapshot-index/v1",
+                "company_id": "company-1",
+                "branch_id": "branch-1",
+                "earlier_acquisition_cutoff": "2026-08-03T00:00:00Z",
+                "earlier_source_manifest_sha256": hashlib.sha256(
+                    source.read_bytes()
+                ).hexdigest(),
+                "original_source_manifest_sha256": "b" * 64,
+                "entries": [entry],
+            }
+        )
+    )
+    package = root / "acquisition-package-manifest.json"
+    value = json.loads(package.read_text())
+    value.update(
+        {
+            "company_id": "company-1",
+            "branch_id": "branch-1",
+            "completed_at": "2026-10-03T00:00:00Z",
+            "earlier_job_snapshot_index_sha256": hashlib.sha256(
+                index.read_bytes()
+            ).hexdigest(),
+        }
+    )
+    package.write_text(json.dumps(value))
+    return index, source, body
+
+
+def test_exposes_changed_earlier_job_version_without_overwriting_current(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    _earlier_job_index(root)
+
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+
+    assert result["jobs"][0]["description"] is None
+    assert result["earlier_job_versions"] == [
+        {
+            "source_id": "job-1",
+            "source_customer_id": "customer-1",
+            "source_cutoff": "2026-08-03T00:00:00Z",
+            "source_manifest_sha256": result["earlier_job_versions"][0][
+                "source_manifest_sha256"
+            ],
+            "original_source_manifest_sha256": "b" * 64,
+            "source_body_sha256": result["earlier_job_versions"][0][
+                "source_body_sha256"
+            ],
+            "active_source_manifest_sha256": result["source_manifest_sha256"],
+            "authority": "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT",
+            "description": "Earlier leak description",
+            "notes": [{"id": "note-1", "content": "Earlier field note"}],
+            "work_timestamps": {"on_my_way_at": "2026-08-01T09:30:00Z"},
+            "status": "scheduled",
+            "schedule": {"scheduled_start": "2026-08-01T10:00:00Z"},
+            "assigned_employee_source_ids": ["employee-1"],
+            "deleted_at": None,
+            "canceled_at": None,
+            "version_disposition": "EARLIER_CHANGED_VERSION",
+        }
+    ]
+    assert result["held_earlier_job_versions"] == []
+
+
+def test_holds_moved_earlier_job_without_narrative_or_activity(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    _earlier_job_index(root)
+    page = root / "raw" / "jobs" / "page-0001.json"
+    value = json.loads(page.read_text())
+    value["jobs"][0]["customer"]["id"] = "customer-other"
+    page.write_text(json.dumps(value))
+    _seal_collection_pages(root, acquisition_completed_at="2026-10-03T00:00:00Z")
+
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+
+    assert result["earlier_job_versions"] == []
+    held = result["held_earlier_job_versions"][0]
+    assert held["disposition"] == "HELD_CUSTOMER_PARENT_CHANGED"
+    assert held["current_source_customer_id"] == "customer-other"
+    assert not ({"description", "notes", "work_timestamps"} & set(held))
+
+
+def test_rejects_duplicate_or_tampered_earlier_job_evidence(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    index_path, source_path, body = _earlier_job_index(root)
+    source = json.loads(source_path.read_text())
+    source["jobs"].append({**source["jobs"][0], "file": "other.json"})
+    (body.parent / "other.json").write_bytes(body.read_bytes())
+    source["jobs"][1]["body_sha256"] = hashlib.sha256(body.read_bytes()).hexdigest()
+    source_path.write_text(json.dumps(source))
+    index = json.loads(index_path.read_text())
+    index["entries"] = source["jobs"]
+    index["earlier_source_manifest_sha256"] = hashlib.sha256(
+        source_path.read_bytes()
+    ).hexdigest()
+    index_path.write_text(json.dumps(index))
+    package = root / "acquisition-package-manifest.json"
+    value = json.loads(package.read_text())
+    value["earlier_job_snapshot_index_sha256"] = hashlib.sha256(
+        index_path.read_bytes()
+    ).hexdigest()
+    package.write_text(json.dumps(value))
+
+    with pytest.raises(
+        HcpCustomerSourceHistoryError,
+        match="earlier_job_snapshot_membership_mismatch",
+    ):
+        project_customer_source_history(root, source_customer_id="customer-1")
 
 
 def test_exposes_prior_only_and_changed_appointment_versions_separately(

@@ -48,6 +48,42 @@ function EarlierAppointmentVersion({ appointment }: {
   </li>;
 }
 
+type EarlierJob = NonNullable<HcpCustomerSourceHistory["earlier_job_versions"]>[number];
+
+function EarlierJobVersion({ job }: { readonly job: EarlierJob }) {
+  const scheduleStart = job.schedule?.scheduled_start ?? job.schedule?.start_time;
+  const scheduleEnd = job.schedule?.scheduled_end ?? job.schedule?.end_time;
+  const workActivity = [
+    ["On my way", job.work_timestamps?.on_my_way_at],
+    ["Work started", job.work_timestamps?.started_at],
+    ["Work completed", job.work_timestamps?.completed_at],
+  ].filter((item): item is [string, string] => typeof item[1] === "string" && item[1].length > 0);
+  const lifecycle = [
+    ["Job canceled", job.canceled_at],
+    ["Job deleted", job.deleted_at],
+  ].filter((item): item is [string, string] => typeof item[1] === "string" && item[1].length > 0);
+  return (
+    <section aria-label={`Earlier source-backed Job version ${job.source_id}`} className="mt-4 rounded-lg border border-stroke bg-surface-subtle p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h6 className="font-medium">{job.version_disposition === "EARLIER_CHANGED_VERSION" ? "Changed earlier Job version" : "Earlier prior-only Job"}</h6>
+          <p className="mt-1 text-xs text-content-muted">Earlier source cutoff: {appointmentTimestamp(job.source_cutoff)} · Separately sealed history; not the current Job.</p>
+        </div>
+        <Badge variant="neutral">{job.status ?? "Earlier status unavailable"}</Badge>
+      </div>
+      <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
+        <div><dt className="text-content-muted">Earlier schedule</dt><dd>{scheduleStart ? appointmentTimestamp(scheduleStart) : "Schedule unavailable in earlier source evidence"}{scheduleEnd ? ` – ${appointmentTimestamp(scheduleEnd)}` : ""}</dd></div>
+        <div><dt className="text-content-muted">Earlier assigned source employees</dt><dd>{job.assigned_employee_source_ids.length ? job.assigned_employee_source_ids.join(", ") : "Assignment unavailable in earlier source evidence"}</dd></div>
+      </dl>
+      <p className="mt-3 whitespace-pre-wrap text-sm">{job.description || "Description unavailable in earlier source evidence"}</p>
+      {job.notes.length > 0 ? <div className="mt-3"><p className="text-xs font-semibold uppercase tracking-wide text-content-muted">Earlier notes</p><ul className="mt-1 space-y-1 text-sm">{job.notes.map((note, index) => <li key={`${job.source_id}:${note.source_id ?? index}`}>{note.content ?? "Note content unavailable in earlier source evidence"}</li>)}</ul></div> : <p className="mt-3 text-sm text-content-muted">No notes are present in this earlier source version.</p>}
+      {workActivity.length > 0 ? <div className="mt-3"><p className="text-xs font-semibold uppercase tracking-wide text-content-muted">Earlier work activity</p><ul className="mt-1 space-y-1 text-sm">{workActivity.map(([label, value]) => <li key={label}><strong>{label}</strong> · {timestampValue(value)} · Earlier HCP source timestamp</li>)}</ul></div> : <p className="mt-3 text-sm text-content-muted">No work activity timestamps are present in this earlier source version.</p>}
+      {lifecycle.length > 0 && <div className="mt-3"><p className="text-xs font-semibold uppercase tracking-wide text-content-muted">Earlier source lifecycle</p><ul className="mt-1 space-y-1 text-sm">{lifecycle.map(([label, value]) => <li key={label}><strong>{label}</strong> · {timestampValue(value)} · Earlier HCP source lifecycle timestamp</li>)}</ul></div>}
+      <p className="mt-3 break-all text-xs text-content-muted">Original source Job ID: {job.source_id} · Earlier source manifest: {job.source_manifest_sha256} · Original source manifest: {job.original_source_manifest_sha256} · Source body: {job.source_body_sha256} · {job.authority}</p>
+    </section>
+  );
+}
+
 function timestampValue(value: string) {
   const timestamp = new Date(value);
   return Number.isNaN(timestamp.getTime())
@@ -505,6 +541,26 @@ export function HcpHistoryDetails({
         </section>
       )}
 
+      {(() => {
+        const currentJobIds = new Set(jobs.map((job) => job.source_id));
+        const priorOnlyJobs = (history.earlier_job_versions ?? []).filter(
+          (job) => !currentJobIds.has(job.source_id),
+        );
+        return priorOnlyJobs.length > 0 ? <section aria-label="Earlier Job versions without a current Job" className="mt-5 rounded-lg border border-stroke bg-surface p-3">
+          <h5 className="font-medium">Earlier Job history with no current Job record</h5>
+          <p className="mt-1 text-xs text-content-muted">These separately sealed Job versions retain their validated earlier Customer parent. No current Job relationship is inferred.</p>
+          {priorOnlyJobs.map((job) => <EarlierJobVersion job={job} key={`${job.source_id}-${job.source_body_sha256}`} />)}
+        </section> : null;
+      })()}
+
+      {(history.held_earlier_job_versions ?? []).length > 0 && (
+        <section aria-label="Held earlier Job relationships" className="mt-5 rounded-lg border border-status-warning bg-surface p-3">
+          <h5 className="font-medium">Held earlier Job relationships</h5>
+          <p className="mt-1 text-sm text-content-muted">{history.held_earlier_job_versions!.length} earlier Job version(s) have a changed Customer parent. Narrative, activity, assignment, and identity details are withheld.</p>
+          <ul className="mt-2 space-y-2 text-xs text-content-muted">{history.held_earlier_job_versions!.map((job, index) => <li className="break-all" key={`${job.source_body_sha256}-${index}`}><strong>{job.disposition}</strong> · Earlier source cutoff: {appointmentTimestamp(job.source_cutoff)} · Earlier source manifest: {job.source_manifest_sha256} · Original source manifest: {job.original_source_manifest_sha256} · {job.authority}</li>)}</ul>
+        </section>
+      )}
+
       <div className="mt-5 space-y-3">
         {jobs.map((job) => {
           const invoices = invoicesByJob.get(job.source_id) ?? [];
@@ -519,6 +575,9 @@ export function HcpHistoryDetails({
           );
           const earlierAppointmentVersions = (history.earlier_appointment_versions ?? []).filter(
             (appointment) => appointment.source_job_id === job.source_id,
+          );
+          const earlierJobVersions = (history.earlier_job_versions ?? []).filter(
+            (earlierJob) => earlierJob.source_id === job.source_id,
           );
           const workActivity = [
             ["On my way", job.work_timestamps?.on_my_way_at],
@@ -548,6 +607,7 @@ export function HcpHistoryDetails({
                 <div><dt className="text-content-muted">Original source ID</dt><dd className="break-all">{job.source_id}</dd></div>
               </dl>
               <p className="mt-3 whitespace-pre-wrap text-sm">{job.description || "Job description unavailable in source evidence"}</p>
+              {earlierJobVersions.map((earlierJob) => <EarlierJobVersion job={earlierJob} key={`${earlierJob.source_id}-${earlierJob.source_body_sha256}`} />)}
 
               <details open className="mt-4 rounded-lg border border-stroke p-3">
                 <summary className="cursor-pointer font-medium">Work activity history</summary>
@@ -577,7 +637,7 @@ export function HcpHistoryDetails({
                   <summary className="cursor-pointer font-medium">Invoice and payments</summary>
                   {invoices.length ? (
                     <>
-                      {invoices.map((invoice) => <div key={invoice.source_id} className="mt-2 border-b border-stroke pb-2 last:border-b-0"><p className="text-sm"><strong>Invoice {invoice.number ?? "number unavailable"}</strong> · {dateValue(invoice.invoice_date)} · {invoiceStatus(invoice)}</p><p className="mt-1 text-sm">Historical source due: {money(invoice.balance_cents)}</p><p className="mt-1 text-sm">Collectible balance: {collectibleBalance(invoice)}</p>{(invoice.line_items ?? []).length > 0 && <ul className="mt-2 space-y-1 text-sm">{invoice.line_items.map((line, index) => <li key={`${invoice.source_id}-line-${index}`}>{line.description ?? "Line item description unavailable"} · {money(line.amount_cents)}</li>)}</ul>}{invoice.payments.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.payments.map((payment) => <li key={payment.source_id}>Payment {payment.source_id} · {dateValue(payment.date)} · {money(payment.amount_cents)} · Source status: {payment.status} · {payment.overlap_disposition} · {payment.authority}{payment.source_note && <span className="block">Source-backed payment note: {payment.source_note.content} · {payment.source_note.authority} · This note is not transaction authority.</span>}</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No payment records in source evidence.</p>}{invoice.refunds.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.refunds.map((refund, index) => <li key={refund.source_id ?? refund.source_evidence_identity ?? `${invoice.source_id}-refund-${index}`}>Refund {refund.source_id ?? "source identity unavailable"} · {dateValue(refund.date)} · {money(refund.amount_cents)} · Source status: {refund.status} · {refund.identity_disposition} · {refund.authority} · Historical refund evidence; not an accounting posting.</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No refund records in source evidence.</p>}</div>)}
+                      {invoices.map((invoice) => <div key={invoice.source_id} className="mt-2 border-b border-stroke pb-2 last:border-b-0"><p className="text-sm"><strong>Invoice {invoice.number ?? "number unavailable"}</strong> · {dateValue(invoice.invoice_date)} · {invoiceStatus(invoice)}</p><p className="mt-1 text-sm">Historical source due: {money(invoice.balance_cents)}</p><p className="mt-1 text-sm">Collectible balance: {collectibleBalance(invoice)}</p>{(invoice.line_items ?? []).length > 0 && <ul className="mt-2 space-y-1 text-sm">{invoice.line_items.map((line) => <li key={line.source_evidence_identity}>{line.description ?? "Line item description unavailable"}<span className="block">Source item amount: {money(line.source_amount_cents)}</span><span className="block">Invoiced amount: {money(line.invoiced_amount_cents)}</span><span className="block">Source item total: {money(line.source_total_cents)}</span><span className="block break-all text-xs text-content-muted">Source item ID: {line.source_id ?? "source identity unavailable"} · Invoice {line.source_invoice_id} · Job {line.source_job_id}</span></li>)}</ul>}{invoice.payments.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.payments.map((payment) => <li key={payment.source_id}>Payment {payment.source_id} · {dateValue(payment.date)} · {money(payment.amount_cents)} · Source status: {payment.status} · {payment.overlap_disposition} · {payment.authority}{payment.source_note && <span className="block">Source-backed payment note: {payment.source_note.content} · {payment.source_note.authority} · This note is not transaction authority.</span>}</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No payment records in source evidence.</p>}{invoice.refunds.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{invoice.refunds.map((refund, index) => <li key={refund.source_id ?? refund.source_evidence_identity ?? `${invoice.source_id}-refund-${index}`}>Refund {refund.source_id ?? "source identity unavailable"} · {dateValue(refund.date)} · {money(refund.amount_cents)} · Source status: {refund.status} · {refund.identity_disposition} · {refund.authority} · Historical refund evidence; not an accounting posting.</li>)}</ul> : <p className="mt-2 text-sm text-content-muted">No refund records in source evidence.</p>}</div>)}
                       {paymentDisclosure && <p className="mt-2 rounded-md bg-status-warning/10 p-2 text-sm text-status-warning">Source note: “{paymentDisclosure}”. This note is preserved but is not counted as a payment transaction because source evidence contains no payment record.</p>}
                     </>
                   ) : <p className="mt-1 text-sm text-content-muted">No invoice is linked in source evidence.</p>}
