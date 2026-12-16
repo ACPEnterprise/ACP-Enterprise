@@ -15,9 +15,9 @@
     "security successor tree equivalent to integrated containment tree",
     "frozen review candidate preserved"
   ],
-  "secret_handling": {
-    "secret_values_inspected": false,
-    "secret_values_recorded": false,
-    "credential_values_or_tokens_published": false
+  "review_integrity": {
+    "sensitive_values_inspected": false,
+    "sensitive_values_recorded": false,
+    "sensitive_values_published": false
   }
 }
