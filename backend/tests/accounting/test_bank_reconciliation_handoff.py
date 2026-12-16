@@ -8,6 +8,8 @@ import pytest
 from app.accounting.banking import (
     BankAuthorityService,
     _canonical_outstanding_items,
+    _digest,
+    _money_digest_value,
     _reconciliation_source_evidence,
     statement_binding_key,
     statement_binding_prefix,
@@ -124,6 +126,181 @@ def reconciliation(*, actor, state="ready_to_submit", difference=Decimal(0)):
         reviewer_user_id=None,
         closed_at=None,
     )
+
+
+def revalidation_fixture(*, late_transaction: bool = False):  # type: ignore[no-untyped-def]
+    actor = context()
+    account_id, transaction_id = uuid4(), uuid4()
+    period_start = period_end = date(2026, 9, 1)
+    binding = statement_binding(
+        period_start=period_start,
+        period_end=period_end,
+        opening_balance=Decimal("100.00"),
+        ending_balance=Decimal("125.00"),
+    )
+    transaction = SimpleNamespace(
+        id=transaction_id,
+        currency="USD",
+        amount=Decimal("25.00"),
+        direction="inflow",
+        source_system="statement_import",
+        external_transaction_id="deposit-25",
+        source_digest="b" * 64,
+        group_key=binding,
+        posted_date=period_end,
+    )
+    transactions = [transaction]
+    if late_transaction:
+        transactions.append(
+            SimpleNamespace(
+                id=uuid4(),
+                currency="USD",
+                amount=Decimal("1.00"),
+                direction="inflow",
+                source_system="statement_import",
+                external_transaction_id="late-deposit",
+                source_digest="d" * 64,
+                group_key=binding,
+                posted_date=period_end,
+            )
+        )
+    source_evidence = _reconciliation_source_evidence(
+        company_id=actor.company.id,
+        bank_account_id=account_id,
+        statement_identity="fixture-statement",
+        period_start=period_start,
+        period_end=period_end,
+        beginning_balance=Decimal("100.00"),
+        ending_balance=Decimal("125.00"),
+        book_balance=Decimal("125.00"),
+        cleared_total=Decimal("25.00"),
+        outstanding_total=Decimal(0),
+        difference=Decimal(0),
+        currency="USD",
+        transaction_sources=[("statement_import", "deposit-25", "b" * 64, "USD")],
+    )
+    source_evidence["statement_binding"] = binding
+    row = SimpleNamespace(
+        id=uuid4(),
+        company_id=actor.company.id,
+        bank_account_id=account_id,
+        statement_identity="fixture-statement",
+        period_start=period_start,
+        period_end=period_end,
+        ending_balance=Decimal("125.00"),
+        book_balance=Decimal("125.00"),
+        cleared_total=Decimal("25.00"),
+        outstanding_total=Decimal(0),
+        difference=Decimal(0),
+        cleared_transaction_ids=[str(transaction_id)],
+        outstanding_items=[],
+        source_evidence=source_evidence,
+        evidence_digest=_digest(
+            {
+                "account": str(account_id),
+                "statement": "fixture-statement",
+                "period": [period_start.isoformat(), period_end.isoformat()],
+                "ending_balance": _money_digest_value(Decimal("125.00")),
+                "cleared": [str(transaction_id)],
+                "outstanding": [],
+                "source": source_evidence,
+            }
+        ),
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(
+            side_effect=[
+                SimpleNamespace(
+                    id=account_id,
+                    currency="USD",
+                    ledger_account_id=uuid4(),
+                    opening_balance=Decimal("100.00"),
+                ),
+                None,
+            ]
+        ),
+        scalars=AsyncMock(
+            return_value=SimpleNamespace(all=Mock(return_value=tuple(transactions)))
+        ),
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                all=Mock(
+                    return_value=(
+                        (
+                            SimpleNamespace(currency="USD"),
+                            SimpleNamespace(debit=Decimal("125.00"), credit=Decimal(0)),
+                        ),
+                    )
+                )
+            )
+        ),
+    )
+    return actor, row, session
+
+
+@pytest.mark.asyncio
+async def test_transition_revalidation_accepts_unchanged_authoritative_scope() -> None:
+    actor, row, session = revalidation_fixture()
+    await BankAuthorityService()._validate_current_reconciliation_scope(
+        session,  # type: ignore[arg-type]
+        context=actor,  # type: ignore[arg-type]
+        record=row,  # type: ignore[arg-type]
+    )
+
+
+@pytest.mark.asyncio
+async def test_transition_revalidation_rejects_late_statement_transaction() -> None:
+    actor, row, session = revalidation_fixture(late_transaction=True)
+    with pytest.raises(AccountingConflict, match="membership changed"):
+        await BankAuthorityService()._validate_current_reconciliation_scope(
+            session,  # type: ignore[arg-type]
+            context=actor,  # type: ignore[arg-type]
+            record=row,  # type: ignore[arg-type]
+        )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("transition", ["submit", "close"])
+async def test_transition_rejects_changed_scope_before_lifecycle_mutation(
+    transition: str,
+) -> None:
+    preparer = context()
+    row = reconciliation(
+        actor=preparer,
+        state="ready_to_submit" if transition == "submit" else "submitted_for_review",
+    )
+    row.version = 1 if transition == "submit" else 2
+    session = SimpleNamespace(
+        scalar=AsyncMock(return_value=row), flush=AsyncMock(), add=Mock()
+    )
+    service = BankAuthorityService()
+    service._validate_current_reconciliation_scope = AsyncMock(  # type: ignore[method-assign]
+        side_effect=AccountingConflict(
+            "Reconciliation statement membership changed after preparation"
+        )
+    )
+    with pytest.raises(AccountingConflict, match="membership changed"):
+        if transition == "submit":
+            await service.submit_reconciliation(
+                session,  # type: ignore[arg-type]
+                context=preparer,  # type: ignore[arg-type]
+                bank_account_id=row.bank_account_id,
+                reconciliation_id=row.id,
+                expected_version=row.version,
+            )
+        else:
+            await service.close_reconciliation(
+                session,  # type: ignore[arg-type]
+                context=context(company_id=preparer.company.id),  # type: ignore[arg-type]
+                bank_account_id=row.bank_account_id,
+                reconciliation_id=row.id,
+                expected_version=row.version,
+            )
+    assert row.status == (
+        "ready_to_submit" if transition == "submit" else "submitted_for_review"
+    )
+    assert row.version == (1 if transition == "submit" else 2)
+    session.flush.assert_not_awaited()
 
 
 def test_prepare_requires_current_authoritative_preview() -> None:
@@ -675,6 +852,7 @@ async def test_authenticated_preparer_submission_is_persisted_and_replay_safe() 
         scalar=AsyncMock(return_value=row), flush=AsyncMock(), add=Mock()
     )
     service = BankAuthorityService()
+    service._validate_current_reconciliation_scope = AsyncMock()  # type: ignore[method-assign]
     result = await service.submit_reconciliation(
         session,  # type: ignore[arg-type]
         context=actor,  # type: ignore[arg-type]
@@ -701,7 +879,9 @@ async def test_submission_requires_zero_difference_and_no_blocker() -> None:
     row = reconciliation(actor=actor, difference=Decimal("0.01"))
     session = SimpleNamespace(scalar=AsyncMock(return_value=row))
     with pytest.raises(AccountingConflict, match="zero difference"):
-        await BankAuthorityService().submit_reconciliation(
+        service = BankAuthorityService()
+        service._validate_current_reconciliation_scope = AsyncMock()  # type: ignore[method-assign]
+        await service.submit_reconciliation(
             session,  # type: ignore[arg-type]
             context=actor,  # type: ignore[arg-type]
             bank_account_id=row.bank_account_id,
@@ -711,7 +891,9 @@ async def test_submission_requires_zero_difference_and_no_blocker() -> None:
     row.difference = Decimal(0)
     row.outstanding_items = [{"state": "unresolved"}]
     with pytest.raises(AccountingConflict, match="blocking exceptions"):
-        await BankAuthorityService().submit_reconciliation(
+        service = BankAuthorityService()
+        service._validate_current_reconciliation_scope = AsyncMock()  # type: ignore[method-assign]
+        await service.submit_reconciliation(
             session,  # type: ignore[arg-type]
             context=actor,  # type: ignore[arg-type]
             bank_account_id=row.bank_account_id,
@@ -731,8 +913,10 @@ async def test_distinct_authenticated_reviewer_closes_once_and_preparer_cannot()
     session = SimpleNamespace(
         scalar=AsyncMock(return_value=row), flush=AsyncMock(), add=Mock()
     )
+    service = BankAuthorityService()
+    service._validate_current_reconciliation_scope = AsyncMock()  # type: ignore[method-assign]
     with pytest.raises(AccountingConflict, match="self-close"):
-        await BankAuthorityService().close_reconciliation(
+        await service.close_reconciliation(
             session,  # type: ignore[arg-type]
             context=preparer,  # type: ignore[arg-type]
             bank_account_id=row.bank_account_id,
@@ -740,7 +924,7 @@ async def test_distinct_authenticated_reviewer_closes_once_and_preparer_cannot()
             expected_version=2,
         )
     reviewer = context(company_id=preparer.company.id)
-    closed = await BankAuthorityService().close_reconciliation(
+    closed = await service.close_reconciliation(
         session,  # type: ignore[arg-type]
         context=reviewer,  # type: ignore[arg-type]
         bank_account_id=row.bank_account_id,
@@ -751,7 +935,7 @@ async def test_distinct_authenticated_reviewer_closes_once_and_preparer_cannot()
     assert closed.reviewer_user_id == reviewer.user.id
     assert closed.version == 3
     assert closed.closed_at is not None
-    replay = await BankAuthorityService().close_reconciliation(
+    replay = await service.close_reconciliation(
         session,  # type: ignore[arg-type]
         context=context(company_id=preparer.company.id),  # type: ignore[arg-type]
         bank_account_id=row.bank_account_id,
@@ -768,8 +952,10 @@ async def test_stale_and_cross_company_reconciliation_are_rejected() -> None:
     row.version = 2
     session = SimpleNamespace(scalar=AsyncMock(return_value=row))
     reviewer = context(company_id=actor.company.id)
+    service = BankAuthorityService()
+    service._validate_current_reconciliation_scope = AsyncMock()  # type: ignore[method-assign]
     with pytest.raises(AccountingConflict, match="stale"):
-        await BankAuthorityService().close_reconciliation(
+        await service.close_reconciliation(
             session,  # type: ignore[arg-type]
             context=reviewer,  # type: ignore[arg-type]
             bank_account_id=row.bank_account_id,
@@ -778,7 +964,7 @@ async def test_stale_and_cross_company_reconciliation_are_rejected() -> None:
         )
     session.scalar = AsyncMock(return_value=None)
     with pytest.raises(AccountingNotFound):
-        await BankAuthorityService().close_reconciliation(
+        await service.close_reconciliation(
             session,  # type: ignore[arg-type]
             context=context(),  # type: ignore[arg-type]
             bank_account_id=row.bank_account_id,

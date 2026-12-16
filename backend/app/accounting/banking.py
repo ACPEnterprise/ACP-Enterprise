@@ -664,6 +664,202 @@ class BankAuthorityService:
         )
         return record
 
+    async def _validate_current_reconciliation_scope(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        record: BankReconciliation,
+    ) -> None:
+        """Re-derive the immutable reconciliation evidence before transitions."""
+        account = await session.scalar(
+            select(BankAccount).where(
+                BankAccount.company_id == context.company.id,
+                BankAccount.id == record.bank_account_id,
+            )
+        )
+        if account is None:
+            raise AccountingNotFound("Bank account was not found")
+        transactions = tuple(
+            (
+                await session.scalars(
+                    select(BankTransaction).where(
+                        BankTransaction.company_id == context.company.id,
+                        BankTransaction.bank_account_id == record.bank_account_id,
+                        BankTransaction.state == "posted",
+                    )
+                )
+            ).all()
+        )
+        governed = governed_statement_transactions(
+            transactions, record.statement_identity
+        )
+        malformed = malformed_statement_transactions(
+            transactions, record.statement_identity
+        )
+        if malformed:
+            raise AccountingConflict(
+                "Reconciliation statement membership contains malformed evidence"
+            )
+        try:
+            cleared_ids = tuple(UUID(value) for value in record.cleared_transaction_ids)
+        except (TypeError, ValueError, AttributeError) as error:
+            raise AccountingConflict(
+                "Reconciliation cleared identities are invalid"
+            ) from error
+        if len(cleared_ids) != len(set(cleared_ids)):
+            raise AccountingConflict("Reconciliation cleared identities are invalid")
+        selected_ids = set(cleared_ids)
+        selected = tuple(row for row in transactions if row.id in selected_ids)
+        if (
+            not selected
+            or len(selected) != len(cleared_ids)
+            or {row.id for row in selected} != {row.id for row in governed}
+        ):
+            raise AccountingConflict(
+                "Reconciliation statement membership changed after preparation"
+            )
+        if any(row.currency != account.currency for row in selected):
+            raise AccountingConflict(
+                "Reconciliation transaction currency changed after preparation"
+            )
+        if any(
+            re.fullmatch(r"[0-9a-f]{64}", row.source_digest) is None for row in selected
+        ):
+            raise AccountingConflict(
+                "Reconciliation transaction evidence changed after preparation"
+            )
+        bindings = {getattr(row, "group_key", None) for row in selected}
+        statement_binding = next(iter(bindings), None)
+        persisted_statement = statement_evidence_binding(
+            statement_binding, record.statement_identity
+        )
+        if (
+            len(bindings) != 1
+            or not isinstance(statement_binding, str)
+            or persisted_statement is None
+            or not persisted_statement.has_original_scope
+        ):
+            raise AccountingConflict(
+                "Reconciliation statement evidence changed after preparation"
+            )
+        if (
+            persisted_statement.period_start,
+            persisted_statement.period_end,
+            persisted_statement.ending_balance,
+        ) != (record.period_start, record.period_end, record.ending_balance):
+            raise AccountingConflict(
+                "Reconciliation statement scope changed after preparation"
+            )
+        journal_rows = tuple(
+            (
+                await session.execute(
+                    select(Journal, JournalLine)
+                    .join(JournalLine, JournalLine.journal_id == Journal.id)
+                    .where(
+                        Journal.company_id == context.company.id,
+                        Journal.status == "posted",
+                        Journal.effective_date <= record.period_end,
+                        JournalLine.company_id == context.company.id,
+                        JournalLine.account_id == account.ledger_account_id,
+                    )
+                )
+            ).all()
+        )
+        if any(journal.currency != account.currency for journal, _ in journal_rows):
+            raise AccountingConflict(
+                "Reconciliation cash journal currency changed after preparation"
+            )
+        book_balance = sum(
+            (line.debit - line.credit for _, line in journal_rows), Decimal(0)
+        )
+        prior = await session.scalar(
+            select(BankReconciliation)
+            .where(
+                BankReconciliation.company_id == context.company.id,
+                BankReconciliation.bank_account_id == record.bank_account_id,
+                BankReconciliation.status == "closed",
+                BankReconciliation.period_end < record.period_start,
+            )
+            .order_by(BankReconciliation.period_end.desc())
+            .limit(1)
+        )
+        beginning_balance = (
+            prior.ending_balance
+            if prior is not None
+            else (account.opening_balance or Decimal(0))
+        )
+        if (
+            persisted_statement.opening_balance is not None
+            and persisted_statement.opening_balance != beginning_balance
+        ):
+            raise AccountingConflict(
+                "Reconciliation opening balance changed after preparation"
+            )
+        cleared_total = sum(
+            (
+                row.amount if row.direction == "inflow" else -row.amount
+                for row in selected
+            ),
+            Decimal(0),
+        )
+        outstanding_total = book_balance - beginning_balance - cleared_total
+        outstanding_items = _canonical_outstanding_items(
+            outstanding_total, record.outstanding_items
+        )
+        difference = record.ending_balance - book_balance
+        authoritative_sources = sorted(
+            (
+                row.source_system,
+                row.external_transaction_id,
+                row.source_digest,
+                row.currency,
+            )
+            for row in selected
+        )
+        source_evidence = _reconciliation_source_evidence(
+            company_id=context.company.id,
+            bank_account_id=record.bank_account_id,
+            statement_identity=record.statement_identity,
+            period_start=record.period_start,
+            period_end=record.period_end,
+            beginning_balance=beginning_balance,
+            ending_balance=record.ending_balance,
+            book_balance=book_balance,
+            cleared_total=cleared_total,
+            outstanding_total=outstanding_total,
+            difference=difference,
+            currency=account.currency,
+            transaction_sources=authoritative_sources,
+        )
+        source_evidence["statement_binding"] = statement_binding
+        digest = _digest(
+            {
+                "account": str(record.bank_account_id),
+                "statement": record.statement_identity,
+                "period": [
+                    record.period_start.isoformat(),
+                    record.period_end.isoformat(),
+                ],
+                "ending_balance": _money_digest_value(record.ending_balance),
+                "cleared": sorted(str(value) for value in cleared_ids),
+                "outstanding": outstanding_items,
+                "source": source_evidence,
+            }
+        )
+        if (
+            record.book_balance != book_balance
+            or record.cleared_total != cleared_total
+            or record.outstanding_total != outstanding_total
+            or record.difference != difference
+            or record.outstanding_items != outstanding_items
+            or record.source_evidence != source_evidence
+            or record.evidence_digest != digest
+        ):
+            raise AccountingConflict(
+                "Reconciliation evidence changed after preparation"
+            )
+
     async def ingest(
         self,
         session: AsyncSession,
@@ -1136,6 +1332,9 @@ class BankAuthorityService:
             raise AccountingNotFound("Bank reconciliation was not found")
         if record.preparer_user_id != context.user.id:
             raise AccountingConflict("Only the authenticated preparer may submit")
+        await self._validate_current_reconciliation_scope(
+            session, context=context, record=record
+        )
         if record.status == "submitted_for_review":
             return record
         if record.status == "closed":
@@ -1182,6 +1381,9 @@ class BankAuthorityService:
         )
         if record is None:
             raise AccountingNotFound("Bank reconciliation was not found")
+        await self._validate_current_reconciliation_scope(
+            session, context=context, record=record
+        )
         if record.status == "closed":
             return record
         if record.version != expected_version:
