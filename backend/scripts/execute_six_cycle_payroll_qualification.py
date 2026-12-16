@@ -120,7 +120,10 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
         self._accounting_results[(run_id, cycle)] = result
         return result
 
-    async def _run_snapshot(self, run_id: str) -> str:
+    async def _run_snapshot(self, run_id: str, cycle: int) -> str:
+        plan = self._plans.get(cycle)
+        if plan is None:
+            raise RuntimeError("payroll persistence snapshot lacks its cycle plan")
         status, body = await self._operator.request(
             "GET", f"/api/v1/payroll/operator/runs/{run_id}"
         )
@@ -131,10 +134,25 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
         )
         if statements_status != 200 or not isinstance(statements, list):
             raise RuntimeError("pay-statement persistence snapshot is unavailable")
-        return digest({"run": body, "pay_statements": statements})
+        accounting_status, accounting = await self._operator.request(
+            "GET",
+            f"/api/v1/payroll/operator/native-accounting-preview/runs/{run_id}",
+            query={
+                "cutoff_at": f"{plan.pay_date.isoformat()}T23:59:59.999999+00:00"
+            },
+        )
+        if accounting_status != 200 or not isinstance(accounting, dict):
+            raise RuntimeError("native accounting persistence snapshot is unavailable")
+        return digest(
+            {
+                "run": body,
+                "pay_statements": statements,
+                "native_accounting": accounting,
+            }
+        )
 
     async def _restart(self, *, run_id: str, cycle: int) -> ControlProbeResult:
-        before = await self._run_snapshot(run_id)
+        before = await self._run_snapshot(run_id, cycle)
         process = await asyncio.create_subprocess_exec(
             str(self._restart_hook),
             "--run-id",
@@ -149,7 +167,7 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
         await process.communicate()
         if process.returncode != 0:
             raise RuntimeError("isolated restart hook failed")
-        after = await self._run_snapshot(run_id)
+        after = await self._run_snapshot(run_id, cycle)
         details = {
             "persisted": before == after,
             "run_id": run_id,
