@@ -30,6 +30,27 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
 | 9 | Full regression and exact-candidate seal | Frozen baseline passed 4,178 backend and 825 frontend tests | Successor focused and complete regressions, migration graph, build, authenticated browser receipt, and independent reviewer reproduction | PENDING |
 
+## Coordinated source-reconciliation findings
+
+OM2-A's independent offline review has identified source-admission cases that
+remain outside this UI branch and must fail closed before protected QBO
+acceptance:
+
+- payment decision totals must be derived from unique source decisions rather
+  than repeated decisions;
+- missing payment amount or currency cannot be normalized to a fabricated zero
+  USD value;
+- an Invoice without a usable source transaction identity cannot silently skip
+  review;
+- a non-USD OFX currency declaration cannot be silently converted to USD; and
+- CSV source identities must normalize equivalent decimal spellings such as
+  `10.0` and `10.00` before replay/duplicate evaluation.
+
+These findings are assigned to the historical-source reconciliation lane for
+an exact correction SHA and replay evidence. This branch will consume that
+candidate only after Laptop Master provides the consolidated baseline; it does
+not duplicate or preempt the source owner.
+
 ## Protected source controls that must not be hidden
 
 - Historical QBO source is not native TwelveHats Accounting until separately
