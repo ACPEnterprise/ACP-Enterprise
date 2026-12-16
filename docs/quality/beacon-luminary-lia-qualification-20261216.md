@@ -7,7 +7,8 @@
 - Implementation commits: `0f579dcec539b7273bc72ed7907053d16cf6f532`,
   `bad04bf92c2beed9618ecab65725ac67f7d12e14`,
   `421cce6ada0cc4dd7deba958d8f714c2e089bb27`
-- Current worker head before this evidence update: `421cce6ada0cc4dd7deba958d8f714c2e089bb27`
+- Final published worker head: `4815f4be70c099279a75c438adab6ecbb7e4a4aa`
+- Remote/local state at evidence refresh: `0 / 0`; worktree clean.
 - Deployment: none
 - Production or Beta mutation: none
 
@@ -58,7 +59,8 @@ Passed:
   navigation.
 
 The broader suite was run against the code at parent `bad04bf92c2beed9618ecab65725ac67f7d12e14`; the final
-head adds documentation only.
+head adds documentation only. The final published head is the exact SHA to
+review and integrate; no post-qualification code changes were made.
 
 Not run or not passed:
 
