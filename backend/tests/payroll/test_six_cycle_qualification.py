@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+
 from app.payroll.six_cycle_qualification import (
     QualificationFailure,
     qualify,

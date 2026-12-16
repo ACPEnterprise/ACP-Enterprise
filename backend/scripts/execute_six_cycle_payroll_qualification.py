@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+
 from app.payroll.six_cycle_execution import (
     AccountingProbeResult,
     AuthenticatedPayrollClient,
