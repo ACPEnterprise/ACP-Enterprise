@@ -57,6 +57,8 @@
   "internal_correction_gate": {
     "state": "EXACT_BASELINE_VERIFIED_SEMANTIC_PORT_IN_PROGRESS",
     "correction_commit": "f57bc162cf7f20f1940d59a8c65961a9e1ad8e3e",
+    "designated_om2b_successor": "466e1069bd4abbebc0e81f59e98c6cb61b28c94c",
+    "designated_om2b_result": "42 focused backend tests passed; Ruff format, Ruff check and diff check passed; frontend and authenticated browser acceptance deferred under the capacity gate",
     "local_result": "49 passed and 1 custody skip locally; OM2 Reviewer reproduced exact commit with 49 passed and 1 custody skip after matching module hashes and diff e7bf46216b849057973ad988826dd516291b126859a71499c702bac88610f641; Laptop Reviewer remains pending",
     "om2_reviewer_receipt_sha256": "1c3dd9da16f92999c508d8b2a7aedfbf5388c2896316c78d081eaae9288025d5",
     "corrections": [
@@ -117,7 +119,8 @@
     },
     {
       "assignment": "OM2B-BANKING-CURRENCY-INTEGRITY-01",
-      "state": "IN_PROGRESS_DESIGNATED_BROWSER_LANE",
+      "state": "PUBLISHED_FOCUSED_BACKEND_PASS_AWAITING_FRONTEND_AND_INDEPENDENT_REVIEW",
+      "successor_commit": "466e1069bd4abbebc0e81f59e98c6cb61b28c94c",
       "observed_commit": "e4790f8c68c5b6a27c55c99c71938acf642fcff8",
       "synthetic_findings": [
         "EUR account reconciliation preview renders statement balance as USD because result formatting defaults currency",
@@ -266,8 +269,8 @@
       "assignment": "OM2B-BANKING-HISTORICAL-QUALIFICATION-01",
       "owner": "OM2B",
       "weight": "LIGHT",
-      "status": "DESIGNATED_LANE_PORT_IN_PROGRESS_AND_WAITING_ACCOUNTING_BASELINE",
-      "candidate": "9b28900c1ed89ae3be7a92a1b4d6c3cc62bc1b9f",
+      "status": "FOCUSED_BACKEND_PASS_WAITING_FRONTEND_REVIEW_AND_ACCOUNTING_BASELINE",
+      "candidate": "466e1069bd4abbebc0e81f59e98c6cb61b28c94c",
       "dependencies": [
         "internal bank currency and stable-identity corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "accounting reconciliation baseline and approved synthetic or sanitized statements"
