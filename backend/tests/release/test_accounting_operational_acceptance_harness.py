@@ -208,3 +208,63 @@ def test_general_ledger_trace_rejects_duplicate_and_collapsed_actor_rows() -> No
         MODULE.require_ledger_trace(
             [{**row, "approved_by_user_id": "preparer"}], **arguments
         )
+
+
+def test_financial_correction_requires_exact_posted_inverse() -> None:
+    original = {
+        "id": "journal-1",
+        "status": "posted",
+        "lines": [
+            {
+                "ordinal": 1,
+                "account_id": "expense",
+                "branch_id": "branch-1",
+                "debit": "3.00",
+                "credit": "0",
+            },
+            {
+                "ordinal": 2,
+                "account_id": "payable",
+                "branch_id": "branch-1",
+                "debit": "0",
+                "credit": "3.00",
+            },
+        ],
+    }
+    reversal = {
+        "id": "journal-2",
+        "status": "posted",
+        "reversal_of_id": "journal-1",
+        "lines": [
+            {
+                "ordinal": 1,
+                "account_id": "expense",
+                "branch_id": "branch-1",
+                "debit": "0",
+                "credit": "3.00",
+            },
+            {
+                "ordinal": 2,
+                "account_id": "payable",
+                "branch_id": "branch-1",
+                "debit": "3.00",
+                "credit": "0",
+            },
+        ],
+    }
+    MODULE.require_exact_inverse(original, reversal)
+    with pytest.raises(MODULE.AcceptanceFailure, match="exact inverse"):
+        MODULE.require_exact_inverse(
+            original,
+            {
+                **reversal,
+                "lines": [
+                    {**reversal["lines"][0], "credit": "2.99"},
+                    reversal["lines"][1],
+                ],
+            },
+        )
+    with pytest.raises(MODULE.AcceptanceFailure, match="exact inverse"):
+        MODULE.require_exact_inverse(
+            original, {**reversal, "reversal_of_id": "journal-other"}
+        )

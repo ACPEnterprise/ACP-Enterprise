@@ -342,6 +342,16 @@ semantics. Custody times remain in the exact confirmation preview digest.
   could not execute because this isolated host cannot resolve the configured
   `postgres` service, so database-runtime and authenticated acceptance remain
   explicitly open.
+- The isolated operational-acceptance harness now creates and posts a synthetic
+  correction, prepares its reversal under separately granted reversal
+  authority, requires independent approval, posts the exact inverse, proves
+  replay is singular, and requires changed correction evidence to return a
+  conflict. Independent report arithmetic distinguishes the additional gross
+  Trial Balance activity from the zero-net Balance Sheet and Profit & Loss
+  effect. The protected receipt records both journal identities and the inverse,
+  replay, contradiction, and actor controls. Nine harness contract tests,
+  Python compilation, Ruff, and diff checks pass; this remains synthetic
+  qualification pending Laptop Master's authenticated isolated runtime.
 ## Coordination seams
 
 - OM2-A: protected QBO/HCP evidence custody, manifests, source definitions, and
