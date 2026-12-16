@@ -133,6 +133,13 @@ silently redefined by competing patches.
   replay does not duplicate, rejects contradictory provenance, and independently
   recomputes four native reports to zero unexplained variance. Its receipt marks
   the fixture synthetic and never claims All County operational acceptance.
+- `ACCOUNTING_ACCEPTANCE=true` selects the authenticated accounting checks in
+  `frontend/tests/real-browser-workflow.mjs`. The mode checks rendered operator
+  text and captures hashed screenshots for Accounting, account-scoped General
+  Ledger, Accounts Payable, disconnected Banking, and Inventory. Execute it in
+  Laptop Master's qualified Chromium runtime with the mode-0600 synthetic
+  credential and accounting receipt files; this managed host did not expose a
+  Chrome debugging endpoint, so local rendered acceptance remains pending.
 
 ## Coordination seams
 
