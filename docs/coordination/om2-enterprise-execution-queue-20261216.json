@@ -3,7 +3,7 @@
   "generated_at": "2026-12-16T14:58:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
-  "latest_om2_reviewer_receipt_sha256": "1f45f32f03e3cfaab5dbe42f2ee6092a6d3acb84118a3459c11ccb1ee3a4ed6c",
+  "latest_om2_reviewer_receipt_sha256": "133b722dd66cc06c8c79aff49c72a62559ff8c868deb518a8bf64848ec2977d0",
   "controlling_plan": {
     "name": "LAPTOP_REVIEWER_DECEMBER_16_MACHINE_REACTIVATION",
     "required_baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
@@ -206,9 +206,9 @@
       "assignment": "OM2A-HCP-IDENTITY-RECONCILIATION-01",
       "owner": "OM2A",
       "weight": "LIGHT",
-      "status": "PUBLISHED_IDENTITY_AND_PARENT_CUSTODY_PASS_AWAITING_EXACT_INDEPENDENT_AND_PROTECTED_REVIEW",
+      "status": "PUBLISHED_EXACT_INDEPENDENT_SYNTHETIC_PASS_AWAITING_PROTECTED_REVIEW",
       "candidate": "0e45b3475dcae0027e60c8f5587d832b5267d0f0",
-      "qualification": "2c298ca4: 42 focused tests passed in 1.88 seconds with Ruff, MyPy and diff checks; 0e45b347: 19 focused parent-graph and file-custody tests passed with Ruff, MyPy and diff checks; actual 417 UPDATE plus one CREATE builder path passed",
+      "qualification": "2c298ca4: 42 focused tests passed in 1.88 seconds with Ruff, MyPy and diff checks; 0e45b347: 19 focused parent-graph and file-custody tests passed with Ruff, MyPy and diff checks; actual 417 UPDATE plus one CREATE builder path passed; OM2 Reviewer independently replayed all parent, scope, overwrite, symlink, authority, deterministic and five-class controls under receipt 133b722dd66cc06c8c79aff49c72a62559ff8c868deb518a8bf64848ec2977d0",
       "dependencies": [
         "internal HCP identity fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "sanitized hcp-update-runtime-successor-inventory/v1 for 417 bindings",
