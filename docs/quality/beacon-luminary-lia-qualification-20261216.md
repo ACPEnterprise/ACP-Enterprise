@@ -5,8 +5,9 @@
 - Worker branch: `work/beacon-luminary-lia-20261216`
 - Protected/base SHA: `8b7791d9c5ff7237423b3c242d7982e25e2e3062`
 - Implementation commits: `0f579dcec539b7273bc72ed7907053d16cf6f532`,
-  `bad04bf92c2beed9618ecab65725ac67f7d12e14`
-- Current worker head before this evidence update: `bad04bf92c2beed9618ecab65725ac67f7d12e14`
+  `bad04bf92c2beed9618ecab65725ac67f7d12e14`,
+  `421cce6ada0cc4dd7deba958d8f714c2e089bb27`
+- Current worker head before this evidence update: `421cce6ada0cc4dd7deba958d8f714c2e089bb27`
 - Deployment: none
 - Production or Beta mutation: none
 
@@ -43,8 +44,12 @@ Passed:
 - focused web LIA tests: `3 files, 22 tests`;
 - broader owner-intelligence web suite: `9 files, 77 tests` covering Beacon,
   Command Center, Luminary, Business Economics, LIA, and spoken delivery;
+- backend Beacon/Luminary/LIA suite under Python 3.12 compatibility venv:
+  `280 passed`; this includes all selected non-database intelligence tests;
 - changed-file ESLint for LIA route and voice-intent files;
 - Vite production build (`2745 modules transformed`);
+- Ruff: passed for the affected Beacon/Luminary/LIA source and test trees;
+- MyPy: passed for 55 affected source files with missing imports ignored;
 - Python compilation for `backend/app` and `backend/tests`;
 - `git diff --check`;
 - focused server contract regression added for authorized and unauthorized
@@ -55,8 +60,14 @@ head adds documentation only.
 
 Not run or not passed:
 
-- backend pytest: unavailable because this worktree has no pytest installation;
-- full backend Ruff/MyPy: not run without the repository test/tool environment;
+- canonical pinned backend pytest environment: not reproducible because the
+  configured package index does not provide pinned FastAPI `0.141.1`; the
+  compatible Python 3.12 environment is recorded above;
+- full repository-wide backend Ruff/MyPy: not run; affected intelligence scope
+  was run and passed;
+- PostgreSQL-backed Beacon evaluation-history tests were intentionally excluded:
+  two tests require the `postgres` service and failed DNS resolution when no
+  database infrastructure was admitted;
 - full TypeScript build (`tsc -b`) and repository-wide ESLint: the local
   commands exceeded the lightweight qualification window and were stopped;
 - authenticated browser campaign, PostgreSQL, Redis, Docker, and real All
