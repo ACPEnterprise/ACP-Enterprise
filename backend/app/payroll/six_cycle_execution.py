@@ -1507,7 +1507,9 @@ async def execute_cycle(
                 f"/api/v1/payroll/operator/runs/{run_id}/paper-checks",
                 body={
                     "employee_id": employee_id,
-                    "check_number": f"QUAL-{plan.sequence:02d}-{position:03d}",
+                    "check_number": (
+                        f"QUAL-{run_id[:8]}-{plan.sequence:02d}-{position:03d}"
+                    ),
                     "issue_date": plan.pay_date.isoformat(),
                     "idempotency_key": (
                         f"six-cycle-{candidate_sha[:12]}-{run_id}-"
