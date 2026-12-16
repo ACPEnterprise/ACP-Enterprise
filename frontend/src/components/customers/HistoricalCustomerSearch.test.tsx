@@ -1,10 +1,13 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { activeCompanyId } from "../../api/client";
 import { HistoricalCustomerSearch } from "./HistoricalCustomerSearch";
 
 const searchHook = vi.fn();
 const historyHook = vi.fn();
+
+vi.mock("../../api/client", () => ({ activeCompanyId: vi.fn() }));
 
 vi.mock("../../hooks/useHcpSourceHistory", () => ({
   useHcpHistoricalCustomerSearch: (query: string) => searchHook(query),
@@ -13,6 +16,7 @@ vi.mock("../../hooks/useHcpSourceHistory", () => ({
 
 describe("HistoricalCustomerSearch", () => {
   beforeEach(() => {
+    vi.mocked(activeCompanyId).mockReturnValue("company-1");
     searchHook.mockReturnValue({ isLoading: false, isError: false, data: undefined });
     historyHook.mockReturnValue({ isLoading: false, isError: false, data: undefined });
   });
@@ -82,5 +86,29 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getByText("Invoice I-100")).toBeVisible();
     expect(within(journey).getByText(/Payment payment-1/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /edit|admit|import|create/i })).not.toBeInTheDocument();
+  });
+
+  it("drops the selected source before a tenant switch can refetch it", () => {
+    searchHook.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: {
+        match_count: 1,
+        limited: false,
+        items: [{
+          source_customer_id: "company-1-source",
+          display_name: "First tenant customer",
+          primary_location: "123 First St",
+        }],
+      },
+    });
+    const view = render(<HistoricalCustomerSearch />);
+    fireEvent.click(screen.getByRole("button", { name: /First tenant customer/ }));
+    expect(historyHook).toHaveBeenLastCalledWith("company-1-source");
+
+    vi.mocked(activeCompanyId).mockReturnValue("company-2");
+    view.rerender(<HistoricalCustomerSearch />);
+
+    expect(historyHook).toHaveBeenLastCalledWith(null);
   });
 });
