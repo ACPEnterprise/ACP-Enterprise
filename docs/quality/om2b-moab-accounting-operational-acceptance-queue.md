@@ -23,7 +23,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 1 | Chart-to-General-Ledger traceability | The Accounting link supplied report and account query parameters, but the report route discarded them | The rendered report opens General Ledger with the selected account filter; API request retains that account identity | COMPLETE — focused UI/API regression, lint, and production build PASS |
 | 1A | Journal approval separation | Approval incorrectly depended on journal-post authority and the UI reused the posting flag | Finance approval requires `COMPANY_ACCOUNTING_FINANCE_APPROVE`; posting remains independently gated by `COMPANY_ACCOUNTING_JOURNAL_POST` | COMPLETE — backend dependency and rendered-control regressions PASS |
 | 2 | Native GL and financial statements | Authenticated API workflow posts a synthetic journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance | Rendered browser qualification and independent reviewer reproduction | IN PROGRESS |
-| 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | READY |
+| 3 | Accounts receivable | Fresh-database authenticated acceptance completes estimate-to-job-to-invoice, applies two office-observed receipt-evidence records, produces a digest-bound customer receipt, proves balanced posting preview, reconciles native customer open balance to zero, denies cross-tenant access, and passes post-restart readback; settlement and accounting remain explicitly `not_asserted` / `not_posted` | Rendered native receivable history and aging; independent reviewer reproduction; source archive remains separately labeled | IN PROGRESS |
 | 4 | Accounts payable | Repeatable authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, aging, vendor-credit application, and separately authorized synthetic disbursement-evidence application with zero external money movement; operator UI exposes bill create/submit/approve, credit application, and evidence-only settlement application | Rendered browser receipt and independent reviewer reproduction (never payment release) | IN PROGRESS |
 | 5 | Banking synchronization and reconciliation | Repeatable authenticated offline acceptance proves governed cash posting, statement preview/confirm, singular replay, transaction readback, zero-difference preparation, preparer submission, distinct reviewer close, and immutable history with no provider mutation or money movement | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, and zero-variance physical count | Rendered browser receipt and accounting-posting preview tie | IN PROGRESS |
@@ -81,6 +81,13 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   units received at 12.34 independently tie to 49.36 under weighted average;
   receipt replay remains singular and the physical count closes at zero
   variance.
+- Native Accounts Receivable was qualified against a newly migrated disposable
+  database rather than reused fixture state. The persisted synthetic Invoice
+  total was 240.75, two office-observed receipt records reconciled open balance
+  to 0.00, and fresh-process readback passed. The evidence deliberately asserts
+  neither bank settlement nor ledger posting. The acceptance factory supports
+  `REVENUE_CYCLE_BROWSER_ACCEPTANCE=false` for managed-host API qualification;
+  this defers rather than bypasses the separately required rendered-browser gate.
 
 ## Coordination seams
 

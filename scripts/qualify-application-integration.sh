@@ -110,7 +110,8 @@ done
 curl --fail --silent --show-error "http://127.0.0.1:${published_frontend_port}/health/ready" >/dev/null
 
 acceptance_args=()
-if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" ]]; then
+if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" \
+  && "${REVENUE_CYCLE_BROWSER_ACCEPTANCE:-true}" == "true" ]]; then
   acceptance_args+=(--revenue-cycle)
 fi
 
@@ -174,6 +175,8 @@ if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" ]]; then
       revenue-cycle
   chmod 600 "$browser_output"
   echo "Revenue-cycle authenticated browser acceptance: PASS ($browser_output)"
+elif [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" ]]; then
+  echo "Revenue-cycle browser acceptance: DEFERRED (API-only qualification requested; independent rendered acceptance remains required)"
 fi
 
 # Host-created files are owned by the host-side user.  Stage the token through
