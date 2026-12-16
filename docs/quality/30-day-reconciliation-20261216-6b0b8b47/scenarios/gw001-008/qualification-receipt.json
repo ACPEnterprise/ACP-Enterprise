@@ -1,0 +1,19 @@
+{
+  "api_company_id": "c9bdc61c-58d0-44f8-81ee-71686f0f0b63",
+  "api_setup_only": true,
+  "application_api_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-008/application-api-receipt.json",
+  "application_api_receipt_sha256": "ffedffeb7868da6d4f950f7892724ed9b0bf645e955bf2bbe29398d8f1f45dc4",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T04:39:02.850074+00:00",
+  "description": "Synthetic rendered customer-to-job workflow: compensation=commission_only, customer_decision=approve_option, customer_type=residential, device=technician_android, inventory=partial_stock, labor=standard, lia_interaction=followup_guidance, payment=sandbox_card, pricing=authorized_discount, profitability=target_margin, schedule=multi_visit, service_category=repiping, technician=tech_a",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-008",
+  "materiality_id": "5e3d2f7e87241a63740cb8df",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-008/rendered-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "33d944f86eeae0b63f8bd2bc392169911c2cc25873b06cd3557b001dc875614e",
+  "rendered_route_count": 7,
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

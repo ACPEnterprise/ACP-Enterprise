@@ -6,6 +6,11 @@ set -Eeuo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE_FILE="$ROOT_DIR/docker-compose.application-acceptance.yml"
+QUALIFICATION_CANDIDATE="${OM2B_SERVING_SHA:-$(git -C "$ROOT_DIR" rev-parse HEAD)}"
+if [[ ! "$QUALIFICATION_CANDIDATE" =~ ^[0-9a-f]{40}$ ]]; then
+  echo "qualification candidate must be a full lowercase Git SHA" >&2
+  exit 1
+fi
 COMPOSE_FILES=(--file "$COMPOSE_FILE")
 if [[ -n "${ACCEPTANCE_COMPOSE_OVERRIDE:-}" ]]; then
   if [[ ! -f "$ACCEPTANCE_COMPOSE_OVERRIDE" ]]; then
@@ -194,7 +199,7 @@ fi
 if [[ -n "${QBO_HISTORICAL_ARCHIVE_HOST:-}" ]]; then
   browser_output="${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/qbo-historical-browser-acceptance.json}"
   secure_browser_output_parent "$(dirname "$browser_output")"
-  OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+  OM2B_SERVING_SHA="$QUALIFICATION_CANDIDATE" \
     QBO_HISTORICAL_ACCEPTANCE=true \
     node "$ROOT_DIR/frontend/tests/real-browser-workflow.mjs" \
       "http://127.0.0.1:${published_frontend_port}" \
@@ -209,7 +214,7 @@ fi
 if [[ "${PAYROLL_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
   browser_output="${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/payroll-browser-acceptance.json}"
   secure_browser_output_parent "$(dirname "$browser_output")"
-  OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+  OM2B_SERVING_SHA="$QUALIFICATION_CANDIDATE" \
     PAYROLL_ACCEPTANCE=true \
     node "$ROOT_DIR/frontend/tests/real-browser-workflow.mjs" \
       "http://127.0.0.1:${published_frontend_port}" \
@@ -224,7 +229,7 @@ fi
 if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" ]]; then
   browser_output="${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/revenue-cycle-browser-acceptance.json}"
   secure_browser_output_parent "$(dirname "$browser_output")"
-  OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+  OM2B_SERVING_SHA="$QUALIFICATION_CANDIDATE" \
     REVENUE_CYCLE_ACCEPTANCE=true \
     node "$ROOT_DIR/frontend/tests/real-browser-workflow.mjs" \
       "http://127.0.0.1:${published_frontend_port}" \
@@ -239,7 +244,7 @@ fi
 if [[ "${GOLDEN_BROWSER_ACCEPTANCE:-false}" == "true" && "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" != "true" ]]; then
   browser_output="${GOLDEN_BROWSER_OUTPUT:-${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/golden-workflow-browser-acceptance.json}}"
   secure_browser_output_parent "$(dirname "$browser_output")"
-  OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+  OM2B_SERVING_SHA="$QUALIFICATION_CANDIDATE" \
     node "$ROOT_DIR/frontend/tests/golden-workflow-browser.mjs" \
       "http://127.0.0.1:${published_frontend_port}" \
       "$CREDENTIAL_FILE" \
@@ -265,7 +270,7 @@ fi
 if [[ "${CSR_DISPATCH_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
   browser_output="${CSR_DISPATCH_BROWSER_OUTPUT:-$WORK_DIR/csr-dispatch-browser-acceptance.json}"
   secure_browser_output_parent "$(dirname "$browser_output")"
-  OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+  OM2B_SERVING_SHA="$QUALIFICATION_CANDIDATE" \
     node "$ROOT_DIR/frontend/tests/csr-dispatch-browser-mutation.cjs" \
       "http://127.0.0.1:${published_frontend_port}" \
       "$CREDENTIAL_FILE" \
@@ -294,7 +299,7 @@ if [[ "${GOLDEN_WORKFLOW_CAMPAIGN:-false}" == "true" ]]; then
     campaign_command+=(--composite-customer-path)
   fi
   "$PYTHON_BIN" "$ROOT_DIR/scripts/build-golden-workflow-scenario-manifest.py" \
-    --candidate "$(git -C "$ROOT_DIR" rev-parse HEAD)" \
+    --candidate "$QUALIFICATION_CANDIDATE" \
     --base-url "http://127.0.0.1:${published_frontend_port}" \
     --count "${GOLDEN_WORKFLOW_SCENARIO_COUNT:-100}" \
     --output "$campaign_manifest"

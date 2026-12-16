@@ -1,0 +1,19 @@
+{
+  "api_company_id": "c9bdc61c-58d0-44f8-81ee-71686f0f0b63",
+  "api_setup_only": true,
+  "application_api_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-006/application-api-receipt.json",
+  "application_api_receipt_sha256": "4114ad82ae4a60f3da95c0a02db315469fddadaa2c7776c57beb392d7c3f3421",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T04:38:38.349058+00:00",
+  "description": "Synthetic rendered customer-to-job workflow: compensation=salary_nonexempt, customer_decision=approve_change_order, customer_type=residential, device=tablet, inventory=purchase_required, labor=extended, lia_interaction=inventory_warning, payment=cash, pricing=time_material, profitability=low_margin, schedule=next_day, service_category=gas_line, technician=tech_a",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-006",
+  "materiality_id": "8574ea5e46318d3b54df5a12",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-006/rendered-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "57b875ef52858b163f7e39d469566a405546c8fc11269988e2533e76847cff09",
+  "rendered_route_count": 7,
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

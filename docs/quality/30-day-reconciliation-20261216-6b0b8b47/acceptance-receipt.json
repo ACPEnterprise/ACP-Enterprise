@@ -1,0 +1,14 @@
+{
+  "appointment_id": "20a47430-669a-5cf3-ba04-cf37cfcccd0c",
+  "branch_id": "d5502f04-c0bc-4800-94e9-4f82529fae1f",
+  "company_id": "c9bdc61c-58d0-44f8-81ee-71686f0f0b63",
+  "contract": "twelvehats.application-integration-acceptance/v1",
+  "customer_id": "dd3138b9-3e0a-4de7-92c8-0d410ffb5551",
+  "employee_id": "676d99bd-1e7c-4507-b1cf-3036d6068ab1",
+  "job_id": "18ffee8a-7fa3-48b1-9fd7-230c434e8300",
+  "location_id": "6d037f2a-6d15-4838-ae52-c9ee40d73683",
+  "scenario_dimensions": {},
+  "scenario_id": null,
+  "technician_display_name": "Integration Technician 1cc90576f4",
+  "technician_email": "acceptance-tech-1cc90576f4@example.test"
+}

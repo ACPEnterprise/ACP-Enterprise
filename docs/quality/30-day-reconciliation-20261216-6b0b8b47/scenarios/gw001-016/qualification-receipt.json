@@ -1,0 +1,19 @@
+{
+  "api_company_id": "c9bdc61c-58d0-44f8-81ee-71686f0f0b63",
+  "api_setup_only": true,
+  "application_api_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-016/application-api-receipt.json",
+  "application_api_receipt_sha256": "82f6501bdcd0d6041eb46371e2e16b481713ae00b44348386b315cdd3cc44992",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T04:40:41.811124+00:00",
+  "description": "Synthetic rendered customer-to-job workflow: compensation=commission_only, customer_decision=approve_full, customer_type=commercial, device=technician_android, inventory=on_hand, labor=short, lia_interaction=followup_guidance, payment=cash, pricing=authorized_discount, profitability=high_margin, schedule=multi_visit, service_category=gas_line, technician=tech_a",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-016",
+  "materiality_id": "05c9c291f5c62165abe393f1",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-016/rendered-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "9ac73ff5b5272467dad2b0ec24299d26ca211b81c6849e81e6d78b998e18f321",
+  "rendered_route_count": 7,
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

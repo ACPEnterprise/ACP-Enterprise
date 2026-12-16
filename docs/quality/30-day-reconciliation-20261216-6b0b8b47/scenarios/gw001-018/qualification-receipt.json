@@ -1,0 +1,19 @@
+{
+  "api_company_id": "c9bdc61c-58d0-44f8-81ee-71686f0f0b63",
+  "api_setup_only": true,
+  "application_api_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-018/application-api-receipt.json",
+  "application_api_receipt_sha256": "db5e155790a5673e88d8c461202314f10b752e86f330237ec9859daf5ddc14a1",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T04:41:06.791366+00:00",
+  "description": "Synthetic rendered customer-to-job workflow: compensation=salary_nonexempt, customer_decision=approve_change_order, customer_type=commercial, device=tablet, inventory=purchase_required, labor=extended, lia_interaction=inventory_warning, payment=sandbox_card, pricing=time_material, profitability=low_margin, schedule=next_day, service_category=repiping, technician=tech_a",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-018",
+  "materiality_id": "f426fb407c89fe659c4225d3",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-018/rendered-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "6f25a79bc79e616d3cbbe8ed544a150fd02fb4f31c907aed9e979f255dc932c3",
+  "rendered_route_count": 7,
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

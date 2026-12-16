@@ -1,0 +1,19 @@
+{
+  "api_company_id": "c9bdc61c-58d0-44f8-81ee-71686f0f0b63",
+  "api_setup_only": true,
+  "application_api_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-009/application-api-receipt.json",
+  "application_api_receipt_sha256": "bbcb4b5ac7adc0723dc693f83ded78796c0d0c0d0c3cd9793c585659c0a4fc02",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T04:39:14.806760+00:00",
+  "description": "Synthetic rendered customer-to-job workflow: compensation=hourly, customer_decision=approve_change_order, customer_type=residential, device=desktop, inventory=purchase_required, labor=extended, lia_interaction=estimate_guidance, payment=partial_then_cash, pricing=flat_rate, profitability=low_margin, schedule=same_day, service_category=sump_pump, technician=tech_a",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-009",
+  "materiality_id": "0e164e38314d060ee8bf7c3a",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-009/rendered-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "5af5932e3d4e37e0724151a9e50a325ad9b0309f44599bab5f3c03101abd7896",
+  "rendered_route_count": 7,
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

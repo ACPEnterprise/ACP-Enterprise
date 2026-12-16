@@ -1,0 +1,19 @@
+{
+  "api_company_id": "c9bdc61c-58d0-44f8-81ee-71686f0f0b63",
+  "api_setup_only": true,
+  "application_api_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-005/application-api-receipt.json",
+  "application_api_receipt_sha256": "23d3c7c3e53377d26f70d8df25f331c61a43ca042c6a743a9cb1f5c59da9d16f",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T04:38:26.733012+00:00",
+  "description": "Synthetic rendered customer-to-job workflow: compensation=hourly, customer_decision=approve_option, customer_type=residential, device=desktop, inventory=partial_stock, labor=standard, lia_interaction=estimate_guidance, payment=refund, pricing=flat_rate, profitability=target_margin, schedule=same_day, service_category=fixture_install, technician=tech_a",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-005",
+  "materiality_id": "33a59972e397f65ba7c4084f",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-005/rendered-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "fc2cbf0a414296303368c415dcaa7e161b903a3e81d6fb2a3a5c636015a51c2b",
+  "rendered_route_count": 7,
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

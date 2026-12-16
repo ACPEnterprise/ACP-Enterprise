@@ -1,0 +1,123 @@
+{
+  "accounting_source_posting": {
+    "commission_event_id": null,
+    "commission_id": null,
+    "commission_receipt_id": null,
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "4392ada9-7c0f-4633-8df2-a622479b8f2b",
+    "invoice_id": "d28d2b7a-10c5-47b4-8072-0c03e6cc100b",
+    "invoice_journal_id": "c0ec87c9-365d-4a22-b46d-90def0ba1131",
+    "invoice_net_revenue": "950.00",
+    "invoice_receipt_id": "a721583e-6fe4-4cd7-9392-90a2ef5f879c",
+    "invoice_tax": "0.00",
+    "invoice_total": "950.00",
+    "labor_business_event_id": "faa24cbb-8401-4e97-8a27-6d583f4a418d",
+    "labor_disposition": null,
+    "labor_interval_id": "77925fd4-8a36-487e-9465-c1b3c46b4eeb",
+    "labor_receipt_id": "cbefe6e9-6d10-4195-b35c-ba8e2b9c1a94",
+    "labor_source_event_id": "904e5e2b-cd36-46a5-aaa1-a927fda39c23",
+    "material_receipt_id": "306f6f5a-46ed-493c-ab9c-13ce091dd316",
+    "payment_event_id": "5d1158fc-75d7-4cdf-bf92-9e55d66f7d14",
+    "payment_id": "0067fe6b-3899-4cb1-a00f-28011e65d920",
+    "payment_journal_id": "3127968f-61d9-4fb5-971f-9c40a593c42d",
+    "payment_receipt_id": "9e760c54-06b0-4053-b5d4-d262715d2bbe",
+    "period_id": "4dc2a470-c9ec-40fa-9b8b-b2d2df7c30bf",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "appointment_id": "6490fa71-6734-512d-b4df-3bf78587973b",
+  "checks": {
+    "commission_eligibility": {
+      "additional_earning_types": [],
+      "authority_id": "370c3eb6-0234-416a-b5c1-236fedb74a3c",
+      "status": "NOT_APPLICABLE"
+    },
+    "hourly_compensation_eligibility": {
+      "approval_required": "separate authorized approver",
+      "authority_id": "370c3eb6-0234-416a-b5c1-236fedb74a3c",
+      "lifecycle": "draft",
+      "status": "PASS_WITH_APPROVAL_PENDING"
+    },
+    "material_reservation_issue_inventory_reduction": {
+      "allocation_id": "4b4743f4-0897-46a6-8d00-a400c6fd205d",
+      "available": "9.000000",
+      "issued_quantity": "0",
+      "item_id": "b450fc0a-97ab-4bb5-83b1-c747be739082",
+      "material_issue_id": null,
+      "on_hand": "10.000000",
+      "reservation_id": "175e470c-fe52-4d9a-ba7a-d43be3fc832f",
+      "reserved": "1.000000",
+      "status": "PASS_READY_FOR_RENDERED_ISSUE"
+    },
+    "technician_arrival_evidence": {
+      "arrived_version": 3,
+      "en_route_version": 2,
+      "status": "PASS"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "invoice_id": null,
+  "job_id": "6d8a1823-291d-49f2-a910-e11ffd7bf920",
+  "payment_id": null,
+  "revenue_cycle": {
+    "accounting_state": "not_posted",
+    "direct_invoice_id": "7b3c1b5d-3ae7-48d4-a75d-8057f50eea1b",
+    "direct_invoice_number": "INV-000155",
+    "estimate_id": "7862cd45-b804-4b74-8f98-fe14a2cdf2bf",
+    "estimate_number": "EST-000051",
+    "estimate_revision": 2,
+    "invoice_id": "8466d742-d056-46f8-92a0-e7e2d6f46459",
+    "invoice_number": "INV-000151",
+    "job_id": "46b54bf9-d2ff-4f09-98c8-4d10659c03fc",
+    "open_balance": "0.00",
+    "payment_count": 2,
+    "payment_methods": [
+      "cash",
+      "check"
+    ],
+    "payment_receipt_id": "e30d4fd8-daf2-4296-9fd9-6fb59094d8f1",
+    "price_book_item_id": "644ab320-70ad-42e1-8502-ce56c211e06a",
+    "settlement_state": "not_asserted",
+    "signature_digest": "2de80f21ff14f8fad3eadba50abea5e084fc795d6a570bd6c66b4419c14d6448",
+    "snapshot_id": "f52d17d0-a9c5-40b5-bbdf-39f72cdac22d",
+    "staged_billing_types": [
+      "deposit",
+      "progress",
+      "final",
+      "change_order"
+    ],
+    "total": "240.75"
+  },
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_option",
+    "customer_type": "property_manager",
+    "device": "tablet",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "inventory_warning",
+    "payment": "cash",
+    "pricing": "time_material",
+    "profitability": "target_margin",
+    "schedule": "next_day",
+    "service_category": "gas_line",
+    "technician": "tech_b"
+  },
+  "scenario_id": "gw001-026",
+  "scenario_ids": {
+    "appointment_id": "6490fa71-6734-512d-b4df-3bf78587973b",
+    "branch_id": "d5502f04-c0bc-4800-94e9-4f82529fae1f",
+    "company_id": "c9bdc61c-58d0-44f8-81ee-71686f0f0b63",
+    "customer_id": "4bf21499-bd04-4e42-9065-49f01a2b0691",
+    "employee_id": "92cee51e-1102-4b9d-87e0-bc7630b0e85f",
+    "job_id": "6d8a1823-291d-49f2-a910-e11ffd7bf920",
+    "location_id": "be9dfa5a-5a76-46ba-b511-ea4b64a5c89e"
+  },
+  "status": "PASS",
+  "synthetic_only": true
+}

@@ -1,0 +1,63 @@
+{
+  "schema": "twelvehats.browser-process-audit.v1",
+  "application_candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "tooling_source": "frontend/tests/browser-launch.mjs",
+  "browser_executable": "/Users/michaelfouse/Library/Caches/ms-playwright/chromium-1187/chrome-mac/Chromium.app/Contents/MacOS/Chromium",
+  "browser_version": "Chromium 140.0.7339.16",
+  "observed_process": {
+    "pid": 14419,
+    "parent_pid": 1,
+    "parent_role": "detached disposable qualification browser",
+    "owner_profile_used": false,
+    "transport": "loopback-only CDP for direct launchers; private Playwright pipe for CSR/dispatch"
+  },
+  "requester_attribution": {
+    "active_keychain_prompt": false,
+    "matching_securityd_events": 0,
+    "keychain_item_identified": false,
+    "result": "UNAVAILABLE_RETROSPECTIVELY",
+    "reason": "The prior prompt was not active during inspection. No keychain item, secret, credential, or personal profile was read."
+  },
+  "launch_policy": {
+    "macos_flag": "--use-mock-keychain",
+    "linux_flag": "--password-store=basic",
+    "profile": "unique mode-0700 disposable profile per session",
+    "debugging_ports": "dynamically reserved loopback-only ports",
+    "diagnostics": "bounded and redacted",
+    "cleanup": "owned profile and child process only"
+  },
+  "launcher_audit": {
+    "direct_chromium_workflows": [
+      "real-browser-workflow",
+      "golden-workflow-browser",
+      "commercial-onboarding-browser",
+      "synthetic-intelligence-onboarding-browser",
+      "technician-my-day-real-browser",
+      "mobile-navigation-shell-browser"
+    ],
+    "playwright_workflows": ["csr-dispatch-browser-mutation"],
+    "composite_workflow": "delegates to shared direct and Playwright launchers",
+    "all_use_shared_launcher": true,
+    "personal_browser_fallback": false
+  },
+  "qualification": {
+    "sequential_launches": 100,
+    "concurrent_launches": 4,
+    "unique_debugging_ports": 104,
+    "browser_launch_status": "PASS",
+    "protected_smoke_status": "PASS",
+    "protected_smoke_evidence": "docs/quality/protected-smoke-application-integration-20261215-a0a37ae1.json",
+    "protected_smoke_scope": [
+      "frontend_to_backend_network_path",
+      "authentication",
+      "authorization",
+      "tenant_isolation",
+      "session_expiration_and_revocation",
+      "forced_rls_and_least_privilege",
+      "backup_and_isolated_restore"
+    ]
+  },
+  "status": "PASS_WITH_HISTORICAL_REQUESTER_UNAVAILABLE",
+  "production_mutation": false,
+  "frozen_review_candidate_modified": false
+}

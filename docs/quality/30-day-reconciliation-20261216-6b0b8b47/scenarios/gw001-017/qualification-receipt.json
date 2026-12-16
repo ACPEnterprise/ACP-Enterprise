@@ -1,0 +1,19 @@
+{
+  "api_company_id": "c9bdc61c-58d0-44f8-81ee-71686f0f0b63",
+  "api_setup_only": true,
+  "application_api_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-017/application-api-receipt.json",
+  "application_api_receipt_sha256": "8670b772d7c16f0613af1558ac11df18405153a5e6a1fee59ca9ab08b5fb9e22",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T04:40:53.855136+00:00",
+  "description": "Synthetic rendered customer-to-job workflow: compensation=hourly, customer_decision=approve_option, customer_type=commercial, device=desktop, inventory=partial_stock, labor=standard, lia_interaction=estimate_guidance, payment=check, pricing=flat_rate, profitability=target_margin, schedule=same_day, service_category=slab_leak, technician=tech_a",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-017",
+  "materiality_id": "24f8aaf6d5ad3fe4e8fa2ed6",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-017/rendered-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "a803cf6bd7913e67f4a97809fdf74286ce2d46128e2a4a446b8f09c28c441cb9",
+  "rendered_route_count": 7,
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

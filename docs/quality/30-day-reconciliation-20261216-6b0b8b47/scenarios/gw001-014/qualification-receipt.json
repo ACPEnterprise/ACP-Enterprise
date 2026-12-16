@@ -1,0 +1,19 @@
+{
+  "api_company_id": "c9bdc61c-58d0-44f8-81ee-71686f0f0b63",
+  "api_setup_only": true,
+  "application_api_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-014/application-api-receipt.json",
+  "application_api_receipt_sha256": "a4ce28cae4f161a4e34f8de10d96cf0a87f0e1b631b99d9bba8019ad60324356",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T04:40:16.820372+00:00",
+  "description": "Synthetic rendered customer-to-job workflow: compensation=salary_nonexempt, customer_decision=approve_option, customer_type=commercial, device=tablet, inventory=partial_stock, labor=standard, lia_interaction=inventory_warning, payment=partial_then_cash, pricing=time_material, profitability=target_margin, schedule=next_day, service_category=sewer_repair, technician=tech_a",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-014",
+  "materiality_id": "1b4f67a96e0be2c66c37afdd",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-014/rendered-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "b116f241c3b829ac1bf06fbe165feb4fe63891a2a5aa70a7d911a62d83824851",
+  "rendered_route_count": 7,
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

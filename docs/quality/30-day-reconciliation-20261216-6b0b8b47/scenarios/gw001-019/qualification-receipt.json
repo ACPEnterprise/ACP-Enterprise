@@ -1,0 +1,19 @@
+{
+  "api_company_id": "c9bdc61c-58d0-44f8-81ee-71686f0f0b63",
+  "api_setup_only": true,
+  "application_api_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-019/application-api-receipt.json",
+  "application_api_receipt_sha256": "ace49bb86474246fccf1fe5affbb99b247223ba689c60f3944dbc154e7f26984",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T04:41:19.219186+00:00",
+  "description": "Synthetic rendered customer-to-job workflow: compensation=hourly_commission, customer_decision=approve_full, customer_type=commercial, device=iphone, inventory=on_hand, labor=short, lia_interaction=margin_warning, payment=partial_then_cash, pricing=good_better_best, profitability=high_margin, schedule=after_hours, service_category=sump_pump, technician=tech_a",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-019",
+  "materiality_id": "54bd3fa6cc774de831813547",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "/tmp/twelvehats-30day-fixed-9m7q8k/campaign/scenarios/gw001-019/rendered-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "376dc459869f818b70bd0137862e9cafa24b4627d61ac019611413a89566d46e",
+  "rendered_route_count": 7,
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}
