@@ -100,11 +100,13 @@ Passed:
   executable because the admitted environment has no `postgres` hostname;
   no assertion failure occurred in those cases;
 - complete configured frontend suite: `177 files / 830 tests passed`;
+- the Node-only receipt contract is intentionally outside Vitest's `.test.mjs`
+  discovery pattern, preventing a false empty Vitest suite;
 - affected frontend routing/LIA contract suite: `5 files / 39 tests passed`;
 - rendered intelligence qualification harness: `node --check` passed after
   adding fail-closed checks for available/denied LIA navigation metadata;
 - offline synthetic-receipt verifier: `node --test
-  frontend/tests/verify-synthetic-intelligence-receipt.test.mjs` passed `3/3`,
+  frontend/tests/verify-synthetic-intelligence-receipt.contract.mjs` passed `3/3`,
   including exact serving-SHA mismatch rejection, missing permission metadata
   rejection, and complete receipt acceptance;
 - changed-file ESLint for LIA route and voice-intent files;
