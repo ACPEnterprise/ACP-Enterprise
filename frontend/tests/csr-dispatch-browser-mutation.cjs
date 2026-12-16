@@ -245,15 +245,7 @@ async function assertTechnicianReadback(browser, state) {
     await page.getByRole("button", { name: "Activate" }).click();
     await page.getByText("Ready", { exact: true }).first().waitFor();
 
-    const branchDateParts = Object.fromEntries(
-      new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/New_York",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).formatToParts(start).map((part) => [part.type, part.value]),
-    );
-    const branchDate = `${branchDateParts.year}-${branchDateParts.month}-${branchDateParts.day}`;
+    const branchDate = localDate;
     await page.goto(`${baseUrl}/dispatch?date=${branchDate}&view=day`);
     const appointmentButton = page.getByRole("button", { name: new RegExp(`^${appointmentNumber},`) }).first();
     try {
