@@ -30,7 +30,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
 | 8A | QBO bounded projection integrity | Successor `16e00072cc5f3f7fca03582d752d919ed00bdf2a` requires verified envelope bodies, exact included counts and identities, snapshot/realm/cutoff/currency parity, authoritative transaction dates and non-truncated A/R controls | Independent exact-SHA replay and protected packet reproduction | IN PROGRESS — 67 focused projection and admission tests plus Ruff PASS |
-| 8B | QBO exact-package execution authority | Local successors `5a5b44332d1c3df6879277cd68d208b6d462b2a4` and `7cf5cfdc284d9a397e65e85c884cb6ef4e091c53` preserve unresolved provider-version conflicts and require the protected runtime to pin and revalidate the exact package receipt, plan, accountant register, source manifest, record count and command digests before any application-ledger write | Published exact SHA, PostgreSQL-backed replay, authenticated rendered execution on an authorized isolated copy, and independent reviewer reproduction | QUALIFIED LOCALLY / PUBLICATION BLOCKED — 8 isolated backend controls, 3 focused frontend controls, Ruff, full 180-file/860-test frontend regression and exact-current production build PASS; remote DNS unavailable |
+| 8B | QBO exact-package execution authority | Local successors `5a5b4433257874f80bfd6d977020719243c425b8` and `7cf5cfdc284d9a397e65e85c884cb6ef4e091c53` preserve unresolved provider-version conflicts and require the protected runtime to pin and revalidate the exact package receipt, plan, accountant register, source manifest, record count and command digests before any application-ledger write | Published exact SHA, PostgreSQL-backed replay, authenticated rendered execution on an authorized isolated copy, and independent reviewer reproduction | QUALIFIED LOCALLY / PUBLICATION BLOCKED — 8 isolated backend controls, 3 focused frontend controls, Ruff, full 180-file/860-test frontend regression and exact-current production build PASS; remote DNS unavailable |
 | 9 | Full regression and exact-candidate seal | Successor through `41a7ef4f9c1ae20b8adb0be44a080dc4a99eb5d7` passes the complete serialized frontend regression: 180 files / 860 tests; exact-current TypeScript/Vite production build passes with 2,746 modules transformed | Complete backend/database regression, migration graph, authenticated browser receipt, and independent reviewer reproduction | IN PROGRESS |
 
 ## Coordinated source-reconciliation findings
@@ -97,7 +97,7 @@ before banking can advance.
 
 ## Successor progress
 
-- QBO execution successors `5a5b44332d1c3df6879277cd68d208b6d462b2a4`
+- QBO execution successors `5a5b4433257874f80bfd6d977020719243c425b8`
   and `7cf5cfdc284d9a397e65e85c884cb6ef4e091c53` keep an unresolved
   same-provider-version content conflict quarantined across exact replay, exclude
   superseded source versions from the open review queue, reject stale review
