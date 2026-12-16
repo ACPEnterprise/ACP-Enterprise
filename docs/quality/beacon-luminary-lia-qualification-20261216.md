@@ -9,8 +9,9 @@
   `421cce6ada0cc4dd7deba958d8f714c2e089bb27`,
   `9c35b2055ed93bd0c6e2c7493314df9f3ac18c6f`,
   `dbb6bdeab8566d6e33257732cd6b3282f16f513e`,
-  `fdadd3cc58cba45d8d503332cbc34e1598e196ed`
-- Final published worker head: `fdadd3cc58cba45d8d503332cbc34e1598e196ed`
+  `fdadd3cc58cba45d8d503332cbc34e1598e196ed`,
+  `6d65e34fbb4f64a652c618c44e854c73406758c5`
+- Final published worker head: `6d65e34fbb4f64a652c618c44e854c73406758c5`
 - Remote/local state at evidence refresh: `0 / 0`; worktree clean.
 - Deployment: none
 - Production or Beta mutation: none
@@ -49,7 +50,7 @@ Passed:
 - broader owner-intelligence web suite: `9 files, 77 tests` covering Beacon,
   Command Center, Luminary, Business Economics, LIA, and spoken delivery;
 - backend Beacon/Luminary/LIA suite under Python 3.12 compatibility venv:
-  `283 passed`; this includes all selected non-database intelligence tests;
+  `284 passed`; this includes all selected non-database intelligence tests;
 - complete available LIA test directory excluding the two PostgreSQL-backed
   contextual/customer-composition files: `247 passed`;
 - changed-file ESLint for LIA route and voice-intent files;
@@ -62,7 +63,8 @@ Passed:
 - focused server contract regression added for authorized and unauthorized
   navigation, unauthorized explicit next-action suppression, canonical
   audit/readiness route permission binding, and mixed authorized/denied
-  route-like next-action handling.
+  route-like next-action handling, and canonical permission precedence for
+  known routes with colliding paths.
 
 The broader suite was rerun after the latest implementation correction. The
 final published head is the exact SHA to review and integrate; no post-
