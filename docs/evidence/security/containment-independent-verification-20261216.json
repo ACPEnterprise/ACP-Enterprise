@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.security-containment-verification/v1",
-  "status": "READY_FOR_REVIEWER_FINAL_PASS",
+  "status": "PASS",
   "verified_at": "2026-12-16T15:00:00-05:00",
   "reviewed_candidate_sha": "d65adf1e1429f1f18e2ca418a713e5506ce541e6",
   "qualified_successor_sha": "efceffdaa953f00042078e4a36d0a4b1317a4c1d",
@@ -10,6 +10,12 @@
     "diff_command": "git diff --exit-code efceffdaa953f00042078e4a36d0a4b1317a4c1d e8e22fbe357252522fb241186511c680b8fb9d9e -- scripts backend/tests/platform docs/evidence/security",
     "application_candidate_preserved": true,
     "frozen_review_candidate_preserved": "989e89d08046083067fc345862a124b8ba5557bb"
+  },
+  "final_reviewer_decision": {
+    "reviewer": "Laptop Reviewer",
+    "decision": "PASS",
+    "reviewed_packet_commit": "afecd3a92e071640336f7a4c539271645e0ce8c4",
+    "receipt": "docs/evidence/security/security-containment-final-review-20261216.json"
   },
   "origin_trace": [
     {
@@ -66,7 +72,7 @@
     }
   ],
   "origin_binding_evidence": "docs/evidence/security/containment-origin-bindings-20261216.json",
-  "origin_binding_status": "EXACT_ORIGIN_BOUND; LEGACY_RUNTIME_NONUSABILITY_VERIFIED",
+  "origin_binding_status": "PASS",
   "disposable_compose_isolation": {
     "compose_file": "docker-compose.application-acceptance.yml",
     "compose_file_sha256": "4e2a037ab1bfb34b82b92e703ed805682cbe7cf7ffa0a13b5d69994a394daa22",

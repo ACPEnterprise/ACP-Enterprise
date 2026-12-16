@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.security-containment/v1",
-  "status": "CONTAINED",
+  "status": "PASS",
   "reviewed_candidate_sha": "d65adf1e1429f1f18e2ca418a713e5506ce541e6",
   "affected_application_sha": "49f4936dae84c00efec903d29d7282ab6f496243",
   "quarantine_manifest": {
@@ -9,6 +9,7 @@
     "mode": "0600",
     "content": "hash-only"
   },
+  "final_review_receipt": "docs/evidence/security/security-containment-final-review-20261216.json",
   "legacy_tracked_batch": {
     "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
     "custody_files_quarantined": 100,
