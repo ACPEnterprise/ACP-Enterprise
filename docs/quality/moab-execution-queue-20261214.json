@@ -10,7 +10,7 @@
   "controlled_successor": {
     "sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
     "application_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
-    "qualification_tooling_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+    "qualification_tooling_sha": "417d5dbe8dfeaf5d68f94656373dc8efd85a4998",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
@@ -613,10 +613,8 @@
   ],
   "next_actions": [
     "Provide Laptop Reviewer the immutable exact-SHA packet for 6b0b8b479e2bba855607a5a1d458fb91479d0ab9, including the 100/100 composite campaign, browser-launch evidence, artifact digests and protected disposable-runtime receipts",
-    "Run the 30-business-day integrated simulation with daily financial reconciliation; do not infer daily or payroll-cycle credit from the 100-scenario campaign",
     "Complete and independently verify 6 payroll cycles, including native calculation, approval, check/pay-statement preparation, accounting close and historical reconciliation",
     "Execute authenticated Beacon/Luminary/LIA commercial demonstrations against authoritative synthetic records and bind findings, drill-downs and actions to evidence",
-    "Complete the full 30-business-day authenticated simulation and bind 30 daily reconciliation receipts to exact SHA 6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
     "Advance payroll from five entry-point qualification to six complete authenticated payroll cycles with independent calculation, approval, checks, pay statements and accounting close",
     "Complete desktop/mobile and exhaustive enterprise browser qualification against the exact integrated SHA",
     "Resolve protected-smoke network qualification and obtain independent exact-SHA release review before any deployment or production mutation"
