@@ -747,6 +747,12 @@ class QboNativeApplicationService:
                 )
             )
             if identity:
+                if identity.source_checksum != envelope.raw_sha256:
+                    return _quarantine(
+                        family,
+                        "account_source_identity_conflict",
+                        "The provider identity is already bound to contradictory account evidence.",
+                    )
                 return _bound(
                     "accounting_account",
                     identity.account_id,

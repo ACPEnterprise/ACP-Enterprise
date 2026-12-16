@@ -29,6 +29,17 @@ class QboAdmissionAuthority:
     archive_custody_manifest_sha256: str
     package_receipt_sha256: str
     source_record_count: int
+    family_authorities: tuple[QboFamilyAuthority, ...]
+    chart_currency: str | None
+    accounting_basis: str
+
+
+@dataclass(frozen=True, slots=True)
+class QboFamilyAuthority:
+    family: str
+    source_count: int
+    disposition: str
+    integrity_rule: str
 
 
 def _sha256(payload: bytes) -> str:
@@ -101,27 +112,77 @@ def _verify_register(register: Mapping[str, object]) -> str:
     return digest
 
 
-def _verify_plan(plan: Mapping[str, object]) -> tuple[str, str]:
+def _verify_plan(
+    plan: Mapping[str, object],
+) -> tuple[str, str, tuple[QboFamilyAuthority, ...]]:
     if plan.get("contract") != "all-county-qbo-accounting-admission-plan/v1":
         raise QboAdmissionAuthorityError("admission_plan_contract_invalid")
-    if plan.get("posting_authority") != "none" or plan.get("qbo_write_authority") != "none":
+    if (
+        plan.get("posting_authority") != "none"
+        or plan.get("qbo_write_authority") != "none"
+    ):
         raise QboAdmissionAuthorityError("admission_plan_authority_invalid")
     digest = _verify_embedded_digest(plan, "plan_digest", newline=True)
     family_digest = _hex_digest(plan.get("family_plan_digest"), "family_plan_digest")
-    family_plan = {
-        key: plan.get(key)
-        for key in (
-            "contract",
-            "source_record_count",
-            "families",
-            "safe_admission_definition",
-            "posting_authority",
-            "qbo_write_authority",
-        )
-    }
+    family_keys = [
+        "contract",
+        "source_record_count",
+        "families",
+        "safe_admission_definition",
+        "posting_authority",
+        "qbo_write_authority",
+    ]
+    family_keys.extend(
+        key for key in ("chart_currency", "accounting_basis") if key in plan
+    )
+    family_plan = {key: plan.get(key) for key in family_keys}
     if _digest(family_plan) != family_digest:
         raise QboAdmissionAuthorityError("family_plan_digest_mismatch")
-    return digest, family_digest
+    chart_currency = plan.get("chart_currency")
+    if chart_currency is not None and (
+        not isinstance(chart_currency, str)
+        or re.fullmatch(r"[A-Z]{3}", chart_currency) is None
+    ):
+        raise QboAdmissionAuthorityError("chart_currency_invalid")
+    if "accounting_basis" in plan and plan.get("accounting_basis") != "accrual":
+        raise QboAdmissionAuthorityError("accounting_basis_invalid")
+    raw_families = plan.get("families")
+    if not isinstance(raw_families, list):
+        raise QboAdmissionAuthorityError("family_plan_content_invalid")
+    families: list[QboFamilyAuthority] = []
+    identities: set[str] = set()
+    for value in raw_families:
+        if not isinstance(value, Mapping):
+            raise QboAdmissionAuthorityError("family_plan_content_invalid")
+        family = value.get("family")
+        source_count = value.get("source_count")
+        disposition = value.get("disposition")
+        integrity_rule = value.get("integrity_rule")
+        if (
+            not isinstance(family, str)
+            or not family
+            or family in identities
+            or not isinstance(source_count, int)
+            or isinstance(source_count, bool)
+            or source_count < 0
+            or not isinstance(disposition, str)
+            or not disposition
+            or not isinstance(integrity_rule, str)
+            or not integrity_rule
+        ):
+            raise QboAdmissionAuthorityError("family_plan_content_invalid")
+        identities.add(family)
+        families.append(
+            QboFamilyAuthority(
+                family=family,
+                source_count=source_count,
+                disposition=disposition,
+                integrity_rule=integrity_rule,
+            )
+        )
+    if sum(item.source_count for item in families) != plan.get("source_record_count"):
+        raise QboAdmissionAuthorityError("family_plan_count_mismatch")
+    return digest, family_digest, tuple(families)
 
 
 def _verify_population(
@@ -157,11 +218,16 @@ def _verify_population(
                 raise QboAdmissionAuthorityError("population_archive_identity_invalid")
             archive_identity = str(row["archive_identity"])
             if archive_identity in archive_identities:
-                raise QboAdmissionAuthorityError("population_archive_identity_duplicate")
+                raise QboAdmissionAuthorityError(
+                    "population_archive_identity_duplicate"
+                )
             archive_identities.add(archive_identity)
             archive_count += 1
         elif row.get("disposition") == "BOUNDED_ONLY_EXPLAINED":
-            if not isinstance(row.get("reason"), str) or not str(row.get("reason")).strip():
+            if (
+                not isinstance(row.get("reason"), str)
+                or not str(row.get("reason")).strip()
+            ):
                 raise QboAdmissionAuthorityError("population_bounded_reason_invalid")
             bounded_only_count += 1
         else:
@@ -240,7 +306,9 @@ def load_qbo_admission_authority(
     source_register, source_register_sha = _read_object(
         root / "source-reconciliation-register.json"
     )
-    archive_controls, archive_controls_sha = _read_object(root / "archive-controls.json")
+    archive_controls, archive_controls_sha = _read_object(
+        root / "archive-controls.json"
+    )
     if receipt_sha != expected_receipt_sha256:
         raise QboAdmissionAuthorityError("package_receipt_sha256_mismatch")
     if receipt.get("contract") != "all-county-accounting-admission-package-receipt/v1":
@@ -251,7 +319,7 @@ def load_qbo_admission_authority(
         raise QboAdmissionAuthorityError("package_external_mutation_invalid")
     if receipt.get("qbo_write_authority") != "none":
         raise QboAdmissionAuthorityError("package_qbo_authority_invalid")
-    plan_digest, family_digest = _verify_plan(plan)
+    plan_digest, family_digest, family_authorities = _verify_plan(plan)
     register_digest = _verify_register(register)
     _verify_population(
         population,
@@ -346,4 +414,11 @@ def load_qbo_admission_authority(
         archive_custody_manifest_sha256=custody_sha,
         package_receipt_sha256=receipt_sha,
         source_record_count=count,
+        family_authorities=family_authorities,
+        chart_currency=(
+            str(plan["chart_currency"])
+            if plan.get("chart_currency") is not None
+            else None
+        ),
+        accounting_basis=str(plan.get("accounting_basis", "accrual")),
     )

@@ -49,6 +49,7 @@ from .bounded_evidence import (
     load_bounded_envelopes,
 )
 from .callback import CALLBACK_PATH
+from .chart_admission import QboChartAdmissionError, qbo_chart_admission_service
 from .historical_archive import (
     HistoricalKind,
     HistoricalReport,
@@ -329,9 +330,7 @@ async def apply_qbo_native_clean_majority(
             family_plan_digest=authority.family_plan_digest,
             accountant_register_sha256=authority.accountant_register_sha256,
             accountant_register_digest=authority.accountant_register_digest,
-            reconciliation_register_sha256=(
-                authority.reconciliation_register_sha256
-            ),
+            reconciliation_register_sha256=(authority.reconciliation_register_sha256),
             archive_controls_sha256=authority.archive_controls_sha256,
             package_receipt_sha256=authority.package_receipt_sha256,
         ):
@@ -366,6 +365,12 @@ async def apply_qbo_native_clean_majority(
                 evidence_digest=hashlib.sha256(encoded).hexdigest(),
                 acquired_at=acquired_at,
             )
+        chart_result = await qbo_chart_admission_service.admit(
+            factory,
+            context=authorization,
+            authority=authority,
+            envelopes=envelopes,
+        )
         result = await qbo_native_application_service.apply_clean_majority(
             factory,
             context=authorization,
@@ -377,6 +382,7 @@ async def apply_qbo_native_clean_majority(
         ValueError,
         BoundedEvidenceError,
         QboApplicationError,
+        QboChartAdmissionError,
     ):
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
@@ -403,6 +409,19 @@ async def apply_qbo_native_clean_majority(
             "created": result.created,
             "replayed": result.replayed,
             "families": [_family_count_response(item) for item in result.family_counts],
+            "chart_admission": {
+                "authorized": chart_result.authorized,
+                "processed": chart_result.processed,
+                "created": chart_result.created,
+                "replayed": chart_result.replayed,
+                "held": chart_result.held,
+                "chart_id": str(chart_result.chart_id)
+                if chart_result.chart_id
+                else None,
+                "authority_digest": chart_result.authority_digest,
+                "opening_balance_authority": "none",
+                "control_assignment_authority": "none",
+            },
             "qbo_write_performed": False,
             "accounting_posting_performed": False,
         },

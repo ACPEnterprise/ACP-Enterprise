@@ -294,6 +294,7 @@ def test_family_plan_separates_exact_bindings_from_contract_holds() -> None:
         native_entity_type="account",
         native_id="account-1",
         payload={"Id": "account-1"},
+        currency="USD",
     )
     invoice = QboSourceEnvelope.from_native(
         snapshot=SNAPSHOT,
@@ -306,7 +307,7 @@ def test_family_plan_separates_exact_bindings_from_contract_holds() -> None:
 
     by_family = {item["family"]: item for item in plan["families"]}
     assert by_family["account"]["disposition"] == (
-        "ADMIT_ONLY_EXACT_EXISTING_NATIVE_BINDINGS"
+        "ADMIT_SOURCE_BACKED_NATIVE_ACCOUNTS"
     )
     assert by_family["invoice"]["disposition"] == (
         "HOLD_PENDING_NATIVE_TRANSACTION_CONTRACT"

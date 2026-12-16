@@ -79,7 +79,12 @@ def validate_population_reconciliation(
             row.get("provider_id"),
             row.get("disposition"),
         )
-        if not isinstance(family, str) or not family or not isinstance(provider_id, str) or not provider_id:
+        if (
+            not isinstance(family, str)
+            or not family
+            or not isinstance(provider_id, str)
+            or not provider_id
+        ):
             raise ValueError("qbo_population_record_invalid")
         identity = family, provider_id
         if identity in observed:
@@ -100,7 +105,10 @@ def validate_population_reconciliation(
             raise ValueError("qbo_population_disposition_invalid")
     if observed != actual:
         raise ValueError("qbo_population_identity_set_mismatch")
-    if len(envelopes) != expected_bounded_records or len(records) != expected_bounded_records:
+    if (
+        len(envelopes) != expected_bounded_records
+        or len(records) != expected_bounded_records
+    ):
         raise ValueError("qbo_population_bounded_count_mismatch")
     if len(archive_identities) != expected_archive_records:
         raise ValueError("qbo_population_archive_count_mismatch")
@@ -109,7 +117,9 @@ def validate_population_reconciliation(
     if bounded_only != expected_bounded_records - expected_archive_records:
         raise ValueError("qbo_population_bounded_only_count_mismatch")
     try:
-        declared_families = {str(key): int(value) for key, value in family_counts.items()}
+        declared_families = {
+            str(key): int(value) for key, value in family_counts.items()
+        }
     except (TypeError, ValueError) as error:
         raise ValueError("qbo_population_family_counts_invalid") from error
     if declared_families != dict(observed_families):
@@ -374,9 +384,21 @@ def build_family_admission_plan(
     envelopes: Sequence[tuple[str, QboSourceEnvelope]],
 ) -> dict[str, object]:
     counts = Counter(envelope.native_entity_type for _, envelope in envelopes)
+    source_currencies = {
+        envelope.currency for _, envelope in envelopes if envelope.currency is not None
+    }
+    account_count = counts.get("account", 0)
+    if account_count and len(source_currencies) != 1:
+        raise ValueError("qbo_account_chart_currency_authority_required")
     families = []
     for family, count in sorted(counts.items()):
-        if family in EXACT_BINDING_FAMILIES:
+        if family == "account":
+            disposition = "ADMIT_SOURCE_BACKED_NATIVE_ACCOUNTS"
+            integrity_rule = (
+                "exact provider identity, account code, classification, currency, "
+                "and sealed family authority are required; balances and controls are excluded"
+            )
+        elif family in EXACT_BINDING_FAMILIES:
             disposition = "ADMIT_ONLY_EXACT_EXISTING_NATIVE_BINDINGS"
             integrity_rule = "missing exact identity is held independently"
         elif family in TRANSACTION_CONTRACT_HOLDS:
@@ -400,8 +422,11 @@ def build_family_admission_plan(
         "source_record_count": len(envelopes),
         "families": families,
         "safe_admission_definition": (
-            "exact source-to-existing-native binding under current Accounting authority"
+            "exact source-backed account creation or source-to-existing-native binding "
+            "under current Accounting authority"
         ),
+        "chart_currency": next(iter(source_currencies), None),
+        "accounting_basis": "accrual",
         "posting_authority": "none",
         "qbo_write_authority": "none",
     }
