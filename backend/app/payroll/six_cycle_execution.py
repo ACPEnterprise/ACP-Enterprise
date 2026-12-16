@@ -1132,7 +1132,7 @@ class DisposablePayrollActorProvisioner:
                     "branch_id": self._branch_id,
                     "customer_id": customer["id"],
                     "service_location_id": location["id"],
-                    "job_type_code": "SYNTHETIC_PAYROLL_QUALIFICATION",
+                    "job_type_code": None,
                     "priority": "normal",
                     "customer_reported_problem": "Synthetic fixture only",
                     "internal_description": (
