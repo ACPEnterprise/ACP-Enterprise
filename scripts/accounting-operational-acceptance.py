@@ -60,7 +60,10 @@ def require_isolated_target(base_url: str, credentials: dict[str, object]) -> No
         or FULL_GIT_SHA.fullmatch(str(credentials.get("expected_serving_sha", "")))
         is None
         or not isinstance(credentials.get("expected_runtime_environment"), str)
-        or credentials.get("expected_runtime_environment") == "production"
+        or not str(credentials.get("expected_runtime_environment")).strip()
+        or credentials.get("expected_runtime_environment")
+        != str(credentials.get("expected_runtime_environment")).strip()
+        or str(credentials.get("expected_runtime_environment")).lower() == "production"
     ):
         raise AcceptanceFailure("synthetic mutation authorization is incomplete")
 
@@ -401,7 +404,10 @@ def main() -> int:
             health.get("status") != "healthy"
             or health.get("version") != credentials["expected_serving_sha"]
             or health.get("environment") != credentials["expected_runtime_environment"]
-            or health.get("environment") == "production"
+            or not isinstance(health.get("environment"), str)
+            or not str(health.get("environment")).strip()
+            or health.get("environment") != str(health.get("environment")).strip()
+            or str(health.get("environment")).lower() == "production"
         ):
             raise AcceptanceFailure("runtime identity does not match authorization")
         owner_token = login(
@@ -1579,6 +1585,11 @@ def main() -> int:
             "journal_id": posted["id"],
             "receivable_account_id": accounts["receivable"]["id"],
             "serving_sha": health["version"],
+            "runtime_identity": {
+                "status": health["status"],
+                "version": health["version"],
+                "environment": health["environment"],
+            },
             "accounts_payable": {
                 "bill_id": ap_bill["id"],
                 "bill_number": ap_bill["bill_number"],

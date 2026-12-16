@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import {
+  requireAccountingAuthorization,
+  requireAuthorizedRuntimeHealth,
+  requireFixtureScope,
+  requireRenderedLocation,
+  requireServingSha,
+} from "./real-browser-workflow-contract.mjs";
+
+const SHA = "a".repeat(40);
+
+describe("real browser workflow evidence contract", () => {
+  it("requires an exact lowercase serving SHA", () => {
+    expect(requireServingSha(SHA)).toBe(SHA);
+    for (const invalid of [undefined, "", "a".repeat(39), "A".repeat(40), `${SHA}0`]) {
+      expect(() => requireServingSha(invalid)).toThrow(/exact lowercase Git SHA/);
+    }
+  });
+
+  it("requires an explicit fixture Company and Branch", () => {
+    expect(requireFixtureScope({ company_id: "company-1", branch_id: "branch-1" })).toEqual({
+      companyId: "company-1",
+      branchId: "branch-1",
+    });
+    for (const invalid of [{}, { company_id: "company-1" }, { company_id: "", branch_id: "branch-1" }]) {
+      expect(() => requireFixtureScope(invalid)).toThrow(/Company and Branch/);
+    }
+  });
+
+  it("accepts only healthy, exact-SHA, non-production runtime identity", () => {
+    const valid = { status: "healthy", version: SHA, environment: "qualification" };
+    expect(requireAuthorizedRuntimeHealth(valid, SHA, valid)).toBe(valid);
+    for (const invalid of [
+      { ...valid, status: "degraded" },
+      { ...valid, version: "b".repeat(40) },
+      { ...valid, environment: "production" },
+      { ...valid, environment: "Production" },
+      { ...valid, environment: "production " },
+      { ...valid, environment: "   " },
+      { ...valid, environment: "" },
+      { status: "healthy", version: SHA },
+    ]) {
+      expect(() => requireAuthorizedRuntimeHealth(invalid, SHA, valid)).toThrow(/authorized non-production/);
+    }
+    expect(() => requireAuthorizedRuntimeHealth(valid, SHA, { ...valid, environment: "preview" })).toThrow(/fixture receipt/);
+  });
+
+  it("binds the final rendered pathname and query to the requested scope", () => {
+    const requested = "/financial-reports?report=general-ledger&account=account-1";
+    expect(requireRenderedLocation(requested, requested, "http://127.0.0.1:18182", "GL scope")).toBe(requested);
+    expect(() => requireRenderedLocation(
+      "/financial-reports?report=general-ledger",
+      requested,
+      "http://127.0.0.1:18182",
+      "GL scope",
+    )).toThrow(/account=account-1/);
+  });
+
+  it("binds accounting authorization to the runtime and fixture tenant", () => {
+    const health = { status: "healthy", version: SHA, environment: "preview" };
+    const receipt = { company_id: "company-1", branch_id: "branch-1", serving_sha: SHA };
+    const authorization = {
+      environment: "isolated_synthetic",
+      allow_financial_fixture_mutation: true,
+      expected_serving_sha: SHA,
+      expected_runtime_environment: "preview",
+      company_id: "company-1",
+      branch_id: "branch-1",
+    };
+    expect(requireAccountingAuthorization(authorization, receipt, health, SHA)).toBe(true);
+    for (const invalid of [
+      { ...authorization, environment: "production" },
+      { ...authorization, allow_financial_fixture_mutation: false },
+      { ...authorization, expected_serving_sha: "b".repeat(40) },
+      { ...authorization, expected_runtime_environment: "production" },
+      { ...authorization, company_id: "company-2" },
+      { ...authorization, branch_id: "branch-2" },
+    ]) {
+      expect(() => requireAccountingAuthorization(invalid, receipt, health, SHA)).toThrow(/do not match/);
+    }
+    expect(() => requireAccountingAuthorization(authorization, { ...receipt, serving_sha: "b".repeat(40) }, health, SHA)).toThrow(/do not match/);
+    expect(() => requireAccountingAuthorization(
+      { ...authorization, company_id: undefined },
+      { ...receipt, company_id: undefined },
+      health,
+      SHA,
+    )).toThrow(/do not match/);
+    expect(() => requireAccountingAuthorization(
+      { ...authorization, branch_id: "" },
+      { ...receipt, branch_id: "" },
+      health,
+      SHA,
+    )).toThrow(/do not match/);
+  });
+});

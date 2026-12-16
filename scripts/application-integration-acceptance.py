@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import secrets
 import sys
 import urllib.error
@@ -28,6 +29,26 @@ class AcceptanceFailure(RuntimeError):
 
 
 ACCEPTANCE_REQUEST_TIMEOUT_SECONDS = 60
+FULL_GIT_SHA = re.compile(r"^[0-9a-f]{40}$")
+
+
+def require_runtime_identity(value: object) -> dict[str, str]:
+    if not isinstance(value, dict):
+        raise AcceptanceFailure("runtime identity is unavailable")
+    status = value.get("status")
+    version = value.get("version")
+    environment = value.get("environment")
+    if (
+        status != "healthy"
+        or not isinstance(version, str)
+        or FULL_GIT_SHA.fullmatch(version) is None
+        or not isinstance(environment, str)
+        or not environment.strip()
+        or environment != environment.strip()
+        or environment.lower() == "production"
+    ):
+        raise AcceptanceFailure("runtime identity is not authorized for isolated acceptance")
+    return {"status": status, "version": version, "environment": environment}
 
 
 def read_json(path: Path) -> dict[str, object]:
@@ -2764,6 +2785,8 @@ def initial_flow(
     technician_credential_path: Path | None = None,
     require_golden_pass: bool = False,
 ) -> None:
+    _, runtime_health = request(base_url, "GET", "/backend-health", expected={200})
+    runtime_identity = require_runtime_identity(runtime_health)
     defer_golden_accounting = (
         accounting_source_posting
         and golden_workflow
@@ -3245,6 +3268,7 @@ def initial_flow(
 
     receipt = {
         "contract": "twelvehats.application-integration-acceptance/v1",
+        "runtime_identity": runtime_identity,
         "company_id": company_id,
         "branch_id": branch_id,
         "customer_id": customer_id,
@@ -3300,6 +3324,9 @@ def initial_flow(
 
 def readback(base_url: str, credentials: dict[str, object], receipt_path: Path) -> None:
     receipt = read_json(receipt_path)
+    _, runtime_health = request(base_url, "GET", "/backend-health", expected={200})
+    if require_runtime_identity(runtime_health) != receipt.get("runtime_identity"):
+        raise AcceptanceFailure("readback runtime identity does not match the fixture receipt")
     owner = login(base_url, str(credentials["email"]), str(credentials["password"]))
     token = str(owner["access_token"])
     company_id = str(receipt["company_id"])

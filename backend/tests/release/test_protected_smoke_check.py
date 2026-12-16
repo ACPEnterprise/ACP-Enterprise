@@ -84,6 +84,7 @@ def test_assembled_acceptance_preserves_explicit_candidate_binding() -> None:
 
     assert 'QUALIFICATION_CANDIDATE="${OM2B_SERVING_SHA:-$(git -C "$ROOT_DIR" rev-parse HEAD)}"' in source
     assert 'OM2B_SERVING_SHA="$QUALIFICATION_CANDIDATE"' in source
+    assert '"ACCEPTANCE_APP_VERSION=$QUALIFICATION_CANDIDATE"' in source
     assert '--candidate "$QUALIFICATION_CANDIDATE"' in source
     assert 'OM2B_SERVING_SHA="$(git -C "$ROOT_DIR" rev-parse HEAD)"' not in source
 
