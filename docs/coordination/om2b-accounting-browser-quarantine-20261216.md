@@ -5,8 +5,8 @@
 - path:
   `/Users/michaelfouse/Development/ACP-Enterprise-OM2B-Application-20261125/.om2b-moab-accounting-01`
 - branch: `work/om2b-moab-accounting-operational-acceptance-01`
-- local HEAD: `27b972928cbd73c725656b06b6c86a1b94ab1f08`
-- parent: `0efa551cec0fc60c9efceafc0c8879f449ded716`
+- local HEAD: `e4790f8c68c5b6a27c55c99c71938acf642fcff8`
+- parent: `42a6e157b9333ad7e6aa5becf85a1df00b637f6e`
 - independently observed remote head at 2026-12-16 15:06 UTC:
   `42a6e157b9333ad7e6aa5becf85a1df00b637f6e` (contains `27b97292`)
 - reviewed base: `41543ce4131cd018fe720be230bfac38e78eeb98`
@@ -57,12 +57,23 @@ generated correctly, but remounting that URL retains only Account-1; Branch
 resets to Company-wide and dates reset to year-to-date. Period and Branch state
 must round-trip through the URL before browser navigation acceptance can pass.
 
-An unpublished working delta with digest prefix `9a53b398` subsequently passed
-reviewer remount, clear-filter and Back/Forward probes; four focused jsdom suites
-reported 29 passes. This closes the synthetic working-copy defect only. The
-change remains quarantined until it is committed on the exact required-baseline
-successor and independently reproduced by full SHA, followed by authenticated
-rendered-browser acceptance.
+The correction is now committed at exact SHA
+`e4790f8c68c5b6a27c55c99c71938acf642fcff8`. Independent remount,
+clear-filter, Back/Forward and explicit sign-out/relogin probes pass within 30
+focused jsdom tests. The migration subtree is unchanged at 228 revisions with one
+head. This closes the synthetic navigation defect only; the commit remains
+quarantined from integration until required-baseline compatibility and
+authenticated rendered-browser acceptance pass.
+
+## Banking currency-integrity hold
+
+An independent Banking Route preview selected a EUR account but rendered the
+Statement balance as `$1,125.00`. `ReconciliationResult` currently formats the
+ending balance with the default USD currency. The required successor must render
+statement, ledger, difference, opening and ending amounts using the selected
+Account's currency, reject inconsistent statement/account currency, and prevent
+cross-currency consolidation in cash position or cash-flow forecasting unless an
+explicit governed FX source and conversion timestamp exist.
 
 ## Financial report integrity hold
 
