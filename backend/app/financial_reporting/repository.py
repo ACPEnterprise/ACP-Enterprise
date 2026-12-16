@@ -14,6 +14,7 @@ from app.accounting.models import (
     JournalLine,
     PostingSource,
 )
+from app.financial_reporting.errors import ReportingIntegrityError
 from app.platform.company.models import Company
 
 
@@ -77,6 +78,20 @@ class LedgerLineFact:
     correlation_id: UUID | None
     reversal_of_id: UUID | None
     journal_version: int
+
+
+def posting_source_matches_journal(
+    posting_source: PostingSource, journal: Journal
+) -> bool:
+    return (
+        posting_source.company_id == journal.company_id
+        and posting_source.journal_id == journal.id
+        and posting_source.source_system == journal.source_system
+        and posting_source.source_type == journal.source_type
+        and posting_source.source_identity == journal.source_identity
+        and posting_source.source_digest == journal.source_digest
+        and posting_source.posting_rule_version == journal.posting_rule_version
+    )
 
 
 class FinancialReportingRepository:
@@ -171,52 +186,58 @@ class FinancialReportingRepository:
         if branch_id is not None:
             query = query.where(JournalLine.branch_id == branch_id)
         rows = await session.execute(query)
-        return tuple(
-            LedgerLineFact(
-                line_id=line.id,
-                journal_id=journal.id,
-                ordinal=line.ordinal,
-                company_id=line.company_id,
-                branch_id=line.branch_id,
-                account_id=account.id,
-                account_code=account.code,
-                account_name=account.name,
-                classification=account.classification,
-                normal_balance=account.normal_balance,
-                account_status=account.status,
-                account_effective_from=account.effective_from,
-                account_effective_to=account.effective_to,
-                period_id=period.id,
-                period_name=period.name,
-                period_start_date=period.start_date,
-                period_end_date=period.end_date,
-                period_status=period.status,
-                journal_type=journal.journal_type,
-                journal_status=journal.status,
-                effective_date=journal.effective_date,
-                currency=journal.currency,
-                journal_description=journal.description,
-                line_description=line.description,
-                debit=Decimal(line.debit),
-                credit=Decimal(line.credit),
-                journal_total_debits=Decimal(journal.total_debits),
-                journal_total_credits=Decimal(journal.total_credits),
-                prepared_by_user_id=journal.prepared_by_user_id,
-                approved_by_user_id=journal.approved_by_user_id,
-                posted_at=journal.posted_at,
-                source_system=journal.source_system,
-                source_type=journal.source_type,
-                source_identity=journal.source_identity,
-                source_digest=journal.source_digest,
-                posting_rule_version=journal.posting_rule_version,
-                correlation_id=posting_source.correlation_id
-                if posting_source is not None
-                else None,
-                reversal_of_id=journal.reversal_of_id,
-                journal_version=journal.version,
+        facts: list[LedgerLineFact] = []
+        for line, journal, account, period, posting_source in rows:
+            if posting_source is not None and not posting_source_matches_journal(
+                posting_source, journal
+            ):
+                raise ReportingIntegrityError("posting_source_journal_mismatch")
+            facts.append(
+                LedgerLineFact(
+                    line_id=line.id,
+                    journal_id=journal.id,
+                    ordinal=line.ordinal,
+                    company_id=line.company_id,
+                    branch_id=line.branch_id,
+                    account_id=account.id,
+                    account_code=account.code,
+                    account_name=account.name,
+                    classification=account.classification,
+                    normal_balance=account.normal_balance,
+                    account_status=account.status,
+                    account_effective_from=account.effective_from,
+                    account_effective_to=account.effective_to,
+                    period_id=period.id,
+                    period_name=period.name,
+                    period_start_date=period.start_date,
+                    period_end_date=period.end_date,
+                    period_status=period.status,
+                    journal_type=journal.journal_type,
+                    journal_status=journal.status,
+                    effective_date=journal.effective_date,
+                    currency=journal.currency,
+                    journal_description=journal.description,
+                    line_description=line.description,
+                    debit=Decimal(line.debit),
+                    credit=Decimal(line.credit),
+                    journal_total_debits=Decimal(journal.total_debits),
+                    journal_total_credits=Decimal(journal.total_credits),
+                    prepared_by_user_id=journal.prepared_by_user_id,
+                    approved_by_user_id=journal.approved_by_user_id,
+                    posted_at=journal.posted_at,
+                    source_system=journal.source_system,
+                    source_type=journal.source_type,
+                    source_identity=journal.source_identity,
+                    source_digest=journal.source_digest,
+                    posting_rule_version=journal.posting_rule_version,
+                    correlation_id=posting_source.correlation_id
+                    if posting_source is not None
+                    else None,
+                    reversal_of_id=journal.reversal_of_id,
+                    journal_version=journal.version,
+                )
             )
-            for line, journal, account, period, posting_source in rows
-        )
+        return tuple(facts)
 
 
 financial_reporting_repository = FinancialReportingRepository()
