@@ -159,7 +159,7 @@ try {
         name: "banking",
         path: "/accounting/banking",
         viewport: { width: 1440, height: 1000 },
-        expected: ["Banking", "No bank account has been connected"],
+        expected: ["Banking", "Import statements", "Reconciliation", receipt.banking.account_name],
       },
       {
         name: "inventory",

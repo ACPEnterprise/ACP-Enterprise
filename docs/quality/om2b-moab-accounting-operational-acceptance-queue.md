@@ -25,7 +25,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 2 | Native GL and financial statements | Authenticated API workflow posts a synthetic journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance | Rendered browser qualification and independent reviewer reproduction | IN PROGRESS |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | READY |
 | 4 | Accounts payable | Authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, and aging with zero money movement; operator UI now exposes the bill queue and governed create/submit/approve workflow | Rendered browser receipt, credit workflow, and disbursement preview with no money movement | IN PROGRESS |
-| 5 | Banking synchronization and reconciliation | Import, matching, separation-of-duties, cash-flow, and immutable-history contracts exist | Rendered disconnected/import state, deterministic matching, exception review, prepare/submit/distinct close, replay readback, and zero-difference control | READY |
+| 5 | Banking synchronization and reconciliation | Repeatable authenticated offline acceptance proves governed cash posting, statement preview/confirm, singular replay, transaction readback, zero-difference preparation, preparer submission, distinct reviewer close, and immutable history with no provider mutation or money movement | Rendered browser receipt and independent reviewer reproduction | IN PROGRESS |
 | 6 | Inventory valuation | Inventory ledger, receiving, adjustments, counts, and valuation operations exist | Rendered receipts/issues/counts and independently recomputed quantity and value controls tie to accounting preview | READY |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
@@ -66,6 +66,11 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   supports vendor and mapping setup, source-backed draft entry, submission,
   distinct approval, and aging. Repeatable synthetic acceptance proves replay
   and contradiction controls and records zero disbursements.
+- Offline Banking acceptance uses only a disposable statement fixture. It ties
+  a posted cash journal to a mapped bank account, proves safe import replay,
+  closes at zero difference under a distinct reviewer, and reads the closed
+  reconciliation from immutable history. Provider calls and money movement are
+  explicitly zero.
 
 ## Coordination seams
 
