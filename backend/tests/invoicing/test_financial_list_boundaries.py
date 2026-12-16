@@ -20,7 +20,13 @@ app.include_router(accounts_payable_router)
 
 def test_invoice_and_ap_lists_publish_bounded_pagination_contracts() -> None:
     document = app.openapi()
-    for path in ("/api/v1/invoices", "/api/v1/accounts-payable/aging"):
+    for path in (
+        "/api/v1/invoices",
+        "/api/v1/accounts-payable/vendors",
+        "/api/v1/accounts-payable/account-mappings",
+        "/api/v1/accounts-payable/bills",
+        "/api/v1/accounts-payable/aging",
+    ):
         operation = document["paths"][path]["get"]
         parameters = {item["name"]: item for item in operation["parameters"]}
         assert parameters["limit"]["schema"]["default"] == 100
@@ -61,6 +67,13 @@ async def test_financial_services_reject_unbounded_internal_requests() -> None:
             date(2026, 8, 30),
             frozenset({uuid4()}),
             limit=201,
+        )
+    with pytest.raises(APValidation, match="page is invalid"):
+        await AccountsPayableService().list_bills(
+            object(),  # type: ignore[arg-type]
+            uuid4(),
+            frozenset({uuid4()}),
+            offset=-1,
         )
 
 

@@ -15,6 +15,7 @@ from app.accounts_payable.contracts import (
 from app.accounts_payable.errors import AccountsPayableError, APConflict, APNotFound
 from app.accounts_payable.schemas import (
     AccountMappingInput,
+    AccountMappingItem,
     AgingItem,
     BillCreate,
     BillItem,
@@ -118,6 +119,21 @@ async def create_vendor(
         raise _error(exc) from exc
 
 
+@router.get("/vendors", response_model=list[VendorItem])
+async def list_vendors(
+    context: Read,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[VendorItem]:
+    return [
+        VendorItem.model_validate(row)
+        for row in await accounts_payable_service.list_vendors(
+            session, context.company.id, limit=limit, offset=offset
+        )
+    ]
+
+
 @router.post(
     "/vendors/{vendor_id}/source-mappings", status_code=status.HTTP_201_CREATED
 )
@@ -168,6 +184,21 @@ async def create_account_mapping(
         raise _error(exc) from exc
 
 
+@router.get("/account-mappings", response_model=list[AccountMappingItem])
+async def list_account_mappings(
+    context: Read,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[AccountMappingItem]:
+    return [
+        AccountMappingItem.model_validate(row)
+        for row in await accounts_payable_service.list_account_mappings(
+            session, context.company.id, limit=limit, offset=offset
+        )
+    ]
+
+
 @router.post("/bills", response_model=BillItem, status_code=status.HTTP_201_CREATED)
 async def create_bill(
     payload: BillCreate, context: Prepare, session: Session
@@ -188,6 +219,25 @@ async def create_bill(
         )
     except AccountsPayableError as exc:
         raise _error(exc) from exc
+
+
+@router.get("/bills", response_model=list[BillItem])
+async def list_bills(
+    context: Read,
+    session: Session,
+    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> list[BillItem]:
+    return [
+        BillItem.model_validate(row)
+        for row in await accounts_payable_service.list_bills(
+            session,
+            context.company.id,
+            context.authorized_branch_ids,
+            limit=limit,
+            offset=offset,
+        )
+    ]
 
 
 @router.post("/bills/{bill_id}/submit", response_model=BillItem)

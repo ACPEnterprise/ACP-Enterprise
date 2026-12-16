@@ -61,6 +61,90 @@ def normalize_document(value: str) -> str:
 
 
 class AccountsPayableService:
+    @staticmethod
+    def _validate_page(limit: int, offset: int) -> None:
+        if not 1 <= limit <= 200 or offset < 0:
+            raise APValidation("AP page is invalid.")
+
+    async def list_vendors(
+        self,
+        session: AsyncSession,
+        company_id: UUID,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[AccountingVendor]:
+        self._validate_page(limit, offset)
+        return list(
+            (
+                await session.scalars(
+                    select(AccountingVendor)
+                    .where(AccountingVendor.company_id == company_id)
+                    .order_by(
+                        AccountingVendor.display_name,
+                        AccountingVendor.code,
+                        AccountingVendor.id,
+                    )
+                    .limit(limit)
+                    .offset(offset)
+                )
+            ).all()
+        )
+
+    async def list_account_mappings(
+        self,
+        session: AsyncSession,
+        company_id: UUID,
+        *,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[APAccountMapping]:
+        self._validate_page(limit, offset)
+        return list(
+            (
+                await session.scalars(
+                    select(APAccountMapping)
+                    .where(APAccountMapping.company_id == company_id)
+                    .order_by(
+                        APAccountMapping.mapping_key,
+                        APAccountMapping.effective_from.desc(),
+                        APAccountMapping.id,
+                    )
+                    .limit(limit)
+                    .offset(offset)
+                )
+            ).all()
+        )
+
+    async def list_bills(
+        self,
+        session: AsyncSession,
+        company_id: UUID,
+        branch_ids: frozenset[UUID],
+        *,
+        limit: int = 100,
+        offset: int = 0,
+    ) -> list[VendorBill]:
+        self._validate_page(limit, offset)
+        return list(
+            (
+                await session.scalars(
+                    select(VendorBill)
+                    .where(
+                        VendorBill.company_id == company_id,
+                        VendorBill.branch_id.in_(branch_ids),
+                    )
+                    .order_by(
+                        VendorBill.due_date,
+                        VendorBill.bill_number,
+                        VendorBill.id,
+                    )
+                    .limit(limit)
+                    .offset(offset)
+                )
+            ).all()
+        )
+
     async def create_vendor(
         self, session: AsyncSession, spec: VendorSpec
     ) -> AccountingVendor:
@@ -1233,8 +1317,7 @@ class AccountsPayableService:
         limit: int = 100,
         offset: int = 0,
     ) -> list[dict[str, object]]:
-        if not 1 <= limit <= 200 or offset < 0:
-            raise APValidation("AP aging page is invalid.")
+        self._validate_page(limit, offset)
         rows = (
             await session.scalars(
                 select(VendorBill)

@@ -30,6 +30,17 @@ class VendorItem(APSchema):
     created_at: datetime
 
 
+class AccountMappingItem(APSchema):
+    id: UUID
+    company_id: UUID
+    mapping_key: str
+    classification: str
+    account_id: UUID
+    effective_from: date
+    effective_to: date | None
+    policy_version: str
+
+
 class VendorMapInput(APSchema):
     source_system: str
     source_company_id: str

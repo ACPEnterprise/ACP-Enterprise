@@ -24,7 +24,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 1A | Journal approval separation | Approval incorrectly depended on journal-post authority and the UI reused the posting flag | Finance approval requires `COMPANY_ACCOUNTING_FINANCE_APPROVE`; posting remains independently gated by `COMPANY_ACCOUNTING_JOURNAL_POST` | COMPLETE — backend dependency and rendered-control regressions PASS |
 | 2 | Native GL and financial statements | Authenticated API workflow posts a synthetic journal under distinct authority and independently ties Trial Balance, Balance Sheet, Profit & Loss, and account-scoped General Ledger with zero variance | Rendered browser qualification and independent reviewer reproduction | IN PROGRESS |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | READY |
-| 4 | Accounts payable | AP contracts and route tests exist | Rendered vendor, bill, duplicate review, approval, aging, credit, and disbursement-preview workflows with no money movement | READY |
+| 4 | Accounts payable | Authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, and aging with zero money movement; operator UI now exposes the bill queue and governed create/submit/approve workflow | Rendered browser receipt, credit workflow, and disbursement preview with no money movement | IN PROGRESS |
 | 5 | Banking synchronization and reconciliation | Import, matching, separation-of-duties, cash-flow, and immutable-history contracts exist | Rendered disconnected/import state, deterministic matching, exception review, prepare/submit/distinct close, replay readback, and zero-difference control | READY |
 | 6 | Inventory valuation | Inventory ledger, receiving, adjustments, counts, and valuation operations exist | Rendered receipts/issues/counts and independently recomputed quantity and value controls tie to accounting preview | READY |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
@@ -61,6 +61,11 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   Laptop Master's qualified Chromium runtime with the mode-0600 synthetic
   credential and accounting receipt files; this managed host did not expose a
   Chrome debugging endpoint, so local rendered acceptance remains pending.
+- Accounts Payable publishes bounded, deterministic, Company-scoped vendor and
+  mapping readback plus Branch-scoped bill readback. The operator interface now
+  supports vendor and mapping setup, source-backed draft entry, submission,
+  distinct approval, and aging. Repeatable synthetic acceptance proves replay
+  and contradiction controls and records zero disbursements.
 
 ## Coordination seams
 
