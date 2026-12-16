@@ -178,7 +178,16 @@ _SUPPORTED_INPUT_KEYS = {
     "tax_table_source_version",
     "tax_table_effective_date",
 }
-_SUPPORTED_PROTECTED_FIELDS = {"value"}
+_SUPPORTED_PROTECTED_FIELDS = {
+    "filing_status",
+    "step_2_checked",
+    "step_3_credits",
+    "step_4a_other_income",
+    "step_4b_deductions",
+    "step_4c_extra_withholding",
+    "social_security_wages_ytd",
+    "medicare_wages_ytd",
+}
 _DEDUCTION_INPUT_KEYS = {
     "deduction_configuration",
     "deduction_tax_treatment",
