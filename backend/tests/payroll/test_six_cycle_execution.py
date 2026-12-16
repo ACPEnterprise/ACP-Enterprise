@@ -232,6 +232,7 @@ class Probe:
         if control == "authenticated_browser":
             details = {
                 "authenticated": True,
+                "authenticated_api": True,
                 "rendered": True,
                 "run_id": run_id,
                 "cycle": cycle,
@@ -553,6 +554,36 @@ def test_authenticated_browser_probe_rejects_placeholder_receipt() -> None:
             expected_control="authenticated_browser",
             expected_candidate_sha=SHA,
             run_id=uid("run-browser-placeholder"),
+            cycle=1,
+        )
+
+
+def test_authenticated_browser_probe_requires_api_readback() -> None:
+    run_id = uid("run-browser-no-api")
+    result = ControlProbeResult(
+        control="authenticated_browser",
+        run_id=run_id,
+        cycle=1,
+        result="VERIFIED",
+        evidence_digest=digest({"browser": True}),
+        serving_sha=SHA,
+        details={
+            "authenticated": True,
+            "authenticated_api": False,
+            "rendered": True,
+            "run_id": run_id,
+            "cycle": 1,
+            "serving_sha": SHA,
+            "rendered_path": "/payroll",
+            "artifact_digest": digest({"artifact": True}),
+        },
+    )
+
+    with pytest.raises(ExecutionFailure, match="authenticated rendered"):
+        result.projection(
+            expected_control="authenticated_browser",
+            expected_candidate_sha=SHA,
+            run_id=run_id,
             cycle=1,
         )
 

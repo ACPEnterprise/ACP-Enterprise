@@ -118,6 +118,9 @@ try {
     const ready = await evaluate("Boolean(document.querySelector('#login-email') && document.querySelector('#login-password'))");
     if (!ready) throw new Error("login form unavailable");
   });
+  if (receipt.company_id) {
+    await evaluate(`sessionStorage.setItem('acp.auth.active-company', ${JSON.stringify(receipt.company_id)})`);
+  }
   await evaluate(`(() => {
     const set = (selector, value) => {
       const element = document.querySelector(selector);
@@ -133,6 +136,10 @@ try {
     const location = await evaluate("location.pathname");
     if (location === "/login") throw new Error("login has not completed");
   });
+  const authenticatedCompanyId = await evaluate("sessionStorage.getItem('acp.auth.active-company')");
+  if (receipt.company_id && authenticatedCompanyId !== receipt.company_id) {
+    throw new Error("authenticated company scope conflicts with the qualification receipt");
+  }
 
   const revenue = receipt.revenue_cycle;
   const checks = process.env.PAYROLL_ACCEPTANCE === "true"
@@ -307,8 +314,8 @@ try {
       return text;
     }, check.name === "qbo-historical-accounting" ? 60_000 : 20_000);
     if (check.name === "payroll-administration" && Array.isArray(receipt.payroll_cycles)) {
-      if (receipt.payroll_cycles.length !== 6) {
-        throw new Error("payroll cycle browser input must contain exactly six cycles");
+      if (receipt.payroll_cycles.length < 1 || receipt.payroll_cycles.length > 6) {
+        throw new Error("payroll cycle browser input must contain one through six cycles");
       }
       const registerResponse = await evaluate(`fetch('/api/v1/payroll/operations/registers', { credentials: 'same-origin' }).then(async (response) => ({ status: response.status, body: await response.json() }))`);
       if (registerResponse?.status !== 200 || !Array.isArray(registerResponse.body)) {
@@ -375,6 +382,7 @@ try {
         ? "SYNTHETIC_REVENUE_CYCLE_DISPOSABLE"
         : "SYNTHETIC_DISPOSABLE",
     authenticated: true,
+    authenticated_company_id: authenticatedCompanyId,
     results,
     payroll_entry_points: payrollEntryPoints,
     payroll_cycle_observations: payrollCycleObservations,

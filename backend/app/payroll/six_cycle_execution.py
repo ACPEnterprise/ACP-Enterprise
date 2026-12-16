@@ -152,6 +152,7 @@ class ControlProbeResult:
         if self.control == "authenticated_browser":
             if (
                 details.get("authenticated") is not True
+                or details.get("authenticated_api") is not True
                 or details.get("rendered") is not True
                 or details.get("run_id") != run_id
                 or details.get("cycle") != cycle
