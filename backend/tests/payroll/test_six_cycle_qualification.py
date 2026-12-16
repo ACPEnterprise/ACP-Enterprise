@@ -118,6 +118,9 @@ def cycle(sequence: int) -> dict[str, Any]:
         },
     }
     historical_observation = {
+        "source_baseline_digest": digest({"historical-source": sequence}),
+        "native_register_digest": digest({"native-register": sequence}),
+        "source_record_count": len(employees) * sequence,
         "employees": [
             {
                 "employee_evidence_id": item["employee_evidence_id"],
@@ -427,6 +430,22 @@ def test_rejects_check_amount_or_statement_population_mismatch_when_resigned() -
     statement_stage["evidence_digest"] = digest(statement_stage["evidence"])
     resign(cycle_value)
     with pytest.raises(QualificationFailure, match="pay-statement population"):
+        qualify(payload, expected_sha=SHA)
+
+
+def test_historical_record_count_may_exceed_identities_but_not_undercount() -> None:
+    payload = evidence()
+    assert qualify(payload, expected_sha=SHA)["status"] == "PASS"
+
+    cycle_value = payload["cycles"][5]
+    stage = cycle_value["stages"]["historical_reconciliation"]
+    assert stage["evidence"]["source_record_count"] > len(
+        stage["evidence"]["employees"]
+    )
+    stage["evidence"]["source_record_count"] = 3
+    stage["evidence_digest"] = digest(stage["evidence"])
+    resign(cycle_value)
+    with pytest.raises(QualificationFailure, match="source record count is incomplete"):
         qualify(payload, expected_sha=SHA)
 
 

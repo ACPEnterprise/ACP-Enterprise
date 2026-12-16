@@ -407,6 +407,21 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         raise QualificationFailure(
             f"cycle {index} historical employee reconciliation is incomplete"
         )
+    source_record_count = historical.get("source_record_count")
+    if (
+        not isinstance(source_record_count, int)
+        or isinstance(source_record_count, bool)
+        or source_record_count < len(historical_employees)
+    ):
+        raise QualificationFailure(
+            f"cycle {index} historical source record count is incomplete"
+        )
+    for digest_field in ("source_baseline_digest", "native_register_digest"):
+        digest_value = historical.get(digest_field)
+        if not isinstance(digest_value, str) or not DIGEST_RE.fullmatch(digest_value):
+            raise QualificationFailure(
+                f"cycle {index} historical evidence digest is invalid"
+            )
     historical_ids: set[str] = set()
     for historical_row in historical_employees:
         row = _object(historical_row, "historical employee reconciliation")
