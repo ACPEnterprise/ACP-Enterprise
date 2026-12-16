@@ -190,25 +190,21 @@ async function assertTechnicianReadback(browser, state) {
     const customerSelect = page.getByRole("combobox", { name: /^Customer/ });
     await customerSelect.waitFor();
 
-    const start = new Date(Date.now() + 3 * 60 * 60 * 1000);
-    start.setUTCMinutes(Math.ceil(start.getUTCMinutes() / 30) * 30, 0, 0);
-    const end = new Date(start.getTime() + 60 * 60 * 1000);
-    const local = (value) => {
-      const parts = Object.fromEntries(
-        new Intl.DateTimeFormat("en-US", {
-          timeZone: "America/New_York",
-          year: "numeric",
-          month: "2-digit",
-          day: "2-digit",
-          hour: "2-digit",
-          minute: "2-digit",
-          hourCycle: "h23",
-        }).formatToParts(value).map((part) => [part.type, part.value]),
-      );
-      return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
-    };
-    await page.getByLabel("Arrival window starts").fill(local(start));
-    await page.getByLabel("Arrival window ends").fill(local(end));
+    // Use a deterministic next-day local window.  A relative UTC offset can
+    // land across the branch's local calendar boundary near midnight, which
+    // is a legitimate scheduling rejection rather than a useful qualification
+    // result.
+    const parts = Object.fromEntries(
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).formatToParts(new Date(Date.now() + 24 * 60 * 60 * 1000)).map((part) => [part.type, part.value]),
+    );
+    const localDate = `${parts.year}-${parts.month}-${parts.day}`;
+    await page.getByLabel("Arrival window starts").fill(`${localDate}T10:00`);
+    await page.getByLabel("Arrival window ends").fill(`${localDate}T11:00`);
     await page.getByLabel("Expected duration (minutes)").fill("60");
     await page.getByLabel("Customer-reported problem").fill(problem);
     const reviewButton = page.getByRole("button", { name: "Review booking" });
