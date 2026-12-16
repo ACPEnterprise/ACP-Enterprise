@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T21:57:11Z",
+  "generated_at": "2026-12-16T22:13:56Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "d7c90508fc897010c5460d4f2fab9949d772a0a539a2f03eb047d1fc64252677",
@@ -223,10 +223,11 @@
       "owner": "OM2_ENTERPRISE",
       "weight": "HEAVY",
       "status": "PUBLISHED_NATIVE_ACCOUNTING_SUCCESSOR_WAITING_PROTECTED_CUSTODY_AND_EXCLUSIVE_HEAVYWEIGHT_DATABASE_QUALIFICATION",
-      "candidate": "bbb5b2150398fc0c5bce56861b2e77c9ba93c2a2",
+      "candidate": "ad257363e7f1c2b804b6afcd4b6ce1c2847ef3c7",
       "published_branch": "work/om2-native-accounting-completion-20261216",
       "handoff_owner": "LAPTOP_MASTER",
       "qualification_boundary": "synthetic isolated accounting runtime; protected QBO and owner acceptance not asserted",
+      "implementation_qualification": "Published successor adds exact 20,748-to-20,702 population custody with 46 record-level bounded-only dispositions; source-backed 131-account native chart admission without balances, controls or posting; governed AP bill, credit, settlement and reversal facts; governed payment capture, refund and balanced-settlement facts; native AR-to-GL reconciliation and UI; canonical cash-flow and payroll-aware close evidence; native setup and governed exception workspaces. Focused backend and frontend suites, Ruff, MyPy, TypeScript and a single Alembic head pass. Protected package regeneration, accountant decisions, isolated PostgreSQL execution, authenticated browser evidence and independent review remain mandatory.",
       "dependencies": [
         "internal accounting decision-register corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "Laptop Master protected-host isolated recovery database",
@@ -300,7 +301,7 @@
       "owner": "OM2_ENTERPRISE",
       "weight": "LIGHT",
       "status": "PUBLISHED_UNIFIED_DECISION_AND_ADMISSION_SUCCESSOR_WAITING_ACCOUNTANT_DECISIONS_AND_PROTECTED_REPRODUCTION",
-      "candidate": "bbb5b2150398fc0c5bce56861b2e77c9ba93c2a2",
+      "candidate": "ad257363e7f1c2b804b6afcd4b6ce1c2847ef3c7",
       "published_branch": "work/om2-native-accounting-completion-20261216",
       "dependencies": [
         "internal accountant-register fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
@@ -319,7 +320,7 @@
       "owner": "OM2B",
       "weight": "LIGHT",
       "status": "PUBLISHED_IMMUTABLE_STATEMENT_PROVENANCE_SUCCESSOR_WAITING_AUTHENTICATED_REVIEW_AND_ACCOUNTING_BASELINE",
-      "candidate": "bbb5b2150398fc0c5bce56861b2e77c9ba93c2a2",
+      "candidate": "ad257363e7f1c2b804b6afcd4b6ce1c2847ef3c7",
       "dependencies": [
         "internal bank currency and stable-identity corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "accounting reconciliation baseline and approved synthetic or sanitized statements"
