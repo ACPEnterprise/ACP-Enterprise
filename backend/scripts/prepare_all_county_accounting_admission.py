@@ -12,7 +12,6 @@ from decimal import Decimal
 from pathlib import Path
 
 from app.qbo_source.accounting_admission_package import (
-    EXPECTED_ARCHIVE_RECORDS,
     build_accountant_register,
     build_family_admission_plan,
     validate_population_reconciliation,
@@ -21,8 +20,10 @@ from app.qbo_source.bounded_evidence import (
     latest_bounded_evidence,
     load_bounded_envelopes,
 )
-
-EXPECTED_RECORDS = 20_748
+from app.qbo_source.population_authority import (
+    assert_population_scope,
+    load_population_authority,
+)
 
 
 def _read(path: Path) -> Mapping[str, object]:
@@ -90,14 +91,20 @@ def build_package(
     output_dir: Path,
     expected_manifest_sha256: str,
     expected_company_id: str,
+    population_authority_path: Path,
+    expected_population_authority_digest: str,
 ) -> dict[str, object]:
+    population_authority = load_population_authority(
+        population_authority_path,
+        expected_digest=expected_population_authority_digest,
+    )
     packet = latest_bounded_evidence(evidence_root)
     if packet is None:
         raise ValueError("corrected bounded QBO evidence is unavailable")
     if packet.manifest_sha256 != expected_manifest_sha256:
         raise ValueError("corrected QBO manifest digest mismatch")
     envelopes = load_bounded_envelopes(packet)
-    if len(envelopes) != EXPECTED_RECORDS:
+    if len(envelopes) != population_authority.counts.bounded:
         raise ValueError("corrected QBO record count mismatch")
 
     snapshot = _mapping(packet.manifest.get("snapshot"), "bounded snapshot identity")
@@ -116,6 +123,15 @@ def build_package(
         )
     ):
         raise ValueError("QBO population scope is incomplete")
+    assert_population_scope(
+        population_authority,
+        company_id=expected_company_id,
+        realm_id=realm_id,
+        source_run_id=source_run_id,
+        accounting_date_cutoff=accounting_date_cutoff,
+        source_manifest_sha256=packet.manifest_sha256,
+        bounded_snapshot_sha256=bounded_snapshot_sha256,
+    )
 
     population_path = archive_root / "population-reconciliation.json"
     population = _read(population_path)
@@ -131,6 +147,8 @@ def build_package(
         accounting_date_cutoff=accounting_date_cutoff,
         source_manifest_sha256=packet.manifest_sha256,
         bounded_snapshot_sha256=bounded_snapshot_sha256,
+        expected_archive_records=population_authority.counts.archive,
+        expected_bounded_records=population_authority.counts.bounded,
     )
 
     reconciliation_register_path = archive_root / "reconciliation-register.json"
@@ -147,7 +165,7 @@ def build_package(
             "realm_id": realm_id,
             "accounting_date_cutoff": accounting_date_cutoff,
             "source_run_id": source_run_id,
-            "archive_record_count": EXPECTED_ARCHIVE_RECORDS,
+            "archive_record_count": population_authority.counts.archive,
             "population_reconciliation_sha256": population_sha256,
             "reconciliation_register_sha256": reconciliation_register_sha256,
         }.items()
@@ -180,6 +198,7 @@ def build_package(
         provider_unapplied_amount=_decimal(
             unapplied.get("provider_unapplied_amount"), "provider unapplied amount"
         ),
+        authority=population_authority,
     )
     plan = build_family_admission_plan(envelopes)
     family_plan_digest = str(plan.pop("plan_digest"))
@@ -195,6 +214,8 @@ def build_package(
             "population_reconciliation_sha256": population_sha256,
             "archive_custody_manifest_sha256": custody_sha256,
             "accountant_register_digest": decision_register["register_digest"],
+            "population_authority_version": population_authority.population_version,
+            "population_authority_digest": population_authority.authority_digest,
             "execution": {
                 "application_endpoint": (
                     "POST /api/v1/accounting/source-evidence/qbo/native-application"
@@ -235,6 +256,10 @@ def build_package(
     package_archive_controls_sha = _write_idempotent(
         output_dir / "archive-controls.json", archive_controls
     )
+    population_authority_value = _read(population_authority_path)
+    package_population_authority_sha = _write_idempotent(
+        output_dir / "population-authority.json", population_authority_value
+    )
     if package_population_sha != population_sha256 or package_custody_sha != custody_sha256:
         raise ValueError("QBO custody artifact canonical encoding mismatch")
     if (
@@ -257,6 +282,9 @@ def build_package(
         "archive_controls_sha256": plan["archive_controls_sha256"],
         "population_reconciliation_sha256": package_population_sha,
         "archive_custody_manifest_sha256": package_custody_sha,
+        "population_authority_version": population_authority.population_version,
+        "population_authority_digest": population_authority.authority_digest,
+        "population_authority_sha256": package_population_authority_sha,
         "company_id": expected_company_id,
         "accountant_decisions_required": decision_register["decision_count"],
         "external_mutation": False,
@@ -275,6 +303,8 @@ def main() -> None:
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--expected-manifest-sha256", required=True)
     parser.add_argument("--expected-company-id", required=True)
+    parser.add_argument("--population-authority", type=Path, required=True)
+    parser.add_argument("--expected-population-authority-digest", required=True)
     args = parser.parse_args()
     print(
         json.dumps(
@@ -284,6 +314,10 @@ def main() -> None:
                 output_dir=args.output_dir,
                 expected_manifest_sha256=args.expected_manifest_sha256,
                 expected_company_id=args.expected_company_id,
+                population_authority_path=args.population_authority,
+                expected_population_authority_digest=(
+                    args.expected_population_authority_digest
+                ),
             ),
             sort_keys=True,
             separators=(",", ":"),

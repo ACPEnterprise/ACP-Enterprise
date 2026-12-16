@@ -186,6 +186,22 @@ def test_loads_only_the_exact_digest_linked_package(tmp_path: Path) -> None:
     assert authority.source_record_count == 1
 
 
+def test_runtime_never_falls_back_to_hardcoded_population_counts(
+    tmp_path: Path,
+) -> None:
+    expected = _package(tmp_path)
+
+    with pytest.raises(
+        QboAdmissionAuthorityError, match="population_authority_artifact_required"
+    ):
+        load_qbo_admission_authority(
+            tmp_path,
+            expected_receipt_sha256=expected["receipt"],
+            expected_source_manifest_sha256=expected["manifest"],
+            expected_bounded_snapshot_sha256=expected["bounded_snapshot"],
+        )
+
+
 @pytest.mark.parametrize("field", ["manifest", "bounded_snapshot", "receipt"])
 def test_rejects_a_different_runtime_authority(tmp_path: Path, field: str) -> None:
     expected = _package(tmp_path)

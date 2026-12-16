@@ -9,6 +9,13 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from .population_authority import (
+    QboPopulationAuthority,
+    QboPopulationAuthorityError,
+    assert_population_scope,
+    load_population_authority,
+)
+
 
 class QboAdmissionAuthorityError(ValueError):
     pass
@@ -32,6 +39,9 @@ class QboAdmissionAuthority:
     family_authorities: tuple[QboFamilyAuthority, ...]
     chart_currency: str | None
     accounting_basis: str
+    population_authority_version: str
+    population_authority_digest: str
+    population_authority_sha256: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,8 +288,8 @@ def load_qbo_admission_authority(
     expected_receipt_sha256: str,
     expected_source_manifest_sha256: str,
     expected_bounded_snapshot_sha256: str,
-    expected_source_record_count: int = 20_748,
-    expected_archive_record_count: int = 20_702,
+    expected_source_record_count: int | None = None,
+    expected_archive_record_count: int | None = None,
 ) -> QboAdmissionAuthority:
     """Validate the complete package before any application-ledger mutation."""
 
@@ -309,6 +319,34 @@ def load_qbo_admission_authority(
     archive_controls, archive_controls_sha = _read_object(
         root / "archive-controls.json"
     )
+    population_authority: QboPopulationAuthority | None = None
+    population_authority_sha = "0" * 64
+    authority_path = root / "population-authority.json"
+    if authority_path.exists():
+        population_authority_sha = _sha256(authority_path.read_bytes())
+        try:
+            population_authority = load_population_authority(
+                authority_path,
+                expected_digest=_hex_digest(
+                    receipt.get("population_authority_digest"),
+                    "population_authority_digest",
+                ),
+            )
+        except QboPopulationAuthorityError as error:
+            raise QboAdmissionAuthorityError(str(error)) from error
+        if receipt.get("population_authority_sha256") != population_authority_sha:
+            raise QboAdmissionAuthorityError("population_authority_sha256_mismatch")
+        if (
+            receipt.get("population_authority_version")
+            != population_authority.population_version
+        ):
+            raise QboAdmissionAuthorityError("population_authority_version_mismatch")
+        expected_source_record_count = population_authority.counts.bounded
+        expected_archive_record_count = population_authority.counts.archive
+    elif expected_source_record_count is None or expected_archive_record_count is None:
+        # Runtime admission never guesses which source population is authorized.
+        # Explicit counts remain accepted only for isolated legacy package tests.
+        raise QboAdmissionAuthorityError("population_authority_artifact_required")
     if receipt_sha != expected_receipt_sha256:
         raise QboAdmissionAuthorityError("package_receipt_sha256_mismatch")
     if receipt.get("contract") != "all-county-accounting-admission-package-receipt/v1":
@@ -329,6 +367,25 @@ def load_qbo_admission_authority(
     population_scope = population.get("scope")
     if not isinstance(population_scope, Mapping):
         raise QboAdmissionAuthorityError("population_scope_invalid")
+    if population_authority is not None:
+        try:
+            assert_population_scope(
+                population_authority,
+                company_id=population_scope.get("company_id"),
+                realm_id=population_scope.get("realm_id"),
+                source_run_id=population_scope.get("source_run_id"),
+                accounting_date_cutoff=population_scope.get(
+                    "accounting_date_cutoff"
+                ),
+                source_manifest_sha256=population_scope.get(
+                    "source_manifest_sha256"
+                ),
+                bounded_snapshot_sha256=population_scope.get(
+                    "bounded_snapshot_sha256"
+                ),
+            )
+        except QboPopulationAuthorityError as error:
+            raise QboAdmissionAuthorityError(str(error)) from error
     _verify_custody(
         custody,
         population_sha256=population_sha,
@@ -355,6 +412,24 @@ def load_qbo_admission_authority(
         raise QboAdmissionAuthorityError("archive_controls_scope_mismatch")
     if not isinstance(source_register.get("discrepancies"), list):
         raise QboAdmissionAuthorityError("reconciliation_register_content_invalid")
+    if population_authority is not None:
+        controls = population_authority.controls
+        d002 = archive_controls.get("D-002")
+        d003 = archive_controls.get("D-003")
+        if not isinstance(d002, Mapping) or not isinstance(d003, Mapping):
+            raise QboAdmissionAuthorityError("archive_financial_controls_missing")
+        if any(
+            str(observed) != format(expected, "f")
+            for observed, expected in (
+                (d002.get("invoice_open_balance"), controls.invoice_open_balance),
+                (
+                    d002.get("balance_sheet_accounts_receivable"),
+                    controls.balance_sheet_accounts_receivable,
+                ),
+                (d003.get("provider_unapplied_amount"), controls.provider_unapplied_amount),
+            )
+        ):
+            raise QboAdmissionAuthorityError("archive_financial_controls_mismatch")
     exact: dict[str, object] = {
         "source_manifest_sha256": expected_source_manifest_sha256,
         "bounded_snapshot_sha256": expected_bounded_snapshot_sha256,
@@ -368,6 +443,15 @@ def load_qbo_admission_authority(
         "population_reconciliation_sha256": population_sha,
         "archive_custody_manifest_sha256": custody_sha,
     }
+    if population_authority is not None:
+        exact.update(
+            {
+                "population_authority_digest": (
+                    population_authority.authority_digest
+                ),
+                "population_authority_sha256": population_authority_sha,
+            }
+        )
     for field, expected in exact.items():
         if field.endswith(("sha256", "digest")):
             expected = _hex_digest(expected, field)
@@ -379,6 +463,7 @@ def load_qbo_admission_authority(
             "archive_controls_sha256",
             "population_reconciliation_sha256",
             "archive_custody_manifest_sha256",
+            "population_authority_digest",
         }:
             raise QboAdmissionAuthorityError(f"plan_{field}_mismatch")
         if receipt.get(field) != expected:
@@ -421,4 +506,15 @@ def load_qbo_admission_authority(
             else None
         ),
         accounting_basis=str(plan.get("accounting_basis", "accrual")),
+        population_authority_version=(
+            population_authority.population_version
+            if population_authority is not None
+            else "legacy-explicit-test/v1"
+        ),
+        population_authority_digest=(
+            population_authority.authority_digest
+            if population_authority is not None
+            else "0" * 64
+        ),
+        population_authority_sha256=population_authority_sha,
     )

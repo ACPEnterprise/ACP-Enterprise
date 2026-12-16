@@ -11,6 +11,11 @@ from app.qbo_source.accounting_admission_package import (
     validate_population_reconciliation,
 )
 from app.qbo_source.contracts import QboSourceEnvelope, SnapshotIdentity
+from app.qbo_source.population_authority import (
+    QboPopulationAuthority,
+    QboPopulationControls,
+    QboPopulationCounts,
+)
 
 SNAPSHOT = SnapshotIdentity(
     snapshot_id="all-county-corrected",
@@ -21,6 +26,35 @@ SNAPSHOT = SnapshotIdentity(
     started_at=datetime(2026, 11, 19, tzinfo=timezone.utc),
     api_minor_version=75,
 )
+
+
+def _authority(
+    *, unlinked_count: int = 73, unlinked_total: str = "85414.91"
+) -> QboPopulationAuthority:
+    return QboPopulationAuthority(
+        authority_id="synthetic-qbo-population",
+        version=1,
+        company_id="company-1",
+        realm_id="all-county",
+        source_run_id="run-1",
+        accounting_date_cutoff="2026-11-19",
+        currency="USD",
+        accounting_basis="accrual",
+        source_manifest_sha256="a" * 64,
+        bounded_snapshot_sha256="b" * 64,
+        counts=QboPopulationCounts(archive=1, bounded=2, bounded_only=1),
+        controls=QboPopulationControls(
+            invoice_open_balance=Decimal("500584.34"),
+            balance_sheet_accounts_receivable=Decimal("399782.43"),
+            ar_bridge=Decimal("100801.91"),
+            provider_unapplied_amount=Decimal("87544.91"),
+            unlinked_payment_count=unlinked_count,
+            unlinked_payment_total=Decimal(unlinked_total),
+        ),
+        approved_by="synthetic-reviewer",
+        approved_at="2026-12-16T00:00:00Z",
+        authority_digest="c" * 64,
+    )
 
 
 def _payment(
@@ -230,6 +264,7 @@ def test_register_contains_every_unlinked_payment_and_preserves_hold() -> None:
         invoice_open_balance=Decimal("500584.34"),
         balance_sheet_ar=Decimal("399782.43"),
         provider_unapplied_amount=Decimal("87544.91"),
+        authority=_authority(),
     )
 
     assert register["decision_count"] == 74
@@ -247,6 +282,7 @@ def test_register_fails_closed_when_payment_population_changes() -> None:
             invoice_open_balance=Decimal("500584.34"),
             balance_sheet_ar=Decimal("399782.43"),
             provider_unapplied_amount=Decimal("87544.91"),
+            authority=_authority(),
         )
 
 
@@ -271,8 +307,7 @@ def test_register_rejects_nonfinite_or_ambiguous_archive_controls(
         build_accountant_register(
             [],
             **values,
-            expected_unlinked_count=0,
-            expected_unlinked_total=Decimal("0.00"),
+            authority=_authority(unlinked_count=0, unlinked_total="0.00"),
         )
 
 
@@ -283,8 +318,7 @@ def test_register_rejects_equally_shifted_ar_controls() -> None:
             invoice_open_balance=Decimal("500585.34"),
             balance_sheet_ar=Decimal("399783.43"),
             provider_unapplied_amount=Decimal("87544.91"),
-            expected_unlinked_count=0,
-            expected_unlinked_total=Decimal("0.00"),
+            authority=_authority(unlinked_count=0, unlinked_total="0.00"),
         )
 
 
@@ -326,6 +360,7 @@ def test_register_rejects_duplicate_payment_provider_identity() -> None:
             invoice_open_balance=Decimal("500584.34"),
             balance_sheet_ar=Decimal("399782.43"),
             provider_unapplied_amount=Decimal("87544.91"),
+            authority=_authority(),
         )
 
 
@@ -436,6 +471,7 @@ def test_register_binds_payment_date_fallback_for_all_73_rows() -> None:
         invoice_open_balance=Decimal("500584.34"),
         balance_sheet_ar=Decimal("399782.43"),
         provider_unapplied_amount=Decimal("87544.91"),
+        authority=_authority(),
     )
     assert {row["transaction_date_field"] for row in register["payment_decisions"]} == {
         "PaymentDate"

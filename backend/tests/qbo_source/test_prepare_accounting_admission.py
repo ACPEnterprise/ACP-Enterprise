@@ -10,6 +10,8 @@ from backend.scripts import (
 )
 
 MANIFEST_SHA = "a" * 64
+EXPECTED_RECORDS = 20_748
+EXPECTED_ARCHIVE_RECORDS = 20_702
 
 
 def _configure_sources(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -28,7 +30,7 @@ def _configure_sources(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         admission,
         "load_bounded_envelopes",
-        lambda _: (None,) * admission.EXPECTED_RECORDS,
+        lambda _: (None,) * EXPECTED_RECORDS,
     )
     monkeypatch.setattr(
         admission,
@@ -69,7 +71,7 @@ def _write_register(path: Path, discrepancies: list[object]) -> None:
         "realm_id": "realm-1",
         "accounting_date_cutoff": "2026-11-19",
         "source_run_id": "run-1",
-        "archive_record_count": admission.EXPECTED_ARCHIVE_RECORDS,
+        "archive_record_count": EXPECTED_ARCHIVE_RECORDS,
         "population_reconciliation_sha256": population_sha,
         "reconciliation_register_sha256": register_sha,
     }
@@ -81,6 +83,50 @@ def _write_register(path: Path, discrepancies: list[object]) -> None:
 def _output(path: Path) -> Path:
     path.mkdir(mode=0o700)
     return path
+
+
+def _authority(path: Path) -> tuple[Path, str]:
+    value: dict[str, object] = {
+        "contract": "twelvehats.qbo-population-authority.v1",
+        "state": "APPROVED",
+        "authority_id": "all-county-qbo-population",
+        "version": 1,
+        "scope": {
+            "company_id": "company-1",
+            "realm_id": "realm-1",
+            "source_run_id": "run-1",
+            "accounting_date_cutoff": "2026-11-19",
+            "currency": "USD",
+            "accounting_basis": "accrual",
+        },
+        "source_authorities": {
+            "source_manifest_sha256": MANIFEST_SHA,
+            "bounded_snapshot_sha256": "b" * 64,
+        },
+        "populations": {
+            "archive": EXPECTED_ARCHIVE_RECORDS,
+            "bounded": EXPECTED_RECORDS,
+            "bounded_only": EXPECTED_RECORDS - EXPECTED_ARCHIVE_RECORDS,
+        },
+        "financial_controls": {
+            "invoice_open_balance": "500584.34",
+            "balance_sheet_accounts_receivable": "399782.43",
+            "ar_bridge": "100801.91",
+            "provider_unapplied_amount": "87544.91",
+            "unlinked_payment_count": 73,
+            "unlinked_payment_total": "85414.91",
+        },
+        "approval": {
+            "approved_by": "independent-test-reviewer",
+            "approved_at": "2026-12-16T00:00:00Z",
+        },
+    }
+    value["authority_digest"] = hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    authority_path = path / "population-authority.json"
+    authority_path.write_text(json.dumps(value) + "\n", encoding="utf-8")
+    return authority_path, str(value["authority_digest"])
 
 
 @pytest.mark.parametrize(
@@ -98,6 +144,7 @@ def test_package_rejects_duplicate_required_discrepancy_ids_regardless_of_order(
     _configure_sources(monkeypatch)
     archive = tmp_path / "archive"
     _write_register(archive, discrepancies)
+    authority_path, authority_digest = _authority(tmp_path)
 
     with pytest.raises(ValueError, match="duplicate_reconciliation_discrepancy_id"):
         admission.build_package(
@@ -106,6 +153,8 @@ def test_package_rejects_duplicate_required_discrepancy_ids_regardless_of_order(
             output_dir=_output(tmp_path / "output"),
             expected_manifest_sha256=MANIFEST_SHA,
             expected_company_id="company-1",
+            population_authority_path=authority_path,
+            expected_population_authority_digest=authority_digest,
         )
 
 
@@ -144,6 +193,7 @@ def test_package_binds_reconciliation_register_and_complete_plan(
         ],
     )
     output = _output(tmp_path / "output")
+    authority_path, authority_digest = _authority(tmp_path)
 
     receipt = admission.build_package(
         evidence_root=tmp_path / "evidence",
@@ -151,6 +201,8 @@ def test_package_binds_reconciliation_register_and_complete_plan(
         output_dir=output,
         expected_manifest_sha256=MANIFEST_SHA,
         expected_company_id="company-1",
+        population_authority_path=authority_path,
+        expected_population_authority_digest=authority_digest,
     )
 
     source_value = json.loads((archive / "reconciliation-register.json").read_text())

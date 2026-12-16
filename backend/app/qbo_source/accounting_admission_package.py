@@ -11,6 +11,7 @@ from decimal import Decimal, InvalidOperation
 
 from .bounded_evidence import authoritative_transaction_date
 from .contracts import QboSourceEnvelope
+from .population_authority import QboPopulationAuthority
 
 EXACT_BINDING_FAMILIES = frozenset(
     {"account", "customer", "vendor", "bill", "journal_entry"}
@@ -18,14 +19,6 @@ EXACT_BINDING_FAMILIES = frozenset(
 TRANSACTION_CONTRACT_HOLDS = frozenset(
     {"invoice", "payment", "purchase", "deposit", "transfer"}
 )
-EXPECTED_INVOICE_OPEN_BALANCE = Decimal("500584.34")
-EXPECTED_BALANCE_SHEET_AR = Decimal("399782.43")
-EXPECTED_PROVIDER_UNAPPLIED = Decimal("87544.91")
-EXPECTED_ARCHIVE_RECORDS = 20_702
-EXPECTED_BOUNDED_RECORDS = 20_748
-EXPECTED_BOUNDED_ONLY_RECORDS = EXPECTED_BOUNDED_RECORDS - EXPECTED_ARCHIVE_RECORDS
-
-
 def _digest(value: object) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
@@ -41,8 +34,8 @@ def validate_population_reconciliation(
     accounting_date_cutoff: object,
     source_manifest_sha256: str,
     bounded_snapshot_sha256: object,
-    expected_archive_records: int = EXPECTED_ARCHIVE_RECORDS,
-    expected_bounded_records: int = EXPECTED_BOUNDED_RECORDS,
+    expected_archive_records: int,
+    expected_bounded_records: int,
 ) -> dict[str, object]:
     """Validate the sealed record-level bridge from archive to bounded custody."""
 
@@ -292,17 +285,21 @@ def build_accountant_register(
     invoice_open_balance: Decimal,
     balance_sheet_ar: Decimal,
     provider_unapplied_amount: Decimal,
-    expected_unlinked_count: int = 73,
-    expected_unlinked_total: Decimal = Decimal("85414.91"),
+    authority: QboPopulationAuthority,
 ) -> dict[str, object]:
     invoice_open_balance = _archive_money(invoice_open_balance)
     balance_sheet_ar = _archive_money(balance_sheet_ar)
     provider_unapplied_amount = _archive_money(provider_unapplied_amount)
-    expected_unlinked_total = _archive_money(expected_unlinked_total)
-    if (
-        invoice_open_balance != EXPECTED_INVOICE_OPEN_BALANCE
-        or balance_sheet_ar != EXPECTED_BALANCE_SHEET_AR
-        or provider_unapplied_amount != EXPECTED_PROVIDER_UNAPPLIED
+    controls = authority.controls
+    expected_unlinked_total = controls.unlinked_payment_total
+    expected_unlinked_count = controls.unlinked_payment_count
+    if any(
+        observed != expected
+        for observed, expected in (
+            (invoice_open_balance, controls.invoice_open_balance),
+            (balance_sheet_ar, controls.balance_sheet_accounts_receivable),
+            (provider_unapplied_amount, controls.provider_unapplied_amount),
+        )
     ):
         raise ValueError("qbo_archive_control_mismatch")
     payment_identities = [
@@ -326,7 +323,7 @@ def build_accountant_register(
     if total != expected_unlinked_total:
         raise ValueError("unlinked_payment_total_mismatch")
     bridge = invoice_open_balance - balance_sheet_ar
-    if bridge != Decimal("100801.91"):
+    if bridge != controls.ar_bridge:
         raise ValueError("ar_bridge_control_mismatch")
     aggregate: dict[str, object] = {
         "decision_id": "QBO-AR-BRIDGE-2026-11-19",
@@ -375,6 +372,10 @@ def build_accountant_register(
         "aggregate_ar_bridge": aggregate,
         "payment_decisions": list(payments),
         "decision_count": 1 + len(payments),
+        "population_authority": {
+            "version": authority.population_version,
+            "digest": authority.authority_digest,
+        },
     }
     register["register_digest"] = _digest(register)
     return register
