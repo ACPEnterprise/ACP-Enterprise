@@ -1,0 +1,498 @@
+{
+  "schema": "twelvehats.synthetic-demo-intelligence-browser.v1",
+  "contract": "synthetic-demo-beacon-luminary-lia-commercial-onboarding/v1",
+  "serving_sha": "7ede9b64fe7e86e79c10a0f198c1680310225f17",
+  "authenticated": true,
+  "synthetic_only": true,
+  "company_id": "c36895cf-8a6f-5c31-a2ed-474dee8d0fc4",
+  "company_name": "TwelveHats Demo Services",
+  "tenant_isolation": {
+    "expected_foreign_company_id": "e463a0e6-6662-49e6-ada1-ef2fee66a249",
+    "demo_context_status": 200,
+    "foreign_context_status": 403,
+    "status": "PASS"
+  },
+  "intelligence_chain": {
+    "beacon": {
+      "signal_id": "461d584c-f11a-5f30-9047-0ea6883f4d17",
+      "condition_key": "e7ed45e0-c61d-5e71-abf5-0fb0b8d45574",
+      "title": "Issued invoices are past due",
+      "evidence_digest": "85db81ef703cd24a6904af0b8e96db960b4319c1776357fe421e0db471a67424",
+      "drilldown_path": "/lia?contextDomain=beacon&contextId=3ff32208-3175-52a1-8c89-0d972103317d&contextRecord=appointment%3A93110fe4-f364-5c3f-b5a5-24f9191994e7&contextRecord=appointment%3A5c5228d0-4493-5359-b6c9-e300ffcdb54f&contextRecord=appointment%3A6ab76554-0ff9-53c6-9588-b2b6b4836f0c&contextRecord=appointment%3A0c658115-ae06-56b6-b3ed-529a8de1ff7f&contextMetric=overdue_appointment_count%3A4%3Aappointments&contextMetric=oldest_overdue_hours%3A7228%3Ahours"
+    },
+    "luminary": {
+      "briefing_id": "11fb04dc-6f86-5434-8b84-b8e8e0ee0edc",
+      "briefing_digest": "8cadc7104ac3fd2523cb9a414eef5e94c5a432ef13c72158cb9267eb1319e6bd",
+      "finding_id": "b02523b4-51b4-560f-8dd5-1808eacef96c",
+      "finding_digest": "c4f0dff50675b866f122a73346c9fcedf742fe1f9638300607ca67758c2941ec",
+      "evidence": {
+        "digest": "96839e1ea1bb00419a1edb3035ca4eacd11763c50f21c82946b68d2fac45e975",
+        "record_id": "00dd0369-9bc5-5b79-9d79-12ff53c5bc67",
+        "record_type": "profitability_result",
+        "source_domain": "business_economics"
+      }
+    },
+    "lia": {
+      "request_id": "f7e5ba61-9fde-4200-af0d-b0fa05532a1e",
+      "conversation_id": "56836e07-be6b-4ca7-9d3c-a134844fbb7e",
+      "evidence_digest": "2d1371ab04f34c4df645bd4a7744f050366c5eb0c174bb8fb2b9b41d0ca651ac",
+      "beacon_context_evidence_count": 1,
+      "navigation": [
+        {
+          "label": "Open Beacon attention condition",
+          "internal_path": "/mission-control",
+          "required_permission": null,
+          "available": true,
+          "unavailable_reason": null,
+          "entity_type": null,
+          "entity_id": null,
+          "action_category": "NAVIGATION",
+          "source_identity": null
+        }
+      ]
+    },
+    "question": "Explain this Beacon finding using the current evidence and identify the safe next action.",
+    "status": "PASS"
+  },
+  "routes": [
+    {
+      "name": "sales-demo",
+      "path": "/sales-demo",
+      "renderedPath": "/sales-demo",
+      "textLength": 4252,
+      "screenshot": {
+        "name": "sales-demo",
+        "sha256": "51868ef6f057e0a2e06710019b05b70a79abfd2525040b2a36b72ddfdeac87de",
+        "bytes": 1148725
+      }
+    },
+    {
+      "name": "sales-demo-estimate",
+      "renderedPath": "/sales-demo",
+      "textLength": 5811,
+      "screenshot": {
+        "name": "sales-demo-estimate",
+        "sha256": "62ba18a8ce8eae77713aedee1ce6d92b3aa343c649c1b3be139888d3d7fedff6",
+        "bytes": 1149273
+      }
+    },
+    {
+      "name": "command-center",
+      "path": "/command-center",
+      "renderedPath": "/command-center",
+      "textLength": 3136,
+      "screenshot": {
+        "name": "command-center",
+        "sha256": "568cb6a5b0dae174866ee660cfe8a13928c64caacf3ce261a076bda6e691188a",
+        "bytes": 924463
+      }
+    },
+    {
+      "name": "luminary",
+      "path": "/luminary",
+      "renderedPath": "/luminary",
+      "textLength": 22502,
+      "screenshot": {
+        "name": "luminary",
+        "sha256": "a19fc8fcfc8ac5c751fd76b6299b3f90fe28f9efe52a2052390fd0490906bedb",
+        "bytes": 1057436
+      }
+    },
+    {
+      "name": "command-center-chain",
+      "path": "/command-center",
+      "renderedPath": "/command-center",
+      "textLength": 2174,
+      "screenshot": {
+        "name": "command-center-chain",
+        "sha256": "35107da4185bce673a29aa5e0fca07c7cb307091f29483015481367fbfa1854b",
+        "bytes": 979172
+      }
+    },
+    {
+      "name": "lia-answer",
+      "renderedPath": "/lia",
+      "textLength": 5133,
+      "screenshot": {
+        "name": "lia-answer",
+        "sha256": "9bb786c5e26b2e66d7dcdf0e8480bb640c7a095095b9f63f7ecd2e61feec5354",
+        "bytes": 1073603
+      }
+    },
+    {
+      "name": "commercial-onboarding-company",
+      "path": "/onboarding?manage=1",
+      "renderedPath": "/onboarding?manage=1",
+      "textLength": 1446,
+      "screenshot": {
+        "name": "commercial-onboarding-company",
+        "sha256": "36307a8b7fc463e1e62e29c47f7090a7d8b1253ae6edc69da3baf1eeb2038d9a",
+        "bytes": 1033455
+      }
+    },
+    {
+      "name": "commercial-onboarding-systems",
+      "renderedPath": "/onboarding",
+      "textLength": 1433,
+      "screenshot": {
+        "name": "commercial-onboarding-systems",
+        "sha256": "6454cd4aee6a1a0e334331341a12a4c796e1fa1f9eb3f4a58d47282b20acbfc5",
+        "bytes": 1125694
+      }
+    },
+    {
+      "name": "commercial-onboarding-import",
+      "path": "/onboarding?manage=1",
+      "renderedPath": "/onboarding?manage=1",
+      "textLength": 1543,
+      "screenshot": {
+        "name": "commercial-onboarding-import",
+        "sha256": "0dbbf261693ecfafeea143573eef992a3c092740d04ea52fd2d462c86e350056",
+        "bytes": 1086278
+      }
+    }
+  ],
+  "api_observations": [
+    {
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/auth/refresh",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/company-admin/permissions",
+      "status": 403
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/demo/scenarios",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 403
+    },
+    {
+      "path": "/api/v1/demo/enrich",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/auth/refresh",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/company-admin/permissions",
+      "status": 403
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/demo/scenarios",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/demo/enrich",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/lia/ask",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/demo/estimating/water-heater-drafts",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/auth/refresh",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/company-admin/permissions",
+      "status": 403
+    },
+    {
+      "path": "/api/v1/invoices/receivables-summary",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/jobs/reporting/completed-trend",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/luminary/briefing",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/dispatch/board",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/beacon/cross-domain-adapters",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/dispatch/board",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/payments/money-position",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/beacon/signals",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/beacon/operational-signals/workflow",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/beacon/signals",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/auth/refresh",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/company-admin/permissions",
+      "status": 403
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/luminary/briefing",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/luminary/source-readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/luminary/owner-economics",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/luminary/briefing",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/luminary/source-readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/luminary/owner-economics",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/luminary/briefing",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/auth/refresh",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/company-admin/permissions",
+      "status": 403
+    },
+    {
+      "path": "/api/v1/invoices/receivables-summary",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/luminary/briefing",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/dispatch/board",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/jobs/reporting/completed-trend",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/dispatch/board",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/beacon/cross-domain-adapters",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/beacon/signals",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/beacon/operational-signals/workflow",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/payments/money-position",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/lia/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/lia/foundation-readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/lia/briefing",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/lia/ask",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/auth/refresh",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/integrations/qbo/connection",
+      "status": 403
+    },
+    {
+      "path": "/api/v1/lia/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/company-admin/permissions",
+      "status": 403
+    },
+    {
+      "path": "/api/v1/migration/readiness",
+      "status": 403
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/price-book/candidate-review",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/auth/refresh",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/company-admin/permissions",
+      "status": 403
+    },
+    {
+      "path": "/api/v1/integrations/qbo/connection",
+      "status": 403
+    },
+    {
+      "path": "/api/v1/migration/readiness",
+      "status": 403
+    },
+    {
+      "path": "/api/v1/lia/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/price-book/candidate-review",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    }
+  ],
+  "all_county_operational_acceptance": false
+}
