@@ -58,6 +58,7 @@ from app.payroll.payment_release import (
     PaymentReleaseReviewDecision,
     PayrollPaymentReleaseService,
 )
+from app.payroll.paystatement import PayrollPayStatementService
 from app.payroll.permissions import PayrollPermission
 from app.payroll.run_finalization import (
     PayrollPopulationEvidence,
@@ -1580,6 +1581,18 @@ async def issue_paper_check(
             raise HTTPException(
                 409, "paper-check replay conflicts with the original evidence"
             )
+        try:
+            statement = await PayrollPayStatementService().create(
+                session,
+                context=context,
+                run_id=run_id,
+                employee_id=payload.employee_id,
+            )
+            await PayrollPayStatementService().issue(
+                session, context=context, statement_id=statement.id
+            )
+        except PayrollConflictError as error:
+            raise HTTPException(409, str(error)) from error
         return {
             "check_id": existing.id,
             "lifecycle": existing.lifecycle,
@@ -1618,6 +1631,18 @@ async def issue_paper_check(
         ),
     )
     await session.commit()
+    try:
+        statement = await PayrollPayStatementService().create(
+            session,
+            context=context,
+            run_id=run_id,
+            employee_id=payload.employee_id,
+        )
+        await PayrollPayStatementService().issue(
+            session, context=context, statement_id=statement.id
+        )
+    except PayrollConflictError as error:
+        raise HTTPException(409, str(error)) from error
     return {
         "check_id": value.id,
         "lifecycle": value.lifecycle,
