@@ -15,6 +15,7 @@ from app.financial_reporting.repository import (
     LedgerLineFact,
     PeriodFact,
     ReportingContextFact,
+    posting_source_matches_journal,
 )
 from app.financial_reporting.service import FinancialReportingService
 from app.platform.permissions.authorization import AuthorizationContext
@@ -330,11 +331,25 @@ async def test_manifest_binds_economic_values_and_reporting_provenance() -> None
     )
     assert provenance_changed.manifest.checksum != changed.manifest.checksum
 
+    repository.lines = tuple(
+        replace(line, line_description="Changed audit description")
+        if line.journal_id == first_journal
+        else line
+        for line in repository.lines
+    )
+    description_changed = await service.trial_balance(
+        cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+    )
+    assert description_changed.manifest.checksum != provenance_changed.manifest.checksum
+
 
 @pytest.mark.asyncio
 async def test_empty_digest_header_drift_and_source_replay_fail_closed() -> None:
     service, repository, context, _, _ = _runtime()
-    repository.lines = (replace(repository.lines[0], source_digest=""), *repository.lines[1:])
+    repository.lines = (
+        replace(repository.lines[0], source_digest=""),
+        *repository.lines[1:],
+    )
     with pytest.raises(ReportingIntegrityError, match="source_evidence_digest"):
         await service.trial_balance(
             cast(Any, object()), context=context, as_of=date(2026, 12, 31)
@@ -403,6 +418,48 @@ async def test_empty_digest_header_drift_and_source_replay_fail_closed() -> None
         await service.trial_balance(
             cast(Any, object()), context=context, as_of=date(2026, 12, 31)
         )
+
+    service, repository, context, _, _ = _runtime()
+    repository.lines = (
+        repository.lines[0],
+        replace(repository.lines[1], line_id=repository.lines[0].line_id),
+        *repository.lines[2:],
+    )
+    with pytest.raises(ReportingIntegrityError, match="duplicate_ledger_line_identity"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
+
+    service, repository, context, _, _ = _runtime()
+    repository.lines = (
+        repository.lines[0],
+        replace(repository.lines[1], ordinal=repository.lines[0].ordinal),
+        *repository.lines[2:],
+    )
+    with pytest.raises(ReportingIntegrityError, match="duplicate_journal_line_ordinal"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
+
+
+def test_posting_source_must_exactly_match_journal_provenance() -> None:
+    journal_id, company_id = uuid4(), uuid4()
+    journal = SimpleNamespace(
+        id=journal_id,
+        company_id=company_id,
+        source_system="acp_enterprise",
+        source_type="invoice",
+        source_identity="invoice-1",
+        source_digest="a" * 64,
+        posting_rule_version="invoice-v1",
+    )
+    posting_source = SimpleNamespace(**journal.__dict__)
+    posting_source.journal_id = posting_source.id
+    assert posting_source_matches_journal(cast(Any, posting_source), cast(Any, journal))
+    posting_source.source_digest = "b" * 64
+    assert not posting_source_matches_journal(
+        cast(Any, posting_source), cast(Any, journal)
+    )
 
 
 @pytest.mark.asyncio

@@ -175,7 +175,6 @@ describe("BankingRoute", () => {
       cutoff: "2026-09-30T23:59:59Z",
       currency: accountCurrency,
       completeness: "PARTIAL",
-      currency: "USD",
       beginning_cash: "1000.00",
       operating_activities: { amount: "250.00", journal_ids: ["journal-1"] },
       investing_activities: { amount: "0.00", journal_ids: [] },

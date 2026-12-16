@@ -322,7 +322,16 @@ class FinancialReportingService:
         journals: dict[UUID, list[LedgerLineFact]] = defaultdict(list)
         source_journals: dict[tuple[str, str, str, str], UUID] = {}
         source_identities: dict[tuple[str, str, str], str] = {}
+        line_ids: set[UUID] = set()
+        journal_ordinals: set[tuple[UUID, int]] = set()
         for line in lines:
+            if line.line_id in line_ids:
+                raise ReportingIntegrityError("duplicate_ledger_line_identity")
+            line_ids.add(line.line_id)
+            ordinal_key = (line.journal_id, line.ordinal)
+            if ordinal_key in journal_ordinals:
+                raise ReportingIntegrityError("duplicate_journal_line_ordinal")
+            journal_ordinals.add(ordinal_key)
             if line.company_id != context.company_id:
                 raise ReportingIntegrityError("cross_company_ledger_evidence")
             if line.journal_status != "posted" or line.posted_at is None:
@@ -330,8 +339,7 @@ class FinancialReportingService:
             if line.approved_by_user_id is None or line.correlation_id is None:
                 raise ReportingIntegrityError("missing_posting_provenance")
             if len(line.source_digest) != 64 or any(
-                character not in "0123456789abcdef"
-                for character in line.source_digest
+                character not in "0123456789abcdef" for character in line.source_digest
             ):
                 raise ReportingIntegrityError("invalid_source_evidence_digest")
             if not all(
@@ -382,7 +390,9 @@ class FinancialReportingService:
                 line.source_type,
                 line.source_identity,
             )
-            prior_digest = source_identities.setdefault(identity_key, line.source_digest)
+            prior_digest = source_identities.setdefault(
+                identity_key, line.source_digest
+            )
             if prior_digest != line.source_digest:
                 raise ReportingIntegrityError("contradictory_source_evidence")
             journals[line.journal_id].append(line)
@@ -470,9 +480,7 @@ class FinancialReportingService:
         def net_by_account(
             rows: list[LedgerLineFact],
         ) -> dict[tuple[UUID, UUID | None], Decimal]:
-            result: dict[tuple[UUID, UUID | None], Decimal] = defaultdict(
-                lambda: ZERO
-            )
+            result: dict[tuple[UUID, UUID | None], Decimal] = defaultdict(lambda: ZERO)
             for row in rows:
                 result[(row.account_id, row.branch_id)] += row.debit - row.credit
             return dict(result)
@@ -480,8 +488,7 @@ class FinancialReportingService:
         original = net_by_account(predecessor)
         inverse = net_by_account(reversal_lines)
         if set(original) != set(inverse) or any(
-            inverse[account_id] != -amount
-            for account_id, amount in original.items()
+            inverse[account_id] != -amount for account_id, amount in original.items()
         ):
             raise ReportingIntegrityError("reversal_not_economic_inverse")
 
@@ -671,11 +678,13 @@ class FinancialReportingService:
             "debit": format(line.debit, "f"),
             "effective_date": line.effective_date.isoformat(),
             "journal_id": str(line.journal_id),
+            "journal_description": line.journal_description,
             "journal_total_credits": format(line.journal_total_credits, "f"),
             "journal_total_debits": format(line.journal_total_debits, "f"),
             "journal_type": line.journal_type,
             "journal_version": line.journal_version,
             "line_id": str(line.line_id),
+            "line_description": line.line_description,
             "ordinal": line.ordinal,
             "period_id": str(line.period_id),
             "posted_at": line.posted_at.isoformat() if line.posted_at else None,
