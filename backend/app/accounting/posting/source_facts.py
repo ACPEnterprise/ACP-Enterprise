@@ -25,7 +25,11 @@ from app.accounts_payable.models import (
     APAccountMapping,
     BillLine,
     BillRevision,
+    CreditApplication,
+    Disbursement,
+    DisbursementApplication,
     VendorBill,
+    VendorCredit,
 )
 from app.events.models import BusinessEvent
 from app.events.types import EventType
@@ -50,6 +54,19 @@ INVOICE_COMPONENT_TAX = "sales_tax_payable"
 ACCOUNTS_PAYABLE_BILL_SOURCE_TYPE = "accounts_payable_bill"
 ACCOUNTS_PAYABLE_BILL_EVENT_TYPE = "accounts_payable.bill_approved"
 ACCOUNTS_PAYABLE_CONTROL_COMPONENT = "accounts_payable_control"
+ACCOUNTS_PAYABLE_CREDIT_APPLICATION_SOURCE_TYPE = (
+    "accounts_payable_credit_application"
+)
+ACCOUNTS_PAYABLE_CREDIT_APPLICATION_EVENT_TYPE = (
+    "accounts_payable.vendor_credit_applied"
+)
+ACCOUNTS_PAYABLE_DISBURSEMENT_APPLICATION_SOURCE_TYPE = (
+    "accounts_payable_disbursement_application"
+)
+ACCOUNTS_PAYABLE_DISBURSEMENT_APPLICATION_EVENT_TYPE = (
+    "accounts_payable.disbursement_applied"
+)
+ACCOUNTS_PAYABLE_CASH_COMPONENT = "bank_cash_control"
 PAYMENT_COMPONENT_CLEARING = "payment_clearing"
 INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE = "inventory_material_issue"
 INVENTORY_COMPONENT_ASSET = "inventory_asset"
@@ -366,6 +383,187 @@ def accounts_payable_bill_fact(
         components=components,
         evidence_digest=evidence_digest,
         account_bindings=account_bindings,
+    )
+
+
+def accounts_payable_credit_application_fact(
+    *,
+    application: CreditApplication,
+    credit: VendorCredit,
+    bill: VendorBill,
+    mapping: APAccountMapping,
+    control: ControlAccountAssignment,
+    event: BusinessEvent,
+) -> PostingFact:
+    if event.event_type != ACCOUNTS_PAYABLE_CREDIT_APPLICATION_EVENT_TYPE:
+        raise AccountingValidation(
+            "AP credit source event is not accounts_payable.vendor_credit_applied"
+        )
+    if (
+        application.company_id != bill.company_id
+        or application.credit_id != credit.id
+        or application.bill_id != bill.id
+        or application.status != "applied"
+        or application.application_event_id != event.id
+        or event.company_id != application.company_id
+        or event.entity_type != "accounts_payable"
+        or event.entity_id != application.id
+        or event.user_id != application.actor_user_id
+        or event.branch_id not in {None, bill.branch_id}
+        or credit.company_id != bill.company_id
+        or credit.vendor_id != bill.vendor_id
+        or credit.currency != bill.currency
+        or bill.accounting_status != "posted"
+    ):
+        raise AccountingConflict("AP credit application evidence is not source-bound")
+    _require_payload_match(event.payload, "credit_id", credit.id)
+    _require_payload_match(event.payload, "bill_id", bill.id)
+    _require_payload_match(event.payload, "amount", application.amount)
+    amount = _decimal(application.amount, "credit_application.amount")
+    if amount <= 0 or amount > _decimal(credit.amount, "credit.amount"):
+        raise AccountingValidation("AP credit application amount is invalid")
+    if (
+        mapping.id != credit.mapping_id
+        or mapping.company_id != bill.company_id
+        or mapping.effective_from > credit.credit_date
+        or (
+            mapping.effective_to is not None
+            and mapping.effective_to <= credit.credit_date
+        )
+        or control.company_id != bill.company_id
+        or control.control_role != "accounts_payable"
+        or control.qualifier != ""
+        or control.effective_from > credit.credit_date
+        or (
+            control.effective_to is not None
+            and control.effective_to <= credit.credit_date
+        )
+    ):
+        raise AccountingConflict("AP credit application account authority is invalid")
+    evidence_digest = sha256(
+        json.dumps(
+            {
+                "application_id": str(application.id),
+                "bill_id": str(bill.id),
+                "credit_id": str(credit.id),
+                "credit_source_digest": _digest(
+                    credit.source_digest, "credit.source_digest"
+                ),
+                "event_id": str(event.id),
+                "amount": format(amount, ".2f"),
+            },
+            separators=(",", ":"),
+            sort_keys=True,
+        ).encode()
+    ).hexdigest()
+    mapping_component = f"ap_mapping:{mapping.id}"
+    return PostingFact(
+        schema_version=ACCOUNT_BOUND_FACT_SCHEMA_VERSION,
+        company_id=bill.company_id,
+        branch_id=bill.branch_id,
+        source_event_id=event.id,
+        source_type=ACCOUNTS_PAYABLE_CREDIT_APPLICATION_SOURCE_TYPE,
+        source_id=application.id,
+        event_type=event.event_type,
+        effective_date=credit.credit_date,
+        occurred_at=event.occurred_at,
+        currency=credit.currency,
+        components={
+            ACCOUNTS_PAYABLE_CONTROL_COMPONENT: amount,
+            mapping_component: amount,
+        },
+        evidence_digest=evidence_digest,
+        account_bindings={
+            ACCOUNTS_PAYABLE_CONTROL_COMPONENT: control.account_id,
+            mapping_component: mapping.account_id,
+        },
+    )
+
+
+def accounts_payable_disbursement_application_fact(
+    *,
+    application: DisbursementApplication,
+    disbursement: Disbursement,
+    bill: VendorBill,
+    payable_control: ControlAccountAssignment,
+    cash_control: ControlAccountAssignment,
+    event: BusinessEvent,
+) -> PostingFact:
+    if event.event_type != ACCOUNTS_PAYABLE_DISBURSEMENT_APPLICATION_EVENT_TYPE:
+        raise AccountingValidation(
+            "AP disbursement source event is not accounts_payable.disbursement_applied"
+        )
+    if (
+        application.company_id != bill.company_id
+        or application.disbursement_id != disbursement.id
+        or application.bill_id != bill.id
+        or application.status != "applied"
+        or application.application_event_id != event.id
+        or event.company_id != application.company_id
+        or event.entity_type != "accounts_payable"
+        or event.entity_id != application.id
+        or event.user_id != application.actor_user_id
+        or event.branch_id not in {None, bill.branch_id}
+        or disbursement.company_id != bill.company_id
+        or disbursement.branch_id != bill.branch_id
+        or disbursement.vendor_id != bill.vendor_id
+        or disbursement.currency != bill.currency
+        or disbursement.status != "recorded"
+        or bill.accounting_status != "posted"
+    ):
+        raise AccountingConflict(
+            "AP disbursement application evidence is not source-bound"
+        )
+    _require_payload_match(event.payload, "application_id", application.id)
+    _require_payload_match(event.payload, "disbursement_id", disbursement.id)
+    _require_payload_match(event.payload, "bill_id", bill.id)
+    _require_payload_match(event.payload, "amount", application.amount)
+    _require_payload_match(event.payload, "currency", disbursement.currency)
+    evidence_digest = _digest(
+        event.payload.get("evidence_digest"), "disbursement.evidence_digest"
+    )
+    if evidence_digest != disbursement.evidence_digest:
+        raise AccountingConflict("Disbursement evidence digest is contradictory")
+    amount = _decimal(application.amount, "disbursement_application.amount")
+    if amount <= 0 or amount > _decimal(disbursement.amount, "disbursement.amount"):
+        raise AccountingValidation("AP disbursement application amount is invalid")
+    for control, role in (
+        (payable_control, "accounts_payable"),
+        (cash_control, "bank_cash"),
+    ):
+        if (
+            control.company_id != bill.company_id
+            or control.control_role != role
+            or control.qualifier != ""
+            or control.effective_from > disbursement.effective_date
+            or (
+                control.effective_to is not None
+                and control.effective_to <= disbursement.effective_date
+            )
+        ):
+            raise AccountingConflict(
+                "AP disbursement application control account is invalid"
+            )
+    return PostingFact(
+        schema_version=ACCOUNT_BOUND_FACT_SCHEMA_VERSION,
+        company_id=bill.company_id,
+        branch_id=bill.branch_id,
+        source_event_id=event.id,
+        source_type=ACCOUNTS_PAYABLE_DISBURSEMENT_APPLICATION_SOURCE_TYPE,
+        source_id=application.id,
+        event_type=event.event_type,
+        effective_date=disbursement.effective_date,
+        occurred_at=event.occurred_at,
+        currency=disbursement.currency,
+        components={
+            ACCOUNTS_PAYABLE_CONTROL_COMPONENT: amount,
+            ACCOUNTS_PAYABLE_CASH_COMPONENT: amount,
+        },
+        evidence_digest=evidence_digest,
+        account_bindings={
+            ACCOUNTS_PAYABLE_CONTROL_COMPONENT: payable_control.account_id,
+            ACCOUNTS_PAYABLE_CASH_COMPONENT: cash_control.account_id,
+        },
     )
 
 
@@ -836,6 +1034,156 @@ async def derive_accounts_payable_bill_fact(
         lines=lines,
         mappings=mappings,
         control=controls[0],
+        event=event,
+    )
+
+
+async def _primary_control(
+    session: AsyncSession,
+    *,
+    company_id: UUID,
+    role: str,
+    effective_date: Any,
+) -> ControlAccountAssignment:
+    controls = tuple(
+        (
+            await session.scalars(
+                select(ControlAccountAssignment).where(
+                    ControlAccountAssignment.company_id == company_id,
+                    ControlAccountAssignment.control_role == role,
+                    ControlAccountAssignment.qualifier == "",
+                    ControlAccountAssignment.effective_from <= effective_date,
+                    (
+                        ControlAccountAssignment.effective_to.is_(None)
+                        | (ControlAccountAssignment.effective_to > effective_date)
+                    ),
+                )
+            )
+        ).all()
+    )
+    if len(controls) != 1:
+        raise AccountingConflict(
+            f"Exactly one effective primary {role} control account is required"
+        )
+    return controls[0]
+
+
+async def derive_accounts_payable_credit_application_fact(
+    session: AsyncSession,
+    *,
+    company_id: UUID,
+    application_id: UUID,
+    source_event_id: UUID,
+) -> PostingFact:
+    application = await session.scalar(
+        select(CreditApplication).where(
+            CreditApplication.company_id == company_id,
+            CreditApplication.id == application_id,
+        )
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id,
+            BusinessEvent.id == source_event_id,
+        )
+    )
+    if application is None or event is None:
+        raise AccountingNotFound("Authoritative AP credit application was not found")
+    credit = await session.scalar(
+        select(VendorCredit).where(
+            VendorCredit.company_id == company_id,
+            VendorCredit.id == application.credit_id,
+        )
+    )
+    bill = await session.scalar(
+        select(VendorBill).where(
+            VendorBill.company_id == company_id,
+            VendorBill.id == application.bill_id,
+        )
+    )
+    if credit is None or bill is None:
+        raise AccountingConflict("AP credit application source chain is incomplete")
+    mapping = await session.scalar(
+        select(APAccountMapping).where(
+            APAccountMapping.company_id == company_id,
+            APAccountMapping.id == credit.mapping_id,
+        )
+    )
+    if mapping is None:
+        raise AccountingConflict("AP credit application mapping was not found")
+    control = await _primary_control(
+        session,
+        company_id=company_id,
+        role="accounts_payable",
+        effective_date=credit.credit_date,
+    )
+    return accounts_payable_credit_application_fact(
+        application=application,
+        credit=credit,
+        bill=bill,
+        mapping=mapping,
+        control=control,
+        event=event,
+    )
+
+
+async def derive_accounts_payable_disbursement_application_fact(
+    session: AsyncSession,
+    *,
+    company_id: UUID,
+    application_id: UUID,
+    source_event_id: UUID,
+) -> PostingFact:
+    application = await session.scalar(
+        select(DisbursementApplication).where(
+            DisbursementApplication.company_id == company_id,
+            DisbursementApplication.id == application_id,
+        )
+    )
+    event = await session.scalar(
+        select(BusinessEvent).where(
+            BusinessEvent.company_id == company_id,
+            BusinessEvent.id == source_event_id,
+        )
+    )
+    if application is None or event is None:
+        raise AccountingNotFound(
+            "Authoritative AP disbursement application was not found"
+        )
+    disbursement = await session.scalar(
+        select(Disbursement).where(
+            Disbursement.company_id == company_id,
+            Disbursement.id == application.disbursement_id,
+        )
+    )
+    bill = await session.scalar(
+        select(VendorBill).where(
+            VendorBill.company_id == company_id,
+            VendorBill.id == application.bill_id,
+        )
+    )
+    if disbursement is None or bill is None:
+        raise AccountingConflict(
+            "AP disbursement application source chain is incomplete"
+        )
+    payable_control = await _primary_control(
+        session,
+        company_id=company_id,
+        role="accounts_payable",
+        effective_date=disbursement.effective_date,
+    )
+    cash_control = await _primary_control(
+        session,
+        company_id=company_id,
+        role="bank_cash",
+        effective_date=disbursement.effective_date,
+    )
+    return accounts_payable_disbursement_application_fact(
+        application=application,
+        disbursement=disbursement,
+        bill=bill,
+        payable_control=payable_control,
+        cash_control=cash_control,
         event=event,
     )
 

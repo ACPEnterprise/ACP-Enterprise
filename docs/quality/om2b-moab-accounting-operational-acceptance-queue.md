@@ -145,6 +145,25 @@ semantics. Custody times remain in the exact confirmation preview digest.
   compilation, Alembic-head, and diff checks pass. PostgreSQL and authenticated
   rendered-runtime qualification remain open and are not inferred.
 
+- AP settlement accounting now admits applied vendor credits and synthetic
+  disbursement applications as separate immutable source facts. Credit facts
+  debit the primary AP control and credit the exact source-owned AP mapping;
+  disbursement facts debit AP and credit the primary bank-cash control. Both
+  require a posted source bill, exact tenant/vendor/currency/Branch identity,
+  application-event identity, effective controls, positive bounded amounts,
+  and evidence-digest agreement. Migration `p0w2y4a6c8e0` links applications
+  to source events and backfills only uniquely matched historical credit events;
+  preexisting disbursements without genuine application events remain
+  unavailable rather than being fabricated. Source finalization marks the exact
+  AP subledger entry posted. Posted bills, credit applications, and disbursement
+  applications fail closed on direct reversal/unapplication until a governed
+  Accounting reversal is supplied. The synthetic harness traces both settlement
+  journals, independently recomputes all statement deltas, and reconciles the
+  related $80 outflow plus $50 deposit to a $-30 disposable statement balance.
+  No provider call or money movement is introduced. Seventy-three focused tests
+  plus Ruff, MyPy, compilation, single-head Alembic, and diff checks pass;
+  PostgreSQL and authenticated rendered qualification remain open.
+
 - QBO execution successors `5a5b4433257874f80bfd6d977020719243c425b8`
   through `60b1306bafe1214dea6ebd0932382ca81275ddd1` keep an unresolved
   same-provider-version content conflict quarantined across exact replay, exclude

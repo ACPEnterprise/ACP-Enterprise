@@ -399,6 +399,14 @@ class CreditApplication(Base):
         UniqueConstraint(
             "company_id", "idempotency_key", name="uq_ap_credit_application_idempotency"
         ),
+        ForeignKeyConstraint(
+            ["company_id", "application_event_id"],
+            ["business_events.company_id", "business_events.id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "application_event_id", name="uq_ap_credit_application_event"
+        ),
     )
     id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), primary_key=True, default=uuid4
@@ -410,6 +418,7 @@ class CreditApplication(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="applied")
     idempotency_key: Mapped[str] = mapped_column(String(120), nullable=False)
     actor_user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    application_event_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )
@@ -518,6 +527,14 @@ class DisbursementApplication(Base):
             "idempotency_key",
             name="uq_ap_disbursement_application_idempotency",
         ),
+        ForeignKeyConstraint(
+            ["company_id", "application_event_id"],
+            ["business_events.company_id", "business_events.id"],
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "application_event_id", name="uq_ap_disbursement_application_event"
+        ),
     )
     id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), primary_key=True, default=uuid4
@@ -529,6 +546,7 @@ class DisbursementApplication(Base):
     status: Mapped[str] = mapped_column(String(16), nullable=False, default="applied")
     idempotency_key: Mapped[str] = mapped_column(String(120), nullable=False)
     actor_user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    application_event_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )

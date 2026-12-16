@@ -7,7 +7,10 @@ import pytest
 from app.accounting.errors import AccountingConflict, AccountingValidation
 from app.accounting.posting.source_facts import (
     ACCOUNTS_PAYABLE_BILL_SOURCE_TYPE,
+    ACCOUNTS_PAYABLE_CASH_COMPONENT,
     ACCOUNTS_PAYABLE_CONTROL_COMPONENT,
+    ACCOUNTS_PAYABLE_CREDIT_APPLICATION_SOURCE_TYPE,
+    ACCOUNTS_PAYABLE_DISBURSEMENT_APPLICATION_SOURCE_TYPE,
     COMMISSION_COMPONENT,
     COMMISSION_COMPONENT_LIABILITY,
     COMMISSION_EVENT_TYPE,
@@ -16,6 +19,8 @@ from app.accounting.posting.source_facts import (
     INVENTORY_COMPONENT_COGS,
     INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
     accounts_payable_bill_fact,
+    accounts_payable_credit_application_fact,
+    accounts_payable_disbursement_application_fact,
     commission_earning_fact,
     invoice_issued_fact,
     manual_payment_fact,
@@ -40,6 +45,7 @@ def approved_bill_evidence():
         id=bill_id,
         company_id=company_id,
         branch_id=branch_id,
+        vendor_id=uuid4(),
         bill_date=date(2026, 12, 14),
         currency="USD",
         status="approved",
@@ -174,6 +180,153 @@ def test_ap_bill_fact_rejects_unbound_financial_evidence(change, message) -> Non
             lines=lines,
             mappings=mappings,
             control=control,
+            event=event,
+        )
+
+
+def test_ap_credit_application_fact_reverses_bound_expense_and_ap_control() -> None:
+    bill, _revision, _lines, mappings, control, _event = approved_bill_evidence()
+    bill.accounting_status = "posted"
+    application_id, credit_id, event_id = uuid4(), uuid4(), uuid4()
+    application = SimpleNamespace(
+        id=application_id,
+        company_id=bill.company_id,
+        credit_id=credit_id,
+        bill_id=bill.id,
+        amount=Decimal("7.40"),
+        status="applied",
+        actor_user_id=uuid4(),
+        application_event_id=event_id,
+    )
+    credit = SimpleNamespace(
+        id=credit_id,
+        company_id=bill.company_id,
+        vendor_id=bill.vendor_id,
+        currency=bill.currency,
+        amount=Decimal("7.40"),
+        credit_date=bill.bill_date,
+        mapping_id=mappings[0].id,
+        source_digest="d" * 64,
+    )
+    event = SimpleNamespace(
+        id=event_id,
+        event_type=EventType.ACCOUNTS_PAYABLE_VENDOR_CREDIT_APPLIED.value,
+        company_id=bill.company_id,
+        branch_id=None,
+        entity_type="accounts_payable",
+        entity_id=application.id,
+        user_id=application.actor_user_id,
+        occurred_at=NOW,
+        payload={
+            "credit_id": str(credit.id),
+            "bill_id": str(bill.id),
+            "amount": "7.40",
+        },
+    )
+
+    fact = accounts_payable_credit_application_fact(
+        application=application,
+        credit=credit,
+        bill=bill,
+        mapping=mappings[0],
+        control=control,
+        event=event,
+    )
+
+    assert fact.source_type == ACCOUNTS_PAYABLE_CREDIT_APPLICATION_SOURCE_TYPE
+    assert fact.components == {
+        ACCOUNTS_PAYABLE_CONTROL_COMPONENT: Decimal("7.40"),
+        f"ap_mapping:{mappings[0].id}": Decimal("7.40"),
+    }
+    assert len(fact.evidence_digest) == 64
+    event.payload["amount"] = "8.00"
+    with pytest.raises(AccountingConflict, match="does not match"):
+        accounts_payable_credit_application_fact(
+            application=application,
+            credit=credit,
+            bill=bill,
+            mapping=mappings[0],
+            control=control,
+            event=event,
+        )
+
+
+def test_ap_disbursement_application_fact_binds_ap_and_cash_controls() -> None:
+    bill, _revision, _lines, _mappings, payable, _event = approved_bill_evidence()
+    bill.accounting_status = "posted"
+    bill.vendor_id = uuid4()
+    application_id, disbursement_id, event_id = uuid4(), uuid4(), uuid4()
+    application = SimpleNamespace(
+        id=application_id,
+        company_id=bill.company_id,
+        disbursement_id=disbursement_id,
+        bill_id=bill.id,
+        amount=Decimal("80.00"),
+        status="applied",
+        actor_user_id=uuid4(),
+        application_event_id=event_id,
+    )
+    disbursement = SimpleNamespace(
+        id=disbursement_id,
+        company_id=bill.company_id,
+        branch_id=bill.branch_id,
+        vendor_id=bill.vendor_id,
+        currency=bill.currency,
+        amount=Decimal("80.00"),
+        effective_date=bill.bill_date,
+        evidence_digest="e" * 64,
+        status="recorded",
+    )
+    cash = SimpleNamespace(
+        company_id=bill.company_id,
+        account_id=uuid4(),
+        control_role="bank_cash",
+        qualifier="",
+        effective_from=date(2026, 1, 1),
+        effective_to=None,
+    )
+    event = SimpleNamespace(
+        id=event_id,
+        event_type=EventType.ACCOUNTS_PAYABLE_DISBURSEMENT_APPLIED.value,
+        company_id=bill.company_id,
+        branch_id=None,
+        entity_type="accounts_payable",
+        entity_id=application.id,
+        user_id=application.actor_user_id,
+        occurred_at=NOW,
+        payload={
+            "application_id": str(application.id),
+            "disbursement_id": str(disbursement.id),
+            "bill_id": str(bill.id),
+            "amount": "80.00",
+            "currency": "USD",
+            "evidence_digest": "e" * 64,
+        },
+    )
+
+    fact = accounts_payable_disbursement_application_fact(
+        application=application,
+        disbursement=disbursement,
+        bill=bill,
+        payable_control=payable,
+        cash_control=cash,
+        event=event,
+    )
+
+    assert fact.source_type == ACCOUNTS_PAYABLE_DISBURSEMENT_APPLICATION_SOURCE_TYPE
+    assert fact.components == {
+        ACCOUNTS_PAYABLE_CONTROL_COMPONENT: Decimal("80.00"),
+        ACCOUNTS_PAYABLE_CASH_COMPONENT: Decimal("80.00"),
+    }
+    assert fact.account_bindings[ACCOUNTS_PAYABLE_CASH_COMPONENT] == cash.account_id
+    event.payload["evidence_digest"] = "f" * 64
+    with pytest.raises(AccountingConflict, match="digest"):
+        accounts_payable_disbursement_application_fact(
+            application=application,
+            disbursement=disbursement,
+            bill=bill,
+            payable_control=payable,
+            cash_control=cash,
             event=event,
         )
 

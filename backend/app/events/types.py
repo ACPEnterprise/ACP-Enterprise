@@ -131,6 +131,7 @@ class EventType(str, Enum):
     ACCOUNTS_PAYABLE_VENDOR_CREDIT_ISSUED = "accounts_payable.vendor_credit_issued"
     ACCOUNTS_PAYABLE_VENDOR_CREDIT_APPLIED = "accounts_payable.vendor_credit_applied"
     ACCOUNTS_PAYABLE_DISBURSEMENT_RECORDED = "accounts_payable.disbursement_recorded"
+    ACCOUNTS_PAYABLE_DISBURSEMENT_APPLIED = "accounts_payable.disbursement_applied"
     ACCOUNTS_PAYABLE_DISBURSEMENT_REVERSED = "accounts_payable.disbursement_reversed"
     ACCOUNTS_PAYABLE_RECONCILIATION_REQUIRED = (
         "accounts_payable.reconciliation_required"

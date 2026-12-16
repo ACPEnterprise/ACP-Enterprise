@@ -33,6 +33,7 @@ def test_permission_and_event_contract_is_exact() -> None:
         "accounts_payable.vendor_credit_issued",
         "accounts_payable.vendor_credit_applied",
         "accounts_payable.disbursement_recorded",
+        "accounts_payable.disbursement_applied",
         "accounts_payable.disbursement_reversed",
         "accounts_payable.reconciliation_required",
     }

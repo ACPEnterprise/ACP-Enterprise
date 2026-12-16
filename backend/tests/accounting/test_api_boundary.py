@@ -90,6 +90,38 @@ def test_ap_bill_is_admitted_across_the_complete_source_posting_contract() -> No
     assert prepared.source_type == approved.source_type == finalized.source_type
     assert rule.event_type == "accounts_payable.bill_approved"
 
+    for source_type, event_type in (
+        (
+            "accounts_payable_credit_application",
+            "accounts_payable.vendor_credit_applied",
+        ),
+        (
+            "accounts_payable_disbursement_application",
+            "accounts_payable.disbursement_applied",
+        ),
+    ):
+        assert (
+            SourcePostingPrepareRequest(
+                source_type=source_type,
+                source_id=source_id,
+                source_event_id=event_id,
+                period_id=period_id,
+            ).source_type
+            == source_type
+        )
+        assert (
+            SourcePostingRuleCreate(
+                rule_version=f"{source_type}-v1",
+                source_type=source_type,
+                event_type=event_type,
+                currency="USD",
+                effective_start=date(2026, 1, 1),
+                decision_evidence_digest="b" * 64,
+                legs=rule.legs,
+            ).event_type
+            == event_type
+        )
+
 
 @pytest.mark.parametrize(
     ("error", "status_code", "code", "recovery"),

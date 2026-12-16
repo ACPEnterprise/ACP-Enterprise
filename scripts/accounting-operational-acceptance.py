@@ -371,7 +371,10 @@ def require_ledger_trace(
     approved_by_user_id: str,
     amount: Decimal,
     source_system: str = "synthetic_acceptance",
+    posting_side: str = "debit",
 ) -> None:
+    if posting_side not in {"debit", "credit"}:
+        raise AcceptanceFailure("fixture journal trace posting side is invalid")
     if not isinstance(rows, list) or len(rows) != 1 or not isinstance(rows[0], dict):
         raise AcceptanceFailure("fixture General Ledger contains unexpected rows")
     row = rows[0]
@@ -384,8 +387,10 @@ def require_ledger_trace(
         or row.get("source_digest") != source_digest
         or row.get("prepared_by_user_id") != prepared_by_user_id
         or row.get("approved_by_user_id") != approved_by_user_id
-        or decimal(row.get("debit")) != amount
-        or decimal(row.get("credit")) != 0
+        or decimal(row.get("debit"))
+        != (amount if posting_side == "debit" else Decimal(0))
+        or decimal(row.get("credit"))
+        != (amount if posting_side == "credit" else Decimal(0))
     ):
         raise AcceptanceFailure("fixture journal trace is contradictory")
 
@@ -416,6 +421,77 @@ def require_exact_inverse(
         )
     ):
         raise AcceptanceFailure("financial correction reversal is not an exact inverse")
+
+
+def post_source_fact(
+    base_url: str,
+    *,
+    preparer_token: str,
+    approver_token: str,
+    company_id: str,
+    branch_id: str,
+    period_id: object,
+    source_type: str,
+    source_id: object,
+    source_event_id: object,
+) -> tuple[dict[str, object], dict[str, object]]:
+    prepared = object_call(
+        base_url,
+        "POST",
+        "/api/v1/accounting/source-postings/prepare",
+        token=preparer_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "source_type": source_type,
+            "source_id": source_id,
+            "source_event_id": source_event_id,
+            "period_id": period_id,
+        },
+    )
+    approved = object_call(
+        base_url,
+        "POST",
+        "/api/v1/accounting/source-postings/approve",
+        token=approver_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "source_type": source_type,
+            "source_id": source_id,
+            "source_event_id": source_event_id,
+            "journal_id": prepared["id"],
+            "expected_version": prepared["version"],
+            "reason": "Independent synthetic source posting review",
+        },
+    )
+    require_distinct_actors(prepared, approved)
+    posted = object_call(
+        base_url,
+        "POST",
+        f"/api/v1/accounting/journals/{prepared['id']}/post",
+        token=approver_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={"expected_version": approved["version"]},
+    )
+    receipt = object_call(
+        base_url,
+        "POST",
+        "/api/v1/accounting/source-postings/finalize",
+        token=approver_token,
+        company_id=company_id,
+        branch_id=branch_id,
+        body={
+            "source_type": source_type,
+            "source_id": source_id,
+            "source_event_id": source_event_id,
+            "journal_id": posted["id"],
+        },
+    )
+    if receipt.get("status") != "posted":
+        raise AcceptanceFailure("source posting did not finalize")
+    return posted, receipt
 
 
 def main() -> int:
@@ -610,7 +686,7 @@ def main() -> int:
             body={
                 "account_id": accounts["cash"]["id"],
                 "control_role": "bank_cash",
-                "qualifier": f"synthetic-{suffix}",
+                "qualifier": "",
                 "effective_from": f"{today.year}-01-01",
             },
         )
@@ -663,6 +739,84 @@ def main() -> int:
             args.base_url,
             "POST",
             f"/api/v1/accounting/source-posting-rules/{ap_posting_rule['id']}/approve",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        ap_credit_rule = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/source-posting-rules",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "rule_version": f"synthetic-ap-credit-{suffix}",
+                "source_type": "accounts_payable_credit_application",
+                "event_type": "accounts_payable.vendor_credit_applied",
+                "currency": "USD",
+                "effective_start": f"{today.year}-01-01",
+                "decision_evidence_digest": digest(f"ap-credit-rule:{suffix}"),
+                "legs": [
+                    {
+                        "component": "accounts_payable_control",
+                        "account_id": accounts["payable"]["id"],
+                        "posting_side": "debit",
+                        "description": "Applied AP credit control",
+                    },
+                    {
+                        "component": f"ap_mapping:{ap_mapping['id']}",
+                        "account_id": accounts["expense"]["id"],
+                        "posting_side": "credit",
+                        "description": "Applied AP expense credit",
+                    },
+                ],
+            },
+        )
+        object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/source-posting-rules/{ap_credit_rule['id']}/approve",
+            token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+        )
+        ap_disbursement_rule = object_call(
+            args.base_url,
+            "POST",
+            "/api/v1/accounting/source-posting-rules",
+            token=owner_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            body={
+                "rule_version": f"synthetic-ap-disbursement-{suffix}",
+                "source_type": "accounts_payable_disbursement_application",
+                "event_type": "accounts_payable.disbursement_applied",
+                "currency": "USD",
+                "effective_start": f"{today.year}-01-01",
+                "decision_evidence_digest": digest(
+                    f"ap-disbursement-rule:{suffix}"
+                ),
+                "legs": [
+                    {
+                        "component": "accounts_payable_control",
+                        "account_id": accounts["payable"]["id"],
+                        "posting_side": "debit",
+                        "description": "Applied AP disbursement control",
+                    },
+                    {
+                        "component": "bank_cash_control",
+                        "account_id": accounts["cash"]["id"],
+                        "posting_side": "credit",
+                        "description": "Applied synthetic cash evidence",
+                    },
+                ],
+            },
+        )
+        object_call(
+            args.base_url,
+            "POST",
+            f"/api/v1/accounting/source-posting-rules/{ap_disbursement_rule['id']}/approve",
             token=reviewer_token,
             company_id=company_id,
             branch_id=branch_id,
@@ -1007,6 +1161,19 @@ def main() -> int:
                 "idempotency_key": f"synthetic-credit-application-{suffix}",
             },
         )
+        if not credit_application.get("source_event_id"):
+            raise AcceptanceFailure("AP credit application lacks source evidence")
+        ap_credit_journal, ap_credit_receipt = post_source_fact(
+            args.base_url,
+            preparer_token=owner_token,
+            approver_token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            period_id=period["id"],
+            source_type="accounts_payable_credit_application",
+            source_id=credit_application["id"],
+            source_event_id=credit_application["source_event_id"],
+        )
         disbursement_identity = f"synthetic-disbursement-{suffix}"
         disbursement_body = {
             "branch_id": branch_id,
@@ -1056,6 +1223,181 @@ def main() -> int:
                 "idempotency_key": f"synthetic-disbursement-application-{suffix}",
             },
         )
+        if not disbursement_application.get("source_event_id"):
+            raise AcceptanceFailure(
+                "AP disbursement application lacks source evidence"
+            )
+        ap_disbursement_journal, ap_disbursement_receipt = post_source_fact(
+            args.base_url,
+            preparer_token=owner_token,
+            approver_token=reviewer_token,
+            company_id=company_id,
+            branch_id=branch_id,
+            period_id=period["id"],
+            source_type="accounts_payable_disbursement_application",
+            source_id=disbursement_application["id"],
+            source_event_id=disbursement_application["source_event_id"],
+        )
+        ap_settlement_trial = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "trial-balance",
+            ap_report_queries,
+        )
+        ap_settlement_balance = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "balance-sheet",
+            ap_report_queries,
+        )
+        ap_settlement_income = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "income-statement",
+            ap_income_query,
+        )
+        ap_payable_ledger = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "general-ledger",
+            {
+                "start_date": f"{today.year}-01-01",
+                "end_date": today.isoformat(),
+                "account_id": str(accounts["payable"]["id"]),
+            },
+        )
+        ap_cash_ledger = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "general-ledger",
+            {
+                "start_date": f"{today.year}-01-01",
+                "end_date": today.isoformat(),
+                "account_id": str(accounts["cash"]["id"]),
+            },
+        )
+        for financial_report, report_name, expected_reconciliation in (
+            (ap_settlement_trial, "trial_balance", "reconciled"),
+            (ap_settlement_balance, "balance_sheet", "reconciled"),
+            (ap_settlement_income, "income_statement", "not_applicable"),
+            (ap_payable_ledger, "general_ledger", "not_applicable"),
+            (ap_cash_ledger, "general_ledger", "not_applicable"),
+        ):
+            require_report_scope(
+                financial_report,
+                company_id=company_id,
+                branch_id=branch_id,
+                currency="USD",
+                report_name=report_name,
+                reconciliation=expected_reconciliation,
+            )
+        payable_rows = ap_payable_ledger.get("rows")
+        payable_rows = payable_rows if isinstance(payable_rows, list) else []
+        require_ledger_trace(
+            [
+                row
+                for row in payable_rows
+                if isinstance(row, dict)
+                and row.get("source_identity")
+                == ap_credit_journal["source_identity"]
+            ],
+            journal_id=ap_credit_journal["id"],
+            account_id=accounts["payable"]["id"],
+            branch_id=branch_id,
+            source_identity=str(ap_credit_journal["source_identity"]),
+            source_digest=str(ap_credit_journal["source_digest"]),
+            prepared_by_user_id=str(ap_credit_journal["prepared_by_user_id"]),
+            approved_by_user_id=str(ap_credit_journal["approved_by_user_id"]),
+            amount=Decimal("7.40"),
+            source_system="acp_enterprise",
+        )
+        require_ledger_trace(
+            [
+                row
+                for row in payable_rows
+                if isinstance(row, dict)
+                and row.get("source_identity")
+                == ap_disbursement_journal["source_identity"]
+            ],
+            journal_id=ap_disbursement_journal["id"],
+            account_id=accounts["payable"]["id"],
+            branch_id=branch_id,
+            source_identity=str(ap_disbursement_journal["source_identity"]),
+            source_digest=str(ap_disbursement_journal["source_digest"]),
+            prepared_by_user_id=str(
+                ap_disbursement_journal["prepared_by_user_id"]
+            ),
+            approved_by_user_id=str(
+                ap_disbursement_journal["approved_by_user_id"]
+            ),
+            amount=Decimal("80.00"),
+            source_system="acp_enterprise",
+        )
+        require_ledger_trace(
+            ap_cash_ledger.get("rows"),
+            journal_id=ap_disbursement_journal["id"],
+            account_id=accounts["cash"]["id"],
+            branch_id=branch_id,
+            source_identity=str(ap_disbursement_journal["source_identity"]),
+            source_digest=str(ap_disbursement_journal["source_digest"]),
+            prepared_by_user_id=str(
+                ap_disbursement_journal["prepared_by_user_id"]
+            ),
+            approved_by_user_id=str(
+                ap_disbursement_journal["approved_by_user_id"]
+            ),
+            amount=Decimal("80.00"),
+            source_system="acp_enterprise",
+            posting_side="credit",
+        )
+        settlement_amount = Decimal("87.40")
+        settlement_variance = {
+            "trial_balance": decimal(ap_settlement_trial["total_debits"])
+            - decimal(ap_settlement_trial["total_credits"]),
+            "trial_debit_delta": decimal(ap_settlement_trial["total_debits"])
+            - decimal(ap_trial_after["total_debits"])
+            - settlement_amount,
+            "trial_credit_delta": decimal(ap_settlement_trial["total_credits"])
+            - decimal(ap_trial_after["total_credits"])
+            - settlement_amount,
+            "asset_delta": decimal(ap_settlement_balance["total_assets"])
+            - decimal(ap_balance_after["total_assets"])
+            + Decimal("80.00"),
+            "liability_equity_delta": decimal(
+                ap_settlement_balance["liabilities_equity_and_current_earnings"]
+            )
+            - decimal(ap_balance_after["liabilities_equity_and_current_earnings"])
+            + Decimal("80.00"),
+            "revenue_delta": decimal(ap_settlement_income["total_revenue"])
+            - decimal(ap_income_after["total_revenue"]),
+            "expense_delta": decimal(ap_settlement_income["total_expenses"])
+            - decimal(ap_income_after["total_expenses"])
+            + Decimal("7.40"),
+            "net_income_delta": decimal(ap_settlement_income["net_income"])
+            - decimal(ap_income_after["net_income"])
+            - Decimal("7.40"),
+        }
+        if any(value != 0 for value in settlement_variance.values()):
+            raise AcceptanceFailure("AP settlement recomputation found variance")
+        settlement_checksums = {
+            "trial_balance": report_checksum(ap_settlement_trial),
+            "balance_sheet": report_checksum(ap_settlement_balance),
+            "income_statement": report_checksum(ap_settlement_income),
+            "payable_general_ledger": report_checksum(ap_payable_ledger),
+            "cash_general_ledger": report_checksum(ap_cash_ledger),
+        }
+        if len(set(settlement_checksums.values())) != len(settlement_checksums):
+            raise AcceptanceFailure("AP settlement checksums are not independent")
         ap_final_readback = list_call(
             args.base_url,
             "GET",
@@ -1718,12 +2060,13 @@ def main() -> int:
             },
         )
         bank_transaction_identity = f"synthetic-deposit-{suffix}"
+        bank_disbursement_identity = f"synthetic-disbursement-{suffix}"
         import_request = {
             "statement_identity": f"synthetic-statement-{suffix}",
             "period_start": today.isoformat(),
             "period_end": today.isoformat(),
             "opening_balance": "0",
-            "ending_balance": "50.00",
+            "ending_balance": "-30.00",
             "transactions": [
                 {
                     "source_system": "synthetic_statement",
@@ -1740,7 +2083,23 @@ def main() -> int:
                     "kind": "deposit",
                     "description": "Synthetic offline statement deposit",
                     "state": "posted",
-                }
+                },
+                {
+                    "source_system": "synthetic_statement",
+                    "external_transaction_id": bank_disbursement_identity,
+                    "source_version": "1",
+                    "source_digest": digest(bank_disbursement_identity),
+                    "acquired_at": datetime.now(timezone.utc).isoformat(),
+                    "source_as_of": datetime.now(timezone.utc).isoformat(),
+                    "posted_date": today.isoformat(),
+                    "effective_date": today.isoformat(),
+                    "amount": "80.00",
+                    "currency": "USD",
+                    "direction": "outflow",
+                    "kind": "disbursement",
+                    "description": "Synthetic offline statement disbursement",
+                    "state": "posted",
+                },
             ],
         }
         import_preview = object_call(
@@ -1761,8 +2120,8 @@ def main() -> int:
             branch_id=branch_id,
             body={**import_request, "preview_digest": import_preview["preview_digest"]},
         )
-        if import_confirm.get("persisted_count") != 1:
-            raise AcceptanceFailure("synthetic bank statement did not persist once")
+        if import_confirm.get("persisted_count") != 2:
+            raise AcceptanceFailure("synthetic bank statement rows did not persist")
         replay_preview = object_call(
             args.base_url,
             "POST",
@@ -1781,7 +2140,7 @@ def main() -> int:
             branch_id=branch_id,
             body={**import_request, "preview_digest": replay_preview["preview_digest"]},
         )
-        if replay_confirm.get("replay_count") != 1:
+        if replay_confirm.get("replay_count") != 2:
             raise AcceptanceFailure("bank statement replay was not classified safely")
         bank_transactions = list_call(
             args.base_url,
@@ -1799,14 +2158,29 @@ def main() -> int:
             ),
             None,
         )
-        if bank_transaction is None or len(bank_transactions) != 1:
-            raise AcceptanceFailure("bank transaction readback was not singular")
+        bank_disbursement = next(
+            (
+                item
+                for item in bank_transactions
+                if item.get("external_transaction_id") == bank_disbursement_identity
+            ),
+            None,
+        )
+        if (
+            bank_transaction is None
+            or bank_disbursement is None
+            or len(bank_transactions) != 2
+        ):
+            raise AcceptanceFailure("bank transaction readback was incomplete")
         reconciliation_request = {
             "statement_identity": import_request["statement_identity"],
             "period_start": today.isoformat(),
             "period_end": today.isoformat(),
-            "ending_balance": "50.00",
-            "cleared_transaction_ids": [bank_transaction["id"]],
+            "ending_balance": "-30.00",
+            "cleared_transaction_ids": [
+                bank_transaction["id"],
+                bank_disbursement["id"],
+            ],
         }
         reconciliation_preview = object_call(
             args.base_url,
@@ -1998,8 +2372,12 @@ def main() -> int:
                 "amount": ap_approved["total_amount"],
                 "credit_id": vendor_credit["id"],
                 "credit_application_id": credit_application["id"],
+                "credit_posting_journal_id": ap_credit_journal["id"],
+                "credit_posting_receipt_id": ap_credit_receipt["id"],
                 "disbursement_id": disbursement["id"],
                 "disbursement_application_id": disbursement_application["id"],
+                "disbursement_posting_journal_id": ap_disbursement_journal["id"],
+                "disbursement_posting_receipt_id": ap_disbursement_receipt["id"],
                 "ending_open_amount": ap_final["open_amount"],
                 "posting_journal_id": ap_journal_posted["id"],
                 "posting_receipt_id": ap_posting_receipt["id"],
@@ -2010,6 +2388,10 @@ def main() -> int:
                     key: str(value) for key, value in ap_variance.items()
                 },
                 "statement_checksums": ap_checksums,
+                "settlement_variance": {
+                    key: str(value) for key, value in settlement_variance.items()
+                },
+                "settlement_statement_checksums": settlement_checksums,
                 "exact_replay_single_authority": True,
                 "contradictory_replay_rejected": True,
                 "disbursement_replay_single_authority": True,

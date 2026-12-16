@@ -352,7 +352,7 @@ async def apply_credit(
             payload.idempotency_key,
             context.authorized_branch_ids,
         )
-        return {"id": row.id}
+        return {"id": row.id, "source_event_id": row.application_event_id}
     except AccountsPayableError as exc:
         raise _error(exc) from exc
 
@@ -414,7 +414,7 @@ async def apply_disbursement(
             payload.idempotency_key,
             context.authorized_branch_ids,
         )
-        return {"id": row.id}
+        return {"id": row.id, "source_event_id": row.application_event_id}
     except AccountsPayableError as exc:
         raise _error(exc) from exc
 

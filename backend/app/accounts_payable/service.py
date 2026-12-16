@@ -865,7 +865,7 @@ class AccountsPayableService:
                     actor_user_id=actor_id,
                 )
             )
-            self._event(
+            event = self._event(
                 session,
                 EventType.ACCOUNTS_PAYABLE_VENDOR_CREDIT_APPLIED,
                 app.id,
@@ -877,6 +877,7 @@ class AccountsPayableService:
                     "amount": str(amount),
                 },
             )
+            app.application_event_id = event.id
         return app
 
     async def unapply_credit(
@@ -919,6 +920,17 @@ class AccountsPayableService:
                 return application
             if application.status != "applied":
                 raise APConflict("Credit application is already unapplied.")
+            posting_entry = await session.scalar(
+                select(APSubledgerEntry).where(
+                    APSubledgerEntry.company_id == company_id,
+                    APSubledgerEntry.entry_type == "credit_application",
+                    APSubledgerEntry.source_id == application.id,
+                )
+            )
+            if posting_entry is not None and posting_entry.posting_status == "posted":
+                raise APConflict(
+                    "Posted credit application requires a governed Accounting reversal."
+                )
             credit = await session.scalar(
                 select(VendorCredit)
                 .where(
@@ -1110,6 +1122,22 @@ class AccountsPayableService:
                     actor_user_id=actor_id,
                 )
             )
+            event = self._event(
+                session,
+                EventType.ACCOUNTS_PAYABLE_DISBURSEMENT_APPLIED,
+                row.id,
+                company_id,
+                actor_id,
+                {
+                    "application_id": str(row.id),
+                    "disbursement_id": str(disbursement.id),
+                    "bill_id": str(bill.id),
+                    "amount": str(amount),
+                    "currency": disbursement.currency,
+                    "evidence_digest": disbursement.evidence_digest,
+                },
+            )
+            row.application_event_id = event.id
         return row
 
     async def reverse_disbursement(
@@ -1150,6 +1178,20 @@ class AccountsPayableService:
                 )
             ).all()
             for application in applications:
+                posting_entry = await session.scalar(
+                    select(APSubledgerEntry).where(
+                        APSubledgerEntry.company_id == company_id,
+                        APSubledgerEntry.entry_type == "disbursement",
+                        APSubledgerEntry.source_id == application.id,
+                    )
+                )
+                if (
+                    posting_entry is not None
+                    and posting_entry.posting_status == "posted"
+                ):
+                    raise APConflict(
+                        "Posted disbursement requires a governed Accounting reversal."
+                    )
                 bill = await self._bill(
                     session, company_id, application.bill_id, lock=True
                 )
@@ -1212,6 +1254,10 @@ class AccountsPayableService:
             ):
                 raise APConflict(
                     "Only an unapplied approved/posted bill can be reversed."
+                )
+            if bill.accounting_status == "posted":
+                raise APConflict(
+                    "Posted bill requires a governed Accounting reversal."
                 )
             await self._validate_core(
                 session, company_id, bill.currency, effective_date
@@ -1300,6 +1346,31 @@ class AccountsPayableService:
                 )
                 if spec.status == "posted" and bill.status == "approved":
                     bill.status = "posted"
+            entry_type = {
+                "bill": "bill",
+                "accounts_payable_bill": "bill",
+                "accounts_payable_credit_application": "credit_application",
+                "accounts_payable_disbursement_application": "disbursement",
+            }.get(spec.source_type)
+            if entry_type is not None:
+                entry = await session.scalar(
+                    select(APSubledgerEntry)
+                    .where(
+                        APSubledgerEntry.company_id == spec.company_id,
+                        APSubledgerEntry.source_id == spec.source_id,
+                        APSubledgerEntry.entry_type == entry_type,
+                    )
+                    .with_for_update()
+                )
+                if entry is None:
+                    raise APConflict(
+                        "Accounting receipt has no matching AP subledger evidence."
+                    )
+                entry.posting_status = (
+                    "posted"
+                    if spec.status == "posted"
+                    else "reconciliation_required"
+                )
         return receipt
 
     async def aging(

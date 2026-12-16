@@ -202,6 +202,11 @@ def test_general_ledger_trace_rejects_duplicate_and_collapsed_actor_rows() -> No
         "amount": Decimal("125.25"),
     }
     MODULE.require_ledger_trace([row], **arguments)
+    MODULE.require_ledger_trace(
+        [{**row, "debit": "0", "credit": "125.25"}],
+        **arguments,
+        posting_side="credit",
+    )
     with pytest.raises(MODULE.AcceptanceFailure, match="unexpected rows"):
         MODULE.require_ledger_trace([row, {**row, "debit": "1.00"}], **arguments)
     with pytest.raises(MODULE.AcceptanceFailure, match="contradictory"):

@@ -169,6 +169,20 @@ async def create_source_posting_rule(
         raise translate(
             AccountingValidation("Source rule event does not match source type")
         )
+    if (
+        data.source_type == "accounts_payable_credit_application"
+        and data.event_type != "accounts_payable.vendor_credit_applied"
+    ):
+        raise translate(
+            AccountingValidation("Source rule event does not match source type")
+        )
+    if (
+        data.source_type == "accounts_payable_disbursement_application"
+        and data.event_type != "accounts_payable.disbursement_applied"
+    ):
+        raise translate(
+            AccountingValidation("Source rule event does not match source type")
+        )
     if data.source_type == "invoice" and data.event_type != "invoice.issued":
         raise translate(
             AccountingValidation("Source rule event does not match source type")

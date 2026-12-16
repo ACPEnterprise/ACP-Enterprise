@@ -36,6 +36,10 @@ from app.accounting.posting.service import AutomatedPostingService
 from app.accounting.posting.source_facts import (
     ACCOUNTS_PAYABLE_BILL_EVENT_TYPE,
     ACCOUNTS_PAYABLE_BILL_SOURCE_TYPE,
+    ACCOUNTS_PAYABLE_CREDIT_APPLICATION_EVENT_TYPE,
+    ACCOUNTS_PAYABLE_CREDIT_APPLICATION_SOURCE_TYPE,
+    ACCOUNTS_PAYABLE_DISBURSEMENT_APPLICATION_EVENT_TYPE,
+    ACCOUNTS_PAYABLE_DISBURSEMENT_APPLICATION_SOURCE_TYPE,
     COMMISSION_EVENT_TYPE,
     COMMISSION_SOURCE_TYPE,
     INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE,
@@ -44,6 +48,8 @@ from app.accounting.posting.source_facts import (
     JOB_LABOR_SOURCE_TYPE,
     MANUAL_PAYMENT_SOURCE_TYPE,
     derive_accounts_payable_bill_fact,
+    derive_accounts_payable_credit_application_fact,
+    derive_accounts_payable_disbursement_application_fact,
     derive_commission_fact,
     derive_invoice_issued_fact,
     derive_job_labor_fact,
@@ -61,6 +67,14 @@ from app.platform.permissions.codes import AccountingPermission
 
 SOURCE_RULE_PAIRS = {
     (ACCOUNTS_PAYABLE_BILL_SOURCE_TYPE, ACCOUNTS_PAYABLE_BILL_EVENT_TYPE),
+    (
+        ACCOUNTS_PAYABLE_CREDIT_APPLICATION_SOURCE_TYPE,
+        ACCOUNTS_PAYABLE_CREDIT_APPLICATION_EVENT_TYPE,
+    ),
+    (
+        ACCOUNTS_PAYABLE_DISBURSEMENT_APPLICATION_SOURCE_TYPE,
+        ACCOUNTS_PAYABLE_DISBURSEMENT_APPLICATION_EVENT_TYPE,
+    ),
     (INVOICE_SOURCE_TYPE, "invoice.issued"),
     (MANUAL_PAYMENT_SOURCE_TYPE, "invoice.manual_payment_recorded"),
     (INVENTORY_MATERIAL_ISSUE_SOURCE_TYPE, "inventory.material_issued"),
@@ -393,6 +407,20 @@ class SourcePostingAuthority:
                 session,
                 company_id=preparer.company.id,
                 bill_id=source_id,
+                source_event_id=source_event_id,
+            )
+        elif source_type == ACCOUNTS_PAYABLE_CREDIT_APPLICATION_SOURCE_TYPE:
+            fact = await derive_accounts_payable_credit_application_fact(
+                session,
+                company_id=preparer.company.id,
+                application_id=source_id,
+                source_event_id=source_event_id,
+            )
+        elif source_type == ACCOUNTS_PAYABLE_DISBURSEMENT_APPLICATION_SOURCE_TYPE:
+            fact = await derive_accounts_payable_disbursement_application_fact(
+                session,
+                company_id=preparer.company.id,
+                application_id=source_id,
                 source_event_id=source_event_id,
             )
         elif source_type == INVOICE_SOURCE_TYPE:
@@ -748,6 +776,20 @@ class SourcePostingAuthority:
                 session,
                 company_id=company_id,
                 bill_id=source_id,
+                source_event_id=source_event_id,
+            )
+        if source_type == ACCOUNTS_PAYABLE_CREDIT_APPLICATION_SOURCE_TYPE:
+            return await derive_accounts_payable_credit_application_fact(
+                session,
+                company_id=company_id,
+                application_id=source_id,
+                source_event_id=source_event_id,
+            )
+        if source_type == ACCOUNTS_PAYABLE_DISBURSEMENT_APPLICATION_SOURCE_TYPE:
+            return await derive_accounts_payable_disbursement_application_fact(
+                session,
+                company_id=company_id,
+                application_id=source_id,
                 source_event_id=source_event_id,
             )
         if source_type == INVOICE_SOURCE_TYPE:

@@ -107,6 +107,21 @@ async def ap_application_fixture():
         )
         session.add_all([bill, disbursement])
         await session.flush()
+        session.add(
+            APSubledgerEntry(
+                company_id=company.id,
+                branch_id=branch.id,
+                vendor_id=vendor.id,
+                currency="USD",
+                entry_type="bill",
+                source_id=bill.id,
+                effective_date=bill.bill_date,
+                amount=bill.total_amount,
+                idempotency_key=f"bill:{bill.id}:1",
+                evidence_digest="a" * 64,
+                actor_user_id=user.id,
+            )
+        )
         ids = company.id, branch.id, bill.id, disbursement.id, user.id
     try:
         yield factory, ids
@@ -220,9 +235,17 @@ async def test_posting_receipt_replay_binds_complete_source_authority(
     assert first.id == replay.id
     async with factory() as session:
         bill = await session.get(VendorBill, bill_id)
+        entry = await session.scalar(
+            select(APSubledgerEntry).where(
+                APSubledgerEntry.company_id == company_id,
+                APSubledgerEntry.source_id == bill_id,
+                APSubledgerEntry.entry_type == "bill",
+            )
+        )
         assert bill is not None
         assert bill.status == "posted"
         assert bill.accounting_status == "posted"
+        assert entry is not None and entry.posting_status == "posted"
         assert (
             await session.scalar(
                 select(func.count(APPostingReceipt.id)).where(
