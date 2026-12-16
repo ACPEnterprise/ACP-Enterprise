@@ -440,7 +440,13 @@ async function assertTechnicianReadback(browser, state) {
     await reservationLocation.selectOption(locationValue);
     await page.getByLabel("Reservation quantity").fill(String(materialQuantity));
     await reservationJob.selectOption(jobValue);
+    const reservationOverviewRefresh = page.waitForResponse(
+      (response) => response.url().includes("/api/v1/inventory/overview")
+        && response.request().method() === "GET"
+        && response.ok(),
+    );
     await page.getByRole("button", { name: "Create reservation" }).click();
+    await reservationOverviewRefresh;
     const reservationRow = page.locator("li").filter({ hasText: `Job ${jobId}` }).first();
     await reservationRow.waitFor();
     await reservationRow.getByRole("button", { name: "Allocate available" }).click();
