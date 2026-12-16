@@ -174,6 +174,55 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
           </CardContent>
         </Card>
       ) : null}
+      {value.reconciliation ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Current population reconciliation</CardTitle>
+            <CardDescription>
+              Digest-bound All County source evidence. Recommendations are
+              review guidance only; no payment, A/R, or Accounting record is
+              changed here.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+              <div><dt className="text-content-muted">Fresh population</dt><dd>{value.reconciliation.fresh_record_count.toLocaleString()}</dd></div>
+              <div><dt className="text-content-muted">Historical bounded</dt><dd>{value.reconciliation.historical_bounded_record_count.toLocaleString()}</dd></div>
+              <div><dt className="text-content-muted">Unlinked payments</dt><dd>{value.reconciliation.unlinked_payments.count} · {money(value.reconciliation.unlinked_payments.total)}</dd></div>
+              <div><dt className="text-content-muted">Historical control</dt><dd>{value.reconciliation.historical_unlinked_payments.count} · {money(value.reconciliation.historical_unlinked_payments.total)}</dd></div>
+            </div>
+            <Alert variant="warning" title="Human judgment required">
+              The current source population differs from the historical control.
+              Individual payment IDs are not admitted to this workspace, so no
+              automatic crosswalk or resolution is proposed.
+            </Alert>
+            <div>
+              <h3 className="font-semibold">Population differences</h3>
+              <ul className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
+                {Object.entries(value.reconciliation.population_delta).map(([family, count]) => (
+                  <li className="rounded border border-stroke p-2" key={family}>{family}: <strong>{count > 0 ? "+" : ""}{count}</strong></li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="font-semibold">Recommended resolutions</h3>
+              <ul className="mt-2 divide-y divide-stroke text-sm">
+                {value.reconciliation.exceptions.map((item) => (
+                  <li className="space-y-1 py-3" key={item.id}>
+                    <p><strong>{item.id}</strong> · {item.classification} · {item.state}</p>
+                    <p>{item.description}</p>
+                    <p className="text-content-muted"><strong>Recommended:</strong> {item.recommended_resolution}</p>
+                    <p className="text-content-muted">{item.requires_human_judgment ? "Accountant disposition required" : "Deterministic review permitted"} · evidence: {item.evidence.join(", ") || "Unavailable"}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <p className="break-all text-xs text-content-muted">
+              Cutoff {value.reconciliation.source_cutoff} · source manifest {value.reconciliation.source_manifest_sha256} · individual payment evidence {value.reconciliation.individual_payment_evidence} · mutation authority {value.reconciliation.mutation_authority}
+            </p>
+          </CardContent>
+        </Card>
+      ) : null}
       <Card>
         <CardHeader>
           <CardTitle>Accounts and source balances</CardTitle>

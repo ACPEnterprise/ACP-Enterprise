@@ -11,6 +11,7 @@ from app.beacon.active_recommendations import (
     CustomerAdmissionGapFact,
     LuminaryFindingFact,
     PayrollReadinessGapFact,
+    QboReconciliationFact,
     ReadinessAdapterEvaluation,
     SchedulingGapFact,
     active_recommendation_service,
@@ -26,6 +27,34 @@ from app.platform.permissions.dependencies import get_authorization_context
 from fastapi import FastAPI
 
 NOW = datetime(2026, 9, 29, 12, 0, tzinfo=timezone.utc)
+
+
+def test_qbo_reconciliation_beacon_finding_preserves_measured_exception() -> None:
+    item = ActiveRecommendationReasoner().reason(
+        qbo=(
+            QboReconciliationFact(
+                source_manifest_digest="a" * 64,
+                cutoff="2026-11-19",
+                fresh_record_count=20864,
+                historical_bounded_record_count=20748,
+                unlinked_count=77,
+                unlinked_total="108114.91",
+                historical_unlinked_count=73,
+                historical_unlinked_total="85414.91",
+                exception_count=7,
+                observed_at=NOW,
+            ),
+        ),
+        evaluated_at=NOW,
+    )[0]
+
+    assert item.definition_id == "evidence_gap.qbo_payment_ar_reconciliation"
+    assert "77 unlinked payments" in item.measured_fact
+    assert "$108114.91" in item.measured_fact
+    assert item.responsibility == "ACCOUNTANT"
+    assert item.action_destination == "Accounting → QuickBooks migration and reconciliation"
+    assert item.limitations[-1].startswith("No financial loss")
+    assert item.evidence[0].digest == "a" * 64
 
 
 @pytest.mark.asyncio
