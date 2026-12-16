@@ -7,6 +7,15 @@ Date opened: 2026-12-16
 - Frozen application baseline: `989e89d08046083067fc345862a124b8ba5557bb`.
 - Frozen review packet: `28a1abe7c5b715812d19d71538155fe6e7d237bf`.
 - Successor branch: `work/om2b-moab-accounting-operational-acceptance-01`.
+- Authoritative consolidated baseline observed 2026-12-16:
+  `8b7791d9c5ff7237423b3c242d7982e25e2e3062` on
+  `work/moab-baseline-8b7791d9-20261216`.
+- GitHub's authoritative comparison reports this successor and the consolidated
+  baseline as diverged from common ancestor
+  `989e89d08046083067fc345862a124b8ba5557bb`: this successor is 9 commits ahead
+  and 247 commits behind. Direct integration of this lineage is prohibited;
+  accepted deltas require selective transplant and requalification on an
+  isolated `8b7791d9` successor.
 - Environment: isolated non-production qualification only.
 - External mutation authority: none. QBO writes, bank activation, financial
   posting outside the disposable runtime, money movement, and deployment are
