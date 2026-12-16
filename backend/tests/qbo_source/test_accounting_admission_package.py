@@ -1,3 +1,5 @@
+import hashlib
+import json
 from datetime import date, datetime, timezone
 from decimal import Decimal
 
@@ -6,6 +8,7 @@ from app.qbo_source.accounting_admission_package import (
     build_accountant_register,
     build_family_admission_plan,
     payment_decision_record,
+    validate_population_reconciliation,
 )
 from app.qbo_source.contracts import QboSourceEnvelope, SnapshotIdentity
 
@@ -47,6 +50,172 @@ def _payment(
         payload=payload,
         acquired_at=datetime(2026, 11, 19, tzinfo=timezone.utc),
     )
+
+
+def _population_evidence(records: list[dict[str, object]]) -> dict[str, object]:
+    counts: dict[str, int] = {}
+    for row in records:
+        family = str(row["family"])
+        counts[family] = counts.get(family, 0) + 1
+    value: dict[str, object] = {
+        "contract": "all-county-qbo-population-reconciliation/v1",
+        "scope": {
+            "source_run_id": "run-1",
+            "realm_id": "all-county",
+            "accounting_date_cutoff": "2026-11-19",
+            "source_manifest_sha256": "a" * 64,
+            "bounded_snapshot_sha256": "b" * 64,
+        },
+        "family_counts": counts,
+        "records": records,
+    }
+    value["reconciliation_digest"] = hashlib.sha256(
+        json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
+    ).hexdigest()
+    return value
+
+
+def _population_envelopes() -> tuple[tuple[str, QboSourceEnvelope], ...]:
+    return tuple(
+        (
+            digest * 64,
+            QboSourceEnvelope.from_native(
+                snapshot=SNAPSHOT,
+                native_entity_type=family,
+                native_id=identity,
+                payload={"Id": identity},
+            ),
+        )
+        for digest, family, identity in (
+            ("a", "account", "account-1"),
+            ("b", "invoice", "invoice-1"),
+        )
+    )
+
+
+def test_population_reconciliation_requires_exact_family_and_identity_sets() -> None:
+    evidence = _population_evidence(
+        [
+            {
+                "family": "account",
+                "provider_id": "account-1",
+                "disposition": "MATCHED_ARCHIVE",
+                "archive_identity": "archive-account-1",
+            },
+            {
+                "family": "invoice",
+                "provider_id": "invoice-1",
+                "disposition": "BOUNDED_ONLY_EXPLAINED",
+                "reason": "new corrected acquisition evidence",
+            },
+        ]
+    )
+    validated = validate_population_reconciliation(
+        _population_envelopes(),
+        evidence,
+        source_run_id="run-1",
+        realm_id="all-county",
+        accounting_date_cutoff="2026-11-19",
+        source_manifest_sha256="a" * 64,
+        bounded_snapshot_sha256="b" * 64,
+        expected_archive_records=1,
+        expected_bounded_records=2,
+    )
+    assert validated["family_counts"] == {"account": 1, "invoice": 1}
+
+
+def test_population_reconciliation_rejects_shifted_family_with_same_total() -> None:
+    evidence = _population_evidence(
+        [
+            {
+                "family": "account",
+                "provider_id": "account-1",
+                "disposition": "MATCHED_ARCHIVE",
+                "archive_identity": "archive-account-1",
+            },
+            {
+                "family": "invoice",
+                "provider_id": "invoice-1",
+                "disposition": "BOUNDED_ONLY_EXPLAINED",
+                "reason": "new evidence",
+            },
+        ]
+    )
+    evidence["family_counts"] = {"account": 2}
+    unsigned = dict(evidence)
+    unsigned.pop("reconciliation_digest")
+    evidence["reconciliation_digest"] = hashlib.sha256(
+        json.dumps(unsigned, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    with pytest.raises(ValueError, match="family_counts_mismatch"):
+        validate_population_reconciliation(
+            _population_envelopes(),
+            evidence,
+            source_run_id="run-1",
+            realm_id="all-county",
+            accounting_date_cutoff="2026-11-19",
+            source_manifest_sha256="a" * 64,
+            bounded_snapshot_sha256="b" * 64,
+            expected_archive_records=1,
+            expected_bounded_records=2,
+        )
+
+
+def test_population_reconciliation_rejects_missing_bounded_only_disposition() -> None:
+    evidence = _population_evidence(
+        [
+            {
+                "family": family,
+                "provider_id": identity,
+                "disposition": "MATCHED_ARCHIVE",
+                "archive_identity": f"archive-{identity}",
+            }
+            for family, identity in (("account", "account-1"), ("invoice", "invoice-1"))
+        ]
+    )
+    with pytest.raises(ValueError, match="archive_count_mismatch"):
+        validate_population_reconciliation(
+            _population_envelopes(),
+            evidence,
+            source_run_id="run-1",
+            realm_id="all-county",
+            accounting_date_cutoff="2026-11-19",
+            source_manifest_sha256="a" * 64,
+            bounded_snapshot_sha256="b" * 64,
+            expected_archive_records=1,
+            expected_bounded_records=2,
+        )
+
+
+def test_population_reconciliation_rejects_wrong_custody_scope() -> None:
+    evidence = _population_evidence(
+        [
+            {
+                "family": "account",
+                "provider_id": "account-1",
+                "disposition": "MATCHED_ARCHIVE",
+                "archive_identity": "archive-account-1",
+            },
+            {
+                "family": "invoice",
+                "provider_id": "invoice-1",
+                "disposition": "BOUNDED_ONLY_EXPLAINED",
+                "reason": "new evidence",
+            },
+        ]
+    )
+    with pytest.raises(ValueError, match="scope_mismatch"):
+        validate_population_reconciliation(
+            _population_envelopes(),
+            evidence,
+            source_run_id="different-run",
+            realm_id="all-county",
+            accounting_date_cutoff="2026-11-19",
+            source_manifest_sha256="a" * 64,
+            bounded_snapshot_sha256="b" * 64,
+            expected_archive_records=1,
+            expected_bounded_records=2,
+        )
 
 
 def test_register_contains_every_unlinked_payment_and_preserves_hold() -> None:

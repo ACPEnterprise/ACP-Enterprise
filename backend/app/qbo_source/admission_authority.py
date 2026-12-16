@@ -25,6 +25,8 @@ class QboAdmissionAuthority:
     accountant_register_digest: str
     reconciliation_register_sha256: str
     archive_controls_sha256: str
+    population_reconciliation_sha256: str
+    archive_custody_manifest_sha256: str
     package_receipt_sha256: str
     source_record_count: int
 
@@ -122,12 +124,96 @@ def _verify_plan(plan: Mapping[str, object]) -> tuple[str, str]:
     return digest, family_digest
 
 
+def _verify_population(
+    value: Mapping[str, object], *, expected_count: int, expected_archive_count: int
+) -> None:
+    if value.get("contract") != "all-county-qbo-population-reconciliation/v1":
+        raise QboAdmissionAuthorityError("population_contract_invalid")
+    _verify_embedded_digest(value, "reconciliation_digest")
+    records = value.get("records")
+    family_counts = value.get("family_counts")
+    if not isinstance(records, list) or not isinstance(family_counts, Mapping):
+        raise QboAdmissionAuthorityError("population_content_invalid")
+    identities: set[tuple[str, str]] = set()
+    observed: dict[str, int] = {}
+    archive_count = 0
+    archive_identities: set[str] = set()
+    bounded_only_count = 0
+    for row in records:
+        if not isinstance(row, Mapping):
+            raise QboAdmissionAuthorityError("population_record_invalid")
+        family, provider_id = row.get("family"), row.get("provider_id")
+        if not isinstance(family, str) or not isinstance(provider_id, str):
+            raise QboAdmissionAuthorityError("population_record_invalid")
+        identity = family, provider_id
+        if identity in identities:
+            raise QboAdmissionAuthorityError("population_identity_duplicate")
+        identities.add(identity)
+        observed[family] = observed.get(family, 0) + 1
+        if row.get("disposition") == "MATCHED_ARCHIVE":
+            if not isinstance(row.get("archive_identity"), str) or not row.get(
+                "archive_identity"
+            ):
+                raise QboAdmissionAuthorityError("population_archive_identity_invalid")
+            archive_identity = str(row["archive_identity"])
+            if archive_identity in archive_identities:
+                raise QboAdmissionAuthorityError("population_archive_identity_duplicate")
+            archive_identities.add(archive_identity)
+            archive_count += 1
+        elif row.get("disposition") == "BOUNDED_ONLY_EXPLAINED":
+            if not isinstance(row.get("reason"), str) or not str(row.get("reason")).strip():
+                raise QboAdmissionAuthorityError("population_bounded_reason_invalid")
+            bounded_only_count += 1
+        else:
+            raise QboAdmissionAuthorityError("population_disposition_invalid")
+    try:
+        declared = {str(key): int(count) for key, count in family_counts.items()}
+    except (TypeError, ValueError) as error:
+        raise QboAdmissionAuthorityError("population_family_counts_invalid") from error
+    if (
+        len(records) != expected_count
+        or archive_count != expected_archive_count
+        or bounded_only_count != expected_count - expected_archive_count
+        or declared != observed
+    ):
+        raise QboAdmissionAuthorityError("population_count_mismatch")
+
+
+def _verify_custody(
+    value: Mapping[str, object],
+    *,
+    population_sha256: str,
+    register_sha256: str,
+    population_scope: Mapping[str, object],
+    expected_archive_count: int,
+) -> None:
+    if value.get("contract") != "all-county-qbo-archive-custody/v1":
+        raise QboAdmissionAuthorityError("archive_custody_contract_invalid")
+    if (
+        value.get("population_reconciliation_sha256") != population_sha256
+        or value.get("reconciliation_register_sha256") != register_sha256
+        or any(
+            value.get(field) != population_scope.get(field)
+            for field in (
+                "company_id",
+                "realm_id",
+                "accounting_date_cutoff",
+                "source_run_id",
+            )
+        )
+        or value.get("archive_record_count") != expected_archive_count
+    ):
+        raise QboAdmissionAuthorityError("archive_custody_digest_mismatch")
+
+
 def load_qbo_admission_authority(
     root: Path,
     *,
     expected_receipt_sha256: str,
     expected_source_manifest_sha256: str,
     expected_bounded_snapshot_sha256: str,
+    expected_source_record_count: int = 20_748,
+    expected_archive_record_count: int = 20_702,
 ) -> QboAdmissionAuthority:
     """Validate the complete package before any application-ledger mutation."""
 
@@ -149,6 +235,12 @@ def load_qbo_admission_authority(
     receipt, receipt_sha = _read_object(
         root / "accounting-admission-package-receipt.json"
     )
+    population, population_sha = _read_object(root / "population-reconciliation.json")
+    custody, custody_sha = _read_object(root / "archive-custody-manifest.json")
+    source_register, source_register_sha = _read_object(
+        root / "source-reconciliation-register.json"
+    )
+    archive_controls, archive_controls_sha = _read_object(root / "archive-controls.json")
     if receipt_sha != expected_receipt_sha256:
         raise QboAdmissionAuthorityError("package_receipt_sha256_mismatch")
     if receipt.get("contract") != "all-county-accounting-admission-package-receipt/v1":
@@ -161,6 +253,40 @@ def load_qbo_admission_authority(
         raise QboAdmissionAuthorityError("package_qbo_authority_invalid")
     plan_digest, family_digest = _verify_plan(plan)
     register_digest = _verify_register(register)
+    _verify_population(
+        population,
+        expected_count=expected_source_record_count,
+        expected_archive_count=expected_archive_record_count,
+    )
+    population_scope = population.get("scope")
+    if not isinstance(population_scope, Mapping):
+        raise QboAdmissionAuthorityError("population_scope_invalid")
+    _verify_custody(
+        custody,
+        population_sha256=population_sha,
+        register_sha256=source_register_sha,
+        population_scope=population_scope,
+        expected_archive_count=expected_archive_record_count,
+    )
+    if any(
+        plan.get(plan_field) != population_scope.get(scope_field)
+        for plan_field, scope_field in (
+            ("company_id", "company_id"),
+            ("source_run_id", "source_run_id"),
+            ("source_manifest_sha256", "source_manifest_sha256"),
+            ("bounded_snapshot_sha256", "bounded_snapshot_sha256"),
+        )
+    ):
+        raise QboAdmissionAuthorityError("plan_population_scope_mismatch")
+    if archive_controls.get("contract") != "all-county-qbo-archive-controls/v1":
+        raise QboAdmissionAuthorityError("archive_controls_contract_invalid")
+    if any(
+        archive_controls.get(field) != population_scope.get(field)
+        for field in ("company_id", "realm_id", "accounting_date_cutoff")
+    ):
+        raise QboAdmissionAuthorityError("archive_controls_scope_mismatch")
+    if not isinstance(source_register.get("discrepancies"), list):
+        raise QboAdmissionAuthorityError("reconciliation_register_content_invalid")
     exact: dict[str, object] = {
         "source_manifest_sha256": expected_source_manifest_sha256,
         "bounded_snapshot_sha256": expected_bounded_snapshot_sha256,
@@ -169,10 +295,10 @@ def load_qbo_admission_authority(
         "family_plan_digest": family_digest,
         "accountant_register_sha256": register_sha,
         "accountant_register_digest": register_digest,
-        "reconciliation_register_sha256": plan.get(
-            "reconciliation_register_sha256"
-        ),
-        "archive_controls_sha256": plan.get("archive_controls_sha256"),
+        "reconciliation_register_sha256": source_register_sha,
+        "archive_controls_sha256": archive_controls_sha,
+        "population_reconciliation_sha256": population_sha,
+        "archive_custody_manifest_sha256": custody_sha,
     }
     for field, expected in exact.items():
         if field.endswith(("sha256", "digest")):
@@ -183,12 +309,18 @@ def load_qbo_admission_authority(
             "accountant_register_digest",
             "reconciliation_register_sha256",
             "archive_controls_sha256",
+            "population_reconciliation_sha256",
+            "archive_custody_manifest_sha256",
         }:
             raise QboAdmissionAuthorityError(f"plan_{field}_mismatch")
         if receipt.get(field) != expected:
             raise QboAdmissionAuthorityError(f"package_{field}_mismatch")
     count = receipt.get("source_record_count")
-    if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+    if (
+        not isinstance(count, int)
+        or isinstance(count, bool)
+        or count != expected_source_record_count
+    ):
         raise QboAdmissionAuthorityError("package_source_record_count_invalid")
     if plan.get("source_record_count") != count:
         raise QboAdmissionAuthorityError("plan_source_record_count_mismatch")
@@ -210,6 +342,8 @@ def load_qbo_admission_authority(
         archive_controls_sha256=_hex_digest(
             plan.get("archive_controls_sha256"), "archive_controls_sha256"
         ),
+        population_reconciliation_sha256=population_sha,
+        archive_custody_manifest_sha256=custody_sha,
         package_receipt_sha256=receipt_sha,
         source_record_count=count,
     )

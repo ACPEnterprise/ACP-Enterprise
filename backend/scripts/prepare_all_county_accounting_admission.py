@@ -12,8 +12,10 @@ from decimal import Decimal
 from pathlib import Path
 
 from app.qbo_source.accounting_admission_package import (
+    EXPECTED_ARCHIVE_RECORDS,
     build_accountant_register,
     build_family_admission_plan,
+    validate_population_reconciliation,
 )
 from app.qbo_source.bounded_evidence import (
     latest_bounded_evidence,
@@ -30,12 +32,6 @@ def _read(path: Path) -> Mapping[str, object]:
     if not isinstance(value, Mapping):
         raise TypeError(f"expected JSON object: {path.name}")
     return value
-
-
-def _source_sha256(path: Path) -> str:
-    if path.is_symlink() or not path.is_file():
-        raise ValueError(f"source evidence must be a regular file: {path.name}")
-    return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def _discrepancy_index(discrepancies: list[object]) -> dict[str, Mapping[str, object]]:
@@ -69,13 +65,6 @@ def _canonical(value: object) -> bytes:
     ).encode()
 
 
-def _evidence_digest(value: object) -> str:
-    payload = json.dumps(
-        value, sort_keys=True, separators=(",", ":"), default=str
-    ).encode()
-    return hashlib.sha256(payload).hexdigest()
-
-
 def _write_idempotent(path: Path, value: object) -> str:
     payload = _canonical(value)
     digest = hashlib.sha256(payload).hexdigest()
@@ -100,6 +89,7 @@ def build_package(
     archive_root: Path,
     output_dir: Path,
     expected_manifest_sha256: str,
+    expected_company_id: str,
 ) -> dict[str, object]:
     packet = latest_bounded_evidence(evidence_root)
     if packet is None:
@@ -110,15 +100,75 @@ def build_package(
     if len(envelopes) != EXPECTED_RECORDS:
         raise ValueError("corrected QBO record count mismatch")
 
+    snapshot = _mapping(packet.manifest.get("snapshot"), "bounded snapshot identity")
+    source_run_id = packet.manifest.get("run_id")
+    realm_id = snapshot.get("realm_id")
+    accounting_date_cutoff = snapshot.get("accounting_date_cutoff")
+    bounded_snapshot_sha256 = packet.manifest.get("bounded_snapshot_sha256")
+    if not all(
+        isinstance(value, str) and value
+        for value in (
+            expected_company_id,
+            source_run_id,
+            realm_id,
+            accounting_date_cutoff,
+            bounded_snapshot_sha256,
+        )
+    ):
+        raise ValueError("QBO population scope is incomplete")
+
+    population_path = archive_root / "population-reconciliation.json"
+    population = _read(population_path)
+    population_sha256 = hashlib.sha256(_canonical(population)).hexdigest()
+    population_scope = _mapping(population.get("scope"), "population scope")
+    if population_scope.get("company_id") != expected_company_id:
+        raise ValueError("qbo population company mismatch")
+    validate_population_reconciliation(
+        envelopes,
+        population,
+        source_run_id=source_run_id,
+        realm_id=realm_id,
+        accounting_date_cutoff=accounting_date_cutoff,
+        source_manifest_sha256=packet.manifest_sha256,
+        bounded_snapshot_sha256=bounded_snapshot_sha256,
+    )
+
     reconciliation_register_path = archive_root / "reconciliation-register.json"
     register = _read(reconciliation_register_path)
-    reconciliation_register_sha256 = _source_sha256(reconciliation_register_path)
+    reconciliation_register_sha256 = hashlib.sha256(_canonical(register)).hexdigest()
+    custody_path = archive_root / "archive-custody-manifest.json"
+    custody = _read(custody_path)
+    if custody.get("contract") != "all-county-qbo-archive-custody/v1":
+        raise ValueError("qbo archive custody contract invalid")
+    if any(
+        custody.get(field) != expected
+        for field, expected in {
+            "company_id": expected_company_id,
+            "realm_id": realm_id,
+            "accounting_date_cutoff": accounting_date_cutoff,
+            "source_run_id": source_run_id,
+            "archive_record_count": EXPECTED_ARCHIVE_RECORDS,
+            "population_reconciliation_sha256": population_sha256,
+            "reconciliation_register_sha256": reconciliation_register_sha256,
+        }.items()
+    ):
+        raise ValueError("qbo archive custody scope mismatch")
+    custody_sha256 = hashlib.sha256(_canonical(custody)).hexdigest()
     discrepancies = register.get("discrepancies")
     if not isinstance(discrepancies, list):
         raise TypeError("reconciliation discrepancies are missing")
     by_id = _discrepancy_index(discrepancies)
     ar = _mapping(by_id.get("D-002"), "D-002 A/R bridge")
     unapplied = _mapping(by_id.get("D-003"), "D-003 unapplied payments")
+    archive_controls = {
+        "contract": "all-county-qbo-archive-controls/v1",
+        "company_id": expected_company_id,
+        "realm_id": realm_id,
+        "accounting_date_cutoff": accounting_date_cutoff,
+        "D-002": dict(ar),
+        "D-003": dict(unapplied),
+    }
+    archive_controls_sha256 = hashlib.sha256(_canonical(archive_controls)).hexdigest()
     decision_register = build_accountant_register(
         envelopes,
         invoice_open_balance=_decimal(
@@ -137,12 +187,13 @@ def build_package(
         {
             "family_plan_digest": family_plan_digest,
             "source_run_id": packet.manifest.get("run_id"),
+            "company_id": expected_company_id,
             "source_manifest_sha256": packet.manifest_sha256,
             "bounded_snapshot_sha256": packet.manifest.get("bounded_snapshot_sha256"),
             "reconciliation_register_sha256": reconciliation_register_sha256,
-            "archive_controls_sha256": _evidence_digest(
-                {"D-002": dict(ar), "D-003": dict(unapplied)}
-            ),
+            "archive_controls_sha256": archive_controls_sha256,
+            "population_reconciliation_sha256": population_sha256,
+            "archive_custody_manifest_sha256": custody_sha256,
             "accountant_register_digest": decision_register["register_digest"],
             "execution": {
                 "application_endpoint": (
@@ -172,6 +223,25 @@ def build_package(
     register_sha = _write_idempotent(
         output_dir / "accountant-decision-register.json", decision_register
     )
+    package_population_sha = _write_idempotent(
+        output_dir / "population-reconciliation.json", dict(population)
+    )
+    package_custody_sha = _write_idempotent(
+        output_dir / "archive-custody-manifest.json", dict(custody)
+    )
+    package_reconciliation_sha = _write_idempotent(
+        output_dir / "source-reconciliation-register.json", dict(register)
+    )
+    package_archive_controls_sha = _write_idempotent(
+        output_dir / "archive-controls.json", archive_controls
+    )
+    if package_population_sha != population_sha256 or package_custody_sha != custody_sha256:
+        raise ValueError("QBO custody artifact canonical encoding mismatch")
+    if (
+        package_reconciliation_sha != reconciliation_register_sha256
+        or package_archive_controls_sha != archive_controls_sha256
+    ):
+        raise ValueError("QBO source control artifact canonical encoding mismatch")
     receipt: dict[str, object] = {
         "contract": "all-county-accounting-admission-package-receipt/v1",
         "state": "EXECUTABLE_PACKAGE_READY",
@@ -185,6 +255,9 @@ def build_package(
         "accountant_register_sha256": register_sha,
         "accountant_register_digest": decision_register["register_digest"],
         "archive_controls_sha256": plan["archive_controls_sha256"],
+        "population_reconciliation_sha256": package_population_sha,
+        "archive_custody_manifest_sha256": package_custody_sha,
+        "company_id": expected_company_id,
         "accountant_decisions_required": decision_register["decision_count"],
         "external_mutation": False,
         "qbo_write_authority": "none",
@@ -201,6 +274,7 @@ def main() -> None:
     parser.add_argument("--archive-root", type=Path, required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     parser.add_argument("--expected-manifest-sha256", required=True)
+    parser.add_argument("--expected-company-id", required=True)
     args = parser.parse_args()
     print(
         json.dumps(
@@ -209,6 +283,7 @@ def main() -> None:
                 archive_root=args.archive_root,
                 output_dir=args.output_dir,
                 expected_manifest_sha256=args.expected_manifest_sha256,
+                expected_company_id=args.expected_company_id,
             ),
             sort_keys=True,
             separators=(",", ":"),

@@ -15,7 +15,14 @@ MANIFEST_SHA = "a" * 64
 def _configure_sources(monkeypatch: pytest.MonkeyPatch) -> None:
     packet = SimpleNamespace(
         manifest_sha256=MANIFEST_SHA,
-        manifest={"run_id": "run-1", "bounded_snapshot_sha256": "b" * 64},
+        manifest={
+            "run_id": "run-1",
+            "bounded_snapshot_sha256": "b" * 64,
+            "snapshot": {
+                "realm_id": "realm-1",
+                "accounting_date_cutoff": "2026-11-19",
+            },
+        },
     )
     monkeypatch.setattr(admission, "latest_bounded_evidence", lambda _: packet)
     monkeypatch.setattr(
@@ -23,13 +30,51 @@ def _configure_sources(monkeypatch: pytest.MonkeyPatch) -> None:
         "load_bounded_envelopes",
         lambda _: (None,) * admission.EXPECTED_RECORDS,
     )
+    monkeypatch.setattr(
+        admission,
+        "validate_population_reconciliation",
+        lambda *_args, **_kwargs: {},
+    )
 
 
 def _write_register(path: Path, discrepancies: list[object]) -> None:
     path.mkdir()
+    register = {"discrepancies": discrepancies}
     (path / "reconciliation-register.json").write_text(
-        json.dumps({"discrepancies": discrepancies}) + "\n",
+        json.dumps(register) + "\n",
         encoding="utf-8",
+    )
+    population = {
+        "contract": "all-county-qbo-population-reconciliation/v1",
+        "scope": {
+            "company_id": "company-1",
+            "source_run_id": "run-1",
+            "realm_id": "realm-1",
+            "accounting_date_cutoff": "2026-11-19",
+            "source_manifest_sha256": MANIFEST_SHA,
+            "bounded_snapshot_sha256": "b" * 64,
+        },
+        "family_counts": {},
+        "records": [],
+        "reconciliation_digest": "a" * 64,
+    }
+    (path / "population-reconciliation.json").write_bytes(
+        admission._canonical(population)
+    )
+    population_sha = hashlib.sha256(admission._canonical(population)).hexdigest()
+    register_sha = hashlib.sha256(admission._canonical(register)).hexdigest()
+    custody = {
+        "contract": "all-county-qbo-archive-custody/v1",
+        "company_id": "company-1",
+        "realm_id": "realm-1",
+        "accounting_date_cutoff": "2026-11-19",
+        "source_run_id": "run-1",
+        "archive_record_count": admission.EXPECTED_ARCHIVE_RECORDS,
+        "population_reconciliation_sha256": population_sha,
+        "reconciliation_register_sha256": register_sha,
+    }
+    (path / "archive-custody-manifest.json").write_bytes(
+        admission._canonical(custody)
     )
 
 
@@ -60,6 +105,7 @@ def test_package_rejects_duplicate_required_discrepancy_ids_regardless_of_order(
             archive_root=archive,
             output_dir=_output(tmp_path / "output"),
             expected_manifest_sha256=MANIFEST_SHA,
+            expected_company_id="company-1",
         )
 
 
@@ -104,10 +150,11 @@ def test_package_binds_reconciliation_register_and_complete_plan(
         archive_root=archive,
         output_dir=output,
         expected_manifest_sha256=MANIFEST_SHA,
+        expected_company_id="company-1",
     )
 
-    source_bytes = (archive / "reconciliation-register.json").read_bytes()
-    source_digest = hashlib.sha256(source_bytes).hexdigest()
+    source_value = json.loads((archive / "reconciliation-register.json").read_text())
+    source_digest = hashlib.sha256(admission._canonical(source_value)).hexdigest()
     plan = json.loads((output / "accounting-admission-plan.json").read_text())
     plan_digest = plan.pop("plan_digest")
     assert plan["family_plan_digest"] == "d" * 64

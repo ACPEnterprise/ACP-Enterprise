@@ -47,6 +47,51 @@ def _write(path: Path, value: object) -> str:
 
 def _package(root: Path, manifest: str = "a" * 64) -> dict[str, str]:
     bounded_snapshot = "b" * 64
+    scope = {
+        "company_id": "company-1",
+        "source_run_id": "run-1",
+        "realm_id": "realm-1",
+        "accounting_date_cutoff": "2026-11-19",
+        "source_manifest_sha256": manifest,
+        "bounded_snapshot_sha256": bounded_snapshot,
+    }
+    population: dict[str, object] = {
+        "contract": "all-county-qbo-population-reconciliation/v1",
+        "scope": scope,
+        "family_counts": {"invoice": 1},
+        "records": [
+            {
+                "family": "invoice",
+                "provider_id": "invoice-1",
+                "disposition": "MATCHED_ARCHIVE",
+                "archive_identity": "archive-invoice-1",
+            }
+        ],
+    }
+    population["reconciliation_digest"] = _digest(population)
+    population_sha = _write(root / "population-reconciliation.json", population)
+    source_register = {"discrepancies": []}
+    source_register_sha = _write(
+        root / "source-reconciliation-register.json", source_register
+    )
+    archive_controls = {
+        "contract": "all-county-qbo-archive-controls/v1",
+        "company_id": "company-1",
+        "realm_id": "realm-1",
+        "accounting_date_cutoff": "2026-11-19",
+    }
+    archive_controls_sha = _write(root / "archive-controls.json", archive_controls)
+    custody = {
+        "contract": "all-county-qbo-archive-custody/v1",
+        "company_id": "company-1",
+        "realm_id": "realm-1",
+        "accounting_date_cutoff": "2026-11-19",
+        "source_run_id": "run-1",
+        "archive_record_count": 1,
+        "population_reconciliation_sha256": population_sha,
+        "reconciliation_register_sha256": source_register_sha,
+    }
+    custody_sha = _write(root / "archive-custody-manifest.json", custody)
     aggregate: dict[str, object] = {
         "decision_id": "QBO-AR-BRIDGE-2026-11-19",
         "family": "accounts_receivable_control",
@@ -81,10 +126,13 @@ def _package(root: Path, manifest: str = "a" * 64) -> dict[str, str]:
         **family_plan,
         "family_plan_digest": _digest(family_plan),
         "source_run_id": "run-1",
+        "company_id": "company-1",
         "source_manifest_sha256": manifest,
         "bounded_snapshot_sha256": bounded_snapshot,
-        "reconciliation_register_sha256": "c" * 64,
-        "archive_controls_sha256": "d" * 64,
+        "reconciliation_register_sha256": source_register_sha,
+        "archive_controls_sha256": archive_controls_sha,
+        "population_reconciliation_sha256": population_sha,
+        "archive_custody_manifest_sha256": custody_sha,
         "accountant_register_digest": register["register_digest"],
         "execution": {"required_environment": "authorized isolated recovery copy"},
     }
@@ -97,13 +145,15 @@ def _package(root: Path, manifest: str = "a" * 64) -> dict[str, str]:
         "source_record_count": 1,
         "source_manifest_sha256": manifest,
         "bounded_snapshot_sha256": bounded_snapshot,
-        "reconciliation_register_sha256": "c" * 64,
+        "reconciliation_register_sha256": source_register_sha,
         "admission_plan_digest": plan["plan_digest"],
         "family_plan_digest": plan["family_plan_digest"],
         "admission_plan_sha256": plan_sha,
         "accountant_register_sha256": register_sha,
         "accountant_register_digest": register["register_digest"],
-        "archive_controls_sha256": "d" * 64,
+        "archive_controls_sha256": archive_controls_sha,
+        "population_reconciliation_sha256": population_sha,
+        "archive_custody_manifest_sha256": custody_sha,
         "accountant_decisions_required": 1,
         "external_mutation": False,
         "qbo_write_authority": "none",
@@ -124,13 +174,15 @@ def test_loads_only_the_exact_digest_linked_package(tmp_path: Path) -> None:
         expected_receipt_sha256=expected["receipt"],
         expected_source_manifest_sha256=expected["manifest"],
         expected_bounded_snapshot_sha256=expected["bounded_snapshot"],
+        expected_source_record_count=1,
+        expected_archive_record_count=1,
     )
 
     assert authority.source_manifest_sha256 == expected["manifest"]
     assert authority.package_receipt_sha256 == expected["receipt"]
     assert authority.family_plan_digest
-    assert authority.reconciliation_register_sha256 == "c" * 64
-    assert authority.archive_controls_sha256 == "d" * 64
+    assert authority.reconciliation_register_sha256
+    assert authority.archive_controls_sha256
     assert authority.source_record_count == 1
 
 
@@ -145,6 +197,8 @@ def test_rejects_a_different_runtime_authority(tmp_path: Path, field: str) -> No
             expected_receipt_sha256=expected["receipt"],
             expected_source_manifest_sha256=expected["manifest"],
             expected_bounded_snapshot_sha256=expected["bounded_snapshot"],
+            expected_source_record_count=1,
+            expected_archive_record_count=1,
         )
 
 
@@ -161,6 +215,26 @@ def test_rejects_changed_register_even_if_receipt_is_unchanged(tmp_path: Path) -
             expected_receipt_sha256=expected["receipt"],
             expected_source_manifest_sha256=expected["manifest"],
             expected_bounded_snapshot_sha256=expected["bounded_snapshot"],
+            expected_source_record_count=1,
+            expected_archive_record_count=1,
+        )
+
+
+def test_rejects_changed_underlying_reconciliation_register(tmp_path: Path) -> None:
+    expected = _package(tmp_path)
+    source_path = tmp_path / "source-reconciliation-register.json"
+    source = json.loads(source_path.read_text())
+    source["discrepancies"] = [{"id": "unexpected"}]
+    _write(source_path, source)
+
+    with pytest.raises(QboAdmissionAuthorityError, match="archive_custody_digest_mismatch"):
+        load_qbo_admission_authority(
+            tmp_path,
+            expected_receipt_sha256=expected["receipt"],
+            expected_source_manifest_sha256=expected["manifest"],
+            expected_bounded_snapshot_sha256=expected["bounded_snapshot"],
+            expected_source_record_count=1,
+            expected_archive_record_count=1,
         )
 
 
@@ -188,6 +262,8 @@ def test_rejects_changed_package_authority_with_a_resealed_receipt(
             expected_receipt_sha256=expected["receipt"],
             expected_source_manifest_sha256=expected["manifest"],
             expected_bounded_snapshot_sha256=expected["bounded_snapshot"],
+            expected_source_record_count=1,
+            expected_archive_record_count=1,
         )
 
 
@@ -205,4 +281,6 @@ def test_rejects_symlinked_package_artifact(tmp_path: Path) -> None:
             expected_receipt_sha256=expected["receipt"],
             expected_source_manifest_sha256=expected["manifest"],
             expected_bounded_snapshot_sha256=expected["bounded_snapshot"],
+            expected_source_record_count=1,
+            expected_archive_record_count=1,
         )

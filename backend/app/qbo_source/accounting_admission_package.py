@@ -21,12 +21,104 @@ TRANSACTION_CONTRACT_HOLDS = frozenset(
 EXPECTED_INVOICE_OPEN_BALANCE = Decimal("500584.34")
 EXPECTED_BALANCE_SHEET_AR = Decimal("399782.43")
 EXPECTED_PROVIDER_UNAPPLIED = Decimal("87544.91")
+EXPECTED_ARCHIVE_RECORDS = 20_702
+EXPECTED_BOUNDED_RECORDS = 20_748
+EXPECTED_BOUNDED_ONLY_RECORDS = EXPECTED_BOUNDED_RECORDS - EXPECTED_ARCHIVE_RECORDS
 
 
 def _digest(value: object) -> str:
     return hashlib.sha256(
         json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()
     ).hexdigest()
+
+
+def validate_population_reconciliation(
+    envelopes: Sequence[tuple[str, QboSourceEnvelope]],
+    evidence: Mapping[str, object],
+    *,
+    source_run_id: object,
+    realm_id: object,
+    accounting_date_cutoff: object,
+    source_manifest_sha256: str,
+    bounded_snapshot_sha256: object,
+    expected_archive_records: int = EXPECTED_ARCHIVE_RECORDS,
+    expected_bounded_records: int = EXPECTED_BOUNDED_RECORDS,
+) -> dict[str, object]:
+    """Validate the sealed record-level bridge from archive to bounded custody."""
+
+    if evidence.get("contract") != "all-county-qbo-population-reconciliation/v1":
+        raise ValueError("qbo_population_contract_invalid")
+    scope = evidence.get("scope")
+    if not isinstance(scope, Mapping) or any(
+        scope.get(field) != expected
+        for field, expected in {
+            "source_run_id": source_run_id,
+            "realm_id": realm_id,
+            "accounting_date_cutoff": accounting_date_cutoff,
+            "source_manifest_sha256": source_manifest_sha256,
+            "bounded_snapshot_sha256": bounded_snapshot_sha256,
+        }.items()
+    ):
+        raise ValueError("qbo_population_scope_mismatch")
+    records = evidence.get("records")
+    family_counts = evidence.get("family_counts")
+    if not isinstance(records, list) or not isinstance(family_counts, Mapping):
+        raise TypeError("qbo_population_records_invalid")
+    actual = {
+        (envelope.native_entity_type, envelope.native_id) for _, envelope in envelopes
+    }
+    observed: set[tuple[str, str]] = set()
+    archive_identities: list[str] = []
+    bounded_only = 0
+    observed_families: Counter[str] = Counter()
+    for row in records:
+        if not isinstance(row, Mapping):
+            raise TypeError("qbo_population_record_invalid")
+        family, provider_id, disposition = (
+            row.get("family"),
+            row.get("provider_id"),
+            row.get("disposition"),
+        )
+        if not isinstance(family, str) or not family or not isinstance(provider_id, str) or not provider_id:
+            raise ValueError("qbo_population_record_invalid")
+        identity = family, provider_id
+        if identity in observed:
+            raise ValueError("qbo_population_duplicate_identity")
+        observed.add(identity)
+        observed_families[family] += 1
+        if disposition == "MATCHED_ARCHIVE":
+            archive_identity = row.get("archive_identity")
+            if not isinstance(archive_identity, str) or not archive_identity:
+                raise ValueError("qbo_population_archive_identity_invalid")
+            archive_identities.append(archive_identity)
+        elif disposition == "BOUNDED_ONLY_EXPLAINED":
+            reason = row.get("reason")
+            if not isinstance(reason, str) or not reason.strip():
+                raise ValueError("qbo_population_bounded_only_reason_missing")
+            bounded_only += 1
+        else:
+            raise ValueError("qbo_population_disposition_invalid")
+    if observed != actual:
+        raise ValueError("qbo_population_identity_set_mismatch")
+    if len(envelopes) != expected_bounded_records or len(records) != expected_bounded_records:
+        raise ValueError("qbo_population_bounded_count_mismatch")
+    if len(archive_identities) != expected_archive_records:
+        raise ValueError("qbo_population_archive_count_mismatch")
+    if len(set(archive_identities)) != len(archive_identities):
+        raise ValueError("qbo_population_archive_identity_duplicate")
+    if bounded_only != expected_bounded_records - expected_archive_records:
+        raise ValueError("qbo_population_bounded_only_count_mismatch")
+    try:
+        declared_families = {str(key): int(value) for key, value in family_counts.items()}
+    except (TypeError, ValueError) as error:
+        raise ValueError("qbo_population_family_counts_invalid") from error
+    if declared_families != dict(observed_families):
+        raise ValueError("qbo_population_family_counts_mismatch")
+    unsigned = dict(evidence)
+    declared_digest = unsigned.pop("reconciliation_digest", None)
+    if declared_digest != _digest(unsigned):
+        raise ValueError("qbo_population_reconciliation_digest_mismatch")
+    return dict(evidence)
 
 
 def _money(value: object, *, allow_zero: bool = False) -> Decimal:
