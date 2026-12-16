@@ -1,3 +1,4 @@
+import logging
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID
@@ -87,6 +88,7 @@ from app.platform.reliability.failures import ClientRecovery, FailureCode, SafeF
 from app.platform.users.models import User
 
 router = APIRouter(prefix="/api/v1/accounting", tags=["Accounting"])
+LOGGER = logging.getLogger(__name__)
 DatabaseSession = Annotated[AsyncSession, Depends(get_database_session)]
 ReadContext = Annotated[
     AuthorizationContext, Depends(require_permission(AccountingPermission.READ))
@@ -702,6 +704,16 @@ async def prepare_source_posting(
             await accounting_repository.lines(session, context.company.id, journal.id),
         )
     except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
+        LOGGER.warning(
+            "source posting prepare rejected: source_type=%s source_id=%s "
+            "source_event_id=%s period_id=%s reason=%s correlation_id=%s",
+            data.source_type,
+            data.source_id,
+            data.source_event_id,
+            data.period_id,
+            str(error),
+            current_correlation_id(),
+        )
         raise translate(error) from error
 
 
