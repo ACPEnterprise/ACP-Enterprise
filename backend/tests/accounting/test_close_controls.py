@@ -192,6 +192,16 @@ class ReadyPayrollProvider:
         return "READY", "payroll-control:digest"
 
 
+class PayrollProvider:
+    def __init__(self, state: str, evidence_reference: str | None) -> None:
+        self.state = state
+        self.evidence_reference = evidence_reference
+
+    async def readiness(self, session, *, context, period):
+        del session, context, period
+        return self.state, self.evidence_reference
+
+
 @pytest.mark.asyncio
 async def test_period_is_ready_only_from_complete_server_owned_controls(
     monkeypatch: pytest.MonkeyPatch,
@@ -224,6 +234,70 @@ async def test_period_is_ready_only_from_complete_server_owned_controls(
     assert result.blockers == ()
     assert result.report_comparison_readiness == "READY"
     assert result.payroll_readiness == "READY"
+
+
+@pytest.mark.asyncio
+async def test_period_close_digest_binds_payroll_currency_and_lifecycle(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    period = SimpleNamespace(
+        id=UUID("33333333-3333-4333-8333-333333333333"),
+        start_date=date(2026, 5, 1),
+        end_date=date(2026, 5, 31),
+        status="closing",
+        version=4,
+    )
+    context = SimpleNamespace(company=SimpleNamespace(id=COMPANY_ID))
+
+    async def readiness(
+        *,
+        payroll_state: str = "READY",
+        payroll_reference: str = "payroll-control:first",
+        currency: str = "USD",
+        lifecycle: str = "closing",
+    ):
+        session = AsyncMock()
+        empty = SimpleNamespace(all=list)
+        session.scalars.side_effect = [empty, empty, empty]
+        session.scalar.return_value = SimpleNamespace(
+            id=UUID("44444444-4444-4444-8444-444444444444"),
+            status="APPLIED",
+            evidence_digest="c" * 64,
+            cutoff_at=datetime(2026, 5, 31, 23, 59, tzinfo=timezone.utc),
+        )
+        monkeypatch.setattr(
+            "app.accounting.close_controls.financial_reporting_repository.context",
+            AsyncMock(return_value=SimpleNamespace(currency=currency)),
+        )
+        return await AccountingCloseControlService(
+            MatchingReportProvider(),
+            PayrollProvider(payroll_state, payroll_reference),
+        ).readiness(
+            session,
+            context=context,
+            period=SimpleNamespace(**{**period.__dict__, "status": lifecycle}),
+        )
+
+    baseline = await readiness()
+    changed_payroll = await readiness(payroll_reference="payroll-control:second")
+    changed_currency = await readiness(currency="CAD")
+    changed_lifecycle = await readiness(lifecycle="reopened")
+    changed_blocker_evidence = await readiness(
+        payroll_state="HELD",
+        payroll_reference="payroll-control:held",
+    )
+
+    assert baseline.overall_readiness == "READY"
+    assert changed_blocker_evidence.overall_readiness == "BLOCKED"
+    assert len(
+        {
+            baseline.evidence_digest,
+            changed_payroll.evidence_digest,
+            changed_currency.evidence_digest,
+            changed_lifecycle.evidence_digest,
+            changed_blocker_evidence.evidence_digest,
+        }
+    ) == 5
 
 
 @pytest.mark.asyncio

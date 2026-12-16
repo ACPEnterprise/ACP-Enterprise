@@ -1115,17 +1115,76 @@ class AccountingCloseControlService:
         )
         currency = report_context.currency if report_context else "UNAVAILABLE"
         generated_at = datetime.now(timezone.utc)
+        comparison_evidence = sorted(
+            (item.model_dump(mode="json") for item in comparisons),
+            key=lambda item: str(item["family"]),
+        )
+        review_evidence = sorted(
+            (item.model_dump(mode="json") for item in queue.items),
+            key=lambda item: (
+                str(item["source_domain"]),
+                str(item["category"]),
+                str(item["source_reference"]),
+            ),
+        )
+        exception_evidence = sorted(
+            (
+                {
+                    "id": str(item.id),
+                    "population_id": str(item.population_id),
+                    "period_id": str(item.period_id),
+                    "exception_identity": item.exception_identity,
+                    "family": item.family,
+                    "classification": item.classification,
+                    "severity": item.severity,
+                    "status": item.status,
+                    "operation_restriction": item.operation_restriction,
+                    "source_identity": item.source_identity,
+                    "native_identity": item.native_identity,
+                    "amount": item.amount,
+                    "currency": item.currency,
+                    "evidence_digest": item.evidence_digest,
+                    "recommendation_digest": item.recommendation_digest,
+                    "resolution_digest": item.resolution_digest,
+                    "version": item.version,
+                }
+                for item in governed_close_exceptions
+            ),
+            key=lambda item: str(item["exception_identity"]),
+        )
+        blocker_evidence = sorted(
+            (item.model_dump(mode="json") for item in blockers),
+            key=lambda item: (str(item["family"]), str(item["code"])),
+        )
         digest = _digest(
             {
-                "period_id": str(period.id),
-                "period_version": period.version,
-                "opening": opening.evidence_digest if opening else None,
-                "comparisons": [item.evidence_digest for item in comparisons],
-                "review": [item.source_reference for item in queue.items],
-                "governed_close_exceptions": [
-                    item.exception_identity for item in governed_close_exceptions
-                ],
-                "blockers": [item.code for item in blockers],
+                "contract": "accounting-period-close-readiness/v2",
+                "period": {
+                    "id": str(period.id),
+                    "start_date": period.start_date,
+                    "end_date": period.end_date,
+                    "lifecycle": period.status,
+                    "version": period.version,
+                },
+                "currency": currency,
+                "opening": (
+                    {
+                        "id": str(getattr(opening, "id", "")),
+                        "status": opening.status,
+                        "evidence_digest": opening.evidence_digest,
+                        "cutoff_at": getattr(opening, "cutoff_at", None),
+                    }
+                    if opening
+                    else None
+                ),
+                "comparisons": comparison_evidence,
+                "accountant_review": review_evidence,
+                "governed_close_exceptions": exception_evidence,
+                "payroll": {
+                    "state": payroll_state,
+                    "evidence_reference": payroll_reference,
+                },
+                "blockers": blocker_evidence,
             }
         )
         return PeriodCloseReadiness(
