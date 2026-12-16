@@ -3,7 +3,8 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BankingRoute, money } from "./BankingRoute";
+import { BankingRoute } from "./BankingRoute";
+import { money } from "./bankingFormatting";
 import * as banking from "../api/banking";
 
 let currentUserId = "preparer-user";

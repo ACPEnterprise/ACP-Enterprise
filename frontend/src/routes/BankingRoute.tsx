@@ -8,18 +8,10 @@ import { closeReconciliation, confirmBankImport, getBankDrilldown, getBankingSum
 import type { Drilldown, ImportConfirm, ImportPreview, ImportRequest, Reconciliation, ReconciliationPrepare, ReconciliationPreview } from "../types/banking";
 import { Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, CardTitle, Input, Select, Spinner } from "../ui";
 import { BankProviderPanel } from "./BankProviderPanel";
+import { money } from "./bankingFormatting";
 
 const today = new Date().toISOString().slice(0, 10);
 const monthStart = `${today.slice(0, 8)}01`;
-export const money = (value: string | null, currency = "USD") => {
-  if (value === null) return "Unavailable";
-  const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(value);
-  if (!match) return "Invalid amount";
-  const [, sign, whole, fraction = ""] = match;
-  const parts = new Intl.NumberFormat(undefined, { style: "currency", currency }).formatToParts(BigInt(whole));
-  const rendered = parts.map((part) => part.type === "fraction" ? fraction.padEnd(2, "0") : part.value).join("");
-  return sign ? `-${rendered}` : rendered;
-};
 const label = (value: string) => value.replaceAll("_", " ").toLowerCase().replace(/^./, (letter) => letter.toUpperCase());
 const feedLabel = (value: "CURRENT" | "STALE" | "NO_EVIDENCE") => value === "CURRENT" ? "Feed current" : value === "STALE" ? "Feed stale" : "No feed evidence";
 const bankingSectionOptions = [
