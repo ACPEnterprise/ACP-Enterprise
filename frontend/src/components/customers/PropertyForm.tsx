@@ -19,14 +19,15 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
     address_line_1: property?.address_line_1 ?? "",
     address_line_2: property?.address_line_2 ?? "",
     city: property?.city ?? "",
-    state: property?.state ?? "FL",
+    state: property?.state ?? "",
     postal_code: property?.postal_code ?? "",
-    property_type: property?.property_type ?? "single_family",
+    property_type: property?.property_type ?? "unknown",
     gate_access_instructions: property?.gate_access_instructions ?? "",
     water_shutoff_location: property?.water_shutoff_location ?? "",
     sewer_septic: property?.sewer_septic ?? "unknown",
     property_notes: property?.property_notes ?? "",
-    is_primary: property?.is_primary ?? false,
+    active: property?.active ?? true,
+    is_primary: property?.active !== false && Boolean(property?.is_primary),
   }));
   const update = <Key extends keyof CustomerPropertyInput>(
     key: Key,
@@ -57,12 +58,12 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
         </label>
         <label className="text-sm text-content-secondary">City<input className={inputClass} required value={form.city} onChange={(event) => update("city", event.target.value)} /></label>
         <div className="grid grid-cols-2 gap-3">
-          <label className="text-sm text-content-secondary">State<input className={inputClass} required maxLength={2} value={form.state} onChange={(event) => update("state", event.target.value.toUpperCase())} /></label>
+          <label className="text-sm text-content-secondary">State<input className={inputClass} required maxLength={100} value={form.state} onChange={(event) => update("state", event.target.value.toUpperCase())} /></label>
           <label className="text-sm text-content-secondary">ZIP<input className={inputClass} required value={form.postal_code} onChange={(event) => update("postal_code", event.target.value)} /></label>
         </div>
         <label className="text-sm text-content-secondary">Property type
           <select className={inputClass} value={form.property_type} onChange={(event) => update("property_type", event.target.value as CustomerPropertyInput["property_type"])}>
-            <option value="single_family">Single family</option><option value="multi_family">Multi-family</option><option value="commercial">Commercial</option><option value="condo">Condo</option><option value="townhome">Townhome</option><option value="mobile_home">Mobile home</option><option value="other">Other</option>
+            <option value="unknown">Unknown</option><option value="single_family">Single family</option><option value="multi_family">Multi-family</option><option value="commercial">Commercial</option><option value="condo">Condo</option><option value="townhome">Townhome</option><option value="mobile_home">Mobile home</option><option value="other">Other</option>
           </select>
         </label>
         <label className="text-sm text-content-secondary">Waste system
@@ -74,7 +75,13 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
         <label className="text-sm text-content-secondary">Water shutoff location<textarea className={inputClass} value={form.water_shutoff_location ?? ""} onChange={(event) => update("water_shutoff_location", event.target.value)} /></label>
         <label className="text-sm text-content-secondary">Property notes<textarea className={inputClass} value={form.property_notes ?? ""} onChange={(event) => update("property_notes", event.target.value)} /></label>
       </div>
-      <label className="mt-4 flex min-h-11 items-center gap-2 text-sm text-content-secondary"><input className="h-5 w-5" type="checkbox" checked={form.is_primary} onChange={(event) => update("is_primary", event.target.checked)} /> Primary property</label>
+      {property && <label className="flex min-h-11 items-center gap-2 text-sm text-content-secondary">
+        <input type="checkbox" checked={form.active !== false} onChange={(event) => {
+          const active = event.target.checked;
+          setForm((current) => ({ ...current, active, is_primary: active && current.is_primary }));
+        }} /> Active service location
+      </label>}
+      <label className="mt-4 flex min-h-11 items-center gap-2 text-sm text-content-secondary"><input className="h-5 w-5" type="checkbox" disabled={form.active === false} checked={form.is_primary} onChange={(event) => update("is_primary", event.target.checked)} /> Primary property</label>
       <div className="mt-4 grid gap-3 sm:flex sm:justify-end"><button type="button" onClick={onCancel} className="min-h-11 rounded-lg border border-stroke-strong px-3 py-2 text-sm">Cancel</button><button disabled={isSaving} className="min-h-11 rounded-lg bg-action-primary px-4 py-2 text-sm font-semibold text-content-inverse disabled:opacity-50">{isSaving ? "Saving…" : "Save property"}</button></div>
     </form>
   );

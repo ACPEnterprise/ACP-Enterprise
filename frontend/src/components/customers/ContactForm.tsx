@@ -18,7 +18,8 @@ export function ContactForm({ contact, isSaving, onSubmit, onCancel }: ContactFo
     office_phone: contact?.office_phone ?? "",
     phone: contact?.phone ?? "",
     email: contact?.email ?? "",
-    is_preferred: contact?.is_preferred ?? false,
+    active: contact?.active ?? true,
+    is_preferred: contact?.active !== false && Boolean(contact?.is_preferred),
     can_approve_work: contact?.can_approve_work ?? false,
   }));
   const [error, setError] = useState<string | null>(null);
@@ -47,7 +48,13 @@ export function ContactForm({ contact, isSaving, onSubmit, onCancel }: ContactFo
         <label className="text-sm text-content-secondary md:col-span-2">Email<input className={inputClass} type="email" value={form.email ?? ""} onChange={(event) => update("email", event.target.value)} /></label>
       </div>
       <div className="mt-4 grid gap-2 text-sm text-content-secondary sm:grid-cols-2">
-        <label className="flex min-h-11 items-center gap-2"><input className="h-5 w-5" type="checkbox" checked={form.is_preferred} onChange={(event) => update("is_preferred", event.target.checked)} /> Preferred contact</label>
+      {contact && <label className="flex min-h-11 items-center gap-2 text-sm text-content-secondary">
+        <input type="checkbox" checked={form.active !== false} onChange={(event) => {
+          const active = event.target.checked;
+          setForm((current) => ({ ...current, active, is_preferred: active && current.is_preferred }));
+        }} /> Active contact
+      </label>}
+        <label className="flex min-h-11 items-center gap-2"><input className="h-5 w-5" type="checkbox" disabled={form.active === false} checked={form.is_preferred} onChange={(event) => update("is_preferred", event.target.checked)} /> Preferred contact</label>
         <label className="flex min-h-11 items-center gap-2"><input className="h-5 w-5" type="checkbox" checked={form.can_approve_work} onChange={(event) => update("can_approve_work", event.target.checked)} /> Authorized to approve work</label>
       </div>
       {error && <p className="mt-3 text-sm text-red-300">{error}</p>}

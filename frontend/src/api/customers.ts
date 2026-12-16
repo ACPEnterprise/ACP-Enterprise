@@ -504,6 +504,7 @@ function contactPayload(
   input: Partial<CustomerContactInput>,
 ): CustomerResponseRecord {
   const payload: CustomerResponseRecord = {};
+  if (input.active !== undefined) payload.active = input.active;
   if (input.first_name !== undefined) payload.first_name = input.first_name;
   if (input.last_name !== undefined) {
     if (!input.last_name?.trim()) throw new Error("Enter the contact’s last name.");
@@ -526,6 +527,7 @@ function propertyPayload(
   input: Partial<CustomerPropertyInput>,
 ): CustomerResponseRecord {
   const payload: CustomerResponseRecord = {};
+  if (input.active !== undefined) payload.active = input.active;
   if (input.address_line_1 !== undefined) payload.address = input.address_line_1;
   if (input.address_line_2 !== undefined) payload.address_line_2 = input.address_line_2;
   if (input.city !== undefined) payload.city = input.city;

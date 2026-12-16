@@ -84,6 +84,7 @@ export interface CustomerSearchResponse {
 }
 
 export interface CustomerPropertyInput {
+  active?: boolean;
   address_line_1: string;
   address_line_2: string | null;
   city: string;
@@ -98,7 +99,6 @@ export interface CustomerPropertyInput {
 }
 
 export interface CustomerProperty extends CustomerPropertyInput {
-  active?: boolean;
   id: string;
   customer_id: string;
   created_at: string;
@@ -107,6 +107,7 @@ export interface CustomerProperty extends CustomerPropertyInput {
 }
 
 export interface CustomerContactInput {
+  active?: boolean;
   office_phone?: string | null;
   first_name: string;
   last_name: string | null;
@@ -118,7 +119,6 @@ export interface CustomerContactInput {
 }
 
 export interface CustomerContact extends CustomerContactInput {
-  active?: boolean;
   id: string;
   customer_id: string;
   created_at: string;

@@ -415,6 +415,7 @@ class CustomerRepository:
                         CustomerContact.customer_id == customer_id,
                         CustomerContact.is_preferred.is_(True),
                         CustomerContact.active.is_(True),
+                        CustomerContact.archived_at.is_(None),
                     )
                     .with_for_update()
                 )
@@ -462,6 +463,7 @@ class CustomerRepository:
                         ServiceLocation.customer_id == customer_id,
                         ServiceLocation.is_primary.is_(True),
                         ServiceLocation.active.is_(True),
+                        ServiceLocation.archived_at.is_(None),
                     )
                     .with_for_update()
                 )

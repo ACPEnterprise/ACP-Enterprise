@@ -469,7 +469,7 @@ class CustomerService:
                 contact_id=contact_id,
                 for_update=True,
             )
-            if contact is None:
+            if contact is None or contact.archived_at is not None:
                 raise CustomerChildNotFoundError("Contact", contact_id)
             candidate = ContactCreate(
                 **{
@@ -587,11 +587,13 @@ class CustomerService:
     ) -> ServiceLocation:
         async with session.begin():
             customer = await self._customer_for_update(session, context, customer_id)
-            if data.is_primary:
+            if data.is_primary and data.active:
                 await CustomerRepository.clear_primary_locations(
                     session, customer_id=customer.id
                 )
             values = data.model_dump()
+            if not data.active:
+                values["is_primary"] = False
             location = ServiceLocation(
                 customer_id=customer.id,
                 **values,
@@ -634,7 +636,7 @@ class CustomerService:
                 location_id=location_id,
                 for_update=True,
             )
-            if location is None:
+            if location is None or location.archived_at is not None:
                 raise CustomerChildNotFoundError("Service Location", location_id)
             candidate = ServiceLocationCreate(
                 **{
@@ -651,6 +653,7 @@ class CustomerService:
                 )
             if not validated["active"]:
                 validated["is_primary"] = False
+                changes["is_primary"] = False
             changed_fields: list[str] = []
             was_active = location.active
             for field in changes:

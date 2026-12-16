@@ -41,6 +41,14 @@ function displayName(customer: {
   return customer.display_name || customer.business_name || `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim();
 }
 
+function changedFields<T extends object>(original: T, input: T): Partial<T> {
+  const changes: Partial<T> = {};
+  for (const key of Object.keys(input) as (keyof T)[]) {
+    if (input[key] !== original[key]) changes[key] = input[key];
+  }
+  return changes;
+}
+
 export function CustomerDetailView(props: CustomerDetailViewProps) {
   const scope = useCustomerScope();
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
@@ -98,11 +106,8 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
   const emailConsent = latestConsent("email");
 
   const saveCustomer = (input: CustomerInput) => {
-    const changes: Partial<CustomerInput> = {};
+    const changes = changedFields<CustomerInput>(customer, input);
     const changed = (key: keyof CustomerInput) => input[key] !== customer[key];
-    for (const key of Object.keys(input) as (keyof CustomerInput)[]) {
-      if (changed(key)) Object.assign(changes, { [key]: input[key] });
-    }
     // The API derives display_name from the complete identity when a name changes.
     if (changed("first_name") || changed("last_name") || changed("business_name")) {
       changes.first_name = input.first_name;
@@ -282,7 +287,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {customer.properties.map((property) => (
             <article id={`service-location-${property.id}`} key={property.id} className="min-w-0 scroll-mt-24 rounded-xl border border-stroke bg-surface-subtle p-4">
-              <div className="flex min-w-0 flex-wrap justify-between gap-3"><div className="flex min-w-0 gap-3"><MapPin size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{property.address_line_1}</p>{property.address_line_2 && <p className="text-sm text-content-muted">{property.address_line_2}</p>}<p className="text-sm text-content-muted">{property.city}, {property.state} {property.postal_code}</p></div></div>{property.is_primary && <span className="h-fit rounded-full bg-status-information/15 px-2 py-1 text-xs text-status-information">Primary</span>}</div>
+              <div className="flex min-w-0 flex-wrap justify-between gap-3"><div className="flex min-w-0 gap-3"><MapPin size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{property.address_line_1}</p>{property.address_line_2 && <p className="text-sm text-content-muted">{property.address_line_2}</p>}<p className="text-sm text-content-muted">{property.city}, {property.state} {property.postal_code}</p></div></div>{property.active !== false && !property.archived_at && property.is_primary && <span className="h-fit rounded-full bg-status-information/15 px-2 py-1 text-xs text-status-information">Primary</span>}</div>
               <p className="mt-3 text-xs text-content-muted">{property.property_type.replaceAll("_", " ")} · {property.sewer_septic ?? "waste system unknown"}</p>
               {(property.active === false || property.archived_at) && <p>Inactive service location</p>}
               {canManage && !archived && !property.archived_at && <button type="button" onClick={() => setEditingProperty(property)} className="mt-3 text-sm text-action-primary">Edit property</button>}
@@ -292,7 +297,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
             </article>
           ))}
         </div>
-        {canManage && !archived && editingProperty && <PropertyForm key={editingProperty === "new" ? "new" : editingProperty.id} property={editingProperty === "new" ? undefined : editingProperty} isSaving={mutations.addProperty.isPending || mutations.updateProperty.isPending} onCancel={() => setEditingProperty(null)} onSubmit={(input) => { setActionError(null); if (editingProperty === "new") mutations.addProperty.mutate(input, { onSuccess: () => setEditingProperty(null), onError: setActionError }); else mutations.updateProperty.mutate({ propertyId: editingProperty.id, input }, { onSuccess: () => setEditingProperty(null), onError: setActionError }); }} />}
+        {canManage && !archived && editingProperty && <PropertyForm key={editingProperty === "new" ? "new" : editingProperty.id} property={editingProperty === "new" ? undefined : editingProperty} isSaving={mutations.addProperty.isPending || mutations.updateProperty.isPending} onCancel={() => setEditingProperty(null)} onSubmit={(input) => { setActionError(null); if (editingProperty === "new") mutations.addProperty.mutate(input, { onSuccess: () => setEditingProperty(null), onError: setActionError }); else mutations.updateProperty.mutate({ propertyId: editingProperty.id, input: changedFields(editingProperty, input) }, { onSuccess: () => setEditingProperty(null), onError: setActionError }); }} />}
       </Card>
 
       <Card className="p-ui-4 sm:p-ui-6">
@@ -307,7 +312,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
             </article>
           ))}
         </div>
-        {canManage && !archived && editingContact && <ContactForm key={editingContact === "new" ? "new" : editingContact.id} contact={editingContact === "new" ? undefined : editingContact} isSaving={mutations.addContact.isPending || mutations.updateContact.isPending} onCancel={() => setEditingContact(null)} onSubmit={(input) => { setActionError(null); if (editingContact === "new") mutations.addContact.mutate(input, { onSuccess: () => setEditingContact(null), onError: setActionError }); else mutations.updateContact.mutate({ contactId: editingContact.id, input }, { onSuccess: () => setEditingContact(null), onError: setActionError }); }} />}
+        {canManage && !archived && editingContact && <ContactForm key={editingContact === "new" ? "new" : editingContact.id} contact={editingContact === "new" ? undefined : editingContact} isSaving={mutations.addContact.isPending || mutations.updateContact.isPending} onCancel={() => setEditingContact(null)} onSubmit={(input) => { setActionError(null); if (editingContact === "new") mutations.addContact.mutate(input, { onSuccess: () => setEditingContact(null), onError: setActionError }); else mutations.updateContact.mutate({ contactId: editingContact.id, input: changedFields(editingContact, input) }, { onSuccess: () => setEditingContact(null), onError: setActionError }); }} />}
       </Card>
 
       <Card className="p-ui-4 sm:p-ui-6">
