@@ -16,7 +16,17 @@
     "disk_free_tib": 1.5,
     "heavyweight_limit": 1,
     "light_lane_limit": 2,
-    "state": "ADMITTED_WITH_MEMORY_CONSTRAINT"
+    "state": "ADMITTED_WITH_MEMORY_CONSTRAINT",
+    "heavyweight_start_gate": {
+      "load_1m_below": 6,
+      "memory_pressure": "NON_WORSENING",
+      "staging": [
+        "database_and_migrations",
+        "six_synthetic_payroll_cycles_and_zero_variance_accounting",
+        "authenticated_rendered_browser"
+      ],
+      "parallel_heavy_stages": 0
+    }
   },
   "worktrees": [
     {
@@ -79,7 +89,10 @@
   "payroll_authority_reconciliation": {
     "prior_owner": "OM1",
     "prior_state": "OFFLINE",
-    "current_direction": "OM2 may reuse and complete native payroll qualification alongside accounting",
+    "supersession_authority": "OWNER_DIRECTIVE_2026-12-16",
+    "current_direction": "OM2 may reuse and complete existing native payroll qualification on the designated OM2B branch alongside accounting",
+    "new_parallel_payroll_architecture": false,
+    "om1_worktrees_frozen": true,
     "external_financial_execution": false,
     "production_mutation": false,
     "provider_action": false
