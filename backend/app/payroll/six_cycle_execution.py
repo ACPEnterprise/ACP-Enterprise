@@ -851,7 +851,7 @@ class DisposablePayrollActorProvisioner:
             )
 
             protected_tax_values = {
-                "filing_status": "single",
+                "filing_status": "single_or_married_filing_separately",
                 "step_2_checked": False,
                 "step_3_credits": "0.00",
                 "step_4a_other_income": "0.00",

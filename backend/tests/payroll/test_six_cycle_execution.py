@@ -599,6 +599,7 @@ def test_builds_exactly_six_contiguous_synthetic_plans() -> None:
 async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> None:
     requested_permissions: list[set[str]] = []
     policy_drafts: list[dict[str, object]] = []
+    tax_filing_statuses: list[object] = []
     permission_codes = sorted(
         OPERATOR_REQUIRED
         | REVIEWER_REQUIRED
@@ -669,6 +670,7 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
             return httpx.Response(201, json={"id": uid(f"comp-{request.url.path}")})
         if request.url.path.endswith("/inputs"):
             payload = json.loads(request.content)
+            tax_filing_statuses.append(payload["protected_values"]["filing_status"])
             return httpx.Response(
                 201,
                 json={
@@ -708,6 +710,9 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
         assert requested_permissions[1] == REVIEWER_REQUIRED
         assert requested_permissions[2] >= APPROVER_REQUIRED
         assert policy_drafts[0]["schedule_definition_id"] == "office.weekly.v1"
+        assert set(tax_filing_statuses) == {
+            "single_or_married_filing_separately"
+        }
         await environment.aclose()
 
 
