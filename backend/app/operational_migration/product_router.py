@@ -67,6 +67,45 @@ def _history_unavailable(status_code: int = status.HTTP_404_NOT_FOUND) -> JSONRe
     )
 
 
+def _history_source_branch(
+    source_root: Path,
+    *contexts: AuthorizationContext,
+) -> UUID:
+    """Resolve one exact source branch and require every permission context to own it."""
+    manifest_path = source_root / "acquisition-package-manifest.json"
+    if not manifest_path.is_file():
+        manifest_path = source_root / "current-source-manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    if not isinstance(manifest, Mapping):
+        raise TypeError("historical source manifest is invalid")
+    company_id = manifest.get("company_id")
+    branch_id = manifest.get("branch_id")
+    if not isinstance(company_id, str) or not company_id:
+        raise ValueError("historical source company scope is unavailable")
+    if not isinstance(branch_id, str) or not branch_id:
+        raise ValueError("historical source branch scope is unavailable")
+    source_branch_id = UUID(branch_id)
+    for context in contexts:
+        if str(context.company.id) != company_id:
+            raise PermissionError("historical source company scope does not match")
+        if source_branch_id not in context.authorized_branch_ids:
+            raise PermissionError("historical source branch is not authorized")
+        if (
+            context.active_branch is not None
+            and context.active_branch.id != source_branch_id
+        ):
+            raise PermissionError("historical source branch is not active")
+    return source_branch_id
+
+
+def _history_scope_response(error: Exception) -> JSONResponse:
+    return _history_unavailable(
+        status.HTTP_403_FORBIDDEN
+        if isinstance(error, PermissionError)
+        else status.HTTP_503_SERVICE_UNAVAILABLE
+    )
+
+
 def _immutable_attachment_response(
     item: Mapping[str, object], body: Path
 ) -> StreamingResponse | None:
@@ -177,13 +216,24 @@ async def hcp_customer_source_history(
             content={"detail": "Historical source scope does not match."},
             headers={"Cache-Control": "private, no-store"},
         )
+    source_root = Path(settings.hcp_source4_evidence_root)
+    try:
+        source_branch_id = _history_source_branch(
+            source_root,
+            context,
+            estimate_context,
+            invoice_context,
+            payment_context,
+        )
+    except (OSError, ValueError, TypeError, PermissionError) as error:
+        return _history_scope_response(error)
     identities = tuple(
         (
             await session.scalars(
                 select(CustomerSourceIdentity).where(
                     CustomerSourceIdentity.company_id == context.company.id,
                     CustomerSourceIdentity.customer_id == customer_id,
-                    CustomerSourceIdentity.branch_id.in_(context.authorized_branch_ids),
+                    CustomerSourceIdentity.branch_id == source_branch_id,
                     CustomerSourceIdentity.source_system.in_(
                         ("housecall_pro", "housecall_pro_source4")
                     ),
@@ -213,7 +263,7 @@ async def hcp_customer_source_history(
         )
     try:
         result = project_customer_source_history(
-            Path(settings.hcp_source4_evidence_root),
+            source_root,
             source_customer_id=next(iter(source_ids)),
             expected_company_id=str(context.company.id),
             attachment_root=(
@@ -242,9 +292,14 @@ async def hcp_historical_customer_search(
     """Search sealed HCP history independently of native Customer admission."""
     if not settings.hcp_source4_evidence_root:
         return _history_unavailable()
+    source_root = Path(settings.hcp_source4_evidence_root)
+    try:
+        source_branch_id = _history_source_branch(source_root, context)
+    except (OSError, ValueError, TypeError, PermissionError) as error:
+        return _history_scope_response(error)
     try:
         result = search_customer_source_history(
-            Path(settings.hcp_source4_evidence_root),
+            source_root,
             query=query,
             limit=limit,
             offset=offset,
@@ -275,7 +330,7 @@ async def hcp_historical_customer_search(
                     CustomerSourceIdentity.customer_id,
                 ).where(
                     CustomerSourceIdentity.company_id == context.company.id,
-                    CustomerSourceIdentity.branch_id.in_(context.authorized_branch_ids),
+                    CustomerSourceIdentity.branch_id == source_branch_id,
                     CustomerSourceIdentity.source_customer_id.in_(source_ids),
                     CustomerSourceIdentity.source_system.in_(
                         ("housecall_pro_source4", "housecall_pro")
@@ -324,9 +379,20 @@ async def hcp_customer_history_by_source(
             content={"detail": "Historical source scope does not match."},
             headers={"Cache-Control": "private, no-store"},
         )
+    source_root = Path(settings.hcp_source4_evidence_root)
+    try:
+        _history_source_branch(
+            source_root,
+            context,
+            estimate_context,
+            invoice_context,
+            payment_context,
+        )
+    except (OSError, ValueError, TypeError, PermissionError) as error:
+        return _history_scope_response(error)
     try:
         result = project_customer_source_history(
-            Path(settings.hcp_source4_evidence_root),
+            source_root,
             source_customer_id=source_customer_id,
             expected_company_id=str(context.company.id),
             attachment_root=(
@@ -358,15 +424,10 @@ async def hcp_source_history_attachment(
     )
     if source_root is None:
         return _history_unavailable()
-    source_manifest_path = source_root / "acquisition-package-manifest.json"
-    if not source_manifest_path.is_file():
-        source_manifest_path = source_root / "current-source-manifest.json"
     try:
-        source_manifest = json.loads(source_manifest_path.read_bytes())
-        if str(source_manifest.get("company_id") or "") != str(context.company.id):
-            return _history_unavailable(status.HTTP_403_FORBIDDEN)
-    except (OSError, ValueError, TypeError):
-        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+        _history_source_branch(source_root, context)
+    except (OSError, ValueError, TypeError, PermissionError) as error:
+        return _history_scope_response(error)
     custody = Path(settings.hcp_historical_attachment_root).resolve()
     try:
         verified = verified_source_attachment(
