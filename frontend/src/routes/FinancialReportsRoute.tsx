@@ -47,7 +47,7 @@ function reportLabel(value: string): string {
 function formatAmount(value: string, currency: string): string {
   const amount = Number(value);
   if (!Number.isFinite(amount)) return "Unavailable";
-  return new Intl.NumberFormat(undefined, {
+  return new Intl.NumberFormat("en-US", {
     style: "currency",
     currency,
   }).format(amount);
@@ -213,6 +213,18 @@ function ReportBody({ report }: { report: FinancialReport }) {
           </tr>
         ))}
       </tbody>
+      <tfoot>
+        <tr className="font-semibold">
+          <td colSpan={3}>Total</td>
+          {[
+            ["total_debits", ledger.total_debits],
+            ["total_credits", ledger.total_credits],
+            ["ending_balance", ledger.ending_balance],
+          ].map(([label, value]) => (
+            <td key={label} data-financial-total={label} data-raw-value={value} data-formatted-value={formatAmount(value, report.manifest.currency)}>{formatAmount(value, report.manifest.currency)}</td>
+          ))}
+        </tr>
+      </tfoot>
     </table>
   );
 }
@@ -381,7 +393,7 @@ export function FinancialReportsRoute() {
             </Alert>
           )
         ) : report.data ? (
-          <Card data-financial-report={report.data.manifest.report_name}>
+          <Card data-financial-report={report.data.manifest.report_name} data-financial-currency={report.data.manifest.currency}>
             <CardHeader>
               <CardTitle>
                 {reportLabel(report.data.manifest.report_name)}

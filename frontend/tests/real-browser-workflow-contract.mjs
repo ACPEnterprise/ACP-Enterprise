@@ -1,4 +1,26 @@
 const SHA_PATTERN = /^[0-9a-f]{40}$/;
+const FINANCIAL_SHAPES = {
+  trial_balance: {
+    fields: ["beginning_balance", "credits", "debits", "ending_balance"],
+    sections: [""],
+    totals: ["total_beginning_balance", "total_credits", "total_debits", "total_ending_balance"],
+  },
+  balance_sheet: {
+    fields: ["amount"],
+    sections: ["assets", "equity", "liabilities"],
+    totals: ["current_earnings", "liabilities_equity_and_current_earnings", "total_assets", "total_equity", "total_liabilities"],
+  },
+  income_statement: {
+    fields: ["amount"],
+    sections: ["expenses", "revenue"],
+    totals: ["net_income", "total_expenses", "total_revenue"],
+  },
+  general_ledger: {
+    fields: ["credit", "debit", "running_balance"],
+    sections: [""],
+    totals: ["ending_balance", "total_credits", "total_debits"],
+  },
+};
 
 export function requireCandidateSha(value) {
   if (!SHA_PATTERN.test(value ?? "")) {
@@ -61,6 +83,12 @@ function canonicalFinancialProjection(value) {
   if (typeof value.report_name !== "string" || !Array.isArray(value.rows)) {
     throw new Error("financial report projection is incomplete");
   }
+  const shape = FINANCIAL_SHAPES[value.report_name];
+  if (!shape) throw new Error("financial report type is unsupported");
+  if (typeof value.currency !== "string" || !/^[A-Z]{3}$/.test(value.currency)) {
+    throw new Error("financial report currency is invalid");
+  }
+  if (value.rows.length === 0) throw new Error("financial report projection is empty");
   const rows = value.rows.map((row) => {
     if (!row || typeof row !== "object" || Array.isArray(row)) {
       throw new Error("financial report row is invalid");
@@ -72,6 +100,12 @@ function canonicalFinancialProjection(value) {
         .map(([key, fieldValue]) => [key, String(fieldValue)])
         .sort(([left], [right]) => left.localeCompare(right)),
     );
+    if (!shape.sections.includes(String(row.section ?? ""))) {
+      throw new Error("financial report row section is invalid");
+    }
+    if (JSON.stringify(Object.keys(fields)) !== JSON.stringify(shape.fields)) {
+      throw new Error("financial report row field labels are incomplete");
+    }
     return {
       identity,
       section: String(row.section ?? ""),
@@ -89,7 +123,19 @@ function canonicalFinancialProjection(value) {
       .map(([key, total]) => [key, String(total)])
       .sort(([left], [right]) => left.localeCompare(right)),
   );
-  return { report_name: value.report_name, rows, totals };
+  if (JSON.stringify(Object.keys(totals)) !== JSON.stringify(shape.totals)) {
+    throw new Error("financial report total labels are incomplete");
+  }
+  return { report_name: value.report_name, currency: value.currency, rows, totals };
+}
+
+export function requireVisibleFinancialValue({ raw, text, visible }, currency) {
+  if (visible !== true) throw new Error("financial value is not visibly rendered");
+  const numeric = Number(raw);
+  if (!Number.isFinite(numeric)) throw new Error("financial value is not numeric");
+  const expected = new Intl.NumberFormat("en-US", { style: "currency", currency }).format(numeric);
+  if (text !== expected) throw new Error("visible financial value does not match its raw amount and currency");
+  return String(raw);
 }
 
 export function requireRenderedFinancialProjection(expected, observed) {

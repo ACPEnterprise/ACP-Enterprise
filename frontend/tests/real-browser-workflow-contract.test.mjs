@@ -8,6 +8,7 @@ import {
   requireExactRenderedPath,
   requireRenderedFinancialProjection,
   requireRuntimeServingIdentity,
+  requireVisibleFinancialValue,
 } from "./real-browser-workflow-contract.mjs";
 
 const SHA = "a".repeat(40);
@@ -29,23 +30,27 @@ test("labeled financial rows reject values placed in the wrong account, section,
   const cases = [
     {
       report_name: "trial_balance",
-      rows: [{ identity: "ar", section: "", account_code: "1100", account_name: "Receivable", fields: { debits: "125.25", credits: "0" } }],
-      totals: {},
+      currency: "USD",
+      rows: [{ identity: "ar", section: "", account_code: "1100", account_name: "Receivable", fields: { beginning_balance: "0", debits: "125.25", credits: "0", ending_balance: "125.25" } }],
+      totals: { total_beginning_balance: "0", total_debits: "125.25", total_credits: "0", total_ending_balance: "125.25" },
     },
     {
       report_name: "balance_sheet",
+      currency: "USD",
       rows: [{ identity: "cash", section: "assets", account_code: "1000", account_name: "Cash", fields: { amount: "125.25" } }],
-      totals: { total_assets: "125.25" },
+      totals: { total_assets: "125.25", total_liabilities: "0", total_equity: "0", current_earnings: "125.25", liabilities_equity_and_current_earnings: "125.25" },
     },
     {
       report_name: "income_statement",
+      currency: "USD",
       rows: [{ identity: "sales", section: "revenue", account_code: "4000", account_name: "Sales", fields: { amount: "125.25" } }],
-      totals: { net_income: "125.25" },
+      totals: { total_revenue: "125.25", total_expenses: "0", net_income: "125.25" },
     },
     {
       report_name: "general_ledger",
+      currency: "USD",
       rows: [{ identity: "line-1", section: "", account_code: "1100", account_name: "Receivable", fields: { debit: "125.25", credit: "0", running_balance: "125.25" } }],
-      totals: {},
+      totals: { total_debits: "125.25", total_credits: "0", ending_balance: "125.25" },
     },
   ];
   for (const expected of cases) {
@@ -55,7 +60,7 @@ test("labeled financial rows reject values placed in the wrong account, section,
         ...expected,
         rows: expected.rows.map((row) => ({ ...row, section: row.section === "assets" ? "liabilities" : "wrong-section" })),
       }),
-      /does not match its labeled receipt/,
+      /section is invalid|does not match its labeled receipt/,
     );
     assert.throws(
       () => requireRenderedFinancialProjection(expected, {
@@ -65,6 +70,55 @@ test("labeled financial rows reject values placed in the wrong account, section,
       /does not match its labeled receipt/,
     );
   }
+});
+
+test("visible financial values bind raw decimal, currency, and visibility", () => {
+  assert.equal(
+    requireVisibleFinancialValue(
+      { raw: "125.25", text: "$125.25", visible: true },
+      "USD",
+    ),
+    "125.25",
+  );
+  assert.throws(
+    () => requireVisibleFinancialValue(
+      { raw: "125.25", text: "€125.25", visible: true },
+      "USD",
+    ),
+    /raw amount and currency/,
+  );
+  assert.throws(
+    () => requireVisibleFinancialValue(
+      { raw: "125.25", text: "$925.25", visible: true },
+      "USD",
+    ),
+    /raw amount and currency/,
+  );
+  assert.throws(
+    () => requireVisibleFinancialValue(
+      { raw: "125.25", text: "$125.25", visible: false },
+      "USD",
+    ),
+    /not visibly rendered/,
+  );
+});
+
+test("empty projections and missing report totals fail closed", () => {
+  const empty = {
+    report_name: "income_statement",
+    currency: "USD",
+    rows: [],
+    totals: { total_revenue: "0", total_expenses: "0", net_income: "0" },
+  };
+  assert.throws(() => requireRenderedFinancialProjection(empty, empty), /projection is empty/);
+  const expected = {
+    ...empty,
+    rows: [{ identity: "sales", section: "revenue", account_code: "4000", account_name: "Sales", fields: { amount: "1" } }],
+  };
+  assert.throws(
+    () => requireRenderedFinancialProjection(expected, { ...expected, totals: { net_income: "1" } }),
+    /total labels are incomplete/,
+  );
 });
 
 const IDENTITY = {

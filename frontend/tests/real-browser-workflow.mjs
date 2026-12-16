@@ -341,12 +341,21 @@ try {
         await evaluate(`(() => {
           const root = document.querySelector('[data-financial-report]');
           if (!root) return null;
+          const currency = root.dataset.financialCurrency;
+          const visible = (element) => {
+            const style = getComputedStyle(element);
+            const rect = element.getBoundingClientRect();
+            return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+          };
           const labeledValues = (nodes, labelAttribute) => {
             const entries = nodes.map((value) => {
               const label = value.dataset[labelAttribute];
               if (!label) throw new Error('financial value lacks its semantic label');
-              if (value.textContent.trim() !== value.dataset.formattedValue) {
-                throw new Error('visible financial value conflicts with its raw labeled value');
+              if (!visible(value)) throw new Error('financial value is not visibly rendered');
+              const numeric = Number(value.dataset.rawValue);
+              const independentlyFormatted = new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(numeric);
+              if (!Number.isFinite(numeric) || value.textContent.trim() !== independentlyFormatted) {
+                throw new Error('visible financial value conflicts with its raw amount and currency');
               }
               return [label, value.dataset.rawValue];
             });
@@ -358,10 +367,10 @@ try {
           const rowElements = [...root.querySelectorAll('tr[data-account-id], tr[data-line-id]')];
           const rows = rowElements.map((row) => {
             const accountLabel = row.querySelector('[data-financial-account-label]');
-            if (!accountLabel || accountLabel.textContent.trim() !== accountLabel.dataset.formattedValue) {
-              throw new Error('visible financial account label conflicts with its semantic identity');
+            if (!accountLabel || !visible(accountLabel)) {
+              throw new Error('financial account label is not visibly rendered');
             }
-            if (accountLabel.dataset.formattedValue !== row.dataset.accountCode + ' · ' + row.dataset.accountName) {
+            if (accountLabel.textContent.trim() !== row.dataset.accountCode + ' · ' + row.dataset.accountName) {
               throw new Error('financial account label is bound to the wrong account');
             }
             return ({
@@ -377,7 +386,7 @@ try {
             throw new Error('financial projection contains duplicate labeled rows');
           }
           const totals = labeledValues([...root.querySelectorAll('[data-financial-total]')], 'financialTotal');
-          return { report_name: root.dataset.financialReport, rows, totals };
+          return { report_name: root.dataset.financialReport, currency, rows, totals };
         })()`),
       );
     }
