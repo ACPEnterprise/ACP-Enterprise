@@ -34,16 +34,20 @@ python -m scripts.prepare_all_county_accounting_admission \
   --evidence-root "$QBO_PRODUCTION_EVIDENCE_ROOT" \
   --archive-root "$QBO_MANUAL_ARCHIVE_ROOT" \
   --output-dir "$ACCOUNTING_ADMISSION_OUTPUT" \
-  --expected-manifest-sha256 "$QBO_CORRECTED_MANIFEST_SHA256"
+  --expected-manifest-sha256 "$QBO_CORRECTED_MANIFEST_SHA256" \
+  --expected-company-id "$ALL_COUNTY_COMPANY_ID" \
+  --population-authority "$QBO_POPULATION_AUTHORITY" \
+  --expected-population-authority-digest "$QBO_POPULATION_AUTHORITY_DIGEST"
 ```
 
 The command fails closed unless:
 
 - the sealed manifest digest matches Laptop Master's corrected acquisition;
 - all bounded manifests, envelopes and raw payloads pass digest validation;
-- the population is exactly 20,748 records;
-- the A/R bridge is exactly `$100,801.91`;
-- exactly 73 unlinked payments total `$85,414.91`; and
+- the independently approved population authority names the exact company,
+  realm, source run, cutoff, manifests, populations, and financial controls;
+- the sealed evidence matches every count, relationship, and control in that
+  selected version (a successor snapshot requires a successor authority); and
 - the output directory is owner-only.
 
 It produces idempotently:

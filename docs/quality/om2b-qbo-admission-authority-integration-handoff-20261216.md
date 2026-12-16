@@ -51,7 +51,8 @@ Reconcile these paths as one contract; do not select one side file-by-file:
 - `frontend/src/routes/QboMigrationRoute.test.tsx`
 
 The integrated operator confirmation must be transition-specific. Changing any
-of the ten values, including an A→B→A return to a previously viewed package,
+of the thirteen values (including population-authority version, digest, and
+artifact SHA-256), including an A→B→A return to a previously viewed package,
 requires a new explicit confirmation. A changed or resealed receipt must fail
 before any native disposition or unavailable-family record is written.
 
