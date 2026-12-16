@@ -18,7 +18,9 @@ if ((statSync(receiptPath).mode & 0o077) !== 0) {
 }
 
 const credentials = JSON.parse(readFileSync(credentialPath, "utf8"));
-const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
+const receiptBytes = readFileSync(receiptPath);
+const receipt = JSON.parse(receiptBytes.toString("utf8"));
+const receiptSha256 = createHash("sha256").update(receiptBytes).digest("hex");
 const artifactDirectory = `${outputPath}.artifacts`;
 mkdirSync(artifactDirectory, { recursive: true, mode: 0o700 });
 const profile = mkdtempSync(join(tmpdir(), "om2b-chrome-"));
@@ -35,6 +37,18 @@ if (
   throw new Error(
     `accounting API receipt candidate ${receipt.candidate_sha ?? "missing"} does not match serving SHA ${servingSha}`,
   );
+}
+if (
+  process.env.ACCOUNTING_ACCEPTANCE === "true"
+  && (
+    receipt.contract !== "twelvehats.accounting-operational-acceptance/v1"
+    || receipt.fixture !== "SYNTHETIC_DISPOSABLE"
+    || receipt.zero_unexplained_variance !== true
+    || receipt.external_mutations !== 0
+    || receipt.all_county_operational_acceptance !== false
+  )
+) {
+  throw new Error("accounting API receipt does not satisfy the synthetic zero-variance contract");
 }
 const healthResponse = await fetch(new URL("/backend-health", baseUrl), { redirect: "error" });
 if (!healthResponse.ok) {
@@ -401,6 +415,13 @@ try {
     browser: process.env.OM2B_BROWSER_LABEL ?? "Chromium-compatible browser",
     base_url: baseUrl,
     serving_sha: servingSha,
+    accounting_api_receipt: process.env.ACCOUNTING_ACCEPTANCE === "true"
+      ? {
+          candidate_sha: receipt.candidate_sha,
+          sha256: receiptSha256,
+          contract: receipt.contract,
+        }
+      : null,
     scenario_id: process.env.GOLDEN_SCENARIO_ID ?? null,
     fixture: process.env.ACCOUNTING_ACCEPTANCE === "true"
       ? "SYNTHETIC_DISPOSABLE_ACCOUNTING"

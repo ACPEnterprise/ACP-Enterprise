@@ -118,7 +118,9 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   qualification only; it does not satisfy protected QBO or owner acceptance.
   The API receipt is bound to a required exact lowercase candidate SHA, and the
   rendered-browser harness refuses Accounting qualification unless that receipt
-  SHA equals the independently supplied serving SHA.
+  SHA equals the independently supplied serving SHA. The browser receipt also
+  records the SHA-256 digest and contract of the exact API receipt it consumed,
+  producing a reproducible source-to-rendered evidence join.
 - Accounts Payable publishes bounded, deterministic, Company-scoped vendor and
   mapping readback plus Branch-scoped bill readback. The operator interface now
   supports vendor and mapping setup, source-backed draft entry, submission,
