@@ -26,10 +26,12 @@ from app.accounting.bank_statement_import import (
 from app.accounting.banking import (
     NormalizedBankEvidence,
     bank_authority_service,
+    build_statement_binding,
     governed_statement_transactions,
     malformed_statement_transactions,
     normalize_evidence,
     statement_binding_prefix,
+    statement_evidence_opening_balance,
     statement_evidence_period,
 )
 from app.accounting.banking_schemas import (
@@ -270,13 +272,13 @@ def _reconciliation_scope_blockers(
     prefix = statement_binding_prefix(statement_identity)
     bindings = {getattr(row, "group_key", None) for row in selected}
     binding = next(iter(bindings), None)
-    suffix = binding.removeprefix(prefix) if isinstance(binding, str) else ""
+    binding_pattern = re.compile(
+        rf"{re.escape(prefix)}[0-9a-f]{{64}}:[0-9a-f]{{64}}"
+    )
     if selected and (
         len(bindings) != 1
         or not isinstance(binding, str)
-        or not binding.startswith(prefix)
-        or len(suffix) != 64
-        or any(character not in "0123456789abcdef" for character in suffix)
+        or binding_pattern.fullmatch(binding) is None
     ):
         blockers.append("STATEMENT_EVIDENCE_UNBOUND")
     if outstanding_total != 0:
@@ -596,22 +598,45 @@ class BankingOperatorService:
                     reason=reason,
                 )
             )
-        payload = request.model_dump(mode="json") | {
+        stable_request = request.model_dump(mode="json")
+        stable_request["transactions"] = [
+            row.model_dump(
+                mode="json", exclude={"acquired_at", "source_as_of"}
+            )
+            for row in request.transactions
+        ]
+        payload = stable_request | {
             "bank_account_id": str(account_id),
             "company_id": str(company_id),
         }
         counts = Counter(row.disposition for row in dispositions)
+        preview_digest = _digest(payload)
+        source_evidence = {
+            "import_preview_digest": preview_digest,
+            "statement_provenance": dict(request.source_evidence),
+            "statement_opening_balance": (
+                format(request.opening_balance.quantize(Decimal("0.01")), "f")
+                if request.opening_balance is not None
+                else None
+            ),
+            "statement_ending_balance": (
+                format(request.ending_balance.quantize(Decimal("0.01")), "f")
+                if request.ending_balance is not None
+                else None
+            ),
+        }
         return BankImportPreviewResponse(
             bank_account_id=account_id,
-            **request.model_dump(exclude={"transactions"}),
+            **request.model_dump(exclude={"transactions", "source_evidence"}),
             transaction_count=len(request.transactions),
             new_count=counts["new"],
             replay_count=counts["replay"],
             duplicate_count=counts["duplicate"],
             conflict_count=counts["conflict"],
             invalid_count=counts["invalid"],
-            preview_digest=_digest(payload),
+            preview_digest=preview_digest,
             dispositions=tuple(dispositions),
+            source_evidence=source_evidence,
         )
 
     async def confirm_import(
@@ -658,9 +683,10 @@ class BankingOperatorService:
                     **(
                         row.model_dump(exclude={"source_system", "group_key"})
                         | {
-                            "group_key": (
-                                f"{statement_binding_prefix(request.statement_identity)}"
-                                f"{preview.preview_digest}"
+                            "group_key": build_statement_binding(
+                                request.statement_identity,
+                                preview.preview_digest,
+                                preview.source_evidence,
                             )
                         }
                     )
@@ -819,6 +845,15 @@ class BankingOperatorService:
                         request.period_end,
                     ):
                         blockers.append("STATEMENT_PERIOD_MISMATCH")
+                    try:
+                        statement_opening = statement_evidence_opening_balance(
+                            request.source_evidence
+                        )
+                    except AccountingValidation:
+                        blockers.append("STATEMENT_PROVENANCE_INVALID")
+                    else:
+                        if statement_opening is not None and statement_opening != beginning:
+                            blockers.append("STATEMENT_OPENING_BALANCE_MISMATCH")
         unresolved = sum(
             1
             for row in await self.review_queue(

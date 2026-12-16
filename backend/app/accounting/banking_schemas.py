@@ -207,6 +207,7 @@ class BankImportPreviewResponse(BaseModel):
     invalid_count: int
     preview_digest: str
     dispositions: tuple[BankImportDisposition, ...]
+    source_evidence: dict[str, object]
 
 
 class BankImportConfirmRequest(BankImportPreviewRequest):

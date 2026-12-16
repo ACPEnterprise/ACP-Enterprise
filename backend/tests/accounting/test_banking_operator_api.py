@@ -1,4 +1,5 @@
-from datetime import date, datetime, timezone
+import json
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -9,7 +10,7 @@ from app.accounting.bank_statement_import import (
     legacy_statement_source_digest,
     parse_statement,
 )
-from app.accounting.banking import statement_binding_prefix
+from app.accounting.banking import build_statement_binding, statement_binding_prefix
 from app.accounting.banking_operator import (
     BankingOperatorService,
     _cash_currency,
@@ -96,6 +97,27 @@ def reconciliation_source_evidence(
     }
 
 
+def bound_statement(
+    preview_digest: str,
+    *,
+    statement_identity: str = "statement",
+    statement_format: str = "csv",
+    period_start: date | None = None,
+    period_end: date | None = None,
+) -> str:
+    evidence = reconciliation_source_evidence(
+        preview_digest,
+        statement_format=statement_format,
+        period_start=period_start,
+        period_end=period_end,
+    )
+    return build_statement_binding(
+        statement_identity,
+        preview_digest,
+        evidence,
+    )
+
+
 def persisted_transaction(
     row: BankTransactionIngest, *, statement_identity: str = "fixture-statement"
 ) -> SimpleNamespace:
@@ -105,7 +127,7 @@ def persisted_transaction(
             | {
                 "group_key": (
                     row.group_key
-                    or f"{statement_binding_prefix(statement_identity)}{'9' * 64}"
+                    or bound_statement("9" * 64, statement_identity=statement_identity)
                 )
             }
         )
@@ -588,6 +610,55 @@ async def test_ofx_provenance_changes_preview_digest(
 
 
 @pytest.mark.asyncio
+async def test_ofx_preview_digest_ignores_acquisition_clock_only() -> None:
+    company_id, account_id = uuid4(), uuid4()
+    parsed = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="checking.ofx",
+            format="ofx",
+            content=_provenance_ofx(),
+        )
+    )
+    shifted = parsed.model_copy(
+        update={
+            "transactions": tuple(
+                row.model_copy(
+                    update={
+                        "acquired_at": row.acquired_at + timedelta(days=1),
+                        "source_as_of": row.source_as_of + timedelta(days=1),
+                    }
+                )
+                for row in parsed.transactions
+            )
+        }
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(
+            return_value=SimpleNamespace(
+                id=account_id, currency="USD", source_account_id="checking-1"
+            )
+        ),
+        scalars=AsyncMock(return_value=Rows([])),
+    )
+    service = BankingOperatorService()
+    first = await service.preview_import(
+        session,  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=parsed,
+    )
+    second = await service.preview_import(
+        session,  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=shifted,
+    )
+
+    assert first.preview_digest == second.preview_digest
+    assert first.source_evidence == second.source_evidence
+
+
+@pytest.mark.asyncio
 async def test_ofx_preview_rejects_missing_or_drifted_statement_provenance() -> None:
     company_id, account_id = uuid4(), uuid4()
     parsed = parse_statement(
@@ -622,6 +693,140 @@ async def test_ofx_preview_rejects_missing_or_drifted_statement_provenance() -> 
             account_id=account_id,
             request=parsed.model_copy(update={"source_evidence": drifted}),
         )
+
+
+@pytest.mark.asyncio
+async def test_ofx_import_provenance_round_trips_into_reconciliation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    company_id, account_id = uuid4(), uuid4()
+    account = SimpleNamespace(
+        id=account_id,
+        company_id=company_id,
+        currency="USD",
+        source_account_id="checking-1",
+        ledger_account_id=uuid4(),
+        opening_balance=Decimal("100.00"),
+        opening_balance_provenance={"currency": "USD"},
+    )
+    parsed = parse_statement(
+        BankStatementParseRequest(
+            statement_identity="checking.ofx",
+            format="ofx",
+            content=_provenance_ofx(),
+        )
+    ).model_copy(update={"opening_balance": Decimal("100.00")})
+    import_session = SimpleNamespace(
+        scalar=AsyncMock(return_value=account),
+        scalars=AsyncMock(return_value=Rows([])),
+    )
+    service = BankingOperatorService()
+    preview = await service.preview_import(
+        import_session,  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=parsed,
+    )
+    assert preview.source_evidence == {
+        "import_preview_digest": preview.preview_digest,
+        "statement_provenance": parsed.source_evidence,
+        "statement_opening_balance": "100.00",
+        "statement_ending_balance": "110.00",
+    }
+
+    ingest = AsyncMock()
+    monkeypatch.setattr(
+        "app.accounting.banking_operator.bank_authority_service.ingest", ingest
+    )
+    await service.confirm_import(
+        import_session,  # type: ignore[arg-type]
+        context=SimpleNamespace(company=SimpleNamespace(id=company_id)),  # type: ignore[arg-type]
+        account_id=account_id,
+        request=BankImportConfirmRequest(
+            **parsed.model_dump(), preview_digest=preview.preview_digest
+        ),
+    )
+    persisted_evidence = ingest.await_args.kwargs["evidence"]
+    persisted = SimpleNamespace(
+        id=uuid4(),
+        currency=persisted_evidence.currency,
+        amount=persisted_evidence.amount,
+        direction=persisted_evidence.direction,
+        group_key=persisted_evidence.group_key,
+        source_digest=persisted_evidence.source_digest,
+        state="posted",
+        posted_date=persisted_evidence.posted_date,
+    )
+
+    def reconciliation_session() -> SimpleNamespace:
+        return SimpleNamespace(
+            scalar=AsyncMock(side_effect=[account, None]),
+            scalars=AsyncMock(return_value=Rows([persisted])),
+            execute=AsyncMock(
+                side_effect=[
+                    Rows(
+                        [
+                            (
+                                SimpleNamespace(currency="USD"),
+                                SimpleNamespace(
+                                    debit=Decimal("110.00"), credit=Decimal(0)
+                                ),
+                            )
+                        ]
+                    ),
+                    Rows([]),
+                ]
+            ),
+        )
+
+    request = BankReconciliationPreviewRequest(
+        statement_identity="checking.ofx",
+        period_start=date(2025, 1, 1),
+        period_end=date(2025, 1, 31),
+        ending_balance=Decimal("110.00"),
+        cleared_transaction_ids=(persisted.id,),
+        source_evidence=preview.source_evidence,
+    )
+    result = await service.reconciliation_preview(
+        reconciliation_session(),  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=request,
+    )
+    assert result.can_close
+    assert result.source_evidence == preview.source_evidence
+
+    for field, value in (
+        ("account_identity", "checking-2"),
+        ("bank_id", "999999999"),
+        ("currency", "EUR"),
+        ("ledger_balance", "999.00"),
+        ("declared_period_start", "2025-01-02"),
+        ("declared_period_end", "2025-01-30"),
+        ("format", "qfx"),
+    ):
+        drifted = json.loads(json.dumps(preview.source_evidence))
+        drifted["statement_provenance"][field] = value
+        held = await service.reconciliation_preview(
+            reconciliation_session(),  # type: ignore[arg-type]
+            company_id=company_id,
+            account_id=account_id,
+            request=request.model_copy(update={"source_evidence": drifted}),
+        )
+        assert "STATEMENT_PROVENANCE_INVALID" in held.blocker_reasons
+
+    wrong_opening = json.loads(json.dumps(preview.source_evidence))
+    wrong_opening["statement_opening_balance"] = "300.00"
+    persisted.group_key = build_statement_binding(
+        "checking.ofx", preview.preview_digest, wrong_opening
+    )
+    held = await service.reconciliation_preview(
+        reconciliation_session(),  # type: ignore[arg-type]
+        company_id=company_id,
+        account_id=account_id,
+        request=request.model_copy(update={"source_evidence": wrong_opening}),
+    )
+    assert "STATEMENT_OPENING_BALANCE_MISMATCH" in held.blocker_reasons
 
 
 def test_parse_statement_rejects_unrepresentable_description() -> None:
@@ -787,7 +992,12 @@ def test_reconciliation_preview_blocks_empty_duplicate_and_foreign_scope() -> No
 
 def test_reconciliation_preview_accepts_only_valid_same_statement_binding() -> None:
     transaction_id = uuid4()
-    binding = f"{statement_binding_prefix('statement')}{'a' * 64}"
+    binding = bound_statement(
+        "a" * 64,
+        statement_format="ofx",
+        period_start=date(2026, 10, 1),
+        period_end=date(2026, 10, 31),
+    )
     selected = (
         SimpleNamespace(
             id=transaction_id,
@@ -811,7 +1021,12 @@ async def test_reconciliation_preview_requires_complete_statement_membership(
     include_net_zero_pair: bool,
 ) -> None:
     company_id, account_id = uuid4(), uuid4()
-    binding = f"{statement_binding_prefix('statement')}{'a' * 64}"
+    binding = bound_statement(
+        "a" * 64,
+        statement_format="ofx",
+        period_start=date(2026, 10, 1),
+        period_end=date(2026, 10, 31),
+    )
     transactions = tuple(
         SimpleNamespace(
             id=uuid4(),
@@ -900,7 +1115,7 @@ async def test_reconciliation_preview_holds_narrow_period_and_malformed_binding(
             group_key=(
                 f"{prefix}truncated"
                 if malformed_binding and offset == 2
-                else f"{prefix}{'1' * 64}"
+                else bound_statement("1" * 64)
             ),
             source_digest=str(offset + 1) * 64,
             state="posted",

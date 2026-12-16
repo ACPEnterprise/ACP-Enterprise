@@ -9,6 +9,7 @@ from app.accounting.banking import (
     BankAuthorityService,
     _canonical_outstanding_items,
     _reconciliation_source_evidence,
+    build_statement_binding,
     statement_binding_prefix,
 )
 from app.accounting.errors import (
@@ -50,6 +51,26 @@ def statement_evidence(
             ),
         },
     }
+
+
+def bound_statement(
+    preview_digest: str,
+    *,
+    statement_format: str = "csv",
+    period_start: date | None = None,
+    period_end: date | None = None,
+) -> str:
+    evidence = statement_evidence(
+        preview_digest,
+        statement_format=statement_format,
+        period_start=period_start,
+        period_end=period_end,
+    )
+    return build_statement_binding(
+        "fixture-statement",
+        preview_digest,
+        evidence,
+    )
 
 
 def test_authoritative_reconciliation_digest_binds_all_monetary_evidence() -> None:
@@ -169,7 +190,12 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
         source_system="statement_import",
         external_transaction_id="deposit-25",
         source_digest="b" * 64,
-        group_key=f"{statement_binding_prefix('fixture-statement')}{'c' * 64}",
+        group_key=bound_statement(
+            "c" * 64,
+            statement_format="ofx",
+            period_start=date(2026, 9, 1),
+            period_end=date(2026, 9, 30),
+        ),
         posted_date=date(2026, 9, 15),
     )
     session = SimpleNamespace(
@@ -236,10 +262,76 @@ async def test_prepare_derives_authenticated_user_and_membership() -> None:
 
 
 @pytest.mark.asyncio
+async def test_prepare_rejects_statement_opening_balance_drift() -> None:
+    actor, account_id, transaction_id = context(), uuid4(), uuid4()
+    evidence = statement_evidence("c" * 64)
+    evidence["statement_opening_balance"] = "300.00"
+    transaction = SimpleNamespace(
+        id=transaction_id,
+        currency="USD",
+        amount=Decimal("10.00"),
+        direction="inflow",
+        source_system="statement_import",
+        external_transaction_id="deposit-10",
+        source_digest="b" * 64,
+        group_key=build_statement_binding(
+            "fixture-statement", "c" * 64, evidence
+        ),
+        posted_date=date(2026, 9, 15),
+    )
+    session = SimpleNamespace(
+        scalar=AsyncMock(
+            side_effect=[
+                SimpleNamespace(
+                    id=account_id,
+                    currency="USD",
+                    ledger_account_id=uuid4(),
+                    opening_balance=Decimal("100.00"),
+                    opening_balance_provenance={"currency": "USD"},
+                ),
+                None,
+            ]
+        ),
+        scalars=AsyncMock(
+            return_value=SimpleNamespace(all=Mock(return_value=(transaction,)))
+        ),
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                all=Mock(
+                    return_value=(
+                        (
+                            SimpleNamespace(currency="USD"),
+                            SimpleNamespace(debit=Decimal("110.00"), credit=Decimal(0)),
+                        ),
+                    )
+                )
+            )
+        ),
+    )
+
+    with pytest.raises(AccountingConflict, match="opening balance"):
+        await BankAuthorityService().prepare_reconciliation(
+            session,  # type: ignore[arg-type]
+            context=actor,  # type: ignore[arg-type]
+            bank_account_id=account_id,
+            statement_identity="fixture-statement",
+            period_start=date(2026, 9, 15),
+            period_end=date(2026, 9, 15),
+            ending_balance=Decimal("110.00"),
+            book_balance=Decimal("110.00"),
+            cleared_total=Decimal("10.00"),
+            outstanding_total=Decimal(0),
+            cleared_transaction_ids=(transaction_id,),
+            outstanding_items=[],
+            source_evidence=evidence,
+        )
+
+
+@pytest.mark.asyncio
 async def test_prepare_rejects_omitted_net_zero_statement_pair() -> None:
     actor = context()
     account_id = uuid4()
-    binding = f"{statement_binding_prefix('fixture-statement')}{'c' * 64}"
+    binding = bound_statement("c" * 64)
     transactions = tuple(
         SimpleNamespace(
             id=uuid4(),
@@ -309,7 +401,7 @@ async def test_prepare_holds_narrow_period_and_malformed_statement_binding(
             group_key=(
                 f"{prefix}truncated"
                 if malformed_binding and offset == 2
-                else f"{prefix}{'1' * 64}"
+                else bound_statement("1" * 64)
             ),
             posted_date=date(2026, 1, 1 + offset),
         )
@@ -448,7 +540,7 @@ async def test_prepare_recomputes_nonzero_difference_from_persisted_books() -> N
         source_system="statement_import",
         external_transaction_id="deposit-25",
         source_digest="b" * 64,
-        group_key=f"{statement_binding_prefix('fixture-statement')}{'c' * 64}",
+        group_key=bound_statement("c" * 64),
         posted_date=date(2026, 9, 1),
     )
     session = SimpleNamespace(

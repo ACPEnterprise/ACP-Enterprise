@@ -357,9 +357,14 @@ describe("BankingRoute", () => {
       conflict_count: 0, invalid_count: 0, preview_digest: "a".repeat(64),
       dispositions: [], transactions: [],
       source_evidence: {
-        contract: "chase.statement.provenance.v1",
-        format: "csv",
-        raw_content_sha256: "b".repeat(64),
+        import_preview_digest: "a".repeat(64),
+        statement_provenance: {
+          contract: "chase.statement.provenance.v1",
+          format: "csv",
+          raw_content_sha256: "b".repeat(64),
+        },
+        statement_opening_balance: "1000.00",
+        statement_ending_balance: "1125.00",
       },
     });
     vi.mocked(banking.previewReconciliation).mockResolvedValue(zeroPreview);
@@ -383,14 +388,14 @@ describe("BankingRoute", () => {
     expect(banking.previewReconciliation).toHaveBeenCalledWith(
       "bank-1",
       expect.objectContaining({
-        source_evidence: {
+        source_evidence: expect.objectContaining({
           import_preview_digest: "a".repeat(64),
           statement_provenance: expect.objectContaining({
             contract: "chase.statement.provenance.v1",
             format: "csv",
             raw_content_sha256: "b".repeat(64),
           }),
-        },
+        }),
       }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Prepare reconciliation" }));

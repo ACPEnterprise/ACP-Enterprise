@@ -141,6 +141,23 @@ def statement_binding_prefix(statement_identity: str) -> str:
     return f"statement:{identity_digest}:"
 
 
+def statement_provenance_digest(provenance: dict[str, object]) -> str:
+    """Seal the exact statement metadata independently of caller-supplied fields."""
+
+    return _digest(provenance)
+
+
+def build_statement_binding(
+    statement_identity: str,
+    preview_digest: str,
+    source_evidence: dict[str, object],
+) -> str:
+    return (
+        f"{statement_binding_prefix(statement_identity)}{preview_digest}:"
+        f"{statement_provenance_digest(source_evidence)}"
+    )
+
+
 def statement_evidence_period(
     source_evidence: dict[str, object],
     *,
@@ -154,10 +171,10 @@ def statement_evidence_period(
     if (
         not isinstance(preview_digest, str)
         or re.fullmatch(r"[0-9a-f]{64}", preview_digest) is None
-        or statement_binding
-        != f"{statement_binding_prefix(statement_identity)}{preview_digest}"
         or not isinstance(provenance, dict)
         or provenance.get("contract") != "chase.statement.provenance.v1"
+        or statement_binding
+        != build_statement_binding(statement_identity, preview_digest, source_evidence)
     ):
         raise AccountingValidation("Statement import provenance is not authoritative")
     statement_format = provenance.get("format")
@@ -178,13 +195,32 @@ def statement_evidence_period(
     return period
 
 
+def statement_evidence_opening_balance(
+    source_evidence: dict[str, object],
+) -> Decimal | None:
+    raw = source_evidence.get("statement_opening_balance")
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        raise AccountingValidation("Statement opening balance provenance is invalid")
+    try:
+        value = Decimal(raw)
+    except Exception as error:
+        raise AccountingValidation(
+            "Statement opening balance provenance is invalid"
+        ) from error
+    if not value.is_finite() or value.as_tuple().exponent < -2:
+        raise AccountingValidation("Statement opening balance provenance is invalid")
+    return value
+
+
 def governed_statement_transactions(
     transactions: tuple[BankTransaction, ...], statement_identity: str
 ) -> tuple[BankTransaction, ...]:
     """Return every transaction carrying this statement's exact evidence binding."""
 
     prefix = statement_binding_prefix(statement_identity)
-    pattern = re.compile(rf"{re.escape(prefix)}[0-9a-f]{{64}}")
+    pattern = re.compile(rf"{re.escape(prefix)}[0-9a-f]{{64}}:[0-9a-f]{{64}}")
     return tuple(
         row
         for row in transactions
@@ -197,7 +233,7 @@ def malformed_statement_transactions(
     transactions: tuple[BankTransaction, ...], statement_identity: str
 ) -> tuple[BankTransaction, ...]:
     prefix = statement_binding_prefix(statement_identity)
-    valid = re.compile(rf"{re.escape(prefix)}[0-9a-f]{{64}}")
+    valid = re.compile(rf"{re.escape(prefix)}[0-9a-f]{{64}}:[0-9a-f]{{64}}")
     return tuple(
         row
         for row in transactions
@@ -852,7 +888,8 @@ class BankAuthorityService:
             len(statement_bindings) != 1
             or not isinstance(statement_binding, str)
             or re.fullmatch(
-                rf"{re.escape(statement_prefix)}[0-9a-f]{{64}}", statement_binding
+                rf"{re.escape(statement_prefix)}[0-9a-f]{{64}}:[0-9a-f]{{64}}",
+                statement_binding,
             )
             is None
         ):
@@ -917,6 +954,16 @@ class BankAuthorityService:
             if prior is not None
             else (account.opening_balance or Decimal(0))
         )
+        statement_opening_balance = statement_evidence_opening_balance(
+            supplied_statement_evidence
+        )
+        if (
+            statement_opening_balance is not None
+            and statement_opening_balance != beginning_balance
+        ):
+            raise AccountingConflict(
+                "Statement opening balance differs from authoritative books"
+            )
         cleared_total = sum(
             (
                 row.amount if row.direction == "inflow" else -row.amount
