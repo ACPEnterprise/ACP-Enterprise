@@ -420,3 +420,34 @@ def test_earlier_invoice_tamper(tmp_path, inputs):
         project_customer_source_history(
             out, source_customer_id="known", expected_company_id=authority["company_id"]
         )
+
+
+@pytest.mark.parametrize("case", ["pin", "manifest", "holds", "overlay"])
+def test_recheck_history_generation_after_cache(tmp_path, inputs, monkeypatch, case):
+    from app.core.config import settings
+
+    old, current, authority = inputs
+    out = tmp_path / "projection"
+    receipt = stage.stage(old, current, out, authority)
+
+    def lookup():
+        return project_customer_source_history(
+            out, source_customer_id="known", expected_company_id=authority["company_id"]
+        )
+
+    assert lookup()["source_manifest_sha256"] == receipt["derived_sha256"]
+    if case == "pin":
+        monkeypatch.setattr(settings, "hcp_source4_manifest_sha256", "a" * 64)
+        reason = "history_generation_mismatch"
+    elif case == "manifest":
+        p = out / "current-source-manifest.json"
+        put(p, {**json.loads(p.read_bytes()), "application_sha": "b" * 40})
+        reason = "derived_manifest_mismatch"
+    elif case == "holds":
+        (out / "reconciliation/unlinked-invoices.json").write_text("[{}]")
+        reason = "unlinked_invoice_index_mismatch"
+    else:
+        put(out / "operational-acquisition-manifest.json", {"artifacts": []})
+        reason = "unexpected_history_overlay"
+    with pytest.raises(HcpCustomerSourceHistoryError, match=reason):
+        lookup()

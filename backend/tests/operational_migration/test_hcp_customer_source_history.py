@@ -2371,3 +2371,29 @@ def test_invoice_children_preserve_reference_dates_and_zero_surcharges(tmp_path:
     assert payment["surcharge_cents"] == refund["tip_cents"] == 0
     assert refund["source_payment_id"] == payment["source_id"]
     assert refund["surcharge_cents"] == 12
+
+
+def test_attachment_manifest_generation_pin_after_cache(tmp_path, monkeypatch):
+    from app.core.config import settings
+
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    _bind_company(root)
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    path = custody / "attachment-custody-manifest.json"
+    path.write_text(json.dumps(_sealed_custody_manifest([], company_id="company-1")))
+    monkeypatch.setattr(
+        settings, "hcp_historical_attachment_manifest_sha256",
+        hashlib.sha256(path.read_bytes()).hexdigest(),
+    )
+
+    def read():
+        return verified_source_attachment(
+            root, custody, attachment_id="absent", expected_company_id="company-1"
+        )
+
+    assert read() is None
+    path.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(HcpCustomerSourceHistoryError, match="attachment_generation_mismatch"):
+        read()

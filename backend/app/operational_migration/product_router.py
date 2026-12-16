@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import tempfile
 from collections.abc import Iterator, Mapping
 from pathlib import Path
@@ -36,6 +35,7 @@ from app.qbo_source.runtime import (
 from .hcp_customer_source_history import (
     HcpCustomerSourceHistoryError,
     project_customer_source_history,
+    read_history_manifest,
     search_customer_source_history,
     verified_source_attachment,
 )
@@ -74,12 +74,7 @@ def _history_source_branch(
     *contexts: AuthorizationContext,
 ) -> UUID:
     """Resolve one exact source branch and require every permission context to own it."""
-    manifest_path = source_root / "acquisition-package-manifest.json"
-    if not manifest_path.is_file():
-        manifest_path = source_root / "current-source-manifest.json"
-    manifest = json.loads(manifest_path.read_bytes())
-    if not isinstance(manifest, Mapping):
-        raise TypeError("historical source manifest is invalid")
+    _, manifest = read_history_manifest(source_root)
     company_id = manifest.get("company_id")
     branch_id = manifest.get("branch_id")
     if not isinstance(company_id, str) or not company_id:

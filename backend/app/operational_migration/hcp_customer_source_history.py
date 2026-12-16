@@ -135,6 +135,44 @@ def _validate_invoice_child_provenance(
             invoice_lines.setdefault(identity, claim)
 
 
+def read_history_manifest(root: Path) -> tuple[bytes, dict[str, Any]]:
+    """Use one selection and integrity policy for branch checks, search and downloads."""
+    from app.core.config import settings
+
+    path = root / "acquisition-package-manifest.json"
+    if not path.exists():
+        path = root / "current-source-manifest.json"
+    if path.is_symlink():
+        raise HcpCustomerSourceHistoryError("unsafe_history_manifest")
+    raw = path.read_bytes()
+    pin = settings.hcp_source4_manifest_sha256
+    if pin and hashlib.sha256(raw).hexdigest() != pin:
+        raise HcpCustomerSourceHistoryError("history_generation_mismatch")
+    manifest = json.loads(raw)
+    if not isinstance(manifest, dict):
+        raise HcpCustomerSourceHistoryError("source_page_manifest_invalid")
+    if "authority_digest" in manifest:
+        unsigned = dict(manifest)
+        digest = unsigned.pop("manifest_sha256", None)
+        if (
+            not _valid_sha256(manifest.get("authority_digest"))
+            or _row_digest(unsigned) != digest
+        ):
+            raise HcpCustomerSourceHistoryError("derived_manifest_mismatch")
+        # The staging script never emits a second job or media authority here.
+        if any((root / name).exists() for name in (
+            "operational-acquisition-manifest.json", "attachment-custody-manifest.json",
+        )):
+            raise HcpCustomerSourceHistoryError("unexpected_history_overlay")
+        held = root / "reconciliation/unlinked-invoices.json"
+        if (
+            not held.is_file() or held.is_symlink()
+            or _file_sha256(held) != manifest.get("unlinked_invoice_index_sha256")
+        ):
+            raise HcpCustomerSourceHistoryError("unlinked_invoice_index_mismatch")
+    return raw, manifest
+
+
 def _validate_manifest_scope(
     manifest: Mapping[str, Any], expected_company_id: str | None
 ) -> None:
@@ -2020,7 +2058,10 @@ def _validated_attachment_index(
     for path in manifest_paths:
         if not path.is_file():
             continue
-        value = json.loads(path.read_bytes())
+        if path.is_symlink():
+            raise HcpCustomerSourceHistoryError("unsafe_attachment_manifest")
+        manifest_bytes = path.read_bytes()
+        value = json.loads(manifest_bytes)
         if not isinstance(value, Mapping):
             raise HcpCustomerSourceHistoryError("attachment_manifest_invalid")
         company_id = value.get("company_id")
@@ -2029,6 +2070,11 @@ def _validated_attachment_index(
             and path.parent.resolve() == attachment_root.resolve()
         )
         if is_custody_manifest:
+            from app.core.config import settings
+
+            pin = settings.hcp_historical_attachment_manifest_sha256
+            if pin and hashlib.sha256(manifest_bytes).hexdigest() != pin:
+                raise HcpCustomerSourceHistoryError("attachment_generation_mismatch")
             _validate_custody_manifest(value)
             for key in ("branch_id", "provider_company_id"):
                 if key in source_manifest or key in value:
@@ -2039,11 +2085,8 @@ def _validated_attachment_index(
                 value.get("application_sha") != source_manifest["application_sha"]
             ):
                 raise HcpCustomerSourceHistoryError("attachment_application_mismatch")
-            if value.get("mode") == "SYNTHETIC_QUALIFICATION":
-                from app.core.config import settings
-
-                if settings.environment != "test":
-                    raise HcpCustomerSourceHistoryError("synthetic_attachment_custody")
+            if value.get("mode") == "SYNTHETIC_QUALIFICATION" and settings.environment != "test":
+                raise HcpCustomerSourceHistoryError("synthetic_attachment_custody")
         if (
             expected_company_id is not None
             and (is_custody_manifest or company_id is not None)
@@ -2261,11 +2304,7 @@ def verified_source_attachment(
     expected_company_id: str,
 ) -> tuple[dict[str, Any], Path] | None:
     """Resolve a body through the same tenant/relationship index used for display."""
-    manifest_path = root / "acquisition-package-manifest.json"
-    if not manifest_path.is_file():
-        manifest_path = root / "current-source-manifest.json"
-    manifest_bytes = manifest_path.read_bytes()
-    manifest = json.loads(manifest_bytes)
+    manifest_bytes, manifest = read_history_manifest(root)
     _validate_manifest_scope(manifest, expected_company_id)
     indexes = _source_indexes(
         str(root.resolve()),
@@ -2364,10 +2403,9 @@ def _source_indexes(
         )
         if isinstance(customer_id, str):
             appointments_by_customer.setdefault(customer_id, []).append(appointment)
-    active_manifest_path = root / "acquisition-package-manifest.json"
-    if not active_manifest_path.exists():
-        active_manifest_path = root / "current-source-manifest.json"
-    active_manifest = json.loads(active_manifest_path.read_bytes())
+    active_bytes, active_manifest = read_history_manifest(root)
+    if hashlib.sha256(active_bytes).hexdigest() != manifest_sha256:
+        raise HcpCustomerSourceHistoryError("history_generation_changed")
     (
         earlier_appointments_by_customer,
         held_earlier_appointments_by_customer,
@@ -2519,11 +2557,7 @@ def project_customer_source_history(
     expected_company_id: str | None = None,
 ) -> dict[str, object]:
     """Project exact provider-linked history without creating Accounting truth."""
-    manifest_path = root / "acquisition-package-manifest.json"
-    if not manifest_path.exists():
-        manifest_path = root / "current-source-manifest.json"
-    manifest_bytes = manifest_path.read_bytes()
-    manifest = json.loads(manifest_bytes)
+    manifest_bytes, manifest = read_history_manifest(root)
     if manifest.get("contract") not in {
         "hcp-source-4-acquisition-package/v1",
         "hcp-current-provider-acquisition/v1",
@@ -2788,11 +2822,7 @@ def search_customer_source_history(
     if offset < 0:
         raise HcpCustomerSourceHistoryError("search_offset_invalid")
 
-    manifest_path = root / "acquisition-package-manifest.json"
-    if not manifest_path.exists():
-        manifest_path = root / "current-source-manifest.json"
-    manifest_bytes = manifest_path.read_bytes()
-    manifest = json.loads(manifest_bytes)
+    manifest_bytes, manifest = read_history_manifest(root)
     _validate_manifest_scope(manifest, expected_company_id)
     if not (
         manifest.get("request_methods") == ["GET"]
