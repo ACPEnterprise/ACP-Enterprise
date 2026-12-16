@@ -1,0 +1,34 @@
+{
+  "schema": "twelvehats.moab-consolidated-runtime-evidence/v1",
+  "candidate_sha": "f25f2a628c9ca9dadb002e1f49afa2681e3721f0",
+  "branch": "integration/moab-consolidated-20261216",
+  "frozen_candidate_ancestor": "989e89d08046083067fc345862a124b8ba5557bb",
+  "runtime": {
+    "kind": "disposable_application_acceptance",
+    "base_url": "http://127.0.0.1:28452",
+    "migration_head": "n7r9t1v3x5z7",
+    "migration_job": "exited_0",
+    "backend_image": "sha256:28d6904dd5ddbd61a415829df6f64c13650e24d0a548474a777dcd9ca45477bb",
+    "frontend_image": "sha256:d0e991f3d231e191a53b52791186d9bc1027552a157cf1a77df34c3b9e67574"
+  },
+  "checks": {
+    "frontend_build": "PASS",
+    "targeted_frontend_tests": {"passed": 76, "failed": 0},
+    "backend_targeted_tests": {"passed": 310, "failed": 3, "errors": 1, "note": "four database-backed fixtures require a host postgres service and were not counted as passes"},
+    "authenticated_browser_smoke": "PASS",
+    "core_route_navigation": "PASS",
+    "payroll_fragment_targets": "PASS",
+    "enterprise_release": "NOT_QUALIFIED"
+  },
+  "unresolved_gates": [
+    "100/100 Golden Workflow operational receipts bound to this SHA",
+    "100/100 accounting reconciliation receipts bound to this SHA",
+    "30/30 daily reconciliations",
+    "6/6 native payroll cycles and rendered payroll acceptance",
+    "10/10 commercial onboarding bound to this SHA",
+    "Beacon/Luminary/LIA authenticated browser qualification",
+    "protected QBO custody and accounting acceptance",
+    "security containment exact-SHA receipt",
+    "independent Laptop Reviewer release PASS"
+  ]
+}
