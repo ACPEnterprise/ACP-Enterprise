@@ -153,3 +153,97 @@ async def test_duplicate_search_includes_secondary_and_contact_fields_only_in_co
             data=DuplicateCheckRequest(secondary_phone="7275550123"),
         )
         assert [(row.id, row.reasons) for row in other.matches] == [(owner, ["phone"])]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("person", [False, True])
+async def test_intake_round_trip_without_invented_contact(monkeypatch, person):
+    from app.customer_migration.models import CustomerSourceIdentity
+    from app.customers.models import (
+        Customer,
+        CustomerContact,
+        CustomerNote,
+        ServiceLocation,
+    )
+    from app.platform.company import membership_models, models
+    from app.platform.permissions import models as permissions
+    from app.platform.users import models as users
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    assert all((membership_models, models, permissions, users))
+    company = uuid4()
+    context = SimpleNamespace(active_branch=None, company=SimpleNamespace(id=company))
+    service = CustomerLaunchService()
+    events = []
+
+    async def allocate(session, company_id):
+        assert company_id == company
+        return "CUS-000001"
+
+    monkeypatch.setattr(CustomerRepository, "next_customer_number", allocate)
+    monkeypatch.setattr(
+        service,
+        "_event",
+        lambda session, **kwargs: events.append(kwargs["entity_type"]),
+    )
+    with Session(create_engine("sqlite://"), expire_on_commit=False) as db:
+        for model in (
+            Customer,
+            CustomerContact,
+            CustomerNote,
+            ServiceLocation,
+            CustomerSourceIdentity,
+        ):
+            table = model.__table__
+            columns = ",".join(f'"{column.name}"' for column in table.columns)
+            db.connection().exec_driver_sql(f'CREATE TABLE "{table.name}" ({columns})')
+        db.commit()
+
+        class Offline:
+            @asynccontextmanager
+            async def begin(self):
+                with db.begin():
+                    yield
+
+            def add(self, model):
+                db.add(model)
+
+            async def flush(self):
+                db.flush()
+
+            async def execute(self, statement):
+                return db.execute(statement)
+
+            async def scalars(self, statement):
+                return db.scalars(statement)
+
+            async def scalar(self, statement):
+                return db.scalar(statement)
+
+        data = CustomerIntakeCreate(
+            customer_type="business",
+            business_name="Sample Service",
+            first_name="Test" if person else None,
+            last_name="Person" if person else None,
+            primary_phone="7275550101",
+            secondary_phone="7275550102",
+            is_vip=True,
+        )
+        result = await service.intake(Offline(), context=context, data=data)
+        customer = result.customer
+        assert customer.business_name == "Sample Service" and customer.is_vip
+        assert (
+            customer.secondary_phone == "7275550102"
+            and customer.primary_phone == "7275550101"
+        )
+        assert len(customer.contacts) == int(person)
+        if person:
+            assert customer.preferred_contact.last_name == "Person"
+            assert events == ["customer", "contact"]
+        else:
+            assert customer.preferred_contact is None and events == ["customer"]
+        db.rollback()
+        with pytest.raises(CustomerDuplicateReviewRequired):
+            await service.intake(Offline(), context=context, data=data)
+        assert db.query(Customer).count() == 1

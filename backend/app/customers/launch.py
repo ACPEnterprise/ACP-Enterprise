@@ -246,20 +246,6 @@ class CustomerLaunchService:
             )
             session.add(customer)
             await session.flush()
-            contact = CustomerContact(
-                customer_id=customer.id,
-                first_name=data.first_name or data.business_name or "Primary",
-                last_name=data.last_name or "Contact",
-                email=data.email,
-                normalized_email=normalize_email(data.email) if data.email else None,
-                mobile_phone=data.primary_phone,
-                normalized_mobile_phone=normalize_phone(data.primary_phone),
-                is_preferred=True,
-                active=True,
-            )
-            session.add(contact)
-            await session.flush()
-            customer.primary_contact_id = contact.id
             self._event(
                 session,
                 context=context,
@@ -273,14 +259,29 @@ class CustomerLaunchService:
                     "origin": "crm_intake",
                 },
             )
-            self._event(
-                session,
-                context=context,
-                event_type=EventType.CONTACT_CREATED,
-                entity_type="contact",
-                entity_id=contact.id,
-                payload={"customer_id": str(customer.id), "is_preferred": True},
-            )
+            if data.first_name and data.last_name:
+                contact = CustomerContact(
+                    customer_id=customer.id,
+                    first_name=data.first_name,
+                    last_name=data.last_name,
+                    email=data.email,
+                    normalized_email=normalize_email(data.email) if data.email else None,
+                    mobile_phone=data.primary_phone,
+                    normalized_mobile_phone=normalize_phone(data.primary_phone),
+                    is_preferred=True,
+                    active=True,
+                )
+                session.add(contact)
+                await session.flush()
+                customer.primary_contact_id = contact.id
+                self._event(
+                    session,
+                    context=context,
+                    event_type=EventType.CONTACT_CREATED,
+                    entity_type="contact",
+                    entity_id=contact.id,
+                    payload={"customer_id": str(customer.id), "is_preferred": True},
+                )
         detail = await customer_detail_service.get_detail(
             session, context=context, customer_id=customer.id
         )

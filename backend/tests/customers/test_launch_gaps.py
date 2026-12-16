@@ -212,7 +212,11 @@ async def test_launch_endpoints_hide_other_company_customer(
                 "primary_phone": "7275550101",
             },
         )
-        customer_id = created.json()["customer"]["id"]
+        company_customer = created.json()["customer"]
+        assert company_customer["contacts"] == []
+        assert company_customer["preferred_contact"] is None
+        assert company_customer["primary_phone"] == "7275550101"
+        customer_id = company_customer["id"]
 
     other_app = build_app(factory, fixture.other_context)
     async with httpx.AsyncClient(
