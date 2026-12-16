@@ -70,7 +70,7 @@
     "designated_qbo_successor": "c5ab021f5c619549abf437b093871da64fb55d31",
     "designated_qbo_result": "67 focused envelope, accountant-register and projection tests passed in 3.90 seconds; Ruff and diff checks passed; OM2 Reviewer independently reproduced 67 of 67 tests, 13 register negatives, 11 projection negatives, 74 pending synthetic decision hashes and 73 source matches under receipt 223d4138f700087d5585f3c2f11ed9397159742df038d83836a0e26689ba0a81",
     "designated_browser_harness_successor": "d8ec4f78abbf4f65a3850a6a5326c963edc7ff13",
-    "designated_browser_harness_result": "3 of 3 node contract tests and syntax checks passed; exact route/query, preview environment and runtime-observed serving SHA fail closed before credentials are read or submitted; OM2 Reviewer confirmed eight negative marker controls. Authenticated campaign remains pending.",
+    "designated_browser_harness_result": "3 of 3 node contract tests and syntax checks passed; exact route/query, preview environment and runtime-observed serving SHA fail closed before credentials are submitted; credential environment values are currently read at module initialization and deferral remains pending; OM2 Reviewer confirmed eight negative marker controls. Authenticated campaign remains pending.",
     "local_result": "49 passed and 1 custody skip locally; OM2 Reviewer reproduced exact commit with 49 passed and 1 custody skip after matching module hashes and diff e7bf46216b849057973ad988826dd516291b126859a71499c702bac88610f641; Laptop Reviewer remains pending",
     "om2_reviewer_receipt_sha256": "1c3dd9da16f92999c508d8b2a7aedfbf5388c2896316c78d081eaae9288025d5",
     "corrections": [
