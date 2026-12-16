@@ -44,6 +44,29 @@ def protected_output(path: Path) -> None:
         raise AcceptanceFailure("acceptance receipt custody is unsafe")
 
 
+def validate_runtime_health(value: object, candidate_sha: str) -> dict[str, object]:
+    if not isinstance(value, dict):
+        raise AcceptanceFailure("runtime health response must be an object")
+    if (
+        value.get("status") != "healthy"
+        or value.get("version") != candidate_sha
+        or not isinstance(value.get("environment"), str)
+        or not value["environment"]
+        or value["environment"] == "production"
+        or value.get("database") != "connected"
+        or value.get("redis") != "connected"
+    ):
+        raise AcceptanceFailure(
+            "runtime health does not match the authorized non-production candidate"
+        )
+    return {
+        "version": value["version"],
+        "environment": value["environment"],
+        "database": value["database"],
+        "redis": value["redis"],
+    }
+
+
 def call(
     base_url: str,
     method: str,
@@ -256,6 +279,8 @@ def main() -> int:
     args = parser.parse_args()
     try:
         protected_output(args.receipt)
+        _, raw_health = call(args.base_url, "GET", "/backend-health")
+        runtime_health = validate_runtime_health(raw_health, args.candidate_sha)
         credentials = protected_json(args.credential_file)
         owner_token = login(
             args.base_url, str(credentials["email"]), str(credentials["password"])
@@ -1573,6 +1598,7 @@ def main() -> int:
             "contract": "twelvehats.accounting-operational-acceptance/v1",
             "candidate_sha": args.candidate_sha,
             "base_url": args.base_url,
+            "runtime_health": runtime_health,
             "fixture": "SYNTHETIC_DISPOSABLE",
             "company_id": company_id,
             "branch_id": branch_id,

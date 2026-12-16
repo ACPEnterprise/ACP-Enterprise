@@ -43,6 +43,10 @@ if (
   && (
     receipt.contract !== "twelvehats.accounting-operational-acceptance/v1"
     || receipt.fixture !== "SYNTHETIC_DISPOSABLE"
+    || receipt.runtime_health?.version !== servingSha
+    || receipt.runtime_health?.environment === "production"
+    || receipt.runtime_health?.database !== "connected"
+    || receipt.runtime_health?.redis !== "connected"
     || receipt.zero_unexplained_variance !== true
     || receipt.external_mutations !== 0
     || receipt.all_county_operational_acceptance !== false

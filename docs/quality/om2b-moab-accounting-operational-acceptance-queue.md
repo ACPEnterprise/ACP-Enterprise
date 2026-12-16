@@ -121,6 +121,9 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   SHA equals the independently supplied serving SHA. The browser receipt also
   records the SHA-256 digest and contract of the exact API receipt it consumed,
   producing a reproducible source-to-rendered evidence join.
+  Before creating any synthetic financial evidence, the API harness now also
+  requires live healthy PostgreSQL and Redis connectivity and an explicitly
+  non-production runtime whose reported version equals that candidate SHA.
 - Accounts Payable publishes bounded, deterministic, Company-scoped vendor and
   mapping readback plus Branch-scoped bill readback. The operator interface now
   supports vendor and mapping setup, source-backed draft entry, submission,
