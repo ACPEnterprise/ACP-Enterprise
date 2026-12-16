@@ -25,7 +25,7 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
 | 2A | Financial-report evidence integrity | Successor `545e3654c62b91edfbe1cae286e91f6f1fc31c5d` binds complete line economics, account and Branch scope, unique journal/line identity and ordinal, approval/correlation, matched PostingSource evidence, descriptions, source and reversal provenance; malformed digests, header drift, source replay and non-inverse reversals fail closed | Repository-backed Company/Branch replay and independent authenticated rendered report reproduction | IN PROGRESS — 13 focused integrity and report service/API regressions PASS |
 | 3 | Accounts receivable | Revenue-cycle API acceptance and source archive controls exist; the rendered queue now uses exact decimal aggregation and keeps currencies separate | Rendered native receivable history and aging reconcile to synthetic invoices/payments; source archive remains separately labeled | IN PROGRESS — exact rendered aggregate and currency-separation regressions PASS |
 | 4 | Accounts payable | Repeatable authenticated API acceptance proves vendor and mapping setup, bill creation, singular replay, contradiction rejection, distinct approval, deterministic bill readback, aging, vendor-credit application, and separately authorized synthetic disbursement-evidence application with zero external money movement; operator UI exposes bill create/submit/approve, credit application, and evidence-only settlement application | Rendered browser receipt and independent reviewer reproduction (never payment release) | IN PROGRESS |
-| 5 | Banking synchronization and reconciliation | Provenance successor `2b7e8aead70b7ac1d56dd5d5a5708289f95d4af6` plus designated-owner integrations `886851537e5ada21abedee518bd20edd6eb3b236` and `d94e348734b2efc19dfcaa1695c0d4e8656c4334` revalidate canonical statement-row digest, account/section binding, replay semantics and representable source text; require complete governed statement membership; and reject malformed bindings | Persist the statement's original start/end evidence independently of transaction min/max dates; authenticated rendered browser receipt; independent exact-candidate reproduction | IN PROGRESS — 60 focused banking preview/prepare/API controls and Ruff PASS, but transaction min/max is not sufficient source-period provenance; no protected credit or provider/financial action |
+| 5 | Banking synchronization and reconciliation | Successor `0948b91dc0c1ecf066010b4f419ad23246564269` retains OFX/QFX institution, account, currency, original period, ledger balance/as-of and raw-source digest; persists the original statement scope independently of transaction dates; validates exact replay and complete governed membership; and blocks legacy imports without original scope from reconciliation | Authenticated rendered browser receipt; independent exact-candidate reproduction; authorized protected statement comparison | QUALIFIED LOCALLY / PROTECTED ACCEPTANCE OPEN — 71 focused backend and 17 frontend controls, Ruff, diff checks and production build PASS; no provider, posting, money movement or protected action |
 | 6 | Inventory valuation | Repeatable authenticated acceptance proves distinct PO approval, actual-cost receipt, singular receipt replay, on-hand readback, explicit weighted-average policy, independently tied valuation, and zero-variance physical count | Rendered browser receipt and accounting-posting preview tie | IN PROGRESS |
 | 7 | Duplicate prevention and corrections | Idempotency, source identity, reversal, and duplicate-hold controls exist | Exact replay produces one authority; contradiction fails closed; correction retains original and reversing lineage | READY |
 | 8 | QBO protected reconciliation | Sealed archive controls report source-level zero differences with disclosed AR and bank-feed exceptions | Authorized custody read, digest verification, source-to-ledger crosswalk, and zero unexplained variance after approved dispositions | EXTERNAL EVIDENCE REQUIRED |
@@ -83,13 +83,17 @@ must reconcile the selected set against complete governed account, period and
 statement membership, with explicit dispositions for permitted exclusions,
 before banking can advance.
 
-The designated membership successor closes the omitted-net-zero selection gap,
-but its current period check derives authority from the minimum and maximum
-transaction dates. That does not prove the original statement coverage when a
-monthly statement has no transactions on its boundary dates. The original
-statement start/end (or an explicit evidence-backed operator period for formats
-without native boundaries) must be retained separately and bound to preview,
-confirmation, replay and reconciliation before protected banking acceptance.
+Banking successor `0948b91dc0c1ecf066010b4f419ad23246564269` closes the remaining source-period gap for
+OFX/QFX. It admits only complete single-statement provenance, retains the
+declared start/end and ledger balance/as-of independently of transaction dates,
+and binds that evidence through preview, confirmation, replay and both
+reconciliation paths. A January 1–31 statement containing only a January 7
+posting reconciles only under January 1–31; January 7–7 is rejected. Existing
+legacy bindings remain idempotent for exact replay but cannot be presented as
+reconciliation-ready because they do not prove original statement coverage.
+CSV retains its explicit operator period because the format does not natively
+provide a statement boundary. Authenticated rendered and protected-statement
+comparison remain open and are not inferred from these synthetic controls.
 
 ## Protected source controls that must not be hidden
 
@@ -177,6 +181,15 @@ confirmation, replay and reconciliation before protected banking acceptance.
   journals, and it reports a canonical bank balance only when exactly one
   closed statement covers every active account for the requested full period.
   No conversion rate is inferred and no banking action is executed.
+- Banking provenance successor `0948b91dc0c1ecf066010b4f419ad23246564269` rejects absent or contradictory
+  OFX/QFX currency, institution, account, period, ledger balance and as-of
+  evidence; rejects transactions outside the declared period; and persists a
+  compact versioned statement binding containing the preview digest, original
+  dates and exact balances. Preview and preparation consume that persisted
+  scope rather than deriving authority from minimum/maximum transaction dates.
+  Seventy-one backend controls, 17 frontend controls, Ruff, diff checks and the
+  2,746-module production build pass. This is isolated technical qualification,
+  not bank activation or actual All County statement acceptance.
 - Accounts Payable now exposes authorized vendor and bill readback, ordered
   deterministically and Branch-scoped. The rendered queue supports draft
   submission and independent approval only when the corresponding permission
