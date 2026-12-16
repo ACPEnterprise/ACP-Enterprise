@@ -984,16 +984,10 @@ async def calculate_run(
             member.blocker_evidence_digest = None
             member.blocker_codes = []
             member.disposition_authority_digest = None
-        members = tuple(
-            (
-                await session.scalars(
-                    select(PayrollRunMemberRecord).where(
-                        PayrollRunMemberRecord.company_id == context.company.id,
-                        PayrollRunMemberRecord.run_id == run.id,
-                    )
-                )
-            ).all()
-        )
+        # Preserve the in-session transition from pending calculation to ready.
+        # Re-selecting here can refresh nullable disposition authority fields from
+        # the pre-calculation row before the seal is persisted.
+        await session.flush()
         tax_ids = [
             item.tax_result_id for item in members if item.tax_result_id is not None
         ]
