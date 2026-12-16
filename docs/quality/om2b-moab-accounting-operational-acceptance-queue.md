@@ -65,6 +65,22 @@ inventory acceptance gaps recorded in the frozen MOAB capability register.
   Laptop Master's qualified Chromium runtime with the mode-0600 synthetic
   credential and accounting receipt files; this managed host did not expose a
   Chrome debugging endpoint, so local rendered acceptance remains pending.
+
+  ```bash
+  OM2B_SERVING_SHA="$(git rev-parse HEAD)" \
+  ACCOUNTING_ACCEPTANCE=true \
+  OM2B_CHROME_EXECUTABLE="<approved-chromium-executable>" \
+  node frontend/tests/real-browser-workflow.mjs \
+    "<isolated-runtime-url>" \
+    "<mode-0600-owner-credential-file>" \
+    "<mode-0600-accounting-receipt-file>" \
+    "<mode-0600-browser-receipt-file>" \
+    accounting
+  ```
+
+  The browser receipt must identify the exact serving SHA and retain
+  `all_county_operational_acceptance=false`. A PASS proves rendered synthetic
+  qualification only; it does not satisfy protected QBO or owner acceptance.
 - Accounts Payable publishes bounded, deterministic, Company-scoped vendor and
   mapping readback plus Branch-scoped bill readback. The operator interface now
   supports vendor and mapping setup, source-backed draft entry, submission,
