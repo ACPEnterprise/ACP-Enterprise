@@ -1,14 +1,20 @@
-import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, useNavigate } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useFinancialReport } from "../hooks/useFinancialReporting";
 import { FinancialReportsRoute } from "./FinancialReportsRoute";
 
+function BrowserControls() {
+  const navigate = useNavigate();
+  return <><button onClick={() => navigate(-1)}>Browser back</button><button onClick={() => navigate(1)}>Browser forward</button></>;
+}
+
 function renderFinancialReports(initialEntry = "/financial-reports") {
   return render(
     <MemoryRouter initialEntries={[initialEntry]}>
       <FinancialReportsRoute />
+      <BrowserControls />
     </MemoryRouter>,
   );
 }
@@ -146,6 +152,48 @@ describe("FinancialReportsRoute", () => {
       }),
       true,
     );
+  });
+
+  it("restores exact General Ledger scope from a reloadable URL", () => {
+    allowed = true;
+    renderFinancialReports(
+      "/financial-reports?report=general-ledger&account=account-1&start=2026-02-10&end=2026-03-20&branch=branch-1",
+    );
+    expect(screen.getByLabelText("Start date")).toHaveValue("2026-02-10");
+    expect(screen.getByLabelText("End date")).toHaveValue("2026-03-20");
+    expect(screen.getByLabelText("Branch")).toHaveValue("branch-1");
+    expect(vi.mocked(useFinancialReport)).toHaveBeenLastCalledWith(
+      {
+        report: "general-ledger",
+        accountId: "account-1",
+        startDate: "2026-02-10",
+        endDate: "2026-03-20",
+        branchId: "branch-1",
+      },
+      true,
+    );
+  });
+
+  it("honors URL end dates and browser navigation after clearing an account", async () => {
+    allowed = true;
+    renderFinancialReports(
+      "/financial-reports?report=general-ledger&account=account-1&start=2026-01-01&end=2026-01-31&branch=branch-1",
+    );
+    fireEvent.click(screen.getByRole("link", { name: "Clear account filter" }));
+    await waitFor(() => expect(vi.mocked(useFinancialReport)).toHaveBeenLastCalledWith(
+      expect.objectContaining({ endDate: "2026-01-31", accountId: "" }),
+      true,
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
+    await waitFor(() => expect(vi.mocked(useFinancialReport)).toHaveBeenLastCalledWith(
+      expect.objectContaining({ endDate: "2026-01-31", accountId: "account-1", branchId: "branch-1" }),
+      true,
+    ));
+    fireEvent.click(screen.getByRole("button", { name: "Browser forward" }));
+    await waitFor(() => expect(vi.mocked(useFinancialReport)).toHaveBeenLastCalledWith(
+      expect.objectContaining({ endDate: "2026-01-31", accountId: "" }),
+      true,
+    ));
   });
 
   it("shows scope, cutoff, and independent quality states", () => {

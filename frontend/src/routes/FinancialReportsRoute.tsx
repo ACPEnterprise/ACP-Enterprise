@@ -1,6 +1,6 @@
 import { isAxiosError } from "axios";
 import { Link, useSearchParams } from "react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   type BalanceSheet,
@@ -253,7 +253,7 @@ function ReportBody({ report }: { report: FinancialReport }) {
 }
 
 export function FinancialReportsRoute() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const requestedReport = searchParams.get("report");
   const initialReport: ReportName =
     requestedReport === "trial-balance" ||
@@ -262,23 +262,34 @@ export function FinancialReportsRoute() {
     requestedReport === "general-ledger"
       ? requestedReport
       : "trial-balance";
-  const initialAccountId = searchParams.get("account") ?? "";
-  const initialBranchId = searchParams.get("branch") ?? "";
+  const accountId = searchParams.get("account") ?? "";
+  const committedStartDate = searchParams.get("start") ?? yearStart;
+  const committedEndDate = searchParams.get("end") ?? today;
+  const committedBranchId = searchParams.get("branch") ?? "";
   const { activeCompany } = useAuth();
   const canRead = useHasPermission("COMPANY_ACCOUNTING_REPORT_READ");
   const [reportName, setReportName] = useState<ReportName>(initialReport);
-  const [startDate, setStartDate] = useState(yearStart);
-  const [endDate, setEndDate] = useState(today);
-  const [branchId, setBranchId] = useState(initialBranchId);
-  const [request, setRequest] = useState({
+  const [startDate, setStartDate] = useState(committedStartDate);
+  const [endDate, setEndDate] = useState(committedEndDate);
+  const [branchId, setBranchId] = useState(committedBranchId);
+  useEffect(() => {
+    setReportName(initialReport);
+    setStartDate(committedStartDate);
+    setEndDate(committedEndDate);
+    setBranchId(committedBranchId);
+  }, [initialReport, committedStartDate, committedEndDate, committedBranchId]);
+  const request = {
     report: initialReport,
-    startDate,
-    endDate,
-    branchId: initialBranchId,
-    accountId: initialAccountId,
-  });
+    startDate: committedStartDate,
+    endDate: committedEndDate,
+    branchId: committedBranchId,
+    accountId: initialReport === "general-ledger" ? accountId : "",
+  };
   const invalidPeriod = !endDate || Boolean(startDate && startDate > endDate);
-  const report = useFinancialReport(request, canRead);
+  const invalidCommittedPeriod =
+    !committedEndDate ||
+    Boolean(committedStartDate && committedStartDate > committedEndDate);
+  const report = useFinancialReport(request, canRead && !invalidCommittedPeriod);
   const nativeEvidenceNotAdmitted =
     report.isError &&
     isAxiosError(report.error) &&
@@ -345,13 +356,16 @@ export function FinancialReportsRoute() {
               onSubmit={(event) => {
                 event.preventDefault();
                 if (invalidPeriod) return;
-                setRequest({
+                const next = new URLSearchParams({
                   report: reportName,
-                  startDate,
-                  endDate,
-                  branchId,
-                  accountId: reportName === "general-ledger" ? initialAccountId : "",
+                  start: startDate,
+                  end: endDate,
                 });
+                if (branchId) next.set("branch", branchId);
+                if (reportName === "general-ledger" && accountId) {
+                  next.set("account", accountId);
+                }
+                setSearchParams(next);
               }}
             >
               <Select
@@ -396,6 +410,21 @@ export function FinancialReportsRoute() {
             {invalidPeriod ? (
               <p className="mt-3 text-sm text-status-danger" role="alert">
                 Choose a start date on or before the end date. No financial report was requested.
+              </p>
+            ) : null}
+            {request.report === "general-ledger" && request.accountId ? (
+              <p className="mt-3 text-sm text-content-muted">
+                Account drilldown is active.{" "}
+                <Link
+                  className="font-semibold text-action-primary"
+                  to={`/financial-reports?${(() => {
+                    const next = new URLSearchParams(searchParams);
+                    next.delete("account");
+                    return next.toString();
+                  })()}`}
+                >
+                  Clear account filter
+                </Link>
               </p>
             ) : null}
           </CardContent>
