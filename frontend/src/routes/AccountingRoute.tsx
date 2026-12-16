@@ -216,6 +216,7 @@ export function AccountingRoute() {
     start_date: "",
     end_date: "",
   });
+  const [archiveEffectiveOn, setArchiveEffectiveOn] = useState(today);
   const [setupNotice, setSetupNotice] = useState("");
   const [actionError, setActionError] = useState("");
   if (!canRead)
@@ -550,6 +551,21 @@ export function AccountingRoute() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          {canManage && (
+            <div className="mb-4 max-w-xs">
+              <Input
+                aria-label="Account archival effective date"
+                type="date"
+                value={archiveEffectiveOn}
+                onChange={(event) => setArchiveEffectiveOn(event.target.value)}
+                required
+              />
+              <p className="mt-1 text-xs text-content-muted">
+                Archival is permanent. Governed dependencies and future activity
+                must be reassigned before an account can be archived.
+              </p>
+            </div>
+          )}
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -582,18 +598,19 @@ export function AccountingRoute() {
                       </Link>
                     </td>
                     <td>
-                      {canManage && (
+                      {canManage && row.status === "active" && (
                         <Button
                           variant="secondary"
                           onClick={() =>
                             mutations.status.mutate({
                               id: row.id,
-                              status:
-                                row.status === "active" ? "archived" : "active",
+                              status: "archived",
+                              effectiveOn: archiveEffectiveOn,
                             })
                           }
+                          disabled={!archiveEffectiveOn}
                         >
-                          {row.status === "active" ? "Archive" : "Activate"}
+                          Archive
                         </Button>
                       )}
                     </td>

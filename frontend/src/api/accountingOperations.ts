@@ -242,12 +242,13 @@ export const assignAccountingControl = async (
   ).data;
 export const updateAccountingAccountStatus = async (
   id: string,
-  status: "active" | "archived",
+  status: "archived",
+  effectiveOn: string,
 ) =>
   (
     await apiClient.patch<AccountingAccount>(
       `/api/v1/accounting/accounts/${id}/status`,
-      { status },
+      { status, effective_on: effectiveOn },
     )
   ).data;
 export const getAccountingPeriods = async () =>

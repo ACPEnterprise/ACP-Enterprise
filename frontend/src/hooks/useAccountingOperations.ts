@@ -113,10 +113,12 @@ export function useAccountingMutations() {
       mutationFn: ({
         id,
         status,
+        effectiveOn,
       }: {
         id: string;
-        status: "active" | "archived";
-      }) => updateAccountingAccountStatus(id, status),
+        status: "archived";
+        effectiveOn: string;
+      }) => updateAccountingAccountStatus(id, status, effectiveOn),
       onSuccess: refresh,
     }),
   };
