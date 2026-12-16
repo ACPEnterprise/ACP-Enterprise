@@ -189,8 +189,7 @@ def build_federal_authority_inputs(
         jurisdiction = authority.jurisdiction_reference
         if not jurisdiction:
             raise PayrollConflictError(f"Payroll tax jurisdiction is missing for {key}")
-        federal_provider = Federal2026TaxRuleProvider(
-            context=FederalTaxContext(
+        federal_context = FederalTaxContext(
                 effective_on=effective_on,
                 pay_frequency=PayFrequency(str(pay_frequency)),
                 w4=W4Election(
@@ -207,23 +206,43 @@ def build_federal_authority_inputs(
                     payload, "social_security_wages_ytd"
                 ),
                 medicare_wages_ytd=_decimal(payload, "medicare_wages_ytd"),
-            ),
-            component=component,
-            environment=ProviderEnvironment.PRODUCTION,
-        )
-        tax_instructions.append(
-            TaxComponentInstruction(
-                component_key=component.value,
-                responsibility=TaxResponsibility.EMPLOYEE_WITHHOLDING
-                if component is FederalComponent.FEDERAL_INCOME_TAX
-                else TaxResponsibility.EMPLOYEE_PAYROLL_TAX,
-                authority_id=authority.id,
-                authority_digest=authority.authority_digest,
-                jurisdiction_reference=jurisdiction,
-                requires_protected_input=envelope_id is not None,
-                provider=cast(TaxRuleProvider, federal_provider),
             )
-        )
+        paired_components = {
+            FederalComponent.SOCIAL_SECURITY_EMPLOYEE: (
+                FederalComponent.SOCIAL_SECURITY_EMPLOYEE,
+                FederalComponent.SOCIAL_SECURITY_EMPLOYER,
+            ),
+            FederalComponent.MEDICARE_EMPLOYEE: (
+                FederalComponent.MEDICARE_EMPLOYEE,
+                FederalComponent.MEDICARE_EMPLOYER,
+            ),
+        }.get(component, (component,))
+        for paired_component in paired_components:
+            federal_provider = Federal2026TaxRuleProvider(
+                context=federal_context,
+                component=paired_component,
+                environment=ProviderEnvironment.PRODUCTION,
+            )
+            if paired_component is FederalComponent.FEDERAL_INCOME_TAX:
+                responsibility = TaxResponsibility.EMPLOYEE_WITHHOLDING
+            elif paired_component in {
+                FederalComponent.SOCIAL_SECURITY_EMPLOYER,
+                FederalComponent.MEDICARE_EMPLOYER,
+            }:
+                responsibility = TaxResponsibility.EMPLOYER_PAYROLL_TAX
+            else:
+                responsibility = TaxResponsibility.EMPLOYEE_PAYROLL_TAX
+            tax_instructions.append(
+                TaxComponentInstruction(
+                    component_key=paired_component.value,
+                    responsibility=responsibility,
+                    authority_id=authority.id,
+                    authority_digest=authority.authority_digest,
+                    jurisdiction_reference=jurisdiction,
+                    requires_protected_input=envelope_id is not None,
+                    provider=cast(TaxRuleProvider, federal_provider),
+                )
+            )
     provider = tax_instructions[0].provider if tax_instructions else None
     if provider is None:
         raise PayrollConflictError("federal tax authority is missing")
