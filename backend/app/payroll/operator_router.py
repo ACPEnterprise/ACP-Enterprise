@@ -1201,6 +1201,16 @@ async def calculate_run(
                 AuthorityRequirement(
                     PayrollInputDomain.TAX, "medicare_employee", member.employee_id
                 ),
+                AuthorityRequirement(
+                    PayrollInputDomain.EMPLOYER_CONTRIBUTION,
+                    "social_security_employer",
+                    member.employee_id,
+                ),
+                AuthorityRequirement(
+                    PayrollInputDomain.EMPLOYER_CONTRIBUTION,
+                    "medicare_employer",
+                    member.employee_id,
+                ),
             )
             tax_admission = await PayrollInputAuthorityService(
                 cipher=configured_input_cipher()

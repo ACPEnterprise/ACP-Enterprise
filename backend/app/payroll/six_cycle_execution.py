@@ -1057,13 +1057,19 @@ class DisposablePayrollActorProvisioner:
                     "federal_income_tax",
                     "social_security_employee",
                     "medicare_employee",
+                    "social_security_employer",
+                    "medicare_employer",
                 ):
                     authority = await governed(
                         operator,
                         "POST",
                         f"/api/v1/payroll/setup/employees/{employee_id}/inputs",
                         {
-                            "domain": "tax",
+                            "domain": (
+                                "employer_contribution"
+                                if authority_key.endswith("_employer")
+                                else "tax"
+                            ),
                             "authority_key": authority_key,
                             "applicability": "required",
                             "effective_start": period_start.isoformat(),

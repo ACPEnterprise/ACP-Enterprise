@@ -800,7 +800,10 @@ class PayrollInputAuthorityService:
     def _manage_permission(domain: PayrollInputDomain) -> str:
         return (
             PayrollPermission.TAX_AUTHORITY_MANAGE
-            if domain is PayrollInputDomain.TAX
+            if domain in {
+                PayrollInputDomain.TAX,
+                PayrollInputDomain.EMPLOYER_CONTRIBUTION,
+            }
             else PayrollPermission.DEDUCTION_AUTHORITY_MANAGE
         )
 
@@ -808,7 +811,10 @@ class PayrollInputAuthorityService:
     def _approve_permission(domain: PayrollInputDomain) -> str:
         return (
             PayrollPermission.TAX_AUTHORITY_APPROVE
-            if domain is PayrollInputDomain.TAX
+            if domain in {
+                PayrollInputDomain.TAX,
+                PayrollInputDomain.EMPLOYER_CONTRIBUTION,
+            }
             else PayrollPermission.DEDUCTION_AUTHORITY_APPROVE
         )
 

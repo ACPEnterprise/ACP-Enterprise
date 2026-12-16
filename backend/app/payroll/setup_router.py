@@ -172,14 +172,19 @@ _SUPPORTED_INPUT_KEYS = {
     "tax_table_effective_date",
     "federal_income_tax",
     "social_security_employee",
+    "social_security_employer",
     "medicare_employee",
+    "medicare_employer",
 }
 _SUPPORTED_PROTECTED_FIELDS = {"value"}
 _NATIVE_CALCULATION_TAX_KEYS = {
     "federal_income_tax",
     "social_security_employee",
+    "social_security_employer",
     "medicare_employee",
+    "medicare_employer",
 }
+_EMPLOYER_TAX_KEYS = {"social_security_employer", "medicare_employer"}
 _NATIVE_CALCULATION_PROTECTED_FIELDS = {
     "filing_status",
     "step_2_checked",
@@ -687,7 +692,11 @@ async def draft_input(
             "Native calculation tax authority requires exact protected election, YTD, jurisdiction, and required applicability fields.",
         )
     expected_domain = (
-        "deduction" if body.authority_key in _DEDUCTION_INPUT_KEYS else "tax"
+        "deduction"
+        if body.authority_key in _DEDUCTION_INPUT_KEYS
+        else "employer_contribution"
+        if body.authority_key in _EMPLOYER_TAX_KEYS
+        else "tax"
     )
     if body.domain != expected_domain:
         raise HTTPException(
@@ -705,7 +714,7 @@ async def draft_input(
     domain = PayrollInputDomain(body.domain)
     permission = (
         PayrollPermission.TAX_AUTHORITY_MANAGE
-        if domain is PayrollInputDomain.TAX
+        if domain in {PayrollInputDomain.TAX, PayrollInputDomain.EMPLOYER_CONTRIBUTION}
         else PayrollPermission.DEDUCTION_AUTHORITY_MANAGE
     )
     if not context.has_permission(permission):

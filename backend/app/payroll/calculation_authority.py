@@ -182,7 +182,9 @@ def build_federal_authority_inputs(
         component = {
             "federal_income_tax": FederalComponent.FEDERAL_INCOME_TAX,
             "social_security_employee": FederalComponent.SOCIAL_SECURITY_EMPLOYEE,
+            "social_security_employer": FederalComponent.SOCIAL_SECURITY_EMPLOYER,
             "medicare_employee": FederalComponent.MEDICARE_EMPLOYEE,
+            "medicare_employer": FederalComponent.MEDICARE_EMPLOYER,
         }.get(key)
         if component is None:
             continue
@@ -207,17 +209,7 @@ def build_federal_authority_inputs(
                 ),
                 medicare_wages_ytd=_decimal(payload, "medicare_wages_ytd"),
             )
-        paired_components = {
-            FederalComponent.SOCIAL_SECURITY_EMPLOYEE: (
-                FederalComponent.SOCIAL_SECURITY_EMPLOYEE,
-                FederalComponent.SOCIAL_SECURITY_EMPLOYER,
-            ),
-            FederalComponent.MEDICARE_EMPLOYEE: (
-                FederalComponent.MEDICARE_EMPLOYEE,
-                FederalComponent.MEDICARE_EMPLOYER,
-            ),
-        }.get(component, (component,))
-        for paired_component in paired_components:
+        for paired_component in (component,):
             federal_provider = Federal2026TaxRuleProvider(
                 context=federal_context,
                 component=paired_component,
