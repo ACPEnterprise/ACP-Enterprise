@@ -881,7 +881,6 @@ class BankAuthorityService:
         source_evidence["statement_binding"] = statement_binding
         digest_payload: dict[str, Any] = {
             "account": str(bank_account_id),
-            "account_currency": account.currency,
             "statement": statement_identity,
             "period": [period_start.isoformat(), period_end.isoformat()],
             "ending_balance": _money_digest_value(ending_balance),
