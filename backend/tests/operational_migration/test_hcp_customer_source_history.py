@@ -1291,6 +1291,61 @@ def test_searches_separately_sealed_earlier_snapshot_without_substitution(
     )
 
 
+def test_keeps_overlapping_earlier_names_and_addresses_distinct_by_source_id(
+    tmp_path: Path,
+) -> None:
+    root = _source(tmp_path)
+    index_path, first_detail = _earlier_snapshot_index(root)
+    estimate_path = root / "raw" / "estimates" / "page-0001.json"
+    estimate_page = json.loads(estimate_path.read_text())
+    estimate_page["estimates"].append(
+        {
+            "id": "estimate-held-only",
+            "customer": {"id": "customer-estimate-only"},
+            "options": [],
+        }
+    )
+    estimate_path.write_text(json.dumps(estimate_page))
+    second_detail = first_detail.with_name("customer-estimate-only.json")
+    second_detail.write_text(
+        json.dumps(
+            {
+                "id": "customer-estimate-only",
+                "company_id": "provider-company-1",
+                "display_name": "Earlier Family Name",
+                "addresses": [{"street": "44 Earlier Way", "city": "Clearwater"}],
+            }
+        )
+    )
+    index = json.loads(index_path.read_text())
+    index["entries"].append(
+        {
+            "source_customer_id": "customer-estimate-only",
+            "source_customer_id_sha256": hashlib.sha256(
+                b"customer-estimate-only"
+            ).hexdigest(),
+            "response_sha256": hashlib.sha256(second_detail.read_bytes()).hexdigest(),
+            "file": second_detail.name,
+        }
+    )
+    index_path.write_text(json.dumps(index))
+    manifest_path = root / "acquisition-package-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["earlier_customer_snapshot_index_sha256"] = hashlib.sha256(
+        index_path.read_bytes()
+    ).hexdigest()
+    manifest_path.write_text(json.dumps(manifest))
+
+    result = search_customer_source_history(root, query="44 Earlier Way")
+
+    assert result["match_count"] == 2
+    assert {row["source_customer_id"] for row in result["items"]} == {
+        "customer-other",
+        "customer-estimate-only",
+    }
+    assert all(row["display_name"] == "Name unavailable" for row in result["items"])
+
+
 @pytest.mark.parametrize(
     "mutation",
     [
