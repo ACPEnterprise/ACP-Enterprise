@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-028",
+  "scenario_dimensions": {
+    "compensation": "commission_only",
+    "customer_decision": "approve_full",
+    "customer_type": "property_manager",
+    "device": "technician_android",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "followup_guidance",
+    "payment": "sandbox_card",
+    "pricing": "authorized_discount",
+    "profitability": "high_margin",
+    "schedule": "multi_visit",
+    "service_category": "repiping",
+    "technician": "tech_b"
+  },
+  "technician_display_name": "Integration Technician cd1883fd7c",
+  "scenario_ids": {
+    "customer_id": "66239905-bb84-49be-ac13-b6c521d5f261",
+    "job_id": "a381260c-5219-49af-bcc8-8f8edf91d161",
+    "appointment_number": "APT-000057",
+    "job_number": "JOB-000057"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-028",
+    "scenario_dimensions": {
+      "compensation": "commission_only",
+      "customer_decision": "approve_full",
+      "customer_type": "property_manager",
+      "device": "technician_android",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "followup_guidance",
+      "payment": "sandbox_card",
+      "pricing": "authorized_discount",
+      "profitability": "high_margin",
+      "schedule": "multi_visit",
+      "service_category": "repiping",
+      "technician": "tech_b"
+    },
+    "scenario_ids": {
+      "customer_id": "66239905-bb84-49be-ac13-b6c521d5f261",
+      "job_id": "a381260c-5219-49af-bcc8-8f8edf91d161",
+      "appointment_number": "APT-000057",
+      "job_number": "JOB-000057"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "71a64641663993cfb373276de7f5a251edc235c2762f34bfacee0d20ce25ee7e",
+    "customer_name": "Browser Qualification mxpjn5bw",
+    "problem": "Browser-created service request mxpjn5bw"
+  }
+}

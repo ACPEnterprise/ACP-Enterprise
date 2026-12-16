@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-017",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_option",
+    "customer_type": "commercial",
+    "device": "desktop",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "estimate_guidance",
+    "payment": "check",
+    "pricing": "flat_rate",
+    "profitability": "target_margin",
+    "schedule": "same_day",
+    "service_category": "slab_leak",
+    "technician": "tech_a"
+  },
+  "technician_display_name": "Integration Technician 19f7cad73b",
+  "scenario_ids": {
+    "customer_id": "5d16a260-794c-4641-864d-13f803b30634",
+    "job_id": "0a5426b6-99ac-4621-b541-243b72d3d9cf",
+    "appointment_number": "APT-000035",
+    "job_number": "JOB-000035"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-017",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_option",
+      "customer_type": "commercial",
+      "device": "desktop",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "estimate_guidance",
+      "payment": "check",
+      "pricing": "flat_rate",
+      "profitability": "target_margin",
+      "schedule": "same_day",
+      "service_category": "slab_leak",
+      "technician": "tech_a"
+    },
+    "scenario_ids": {
+      "customer_id": "5d16a260-794c-4641-864d-13f803b30634",
+      "job_id": "0a5426b6-99ac-4621-b541-243b72d3d9cf",
+      "appointment_number": "APT-000035",
+      "job_number": "JOB-000035"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "d90a79d197f2a337d338e795482f509c2b0beb81877d6b0d46330a80c0a4d69c",
+    "customer_name": "Browser Qualification mxpje734",
+    "problem": "Browser-created service request mxpje734"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-007",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_full",
+    "customer_type": "residential",
+    "device": "iphone",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "margin_warning",
+    "payment": "check",
+    "pricing": "good_better_best",
+    "profitability": "high_margin",
+    "schedule": "after_hours",
+    "service_category": "slab_leak",
+    "technician": "tech_a"
+  },
+  "technician_display_name": "Integration Technician 96d427513a",
+  "scenario_ids": {
+    "customer_id": "f1344acf-ad3d-4cdc-b2a9-91b07f596f3b",
+    "job_id": "d7ec9187-cdd6-411c-aa98-c33feb6c4b22",
+    "appointment_number": "APT-000015",
+    "job_number": "JOB-000015"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-007",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_full",
+      "customer_type": "residential",
+      "device": "iphone",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "margin_warning",
+      "payment": "check",
+      "pricing": "good_better_best",
+      "profitability": "high_margin",
+      "schedule": "after_hours",
+      "service_category": "slab_leak",
+      "technician": "tech_a"
+    },
+    "scenario_ids": {
+      "customer_id": "f1344acf-ad3d-4cdc-b2a9-91b07f596f3b",
+      "job_id": "d7ec9187-cdd6-411c-aa98-c33feb6c4b22",
+      "appointment_number": "APT-000015",
+      "job_number": "JOB-000015"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "e5f97b83679c07fbeebe69f9cdb3d1df79db8fa824f8ed241c48ba3d2149d98f",
+    "customer_name": "Browser Qualification mxpj65us",
+    "problem": "Browser-created service request mxpj65us"
+  }
+}

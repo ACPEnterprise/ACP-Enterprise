@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-053",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_option",
+    "customer_type": "commercial",
+    "device": "desktop",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "estimate_guidance",
+    "payment": "sandbox_card",
+    "pricing": "flat_rate",
+    "profitability": "target_margin",
+    "schedule": "same_day",
+    "service_category": "leak_detection",
+    "technician": "tech_c"
+  },
+  "technician_display_name": "Integration Technician 13c812b728",
+  "scenario_ids": {
+    "customer_id": "89341cd1-674b-4ebf-88b2-b166464e06f1",
+    "job_id": "0b03c60f-589c-4f9a-85f2-74552dff65ac",
+    "appointment_number": "APT-000107",
+    "job_number": "JOB-000107"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-053",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_option",
+      "customer_type": "commercial",
+      "device": "desktop",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "estimate_guidance",
+      "payment": "sandbox_card",
+      "pricing": "flat_rate",
+      "profitability": "target_margin",
+      "schedule": "same_day",
+      "service_category": "leak_detection",
+      "technician": "tech_c"
+    },
+    "scenario_ids": {
+      "customer_id": "89341cd1-674b-4ebf-88b2-b166464e06f1",
+      "job_id": "0b03c60f-589c-4f9a-85f2-74552dff65ac",
+      "appointment_number": "APT-000107",
+      "job_number": "JOB-000107"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "f28293e54c2158ae60f5704b876fe2cf9ef842e9e240f48e8cc35f4a5ad3eed3",
+    "customer_name": "Browser Qualification mxpk86mh",
+    "problem": "Browser-created service request mxpk86mh"
+  }
+}

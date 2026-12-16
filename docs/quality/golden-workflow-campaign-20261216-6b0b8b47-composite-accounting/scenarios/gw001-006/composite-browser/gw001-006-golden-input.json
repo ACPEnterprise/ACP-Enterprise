@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-006",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_change_order",
+    "customer_type": "residential",
+    "device": "tablet",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "inventory_warning",
+    "payment": "cash",
+    "pricing": "time_material",
+    "profitability": "low_margin",
+    "schedule": "next_day",
+    "service_category": "gas_line",
+    "technician": "tech_a"
+  },
+  "technician_display_name": "Integration Technician cf2d8db479",
+  "scenario_ids": {
+    "customer_id": "ff918fb0-6d09-40ac-aa69-683f4b37649a",
+    "job_id": "c1d15fa1-6f25-4838-a3e0-a4e122a1b7b9",
+    "appointment_number": "APT-000013",
+    "job_number": "JOB-000013"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-006",
+    "scenario_dimensions": {
+      "compensation": "salary_nonexempt",
+      "customer_decision": "approve_change_order",
+      "customer_type": "residential",
+      "device": "tablet",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "inventory_warning",
+      "payment": "cash",
+      "pricing": "time_material",
+      "profitability": "low_margin",
+      "schedule": "next_day",
+      "service_category": "gas_line",
+      "technician": "tech_a"
+    },
+    "scenario_ids": {
+      "customer_id": "ff918fb0-6d09-40ac-aa69-683f4b37649a",
+      "job_id": "c1d15fa1-6f25-4838-a3e0-a4e122a1b7b9",
+      "appointment_number": "APT-000013",
+      "job_number": "JOB-000013"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "81c87a598dd0c1def7d88f09ecb206d862abaaf73743c122e18ecf1b321e3489",
+    "customer_name": "Browser Qualification mxpj5ci4",
+    "problem": "Browser-created service request mxpj5ci4"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "appointment_id": "5c20e8fe-035e-5991-9900-bc6f949548d8",
+  "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+  "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+  "contract": "twelvehats.application-integration-acceptance/v1",
+  "customer_id": "433d0220-17c8-436d-af63-7237d9c25b4e",
+  "employee_id": "677da0c8-26fb-4e51-ab3b-7ff5abf6f2d7",
+  "inventory_fixture": {
+    "adjustment_id": "57835040-52f3-4b06-9d0c-055968e76c66",
+    "item_code": "GOLDEN-MATERIAL",
+    "item_id": "f6a4eabe-06fa-403b-ad1e-ed08a362cda3",
+    "location_id": "3fdbf3de-f1f5-40ec-94c2-ac13c4617ca1"
+  },
+  "job_id": "f731bdb0-3bf4-4dc4-b0fc-3fdec2da7bbc",
+  "location_id": "943fee3c-393c-4818-ad0e-cd677941c8e7",
+  "price_book_fixture": {
+    "category_id": "3f5c8f03-c82d-40d5-988a-5e9015316941",
+    "service_item_id": "a1c387c4-236e-4c8e-bed6-972408ee5c3b",
+    "snapshot_id": "20f40936-7544-433c-bd25-9e3c7499ce62",
+    "tax_classification_id": "0e095383-c5ec-4643-bf58-21493dc4f6b6",
+    "version_id": "18d9f821-61a8-40d5-bf2a-182c250dfba4"
+  },
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_change_order",
+    "customer_type": "residential",
+    "device": "iphone",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "margin_warning",
+    "payment": "sandbox_card",
+    "pricing": "good_better_best",
+    "profitability": "low_margin",
+    "schedule": "after_hours",
+    "service_category": "leak_detection",
+    "technician": "tech_a"
+  },
+  "scenario_id": "gw001-003",
+  "technician_display_name": "Integration Technician c4bb659897",
+  "technician_email": "acceptance-tech-c4bb659897@example.test",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9"
+}

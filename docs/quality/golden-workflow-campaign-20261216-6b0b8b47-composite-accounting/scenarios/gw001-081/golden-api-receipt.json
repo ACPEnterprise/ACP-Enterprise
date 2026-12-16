@@ -1,0 +1,71 @@
+{
+  "accounting_source_posting": {
+    "commission_event_id": null,
+    "commission_id": null,
+    "commission_receipt_id": null,
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "c4a9766d-8ea1-49d5-8c4f-a368c8ef9515",
+    "invoice_id": "46dad56f-405d-43b8-9d4d-00ca6ac8b5e5",
+    "invoice_journal_id": "dd8529c6-6967-4200-89b7-9def626a031d",
+    "invoice_net_revenue": "950.00",
+    "invoice_receipt_id": "04f93efb-4cc9-40a5-8846-6c31aac29236",
+    "invoice_tax": "0.00",
+    "invoice_total": "950.00",
+    "labor_business_event_id": "c4805aa1-327f-4f4c-b598-b2be3e214032",
+    "labor_disposition": null,
+    "labor_interval_id": "ff010785-202a-4a40-94f1-1503cd58948c",
+    "labor_receipt_id": "90207e61-a3d0-4fad-a95c-86118836ad83",
+    "labor_source_event_id": "cdb6af10-075b-48a4-a262-7defc38b20b5",
+    "material_receipt_id": "ab317f2e-152f-4500-9716-792bcab0f1c2",
+    "payment_event_id": "464c2bd3-bd0a-4dc9-b5ac-bec21477a5c3",
+    "payment_id": "e5c2c679-e342-4480-bd35-0ee3661d9457",
+    "payment_journal_id": "cc80ab5a-0dde-4726-813c-b492c7eddee7",
+    "payment_receipt_id": "15cfb900-6afb-4619-8edd-809af27a98b8",
+    "period_id": "ade93d2c-dd52-4956-a8d1-4c123dfb4b36",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "checks": {
+    "commission_eligibility": {
+      "status": "NOT_APPLICABLE"
+    },
+    "job_specific_timekeeping": {
+      "interval_id": "ff010785-202a-4a40-94f1-1503cd58948c",
+      "status": "PASS",
+      "stop_event_id": "cdb6af10-075b-48a4-a262-7defc38b20b5"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "invoice_id": "46dad56f-405d-43b8-9d4d-00ca6ac8b5e5",
+  "payment_id": "e5c2c679-e342-4480-bd35-0ee3661d9457",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_change_order",
+    "customer_type": "residential",
+    "device": "desktop",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "estimate_guidance",
+    "payment": "cash",
+    "pricing": "flat_rate",
+    "profitability": "low_margin",
+    "schedule": "same_day",
+    "service_category": "drain_cleaning",
+    "technician": "tech_e"
+  },
+  "scenario_id": "gw001-081",
+  "scenario_ids": {
+    "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+    "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+    "customer_id": "2888e503-2009-4cad-87cb-97cf00d7c089",
+    "employee_id": "0b806b92-5055-4d8e-a2fe-84766715067c",
+    "job_id": "bd2f7794-23ac-481e-bce4-4c40dfe3da5a"
+  },
+  "status": "PASS",
+  "synthetic_only": true
+}

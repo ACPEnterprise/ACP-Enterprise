@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-067",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_full",
+    "customer_type": "property_manager",
+    "device": "iphone",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "margin_warning",
+    "payment": "check",
+    "pricing": "good_better_best",
+    "profitability": "high_margin",
+    "schedule": "after_hours",
+    "service_category": "slab_leak",
+    "technician": "tech_d"
+  },
+  "technician_display_name": "Integration Technician 9ac546f024",
+  "scenario_ids": {
+    "customer_id": "1510d1b8-014c-463d-910c-b733ee14288a",
+    "job_id": "0c951c7d-2013-45fd-ac8b-0cd822782886",
+    "appointment_number": "APT-000135",
+    "job_number": "JOB-000135"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-067",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_full",
+      "customer_type": "property_manager",
+      "device": "iphone",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "margin_warning",
+      "payment": "check",
+      "pricing": "good_better_best",
+      "profitability": "high_margin",
+      "schedule": "after_hours",
+      "service_category": "slab_leak",
+      "technician": "tech_d"
+    },
+    "scenario_ids": {
+      "customer_id": "1510d1b8-014c-463d-910c-b733ee14288a",
+      "job_id": "0c951c7d-2013-45fd-ac8b-0cd822782886",
+      "appointment_number": "APT-000135",
+      "job_number": "JOB-000135"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "d8e1c026d3e4d930117a2e37cc4fb90bcca51b33ad772a7ea390cb6586244eb4",
+    "customer_name": "Browser Qualification mxpkk793",
+    "problem": "Browser-created service request mxpkk793"
+  }
+}

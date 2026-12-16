@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-061",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_full",
+    "customer_type": "property_manager",
+    "device": "desktop",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "estimate_guidance",
+    "payment": "cash",
+    "pricing": "flat_rate",
+    "profitability": "high_margin",
+    "schedule": "same_day",
+    "service_category": "drain_cleaning",
+    "technician": "tech_d"
+  },
+  "technician_display_name": "Integration Technician dadd35f17e",
+  "scenario_ids": {
+    "customer_id": "8e89fb70-ec8e-46a8-aa27-10600f5743d9",
+    "job_id": "8004afbf-5e3b-406a-93f2-f60e8380177f",
+    "appointment_number": "APT-000123",
+    "job_number": "JOB-000123"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-061",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_full",
+      "customer_type": "property_manager",
+      "device": "desktop",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "estimate_guidance",
+      "payment": "cash",
+      "pricing": "flat_rate",
+      "profitability": "high_margin",
+      "schedule": "same_day",
+      "service_category": "drain_cleaning",
+      "technician": "tech_d"
+    },
+    "scenario_ids": {
+      "customer_id": "8e89fb70-ec8e-46a8-aa27-10600f5743d9",
+      "job_id": "8004afbf-5e3b-406a-93f2-f60e8380177f",
+      "appointment_number": "APT-000123",
+      "job_number": "JOB-000123"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "ea8489c5a56ea293f294483add3577c5024de7a6a74d5c7a67ae4c4bcbbf0b0a",
+    "customer_name": "Browser Qualification mxpkez7h",
+    "problem": "Browser-created service request mxpkez7h"
+  }
+}

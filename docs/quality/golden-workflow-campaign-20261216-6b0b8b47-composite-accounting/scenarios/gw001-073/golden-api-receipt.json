@@ -1,0 +1,71 @@
+{
+  "accounting_source_posting": {
+    "commission_event_id": null,
+    "commission_id": null,
+    "commission_receipt_id": null,
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "a86272c0-80a0-4fef-9e54-3f2937679d95",
+    "invoice_id": "84e78637-c948-46e7-9d1c-3600ff77884b",
+    "invoice_journal_id": "5905d903-c836-4600-b490-88650bf99125",
+    "invoice_net_revenue": "950.00",
+    "invoice_receipt_id": "c0c44bf9-eb3e-48ef-a72c-13c0d1eb6461",
+    "invoice_tax": "0.00",
+    "invoice_total": "950.00",
+    "labor_business_event_id": "44ad48f6-4ff1-42d0-ad22-1e5692c27f4a",
+    "labor_disposition": null,
+    "labor_interval_id": "bed626e5-722a-4ec8-a09e-5404acf02558",
+    "labor_receipt_id": "fc6941aa-1f1c-4ee7-bd51-515ff2129f3b",
+    "labor_source_event_id": "7747bd42-dbd5-44f9-a57a-3f771903705d",
+    "material_receipt_id": "1ab4f80a-f1c7-45a9-af0d-833ce7bd0ced",
+    "payment_event_id": "addce3c5-f775-4415-a721-18abc26141e6",
+    "payment_id": "050921b9-5258-41fa-8560-f0bfb48b6927",
+    "payment_journal_id": "b3b4a2a3-0e9f-46f0-a277-6cc071dd618f",
+    "payment_receipt_id": "bd8e0788-96d4-4003-adc2-f36c5f43f39d",
+    "period_id": "ade93d2c-dd52-4956-a8d1-4c123dfb4b36",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "checks": {
+    "commission_eligibility": {
+      "status": "NOT_APPLICABLE"
+    },
+    "job_specific_timekeeping": {
+      "interval_id": "bed626e5-722a-4ec8-a09e-5404acf02558",
+      "status": "PASS",
+      "stop_event_id": "7747bd42-dbd5-44f9-a57a-3f771903705d"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "invoice_id": "84e78637-c948-46e7-9d1c-3600ff77884b",
+  "payment_id": "050921b9-5258-41fa-8560-f0bfb48b6927",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_full",
+    "customer_type": "builder",
+    "device": "desktop",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "estimate_guidance",
+    "payment": "sandbox_card",
+    "pricing": "flat_rate",
+    "profitability": "high_margin",
+    "schedule": "same_day",
+    "service_category": "leak_detection",
+    "technician": "tech_d"
+  },
+  "scenario_id": "gw001-073",
+  "scenario_ids": {
+    "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+    "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+    "customer_id": "9389575d-b398-48cf-8840-b91d06e88060",
+    "employee_id": "73bd0f70-22ac-456f-a162-57d7acf92c99",
+    "job_id": "4ea6f7dd-a026-4d12-b291-2a29788ad062"
+  },
+  "status": "PASS",
+  "synthetic_only": true
+}

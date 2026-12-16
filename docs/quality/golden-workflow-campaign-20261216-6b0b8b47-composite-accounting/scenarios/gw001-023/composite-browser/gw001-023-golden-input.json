@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-023",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_option",
+    "customer_type": "property_manager",
+    "device": "iphone",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "margin_warning",
+    "payment": "sandbox_card",
+    "pricing": "good_better_best",
+    "profitability": "target_margin",
+    "schedule": "after_hours",
+    "service_category": "leak_detection",
+    "technician": "tech_b"
+  },
+  "technician_display_name": "Integration Technician e440952154",
+  "scenario_ids": {
+    "customer_id": "eb091d15-7751-4427-8add-578bbb62777f",
+    "job_id": "20da9e9b-4fbf-442d-86e4-81c54050c587",
+    "appointment_number": "APT-000047",
+    "job_number": "JOB-000047"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-023",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_option",
+      "customer_type": "property_manager",
+      "device": "iphone",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "margin_warning",
+      "payment": "sandbox_card",
+      "pricing": "good_better_best",
+      "profitability": "target_margin",
+      "schedule": "after_hours",
+      "service_category": "leak_detection",
+      "technician": "tech_b"
+    },
+    "scenario_ids": {
+      "customer_id": "eb091d15-7751-4427-8add-578bbb62777f",
+      "job_id": "20da9e9b-4fbf-442d-86e4-81c54050c587",
+      "appointment_number": "APT-000047",
+      "job_number": "JOB-000047"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "a017e391cf2ada1a1e77136fd162a9e8ef486c4f8c54edf06fa7bd720f5c270c",
+    "customer_name": "Browser Qualification mxpjj1bq",
+    "problem": "Browser-created service request mxpjj1bq"
+  }
+}

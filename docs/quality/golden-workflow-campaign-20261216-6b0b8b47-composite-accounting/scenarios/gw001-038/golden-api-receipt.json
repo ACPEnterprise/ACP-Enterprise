@@ -1,0 +1,71 @@
+{
+  "accounting_source_posting": {
+    "commission_event_id": null,
+    "commission_id": null,
+    "commission_receipt_id": null,
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "54e9f5ed-3010-40b8-bb16-b971072a7627",
+    "invoice_id": "607274a3-88fe-4800-869e-10d305e774cb",
+    "invoice_journal_id": "16299f42-49ec-4d99-9f5f-f6418c8e8022",
+    "invoice_net_revenue": "950.00",
+    "invoice_receipt_id": "6f95ddc0-2c85-4e80-91a3-8f3cb29823f5",
+    "invoice_tax": "0.00",
+    "invoice_total": "950.00",
+    "labor_business_event_id": "79d33c5d-dd0d-4925-bc71-a5cdb2e175f6",
+    "labor_disposition": null,
+    "labor_interval_id": "027562d5-9aa6-4353-bb2e-8f604ace9954",
+    "labor_receipt_id": "5377ff41-f4d5-49a1-8bbe-608c9a1f9f41",
+    "labor_source_event_id": "d9385e2d-47df-4680-86db-83883946cb7c",
+    "material_receipt_id": "3f5ebc9a-9427-4953-9f58-f1590acdab52",
+    "payment_event_id": "51662749-2803-4dee-8225-daf83bdde887",
+    "payment_id": "45ac7bdd-d323-48b3-b98b-ff61fe7650c4",
+    "payment_journal_id": "09110216-cbe8-4ad9-9965-32d0c256f6cf",
+    "payment_receipt_id": "a1eacfe6-9597-4360-a290-cc31ada02b50",
+    "period_id": "ade93d2c-dd52-4956-a8d1-4c123dfb4b36",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "checks": {
+    "commission_eligibility": {
+      "status": "NOT_APPLICABLE"
+    },
+    "job_specific_timekeeping": {
+      "interval_id": "027562d5-9aa6-4353-bb2e-8f604ace9954",
+      "status": "PASS",
+      "stop_event_id": "d9385e2d-47df-4680-86db-83883946cb7c"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "invoice_id": "607274a3-88fe-4800-869e-10d305e774cb",
+  "payment_id": "45ac7bdd-d323-48b3-b98b-ff61fe7650c4",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_option",
+    "customer_type": "builder",
+    "device": "tablet",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "inventory_warning",
+    "payment": "sandbox_card",
+    "pricing": "time_material",
+    "profitability": "target_margin",
+    "schedule": "next_day",
+    "service_category": "repiping",
+    "technician": "tech_b"
+  },
+  "scenario_id": "gw001-038",
+  "scenario_ids": {
+    "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+    "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+    "customer_id": "343a7ebd-0603-4078-bfe1-e19824071fe5",
+    "employee_id": "7ad63ddc-ad81-4d8c-ad6f-754f0f59e66b",
+    "job_id": "e653f0bf-ac47-4036-9c4e-7fec5ddac30f"
+  },
+  "status": "PASS",
+  "synthetic_only": true
+}

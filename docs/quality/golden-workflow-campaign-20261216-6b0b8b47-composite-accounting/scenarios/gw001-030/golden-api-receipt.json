@@ -1,0 +1,71 @@
+{
+  "accounting_source_posting": {
+    "commission_event_id": null,
+    "commission_id": null,
+    "commission_receipt_id": null,
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "cd4f0d6f-c1d9-45a9-916b-de0c62391a82",
+    "invoice_id": "38798fc2-3033-4cbe-aff8-54359523c28e",
+    "invoice_journal_id": "814fda3c-8a22-4f46-b721-f06c3df6da0b",
+    "invoice_net_revenue": "950.00",
+    "invoice_receipt_id": "8f65ced0-9201-4700-91b5-a7ccc2806895",
+    "invoice_tax": "0.00",
+    "invoice_total": "950.00",
+    "labor_business_event_id": "62ff893e-07a7-4216-9367-6f413d117bd3",
+    "labor_disposition": null,
+    "labor_interval_id": "0dc4a48d-5752-46b4-948d-e76edffb966a",
+    "labor_receipt_id": "e7149e20-1136-492d-869a-a14d361c55db",
+    "labor_source_event_id": "238f36d4-f87d-49ee-8744-4fed4f01483b",
+    "material_receipt_id": "a07896b8-46f1-42d6-8740-aee7cf152618",
+    "payment_event_id": "9ad98d45-c61e-400a-b765-f7dc61ef3100",
+    "payment_id": "be404b1f-3bc4-44c4-b52c-608dc8335e89",
+    "payment_journal_id": "c96d1aee-f0fd-4183-a727-fa2b8cff7682",
+    "payment_receipt_id": "77bb0fed-2dcd-492f-889c-8deb92568744",
+    "period_id": "ade93d2c-dd52-4956-a8d1-4c123dfb4b36",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "checks": {
+    "commission_eligibility": {
+      "status": "NOT_APPLICABLE"
+    },
+    "job_specific_timekeeping": {
+      "interval_id": "0dc4a48d-5752-46b4-948d-e76edffb966a",
+      "status": "PASS",
+      "stop_event_id": "238f36d4-f87d-49ee-8744-4fed4f01483b"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "invoice_id": "38798fc2-3033-4cbe-aff8-54359523c28e",
+  "payment_id": "be404b1f-3bc4-44c4-b52c-608dc8335e89",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_change_order",
+    "customer_type": "property_manager",
+    "device": "tablet",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "inventory_warning",
+    "payment": "refund",
+    "pricing": "time_material",
+    "profitability": "low_margin",
+    "schedule": "next_day",
+    "service_category": "backflow",
+    "technician": "tech_b"
+  },
+  "scenario_id": "gw001-030",
+  "scenario_ids": {
+    "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+    "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+    "customer_id": "a7ad24ef-3654-44e9-887d-56e8c6fb2a03",
+    "employee_id": "e36d2360-a085-4710-8c7c-460fbe2e2833",
+    "job_id": "434f4345-715c-493f-b3bb-3b332eb01861"
+  },
+  "status": "PASS",
+  "synthetic_only": true
+}

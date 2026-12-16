@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-034",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_full",
+    "customer_type": "builder",
+    "device": "tablet",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "inventory_warning",
+    "payment": "partial_then_cash",
+    "pricing": "time_material",
+    "profitability": "high_margin",
+    "schedule": "next_day",
+    "service_category": "sewer_repair",
+    "technician": "tech_b"
+  },
+  "technician_display_name": "Integration Technician 3889275820",
+  "scenario_ids": {
+    "customer_id": "c93aae51-f223-4bad-beeb-d2c008f04056",
+    "job_id": "ed344d22-1cfe-423b-a1d5-76f0ce79e397",
+    "appointment_number": "APT-000069",
+    "job_number": "JOB-000069"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-034",
+    "scenario_dimensions": {
+      "compensation": "salary_nonexempt",
+      "customer_decision": "approve_full",
+      "customer_type": "builder",
+      "device": "tablet",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "inventory_warning",
+      "payment": "partial_then_cash",
+      "pricing": "time_material",
+      "profitability": "high_margin",
+      "schedule": "next_day",
+      "service_category": "sewer_repair",
+      "technician": "tech_b"
+    },
+    "scenario_ids": {
+      "customer_id": "c93aae51-f223-4bad-beeb-d2c008f04056",
+      "job_id": "ed344d22-1cfe-423b-a1d5-76f0ce79e397",
+      "appointment_number": "APT-000069",
+      "job_number": "JOB-000069"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "e1948ff056f4d4ff85ed2c6430b81de8d81cba646384d9a902cbc3aeddba581b",
+    "customer_name": "Browser Qualification mxpjs4cx",
+    "problem": "Browser-created service request mxpjs4cx"
+  }
+}

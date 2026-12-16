@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-087",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_change_order",
+    "customer_type": "residential",
+    "device": "iphone",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "margin_warning",
+    "payment": "check",
+    "pricing": "good_better_best",
+    "profitability": "low_margin",
+    "schedule": "after_hours",
+    "service_category": "slab_leak",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician 2d0704e0c6",
+  "scenario_ids": {
+    "customer_id": "63b83926-a413-4f55-bd06-cae67f09dbfa",
+    "job_id": "d96f702d-a76f-4cc3-86e7-fd4223ab7e2c",
+    "appointment_number": "APT-000175",
+    "job_number": "JOB-000175"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-087",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_change_order",
+      "customer_type": "residential",
+      "device": "iphone",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "margin_warning",
+      "payment": "check",
+      "pricing": "good_better_best",
+      "profitability": "low_margin",
+      "schedule": "after_hours",
+      "service_category": "slab_leak",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "63b83926-a413-4f55-bd06-cae67f09dbfa",
+      "job_id": "d96f702d-a76f-4cc3-86e7-fd4223ab7e2c",
+      "appointment_number": "APT-000175",
+      "job_number": "JOB-000175"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "d51fbe203af901a5f2d132f9466406b870af5319f6004333473ccdc06376a403",
+    "customer_name": "Browser Qualification mxpl1bfi",
+    "problem": "Browser-created service request mxpl1bfi"
+  }
+}

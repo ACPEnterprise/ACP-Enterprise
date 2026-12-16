@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-074",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_option",
+    "customer_type": "builder",
+    "device": "tablet",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "inventory_warning",
+    "payment": "partial_then_cash",
+    "pricing": "time_material",
+    "profitability": "target_margin",
+    "schedule": "next_day",
+    "service_category": "sewer_repair",
+    "technician": "tech_d"
+  },
+  "technician_display_name": "Integration Technician 5ad1f78423",
+  "scenario_ids": {
+    "customer_id": "2595352f-c813-4b85-8cc2-eed75e46b0fb",
+    "job_id": "61f088d8-6b16-481c-9a38-3d4fa9930a12",
+    "appointment_number": "APT-000149",
+    "job_number": "JOB-000149"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-074",
+    "scenario_dimensions": {
+      "compensation": "salary_nonexempt",
+      "customer_decision": "approve_option",
+      "customer_type": "builder",
+      "device": "tablet",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "inventory_warning",
+      "payment": "partial_then_cash",
+      "pricing": "time_material",
+      "profitability": "target_margin",
+      "schedule": "next_day",
+      "service_category": "sewer_repair",
+      "technician": "tech_d"
+    },
+    "scenario_ids": {
+      "customer_id": "2595352f-c813-4b85-8cc2-eed75e46b0fb",
+      "job_id": "61f088d8-6b16-481c-9a38-3d4fa9930a12",
+      "appointment_number": "APT-000149",
+      "job_number": "JOB-000149"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "207edb4da6f955f1e7c77217077a8bafc5d24ff30c6ecb2def5f10a5f43799c5",
+    "customer_name": "Browser Qualification mxpkq61p",
+    "problem": "Browser-created service request mxpkq61p"
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "api_setup_only": false,
+  "application_api_receipt": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-007/application-api-receipt.json",
+  "application_api_receipt_sha256": "c11b37575344f5fb418a3e9b4a4e7d3a2c2b96dde6568e1907c043370bd597a7",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T02:48:38.441640+00:00",
+  "csr_dispatch_rendered": true,
+  "description": "Synthetic rendered customer-to-job workflow: compensation=hourly_commission, customer_decision=approve_full, customer_type=residential, device=iphone, inventory=on_hand, labor=short, lia_interaction=margin_warning, payment=check, pricing=good_better_best, profitability=high_margin, schedule=after_hours, service_category=slab_leak, technician=tech_a",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-007",
+  "materiality_id": "d2baf88af40ec6757cb74255",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-007/composite-browser/composite-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "7c78b1f12abfbcedff63271ede1c152a07a49797bec10d96b9b8ffc277dae7e6",
+  "rendered_mutation_order": [
+    "customer_and_location",
+    "booking_and_draft_job",
+    "dispatch_assignment",
+    "technician_job_flow",
+    "invoice_and_payment"
+  ],
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-010",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_full",
+    "customer_type": "residential",
+    "device": "tablet",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "inventory_warning",
+    "payment": "refund",
+    "pricing": "time_material",
+    "profitability": "high_margin",
+    "schedule": "next_day",
+    "service_category": "backflow",
+    "technician": "tech_a"
+  },
+  "technician_display_name": "Integration Technician ffcbc0b287",
+  "scenario_ids": {
+    "customer_id": "dcf9197f-c23c-4a90-9cb2-9a5b13e1c076",
+    "job_id": "eddff64c-6036-418b-96ec-e7987e50a50d",
+    "appointment_number": "APT-000021",
+    "job_number": "JOB-000021"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-010",
+    "scenario_dimensions": {
+      "compensation": "salary_nonexempt",
+      "customer_decision": "approve_full",
+      "customer_type": "residential",
+      "device": "tablet",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "inventory_warning",
+      "payment": "refund",
+      "pricing": "time_material",
+      "profitability": "high_margin",
+      "schedule": "next_day",
+      "service_category": "backflow",
+      "technician": "tech_a"
+    },
+    "scenario_ids": {
+      "customer_id": "dcf9197f-c23c-4a90-9cb2-9a5b13e1c076",
+      "job_id": "eddff64c-6036-418b-96ec-e7987e50a50d",
+      "appointment_number": "APT-000021",
+      "job_number": "JOB-000021"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "ef1c935e7bd72371e5801da44c53b5090f3745899fd28b17beb1c32d811334a4",
+    "customer_name": "Browser Qualification mxpj8jcd",
+    "problem": "Browser-created service request mxpj8jcd"
+  }
+}

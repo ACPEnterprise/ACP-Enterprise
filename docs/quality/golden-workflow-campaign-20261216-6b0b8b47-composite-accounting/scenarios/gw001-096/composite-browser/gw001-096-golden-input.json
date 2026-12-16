@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-096",
+  "scenario_dimensions": {
+    "compensation": "commission_only",
+    "customer_decision": "approve_change_order",
+    "customer_type": "commercial",
+    "device": "technician_android",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "followup_guidance",
+    "payment": "cash",
+    "pricing": "authorized_discount",
+    "profitability": "low_margin",
+    "schedule": "multi_visit",
+    "service_category": "gas_line",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician f3b118818c",
+  "scenario_ids": {
+    "customer_id": "b48ff91a-bbfc-459d-9a7e-f4a2c239ec86",
+    "job_id": "53a8b0e7-fe70-4224-a9f2-2e84413088ed",
+    "appointment_number": "APT-000193",
+    "job_number": "JOB-000193"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-096",
+    "scenario_dimensions": {
+      "compensation": "commission_only",
+      "customer_decision": "approve_change_order",
+      "customer_type": "commercial",
+      "device": "technician_android",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "followup_guidance",
+      "payment": "cash",
+      "pricing": "authorized_discount",
+      "profitability": "low_margin",
+      "schedule": "multi_visit",
+      "service_category": "gas_line",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "b48ff91a-bbfc-459d-9a7e-f4a2c239ec86",
+      "job_id": "53a8b0e7-fe70-4224-a9f2-2e84413088ed",
+      "appointment_number": "APT-000193",
+      "job_number": "JOB-000193"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "83aedfac6268bb3dac477c25607bba59d1a9d642c04996a1c79ec3218040b89a",
+    "customer_name": "Browser Qualification mxpl97yd",
+    "problem": "Browser-created service request mxpl97yd"
+  }
+}

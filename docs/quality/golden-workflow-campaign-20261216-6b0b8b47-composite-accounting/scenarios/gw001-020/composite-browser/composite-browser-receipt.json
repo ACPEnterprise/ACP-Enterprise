@@ -1,0 +1,68 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-browser.v1",
+  "contract": "twelvehats.golden-workflow-001/composite/v1",
+  "status": "PASS",
+  "gate_credit": false,
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-020",
+  "synthetic_only": true,
+  "scenario_dimensions": {
+    "compensation": "commission_only",
+    "customer_decision": "approve_option",
+    "customer_type": "commercial",
+    "device": "technician_android",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "followup_guidance",
+    "payment": "refund",
+    "pricing": "authorized_discount",
+    "profitability": "target_margin",
+    "schedule": "multi_visit",
+    "service_category": "backflow",
+    "technician": "tech_a"
+  },
+  "rendered_mutation_order": [
+    "customer_and_location",
+    "booking_and_draft_job",
+    "dispatch_assignment",
+    "technician_job_flow",
+    "invoice_and_payment"
+  ],
+  "csr_dispatch": {
+    "status": "PASS",
+    "state": {
+      "customerId": "f96d3c54-de50-43c3-a2ea-1f330b48e15a",
+      "customerName": "Browser Qualification mxpjglem",
+      "jobId": "6a875833-cbb0-42a3-a3c4-d69722d9a944",
+      "jobNumber": "JOB-000041",
+      "appointmentNumber": "APT-000041",
+      "problem": "Browser-created service request mxpjglem"
+    },
+    "state_sha256": "0dedd8870f20a7d6ce205f6cb8665d5926a7b2554488da44a0995de9268e6bc7",
+    "child_stdout": "{\"status\":\"PASS\",\"phase\":\"browser-mutation\",\"appointmentNumber\":\"APT-000041\",\"jobNumber\":\"JOB-000041\",\"diagnostics\":20}\n"
+  },
+  "golden_technician_revenue": {
+    "status": "PASS",
+    "receipt_sha256": "71ea6e80c352d5c57a0f476a5490c4147f78b76a0a545c8e6902c6772333b304",
+    "results": {
+      "technician_job_route": "PASS",
+      "job_clock_on_off": "PASS",
+      "lia_job_context": "PASS",
+      "profitability_readback": "PASS",
+      "material_issue_control": "PASS",
+      "completion_control": "PASS",
+      "invoice_creation_issue_payment": "PASS"
+    },
+    "invoice_id": "6fc26e5e-5a25-4912-a2a6-9fca706b24c5",
+    "payment_id": "3d18d3e4-1371-47ab-975a-e10f0a1fbb8b",
+    "inventory_issue_id": "b922db30-e685-41ef-ad23-6b524b9d57a2",
+    "job_labor_interval_id": "33aeff02-8246-4240-bded-312b64a79103",
+    "job_labor_stop_event_id": "e7717639-d9ca-43dd-9805-609cd161eb55",
+    "child_stdout": "{\"status\":\"PASS\",\"phase\":\"golden-workflow\",\"output\":\"docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-020/composite-browser/gw001-020-golden-browser-receipt.json\",\"screenshots\":8}\n"
+  },
+  "files": {
+    "csr_state": "gw001-020-csr-state.json",
+    "golden_browser_receipt": "gw001-020-golden-browser-receipt.json"
+  },
+  "note": "Composite rendered receipt; no Golden gate credit is granted by this harness."
+}

@@ -1,0 +1,42 @@
+{
+  "appointment_id": "c6471f22-5fca-550f-9547-10f776021d05",
+  "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+  "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+  "contract": "twelvehats.application-integration-acceptance/v1",
+  "customer_id": "cf85cc61-4153-434d-959a-bc62a3ce3fcc",
+  "employee_id": "e2d37d0c-5622-45c8-a115-80de098b0366",
+  "inventory_fixture": {
+    "adjustment_id": "4da8fdfe-9413-4829-956b-3fe88db8e796",
+    "item_code": "GOLDEN-MATERIAL",
+    "item_id": "f6a4eabe-06fa-403b-ad1e-ed08a362cda3",
+    "location_id": "4a796a00-5996-4899-ae83-9d01a68960b1"
+  },
+  "job_id": "6b37d995-4f80-46fe-81a7-ed62b7030ad3",
+  "location_id": "fddc38a6-50c6-4506-816b-6aca5a52cc69",
+  "price_book_fixture": {
+    "category_id": "76cb6bb5-829b-4b12-ba97-7b3e234bc139",
+    "service_item_id": "bb47e470-f25e-455e-a24e-26307bb6f591",
+    "snapshot_id": "54de3ae7-c64b-4bda-a7f3-b1afdd9ee7c5",
+    "tax_classification_id": "129983cd-452d-4b1c-a0d3-04f88b7c5ca9",
+    "version_id": "e701b8f0-ef3f-4a3f-a53b-fae7dd3ab06a"
+  },
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_option",
+    "customer_type": "property_manager",
+    "device": "desktop",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "estimate_guidance",
+    "payment": "refund",
+    "pricing": "flat_rate",
+    "profitability": "target_margin",
+    "schedule": "same_day",
+    "service_category": "fixture_install",
+    "technician": "tech_d"
+  },
+  "scenario_id": "gw001-065",
+  "technician_display_name": "Integration Technician eb9d14e0d0",
+  "technician_email": "acceptance-tech-eb9d14e0d0@example.test",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9"
+}

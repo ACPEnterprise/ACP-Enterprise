@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-013",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_full",
+    "customer_type": "commercial",
+    "device": "desktop",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "estimate_guidance",
+    "payment": "sandbox_card",
+    "pricing": "flat_rate",
+    "profitability": "high_margin",
+    "schedule": "same_day",
+    "service_category": "leak_detection",
+    "technician": "tech_a"
+  },
+  "technician_display_name": "Integration Technician d22016da23",
+  "scenario_ids": {
+    "customer_id": "3af042c6-c07f-4f9d-a6e7-1de5bc269336",
+    "job_id": "4c265893-194d-406a-bc94-0802c39dec25",
+    "appointment_number": "APT-000027",
+    "job_number": "JOB-000027"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-013",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_full",
+      "customer_type": "commercial",
+      "device": "desktop",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "estimate_guidance",
+      "payment": "sandbox_card",
+      "pricing": "flat_rate",
+      "profitability": "high_margin",
+      "schedule": "same_day",
+      "service_category": "leak_detection",
+      "technician": "tech_a"
+    },
+    "scenario_ids": {
+      "customer_id": "3af042c6-c07f-4f9d-a6e7-1de5bc269336",
+      "job_id": "4c265893-194d-406a-bc94-0802c39dec25",
+      "appointment_number": "APT-000027",
+      "job_number": "JOB-000027"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "2f54789d04fcc980ac7967d7fddf878e9ed0a2b7d4df2817d722cd0795d21637",
+    "customer_name": "Browser Qualification mxpjaymn",
+    "problem": "Browser-created service request mxpjaymn"
+  }
+}

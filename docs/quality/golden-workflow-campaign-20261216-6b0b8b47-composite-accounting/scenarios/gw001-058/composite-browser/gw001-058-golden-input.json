@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-058",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_full",
+    "customer_type": "commercial",
+    "device": "tablet",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "inventory_warning",
+    "payment": "sandbox_card",
+    "pricing": "time_material",
+    "profitability": "high_margin",
+    "schedule": "next_day",
+    "service_category": "repiping",
+    "technician": "tech_c"
+  },
+  "technician_display_name": "Integration Technician 8b719618e7",
+  "scenario_ids": {
+    "customer_id": "5f81656e-524f-4725-ad41-bee3d8b1d72c",
+    "job_id": "311fd2a0-87be-4963-860e-aa4358a3d4cb",
+    "appointment_number": "APT-000117",
+    "job_number": "JOB-000117"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-058",
+    "scenario_dimensions": {
+      "compensation": "salary_nonexempt",
+      "customer_decision": "approve_full",
+      "customer_type": "commercial",
+      "device": "tablet",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "inventory_warning",
+      "payment": "sandbox_card",
+      "pricing": "time_material",
+      "profitability": "high_margin",
+      "schedule": "next_day",
+      "service_category": "repiping",
+      "technician": "tech_c"
+    },
+    "scenario_ids": {
+      "customer_id": "5f81656e-524f-4725-ad41-bee3d8b1d72c",
+      "job_id": "311fd2a0-87be-4963-860e-aa4358a3d4cb",
+      "appointment_number": "APT-000117",
+      "job_number": "JOB-000117"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "ba141e17ef41d17311667aa1ff84bb20addcf6453ee33cf82c1e417748a81e6e",
+    "customer_name": "Browser Qualification mxpkce5b",
+    "problem": "Browser-created service request mxpkce5b"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-018",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_change_order",
+    "customer_type": "commercial",
+    "device": "tablet",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "inventory_warning",
+    "payment": "sandbox_card",
+    "pricing": "time_material",
+    "profitability": "low_margin",
+    "schedule": "next_day",
+    "service_category": "repiping",
+    "technician": "tech_a"
+  },
+  "technician_display_name": "Integration Technician 68501d08e7",
+  "scenario_ids": {
+    "customer_id": "755ab235-6337-4fb1-a59e-3c5f383a28b2",
+    "job_id": "64fed0b2-229d-4e2a-82bd-fcd3aa8ed5e5",
+    "appointment_number": "APT-000037",
+    "job_number": "JOB-000037"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-018",
+    "scenario_dimensions": {
+      "compensation": "salary_nonexempt",
+      "customer_decision": "approve_change_order",
+      "customer_type": "commercial",
+      "device": "tablet",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "inventory_warning",
+      "payment": "sandbox_card",
+      "pricing": "time_material",
+      "profitability": "low_margin",
+      "schedule": "next_day",
+      "service_category": "repiping",
+      "technician": "tech_a"
+    },
+    "scenario_ids": {
+      "customer_id": "755ab235-6337-4fb1-a59e-3c5f383a28b2",
+      "job_id": "64fed0b2-229d-4e2a-82bd-fcd3aa8ed5e5",
+      "appointment_number": "APT-000037",
+      "job_number": "JOB-000037"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "16189b438a67a0be04fb5f42c2ca51ca59a40a0b097d4cc47fd0f7ddda8588fd",
+    "customer_name": "Browser Qualification mxpjez0f",
+    "problem": "Browser-created service request mxpjez0f"
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "accounting_source_posting": {
+    "commission_event_id": null,
+    "commission_id": null,
+    "commission_receipt_id": null,
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "64f6d9e0-bbc5-4567-a4f5-86c6dfea2287",
+    "invoice_id": "1aa058c9-9205-4e39-9ff8-d659c5a2908d",
+    "invoice_journal_id": "c166912d-9bfe-4d37-9b0a-39582386ad3c",
+    "invoice_net_revenue": "950.00",
+    "invoice_receipt_id": "87376424-5369-4eb1-8c29-785ea2b37f75",
+    "invoice_tax": "0.00",
+    "invoice_total": "950.00",
+    "labor_business_event_id": "6d460608-7859-4954-85a2-48f352ec0ba7",
+    "labor_disposition": null,
+    "labor_interval_id": "305e0daf-2094-4112-a9f1-3906b8560400",
+    "labor_receipt_id": "68819e62-100e-4ab7-8155-ecdd26156090",
+    "labor_source_event_id": "4e4a5b62-b801-4530-be4b-103d30a38f73",
+    "material_receipt_id": "4b6ce865-59ad-4656-8fa6-84c25f221efb",
+    "payment_event_id": "3c8f0d36-6927-45b0-abf7-f737c53c851a",
+    "payment_id": "0608866e-7ecb-46d4-9b01-9df7455176a2",
+    "payment_journal_id": "92dcfa98-8b75-49f5-a2fa-4d0e05b7d02c",
+    "payment_receipt_id": "ee17249e-6181-400b-a09d-b11fbfd32bfe",
+    "period_id": "ade93d2c-dd52-4956-a8d1-4c123dfb4b36",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "checks": {
+    "commission_eligibility": {
+      "status": "NOT_APPLICABLE"
+    },
+    "job_specific_timekeeping": {
+      "interval_id": "305e0daf-2094-4112-a9f1-3906b8560400",
+      "status": "PASS",
+      "stop_event_id": "4e4a5b62-b801-4530-be4b-103d30a38f73"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "invoice_id": "1aa058c9-9205-4e39-9ff8-d659c5a2908d",
+  "payment_id": "0608866e-7ecb-46d4-9b01-9df7455176a2",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_full",
+    "customer_type": "builder",
+    "device": "tablet",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "inventory_warning",
+    "payment": "partial_then_cash",
+    "pricing": "time_material",
+    "profitability": "high_margin",
+    "schedule": "next_day",
+    "service_category": "sewer_repair",
+    "technician": "tech_b"
+  },
+  "scenario_id": "gw001-034",
+  "scenario_ids": {
+    "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+    "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+    "customer_id": "c93aae51-f223-4bad-beeb-d2c008f04056",
+    "employee_id": "da791b4f-7ae2-41a7-bc28-cacf385213b1",
+    "job_id": "ed344d22-1cfe-423b-a1d5-76f0ce79e397"
+  },
+  "status": "PASS",
+  "synthetic_only": true
+}

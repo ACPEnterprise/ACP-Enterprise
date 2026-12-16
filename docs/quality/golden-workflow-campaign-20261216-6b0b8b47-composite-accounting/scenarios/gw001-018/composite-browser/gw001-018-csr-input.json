@@ -1,0 +1,42 @@
+{
+  "appointment_id": "c147c246-ad51-53ee-a644-398c2263d687",
+  "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+  "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+  "contract": "twelvehats.application-integration-acceptance/v1",
+  "customer_id": "0943b847-5414-4572-8531-b25ca0b55249",
+  "employee_id": "b77e1ec3-98b3-4cdc-8ffe-16b7e7e93ef3",
+  "inventory_fixture": {
+    "adjustment_id": "29a9e235-0f3c-4f54-8ec8-7ffb679fad6d",
+    "item_code": "GOLDEN-MATERIAL",
+    "item_id": "f6a4eabe-06fa-403b-ad1e-ed08a362cda3",
+    "location_id": "6414224c-b21c-4c9c-9e86-52cc9672ab2b"
+  },
+  "job_id": "8cb9fe40-81e0-4908-aae3-ceac9bdde290",
+  "location_id": "8e324746-cca6-412b-b84f-ba71bfdea5ad",
+  "price_book_fixture": {
+    "category_id": "8a5683ed-0913-4b6a-acc5-db01cf3355ba",
+    "service_item_id": "3d56682a-dd3a-45e0-b8a6-1401aa157ff7",
+    "snapshot_id": "6e2b7fe5-aae8-42dd-b870-4fdc3e5b0d34",
+    "tax_classification_id": "f1c9aaf6-8271-45a9-adbb-da6b7ec210b9",
+    "version_id": "4f04ae23-aed7-4194-a406-35b99bffb7e0"
+  },
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_change_order",
+    "customer_type": "commercial",
+    "device": "tablet",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "inventory_warning",
+    "payment": "sandbox_card",
+    "pricing": "time_material",
+    "profitability": "low_margin",
+    "schedule": "next_day",
+    "service_category": "repiping",
+    "technician": "tech_a"
+  },
+  "scenario_id": "gw001-018",
+  "technician_display_name": "Integration Technician 68501d08e7",
+  "technician_email": "acceptance-tech-68501d08e7@example.test",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9"
+}

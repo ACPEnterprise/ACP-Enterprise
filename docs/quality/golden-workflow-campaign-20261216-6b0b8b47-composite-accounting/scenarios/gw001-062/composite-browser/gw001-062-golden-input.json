@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-062",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_option",
+    "customer_type": "property_manager",
+    "device": "tablet",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "inventory_warning",
+    "payment": "check",
+    "pricing": "time_material",
+    "profitability": "target_margin",
+    "schedule": "next_day",
+    "service_category": "water_heater",
+    "technician": "tech_d"
+  },
+  "technician_display_name": "Integration Technician d237266e84",
+  "scenario_ids": {
+    "customer_id": "bfa62bb5-a294-498e-a439-34656da9be09",
+    "job_id": "d366afc8-0123-4800-a6cd-2232b7ec5676",
+    "appointment_number": "APT-000125",
+    "job_number": "JOB-000125"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-062",
+    "scenario_dimensions": {
+      "compensation": "salary_nonexempt",
+      "customer_decision": "approve_option",
+      "customer_type": "property_manager",
+      "device": "tablet",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "inventory_warning",
+      "payment": "check",
+      "pricing": "time_material",
+      "profitability": "target_margin",
+      "schedule": "next_day",
+      "service_category": "water_heater",
+      "technician": "tech_d"
+    },
+    "scenario_ids": {
+      "customer_id": "bfa62bb5-a294-498e-a439-34656da9be09",
+      "job_id": "d366afc8-0123-4800-a6cd-2232b7ec5676",
+      "appointment_number": "APT-000125",
+      "job_number": "JOB-000125"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "ba0d3b74a6e608383dc02fc8929b8b5ae6dd36c300c77b286465ed99e6e92e6d",
+    "customer_name": "Browser Qualification mxpkfu54",
+    "problem": "Browser-created service request mxpkfu54"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-075",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_change_order",
+    "customer_type": "builder",
+    "device": "iphone",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "margin_warning",
+    "payment": "refund",
+    "pricing": "good_better_best",
+    "profitability": "low_margin",
+    "schedule": "after_hours",
+    "service_category": "fixture_install",
+    "technician": "tech_d"
+  },
+  "technician_display_name": "Integration Technician 99dd274560",
+  "scenario_ids": {
+    "customer_id": "fa336a31-5a90-4131-b995-00a1b5cbb82d",
+    "job_id": "1a0fe74f-0a1b-4b30-919e-db73862be7b8",
+    "appointment_number": "APT-000151",
+    "job_number": "JOB-000151"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-075",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_change_order",
+      "customer_type": "builder",
+      "device": "iphone",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "margin_warning",
+      "payment": "refund",
+      "pricing": "good_better_best",
+      "profitability": "low_margin",
+      "schedule": "after_hours",
+      "service_category": "fixture_install",
+      "technician": "tech_d"
+    },
+    "scenario_ids": {
+      "customer_id": "fa336a31-5a90-4131-b995-00a1b5cbb82d",
+      "job_id": "1a0fe74f-0a1b-4b30-919e-db73862be7b8",
+      "appointment_number": "APT-000151",
+      "job_number": "JOB-000151"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "1d55e39dd30235d9a64651e37a0e2dc7799cc527dd51ad6279e1a683ad898a2d",
+    "customer_name": "Browser Qualification mxpkr2eu",
+    "problem": "Browser-created service request mxpkr2eu"
+  }
+}

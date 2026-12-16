@@ -1,0 +1,71 @@
+{
+  "accounting_source_posting": {
+    "commission_event_id": null,
+    "commission_id": null,
+    "commission_receipt_id": null,
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "9d520c12-4acf-4804-ab93-dc3beb800471",
+    "invoice_id": "954315fd-2a74-4635-befa-93aafe4c56c4",
+    "invoice_journal_id": "7302b874-c719-4940-8a10-e01b1cdb3922",
+    "invoice_net_revenue": "950.00",
+    "invoice_receipt_id": "71bbac7b-c649-4825-a86c-211a2acee294",
+    "invoice_tax": "0.00",
+    "invoice_total": "950.00",
+    "labor_business_event_id": "ddaee2bd-3d4c-4e8d-b3ff-180afecc2f63",
+    "labor_disposition": null,
+    "labor_interval_id": "2e893b66-6133-442e-8496-d028f64386fc",
+    "labor_receipt_id": "9e02daf0-a9eb-4894-bf64-b8390c1897bd",
+    "labor_source_event_id": "eef44ce0-4827-48f5-8d85-0c52cb9952ab",
+    "material_receipt_id": "4acbf730-04f7-454c-99c6-1d4653191a03",
+    "payment_event_id": "4f56bfcc-001c-483a-aa81-528444c90469",
+    "payment_id": "1070acbd-5a73-43ae-9ad9-dd85eb6a776f",
+    "payment_journal_id": "67d0f4b1-af2a-4813-b7bc-a5dfed17eeac",
+    "payment_receipt_id": "8f092d9e-00bf-4e17-aaaa-b9ffac54dc9b",
+    "period_id": "ade93d2c-dd52-4956-a8d1-4c123dfb4b36",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "checks": {
+    "commission_eligibility": {
+      "status": "NOT_APPLICABLE"
+    },
+    "job_specific_timekeeping": {
+      "interval_id": "2e893b66-6133-442e-8496-d028f64386fc",
+      "status": "PASS",
+      "stop_event_id": "eef44ce0-4827-48f5-8d85-0c52cb9952ab"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "invoice_id": "954315fd-2a74-4635-befa-93aafe4c56c4",
+  "payment_id": "1070acbd-5a73-43ae-9ad9-dd85eb6a776f",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_option",
+    "customer_type": "property_manager",
+    "device": "desktop",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "estimate_guidance",
+    "payment": "partial_then_cash",
+    "pricing": "flat_rate",
+    "profitability": "target_margin",
+    "schedule": "same_day",
+    "service_category": "sump_pump",
+    "technician": "tech_b"
+  },
+  "scenario_id": "gw001-029",
+  "scenario_ids": {
+    "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+    "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+    "customer_id": "0c0d3835-f64b-4506-a73c-595e1d5e432e",
+    "employee_id": "5e4ddaa3-0907-4f10-a2fe-7bf717b4cfb1",
+    "job_id": "86803c70-aff1-487b-a41d-9d592303c324"
+  },
+  "status": "PASS",
+  "synthetic_only": true
+}

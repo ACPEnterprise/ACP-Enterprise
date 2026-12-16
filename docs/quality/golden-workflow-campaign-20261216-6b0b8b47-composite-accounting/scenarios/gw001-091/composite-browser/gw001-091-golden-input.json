@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-091",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_full",
+    "customer_type": "commercial",
+    "device": "iphone",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "margin_warning",
+    "payment": "cash",
+    "pricing": "good_better_best",
+    "profitability": "high_margin",
+    "schedule": "after_hours",
+    "service_category": "drain_cleaning",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician 11773085e1",
+  "scenario_ids": {
+    "customer_id": "f86436e1-f1f6-42b6-954a-8c7ed7d7ebd7",
+    "job_id": "13aec49c-0144-42a5-9161-fab6bd7fc3d5",
+    "appointment_number": "APT-000183",
+    "job_number": "JOB-000183"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-091",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_full",
+      "customer_type": "commercial",
+      "device": "iphone",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "margin_warning",
+      "payment": "cash",
+      "pricing": "good_better_best",
+      "profitability": "high_margin",
+      "schedule": "after_hours",
+      "service_category": "drain_cleaning",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "f86436e1-f1f6-42b6-954a-8c7ed7d7ebd7",
+      "job_id": "13aec49c-0144-42a5-9161-fab6bd7fc3d5",
+      "appointment_number": "APT-000183",
+      "job_number": "JOB-000183"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "75fb3c2e8f26f23139ad19ace4b46a2d2406437575391025926c241f60c23d2c",
+    "customer_name": "Browser Qualification mxpl4sdv",
+    "problem": "Browser-created service request mxpl4sdv"
+  }
+}

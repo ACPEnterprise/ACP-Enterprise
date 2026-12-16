@@ -1,0 +1,71 @@
+{
+  "accounting_source_posting": {
+    "commission_event_id": null,
+    "commission_id": null,
+    "commission_receipt_id": null,
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "a052ffe2-a524-4a75-8ab3-593ce944b281",
+    "invoice_id": "8ac5fc47-09c8-4fe8-90bf-fcd7c17a5599",
+    "invoice_journal_id": "8f81e2bc-fa55-4837-89c5-dfd48745acfa",
+    "invoice_net_revenue": "950.00",
+    "invoice_receipt_id": "722e16b3-a140-4868-a3d2-f6b3b1e9838c",
+    "invoice_tax": "0.00",
+    "invoice_total": "950.00",
+    "labor_business_event_id": "10229e8a-3e11-4f51-ad26-60d8c9db3321",
+    "labor_disposition": null,
+    "labor_interval_id": "3728371d-fab4-47ca-97c5-1db1c43fee75",
+    "labor_receipt_id": "762106d7-9051-4fab-a84e-661f37786fcc",
+    "labor_source_event_id": "0832d43c-ca43-4107-8d82-c0cbb5ca2980",
+    "material_receipt_id": "873f37a6-55e0-4e75-ad46-b387aafb2dc3",
+    "payment_event_id": "2c438359-942c-4ad9-b50e-079a2defdd03",
+    "payment_id": "493cd706-602e-404e-8921-d344338256fe",
+    "payment_journal_id": "009c8418-7832-4c66-9fce-e734e2ad60b1",
+    "payment_receipt_id": "fe14ee48-bf59-46aa-81ca-1b7eae378a24",
+    "period_id": "ade93d2c-dd52-4956-a8d1-4c123dfb4b36",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "checks": {
+    "commission_eligibility": {
+      "status": "NOT_APPLICABLE"
+    },
+    "job_specific_timekeeping": {
+      "interval_id": "3728371d-fab4-47ca-97c5-1db1c43fee75",
+      "status": "PASS",
+      "stop_event_id": "0832d43c-ca43-4107-8d82-c0cbb5ca2980"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "invoice_id": "8ac5fc47-09c8-4fe8-90bf-fcd7c17a5599",
+  "payment_id": "493cd706-602e-404e-8921-d344338256fe",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_full",
+    "customer_type": "residential",
+    "device": "desktop",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "estimate_guidance",
+    "payment": "refund",
+    "pricing": "flat_rate",
+    "profitability": "high_margin",
+    "schedule": "same_day",
+    "service_category": "fixture_install",
+    "technician": "tech_e"
+  },
+  "scenario_id": "gw001-085",
+  "scenario_ids": {
+    "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+    "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+    "customer_id": "84508873-d3df-40f8-bb47-2090a538bab9",
+    "employee_id": "a8eb1cfa-d72d-473c-9544-c101c5fd9a37",
+    "job_id": "20b0c6c0-f2aa-4b6e-8508-711ae14622d8"
+  },
+  "status": "PASS",
+  "synthetic_only": true
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-095",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_option",
+    "customer_type": "commercial",
+    "device": "iphone",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "margin_warning",
+    "payment": "refund",
+    "pricing": "good_better_best",
+    "profitability": "target_margin",
+    "schedule": "after_hours",
+    "service_category": "fixture_install",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician 7f3a701d34",
+  "scenario_ids": {
+    "customer_id": "80be546c-a04b-4126-9e81-a2a513796035",
+    "job_id": "c2e338fd-19be-41e1-88d9-deceb3056789",
+    "appointment_number": "APT-000191",
+    "job_number": "JOB-000191"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-095",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_option",
+      "customer_type": "commercial",
+      "device": "iphone",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "margin_warning",
+      "payment": "refund",
+      "pricing": "good_better_best",
+      "profitability": "target_margin",
+      "schedule": "after_hours",
+      "service_category": "fixture_install",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "80be546c-a04b-4126-9e81-a2a513796035",
+      "job_id": "c2e338fd-19be-41e1-88d9-deceb3056789",
+      "appointment_number": "APT-000191",
+      "job_number": "JOB-000191"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "4c50791c0b1381a9861e1a436e7bf128b62511e363782cfa47028b4d5204aace",
+    "customer_name": "Browser Qualification mxpl8c7d",
+    "problem": "Browser-created service request mxpl8c7d"
+  }
+}

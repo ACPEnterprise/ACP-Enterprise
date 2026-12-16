@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-014",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_option",
+    "customer_type": "commercial",
+    "device": "tablet",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "inventory_warning",
+    "payment": "partial_then_cash",
+    "pricing": "time_material",
+    "profitability": "target_margin",
+    "schedule": "next_day",
+    "service_category": "sewer_repair",
+    "technician": "tech_a"
+  },
+  "technician_display_name": "Integration Technician 3ad78943b6",
+  "scenario_ids": {
+    "customer_id": "194529b0-fb3f-42e5-9576-f9c23228a63b",
+    "job_id": "d9628cf4-7bab-4428-8fe3-56cde0a39c64",
+    "appointment_number": "APT-000029",
+    "job_number": "JOB-000029"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-014",
+    "scenario_dimensions": {
+      "compensation": "salary_nonexempt",
+      "customer_decision": "approve_option",
+      "customer_type": "commercial",
+      "device": "tablet",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "inventory_warning",
+      "payment": "partial_then_cash",
+      "pricing": "time_material",
+      "profitability": "target_margin",
+      "schedule": "next_day",
+      "service_category": "sewer_repair",
+      "technician": "tech_a"
+    },
+    "scenario_ids": {
+      "customer_id": "194529b0-fb3f-42e5-9576-f9c23228a63b",
+      "job_id": "d9628cf4-7bab-4428-8fe3-56cde0a39c64",
+      "appointment_number": "APT-000029",
+      "job_number": "JOB-000029"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "afc4e7c67bd8543fef22dd3b388ab84b96acdc924d63bdab2aa457404628afcf",
+    "customer_name": "Browser Qualification mxpjbrct",
+    "problem": "Browser-created service request mxpjbrct"
+  }
+}

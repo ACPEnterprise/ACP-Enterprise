@@ -1,0 +1,42 @@
+{
+  "appointment_id": "54ef6318-dd9c-535b-94cc-37a93454c61c",
+  "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+  "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+  "contract": "twelvehats.application-integration-acceptance/v1",
+  "customer_id": "2153b53c-8f5e-4d2d-b43c-b323a8f0e468",
+  "employee_id": "de52807f-f891-4b3a-a278-9afdc834b73b",
+  "inventory_fixture": {
+    "adjustment_id": "02c34e78-4fac-4b94-9335-29e916e452ce",
+    "item_code": "GOLDEN-MATERIAL",
+    "item_id": "f6a4eabe-06fa-403b-ad1e-ed08a362cda3",
+    "location_id": "91cc4bb1-1eec-4c49-a34e-784b9b0b641b"
+  },
+  "job_id": "d1b605ea-731c-4581-9dc1-1b40d1aa0191",
+  "location_id": "431ea8f2-8d21-46be-a1b9-714e9d9754d8",
+  "price_book_fixture": {
+    "category_id": "02aa67aa-4e70-4906-90b3-7dec71755cb8",
+    "service_item_id": "6360146d-f1c9-4863-a84c-e125b4274cb6",
+    "snapshot_id": "f6f0462f-e763-43d3-b1ac-326f3b4ee7d7",
+    "tax_classification_id": "6ac1f08f-c8e1-4fe9-bccd-32e5a3144c40",
+    "version_id": "f33ff154-5114-488f-832f-29a410c8e8f3"
+  },
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_change_order",
+    "customer_type": "residential",
+    "device": "desktop",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "estimate_guidance",
+    "payment": "partial_then_cash",
+    "pricing": "flat_rate",
+    "profitability": "low_margin",
+    "schedule": "same_day",
+    "service_category": "sump_pump",
+    "technician": "tech_a"
+  },
+  "scenario_id": "gw001-009",
+  "technician_display_name": "Integration Technician 3f4066975d",
+  "technician_email": "acceptance-tech-3f4066975d@example.test",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9"
+}

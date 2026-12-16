@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-083",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_option",
+    "customer_type": "residential",
+    "device": "iphone",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "margin_warning",
+    "payment": "sandbox_card",
+    "pricing": "good_better_best",
+    "profitability": "target_margin",
+    "schedule": "after_hours",
+    "service_category": "leak_detection",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician cb304869ac",
+  "scenario_ids": {
+    "customer_id": "c682328f-70ca-4efc-b67c-872fb0907a6a",
+    "job_id": "a5c5a7f6-cdfc-4975-b489-eeafe271cf53",
+    "appointment_number": "APT-000167",
+    "job_number": "JOB-000167"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-083",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_option",
+      "customer_type": "residential",
+      "device": "iphone",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "margin_warning",
+      "payment": "sandbox_card",
+      "pricing": "good_better_best",
+      "profitability": "target_margin",
+      "schedule": "after_hours",
+      "service_category": "leak_detection",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "c682328f-70ca-4efc-b67c-872fb0907a6a",
+      "job_id": "a5c5a7f6-cdfc-4975-b489-eeafe271cf53",
+      "appointment_number": "APT-000167",
+      "job_number": "JOB-000167"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "bf3816fba3a5c00e60c6d1c4f7911fb7d885b5762d9624c94c33bd81946b7ca8",
+    "customer_name": "Browser Qualification mxpkxw03",
+    "problem": "Browser-created service request mxpkxw03"
+  }
+}

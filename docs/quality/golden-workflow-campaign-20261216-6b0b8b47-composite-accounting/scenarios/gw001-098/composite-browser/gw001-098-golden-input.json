@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-098",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_option",
+    "customer_type": "commercial",
+    "device": "tablet",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "inventory_warning",
+    "payment": "sandbox_card",
+    "pricing": "time_material",
+    "profitability": "target_margin",
+    "schedule": "next_day",
+    "service_category": "repiping",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician bccc77f7cc",
+  "scenario_ids": {
+    "customer_id": "af114a2a-07bd-4396-adb4-b29dcf7ef7f5",
+    "job_id": "2ef354ff-db84-43f5-a932-4e77b6b248c2",
+    "appointment_number": "APT-000197",
+    "job_number": "JOB-000197"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-098",
+    "scenario_dimensions": {
+      "compensation": "salary_nonexempt",
+      "customer_decision": "approve_option",
+      "customer_type": "commercial",
+      "device": "tablet",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "inventory_warning",
+      "payment": "sandbox_card",
+      "pricing": "time_material",
+      "profitability": "target_margin",
+      "schedule": "next_day",
+      "service_category": "repiping",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "af114a2a-07bd-4396-adb4-b29dcf7ef7f5",
+      "job_id": "2ef354ff-db84-43f5-a932-4e77b6b248c2",
+      "appointment_number": "APT-000197",
+      "job_number": "JOB-000197"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "0674d7720d6ead9fa62efc982f61cf25ab749005f83e55556520cc6641de9942",
+    "customer_name": "Browser Qualification mxplaxvv",
+    "problem": "Browser-created service request mxplaxvv"
+  }
+}

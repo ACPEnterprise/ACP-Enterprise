@@ -1,0 +1,68 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-browser.v1",
+  "contract": "twelvehats.golden-workflow-001/composite/v1",
+  "status": "PASS",
+  "gate_credit": false,
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-001",
+  "synthetic_only": true,
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_full",
+    "customer_type": "residential",
+    "device": "desktop",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "estimate_guidance",
+    "payment": "cash",
+    "pricing": "flat_rate",
+    "profitability": "high_margin",
+    "schedule": "same_day",
+    "service_category": "drain_cleaning",
+    "technician": "tech_a"
+  },
+  "rendered_mutation_order": [
+    "customer_and_location",
+    "booking_and_draft_job",
+    "dispatch_assignment",
+    "technician_job_flow",
+    "invoice_and_payment"
+  ],
+  "csr_dispatch": {
+    "status": "PASS",
+    "state": {
+      "customerId": "79a8487c-12be-4e2f-9e06-cd97cf41e9d0",
+      "customerName": "Browser Qualification mxpj172z",
+      "jobId": "1f917b28-ccf8-4cfb-a05b-3ac62a7d81fb",
+      "jobNumber": "JOB-000003",
+      "appointmentNumber": "APT-000003",
+      "problem": "Browser-created service request mxpj172z"
+    },
+    "state_sha256": "0b636787932552e167743670830c8857166b896bd8f275c8ccbf6d7f44ad29a9",
+    "child_stdout": "{\"status\":\"PASS\",\"phase\":\"browser-mutation\",\"appointmentNumber\":\"APT-000003\",\"jobNumber\":\"JOB-000003\",\"diagnostics\":20}\n"
+  },
+  "golden_technician_revenue": {
+    "status": "PASS",
+    "receipt_sha256": "6803b32a5f566011c827abcbe763228e350eedce4f28f3d18e4aa5192a6bc9c7",
+    "results": {
+      "technician_job_route": "PASS",
+      "job_clock_on_off": "PASS",
+      "lia_job_context": "PASS",
+      "profitability_readback": "PASS",
+      "material_issue_control": "PASS",
+      "completion_control": "PASS",
+      "invoice_creation_issue_payment": "PASS"
+    },
+    "invoice_id": "eae94793-b268-489a-a321-562e71d9bb67",
+    "payment_id": "179698ca-7795-4e89-9071-d542e7b1485e",
+    "inventory_issue_id": "75c75c91-788f-4ff4-906d-432157731f6f",
+    "job_labor_interval_id": "8c51bdd8-97fe-4c31-b1f3-f53607a864b0",
+    "job_labor_stop_event_id": "20340297-7dea-4ed5-9263-74b45144b264",
+    "child_stdout": "{\"status\":\"PASS\",\"phase\":\"golden-workflow\",\"output\":\"docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-001/composite-browser/gw001-001-golden-browser-receipt.json\",\"screenshots\":8}\n"
+  },
+  "files": {
+    "csr_state": "gw001-001-csr-state.json",
+    "golden_browser_receipt": "gw001-001-golden-browser-receipt.json"
+  },
+  "note": "Composite rendered receipt; no Golden gate credit is granted by this harness."
+}

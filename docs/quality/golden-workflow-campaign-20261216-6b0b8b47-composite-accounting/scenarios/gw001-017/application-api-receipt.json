@@ -1,0 +1,143 @@
+{
+  "accounting_source_posting": {
+    "commission_event_id": null,
+    "commission_id": null,
+    "commission_receipt_id": null,
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "6633b872-c268-4543-947a-732ab25307a4",
+    "invoice_id": "6402a50f-c2c1-4d63-9ea3-124cb2f3caf7",
+    "invoice_journal_id": "8e7a9fbb-7f43-49d3-b78c-bcd6b0659f8c",
+    "invoice_net_revenue": "950.00",
+    "invoice_receipt_id": "ad222fa6-a0cc-4a6c-beca-c72c9daf674d",
+    "invoice_tax": "0.00",
+    "invoice_total": "950.00",
+    "labor_business_event_id": "218ef321-dee2-4f61-9c24-7924ef157a3b",
+    "labor_disposition": null,
+    "labor_interval_id": "fd236c86-cc18-47d2-8bcc-0869ef461418",
+    "labor_receipt_id": "e864a380-8b77-44a2-9030-1b62a9524753",
+    "labor_source_event_id": "ecd747e5-c98f-4f34-9789-fd494ad495a0",
+    "material_receipt_id": "d7957c4c-050a-471a-a2d5-bde704d5aa40",
+    "payment_event_id": "fca38268-ad7b-42fe-97d8-f56efe425ba3",
+    "payment_id": "c039180e-49c9-429f-b079-ab8f47b0b6c9",
+    "payment_journal_id": "095af169-861a-428d-acfa-9d103cc71b92",
+    "payment_receipt_id": "fbff19de-984b-4830-89d9-54ce5183ced1",
+    "period_id": "ade93d2c-dd52-4956-a8d1-4c123dfb4b36",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "appointment_id": "5716546a-6f8e-514e-9b35-0e61e0944708",
+  "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+  "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+  "contract": "twelvehats.application-integration-acceptance/v1",
+  "customer_id": "0f5d0151-67c5-40e8-9fa8-59a1119fadf4",
+  "employee_id": "9bf19e7b-1bb5-4588-a81b-ce0f7f73a080",
+  "golden_workflow": {
+    "accounting_source_posting": {
+      "commission_event_id": null,
+      "commission_id": null,
+      "commission_receipt_id": null,
+      "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+      "distinct_actor_roles": [
+        "preparer",
+        "approver",
+        "poster"
+      ],
+      "invoice_event_id": "6633b872-c268-4543-947a-732ab25307a4",
+      "invoice_id": "6402a50f-c2c1-4d63-9ea3-124cb2f3caf7",
+      "invoice_journal_id": "8e7a9fbb-7f43-49d3-b78c-bcd6b0659f8c",
+      "invoice_net_revenue": "950.00",
+      "invoice_receipt_id": "ad222fa6-a0cc-4a6c-beca-c72c9daf674d",
+      "invoice_tax": "0.00",
+      "invoice_total": "950.00",
+      "labor_business_event_id": "218ef321-dee2-4f61-9c24-7924ef157a3b",
+      "labor_disposition": null,
+      "labor_interval_id": "fd236c86-cc18-47d2-8bcc-0869ef461418",
+      "labor_receipt_id": "e864a380-8b77-44a2-9030-1b62a9524753",
+      "labor_source_event_id": "ecd747e5-c98f-4f34-9789-fd494ad495a0",
+      "material_receipt_id": "d7957c4c-050a-471a-a2d5-bde704d5aa40",
+      "payment_event_id": "fca38268-ad7b-42fe-97d8-f56efe425ba3",
+      "payment_id": "c039180e-49c9-429f-b079-ab8f47b0b6c9",
+      "payment_journal_id": "095af169-861a-428d-acfa-9d103cc71b92",
+      "payment_receipt_id": "fbff19de-984b-4830-89d9-54ce5183ced1",
+      "period_id": "ade93d2c-dd52-4956-a8d1-4c123dfb4b36",
+      "status": "PASS",
+      "unexplained_variance": "0.00"
+    },
+    "checks": {
+      "commission_eligibility": {
+        "status": "NOT_APPLICABLE"
+      },
+      "job_specific_timekeeping": {
+        "interval_id": "fd236c86-cc18-47d2-8bcc-0869ef461418",
+        "status": "PASS",
+        "stop_event_id": "ecd747e5-c98f-4f34-9789-fd494ad495a0"
+      }
+    },
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "invoice_id": "6402a50f-c2c1-4d63-9ea3-124cb2f3caf7",
+    "payment_id": "c039180e-49c9-429f-b079-ab8f47b0b6c9",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_option",
+      "customer_type": "commercial",
+      "device": "desktop",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "estimate_guidance",
+      "payment": "check",
+      "pricing": "flat_rate",
+      "profitability": "target_margin",
+      "schedule": "same_day",
+      "service_category": "slab_leak",
+      "technician": "tech_a"
+    },
+    "scenario_id": "gw001-017",
+    "scenario_ids": {
+      "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+      "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+      "customer_id": "5d16a260-794c-4641-864d-13f803b30634",
+      "employee_id": "9bf19e7b-1bb5-4588-a81b-ce0f7f73a080",
+      "job_id": "0a5426b6-99ac-4621-b541-243b72d3d9cf"
+    },
+    "status": "PASS",
+    "synthetic_only": true
+  },
+  "inventory_fixture": {
+    "adjustment_id": "89431014-1e15-4109-9112-41160fb2bf9e",
+    "item_code": "GOLDEN-MATERIAL",
+    "item_id": "f6a4eabe-06fa-403b-ad1e-ed08a362cda3",
+    "location_id": "7831d57f-2387-4939-a75b-5494286891fc"
+  },
+  "job_id": "90d31682-9570-4312-8f12-c0be8ecda504",
+  "location_id": "23302ea2-23dd-40a7-ba23-2555b305c37a",
+  "price_book_fixture": {
+    "category_id": "b42130c4-734c-46fd-b5e4-ceb313609dc0",
+    "service_item_id": "01e69e66-66da-4197-bcc8-a0c355984830",
+    "snapshot_id": "fd4b6e60-864f-4d9b-9d2c-4b9eaa91aeff",
+    "tax_classification_id": "315bc7f2-2778-4a87-abf0-3818e0c7ea43",
+    "version_id": "cfa705a5-2a8e-467f-afcb-98aad2715de3"
+  },
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_option",
+    "customer_type": "commercial",
+    "device": "desktop",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "estimate_guidance",
+    "payment": "check",
+    "pricing": "flat_rate",
+    "profitability": "target_margin",
+    "schedule": "same_day",
+    "service_category": "slab_leak",
+    "technician": "tech_a"
+  },
+  "scenario_id": "gw001-017",
+  "technician_display_name": "Integration Technician 19f7cad73b",
+  "technician_email": "acceptance-tech-19f7cad73b@example.test"
+}

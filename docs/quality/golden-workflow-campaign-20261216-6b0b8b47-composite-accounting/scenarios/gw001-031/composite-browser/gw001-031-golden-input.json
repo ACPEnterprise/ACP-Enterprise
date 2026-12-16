@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-031",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_full",
+    "customer_type": "builder",
+    "device": "iphone",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "margin_warning",
+    "payment": "cash",
+    "pricing": "good_better_best",
+    "profitability": "high_margin",
+    "schedule": "after_hours",
+    "service_category": "drain_cleaning",
+    "technician": "tech_b"
+  },
+  "technician_display_name": "Integration Technician 506b7aba08",
+  "scenario_ids": {
+    "customer_id": "24ee3ce5-8d94-410f-9ca7-bde955f53d60",
+    "job_id": "7ac18b31-8d15-4824-b773-60aba32a287c",
+    "appointment_number": "APT-000063",
+    "job_number": "JOB-000063"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-031",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_full",
+      "customer_type": "builder",
+      "device": "iphone",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "margin_warning",
+      "payment": "cash",
+      "pricing": "good_better_best",
+      "profitability": "high_margin",
+      "schedule": "after_hours",
+      "service_category": "drain_cleaning",
+      "technician": "tech_b"
+    },
+    "scenario_ids": {
+      "customer_id": "24ee3ce5-8d94-410f-9ca7-bde955f53d60",
+      "job_id": "7ac18b31-8d15-4824-b773-60aba32a287c",
+      "appointment_number": "APT-000063",
+      "job_number": "JOB-000063"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "c43f78d2b8c4a72a23c9dd14114b19f22e5f63cb566fe0957285c5f944032082",
+    "customer_name": "Browser Qualification mxpjpnki",
+    "problem": "Browser-created service request mxpjpnki"
+  }
+}

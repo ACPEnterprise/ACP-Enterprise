@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-051",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_change_order",
+    "customer_type": "commercial",
+    "device": "iphone",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "margin_warning",
+    "payment": "cash",
+    "pricing": "good_better_best",
+    "profitability": "low_margin",
+    "schedule": "after_hours",
+    "service_category": "drain_cleaning",
+    "technician": "tech_c"
+  },
+  "technician_display_name": "Integration Technician b26ddd06c4",
+  "scenario_ids": {
+    "customer_id": "d2237caf-4332-405c-a9c4-baeec7115626",
+    "job_id": "d2782449-6212-40e9-8d55-6c52817aff1c",
+    "appointment_number": "APT-000103",
+    "job_number": "JOB-000103"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-051",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_change_order",
+      "customer_type": "commercial",
+      "device": "iphone",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "margin_warning",
+      "payment": "cash",
+      "pricing": "good_better_best",
+      "profitability": "low_margin",
+      "schedule": "after_hours",
+      "service_category": "drain_cleaning",
+      "technician": "tech_c"
+    },
+    "scenario_ids": {
+      "customer_id": "d2237caf-4332-405c-a9c4-baeec7115626",
+      "job_id": "d2782449-6212-40e9-8d55-6c52817aff1c",
+      "appointment_number": "APT-000103",
+      "job_number": "JOB-000103"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "991e39936948cfd7d76972a364735523cf871cfe1df16cf28fb5e386ba28853b",
+    "customer_name": "Browser Qualification mxpk6i4f",
+    "problem": "Browser-created service request mxpk6i4f"
+  }
+}

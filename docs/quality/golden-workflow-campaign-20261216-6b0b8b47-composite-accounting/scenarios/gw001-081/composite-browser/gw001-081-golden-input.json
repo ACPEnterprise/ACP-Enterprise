@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-081",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_change_order",
+    "customer_type": "residential",
+    "device": "desktop",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "estimate_guidance",
+    "payment": "cash",
+    "pricing": "flat_rate",
+    "profitability": "low_margin",
+    "schedule": "same_day",
+    "service_category": "drain_cleaning",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician 0a4f802088",
+  "scenario_ids": {
+    "customer_id": "2888e503-2009-4cad-87cb-97cf00d7c089",
+    "job_id": "bd2f7794-23ac-481e-bce4-4c40dfe3da5a",
+    "appointment_number": "APT-000163",
+    "job_number": "JOB-000163"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-081",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_change_order",
+      "customer_type": "residential",
+      "device": "desktop",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "estimate_guidance",
+      "payment": "cash",
+      "pricing": "flat_rate",
+      "profitability": "low_margin",
+      "schedule": "same_day",
+      "service_category": "drain_cleaning",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "2888e503-2009-4cad-87cb-97cf00d7c089",
+      "job_id": "bd2f7794-23ac-481e-bce4-4c40dfe3da5a",
+      "appointment_number": "APT-000163",
+      "job_number": "JOB-000163"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "a455ade3868d5803a0ad3ba32584e50723aec0d2689fcbd288436a460fe2735a",
+    "customer_name": "Browser Qualification mxpkw68d",
+    "problem": "Browser-created service request mxpkw68d"
+  }
+}

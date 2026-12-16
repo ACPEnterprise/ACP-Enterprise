@@ -1,0 +1,76 @@
+{
+  "accounting_source_posting": {
+    "commission_event_id": "338baf56-e8ee-4cc5-896a-718a166d46cb",
+    "commission_id": "37e6d129-0140-51fb-b47b-575f73eada19",
+    "commission_receipt_id": "2070e450-3f41-43e7-8387-384c8450422e",
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "2393c4ca-156e-423a-8e94-889a8b037124",
+    "invoice_id": "48d62a36-659a-446f-ade4-8f25e2d175fd",
+    "invoice_journal_id": "91528aab-4368-492c-87a9-2a2f54ae5216",
+    "invoice_net_revenue": "950.00",
+    "invoice_receipt_id": "96af1821-97fd-47dd-8838-f1444a71e2b5",
+    "invoice_tax": "0.00",
+    "invoice_total": "950.00",
+    "labor_business_event_id": null,
+    "labor_disposition": "NOT_APPLICABLE_COMMISSION_ONLY",
+    "labor_interval_id": "b1f6856b-b816-4dd0-b083-9287be7f383b",
+    "labor_receipt_id": null,
+    "labor_source_event_id": "8a3cdf05-5efd-44b9-9776-d36b24a6d436",
+    "material_receipt_id": "986708de-8f85-4b73-8538-d510248a07c0",
+    "payment_event_id": "33ba4abf-9ee6-4065-8bda-366ecaed2731",
+    "payment_id": "a4933ce5-cb2f-416c-8780-9fd71fc422d1",
+    "payment_journal_id": "feb21164-0214-4e23-8c62-1b32cdac04f0",
+    "payment_receipt_id": "1e9edc28-6241-4411-836d-24a565057afa",
+    "period_id": "ade93d2c-dd52-4956-a8d1-4c123dfb4b36",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "checks": {
+    "commission_eligibility": {
+      "amount": "76.00",
+      "approval_required": "separate authorized approver",
+      "commission_id": "37e6d129-0140-51fb-b47b-575f73eada19",
+      "lifecycle": "draft",
+      "pay_period_id": "53b79feb-57ff-4ae0-b47b-bed8107f53c0",
+      "status": "PASS_WITH_APPROVAL_PENDING"
+    },
+    "job_specific_timekeeping": {
+      "interval_id": "b1f6856b-b816-4dd0-b083-9287be7f383b",
+      "status": "PASS",
+      "stop_event_id": "8a3cdf05-5efd-44b9-9776-d36b24a6d436"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "invoice_id": "48d62a36-659a-446f-ade4-8f25e2d175fd",
+  "payment_id": "a4933ce5-cb2f-416c-8780-9fd71fc422d1",
+  "scenario_dimensions": {
+    "compensation": "commission_only",
+    "customer_decision": "approve_full",
+    "customer_type": "residential",
+    "device": "technician_android",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "followup_guidance",
+    "payment": "sandbox_card",
+    "pricing": "authorized_discount",
+    "profitability": "high_margin",
+    "schedule": "multi_visit",
+    "service_category": "repiping",
+    "technician": "tech_e"
+  },
+  "scenario_id": "gw001-088",
+  "scenario_ids": {
+    "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+    "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+    "customer_id": "1bbea8e1-3889-42e4-ba17-469cb6f4555c",
+    "employee_id": "2e1ed95d-ba59-4ad2-9e4a-fee7546adf74",
+    "job_id": "1c434b1b-1a2c-4b9e-8933-d7143e31602f"
+  },
+  "status": "PASS",
+  "synthetic_only": true
+}

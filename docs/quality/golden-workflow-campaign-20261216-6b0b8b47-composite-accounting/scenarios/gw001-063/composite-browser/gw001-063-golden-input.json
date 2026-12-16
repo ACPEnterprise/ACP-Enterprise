@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-063",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_change_order",
+    "customer_type": "property_manager",
+    "device": "iphone",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "margin_warning",
+    "payment": "sandbox_card",
+    "pricing": "good_better_best",
+    "profitability": "low_margin",
+    "schedule": "after_hours",
+    "service_category": "leak_detection",
+    "technician": "tech_d"
+  },
+  "technician_display_name": "Integration Technician fd3f390ab2",
+  "scenario_ids": {
+    "customer_id": "c67d6122-bd0c-4953-b5a3-2940b0f28e9c",
+    "job_id": "94f4d7ce-6aa0-4270-bdfb-7b08c6d7c1f4",
+    "appointment_number": "APT-000127",
+    "job_number": "JOB-000127"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-063",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_change_order",
+      "customer_type": "property_manager",
+      "device": "iphone",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "margin_warning",
+      "payment": "sandbox_card",
+      "pricing": "good_better_best",
+      "profitability": "low_margin",
+      "schedule": "after_hours",
+      "service_category": "leak_detection",
+      "technician": "tech_d"
+    },
+    "scenario_ids": {
+      "customer_id": "c67d6122-bd0c-4953-b5a3-2940b0f28e9c",
+      "job_id": "94f4d7ce-6aa0-4270-bdfb-7b08c6d7c1f4",
+      "appointment_number": "APT-000127",
+      "job_number": "JOB-000127"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "92544f2f13be6c43fe40514734718cb628d38c0f12addae36d19c35b126a23a6",
+    "customer_name": "Browser Qualification mxpkgqgx",
+    "problem": "Browser-created service request mxpkgqgx"
+  }
+}

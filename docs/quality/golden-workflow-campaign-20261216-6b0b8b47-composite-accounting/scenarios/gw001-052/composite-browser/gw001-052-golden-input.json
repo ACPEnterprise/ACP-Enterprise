@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-052",
+  "scenario_dimensions": {
+    "compensation": "commission_only",
+    "customer_decision": "approve_full",
+    "customer_type": "commercial",
+    "device": "technician_android",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "followup_guidance",
+    "payment": "check",
+    "pricing": "authorized_discount",
+    "profitability": "high_margin",
+    "schedule": "multi_visit",
+    "service_category": "water_heater",
+    "technician": "tech_c"
+  },
+  "technician_display_name": "Integration Technician ecaddedf7b",
+  "scenario_ids": {
+    "customer_id": "5ffc5d2e-d6ab-4aa3-a621-8501b35b7cc8",
+    "job_id": "563d5a01-1e78-4ed5-bcd6-db088c81c1cc",
+    "appointment_number": "APT-000105",
+    "job_number": "JOB-000105"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-052",
+    "scenario_dimensions": {
+      "compensation": "commission_only",
+      "customer_decision": "approve_full",
+      "customer_type": "commercial",
+      "device": "technician_android",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "followup_guidance",
+      "payment": "check",
+      "pricing": "authorized_discount",
+      "profitability": "high_margin",
+      "schedule": "multi_visit",
+      "service_category": "water_heater",
+      "technician": "tech_c"
+    },
+    "scenario_ids": {
+      "customer_id": "5ffc5d2e-d6ab-4aa3-a621-8501b35b7cc8",
+      "job_id": "563d5a01-1e78-4ed5-bcd6-db088c81c1cc",
+      "appointment_number": "APT-000105",
+      "job_number": "JOB-000105"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "91481546bb29149c34c40c2faf4c6897c8abed6a426206e34bb143fe4319dcf2",
+    "customer_name": "Browser Qualification mxpk7cwb",
+    "problem": "Browser-created service request mxpk7cwb"
+  }
+}

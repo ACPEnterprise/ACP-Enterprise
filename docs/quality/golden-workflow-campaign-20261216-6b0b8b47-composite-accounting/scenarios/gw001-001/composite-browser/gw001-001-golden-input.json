@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-001",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_full",
+    "customer_type": "residential",
+    "device": "desktop",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "estimate_guidance",
+    "payment": "cash",
+    "pricing": "flat_rate",
+    "profitability": "high_margin",
+    "schedule": "same_day",
+    "service_category": "drain_cleaning",
+    "technician": "tech_a"
+  },
+  "technician_display_name": "Integration Technician a87b38f674",
+  "scenario_ids": {
+    "customer_id": "79a8487c-12be-4e2f-9e06-cd97cf41e9d0",
+    "job_id": "1f917b28-ccf8-4cfb-a05b-3ac62a7d81fb",
+    "appointment_number": "APT-000003",
+    "job_number": "JOB-000003"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-001",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_full",
+      "customer_type": "residential",
+      "device": "desktop",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "estimate_guidance",
+      "payment": "cash",
+      "pricing": "flat_rate",
+      "profitability": "high_margin",
+      "schedule": "same_day",
+      "service_category": "drain_cleaning",
+      "technician": "tech_a"
+    },
+    "scenario_ids": {
+      "customer_id": "79a8487c-12be-4e2f-9e06-cd97cf41e9d0",
+      "job_id": "1f917b28-ccf8-4cfb-a05b-3ac62a7d81fb",
+      "appointment_number": "APT-000003",
+      "job_number": "JOB-000003"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "0b636787932552e167743670830c8857166b896bd8f275c8ccbf6d7f44ad29a9",
+    "customer_name": "Browser Qualification mxpj172z",
+    "problem": "Browser-created service request mxpj172z"
+  }
+}

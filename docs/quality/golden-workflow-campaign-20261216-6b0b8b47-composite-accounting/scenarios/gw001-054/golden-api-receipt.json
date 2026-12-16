@@ -1,0 +1,71 @@
+{
+  "accounting_source_posting": {
+    "commission_event_id": null,
+    "commission_id": null,
+    "commission_receipt_id": null,
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "0dcfd6d5-ae19-4da4-913f-9df6e364a0c6",
+    "invoice_id": "7df92557-da94-411e-80bf-e5e4eb8cf891",
+    "invoice_journal_id": "3198e4a2-10e8-4476-9b98-480f2ad9d753",
+    "invoice_net_revenue": "950.00",
+    "invoice_receipt_id": "2bb65dea-5575-4375-bc8b-1dc5bbf6d551",
+    "invoice_tax": "0.00",
+    "invoice_total": "950.00",
+    "labor_business_event_id": "0f3e9bde-7b40-4bfe-a745-16d77663b9bf",
+    "labor_disposition": null,
+    "labor_interval_id": "f8707c33-eb11-43f5-9418-42d07f188a3f",
+    "labor_receipt_id": "6c6f33ad-a484-425b-b232-c08a798953f5",
+    "labor_source_event_id": "e1607102-fd63-45b3-b4e5-80342e18347a",
+    "material_receipt_id": "eb8543b4-4148-47ba-9cd2-dc32faa13ffb",
+    "payment_event_id": "3302cd50-a8a7-4281-8bfa-04d78483ae62",
+    "payment_id": "02187332-d531-46c9-8a26-f37f48662099",
+    "payment_journal_id": "530a563c-2804-4ff5-ba99-a67d0ada1da8",
+    "payment_receipt_id": "0299c30e-5a1c-4394-b23c-01f11bc6a1eb",
+    "period_id": "ade93d2c-dd52-4956-a8d1-4c123dfb4b36",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "checks": {
+    "commission_eligibility": {
+      "status": "NOT_APPLICABLE"
+    },
+    "job_specific_timekeeping": {
+      "interval_id": "f8707c33-eb11-43f5-9418-42d07f188a3f",
+      "status": "PASS",
+      "stop_event_id": "e1607102-fd63-45b3-b4e5-80342e18347a"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "invoice_id": "7df92557-da94-411e-80bf-e5e4eb8cf891",
+  "payment_id": "02187332-d531-46c9-8a26-f37f48662099",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_change_order",
+    "customer_type": "commercial",
+    "device": "tablet",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "inventory_warning",
+    "payment": "partial_then_cash",
+    "pricing": "time_material",
+    "profitability": "low_margin",
+    "schedule": "next_day",
+    "service_category": "sewer_repair",
+    "technician": "tech_c"
+  },
+  "scenario_id": "gw001-054",
+  "scenario_ids": {
+    "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+    "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+    "customer_id": "17604447-5510-4f74-ade3-b629f1896714",
+    "employee_id": "8cda4272-9760-42ef-b1ea-2d3bc26bdb43",
+    "job_id": "b8a29622-7d8b-485f-b5de-54aba35adf39"
+  },
+  "status": "PASS",
+  "synthetic_only": true
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-025",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_full",
+    "customer_type": "property_manager",
+    "device": "desktop",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "estimate_guidance",
+    "payment": "refund",
+    "pricing": "flat_rate",
+    "profitability": "high_margin",
+    "schedule": "same_day",
+    "service_category": "fixture_install",
+    "technician": "tech_b"
+  },
+  "technician_display_name": "Integration Technician 08c41f5dab",
+  "scenario_ids": {
+    "customer_id": "c50013eb-27ae-41ef-9ca0-c8fc19f07918",
+    "job_id": "8b981c4f-39b2-403e-845c-2f7589d15afa",
+    "appointment_number": "APT-000051",
+    "job_number": "JOB-000051"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-025",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_full",
+      "customer_type": "property_manager",
+      "device": "desktop",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "estimate_guidance",
+      "payment": "refund",
+      "pricing": "flat_rate",
+      "profitability": "high_margin",
+      "schedule": "same_day",
+      "service_category": "fixture_install",
+      "technician": "tech_b"
+    },
+    "scenario_ids": {
+      "customer_id": "c50013eb-27ae-41ef-9ca0-c8fc19f07918",
+      "job_id": "8b981c4f-39b2-403e-845c-2f7589d15afa",
+      "appointment_number": "APT-000051",
+      "job_number": "JOB-000051"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "3cc30df585b875a4117ef5bca823f6c63ab9289e668b73acd4e8d9886d77e039",
+    "customer_name": "Browser Qualification mxpjkoyw",
+    "problem": "Browser-created service request mxpjkoyw"
+  }
+}

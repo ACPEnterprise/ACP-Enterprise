@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-041",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_option",
+    "customer_type": "residential",
+    "device": "desktop",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "estimate_guidance",
+    "payment": "cash",
+    "pricing": "flat_rate",
+    "profitability": "target_margin",
+    "schedule": "same_day",
+    "service_category": "drain_cleaning",
+    "technician": "tech_c"
+  },
+  "technician_display_name": "Integration Technician 950797d2b9",
+  "scenario_ids": {
+    "customer_id": "a530ca68-9381-4032-964b-601598f05e01",
+    "job_id": "d19c0115-546e-45fd-9506-0dd8e62f167a",
+    "appointment_number": "APT-000083",
+    "job_number": "JOB-000083"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-041",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_option",
+      "customer_type": "residential",
+      "device": "desktop",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "estimate_guidance",
+      "payment": "cash",
+      "pricing": "flat_rate",
+      "profitability": "target_margin",
+      "schedule": "same_day",
+      "service_category": "drain_cleaning",
+      "technician": "tech_c"
+    },
+    "scenario_ids": {
+      "customer_id": "a530ca68-9381-4032-964b-601598f05e01",
+      "job_id": "d19c0115-546e-45fd-9506-0dd8e62f167a",
+      "appointment_number": "APT-000083",
+      "job_number": "JOB-000083"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "fb114410d6cedbb460a71d9aec94af5216e061e19bc39a04480c3eb635abdac5",
+    "customer_name": "Browser Qualification mxpjxzzk",
+    "problem": "Browser-created service request mxpjxzzk"
+  }
+}

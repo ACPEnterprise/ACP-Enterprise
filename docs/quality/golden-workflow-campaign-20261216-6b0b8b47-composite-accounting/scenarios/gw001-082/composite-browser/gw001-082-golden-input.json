@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-082",
+  "scenario_dimensions": {
+    "compensation": "salary_nonexempt",
+    "customer_decision": "approve_full",
+    "customer_type": "residential",
+    "device": "tablet",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "inventory_warning",
+    "payment": "check",
+    "pricing": "time_material",
+    "profitability": "high_margin",
+    "schedule": "next_day",
+    "service_category": "water_heater",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician 6dc1b437b3",
+  "scenario_ids": {
+    "customer_id": "f0ff7a49-ca5b-4345-8b53-2d94c431d3c5",
+    "job_id": "e2471ea0-4a26-496d-9dcb-6222ce81a473",
+    "appointment_number": "APT-000165",
+    "job_number": "JOB-000165"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-082",
+    "scenario_dimensions": {
+      "compensation": "salary_nonexempt",
+      "customer_decision": "approve_full",
+      "customer_type": "residential",
+      "device": "tablet",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "inventory_warning",
+      "payment": "check",
+      "pricing": "time_material",
+      "profitability": "high_margin",
+      "schedule": "next_day",
+      "service_category": "water_heater",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "f0ff7a49-ca5b-4345-8b53-2d94c431d3c5",
+      "job_id": "e2471ea0-4a26-496d-9dcb-6222ce81a473",
+      "appointment_number": "APT-000165",
+      "job_number": "JOB-000165"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "ce28d06b5b892c5c3d6c6e9a3b471c9164a1ed7f981c492e41447394da4d9154",
+    "customer_name": "Browser Qualification mxpkx1wq",
+    "problem": "Browser-created service request mxpkx1wq"
+  }
+}

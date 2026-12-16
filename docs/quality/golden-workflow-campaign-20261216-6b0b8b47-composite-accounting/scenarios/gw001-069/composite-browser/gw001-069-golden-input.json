@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-069",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_change_order",
+    "customer_type": "property_manager",
+    "device": "desktop",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "estimate_guidance",
+    "payment": "partial_then_cash",
+    "pricing": "flat_rate",
+    "profitability": "low_margin",
+    "schedule": "same_day",
+    "service_category": "sump_pump",
+    "technician": "tech_d"
+  },
+  "technician_display_name": "Integration Technician e5d2f21ce7",
+  "scenario_ids": {
+    "customer_id": "a22638d0-0de5-4f37-a5fa-d0d9c8de07e3",
+    "job_id": "f420e936-a715-4912-9d1e-2bd7fe31ad9f",
+    "appointment_number": "APT-000139",
+    "job_number": "JOB-000139"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-069",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_change_order",
+      "customer_type": "property_manager",
+      "device": "desktop",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "estimate_guidance",
+      "payment": "partial_then_cash",
+      "pricing": "flat_rate",
+      "profitability": "low_margin",
+      "schedule": "same_day",
+      "service_category": "sump_pump",
+      "technician": "tech_d"
+    },
+    "scenario_ids": {
+      "customer_id": "a22638d0-0de5-4f37-a5fa-d0d9c8de07e3",
+      "job_id": "f420e936-a715-4912-9d1e-2bd7fe31ad9f",
+      "appointment_number": "APT-000139",
+      "job_number": "JOB-000139"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "fb53db1e1cb221938d7cfb315d7773587835c9f5b2fb56d85a6233f2c3086e85",
+    "customer_name": "Browser Qualification mxpklwrv",
+    "problem": "Browser-created service request mxpklwrv"
+  }
+}

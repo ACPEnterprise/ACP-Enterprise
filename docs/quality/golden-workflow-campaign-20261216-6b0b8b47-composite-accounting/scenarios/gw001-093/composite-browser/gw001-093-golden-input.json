@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-093",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_change_order",
+    "customer_type": "commercial",
+    "device": "desktop",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "estimate_guidance",
+    "payment": "sandbox_card",
+    "pricing": "flat_rate",
+    "profitability": "low_margin",
+    "schedule": "same_day",
+    "service_category": "leak_detection",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician 53c8f97d47",
+  "scenario_ids": {
+    "customer_id": "dec9a1e9-2579-4989-bff4-238e079fe18a",
+    "job_id": "9b6aeb81-62dc-4e58-baf6-0bfa41dbeaf9",
+    "appointment_number": "APT-000187",
+    "job_number": "JOB-000187"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-093",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_change_order",
+      "customer_type": "commercial",
+      "device": "desktop",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "estimate_guidance",
+      "payment": "sandbox_card",
+      "pricing": "flat_rate",
+      "profitability": "low_margin",
+      "schedule": "same_day",
+      "service_category": "leak_detection",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "dec9a1e9-2579-4989-bff4-238e079fe18a",
+      "job_id": "9b6aeb81-62dc-4e58-baf6-0bfa41dbeaf9",
+      "appointment_number": "APT-000187",
+      "job_number": "JOB-000187"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "ec200b0402cdfbe5d0136369fee10819c6f264dfec882d7b01536cf5a6c0ab80",
+    "customer_name": "Browser Qualification mxpl6loo",
+    "problem": "Browser-created service request mxpl6loo"
+  }
+}

@@ -1,0 +1,71 @@
+{
+  "accounting_source_posting": {
+    "commission_event_id": null,
+    "commission_id": null,
+    "commission_receipt_id": null,
+    "contract": "twelvehats.golden-workflow-002-source-posting/v1",
+    "distinct_actor_roles": [
+      "preparer",
+      "approver",
+      "poster"
+    ],
+    "invoice_event_id": "80ba3841-e5ca-49ba-a570-adfc558c6aaa",
+    "invoice_id": "e887850e-097f-4415-b687-ac68c64ce34c",
+    "invoice_journal_id": "f87c0c2c-6528-4645-8850-8ac8647cf4b6",
+    "invoice_net_revenue": "950.00",
+    "invoice_receipt_id": "31168db2-cc7c-4888-86fc-d852bf27fead",
+    "invoice_tax": "0.00",
+    "invoice_total": "950.00",
+    "labor_business_event_id": "d36e3487-c2ba-47be-b31b-7de3894b7f60",
+    "labor_disposition": null,
+    "labor_interval_id": "9716b585-9773-4b10-a0ab-4d57cabce437",
+    "labor_receipt_id": "895cd02d-fdf5-44b5-a236-2a2baaa47afe",
+    "labor_source_event_id": "c91e1714-e3b7-4d1f-90a4-bc7882fd523b",
+    "material_receipt_id": "cb1cdf31-1b77-4a53-9c84-8d51478d723b",
+    "payment_event_id": "93d220f6-7c3e-489b-b3f6-0d3ecfde608b",
+    "payment_id": "eed55753-6e23-45ff-b4c9-eff7850dda04",
+    "payment_journal_id": "17d129d3-0740-40ed-be1e-5189c16afaee",
+    "payment_receipt_id": "a4c5bfca-8f18-44d4-9b4d-32e3035e6305",
+    "period_id": "ade93d2c-dd52-4956-a8d1-4c123dfb4b36",
+    "status": "PASS",
+    "unexplained_variance": "0.00"
+  },
+  "checks": {
+    "commission_eligibility": {
+      "status": "NOT_APPLICABLE"
+    },
+    "job_specific_timekeeping": {
+      "interval_id": "9716b585-9773-4b10-a0ab-4d57cabce437",
+      "status": "PASS",
+      "stop_event_id": "c91e1714-e3b7-4d1f-90a4-bc7882fd523b"
+    }
+  },
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "invoice_id": "e887850e-097f-4415-b687-ac68c64ce34c",
+  "payment_id": "eed55753-6e23-45ff-b4c9-eff7850dda04",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_full",
+    "customer_type": "builder",
+    "device": "desktop",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "estimate_guidance",
+    "payment": "check",
+    "pricing": "flat_rate",
+    "profitability": "high_margin",
+    "schedule": "same_day",
+    "service_category": "slab_leak",
+    "technician": "tech_b"
+  },
+  "scenario_id": "gw001-037",
+  "scenario_ids": {
+    "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+    "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+    "customer_id": "a58888a9-cd0c-4dfb-b0de-967f4e3c59a7",
+    "employee_id": "ea1cf2ff-470e-47ae-9a32-0636dba22247",
+    "job_id": "1717a2b6-24e4-4282-8783-93b98c4bc28e"
+  },
+  "status": "PASS",
+  "synthetic_only": true
+}

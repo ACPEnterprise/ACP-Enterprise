@@ -1,0 +1,287 @@
+{
+  "schema": "twelvehats.synthetic-commercial-onboarding-browser.v1",
+  "contract": "commercial-onboarding-ten-company/v1",
+  "scenario_id": "onboarding-03",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "authenticated": true,
+  "synthetic_only": true,
+  "company_name": "TwelveHats Synthetic Onboarding 3",
+  "company_id": "5d9a9fe8-b96d-47f4-8732-2fb7724db8ba",
+  "tenant_isolation": {
+    "exactly_one_company": true,
+    "expected_company_name": "TwelveHats Synthetic Onboarding 3"
+  },
+  "routes": [
+    {
+      "name": "login",
+      "path": "/login",
+      "renderedPath": "/login",
+      "textLength": 193,
+      "screenshot": {
+        "name": "login",
+        "sha256": "328eaee4765856632e9ed9c8e6f0c2509cb4ae6ea27487046e7134655775c41c",
+        "bytes": 45184
+      }
+    },
+    {
+      "name": "company",
+      "path": "/onboarding?manage=1",
+      "renderedPath": "/onboarding?manage=1",
+      "textLength": 1592,
+      "screenshot": {
+        "name": "company",
+        "sha256": "c734ac0253c174b888d9735fe285ba3a3c5deb951a45bfaa327fa08239fb4937",
+        "bytes": 1038010
+      }
+    },
+    {
+      "name": "systems",
+      "path": "/onboarding?manage=1",
+      "renderedPath": "/onboarding?manage=1",
+      "textLength": 1593,
+      "screenshot": {
+        "name": "systems",
+        "sha256": "fa69ed10737feda1596978f0c02fc8793021f53669966027e70e462e79be2c83",
+        "bytes": 1127903
+      }
+    },
+    {
+      "name": "import",
+      "path": "/onboarding?manage=1",
+      "renderedPath": "/onboarding?manage=1",
+      "textLength": 2316,
+      "screenshot": {
+        "name": "import",
+        "sha256": "28c0c6316592dd9ea07bddcaf785146d42ed73b0e111d036f7341c7994c5b1f4",
+        "bytes": 1012111
+      }
+    },
+    {
+      "name": "review",
+      "path": "/onboarding?manage=1",
+      "renderedPath": "/onboarding?manage=1",
+      "textLength": 1339,
+      "screenshot": {
+        "name": "review",
+        "sha256": "f00b9e0b3e567671605cf168661b55866c78dc9e98540cc1f6532966ec1d7ecf",
+        "bytes": 1123245
+      }
+    },
+    {
+      "name": "ready",
+      "path": "/onboarding?manage=1",
+      "renderedPath": "/onboarding?manage=1",
+      "textLength": 1781,
+      "screenshot": {
+        "name": "ready",
+        "sha256": "f95eb674d38054fe9ed73c453608fed276f0509272725bf0ec45d2934fe734de",
+        "bytes": 997075
+      }
+    }
+  ],
+  "persisted_draft": {
+    "company_name": "TwelveHats Synthetic Onboarding 3",
+    "crm": "Housecall Pro",
+    "accounting": "QuickBooks",
+    "step": "ready"
+  },
+  "api_observations": [
+    {
+      "path": "/api/v1/auth/login",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/auth/refresh",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/migration/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/integrations/qbo/connection",
+      "status": 503
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/price-book/candidate-review",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/company-admin/permissions",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/lia/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/auth/refresh",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/lia/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/migration/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/company-admin/permissions",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/price-book/candidate-review",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/integrations/qbo/connection",
+      "status": 503
+    },
+    {
+      "path": "/api/v1/auth/refresh",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/migration/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/integrations/qbo/connection",
+      "status": 503
+    },
+    {
+      "path": "/api/v1/company-admin/permissions",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/price-book/candidate-review",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/lia/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/auth/refresh",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/migration/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/lia/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/integrations/qbo/connection",
+      "status": 503
+    },
+    {
+      "path": "/api/v1/company-admin/permissions",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/price-book/candidate-review",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/auth/refresh",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/companies",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/authorization/context",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/migration/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/integrations/qbo/connection",
+      "status": 503
+    },
+    {
+      "path": "/api/v1/company-admin/permissions",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/lia/readiness",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/price-book/candidate-review",
+      "status": 200
+    },
+    {
+      "path": "/api/v1/access-agreements/current",
+      "status": 200
+    }
+  ],
+  "status": "PASS"
+}

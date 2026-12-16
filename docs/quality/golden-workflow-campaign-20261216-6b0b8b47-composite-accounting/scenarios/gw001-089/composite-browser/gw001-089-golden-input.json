@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-089",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_option",
+    "customer_type": "residential",
+    "device": "desktop",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "estimate_guidance",
+    "payment": "partial_then_cash",
+    "pricing": "flat_rate",
+    "profitability": "target_margin",
+    "schedule": "same_day",
+    "service_category": "sump_pump",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician a9373ab5af",
+  "scenario_ids": {
+    "customer_id": "18023e3d-be17-43d7-be62-d5019117f9bb",
+    "job_id": "2f2b81af-9c9d-4149-867e-aece5b3ed1bc",
+    "appointment_number": "APT-000179",
+    "job_number": "JOB-000179"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-089",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_option",
+      "customer_type": "residential",
+      "device": "desktop",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "estimate_guidance",
+      "payment": "partial_then_cash",
+      "pricing": "flat_rate",
+      "profitability": "target_margin",
+      "schedule": "same_day",
+      "service_category": "sump_pump",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "18023e3d-be17-43d7-be62-d5019117f9bb",
+      "job_id": "2f2b81af-9c9d-4149-867e-aece5b3ed1bc",
+      "appointment_number": "APT-000179",
+      "job_number": "JOB-000179"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "dc266e13d5ec4d48cb7f107d94ab264f7b5bd89f49d166909cb88b86fa02dcb2",
+    "customer_name": "Browser Qualification mxpl32bj",
+    "problem": "Browser-created service request mxpl32bj"
+  }
+}

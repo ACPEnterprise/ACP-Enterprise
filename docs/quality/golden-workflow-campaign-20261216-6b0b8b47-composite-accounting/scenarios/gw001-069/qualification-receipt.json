@@ -1,0 +1,25 @@
+{
+  "api_setup_only": false,
+  "application_api_receipt": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-069/application-api-receipt.json",
+  "application_api_receipt_sha256": "171ff8e9bd5d332cf862d6e2a5bd500ab312e3d524562eb96a957d23aca9ee69",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T03:28:54.401834+00:00",
+  "csr_dispatch_rendered": true,
+  "description": "Synthetic rendered customer-to-job workflow: compensation=hourly, customer_decision=approve_change_order, customer_type=property_manager, device=desktop, inventory=purchase_required, labor=extended, lia_interaction=estimate_guidance, payment=partial_then_cash, pricing=flat_rate, profitability=low_margin, schedule=same_day, service_category=sump_pump, technician=tech_d",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-069",
+  "materiality_id": "64640a0bf0088db91b846e20",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-069/composite-browser/composite-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "f3d1290fadcfe787ad861d13be62755c0bdb8eea82ec64b89519b63b135a9085",
+  "rendered_mutation_order": [
+    "customer_and_location",
+    "booking_and_draft_job",
+    "dispatch_assignment",
+    "technician_job_flow",
+    "invoice_and_payment"
+  ],
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

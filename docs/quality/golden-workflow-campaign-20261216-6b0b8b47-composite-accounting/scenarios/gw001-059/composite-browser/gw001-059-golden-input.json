@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-059",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_option",
+    "customer_type": "commercial",
+    "device": "iphone",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "margin_warning",
+    "payment": "partial_then_cash",
+    "pricing": "good_better_best",
+    "profitability": "target_margin",
+    "schedule": "after_hours",
+    "service_category": "sump_pump",
+    "technician": "tech_c"
+  },
+  "technician_display_name": "Integration Technician 4fcedb77c7",
+  "scenario_ids": {
+    "customer_id": "71b01393-0993-4715-b5fc-cc1088507e82",
+    "job_id": "f9c7e0b1-db64-4318-bfe0-94a4b5e907ef",
+    "appointment_number": "APT-000119",
+    "job_number": "JOB-000119"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-059",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_option",
+      "customer_type": "commercial",
+      "device": "iphone",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "margin_warning",
+      "payment": "partial_then_cash",
+      "pricing": "good_better_best",
+      "profitability": "target_margin",
+      "schedule": "after_hours",
+      "service_category": "sump_pump",
+      "technician": "tech_c"
+    },
+    "scenario_ids": {
+      "customer_id": "71b01393-0993-4715-b5fc-cc1088507e82",
+      "job_id": "f9c7e0b1-db64-4318-bfe0-94a4b5e907ef",
+      "appointment_number": "APT-000119",
+      "job_number": "JOB-000119"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "59d0b3cbd80766bc4cee8166a25e75a8be502512283b9b1107206551bc8c88fb",
+    "customer_name": "Browser Qualification mxpkd8dy",
+    "problem": "Browser-created service request mxpkd8dy"
+  }
+}

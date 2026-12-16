@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-080",
+  "scenario_dimensions": {
+    "compensation": "commission_only",
+    "customer_decision": "approve_option",
+    "customer_type": "builder",
+    "device": "technician_android",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "followup_guidance",
+    "payment": "refund",
+    "pricing": "authorized_discount",
+    "profitability": "target_margin",
+    "schedule": "multi_visit",
+    "service_category": "backflow",
+    "technician": "tech_d"
+  },
+  "technician_display_name": "Integration Technician b4ce95db7b",
+  "scenario_ids": {
+    "customer_id": "176ef347-e9b6-49de-af8a-47d8bfc66221",
+    "job_id": "6d912938-3152-4aa2-84dd-d280b0ed83a2",
+    "appointment_number": "APT-000161",
+    "job_number": "JOB-000161"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-080",
+    "scenario_dimensions": {
+      "compensation": "commission_only",
+      "customer_decision": "approve_option",
+      "customer_type": "builder",
+      "device": "technician_android",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "followup_guidance",
+      "payment": "refund",
+      "pricing": "authorized_discount",
+      "profitability": "target_margin",
+      "schedule": "multi_visit",
+      "service_category": "backflow",
+      "technician": "tech_d"
+    },
+    "scenario_ids": {
+      "customer_id": "176ef347-e9b6-49de-af8a-47d8bfc66221",
+      "job_id": "6d912938-3152-4aa2-84dd-d280b0ed83a2",
+      "appointment_number": "APT-000161",
+      "job_number": "JOB-000161"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "59874fc32b1bc5d8644f3377b88e2a40403f058059439bf07e462f97ea3f3fb5",
+    "customer_name": "Browser Qualification mxpkvb6c",
+    "problem": "Browser-created service request mxpkvb6c"
+  }
+}

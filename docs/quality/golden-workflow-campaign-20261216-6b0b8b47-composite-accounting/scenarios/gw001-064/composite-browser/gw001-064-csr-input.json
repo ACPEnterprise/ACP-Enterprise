@@ -1,0 +1,42 @@
+{
+  "appointment_id": "c0b46e31-ee7a-56bb-8a30-7196011c391d",
+  "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+  "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+  "contract": "twelvehats.application-integration-acceptance/v1",
+  "customer_id": "c9d6b52b-4629-4052-9f56-460fb111562c",
+  "employee_id": "7f74df2d-0aa1-4e73-b631-3548deb6a8bf",
+  "inventory_fixture": {
+    "adjustment_id": "604cbeea-024d-4e9b-ae84-878572e0f177",
+    "item_code": "GOLDEN-MATERIAL",
+    "item_id": "f6a4eabe-06fa-403b-ad1e-ed08a362cda3",
+    "location_id": "c9169b9c-ad38-4503-a70b-619a1aa37ddb"
+  },
+  "job_id": "5483cb1d-ea52-452e-9070-ae3cc1a16833",
+  "location_id": "72ab8581-21c7-4995-8bdf-67e0611210d2",
+  "price_book_fixture": {
+    "category_id": "c27705a6-af1e-4bb3-b9bb-c3118f4f8e0d",
+    "service_item_id": "87bb14fb-7650-4050-9298-42a3c41c0e12",
+    "snapshot_id": "cb6a58f7-5669-4882-970f-c0ec0838f49d",
+    "tax_classification_id": "2d6fb337-a95b-4f76-ae74-8c0a2d8e6de8",
+    "version_id": "f7a74b3e-556f-4d5e-8127-664534a05305"
+  },
+  "scenario_dimensions": {
+    "compensation": "commission_only",
+    "customer_decision": "approve_full",
+    "customer_type": "property_manager",
+    "device": "technician_android",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "followup_guidance",
+    "payment": "partial_then_cash",
+    "pricing": "authorized_discount",
+    "profitability": "high_margin",
+    "schedule": "multi_visit",
+    "service_category": "sewer_repair",
+    "technician": "tech_d"
+  },
+  "scenario_id": "gw001-064",
+  "technician_display_name": "Integration Technician 0532e073f3",
+  "technician_email": "acceptance-tech-0532e073f3@example.test",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9"
+}

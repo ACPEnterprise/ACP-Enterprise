@@ -1,0 +1,25 @@
+{
+  "api_setup_only": false,
+  "application_api_receipt": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-012/application-api-receipt.json",
+  "application_api_receipt_sha256": "0ae093e4ab4c006319bdc62f1ae77c3d4e5da1129c785ff69b6af773f0492b18",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T02:51:44.205430+00:00",
+  "csr_dispatch_rendered": true,
+  "description": "Synthetic rendered customer-to-job workflow: compensation=commission_only, customer_decision=approve_change_order, customer_type=commercial, device=technician_android, inventory=purchase_required, labor=extended, lia_interaction=followup_guidance, payment=check, pricing=authorized_discount, profitability=low_margin, schedule=multi_visit, service_category=water_heater, technician=tech_a",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-012",
+  "materiality_id": "e9a960f5a99e3adc38be6e7a",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-012/composite-browser/composite-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "ff3aa6886fb115e6a16f7537769ca4eb716fc80442fd1d9ec698daadf56c0d4e",
+  "rendered_mutation_order": [
+    "customer_and_location",
+    "booking_and_draft_job",
+    "dispatch_assignment",
+    "technician_job_flow",
+    "invoice_and_payment"
+  ],
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

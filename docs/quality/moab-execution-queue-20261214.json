@@ -1,25 +1,25 @@
 {
   "schema": "twelvehats.moab-execution-queue/v1",
   "status": "ACTIVE",
-  "last_updated": "2026-12-15T15:33:15-05:00",
+  "last_updated": "2026-12-15T22:51:12-05:00",
   "frozen_review_candidate": {
     "sha": "989e89d08046083067fc345862a124b8ba5557bb",
     "remote_ref": "origin/review/moab-enterprise-989e89d0-20261214",
     "mutable": false
   },
   "controlled_successor": {
-    "sha": "1ef03f613611a5b660045e76d5e69436238ad19e",
-    "application_sha": "1ef03f613611a5b660045e76d5e69436238ad19e",
-    "qualification_tooling_sha": "c6e65dc0d0e15a7c0f340a08eb390f9a90472117",
+    "sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+    "application_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+    "qualification_tooling_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
     "branch": "work/payroll-commission-mixed-compensation-20261214",
     "deployment": "not_deployed"
   },
   "acceptance_gates": {
-    "golden_workflow_001_operational": {"required": 100, "passed": 0, "rendered_browser_passed": 0, "historical_rendered_browser_passed": 100, "status": "OPEN", "note": "No full composite CSR/customer/location/booking/dispatch campaign is bound to current successor 1ef03f613611a5b660045e76d5e69436238ad19e. The historical 100-rendered receipts remain no-credit evidence; governing Golden API/accounting receipts are still GAP."},
-    "golden_workflow_002_accounting": {"required": 100, "passed": 0, "status": "OPEN"},
+    "golden_workflow_001_operational": {"required": 100, "passed": 100, "rendered_browser_passed": 100, "historical_rendered_browser_passed": 100, "status": "QUALIFIED_PENDING_INDEPENDENT_REVIEW", "evidence": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/golden-workflow-qualification.json", "evidence_sha256": "7e6eb2e511dd6608000832f9d85f754be6f02b4171761562f17f05a8d310de90", "note": "Exact current candidate passed 100/100 materially distinct rendered customer-to-job workflows and 100/100 corresponding same-transaction accounting workflows. Every scenario is rendered_ui_verified=true and golden_api_status=PASS. Independent exact-SHA review remains open."},
+    "golden_workflow_002_accounting": {"required": 100, "passed": 100, "source_posting_passed": 100, "source_posting_unexplained_variance": "0.00", "status": "QUALIFIED_PENDING_INDEPENDENT_REVIEW", "evidence": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/golden-workflow-qualification.json", "evidence_sha256": "7e6eb2e511dd6608000832f9d85f754be6f02b4171761562f17f05a8d310de90", "note": "The same exact-SHA rendered customer-call transactions produced 100/100 PASS accounting reconciliations with zero recorded source-posting variance. Independent exact-SHA review and the broader 30-day accounting matrix remain open."},
     "daily_reconciliations": {"required": 30, "passed": 0, "status": "OPEN"},
     "payroll_cycles": {"required": 6, "passed": 0, "status": "OPEN"},
-    "commercial_onboarding": {"required": 10, "passed": 0, "historical_passed": 10, "status": "OPEN", "evidence": "docs/quality/commercial-onboarding-qualification-20261215-a867a0a4/aggregate.json", "aggregate_sha256": "9a47dbb4c7f658b57874481fd0c7d8369d26eb6675df50c2f23f059b0856695f", "historical_candidate": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a", "note": "The 10/10 receipt remains valid only for a867a0a4. The controlled successor advanced to 1ef03f613611a5b660045e76d5e69436238ad19e; an exact-SHA rerun is required before release credit."},
+    "commercial_onboarding": {"required": 10, "passed": 10, "current_candidate_rendered_passed": 10, "current_candidate": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9", "current_candidate_evidence": "docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/aggregate.json", "current_candidate_aggregate_sha256": "81cba84ca76f91d4565731b6ca1d077d6bde3cb3edb10e3bb18a3fb89911206d", "historical_passed": 10, "status": "QUALIFIED_PENDING_INDEPENDENT_REVIEW", "evidence": "docs/quality/commercial-onboarding-qualification-20261215-a867a0a4/aggregate.json", "aggregate_sha256": "9a47dbb4c7f658b57874481fd0c7d8369d26eb6675df50c2f23f059b0856695f", "historical_candidate": "a867a0a43e6a26884369ae5cd69a8a59a6ddfe2a", "note": "Exact current candidate passed 10/10 rendered onboarding workflows in separate synthetic tenants; each tenant was cleaned up. Independent exact-SHA release review remains open."},
     "beacon_luminary_lia": {"required": "complete", "passed": false, "status": "OPEN"},
     "desktop_mobile": {"required": "complete", "passed": false, "status": "OPEN"},
     "enterprise_browser_coverage": {"required": "exhaustive", "passed": false, "status": "OPEN"},
@@ -489,21 +489,112 @@
       "candidate": "7865b6b01189681569b804c2e134f2e334f2e4a9",
       "result": "PASS_ONE_SCENARIO_ACCOUNTING_PARTIAL",
       "details": "Exact candidate rerun passed the protected disposable runtime, authentication/authorization, tenant isolation, session lifecycle, least privilege/RLS, backup/restore of 445 public tables, application integration, technician arrival and clock-on/off, valued material issue, completion, invoice, payment, and three-actor invoice/payment/material source posting. Source posting variance is $0.00 and trial balance/income statement readbacks were available. Evidence: docs/quality/golden-single-qualification-20261215-exact-7865b6b0.json (SHA-256 c5bc8bdbcecbcfa74ad8a74ee2b9146dd9e79663c259e2314b1689feca94dd13). Formal Golden status remains GAP because durable commission evidence and admitted job-profitability evidence are not yet present; no gate credit claimed."
+    },
+    {
+      "id": "browser-infrastructure-correction-20261215-980ae4cd",
+      "candidate": "980ae4cd9c3c2396b894921a15e79548b09dc039",
+      "result": "PASS_TOOLING_AND_PROTECTED_SMOKE",
+      "details": "Shared disposable browser launch infrastructure uses pinned Playwright Chromium, --use-mock-keychain on macOS, --password-store=basic on Linux, unique mode-0700 profiles, loopback-only dynamic debugging, private Playwright pipe, and bounded redacted diagnostics. No owner Keychain changes or secret reads occurred. Exact tooling rerun passed 100 sequential plus 4 concurrent launches, 104 unique loopback ports, and cleanup. Protected smoke, authentication, authorization, tenant isolation, session lifecycle, forced RLS/least privilege, backup and isolated restore passed. Durable evidence: docs/quality/browser-infrastructure-correction-20261215-175ce99d.json (SHA-256 f1c2e2b4c5cc9d9a9c32dde273cdf4a3127a2280427f9ed7fee22671c2f30e52)."
+    },
+    {
+      "id": "golden-workflow-001-002-rendered-campaign-20261215-980ae4cd",
+      "candidate": "980ae4cd9c3c2396b894921a15e79548b09dc039",
+      "result": "PASS_100_OPERATIONAL_100_ACCOUNTING_NO_ENTERPRISE_GATE_CREDIT",
+      "details": "Exact tooling successor campaign passed 100/100 rendered operational scenarios and 100/100 corresponding accounting reconciliations with unexplained variance 0.00; protected smoke, session lifecycle, tenant isolation, forced RLS/least privilege, and backup/isolated restore also passed. Qualification receipt SHA-256 b982524b192d27dd63a779f9684852344ab4f4dfc55cf2e4e51df56c0a0e4e11; scenario manifest SHA-256 8324d488ae96cd18235ee3735ff4cf03bbac2b38236a8ef46811d1c2744dc851. The receipt is not credited to the controlled application successor 1ef03f613611a5b660045e76d5e69436238ad19e until Laptop Master binds and independently requalifies that exact integrated SHA."
+    },
+    {
+      "id": "browser-diagnostic-redaction-follow-up-20261215-d9fe99e8",
+      "candidate": "d9fe99e841c2251b27c51de649b282fbe4eb4ae7",
+      "result": "PASS_TOOLING_FOLLOW_UP",
+      "details": "Shared browser diagnostic redaction now covers bearer credentials, query/body credential fields, cookies and set-cookie values across direct Chromium, composite Golden, and Playwright CSR/dispatch paths. Node syntax checks passed and the exact successor rerun passed 100 sequential plus 4 concurrent disposable-browser launches, 104 unique loopback ports, mock keychain, loopback-only transport, and cleanup. This qualifies browser infrastructure only; affected enterprise workflow requalification remains separate and no production or frozen-candidate mutation occurred."
+    },
+    {
+      "id": "commercial-onboarding-10-tenants-current-checkout-20261215-175ce99d",
+      "candidate": "175ce99d4bb765f7eb7226beca34494c308d176b",
+      "result": "PASS_10_OF_10_AUTHENTICATED_BROWSER_ONBOARDINGS_NO_RELEASE_CREDIT",
+      "details": "Ten separate disposable synthetic Compose tenants completed rendered authenticated onboarding, including company setup, systems selection, import-progress review, exception review, readiness, and persisted draft readback. All ten receipts passed; aggregate SHA-256 a3ed5ab5d3187906e347faceb05dc09f7bf03e1fef7abaf4419eb78d0f5de2a8. Evidence: docs/quality/commercial-onboarding-qualification-20261215-current/aggregate.json. No All County data or external provider mutation was used."
+    },
+    {
+      "id": "commercial-onboarding-10-tenants-exact-successor-20261215-ceefa1fe",
+      "candidate": "ceefa1fed586f995ea518180c57b220ebdca6cb8",
+      "result": "PASS_10_OF_10_AUTHENTICATED_BROWSER_ONBOARDINGS_NO_RELEASE_CREDIT",
+      "details": "Ten separate disposable synthetic Compose tenants completed the rendered authenticated onboarding workflow, including company setup, systems selection, import-progress review, exception review, readiness, and persisted draft readback. All ten receipts passed and owned test environments were cleaned up. Aggregate SHA-256 5e65d266a451c51c37fffa086216df928b108d2b0cfe72e5950d517818a63bd2. Evidence: docs/quality/commercial-onboarding-qualification-20261215-ceefa1fe/aggregate.json. No All County data or external provider mutation was used. Laptop Reviewer exact-SHA release credit remains open."
+    },
+    {
+      "id": "golden-workflow-exact-successor-failure-20261215-ceefa1fe",
+      "candidate": "ceefa1fed586f995ea518180c57b220ebdca6cb8",
+      "result": "FAIL_SCENARIO_009_RENDERED_INVENTORY_FIXTURE_LOCATION_BINDING",
+      "details": "Fresh exact-SHA composite campaign stopped fail-closed at gw001-009 after scenarios gw001-001 through gw001-008 passed. The browser qualification harness selected the first inventory location instead of the scenario receipt's fixture location; cumulative stock consumption caused the expected 3/3 rendered allocation assertion to time out. No production or external mutation occurred. Failure artifacts remain at /tmp/golden-workflow-100-ceefa1fe and were not counted as acceptance credit."
+    },
+    {
+      "id": "golden-workflow-fixture-location-correction-20261215-87c24a9b",
+      "candidate": "87c24a9ba0645330ca699916f3e417633621e3a8",
+      "result": "CORRECTED_HARNESS_REQUIRES_FULL_REQUALIFICATION",
+      "details": "Rendered CSR/dispatch qualification now binds the inventory location selection to receipt.inventory_fixture.location_id and fails closed if that exact option is unavailable. Node syntax validation passed. Full 100-scenario exact-SHA requalification is required before any Golden gate credit."
+    },
+    {
+      "id": "golden-workflow-booking-window-failure-20261215-87c24a9b",
+      "candidate": "87c24a9ba0645330ca699916f3e417633621e3a8",
+      "result": "FAIL_RENDERED_BOOKING_WINDOW_CROSSED_BRANCH_DAY",
+      "details": "Fresh exact-SHA campaign stopped at gw001-001 because the relative UTC-based browser fixture landed across the branch local calendar boundary. The rendered application correctly rejected the interval with a plain-language validation message. No production or external mutation occurred. Failure artifacts remain at /tmp/golden-workflow-100-87c24a9b."
+    },
+    {
+      "id": "golden-workflow-booking-window-correction-20261215-e51bc941",
+      "candidate": "e51bc9416f78f68bcd3e54136e5e497ecd7911a9",
+      "result": "CORRECTED_HARNESS_REQUIRES_FULL_REQUALIFICATION",
+      "details": "Rendered booking qualification now uses a deterministic next-day 10:00–11:00 America/New_York local window, avoiding an accidental branch-day boundary while preserving the application validation. Node syntax and diff checks passed. Full 100-scenario exact-SHA requalification is required."
+    },
+    {
+      "id": "golden-workflow-001-exact-rendered-20261216-06fc65c6",
+      "candidate": "06fc65c66d12605c7d9938e0ac3ea2b6f6403ea0",
+      "result": "PASS_100_OF_100_RENDERED_NO_ACCOUNTING_CREDIT",
+      "details": "The exact current successor completed 100/100 materially distinct authenticated rendered customer-to-job workflows, with 100/100 rendered_ui_verified receipts and exact serving-SHA binding. Protected auth/authz, tenant isolation, fresh-session readback, lifecycle, runtime least privilege/forced RLS, backup/isolated restore and application integration also passed in the same disposable run. Aggregate qualification receipt: docs/quality/golden-workflow-campaign-20261216-06fc65c6/golden-workflow-qualification.json; file SHA-256 d07f919b34c71f4b3200e66c6da4fd4591ef01f6fdf2b76bb88f962f5c6b9210; scenario manifest SHA-256 dd2f42cb15394ad660c3662d20d057db6b5173c87652fbefeb6cb55149cb4496. All scenarios record golden_api_status=NOT_RUN, so no Golden #001/#002 accounting credit is claimed."
+    },
+    {
+      "id": "golden-workflow-002-source-posting-exact-20261216-06fc65c6",
+      "candidate": "06fc65c66d12605c7d9938e0ac3ea2b6f6403ea0",
+      "result": "PASS_100_OF_100_SOURCE_POSTING_NO_FULL_GATE_CREDIT",
+      "details": "The existing governed non-composite Golden accounting path completed 100/100 authenticated browser technician/revenue workflows and 100/100 post-browser source-accounting reconciliations against the exact current SHA. Every Golden API receipt and accounting_source_posting receipt is PASS; every recorded source-posting unexplained variance is 0.00; required invoice, payment, material and applicable labor/commission receipt identities are present. Aggregate qualification receipt: docs/quality/golden-workflow-campaign-20261216-06fc65c6-accounting/golden-workflow-qualification.json; file SHA-256 e6024727b3f2c6f4df82696c1915e45c59ebe37126b5c8b4f70ada2e1bcb9ae6; manifest SHA-256 9f43bf8acd2f612db83fb79fb8fef45cdc7cb1649a0ae24deff3fbfe16a21fe1. This receipt uses the existing API setup path for customer/job prerequisites and is therefore not substituted for the separate 100/100 full rendered customer-call campaign; final Golden #001/#002 gate credit remains open until those exact transaction identities are joined."
+    },
+    {
+      "id": "commercial-onboarding-exact-20261216-06fc65c6",
+      "candidate": "06fc65c66d12605c7d9938e0ac3ea2b6f6403ea0",
+      "result": "PASS_10_OF_10_RENDERED_SYNTHETIC_TENANTS_NO_RELEASE_CREDIT",
+      "details": "Ten separate disposable synthetic tenants completed the authenticated rendered commercial onboarding workflow, including company setup, systems selection, import-progress review, exception review, readiness and persisted draft readback. Aggregate: docs/quality/commercial-onboarding-qualification-20261216-06fc65c6/aggregate.json; SHA-256 5df1cb68197a2a0ef5da7f15f86e4a501d991d6c8e6b5b83bd1c5786ed6f90ce. All ten passed and each tenant was cleaned up. No All County data or external provider mutation was used."
+    },
+    {
+      "id": "browser-launch-infrastructure-exact-20261216-06fc65c6",
+      "candidate": "06fc65c66d12605c7d9938e0ac3ea2b6f6403ea0",
+      "result": "PASS_100_SEQUENTIAL_4_CONCURRENT",
+      "details": "Current exact-candidate browser launch rerun passed 100 sequential and 4 concurrent disposable pinned Chromium sessions, 104 unique loopback ports, zero collisions, mock keychain/basic password-store isolation, no personal profile/cookies, redacted diagnostics and cleanup. Evidence: docs/quality/browser-launch-qualification-20261216-06fc65c6.json; source output SHA-256 0f202417e2ccac9785650cbac793934e96c335c4b630bd758cf25ac0d65b0ee8."
+    },
+    {
+      "id": "golden-workflow-001-002-composite-accounting-20261216-6b0b8b47",
+      "candidate": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+      "result": "PASS_100_OF_100_RENDERED_AND_ACCOUNTING",
+      "details": "Exact current candidate completed 100/100 materially distinct authenticated rendered customer-to-job workflows and 100/100 corresponding same-transaction accounting reconciliations. Aggregate status PASS; 100 rendered_ui_verified receipts; 100 golden_api_status=PASS receipts; 100 post-browser accounting PASS logs; zero recorded source-posting variance. Durable aggregate: docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/golden-workflow-qualification.json; SHA-256 7e6eb2e511dd6608000832f9d85f754be6f02b4171761562f17f05a8d310de90. Independent exact-SHA review, 30-day simulation, payroll, intelligence, desktop/mobile and enterprise coverage remain open."
+    },
+    {
+      "id": "browser-launch-infrastructure-exact-20261216-6b0b8b47",
+      "candidate": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+      "result": "PASS_100_SEQUENTIAL_4_CONCURRENT",
+      "details": "Exact current candidate browser-launch rerun passed 100 sequential and 4 concurrent disposable Chromium sessions, 104 unique loopback debugging ports, mock-keychain/basic-password-store isolation and cleanup. Evidence: docs/quality/browser-launch-qualification-20261216-6b0b8b47.json; SHA-256 a40baae243402c33555948404b207c7695f03d81a698e214f1bff860558be805."
+    },
+    {
+      "id": "commercial-onboarding-10-tenants-exact-20261216-6b0b8b47",
+      "candidate": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+      "result": "PASS_10_OF_10_RENDERED_SYNTHETIC_TENANTS",
+      "details": "Exact current candidate completed 10/10 authenticated rendered commercial onboarding workflows in separate synthetic tenants. Aggregate status PASS, 10 passed, 0 failed; each tenant was cleaned up. Aggregate: docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/aggregate.json; SHA-256 81cba84ca76f91d4565731b6ca1d077d6bde3cb3edb10e3bb18a3fb89911206d. Independent exact-SHA release review remains open."
     }
   ],
   "next_actions": [
-    "NEXT INCOMPLETE MATRIX AFTER BROWSER INFRASTRUCTURE: execute the composite exact-SHA Golden Workflow #001 campaign against 1ef03f613611a5b660045e76d5e69436238ad19e; do not reuse a612c3e2, 28a2503f, or a867a0a4 receipts as current-candidate credit",
-    "For each of 100 materially distinct scenarios, capture rendered authenticated evidence for customer call/intake, customer or historical retrieval, service-location persistence, booking, draft-job creation, activation, dispatch-board assignment/readback, technician itinerary/job readback, clock-on, LIA context, material issue, completion, estimate/invoice/payment, and profitability readback",
-    "Bind every scenario receipt and screenshot/artifact manifest to serving SHA 1ef03f613611a5b660045e76d5e69436238ad19e, tenant, role/session, scenario dimensions, durable record identifiers, and fresh-session readback; fail closed on any API-only mutation, stale SHA, duplicate scenario, missing screenshot hash, or missing readback",
-    "Close the governing Golden API/accounting contract for the same 100 operational records: durable source-event identities, admitted job-profitability evidence, commission evidence, source-posting receipts, balanced accounting readback, and unexplained variance for every scenario; only then credit Golden #001 and begin Golden #002",
-    "Rendered Golden Workflow #001 is complete 100/100 against exact successor 28a2503f69257c469a1f2a5c9b8c3778f2394d24; do not credit the operational or accounting gates until the declared Golden API/accounting contract is resolved",
-    "Database-backed accounting persistence suites now pass in the supported disposable Compose network; preserve the evidence and do not credit Golden accounting until source-posting receipts exist",
-    "Resolve the declared Golden API GAP contract and independently establish accounting evidence before crediting Golden #001 or #002; preserve the 100/100 rendered campaign as separate no-credit evidence",
-    "Run accounting reconciliation immediately against the 100 rendered operational receipts once the governing accounting contract is available",
-    "Preserve the 100/100 rendered campaign as no-credit evidence while resolving the Golden API/accounting contract, then run accounting reconciliation against the same 100 operational receipts",
-    "Complete authenticated intelligence and ten-company onboarding browser evidence",
-    "Run protected runtime smoke through the corrected frontend network path against a disposable runtime",
-    "Run independent exact-SHA review against the final immutable successor"
+    "Provide Laptop Reviewer the immutable exact-SHA packet for 6b0b8b479e2bba855607a5a1d458fb91479d0ab9, including the 100/100 composite campaign, browser-launch evidence, artifact digests and protected disposable-runtime receipts",
+    "Run the 30-business-day integrated simulation with daily financial reconciliation; do not infer daily or payroll-cycle credit from the 100-scenario campaign",
+    "Complete and independently verify 6 payroll cycles, including native calculation, approval, check/pay-statement preparation, accounting close and historical reconciliation",
+    "Execute authenticated Beacon/Luminary/LIA commercial demonstrations against authoritative synthetic records and bind findings, drill-downs and actions to evidence",
+    "Requalify the 10-company commercial onboarding campaign against exact SHA 6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+    "Complete desktop/mobile and exhaustive enterprise browser qualification against the exact integrated SHA",
+    "Resolve protected-smoke network qualification and obtain independent exact-SHA release review before any deployment or production mutation"
   ],
   "safeguards": {
     "production_deployment": false,

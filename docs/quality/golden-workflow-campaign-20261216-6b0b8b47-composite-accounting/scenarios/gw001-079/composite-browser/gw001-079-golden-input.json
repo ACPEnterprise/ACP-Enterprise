@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-079",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_full",
+    "customer_type": "builder",
+    "device": "iphone",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "margin_warning",
+    "payment": "partial_then_cash",
+    "pricing": "good_better_best",
+    "profitability": "high_margin",
+    "schedule": "after_hours",
+    "service_category": "sump_pump",
+    "technician": "tech_d"
+  },
+  "technician_display_name": "Integration Technician 2162cf3d97",
+  "scenario_ids": {
+    "customer_id": "70070add-6829-487c-8aaf-e21d407d10e7",
+    "job_id": "73961b9c-2867-41f9-a8fc-4bea707b4891",
+    "appointment_number": "APT-000159",
+    "job_number": "JOB-000159"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-079",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_full",
+      "customer_type": "builder",
+      "device": "iphone",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "margin_warning",
+      "payment": "partial_then_cash",
+      "pricing": "good_better_best",
+      "profitability": "high_margin",
+      "schedule": "after_hours",
+      "service_category": "sump_pump",
+      "technician": "tech_d"
+    },
+    "scenario_ids": {
+      "customer_id": "70070add-6829-487c-8aaf-e21d407d10e7",
+      "job_id": "73961b9c-2867-41f9-a8fc-4bea707b4891",
+      "appointment_number": "APT-000159",
+      "job_number": "JOB-000159"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "a78e10635119b655a7d1333aa4fc5532b5f78a59a6afb5450143ad46b5482a92",
+    "customer_name": "Browser Qualification mxpkugup",
+    "problem": "Browser-created service request mxpkugup"
+  }
+}

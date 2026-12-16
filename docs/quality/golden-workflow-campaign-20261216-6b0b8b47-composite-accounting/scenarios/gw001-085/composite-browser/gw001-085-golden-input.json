@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-085",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_full",
+    "customer_type": "residential",
+    "device": "desktop",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "estimate_guidance",
+    "payment": "refund",
+    "pricing": "flat_rate",
+    "profitability": "high_margin",
+    "schedule": "same_day",
+    "service_category": "fixture_install",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician 53f92dd745",
+  "scenario_ids": {
+    "customer_id": "84508873-d3df-40f8-bb47-2090a538bab9",
+    "job_id": "20b0c6c0-f2aa-4b6e-8508-711ae14622d8",
+    "appointment_number": "APT-000171",
+    "job_number": "JOB-000171"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-085",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_full",
+      "customer_type": "residential",
+      "device": "desktop",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "estimate_guidance",
+      "payment": "refund",
+      "pricing": "flat_rate",
+      "profitability": "high_margin",
+      "schedule": "same_day",
+      "service_category": "fixture_install",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "84508873-d3df-40f8-bb47-2090a538bab9",
+      "job_id": "20b0c6c0-f2aa-4b6e-8508-711ae14622d8",
+      "appointment_number": "APT-000171",
+      "job_number": "JOB-000171"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "4e1087f85198116f3cb745c1031ac0a43c7f3762e9453a449ab8f09f51d60730",
+    "customer_name": "Browser Qualification mxpkzlsd",
+    "problem": "Browser-created service request mxpkzlsd"
+  }
+}

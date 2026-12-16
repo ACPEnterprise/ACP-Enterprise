@@ -1,0 +1,25 @@
+{
+  "api_setup_only": false,
+  "application_api_receipt": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-018/application-api-receipt.json",
+  "application_api_receipt_sha256": "1303caaad1856ee362897dcd3807efa39c65aad455fed72d0a68a93dd142d206",
+  "candidate_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "created_at": "2026-12-16T02:55:29.254895+00:00",
+  "csr_dispatch_rendered": true,
+  "description": "Synthetic rendered customer-to-job workflow: compensation=salary_nonexempt, customer_decision=approve_change_order, customer_type=commercial, device=tablet, inventory=purchase_required, labor=extended, lia_interaction=inventory_warning, payment=sandbox_card, pricing=time_material, profitability=low_margin, schedule=next_day, service_category=repiping, technician=tech_a",
+  "golden_api_status": "PASS",
+  "manifest_id": "gw001-018",
+  "materiality_id": "f426fb407c89fe659c4225d3",
+  "receipt_type": "scenario",
+  "rendered_browser_receipt": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-018/composite-browser/composite-browser-receipt.json",
+  "rendered_browser_receipt_sha256": "57ad3fab8ef464bf28c62fe9df51ac82ffc6eb1e9f5f4c3dfc3c65001f2d3682",
+  "rendered_mutation_order": [
+    "customer_and_location",
+    "booking_and_draft_job",
+    "dispatch_assignment",
+    "technician_job_flow",
+    "invoice_and_payment"
+  ],
+  "rendered_ui_verified": true,
+  "schema": "twelvehats.golden-workflow-qualification/v1",
+  "status": "PASS"
+}

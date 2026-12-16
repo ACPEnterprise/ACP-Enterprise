@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-097",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_full",
+    "customer_type": "commercial",
+    "device": "desktop",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "estimate_guidance",
+    "payment": "check",
+    "pricing": "flat_rate",
+    "profitability": "high_margin",
+    "schedule": "same_day",
+    "service_category": "slab_leak",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician 91e12b582b",
+  "scenario_ids": {
+    "customer_id": "a6b20bd0-5ce1-495e-bd5c-38fe28436faf",
+    "job_id": "76e8268c-ffb7-4f5e-9e8b-7604579a5870",
+    "appointment_number": "APT-000195",
+    "job_number": "JOB-000195"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-097",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_full",
+      "customer_type": "commercial",
+      "device": "desktop",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "estimate_guidance",
+      "payment": "check",
+      "pricing": "flat_rate",
+      "profitability": "high_margin",
+      "schedule": "same_day",
+      "service_category": "slab_leak",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "a6b20bd0-5ce1-495e-bd5c-38fe28436faf",
+      "job_id": "76e8268c-ffb7-4f5e-9e8b-7604579a5870",
+      "appointment_number": "APT-000195",
+      "job_number": "JOB-000195"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "e46369544ca0a26c1519a6df2b558fb06ef3bcf962066c3e49153ea0698a9cd9",
+    "customer_name": "Browser Qualification mxpla2ws",
+    "problem": "Browser-created service request mxpla2ws"
+  }
+}

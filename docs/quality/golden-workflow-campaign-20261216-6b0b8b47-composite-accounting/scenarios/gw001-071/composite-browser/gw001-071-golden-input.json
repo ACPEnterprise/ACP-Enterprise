@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-071",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_option",
+    "customer_type": "builder",
+    "device": "iphone",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "margin_warning",
+    "payment": "cash",
+    "pricing": "good_better_best",
+    "profitability": "target_margin",
+    "schedule": "after_hours",
+    "service_category": "drain_cleaning",
+    "technician": "tech_d"
+  },
+  "technician_display_name": "Integration Technician 2db9c8805c",
+  "scenario_ids": {
+    "customer_id": "ce1cf1db-dfce-4436-9385-b2f1b221fdd5",
+    "job_id": "97853160-1d20-4ab7-b112-2e1bd749e3a6",
+    "appointment_number": "APT-000143",
+    "job_number": "JOB-000143"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-071",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_option",
+      "customer_type": "builder",
+      "device": "iphone",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "margin_warning",
+      "payment": "cash",
+      "pricing": "good_better_best",
+      "profitability": "target_margin",
+      "schedule": "after_hours",
+      "service_category": "drain_cleaning",
+      "technician": "tech_d"
+    },
+    "scenario_ids": {
+      "customer_id": "ce1cf1db-dfce-4436-9385-b2f1b221fdd5",
+      "job_id": "97853160-1d20-4ab7-b112-2e1bd749e3a6",
+      "appointment_number": "APT-000143",
+      "job_number": "JOB-000143"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "28b5bc978a15567339a8bda87c72a022f8e6572816dea3f65bfb83fd1399557c",
+    "customer_name": "Browser Qualification mxpknlp4",
+    "problem": "Browser-created service request mxpknlp4"
+  }
+}

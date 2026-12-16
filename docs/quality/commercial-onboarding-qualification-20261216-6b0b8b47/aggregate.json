@@ -1,0 +1,83 @@
+{
+  "schema": "twelvehats.synthetic-commercial-onboarding-campaign.v1",
+  "contract": "commercial-onboarding-ten-company/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "required": 10,
+  "executed": 10,
+  "passed": 10,
+  "failed": 0,
+  "synthetic_only": true,
+  "receipts": [
+    {
+      "path": "docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/onboarding-01.json",
+      "sha256": "55ace5944ae2f69cd2e72f5904f3fff5b97e484b7c2c0e268a37b227aba11635",
+      "status": "PASS",
+      "company_id": "8c8012c2-4efa-4d14-85d0-98013e0e98da",
+      "scenario_id": "onboarding-01"
+    },
+    {
+      "path": "docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/onboarding-02.json",
+      "sha256": "bea4c99004bb679b4cce8ed7c9a089bba922667f64902c0bed494f412e0e1a4f",
+      "status": "PASS",
+      "company_id": "5dc43bae-3f97-43dc-9bdf-8d13354a980b",
+      "scenario_id": "onboarding-02"
+    },
+    {
+      "path": "docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/onboarding-03.json",
+      "sha256": "cd5c4c4932f19c626454a0b7075ac8decc1db74d2d6242571dd47b61333bc54f",
+      "status": "PASS",
+      "company_id": "5d9a9fe8-b96d-47f4-8732-2fb7724db8ba",
+      "scenario_id": "onboarding-03"
+    },
+    {
+      "path": "docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/onboarding-04.json",
+      "sha256": "33a2954bf30a6c4c12ebc092f16f1547f75fcbdfc7480111a9650a996dd82d09",
+      "status": "PASS",
+      "company_id": "560f10e8-325e-43d4-ae82-04b3a58bbc5b",
+      "scenario_id": "onboarding-04"
+    },
+    {
+      "path": "docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/onboarding-05.json",
+      "sha256": "3bda0cdbcdcadf81b79e119d7193e9ab55ab5e5aade7a3497c184942bf2466ac",
+      "status": "PASS",
+      "company_id": "6b13df31-0e4e-405e-abbb-770faaaaa1c3",
+      "scenario_id": "onboarding-05"
+    },
+    {
+      "path": "docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/onboarding-06.json",
+      "sha256": "450181ab88dc3c17e2446f0716593a38a6db80316f7ffe79bf7378e0a1f414b5",
+      "status": "PASS",
+      "company_id": "b558f284-aba8-4e7a-8bce-e356f786a716",
+      "scenario_id": "onboarding-06"
+    },
+    {
+      "path": "docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/onboarding-07.json",
+      "sha256": "f97801fea9e134bbab45e94c98991ba3ac14e0c9687f9d02e2487bb3f9cfc972",
+      "status": "PASS",
+      "company_id": "634c1e69-4834-4127-98cd-2fa6440feb88",
+      "scenario_id": "onboarding-07"
+    },
+    {
+      "path": "docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/onboarding-08.json",
+      "sha256": "4f3c73dc8530f894f09d3eaeda52230aa9e288b63cbb1a326e0be646ea7cec30",
+      "status": "PASS",
+      "company_id": "61be7773-5b5f-4ef7-936b-5e6d1727bf19",
+      "scenario_id": "onboarding-08"
+    },
+    {
+      "path": "docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/onboarding-09.json",
+      "sha256": "d7ddee2667c1debf1b4f574deb316939d61803ca4674b134278f463c2d6e6b67",
+      "status": "PASS",
+      "company_id": "306e6d62-37b0-46c5-8fab-698aed6442d5",
+      "scenario_id": "onboarding-09"
+    },
+    {
+      "path": "docs/quality/commercial-onboarding-qualification-20261216-6b0b8b47/onboarding-10.json",
+      "sha256": "a905977e9de40b51ecb0a74398de3905b68c1fc5e918fbc06cd8de9f74ef0f25",
+      "status": "PASS",
+      "company_id": "d10b9e03-e1c1-45d1-b464-7542efa5252f",
+      "scenario_id": "onboarding-10"
+    }
+  ],
+  "status": "PASS"
+}

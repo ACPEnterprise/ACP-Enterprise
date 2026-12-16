@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-088",
+  "scenario_dimensions": {
+    "compensation": "commission_only",
+    "customer_decision": "approve_full",
+    "customer_type": "residential",
+    "device": "technician_android",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "followup_guidance",
+    "payment": "sandbox_card",
+    "pricing": "authorized_discount",
+    "profitability": "high_margin",
+    "schedule": "multi_visit",
+    "service_category": "repiping",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician 5a7972645a",
+  "scenario_ids": {
+    "customer_id": "1bbea8e1-3889-42e4-ba17-469cb6f4555c",
+    "job_id": "1c434b1b-1a2c-4b9e-8933-d7143e31602f",
+    "appointment_number": "APT-000177",
+    "job_number": "JOB-000177"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-088",
+    "scenario_dimensions": {
+      "compensation": "commission_only",
+      "customer_decision": "approve_full",
+      "customer_type": "residential",
+      "device": "technician_android",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "followup_guidance",
+      "payment": "sandbox_card",
+      "pricing": "authorized_discount",
+      "profitability": "high_margin",
+      "schedule": "multi_visit",
+      "service_category": "repiping",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "1bbea8e1-3889-42e4-ba17-469cb6f4555c",
+      "job_id": "1c434b1b-1a2c-4b9e-8933-d7143e31602f",
+      "appointment_number": "APT-000177",
+      "job_number": "JOB-000177"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "9b09cea29644ed22d388b7b0e0d6105357f6584ba3836b3c5cf6a20afa3ce628",
+    "customer_name": "Browser Qualification mxpl27bz",
+    "problem": "Browser-created service request mxpl27bz"
+  }
+}

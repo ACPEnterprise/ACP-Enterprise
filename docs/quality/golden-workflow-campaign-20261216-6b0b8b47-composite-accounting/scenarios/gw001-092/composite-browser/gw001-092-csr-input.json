@@ -1,0 +1,42 @@
+{
+  "appointment_id": "9fb74891-212f-5255-ae26-9da91d2f29dd",
+  "branch_id": "5389f219-4d86-4a27-9d3e-598e255625f7",
+  "company_id": "bb66a990-2374-4545-bed0-2038bb539e00",
+  "contract": "twelvehats.application-integration-acceptance/v1",
+  "customer_id": "5e3b4c6f-c306-4326-93da-5e2a01a33ef5",
+  "employee_id": "29fe3fdf-4e24-4cf1-9cc6-e866eadb5432",
+  "inventory_fixture": {
+    "adjustment_id": "c4a0f656-a642-48d8-bf26-e5d95e508212",
+    "item_code": "GOLDEN-MATERIAL",
+    "item_id": "f6a4eabe-06fa-403b-ad1e-ed08a362cda3",
+    "location_id": "58a3efe0-01ae-4029-b05c-6e229d0c236a"
+  },
+  "job_id": "3b991976-2cf7-407f-b2c8-dc7b5e47bad1",
+  "location_id": "a6bf70d5-5829-4d59-af9a-7955d3dad3e7",
+  "price_book_fixture": {
+    "category_id": "8172ef1c-6bd5-42c3-b8fd-1dd1eb4b3d11",
+    "service_item_id": "65e81099-e421-4fc7-ba20-48ecff9364b4",
+    "snapshot_id": "8d65240d-754f-416e-8558-5f3f13d11770",
+    "tax_classification_id": "e4682050-1c35-4697-bf6f-f0210f9d687f",
+    "version_id": "8e9896f7-4485-46fc-bc16-bdbaa8a59325"
+  },
+  "scenario_dimensions": {
+    "compensation": "commission_only",
+    "customer_decision": "approve_option",
+    "customer_type": "commercial",
+    "device": "technician_android",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "followup_guidance",
+    "payment": "check",
+    "pricing": "authorized_discount",
+    "profitability": "target_margin",
+    "schedule": "multi_visit",
+    "service_category": "water_heater",
+    "technician": "tech_e"
+  },
+  "scenario_id": "gw001-092",
+  "technician_display_name": "Integration Technician 6b9d9d946f",
+  "technician_email": "acceptance-tech-6b9d9d946f@example.test",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9"
+}

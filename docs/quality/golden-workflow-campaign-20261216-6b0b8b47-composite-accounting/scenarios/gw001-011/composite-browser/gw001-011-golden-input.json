@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-011",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_option",
+    "customer_type": "commercial",
+    "device": "iphone",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "margin_warning",
+    "payment": "cash",
+    "pricing": "good_better_best",
+    "profitability": "target_margin",
+    "schedule": "after_hours",
+    "service_category": "drain_cleaning",
+    "technician": "tech_a"
+  },
+  "technician_display_name": "Integration Technician f585115d57",
+  "scenario_ids": {
+    "customer_id": "fa60e73f-04d5-4672-bab2-5f3d629ef6bb",
+    "job_id": "7744bdb6-67a1-4e8d-ad22-e3b65ed4c5a7",
+    "appointment_number": "APT-000023",
+    "job_number": "JOB-000023"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-011",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_option",
+      "customer_type": "commercial",
+      "device": "iphone",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "margin_warning",
+      "payment": "cash",
+      "pricing": "good_better_best",
+      "profitability": "target_margin",
+      "schedule": "after_hours",
+      "service_category": "drain_cleaning",
+      "technician": "tech_a"
+    },
+    "scenario_ids": {
+      "customer_id": "fa60e73f-04d5-4672-bab2-5f3d629ef6bb",
+      "job_id": "7744bdb6-67a1-4e8d-ad22-e3b65ed4c5a7",
+      "appointment_number": "APT-000023",
+      "job_number": "JOB-000023"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "0f668e37f47a90acf0ba7eb7e2eace90416bf7b78b9488a6549ff3471581b744",
+    "customer_name": "Browser Qualification mxpj9csc",
+    "problem": "Browser-created service request mxpj9csc"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-005",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_option",
+    "customer_type": "residential",
+    "device": "desktop",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "estimate_guidance",
+    "payment": "refund",
+    "pricing": "flat_rate",
+    "profitability": "target_margin",
+    "schedule": "same_day",
+    "service_category": "fixture_install",
+    "technician": "tech_a"
+  },
+  "technician_display_name": "Integration Technician c4f90f5e74",
+  "scenario_ids": {
+    "customer_id": "e940c4c5-3624-4c69-9d06-a846630c9e4e",
+    "job_id": "95dc63b5-e252-4567-b2eb-a4fed0f794b0",
+    "appointment_number": "APT-000011",
+    "job_number": "JOB-000011"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-005",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_option",
+      "customer_type": "residential",
+      "device": "desktop",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "estimate_guidance",
+      "payment": "refund",
+      "pricing": "flat_rate",
+      "profitability": "target_margin",
+      "schedule": "same_day",
+      "service_category": "fixture_install",
+      "technician": "tech_a"
+    },
+    "scenario_ids": {
+      "customer_id": "e940c4c5-3624-4c69-9d06-a846630c9e4e",
+      "job_id": "95dc63b5-e252-4567-b2eb-a4fed0f794b0",
+      "appointment_number": "APT-000011",
+      "job_number": "JOB-000011"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "e8b909c3493ab548702b8ac5f582e78d0c204d55146d5500081217cada4ce29d",
+    "customer_name": "Browser Qualification mxpj4k0o",
+    "problem": "Browser-created service request mxpj4k0o"
+  }
+}

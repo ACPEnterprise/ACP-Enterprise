@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-077",
+  "scenario_dimensions": {
+    "compensation": "hourly",
+    "customer_decision": "approve_option",
+    "customer_type": "builder",
+    "device": "desktop",
+    "inventory": "partial_stock",
+    "labor": "standard",
+    "lia_interaction": "estimate_guidance",
+    "payment": "check",
+    "pricing": "flat_rate",
+    "profitability": "target_margin",
+    "schedule": "same_day",
+    "service_category": "slab_leak",
+    "technician": "tech_d"
+  },
+  "technician_display_name": "Integration Technician 195f5fd603",
+  "scenario_ids": {
+    "customer_id": "b510680f-ec9e-4359-ac1b-ef9a7e6913c3",
+    "job_id": "76eb27e8-93a5-4ad1-b813-5bad726e4b90",
+    "appointment_number": "APT-000155",
+    "job_number": "JOB-000155"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-077",
+    "scenario_dimensions": {
+      "compensation": "hourly",
+      "customer_decision": "approve_option",
+      "customer_type": "builder",
+      "device": "desktop",
+      "inventory": "partial_stock",
+      "labor": "standard",
+      "lia_interaction": "estimate_guidance",
+      "payment": "check",
+      "pricing": "flat_rate",
+      "profitability": "target_margin",
+      "schedule": "same_day",
+      "service_category": "slab_leak",
+      "technician": "tech_d"
+    },
+    "scenario_ids": {
+      "customer_id": "b510680f-ec9e-4359-ac1b-ef9a7e6913c3",
+      "job_id": "76eb27e8-93a5-4ad1-b813-5bad726e4b90",
+      "appointment_number": "APT-000155",
+      "job_number": "JOB-000155"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "00908b52ca6e217efd74f13492443b27bdbe38d54219af6f861e5e4d7165a57f",
+    "customer_name": "Browser Qualification mxpksrt2",
+    "problem": "Browser-created service request mxpksrt2"
+  }
+}

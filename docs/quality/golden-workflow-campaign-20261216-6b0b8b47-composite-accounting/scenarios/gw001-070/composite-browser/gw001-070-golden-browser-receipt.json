@@ -1,0 +1,222 @@
+{
+  "schema": "twelvehats.golden-workflow.browser.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "authenticated": true,
+  "synthetic_only": true,
+  "fixture": "SYNTHETIC_GOLDEN_WORKFLOW",
+  "all_county_operational_acceptance": false,
+  "scenario_id": "gw001-070",
+  "scenario_ids": {
+    "customer_id": "8e04308a-e1fd-4094-bd00-6ec998529fe4",
+    "job_id": "e278badb-f4b1-4bd0-83fc-f42d220e7856",
+    "appointment_number": "APT-000141",
+    "job_number": "JOB-000141"
+  },
+  "initial_rendered_controls": {
+    "clockStart": true,
+    "clockStop": false,
+    "materialCard": true,
+    "materialIssue": true,
+    "completion": false
+  },
+  "expected_material_quantity": 2,
+  "browser": "Chromium-compatible browser",
+  "results": {
+    "technician_job_route": "PASS",
+    "job_clock_on_off": "PASS",
+    "lia_job_context": "PASS",
+    "profitability_readback": "PASS",
+    "material_issue_control": "PASS",
+    "completion_control": "PASS",
+    "invoice_creation_issue_payment": "PASS"
+  },
+  "owner_session_restored": true,
+  "invoice_id": "1ea7740e-fa4f-438e-b8ea-44e9d64544f2",
+  "payment_id": "a12ecc6c-c4b6-4754-8a51-c7670d92780e",
+  "inventory_issue_id": "07b87753-4927-4ffa-a492-e9db507ddc30",
+  "job_labor_interval_id": "a95bbb5d-4e25-4dee-9b70-22984ac7ca4f",
+  "job_labor_stop_event_id": "cbee4908-dc3b-40f6-974c-bedee534def8",
+  "job_clock_responses": [
+    {
+      "status": 200,
+      "action": null,
+      "event_id": null,
+      "completed_interval": null
+    },
+    {
+      "status": 200,
+      "action": null,
+      "event_id": null,
+      "completed_interval": null
+    },
+    {
+      "status": 200,
+      "action": "start",
+      "event_id": "0a8b9309-4c7c-48ea-80e4-1363bad2627b",
+      "completed_interval": null
+    },
+    {
+      "status": 200,
+      "action": null,
+      "event_id": "0a8b9309-4c7c-48ea-80e4-1363bad2627b",
+      "completed_interval": null
+    },
+    {
+      "status": 200,
+      "action": "stop",
+      "event_id": "cbee4908-dc3b-40f6-974c-bedee534def8",
+      "completed_interval": {
+        "interval_id": "a95bbb5d-4e25-4dee-9b70-22984ac7ca4f",
+        "revision_id": "fab9d5a4-ecf9-428e-bfa7-b3e9b9b670f3",
+        "revision_number": 1,
+        "employee_id": "353e1090-83f8-46f1-a416-23d20a89a7d5",
+        "job_id": "e278badb-f4b1-4bd0-83fc-f42d220e7856",
+        "appointment_id": "5c89bcb2-a4e3-5903-95d6-d4dfc50e3d3e",
+        "start_at": "2026-12-16T03:29:04.256783Z",
+        "stop_at": "2026-12-16T03:29:05.801680Z",
+        "duration_seconds": 1,
+        "source": "employee_clock",
+        "correction_state": "original",
+        "supersedes_revision_id": null,
+        "audit_lineage": [
+          "fab9d5a4-ecf9-428e-bfa7-b3e9b9b670f3"
+        ],
+        "source_event_ids": [
+          "0a8b9309-4c7c-48ea-80e4-1363bad2627b",
+          "cbee4908-dc3b-40f6-974c-bedee534def8"
+        ],
+        "validity": "valid",
+        "confidence": "authoritative",
+        "evidence_digest": "6c13820d46b78ed77c7e1c9791d0ceb53273a5d14e09e69d05b07f5963a129e2",
+        "correction_reason": null,
+        "corrected_by_user_id": null
+      }
+    },
+    {
+      "status": 200,
+      "action": null,
+      "event_id": null,
+      "completed_interval": null
+    },
+    {
+      "status": 200,
+      "action": null,
+      "event_id": null,
+      "completed_interval": null
+    },
+    {
+      "status": 200,
+      "action": null,
+      "event_id": null,
+      "completed_interval": null
+    },
+    {
+      "status": 200,
+      "action": null,
+      "event_id": null,
+      "completed_interval": null
+    },
+    {
+      "status": 200,
+      "action": null,
+      "event_id": null,
+      "completed_interval": null
+    },
+    {
+      "status": 200,
+      "action": null,
+      "event_id": null,
+      "completed_interval": null
+    },
+    {
+      "status": 200,
+      "action": null,
+      "event_id": null,
+      "completed_interval": null
+    },
+    {
+      "status": 200,
+      "action": null,
+      "event_id": null,
+      "completed_interval": null
+    },
+    {
+      "status": 200,
+      "action": null,
+      "event_id": null,
+      "completed_interval": null
+    }
+  ],
+  "network_failures": [
+    {
+      "request_id": "15344.128",
+      "method": "POST",
+      "url": "http://127.0.0.1:62673/api/v1/auth/logout",
+      "error_text": "net::ERR_BLOCKED_BY_CLIENT.Inspector",
+      "canceled": false,
+      "blocked_reason": "inspector",
+      "type": "XHR"
+    },
+    {
+      "request_id": "15344.145",
+      "method": "GET",
+      "url": "http://127.0.0.1:62673/icons/icon-192.png",
+      "error_text": "net::ERR_ABORTED",
+      "canceled": true,
+      "blocked_reason": null,
+      "type": "Other"
+    }
+  ],
+  "screenshots": [
+    {
+      "name": "technician-job-initial",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-070/composite-browser/gw001-070-golden-browser-receipt.json.artifacts/technician-job-initial.png",
+      "sha256": "c6af86bf10c451dbd6b4ca751e101284bb94e323236c81995297ecbf11fbd1d3",
+      "bytes": 995822
+    },
+    {
+      "name": "technician-job-material-issued",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-070/composite-browser/gw001-070-golden-browser-receipt.json.artifacts/technician-job-material-issued.png",
+      "sha256": "aeb6ea75ae2de5d9bb661b335b76208cbbafc2879dd8960e2e66c39a840559a6",
+      "bytes": 996785
+    },
+    {
+      "name": "technician-job-clocked-on",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-070/composite-browser/gw001-070-golden-browser-receipt.json.artifacts/technician-job-clocked-on.png",
+      "sha256": "19421a29d5fdd0ddc25fef5c24b446a564863382c156c35dde2e65f86e87f67b",
+      "bytes": 999517
+    },
+    {
+      "name": "technician-job-clocked-off",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-070/composite-browser/gw001-070-golden-browser-receipt.json.artifacts/technician-job-clocked-off.png",
+      "sha256": "aeb6ea75ae2de5d9bb661b335b76208cbbafc2879dd8960e2e66c39a840559a6",
+      "bytes": 996785
+    },
+    {
+      "name": "technician-job-completed",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-070/composite-browser/gw001-070-golden-browser-receipt.json.artifacts/technician-job-completed.png",
+      "sha256": "2109ccfc4e3f82358e3ec549cdbbfed3121dcdc70f6edb2eecdb9b16215bd53e",
+      "bytes": 997203
+    },
+    {
+      "name": "owner-invoice-paid",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-070/composite-browser/gw001-070-golden-browser-receipt.json.artifacts/owner-invoice-paid.png",
+      "sha256": "d9cce1cf399a7a79d0ed5c126554a26d06342a35613acc4dc8dfa36f3fd67f89",
+      "bytes": 1063204
+    },
+    {
+      "name": "technician-job-lia-context",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-070/composite-browser/gw001-070-golden-browser-receipt.json.artifacts/technician-job-lia-context.png",
+      "sha256": "bc65c3e508195926ae828414326a121a7fe500262c05a33348f4c2cfcb6cdaf3",
+      "bytes": 1053885
+    },
+    {
+      "name": "profitability-readback",
+      "path": "docs/quality/golden-workflow-campaign-20261216-6b0b8b47-composite-accounting/scenarios/gw001-070/composite-browser/gw001-070-golden-browser-receipt.json.artifacts/profitability-readback.png",
+      "sha256": "5d705b1282dcb89fbf4f369afd8eaf67aba160ec7dacfea260cf62e854e10086",
+      "bytes": 965728
+    }
+  ],
+  "initial_text_length": 1532
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-084",
+  "scenario_dimensions": {
+    "compensation": "commission_only",
+    "customer_decision": "approve_change_order",
+    "customer_type": "residential",
+    "device": "technician_android",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "followup_guidance",
+    "payment": "partial_then_cash",
+    "pricing": "authorized_discount",
+    "profitability": "low_margin",
+    "schedule": "multi_visit",
+    "service_category": "sewer_repair",
+    "technician": "tech_e"
+  },
+  "technician_display_name": "Integration Technician 2e8b646272",
+  "scenario_ids": {
+    "customer_id": "2fb2963d-c6eb-4b66-b373-856a7970e0c3",
+    "job_id": "21b31216-41be-4aef-bbab-4829cece642d",
+    "appointment_number": "APT-000169",
+    "job_number": "JOB-000169"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-084",
+    "scenario_dimensions": {
+      "compensation": "commission_only",
+      "customer_decision": "approve_change_order",
+      "customer_type": "residential",
+      "device": "technician_android",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "followup_guidance",
+      "payment": "partial_then_cash",
+      "pricing": "authorized_discount",
+      "profitability": "low_margin",
+      "schedule": "multi_visit",
+      "service_category": "sewer_repair",
+      "technician": "tech_e"
+    },
+    "scenario_ids": {
+      "customer_id": "2fb2963d-c6eb-4b66-b373-856a7970e0c3",
+      "job_id": "21b31216-41be-4aef-bbab-4829cece642d",
+      "appointment_number": "APT-000169",
+      "job_number": "JOB-000169"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "cba818098fc557a88399439caaaee4d5fb24f689856242d9fda71a6e8ea78e83",
+    "customer_name": "Browser Qualification mxpkyqwj",
+    "problem": "Browser-created service request mxpkyqwj"
+  }
+}

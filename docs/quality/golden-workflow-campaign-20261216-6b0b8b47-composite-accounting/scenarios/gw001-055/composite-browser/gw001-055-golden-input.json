@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-055",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_full",
+    "customer_type": "commercial",
+    "device": "iphone",
+    "inventory": "on_hand",
+    "labor": "short",
+    "lia_interaction": "margin_warning",
+    "payment": "refund",
+    "pricing": "good_better_best",
+    "profitability": "high_margin",
+    "schedule": "after_hours",
+    "service_category": "fixture_install",
+    "technician": "tech_c"
+  },
+  "technician_display_name": "Integration Technician 9d8a267a45",
+  "scenario_ids": {
+    "customer_id": "ca91c065-26dc-4396-a62c-e64db4ee3458",
+    "job_id": "14ea8b8f-71ca-4794-b33b-dc44797f2b8e",
+    "appointment_number": "APT-000111",
+    "job_number": "JOB-000111"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-055",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_full",
+      "customer_type": "commercial",
+      "device": "iphone",
+      "inventory": "on_hand",
+      "labor": "short",
+      "lia_interaction": "margin_warning",
+      "payment": "refund",
+      "pricing": "good_better_best",
+      "profitability": "high_margin",
+      "schedule": "after_hours",
+      "service_category": "fixture_install",
+      "technician": "tech_c"
+    },
+    "scenario_ids": {
+      "customer_id": "ca91c065-26dc-4396-a62c-e64db4ee3458",
+      "job_id": "14ea8b8f-71ca-4794-b33b-dc44797f2b8e",
+      "appointment_number": "APT-000111",
+      "job_number": "JOB-000111"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "30dea995464ed4ede7c703ca94568c45a3da925d2f3f11bc29c35efe0fdcfcb5",
+    "customer_name": "Browser Qualification mxpk9v7u",
+    "problem": "Browser-created service request mxpk9v7u"
+  }
+}

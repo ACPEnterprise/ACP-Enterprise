@@ -1,0 +1,59 @@
+{
+  "schema": "twelvehats.golden-workflow.composite-input.v1",
+  "contract": "twelvehats.golden-workflow-001/v1",
+  "serving_sha": "6b0b8b479e2bba855607a5a1d458fb91479d0ab9",
+  "scenario_id": "gw001-003",
+  "scenario_dimensions": {
+    "compensation": "hourly_commission",
+    "customer_decision": "approve_change_order",
+    "customer_type": "residential",
+    "device": "iphone",
+    "inventory": "purchase_required",
+    "labor": "extended",
+    "lia_interaction": "margin_warning",
+    "payment": "sandbox_card",
+    "pricing": "good_better_best",
+    "profitability": "low_margin",
+    "schedule": "after_hours",
+    "service_category": "leak_detection",
+    "technician": "tech_a"
+  },
+  "technician_display_name": "Integration Technician c4bb659897",
+  "scenario_ids": {
+    "customer_id": "3d8074e0-5cff-48ef-8715-7c2676b8fdda",
+    "job_id": "505aeefc-0366-44ad-a891-c498d3e93107",
+    "appointment_number": "APT-000007",
+    "job_number": "JOB-000007"
+  },
+  "golden_workflow": {
+    "contract": "twelvehats.golden-workflow-001/v1",
+    "scenario_id": "gw001-003",
+    "scenario_dimensions": {
+      "compensation": "hourly_commission",
+      "customer_decision": "approve_change_order",
+      "customer_type": "residential",
+      "device": "iphone",
+      "inventory": "purchase_required",
+      "labor": "extended",
+      "lia_interaction": "margin_warning",
+      "payment": "sandbox_card",
+      "pricing": "good_better_best",
+      "profitability": "low_margin",
+      "schedule": "after_hours",
+      "service_category": "leak_detection",
+      "technician": "tech_a"
+    },
+    "scenario_ids": {
+      "customer_id": "3d8074e0-5cff-48ef-8715-7c2676b8fdda",
+      "job_id": "505aeefc-0366-44ad-a891-c498d3e93107",
+      "appointment_number": "APT-000007",
+      "job_number": "JOB-000007"
+    }
+  },
+  "composite_prerequisite": {
+    "phase": "csr_dispatch",
+    "state_sha256": "7580703a3f75c0597c961fe087657bfdf5f9d362c120a4ca54787863bfd1f5d1",
+    "customer_name": "Browser Qualification mxpj2y5r",
+    "problem": "Browser-created service request mxpj2y5r"
+  }
+}
