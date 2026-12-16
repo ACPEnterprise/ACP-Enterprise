@@ -3,12 +3,14 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting.models import (
     Account,
+    AccountingOperationalException,
     AccountingPeriod,
+    AccountingSourcePopulation,
     ChartVersion,
     Journal,
     JournalLine,
@@ -24,7 +26,15 @@ class ReportingContextFact:
     company_timezone: str
     currency: str
     accounting_basis: str
+    chart_version_id: UUID
     chart_version: int
+
+
+@dataclass(frozen=True, slots=True)
+class ReportingQualityFact:
+    source_population_count: int
+    active_exception_count: int
+    latest_source_as_of: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +127,36 @@ class FinancialReportingRepository:
             company_timezone=company.timezone,
             currency=chart.currency,
             accounting_basis=chart.accounting_basis,
+            chart_version_id=chart.id,
             chart_version=chart.version,
+        )
+
+    async def quality(
+        self, session: AsyncSession, company_id: UUID
+    ) -> ReportingQualityFact:
+        population_count, latest_source_as_of = (
+            await session.execute(
+                select(
+                    func.count(AccountingSourcePopulation.id),
+                    func.max(AccountingSourcePopulation.as_of),
+                ).where(
+                    AccountingSourcePopulation.company_id == company_id,
+                    AccountingSourcePopulation.status == "sealed",
+                )
+            )
+        ).one()
+        active_exception_count = await session.scalar(
+            select(func.count(AccountingOperationalException.id)).where(
+                AccountingOperationalException.company_id == company_id,
+                AccountingOperationalException.status.in_(
+                    ("open", "held", "recommended")
+                ),
+            )
+        )
+        return ReportingQualityFact(
+            source_population_count=population_count or 0,
+            active_exception_count=active_exception_count or 0,
+            latest_source_as_of=latest_source_as_of,
         )
 
     async def period(

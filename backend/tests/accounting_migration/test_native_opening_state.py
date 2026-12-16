@@ -47,6 +47,7 @@ def _context(user_id: UUID, permissions: set[str]) -> AuthorizationContext:
         SimpleNamespace(
             user=SimpleNamespace(id=user_id),
             company=SimpleNamespace(id=company_id),
+            membership=SimpleNamespace(has_all_branch_access=True),
             can_access_branch=lambda candidate: candidate == branch_id,
             has_permission=lambda candidate: candidate in permissions,
         ),
@@ -400,7 +401,7 @@ async def test_posted_opening_fact_is_consumed_by_acc_rpt_deterministically(
             Any,
             ReportingRepository(
                 ReportingContextFact(
-                    company_id, "America/New_York", "USD", "accrual", 1
+                    company_id, "America/New_York", "USD", "accrual", uuid4(), 1
                 ),
                 PeriodFact(
                     policy.period_id,

@@ -21,7 +21,10 @@ from app.financial_reporting.errors import (
     ReportingNotFound,
     ReportingRequestError,
 )
-from app.financial_reporting.service import financial_reporting_service
+from app.financial_reporting.service import (
+    DEFINITION_VERSION,
+    financial_reporting_service,
+)
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import AccountingPermission
 from app.platform.permissions.dependencies import require_permission
@@ -76,7 +79,10 @@ async def _generate(
             source_digest=digest,
             error_code="ledger_integrity_failure",
             correlation_id=correlation_id,
-            details={"report_name": report_name, "definition_version": "acc-rpt-1.0"},
+            details={
+                "report_name": report_name,
+                "definition_version": DEFINITION_VERSION,
+            },
         )
         failure = SafeFailure(
             FailureCode.RECONCILIATION_REQUIRED,

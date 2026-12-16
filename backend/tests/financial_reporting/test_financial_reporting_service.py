@@ -15,6 +15,7 @@ from app.financial_reporting.repository import (
     LedgerLineFact,
     PeriodFact,
     ReportingContextFact,
+    ReportingQualityFact,
     posting_source_matches_journal,
 )
 from app.financial_reporting.service import FinancialReportingService
@@ -32,6 +33,7 @@ class FakeRepository:
         self.report_context = report_context
         self.period_fact = period
         self.lines = lines
+        self.quality_fact = ReportingQualityFact(0, 0, None)
 
     async def context(self, _session: object, company_id: UUID):
         return (
@@ -47,6 +49,10 @@ class FakeRepository:
         ):
             return self.period_fact
         return None
+
+    async def quality(self, _session: object, company_id: UUID):
+        assert company_id == self.report_context.company_id
+        return self.quality_fact
 
     async def ledger_lines(
         self,
@@ -71,6 +77,7 @@ def _context(company_id: UUID, branch_id: UUID) -> AuthorizationContext:
         SimpleNamespace(
             company=SimpleNamespace(id=company_id),
             user=SimpleNamespace(id=uuid4()),
+            membership=SimpleNamespace(has_all_branch_access=True),
             has_permission=lambda code: code == AccountingPermission.REPORT_READ,
             can_access_branch=lambda candidate: candidate == branch_id,
         ),
@@ -228,7 +235,7 @@ def _runtime():
         ),
     )
     report_context = ReportingContextFact(
-        company_id, "America/New_York", "USD", "accrual", 1
+        company_id, "America/New_York", "USD", "accrual", uuid4(), 1
     )
     period = PeriodFact(
         PERIOD_ID, "2026", date(2026, 1, 1), date(2026, 12, 31), "open", 1
@@ -295,6 +302,56 @@ async def test_manifest_checksum_is_reproducible_for_same_cutoff() -> None:
     assert first.manifest.checksum == second.manifest.checksum
 
 
+@pytest.mark.asyncio
+async def test_branch_restricted_reader_must_request_an_authorized_branch() -> None:
+    service, _, context, branch_id, _ = _runtime()
+    context.membership.has_all_branch_access = False
+
+    with pytest.raises(ReportingRequestError, match="explicit Branch"):
+        await service.trial_balance(
+            cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+        )
+
+    report = await service.general_ledger(
+        cast(Any, object()),
+        context=context,
+        start_date=date(2026, 1, 1),
+        end_date=date(2026, 12, 31),
+        branch_id=branch_id,
+    )
+    assert report.scope.branch_id == branch_id
+    assert report.rows
+    assert all(row.branch_id == branch_id for row in report.rows)
+
+
+@pytest.mark.asyncio
+async def test_report_quality_never_invents_source_reconciliation_or_variance() -> None:
+    service, repository, context, _, _ = _runtime()
+    unknown = await service.trial_balance(
+        cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+    )
+    assert unknown.quality.completeness == "unknown"
+    assert unknown.quality.freshness == "unknown"
+    assert unknown.quality.reconciliation == "unknown"
+    assert unknown.quality.variance is None
+
+    repository.quality_fact = ReportingQualityFact(
+        source_population_count=2,
+        active_exception_count=3,
+        latest_source_as_of=datetime(2026, 12, 31, tzinfo=timezone.utc),
+    )
+    held = await service.trial_balance(
+        cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+    )
+    assert held.quality.completeness == "partial"
+    assert held.quality.freshness == "current"
+    assert held.quality.reconciliation == "review_required"
+    assert held.quality.review == "required"
+    assert held.quality.variance is None
+    assert held.quality.source_population_count == 2
+    assert held.quality.active_exception_count == 3
+
+
 def test_line_version_proof_binds_complete_rendered_evidence() -> None:
     service, repository, _, _, _ = _runtime()
     line = repository.lines[0]
@@ -318,6 +375,18 @@ async def test_manifest_binds_economic_values_and_reporting_provenance() -> None
     original = await service.trial_balance(
         cast(Any, object()), context=context, as_of=date(2026, 12, 31)
     )
+    assert original.manifest.chart_version_id == repository.report_context.chart_version_id
+    assert original.manifest.chart_version == 1
+    assert original.manifest.accounting_policy_versions == ("test-v1",)
+
+    repository.report_context = replace(
+        repository.report_context, chart_version_id=uuid4(), chart_version=2
+    )
+    chart_changed = await service.trial_balance(
+        cast(Any, object()), context=context, as_of=date(2026, 12, 31)
+    )
+    assert chart_changed.manifest.checksum != original.manifest.checksum
+    original = chart_changed
     first_journal = repository.lines[0].journal_id
     repository.lines = tuple(
         replace(

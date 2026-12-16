@@ -5,6 +5,9 @@ export interface ReportManifest {
   definition_version: string;
   currency: string;
   accounting_basis: string;
+  chart_version_id: string;
+  chart_version: number;
+  accounting_policy_versions: string[];
   timezone: string;
   start_date: string | null;
   as_of_date: string;
@@ -20,7 +23,10 @@ export interface ReportQuality {
   reconciliation: string;
   integrity: string;
   review: string;
-  variance: string;
+  variance: string | null;
+  source_population_count: number;
+  active_exception_count: number;
+  latest_source_as_of: string | null;
 }
 
 export interface ReportScope {

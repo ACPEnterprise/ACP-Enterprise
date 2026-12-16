@@ -31,6 +31,7 @@ from app.financial_reporting.repository import (
     LedgerLineFact,
     PeriodFact,
     ReportingContextFact,
+    ReportingQualityFact,
     financial_reporting_repository,
 )
 from app.platform.permissions.authorization import AuthorizationContext
@@ -71,7 +72,7 @@ class FinancialReportingService:
         branch_id: UUID | None = None,
         period_id: UUID | None = None,
     ) -> TrialBalanceResult:
-        report_context, period, lines = await self._facts(
+        report_context, quality_fact, period, lines = await self._facts(
             session,
             context=context,
             as_of=as_of,
@@ -81,6 +82,7 @@ class FinancialReportingService:
         )
         balances = self._balances(lines, start_date=start_date)
         rows = tuple(self._account_row(row) for row in balances)
+        quality = self._quality(quality_fact, as_of=as_of)
         total_beginning = sum((row.beginning_balance for row in rows), ZERO)
         total_debits = sum((row.debits for row in rows), ZERO)
         total_credits = sum((row.credits for row in rows), ZERO)
@@ -92,6 +94,7 @@ class FinancialReportingService:
             manifest=self._manifest(
                 "trial_balance",
                 report_context,
+                quality,
                 lines,
                 context,
                 start_date,
@@ -99,7 +102,7 @@ class FinancialReportingService:
                 branch_id,
                 period,
             ),
-            quality=ReportQuality(),
+            quality=quality,
             rows=rows,
             total_beginning_balance=total_beginning,
             total_debits=total_debits,
@@ -116,7 +119,7 @@ class FinancialReportingService:
         branch_id: UUID | None = None,
         period_id: UUID | None = None,
     ) -> BalanceSheetResult:
-        report_context, period, lines = await self._facts(
+        report_context, quality_fact, period, lines = await self._facts(
             session,
             context=context,
             as_of=as_of,
@@ -137,6 +140,7 @@ class FinancialReportingService:
             (row.amount for row in expenses), ZERO
         )
         right_side = total_liabilities + total_equity + current_earnings
+        quality = self._quality(quality_fact, as_of=as_of)
         if total_assets != right_side:
             raise ReportingIntegrityError("balance_sheet_equation_failed")
         return BalanceSheetResult(
@@ -144,6 +148,7 @@ class FinancialReportingService:
             manifest=self._manifest(
                 "balance_sheet",
                 report_context,
+                quality,
                 lines,
                 context,
                 None,
@@ -151,7 +156,7 @@ class FinancialReportingService:
                 branch_id,
                 period,
             ),
-            quality=ReportQuality(),
+            quality=quality,
             assets=assets,
             liabilities=liabilities,
             equity=equity,
@@ -172,7 +177,7 @@ class FinancialReportingService:
         branch_id: UUID | None = None,
         period_id: UUID | None = None,
     ) -> IncomeStatementResult:
-        report_context, period, lines = await self._facts(
+        report_context, quality_fact, period, lines = await self._facts(
             session,
             context=context,
             as_of=end_date,
@@ -185,11 +190,13 @@ class FinancialReportingService:
         expenses = self._statement_rows(balances, "expense", activity_only=True)
         total_revenue = sum((row.amount for row in revenue), ZERO)
         total_expenses = sum((row.amount for row in expenses), ZERO)
+        quality = self._quality(quality_fact, as_of=end_date)
         return IncomeStatementResult(
             scope=self._scope(context, branch_id),
             manifest=self._manifest(
                 "income_statement",
                 report_context,
+                quality,
                 lines,
                 context,
                 start_date,
@@ -197,7 +204,7 @@ class FinancialReportingService:
                 branch_id,
                 period,
             ),
-            quality=ReportQuality(reconciliation="not_applicable"),
+            quality=quality,
             revenue=revenue,
             expenses=expenses,
             total_revenue=total_revenue,
@@ -216,7 +223,7 @@ class FinancialReportingService:
         period_id: UUID | None = None,
         account_id: UUID | None = None,
     ) -> GeneralLedgerResult:
-        report_context, period, all_lines = await self._facts(
+        report_context, quality_fact, period, all_lines = await self._facts(
             session,
             context=context,
             as_of=end_date,
@@ -252,11 +259,13 @@ class FinancialReportingService:
         rows = tuple(detail)
         total_debits = sum((row.debit for row in rows), ZERO)
         total_credits = sum((row.credit for row in rows), ZERO)
+        quality = self._quality(quality_fact, as_of=end_date)
         return GeneralLedgerResult(
             scope=self._scope(context, branch_id),
             manifest=self._manifest(
                 "general_ledger",
                 report_context,
+                quality,
                 account_lines,
                 context,
                 start_date,
@@ -264,7 +273,7 @@ class FinancialReportingService:
                 branch_id,
                 period,
             ),
-            quality=ReportQuality(reconciliation="not_applicable"),
+            quality=quality,
             account_id=account_id,
             beginning_balance=beginning,
             total_debits=total_debits,
@@ -282,16 +291,26 @@ class FinancialReportingService:
         start_date: date | None,
         branch_id: UUID | None,
         period_id: UUID | None,
-    ) -> tuple[ReportingContextFact, PeriodFact | None, tuple[LedgerLineFact, ...]]:
+    ) -> tuple[
+        ReportingContextFact,
+        ReportingQualityFact,
+        PeriodFact | None,
+        tuple[LedgerLineFact, ...],
+    ]:
         if not context.has_permission(AccountingPermission.REPORT_READ):
             raise ReportingNotFound("Financial report was not found")
         if start_date is not None and start_date > as_of:
             raise ReportingRequestError("Report start date must not follow end date")
+        if branch_id is None and not context.membership.has_all_branch_access:
+            raise ReportingRequestError(
+                "Branch-restricted report access requires an explicit Branch"
+            )
         if branch_id is not None and not context.can_access_branch(branch_id):
             raise ReportingNotFound("Financial report Branch was not found")
         report_context = await self.repository.context(session, context.company.id)
         if report_context is None:
             raise ReportingNotFound("Active Accounting reporting context was not found")
+        quality = await self.repository.quality(session, context.company.id)
         period = None
         if period_id is not None:
             period = await self.repository.period(
@@ -313,7 +332,40 @@ class FinancialReportingService:
         self._validate_integrity(lines, report_context)
         if branch_id is not None:
             lines = tuple(line for line in lines if line.branch_id == branch_id)
-        return report_context, period, lines
+        return report_context, quality, period, lines
+
+    @staticmethod
+    def _quality(fact: ReportingQualityFact, *, as_of: date) -> ReportQuality:
+        # A registered source population proves evidence custody, not population
+        # completeness or a source-to-ledger tie.  Do not manufacture those
+        # stronger assertions.  Active exceptions make the known incompleteness
+        # and required review explicit.
+        if fact.source_population_count == 0:
+            completeness = "unknown"
+            freshness = "unknown"
+        else:
+            completeness = "partial"
+            freshness = (
+                "current"
+                if fact.latest_source_as_of is not None
+                and fact.latest_source_as_of.date() >= as_of
+                else "stale"
+            )
+        reconciliation = (
+            "review_required" if fact.active_exception_count else "unknown"
+        )
+        review = "required" if fact.active_exception_count else "unreviewed"
+        return ReportQuality(
+            completeness=completeness,
+            freshness=freshness,
+            reconciliation=reconciliation,
+            integrity="passed",
+            review=review,
+            variance=None,
+            source_population_count=fact.source_population_count,
+            active_exception_count=fact.active_exception_count,
+            latest_source_as_of=fact.latest_source_as_of,
+        )
 
     @staticmethod
     def _validate_integrity(
@@ -617,6 +669,7 @@ class FinancialReportingService:
         cls,
         report_name: str,
         report_context: ReportingContextFact,
+        quality: ReportQuality,
         lines: Iterable[LedgerLineFact],
         context: AuthorizationContext,
         start_date: date | None,
@@ -627,16 +680,23 @@ class FinancialReportingService:
         ordered = tuple(lines)
         cutoff_document = [cls._line_evidence(line) for line in ordered]
         ledger_cutoff = cls._digest(cutoff_document)
+        accounting_policy_versions = tuple(
+            sorted({line.posting_rule_version for line in ordered})
+        )
         canonical = {
             "accounting_basis": report_context.accounting_basis,
             "as_of_date": as_of.isoformat(),
             "branch_id": str(branch_id) if branch_id else None,
             "company_id": str(report_context.company_id),
             "currency": report_context.currency,
+            "chart_version_id": str(report_context.chart_version_id),
+            "chart_version": report_context.chart_version,
+            "accounting_policy_versions": accounting_policy_versions,
             "definition_version": DEFINITION_VERSION,
             "ledger_cutoff": ledger_cutoff,
             "contributing_lines": cutoff_document,
             "period_id": str(period.id) if period else None,
+            "quality": quality.model_dump(mode="json"),
             "report_name": report_name,
             "start_date": start_date.isoformat() if start_date else None,
         }
@@ -647,6 +707,9 @@ class FinancialReportingService:
             branch_id=branch_id,
             currency=report_context.currency,
             accounting_basis=report_context.accounting_basis,
+            chart_version_id=report_context.chart_version_id,
+            chart_version=report_context.chart_version,
+            accounting_policy_versions=accounting_policy_versions,
             timezone=report_context.company_timezone,
             start_date=start_date,
             as_of_date=as_of,

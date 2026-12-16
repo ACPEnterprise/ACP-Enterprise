@@ -17,12 +17,15 @@ class ReportScope(ReportingModel):
 
 
 class ReportQuality(ReportingModel):
-    completeness: str = "complete"
-    freshness: str = "current"
-    reconciliation: str = "reconciled"
+    completeness: str
+    freshness: str
+    reconciliation: str
     integrity: str = "passed"
-    review: str = "unreviewed"
-    variance: Decimal = Decimal(0)
+    review: str
+    variance: Decimal | None
+    source_population_count: int
+    active_exception_count: int
+    latest_source_as_of: datetime | None
 
 
 class ReportManifest(ReportingModel):
@@ -32,6 +35,9 @@ class ReportManifest(ReportingModel):
     branch_id: UUID | None
     currency: str
     accounting_basis: str
+    chart_version_id: UUID
+    chart_version: int
+    accounting_policy_versions: tuple[str, ...]
     timezone: str
     start_date: date | None
     as_of_date: date
