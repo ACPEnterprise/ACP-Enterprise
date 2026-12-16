@@ -408,6 +408,18 @@ def main() -> int:
             body=contradictory,
             expected={409},
         )
+        income_query = {
+            "start_date": f"{today.year}-01-01",
+            "end_date": today.isoformat(),
+        }
+        income_before = report(
+            args.base_url,
+            owner_token,
+            company_id,
+            branch_id,
+            "income-statement",
+            income_query,
+        )
         prepared = object_call(
             args.base_url,
             "POST",
@@ -452,7 +464,7 @@ def main() -> int:
             company_id,
             branch_id,
             "income-statement",
-            {"start_date": f"{today.year}-01-01", "end_date": today.isoformat()},
+            income_query,
         )
         ledger = report(
             args.base_url,
@@ -471,7 +483,9 @@ def main() -> int:
             - decimal(trial["total_credits"]),
             "balance_sheet": decimal(balance["total_assets"])
             - decimal(balance["liabilities_equity_and_current_earnings"]),
-            "income": decimal(income["net_income"]) - Decimal("125.25"),
+            "income": decimal(income["net_income"])
+            - decimal(income_before["net_income"])
+            - Decimal("125.25"),
             "general_ledger": decimal(ledger["ending_balance"]) - Decimal("125.25"),
         }
         if any(value != 0 for value in variance.values()):
@@ -484,6 +498,7 @@ def main() -> int:
             "company_id": company_id,
             "branch_id": branch_id,
             "journal_id": posted["id"],
+            "receivable_account_id": accounts["receivable"]["id"],
             "distinct_preparer_and_approver": prepared["prepared_by_user_id"]
             != approved["approved_by_user_id"],
             "exact_replay_single_authority": True,
