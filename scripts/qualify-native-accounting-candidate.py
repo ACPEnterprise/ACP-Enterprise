@@ -37,6 +37,35 @@ PROVIDER_FLAGS = (
     "HCP_PRODUCTION_ENABLED",
     "HCP_WRITE_ENABLED",
 )
+SOURCE_BEARING_PREFIXES = (
+    "backend/alembic/",
+    "backend/app/",
+    "backend/tests/",
+    "frontend/src/",
+    "frontend/tests/",
+    "scripts/",
+)
+SOURCE_BEARING_SUFFIXES = (
+    ".js",
+    ".json",
+    ".mjs",
+    ".py",
+    ".sql",
+    ".ts",
+    ".tsx",
+)
+REQUIRED_BACKEND_TARGETS = (
+    "tests/accounting",
+    "tests/accounts_payable",
+    "tests/financial_reporting",
+    "tests/qbo_source",
+)
+REQUIRED_ACCEPTANCE_CONTROLS = (
+    "authenticated_rendered_browser",
+    "exact_candidate_runtime",
+    "logout_login_persistence",
+    "tenant_cache_isolation",
+)
 
 
 class QualificationFailure(RuntimeError):
@@ -90,11 +119,36 @@ def verify_candidate(repository: Path, candidate_sha: str) -> None:
         run(repository, ("git", "rev-parse", "HEAD")), "HEAD resolution"
     )
     require(head == candidate_sha, "worktree HEAD does not match candidate")
-    dirty = require_success(
-        run(repository, ("git", "status", "--porcelain", "--untracked-files=no")),
+    status = require_success(
+        run(
+            repository,
+            (
+                "git",
+                "status",
+                "--porcelain=v1",
+                "--untracked-files=all",
+                "--ignored=matching",
+            ),
+        ),
         "worktree inspection",
     )
-    require(not dirty, "tracked worktree changes prevent exact-candidate qualification")
+    unsafe: list[str] = []
+    for line in status.splitlines():
+        if not line:
+            continue
+        state, path = line[:2], line[3:]
+        if state != "!!":
+            unsafe.append(path)
+            continue
+        if path.startswith(SOURCE_BEARING_PREFIXES) and path.endswith(
+            SOURCE_BEARING_SUFFIXES
+        ):
+            unsafe.append(path)
+    require(
+        not unsafe,
+        "worktree files prevent exact-candidate qualification: "
+        + ", ".join(sorted(unsafe)[:10]),
+    )
 
 
 def verify_versions(repository: Path, python: str, node: str) -> dict[str, str]:
@@ -218,6 +272,50 @@ def command_plan(
     )
 
 
+def qualification_manifest(
+    plan: Sequence[Sequence[str]],
+) -> dict[str, object]:
+    require(len(plan) == 3, "qualification command set is incomplete")
+    backend = tuple(plan[0])
+    require(
+        all(target in backend for target in REQUIRED_BACKEND_TARGETS),
+        "qualification command set omits an Accounting suite",
+    )
+    require(
+        tuple(plan[1][1:3])
+        == ("--test", "frontend/tests/real-browser-workflow-contract.test.mjs"),
+        "browser contract command conflicts",
+    )
+    require(
+        tuple(plan[2][-1:]) == ("accounting",),
+        "browser workflow scope conflicts",
+    )
+    commands = [list(item) for item in plan]
+    return {
+        "commands": commands,
+        "command_plan_digest": canonical_digest(commands),
+        "backend_targets": list(REQUIRED_BACKEND_TARGETS),
+        "acceptance_controls": list(REQUIRED_ACCEPTANCE_CONTROLS),
+        "governed_mutation_workflow": False,
+        "restart_persistence": False,
+    }
+
+
+def acceptance_projection(*, commands_passed: bool) -> dict[str, object]:
+    require(commands_passed, "qualification commands are incomplete")
+    return {
+        "status": "READ_ONLY_QUALIFICATION_PASS",
+        "technical_qualification": "PASS",
+        "operational_acceptance": "NOT_DEMONSTRATED",
+        "governed_mutation_workflow": False,
+        "restart_persistence": False,
+        "blocking_controls": [
+            "governed_accounting_mutation_workflow",
+            "runtime_restart_persistence",
+        ],
+    }
+
+
 def write_private_immutable_receipt(
     path: Path, evidence: dict[str, object]
 ) -> dict[str, object]:
@@ -244,6 +342,28 @@ def write_private_immutable_receipt(
     return wrapped
 
 
+def verify_private_receipt(path: Path) -> dict[str, object]:
+    require(path.is_file() and not path.is_symlink(), "receipt is unavailable")
+    value = json.loads(path.read_text(encoding="utf-8"))
+    require(isinstance(value, dict), "receipt is invalid")
+    evidence = value.get("evidence")
+    require(isinstance(evidence, dict), "receipt evidence is invalid")
+    require(value.get("schema") == SCHEMA, "receipt schema conflicts")
+    require(
+        value.get("receipt_digest") == canonical_digest(evidence),
+        "receipt digest conflicts",
+    )
+    manifest = evidence.get("qualification_manifest")
+    require(isinstance(manifest, dict), "qualification manifest is missing")
+    commands = manifest.get("commands")
+    require(isinstance(commands, list), "qualification commands are missing")
+    require(
+        manifest.get("command_plan_digest") == canonical_digest(commands),
+        "qualification command digest conflicts",
+    )
+    return value
+
+
 def qualify(
     arguments: argparse.Namespace, environment: Mapping[str, str]
 ) -> dict[str, object]:
@@ -261,6 +381,7 @@ def qualify(
         application_receipt=arguments.application_receipt,
         browser_output=arguments.browser_output,
     )
+    manifest = qualification_manifest(plan)
     preflight: dict[str, object] = {
         "candidate_sha": arguments.candidate_sha,
         "database": database,
@@ -270,10 +391,11 @@ def qualify(
         "provider_activation": False,
         "runtime": runtime,
         "versions": versions,
-        "planned_commands": [list(item) for item in plan],
+        "qualification_manifest": manifest,
     }
     if not arguments.execute:
-        preflight["status"] = "PREFLIGHT_PASS"
+        preflight["status"] = "READ_ONLY_PREFLIGHT_PASS"
+        preflight["operational_acceptance"] = "NOT_DEMONSTRATED"
         return preflight
 
     require(
@@ -306,12 +428,21 @@ def qualify(
             env=execution_environment,
         )
         require(completed.returncode == 0, f"qualification command {index + 1} failed")
-        results.append({"ordinal": index + 1, "argv": list(argv), "status": "PASS"})
+        results.append(
+            {
+                "ordinal": index + 1,
+                "argv": list(argv),
+                "argv_digest": canonical_digest(list(argv)),
+                "returncode": completed.returncode,
+                "status": "PASS",
+            }
+        )
+    projection = acceptance_projection(commands_passed=len(results) == len(plan))
     evidence = {
         **preflight,
         "authorization_digest": canonical_digest(authorization),
         "commands": results,
-        "status": "PASS",
+        **projection,
     }
     return write_private_immutable_receipt(arguments.receipt, evidence)
 
