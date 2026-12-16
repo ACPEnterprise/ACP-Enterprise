@@ -60,6 +60,7 @@ from app.payroll.payment_release import (
 )
 from app.payroll.paystatement import PayrollPayStatementService
 from app.payroll.permissions import PayrollPermission
+from app.payroll.qualification_evidence import project_six_cycle_financial_evidence
 from app.payroll.run_finalization import (
     PayrollPopulationEvidence,
     PayrollRunCandidate,
@@ -205,6 +206,25 @@ async def payroll_accounting_control(
     """Read-only Payroll-subledger to GL tie at an explicit cutoff."""
     try:
         return await project_payroll_run_accounting_control(
+            session,
+            context=context,
+            payroll_run_id=run_id,
+            cutoff_at=cutoff_at,
+        )
+    except PayrollConflictError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+
+
+@router.get("/accounting-controls/runs/{run_id}/qualification-evidence")
+async def payroll_qualification_evidence(
+    run_id: UUID,
+    cutoff_at: datetime,
+    context: AccountingRead,
+    session: Session,
+) -> dict[str, object]:
+    """Return zero-variance employee evidence only after the GL control matches."""
+    try:
+        return await project_six_cycle_financial_evidence(
             session,
             context=context,
             payroll_run_id=run_id,
@@ -1077,9 +1097,7 @@ async def calculate_run(
             population_digest=run.population_digest,
             currency=run.currency,
             members=tuple(sealed_members),
-            aggregate_gross=sum(
-                (item.gross for item in sealed_members), Decimal(0)
-            ),
+            aggregate_gross=sum((item.gross for item in sealed_members), Decimal(0)),
             aggregate_employee_taxes=sum(
                 (item.employee_taxes for item in sealed_members), Decimal(0)
             ),

@@ -14,7 +14,6 @@ from uuid import NAMESPACE_URL, uuid5
 
 import httpx
 import pytest
-
 from app.payroll.six_cycle_execution import (
     APPROVER_REQUIRED,
     OPERATOR_REQUIRED,
@@ -715,9 +714,7 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
         assert requested_permissions[1] == REVIEWER_REQUIRED
         assert requested_permissions[2] >= APPROVER_REQUIRED
         assert policy_drafts[0]["schedule_definition_id"] == "office.weekly.v1"
-        assert set(tax_filing_statuses) == {
-            "single_or_married_filing_separately"
-        }
+        assert set(tax_filing_statuses) == {"single_or_married_filing_separately"}
         await environment.aclose()
 
 
@@ -734,9 +731,7 @@ async def test_http_environment_probe_reads_capabilities_and_fails_closed() -> N
                 json={"permission_codes": sorted(OPERATOR_REQUIRED)},
             )
         if "/accounting-controls/runs/" in request.url.path:
-            return httpx.Response(200, json={"status": "REVIEW_REQUIRED"})
-        if request.url.path == "/api/v1/payroll/history":
-            return httpx.Response(200, json={"items": []})
+            return httpx.Response(409, json={"detail": "control is not MATCHED"})
         return httpx.Response(404, json={})
 
     async with httpx.AsyncClient(
@@ -750,11 +745,80 @@ async def test_http_environment_probe_reads_capabilities_and_fails_closed() -> N
         assert snapshot.permissions == OPERATOR_REQUIRED
         with pytest.raises(ExecutionFailure, match="external control receipt"):
             await probe.observe("authenticated_browser", run_id=uid("run"), cycle=1)
-        with pytest.raises(ExecutionFailure, match="cannot post accounting"):
+        with pytest.raises(
+            ExecutionFailure, match="qualification evidence is unavailable"
+        ):
             await probe.accounting(
                 run_id=uid("run"), cycle=1, cutoff_at=datetime.now(timezone.utc)
             )
-        with pytest.raises(ExecutionFailure, match="source/native employee YTD"):
+        with pytest.raises(ExecutionFailure, match="accounting evidence must precede"):
             await probe.historical_reconciliation(run_id=uid("run"), cycle=1)
     assert "/api/v1/authorization/context" in calls
-    assert "/api/v1/payroll/history" in calls
+    assert any(path.endswith("/qualification-evidence") for path in calls)
+
+
+@pytest.mark.asyncio
+async def test_http_environment_probe_parses_zero_variance_financial_evidence() -> None:
+    actor_id = uid("probe-financial-evidence")
+    run_id = uid("financial-evidence-run")
+    cutoff = datetime(2026, 12, 20, 23, 59, tzinfo=timezone.utc)
+    employee = reconciliation_row(1, "salaried")
+    history = HistoricalEmployeeReconciliation(
+        employee_evidence_id=employee.employee_evidence_id,
+        source_gross_ytd="500.00",
+        native_gross_ytd="500.00",
+        source_net_ytd="400.00",
+        native_net_ytd="400.00",
+        source_employee_taxes_ytd="75.00",
+        native_employee_taxes_ytd="75.00",
+        source_deductions_ytd="25.00",
+        native_deductions_ytd="25.00",
+        source_employer_taxes_ytd="50.00",
+        native_employer_taxes_ytd="50.00",
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "accounting": {
+                    "run_id": run_id,
+                    "employees": [employee.__dict__],
+                    "company_gross": "500.00",
+                    "company_net": "400.00",
+                    "accounting_variance": "0.00",
+                    "cutoff_at": cutoff.isoformat(),
+                    "source": "native_payroll_accounting_control",
+                    "total_debits": "550.00",
+                    "total_credits": "550.00",
+                    "source_evidence_digest": digest("accounting-control"),
+                },
+                "historical": {
+                    "run_id": run_id,
+                    "source_baseline_digest": digest("source"),
+                    "native_register_digest": digest("native"),
+                    "source_record_count": 1,
+                    "employees": [history.__dict__],
+                    "aggregate_gross": "500.00",
+                    "aggregate_net": "400.00",
+                    "variance": "0.00",
+                },
+            },
+        )
+
+    async with httpx.AsyncClient(
+        base_url="https://qualification.invalid", transport=httpx.MockTransport(handler)
+    ) as raw_client:
+        client = HttpxAuthenticatedPayrollClient(actor_id=actor_id, client=raw_client)
+        probe = HttpEnvironmentQualificationProbe(
+            clients={actor_id: client}, operator=client, control_results={}
+        )
+        accounting = await probe.accounting(run_id=run_id, cycle=1, cutoff_at=cutoff)
+        historical = await probe.historical_reconciliation(run_id=run_id, cycle=1)
+    assert (
+        accounting.projection(run_id=run_id, cycle=1, expected_cutoff_at=cutoff)[
+            "accounting_variance"
+        ]
+        == "0.00"
+    )
+    assert historical.projection(run_id=run_id, cycle=1)["variance"] == "0.00"

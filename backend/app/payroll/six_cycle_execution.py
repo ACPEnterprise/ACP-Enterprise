@@ -1005,6 +1005,7 @@ class HttpEnvironmentQualificationProbe:
         self._clients = dict(clients)
         self._operator = operator
         self._controls = dict(control_results)
+        self._financial_cutoffs: dict[str, datetime] = {}
 
     async def capabilities(self, *, actor_id: str) -> CapabilitySnapshot:
         client = self._clients.get(actor_id)
@@ -1034,31 +1035,63 @@ class HttpEnvironmentQualificationProbe:
     ) -> AccountingProbeResult:
         status, body = await self._operator.request(
             "GET",
-            f"/api/v1/payroll/operator/accounting-controls/runs/{run_id}",
+            f"/api/v1/payroll/operator/accounting-controls/runs/{run_id}/qualification-evidence",
             query={"cutoff_at": cutoff_at.isoformat()},
         )
-        document = _object(body, "native accounting control")
+        document = _object(body, "native accounting qualification evidence")
         if status != 200:
-            raise ExecutionFailure("native accounting control is unavailable")
-        if document.get("status") != "MATCHED":
             raise ExecutionFailure(
-                "native accounting control is not MATCHED; qualification cannot post accounting"
+                "native accounting qualification evidence is unavailable"
             )
-        raise ExecutionFailure(
-            "native accounting control API lacks employee financial rows required by six-cycle evidence"
+        self._financial_cutoffs[run_id] = cutoff_at
+        accounting = _object(document.get("accounting"), "native accounting evidence")
+        return AccountingProbeResult(
+            run_id=str(accounting.get("run_id", "")),
+            cycle=cycle,
+            employees=tuple(
+                EmployeeReconciliation(**item)
+                for item in accounting.get("employees", [])
+            ),
+            company_gross=str(accounting.get("company_gross", "")),
+            company_net=str(accounting.get("company_net", "")),
+            accounting_variance=str(accounting.get("accounting_variance", "")),
+            cutoff_at=str(accounting.get("cutoff_at", "")),
+            source=str(accounting.get("source", "")),
+            total_debits=str(accounting.get("total_debits", "")),
+            total_credits=str(accounting.get("total_credits", "")),
+            source_evidence_digest=str(accounting.get("source_evidence_digest", "")),
         )
 
     async def historical_reconciliation(
         self, *, run_id: str, cycle: int
     ) -> HistoricalProbeResult:
+        cutoff_at = self._financial_cutoffs.get(run_id)
+        if cutoff_at is None:
+            raise ExecutionFailure(
+                "accounting evidence must precede historical reconciliation"
+            )
         status, body = await self._operator.request(
-            "GET", "/api/v1/payroll/history", query={"limit": "200"}
+            "GET",
+            f"/api/v1/payroll/operator/accounting-controls/runs/{run_id}/qualification-evidence",
+            query={"cutoff_at": cutoff_at.isoformat()},
         )
-        _object(body, "native historical payroll")
+        document = _object(body, "native historical qualification evidence")
         if status != 200:
             raise ExecutionFailure("native historical payroll is unavailable")
-        raise ExecutionFailure(
-            "native historical API lacks source/native employee YTD pairing required by six-cycle evidence"
+        historical = _object(document.get("historical"), "native historical evidence")
+        return HistoricalProbeResult(
+            run_id=str(historical.get("run_id", "")),
+            cycle=cycle,
+            source_baseline_digest=str(historical.get("source_baseline_digest", "")),
+            native_register_digest=str(historical.get("native_register_digest", "")),
+            source_record_count=int(historical.get("source_record_count", 0)),
+            employees=tuple(
+                HistoricalEmployeeReconciliation(**item)
+                for item in historical.get("employees", [])
+            ),
+            aggregate_gross=str(historical.get("aggregate_gross", "")),
+            aggregate_net=str(historical.get("aggregate_net", "")),
+            variance=str(historical.get("variance", "")),
         )
 
 

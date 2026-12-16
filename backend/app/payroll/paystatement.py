@@ -161,6 +161,7 @@ class PayrollPayStatementService:
             "gross_pay": str(tax.gross_pay),
             "employee_taxes": str(tax.employee_tax_total),
             "employee_deductions": str(tax.employee_deduction_total),
+            "employer_taxes": str(tax.employer_contribution_total),
             "net_pay": str(tax.net_pay_candidate),
             "payment_method": masked_method,
         }
