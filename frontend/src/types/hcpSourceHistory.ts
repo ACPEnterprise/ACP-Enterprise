@@ -34,6 +34,7 @@ export type HcpCustomerSourceHistory = {
   }>;
   jobs: Array<{
     source_id: string;
+    source_customer_id: string;
     source_location_id: string | null;
     number: string | null;
     status: string | null;
@@ -85,6 +86,7 @@ export type HcpCustomerSourceHistory = {
   }>;
   estimates: Array<{
     source_id: string;
+    source_customer_id: string;
     number: string | null;
     status: string | null;
     created_at: string | null;
@@ -108,6 +110,7 @@ export type HcpCustomerSourceHistory = {
     payments: HcpSourcePayment[];
     refunds: Array<{
       source_id: string | null;
+      source_evidence_identity: string;
       status: string;
       amount_cents: number;
       date: string | null;

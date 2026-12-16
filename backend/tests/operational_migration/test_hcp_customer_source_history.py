@@ -17,6 +17,7 @@ def _page(root: Path, family: str, rows: list[dict[str, object]]) -> None:
 
 
 def _source(root: Path) -> Path:
+    root.mkdir(parents=True, exist_ok=True)
     (root / "acquisition-package-manifest.json").write_text(
         json.dumps(
             {
@@ -186,6 +187,24 @@ def test_projects_incomplete_job_facts_and_recovered_attachments_as_history(
             }
         )
     )
+    appointment_path = appointments / "job-job-1.json"
+    appointment_path.write_text(
+        json.dumps({"appointments": [{"id": "appointment-1", "job_id": "job-1", "start_time": "2026-05-20T12:00:00Z"}]})
+    )
+    current_manifest_path = root / "current-source-manifest.json"
+    current_manifest_path.write_text(json.dumps({
+        "families": {"appointments": {"results": [{
+            "count": 1,
+            "file": "/discarded/absolute/path/job-job-1.json",
+            "job_id": "job-1",
+            "sha256": hashlib.sha256(appointment_path.read_bytes()).hexdigest(),
+            "status": 200,
+        }]}}
+    }))
+    package_path = root / "acquisition-package-manifest.json"
+    package = json.loads(package_path.read_text())
+    package["current_source_manifest_sha256"] = hashlib.sha256(current_manifest_path.read_bytes()).hexdigest()
+    package_path.write_text(json.dumps(package))
     attachment_root = tmp_path / "attachments"
     attachment_root.mkdir()
     (attachment_root / "attachment-body.bin").write_bytes(b"image")
@@ -259,6 +278,14 @@ def test_exposes_exact_job_embedded_customer_snapshot_when_collection_is_missing
             }
         )
     )
+    manifest_path = root / "acquisition-package-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    detail_path = details / "job-other.json"
+    manifest["artifacts"] = [{
+        "artifact": "raw/job-details/job-other.json",
+        "sha256": hashlib.sha256(detail_path.read_bytes()).hexdigest(),
+    }]
+    manifest_path.write_text(json.dumps(manifest))
 
     result = project_customer_source_history(root, source_customer_id="customer-other")
     assert result["counts"]["jobs"] == 1
@@ -276,3 +303,120 @@ def test_historical_customer_search_requires_bounded_meaningful_query(
         search_customer_source_history(root, query="r")
     with pytest.raises(HcpCustomerSourceHistoryError, match="limit_invalid"):
         search_customer_source_history(root, query="richard", limit=51)
+
+
+@pytest.mark.parametrize("body", [b"imag", b"imagd"])
+def test_holds_attachment_when_body_no_longer_matches_custody(
+    tmp_path: Path, body: bytes
+) -> None:
+    root = _source(tmp_path / "source")
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    (custody / "body.bin").write_bytes(body)
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps({
+        "attachments": [{
+            "source_id": "attachment-1", "job_id": "job-1",
+            "artifact": "body.bin", "status": "RECOVERED", "size_bytes": 5,
+            "content_sha256": hashlib.sha256(b"image").hexdigest(),
+        }], "conflicts": [],
+    }))
+    result = project_customer_source_history(root, source_customer_id="customer-1", attachment_root=custody)
+    attachment = result["jobs"][0]["attachments"][0]
+    assert attachment["body_available"] is False
+    assert attachment["view_url"] is None
+
+
+def test_relationship_appointment_manifest_binds_retry_bytes_to_job(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    folder = root / "raw" / "job-appointments-retry"
+    folder.mkdir(parents=True)
+    path = folder / "retry.json"
+    path.write_text(json.dumps({"appointments": [{"id": "appointment-retry"}]}))
+    relationship_path = root / "relationship-appointments-manifest.json"
+    relationship_path.write_text(json.dumps({
+        "artifacts": [{
+            "http_status": 200,
+            "job_identity_sha256": hashlib.sha256(b"job-1").hexdigest(),
+            "effective_retry_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        }]
+    }))
+    package_path = root / "acquisition-package-manifest.json"
+    package = json.loads(package_path.read_text())
+    package["appointments_manifest_sha256"] = hashlib.sha256(relationship_path.read_bytes()).hexdigest()
+    package_path.write_text(json.dumps(package))
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+    assert result["appointments"][0]["source_job_id"] == "job-1"
+
+
+def test_attachment_availability_is_reverified_after_projection_cache(tmp_path: Path) -> None:
+    root = _source(tmp_path / "source")
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    body = custody / "body.bin"
+    body.write_bytes(b"image")
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps({
+        "attachments": [{
+            "source_id": "attachment-1", "job_id": "job-1", "artifact": "body.bin",
+            "status": "RECOVERED", "size_bytes": 5,
+            "content_sha256": hashlib.sha256(b"image").hexdigest(),
+        }], "conflicts": [],
+    }))
+    first = project_customer_source_history(root, source_customer_id="customer-1", attachment_root=custody)
+    assert first["jobs"][0]["attachments"][0]["body_available"] is True
+    body.write_bytes(b"alter")
+    second = project_customer_source_history(root, source_customer_id="customer-1", attachment_root=custody)
+    attachment = second["jobs"][0]["attachments"][0]
+    assert attachment["body_available"] is False
+    assert attachment["status"] == "UNRESOLVED"
+
+
+def test_verified_referenced_customer_closure_without_list_row(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    detail_root = root / "raw" / "customer-details-referenced-not-listed"
+    detail_root.mkdir()
+    path = detail_root / "customer-other.json"
+    customer_hash = hashlib.sha256(b"customer-other").hexdigest()
+    path = detail_root / f"{customer_hash}.json"
+    path.write_text(json.dumps({"id": "customer-other", "display_name": "Closure Customer"}))
+    reconciliation = root / "reconciliation"
+    reconciliation.mkdir()
+    closure_path = reconciliation / "referenced-customer-closure-safe.json"
+    closure_path.write_text(json.dumps({"results": [{
+        "customer_native_id_sha256": customer_hash, "http_status": 200,
+        "reference_count": 1, "response_sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+    }]}))
+    manifest_path = root / "acquisition-package-manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["referenced_customer_closure_sha256"] = hashlib.sha256(closure_path.read_bytes()).hexdigest()
+    manifest_path.write_text(json.dumps(manifest))
+    result = project_customer_source_history(root, source_customer_id="customer-other")
+    assert result["source_customer_id"] == "customer-other"
+
+
+def test_holds_child_identity_reused_under_different_invoice(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    invoice_path = root / "raw" / "invoices" / "page-0001.json"
+    page = json.loads(invoice_path.read_text())
+    page["invoices"].append({
+        "id": "invoice-2", "job_id": "job-1",
+        "payments": [{
+            "id": "payment-1", "status": "succeeded", "amount": 12500,
+            "payment_method": "imported_from_quickbooks",
+        }],
+    })
+    invoice_path.write_text(json.dumps(page))
+    with pytest.raises(HcpCustomerSourceHistoryError, match="conflicting_payment_identity"):
+        project_customer_source_history(root, source_customer_id="customer-1")
+
+
+def test_preserves_distinct_unlinked_refund_occurrences(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    invoice_path = root / "raw" / "invoices" / "page-0001.json"
+    page = json.loads(invoice_path.read_text())
+    page["invoices"][0]["refunds"].append(dict(page["invoices"][0]["refunds"][0]))
+    invoice_path.write_text(json.dumps(page))
+    result = project_customer_source_history(root, source_customer_id="customer-1")
+    refunds = result["invoices"][0]["refunds"]
+    assert len(refunds) == 2
+    assert refunds[0]["source_evidence_identity"] != refunds[1]["source_evidence_identity"]
+    assert all(row["source_id"] is None for row in refunds)
