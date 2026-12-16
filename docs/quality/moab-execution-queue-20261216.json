@@ -45,6 +45,16 @@
       "status": "PASS",
       "tests_passed": 13
     },
+    "isolated_backend_payroll_intelligence_suite": {
+      "status": "PASS",
+      "tests_passed": 715,
+      "tests_failed": 0,
+      "warnings": 2,
+      "migration_head": "n7r9t1v3x5z7",
+      "database": "DISPOSABLE_LOOPBACK_POSTGRESQL_16",
+      "redis": "DISPOSABLE_LOOPBACK_REDIS_7_ACL",
+      "cleanup": "VERIFIED"
+    },
     "authenticated_browser_regression_after_teardown_correction": {
       "status": "PASS",
       "payroll_checks": 1,
