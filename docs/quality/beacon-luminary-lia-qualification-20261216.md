@@ -14,7 +14,7 @@
   `4f9d2b3395e9186da472f548c3571e3fe3e04f06`,
   `d6581e76bf9f5f059e4820ce0d53a8a75783323e`,
   `944ae673fd54b43b266ec789e04a96dd0f83c974`
-- Final published worker head: `780c56ad210c2d82bac8d759eb0264656e36c40e`
+- Final published implementation head: `944ae673fd54b43b266ec789e04a96dd0f83c974`
 - Remote/local state at evidence refresh: `0 / 0`; worktree clean.
 - Coordination snapshot: current protected `48f3911f20f8945f0fc183844363999e6d6c9d00`;
   Laptop Master `origin/integration/laptop-master` at
