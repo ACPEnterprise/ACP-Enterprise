@@ -305,12 +305,20 @@
       "execution_identity": "OM2B_ON_OM2_ENTERPRISE_IMAC19_1",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY",
-      "status": "REGISTERED_CAPACITY_HELD_LIGHT_HARNESS_WORK_AUTHORIZED",
+      "status": "REGISTERED_CAPACITY_HELD_LIGHT_HARNESS_HARDENED_RUNTIME_PENDING",
       "automated_claims_blocked": true,
       "registration_authority": "OWNER_DIRECTIVE_2026-12-16",
       "integration_owner": "LAPTOP_MASTER",
       "independent_reviewer": "OM2_REVIEWER",
       "candidate": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+      "published_successor": "626340857ed0d79e2d5f5f44416c316a3e519a97",
+      "qualification_state": {
+        "lightweight_executor_tests": "8/8 PASS",
+        "runtime_cycles": "0/6",
+        "authenticated_browser_cycles": "0/6",
+        "independent_successor_review": "PENDING",
+        "heavyweight_campaign": "CAPACITY_HELD"
+      },
       "dependencies": [
         "single-heavyweight capacity gate below six-core load with non-worsening memory pressure",
         "supported disposable PostgreSQL 16 and Redis 7 ACL topology",
