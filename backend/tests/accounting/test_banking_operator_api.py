@@ -799,6 +799,113 @@ def test_cash_flow_contract_preserves_tie_and_incomplete_truth() -> None:
 
 
 @pytest.mark.asyncio
+async def test_cash_flow_rejects_reversed_period_before_querying() -> None:
+    session = SimpleNamespace(
+        scalars=AsyncMock(),
+        execute=AsyncMock(),
+    )
+
+    with pytest.raises(AccountingValidation, match="period is reversed"):
+        await BankingOperatorService().cash_flow(
+            session,  # type: ignore[arg-type]
+            company_id=uuid4(),
+            period_start=date(2026, 10, 2),
+            period_end=date(2026, 10, 1),
+            basis="posted_cash_movement",
+        )
+
+    session.scalars.assert_not_awaited()
+    session.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("period_cash", "expected_completeness", "expected_tie_status"),
+    [
+        (Decimal("125.00"), "COMPLETE", "TIED"),
+        (Decimal(0), "PARTIAL", "REVIEW_REQUIRED"),
+    ],
+)
+async def test_cash_flow_complete_requires_exact_canonical_tie(
+    period_cash: Decimal,
+    expected_completeness: str,
+    expected_tie_status: str,
+) -> None:
+    company_id = uuid4()
+    account_id = uuid4()
+    ledger_account_id = uuid4()
+    journal = SimpleNamespace(
+        id=uuid4(),
+        source_type="customer_payment",
+        currency="USD",
+    )
+    period_rows = (
+        Rows(
+            [
+                (
+                    journal,
+                    SimpleNamespace(
+                        account_id=ledger_account_id,
+                        debit=period_cash,
+                        credit=Decimal(0),
+                    ),
+                )
+            ]
+        )
+        if period_cash
+        else Rows([])
+    )
+    ending_rows = Rows(
+        [
+            (
+                journal,
+                SimpleNamespace(debit=Decimal("125.00"), credit=Decimal(0)),
+            )
+        ]
+    )
+    account = SimpleNamespace(
+        id=account_id,
+        ledger_account_id=ledger_account_id,
+        currency="USD",
+        status="active",
+    )
+    reconciliation = SimpleNamespace(
+        bank_account_id=account_id,
+        period_start=date(2026, 10, 1),
+        period_end=date(2026, 10, 1),
+        ending_balance=Decimal("125.00"),
+        status="closed",
+    )
+    session = SimpleNamespace(
+        scalars=AsyncMock(
+            side_effect=[Rows([account]), Rows([reconciliation])]
+        ),
+        execute=AsyncMock(
+            side_effect=[
+                period_rows,
+                Rows([]),
+                ending_rows,
+            ]
+        ),
+    )
+
+    result = await BankingOperatorService().cash_flow(
+        session,  # type: ignore[arg-type]
+        company_id=company_id,
+        period_start=date(2026, 10, 1),
+        period_end=date(2026, 10, 1),
+        basis="posted_cash_movement",
+    )
+
+    assert result.completeness == expected_completeness
+    assert result.tie_status == expected_tie_status
+    if expected_completeness == "COMPLETE":
+        assert result.difference == Decimal(0)
+    else:
+        assert result.difference != Decimal(0)
+
+
+@pytest.mark.asyncio
 async def test_import_preview_rejects_transaction_currency_mismatch() -> None:
     company_id, account_id = uuid4(), uuid4()
     session = SimpleNamespace(

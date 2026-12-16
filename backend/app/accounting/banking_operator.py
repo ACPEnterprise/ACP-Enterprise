@@ -1007,6 +1007,8 @@ class BankingOperatorService:
         period_end: date,
         basis: str,
     ) -> CashFlowResponse:
+        if period_start > period_end:
+            raise AccountingValidation("Cash Flow period is reversed")
         if basis != "posted_cash_movement":
             raise AccountingConflict(
                 "Cash Flow supports only canonical posted cash-movement evidence"
@@ -1142,7 +1144,11 @@ class BankingOperatorService:
             "UNAVAILABLE"
             if not accounts
             else "COMPLETE"
-            if not sections["unclassified"] and canonical is not None
+            if (
+                not sections["unclassified"]
+                and canonical is not None
+                and difference == 0
+            )
             else "PARTIAL"
         )
         return CashFlowResponse(

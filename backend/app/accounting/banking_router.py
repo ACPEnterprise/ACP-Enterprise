@@ -343,7 +343,7 @@ async def bank_cash_flow(
             period_end=period_end,
             basis=basis,
         )
-    except AccountingConflict as error:
+    except (AccountingConflict, AccountingValidation) as error:
         raise translate(error) from error
 
 
