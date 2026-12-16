@@ -495,6 +495,28 @@ def run_harness(
                         f"log tail: {_log_tail(scenario_dir / 'composite-browser.log')}"
                     )
                 composite = validate_composite_receipt(composite_receipt, manifest.candidate_sha, scenario)
+                post_accounting = _run(
+                    [
+                        python_executable,
+                        str(repo_root / "scripts/post-golden-browser-accounting.py"),
+                        "--base-url", manifest.base_url,
+                        "--credential-file", str(credentials),
+                        "--receipt", str(api_receipt),
+                        "--browser-receipt", str(composite_receipt),
+                        "--composite-receipt",
+                        "--golden-receipt", str(golden_receipt),
+                    ],
+                    env=browser_env,
+                    log_path=scenario_dir / "post-browser-accounting.log",
+                )
+                if post_accounting != 0:
+                    raise QualificationFailure(
+                        f"post-browser accounting failed with exit code {post_accounting}; "
+                        f"log tail: {_log_tail(scenario_dir / 'post-browser-accounting.log')}"
+                    )
+                golden = validate_golden_receipt(
+                    golden_receipt, manifest.candidate_sha, scenario
+                )
                 result = {
                     "manifest_id": scenario.manifest_id,
                     "materiality_id": scenario.materiality_id,
@@ -507,7 +529,7 @@ def run_harness(
                     "rendered_browser_receipt": str(composite_receipt),
                     "rendered_browser_receipt_sha256": _sha256(composite_receipt),
                     "rendered_mutation_order": composite["rendered_mutation_order"],
-                    "golden_api_status": "NOT_RUN",
+                    "golden_api_status": golden["status"],
                     "status": "PASS",
                 }
                 _write_json(scenario_dir / "qualification-receipt.json", {

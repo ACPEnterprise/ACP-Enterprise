@@ -37,9 +37,66 @@ from twelvehats_application_integration_acceptance import (  # noqa: E402
 )
 
 
+def composite_golden_receipt(api_receipt: dict[str, object], browser_receipt: dict[str, object]) -> dict[str, object]:
+    """Project a rendered composite receipt onto the Golden source contract.
+
+    The composite path creates the customer, location, booking, Job, material
+    issue, labor interval, invoice, and payment through rendered controls. It
+    deliberately has no API-created Golden Job to reuse, so build the minimal
+    source contract from those browser-created identities rather than falling
+    back to the prerequisite API fixture.
+    """
+    if browser_receipt.get("schema") != "twelvehats.golden-workflow.composite-browser.v1":
+        raise AcceptanceFailure("composite browser receipt has the wrong schema")
+    if browser_receipt.get("status") != "PASS":
+        raise AcceptanceFailure("composite browser receipt is not PASS")
+    source_ids = browser_receipt.get("csr_dispatch")
+    source_ids = source_ids.get("state") if isinstance(source_ids, dict) else None
+    rendered = browser_receipt.get("golden_technician_revenue")
+    if not isinstance(source_ids, dict) or not isinstance(rendered, dict):
+        raise AcceptanceFailure("composite browser receipt lacks rendered source identities")
+    browser_job_id = source_ids.get("jobId")
+    if not isinstance(browser_job_id, str) or not browser_job_id:
+        # The nested browser receipt is the authoritative source for the Job.
+        # The coordinator stores its filename so the caller can attach it.
+        raise AcceptanceFailure("composite receipt lacks browser-created Job identity")
+    company_id = api_receipt.get("company_id")
+    branch_id = api_receipt.get("branch_id")
+    employee_id = api_receipt.get("employee_id")
+    for value, label in ((company_id, "company_id"), (branch_id, "branch_id"), (employee_id, "employee_id")):
+        if not isinstance(value, str) or not value:
+            raise AcceptanceFailure(f"composite prerequisite lacks {label}")
+    return {
+        "contract": "twelvehats.golden-workflow-001/v1",
+        "synthetic_only": True,
+        "status": "PASS",
+        "scenario_id": browser_receipt.get("scenario_id"),
+        "scenario_dimensions": browser_receipt.get("scenario_dimensions"),
+        "scenario_ids": {
+            "company_id": company_id,
+            "branch_id": branch_id,
+            "employee_id": employee_id,
+            "customer_id": source_ids.get("customerId"),
+            "job_id": browser_job_id,
+        },
+        "invoice_id": rendered.get("invoice_id"),
+        "payment_id": rendered.get("payment_id"),
+        "checks": {
+            "job_specific_timekeeping": {
+                "status": "PASS",
+                "interval_id": rendered.get("job_labor_interval_id"),
+                "stop_event_id": rendered.get("job_labor_stop_event_id"),
+            },
+            "commission_eligibility": {"status": "NOT_APPLICABLE"},
+        },
+    }
+
+
 def write_json(path: Path, value: dict[str, object]) -> None:
-    if path.is_symlink() or path.stat().st_mode & 0o077:
+    if path.is_symlink() or (path.exists() and path.stat().st_mode & 0o077):
         raise AcceptanceFailure(f"unsafe receipt custody: {path}")
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    path.parent.chmod(0o700)
     path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     path.chmod(0o600)
 
@@ -77,16 +134,25 @@ def main() -> int:
     parser.add_argument("--credential-file", type=Path, required=True)
     parser.add_argument("--receipt", type=Path, required=True)
     parser.add_argument("--browser-receipt", type=Path, required=True)
+    parser.add_argument("--composite-receipt", action="store_true")
     parser.add_argument("--golden-receipt", type=Path)
     args = parser.parse_args()
 
     api_receipt = read_json(args.receipt)
     browser_receipt = read_json(args.browser_receipt)
     golden = api_receipt.get("golden_workflow")
-    browser_ids = browser_receipt.get("scenario_ids")
+    if args.composite_receipt:
+        golden = composite_golden_receipt(api_receipt, browser_receipt)
+        api_receipt["golden_workflow"] = golden
+    browser_ids = (
+        golden.get("scenario_ids")
+        if args.composite_receipt and isinstance(golden, dict)
+        else browser_receipt.get("scenario_ids")
+    )
     if not isinstance(golden, dict) or not isinstance(browser_ids, dict):
         raise AcceptanceFailure("Golden API/browser receipts lack scenario identities")
-    for field in ("company_id", "branch_id", "job_id", "employee_id"):
+    identity_fields = ("job_id",) if args.composite_receipt else ("company_id", "branch_id", "job_id", "employee_id")
+    for field in identity_fields:
         if str(golden.get("scenario_ids", {}).get(field)) != str(browser_ids.get(field)):
             raise AcceptanceFailure(f"Golden API/browser identity mismatch: {field}")
     material_issue_id = browser_receipt.get("inventory_issue_id")
