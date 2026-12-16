@@ -661,6 +661,11 @@ async def test_provisions_three_distinct_least_privilege_synthetic_actors() -> N
                 201,
                 json={"id": uid(f"pay-period-{payload['period_start']}")},
             )
+        if (
+            request.method == "GET"
+            and request.url.path == "/api/v1/payroll/operator/policy"
+        ):
+            return httpx.Response(200, json={"configured": False, "drafts": []})
         if request.url.path == "/api/v1/payroll/operator/policy/draft":
             policy_drafts.append(json.loads(request.content))
             return httpx.Response(200, json={"id": uid("synthetic-policy")})

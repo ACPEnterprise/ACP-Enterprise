@@ -716,13 +716,27 @@ async def calculate_run(
             )
         ).all()
     )
+    period = await session.scalar(
+        select(PayPeriod).where(
+            PayPeriod.company_id == context.company.id,
+            PayPeriod.id == run.pay_period_id,
+        )
+    )
+    if period is None:
+        raise HTTPException(
+            409,
+            {
+                "code": "PAYROLL_CALCULATION_BLOCKED",
+                "blockers": ["PAY_PERIOD_MISSING"],
+            },
+        )
     blockers = _run_blockers(run, members)
     for member in members:
         resolution = await resolve_tax_deduction_requirements(
             session,
             company_id=context.company.id,
             employee_id=member.employee_id,
-            as_of_date=run.assembled_at.date(),
+            as_of_date=period.period_end,
         )
         blockers.extend(resolution.blockers)
     if blockers:
@@ -733,20 +747,6 @@ async def calculate_run(
     # canonical policy/compensation inputs and execute the governed engines;
     # existing result references are only used for replay.
     if any(item.gross_result_id is None for item in members):
-        period = await session.scalar(
-            select(PayPeriod).where(
-                PayPeriod.company_id == context.company.id,
-                PayPeriod.id == run.pay_period_id,
-            )
-        )
-        if period is None:
-            raise HTTPException(
-                409,
-                {
-                    "code": "PAYROLL_CALCULATION_BLOCKED",
-                    "blockers": ["PAY_PERIOD_MISSING"],
-                },
-            )
         authority = PayrollAuthorityService()
         gross_service = PayrollGrossResultService()
         tax_service = PayrollTaxDeductionResultService()
