@@ -17,6 +17,7 @@ from app.qbo_source.unapplied_receipt_admission import (
     receipt_evidence_digest,
     unapplied_receipt_draft,
 )
+from app.scheduling import models as scheduling_models  # noqa: F401
 
 
 def test_unapplied_receipt_tables_are_created_with_forced_tenant_rls() -> None:
