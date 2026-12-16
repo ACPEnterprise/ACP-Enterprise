@@ -1353,8 +1353,11 @@ def test_keeps_overlapping_earlier_names_and_addresses_distinct_by_source_id(
         "future_cutoff",
         "stale_digest",
         "whitespace_digest",
+        "whitespace_source_manifest",
         "duplicate_target",
         "foreign_row",
+        "foreign_index_branch",
+        "foreign_detail_branch",
     ],
 )
 def test_rejects_invalid_earlier_snapshot_authority(
@@ -1371,8 +1374,27 @@ def test_rejects_invalid_earlier_snapshot_authority(
         index["entries"][0]["response_sha256"] = "b" * 64
     elif mutation == "whitespace_digest":
         index["entries"][0]["response_sha256"] = " " * 64
+    elif mutation == "whitespace_source_manifest":
+        index["earlier_source_manifest_sha256"] = "ab" * 31 + "  "
     elif mutation == "duplicate_target":
         index["entries"].append(dict(index["entries"][0]))
+    elif mutation == "foreign_index_branch":
+        manifest_path = root / "acquisition-package-manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["branch_id"] = "branch-A"
+        manifest_path.write_text(json.dumps(manifest))
+        index["branch_id"] = "branch-B"
+    elif mutation == "foreign_detail_branch":
+        manifest_path = root / "acquisition-package-manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest["branch_id"] = "branch-A"
+        manifest_path.write_text(json.dumps(manifest))
+        detail = json.loads(detail_path.read_text())
+        detail["branch_id"] = "branch-B"
+        detail_path.write_text(json.dumps(detail))
+        index["entries"][0]["response_sha256"] = hashlib.sha256(
+            detail_path.read_bytes()
+        ).hexdigest()
     else:
         detail = json.loads(detail_path.read_text())
         detail["company_id"] = "provider-company-2"

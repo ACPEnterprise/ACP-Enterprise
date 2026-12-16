@@ -97,13 +97,12 @@ def _file_sha256(path: Path) -> str:
 
 
 def _valid_sha256(value: object) -> bool:
-    if not isinstance(value, str) or len(value) != 64 or value == "0" * 64:
-        return False
-    try:
-        bytes.fromhex(value)
-    except ValueError:
-        return False
-    return value == value.lower()
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and value != "0" * 64
+        and all(character in "0123456789abcdef" for character in value)
+    )
 
 
 def _earlier_customer_snapshots(root: Path) -> dict[str, dict[str, Any]]:
@@ -129,6 +128,8 @@ def _earlier_customer_snapshots(root: Path) -> dict[str, dict[str, Any]]:
     ):
         raise HcpCustomerSourceHistoryError("earlier_customer_snapshot_index_mismatch")
     index = json.loads(index_path.read_bytes())
+    active_branch_id = active.get("branch_id")
+    index_branch_id = index.get("branch_id") if isinstance(index, Mapping) else None
     if (
         not isinstance(index, Mapping)
         or index.get("contract") != EARLIER_CUSTOMER_SNAPSHOT_CONTRACT
@@ -142,6 +143,11 @@ def _earlier_customer_snapshots(root: Path) -> dict[str, dict[str, Any]]:
         or not isinstance(index.get("acquisition_cutoff"), str)
         or not index.get("acquisition_cutoff")
         or not isinstance(index.get("entries"), list)
+        or (
+            active_branch_id is not None
+            and index_branch_id is not None
+            and str(index_branch_id) != str(active_branch_id)
+        )
     ):
         raise HcpCustomerSourceHistoryError("earlier_customer_snapshot_index_invalid")
     try:
@@ -191,6 +197,7 @@ def _earlier_customer_snapshots(root: Path) -> dict[str, dict[str, Any]]:
         identity_digest = entry.get("source_customer_id_sha256")
         response_digest = entry.get("response_sha256")
         file_name = entry.get("file")
+        entry_branch_id = entry.get("branch_id")
         if (
             not isinstance(customer_id, str)
             or not customer_id
@@ -200,6 +207,11 @@ def _earlier_customer_snapshots(root: Path) -> dict[str, dict[str, Any]]:
             or Path(file_name).name != file_name
             or file_name in seen_files
             or customer_id in result
+            or (
+                active_branch_id is not None
+                and entry_branch_id is not None
+                and str(entry_branch_id) != str(active_branch_id)
+            )
         ):
             raise HcpCustomerSourceHistoryError(
                 "earlier_customer_snapshot_index_invalid"
@@ -229,6 +241,15 @@ def _earlier_customer_snapshots(root: Path) -> dict[str, dict[str, Any]]:
         if exact[0].get("company_id") != index["provider_company_id"]:
             raise HcpCustomerSourceHistoryError(
                 "earlier_customer_snapshot_company_mismatch"
+            )
+        detail_branch_id = exact[0].get("branch_id")
+        if (
+            active_branch_id is not None
+            and detail_branch_id is not None
+            and str(detail_branch_id) != str(active_branch_id)
+        ):
+            raise HcpCustomerSourceHistoryError(
+                "earlier_customer_snapshot_branch_mismatch"
             )
         result[customer_id] = {
             "display_name": exact[0].get("display_name")
