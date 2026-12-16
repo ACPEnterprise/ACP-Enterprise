@@ -190,12 +190,12 @@ export function AccountsPayableRoute() {
                   <thead><tr><th>Bill</th><th>Vendor document</th><th>Due</th><th>Amount</th><th>Status</th><th>Accounting</th><th>Action</th></tr></thead>
                   <tbody>{bills.data.map((row) => (
                     <tr className="border-t border-stroke" key={row.id}>
-                      <td className="py-3 font-medium">{row.bill_number}</td>
+                      <td className="py-3 font-medium">{row.bill_number} · {vendors.data?.find((vendorRow) => vendorRow.id === row.vendor_id)?.display_name ?? "Vendor identity unavailable"}</td>
                       <td>{row.vendor_document_number}</td><td>{row.due_date}</td>
                       <td>{row.open_amount} {row.currency}</td>
                       <td><Badge variant="neutral">{row.status}</Badge></td>
                       <td>{row.accounting_status}</td>
-                      <td>{row.status === "draft" && canPrepare ? <Button variant="secondary" onClick={() => void transition(row, "submit")}>Submit</Button> : row.status === "submitted" && canApprove ? <Button onClick={() => void transition(row, "approve")}>Approve</Button> : <span className="text-content-muted">No action</span>}</td>
+                      <td>{row.status === "draft" && canPrepare ? <Button variant="secondary" onClick={() => void transition(row, "submit")}>Submit for approval</Button> : row.status === "submitted" && canApprove ? <Button onClick={() => void transition(row, "approve")}>Approve bill</Button> : <span className="text-content-muted">No action</span>}</td>
                     </tr>
                   ))}</tbody>
                 </table>

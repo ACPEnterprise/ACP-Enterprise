@@ -9,6 +9,7 @@ let permissions = new Set<string>();
 const apMocks = vi.hoisted(() => ({
   aging: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
   vendors: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
+  mappings: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
   bills: vi.fn(() => ({ isPending: false, isError: false, data: [] })),
   submitBill: vi.fn(),
   approveBill: vi.fn(),
@@ -17,7 +18,17 @@ const apMocks = vi.hoisted(() => ({
 }));
 
 vi.mock("../auth", () => ({
+  useAuth: () => ({
+    activeCompany: {
+      id: "company-1",
+      default_branch_id: "branch-1",
+      branches: [{ id: "branch-1", name: "Main Branch" }],
+    },
+  }),
   useHasPermission: (code: string) => permissions.has(code),
+}));
+vi.mock("../hooks/useAccountingOperations", () => ({
+  useAccountingAccounts: () => ({ isPending: false, isError: false, data: [] }),
 }));
 vi.mock("../hooks/usePayroll", () => ({
   useHistoricalPayroll: () => ({ data: undefined, isPending: false, isError: false }),
@@ -69,9 +80,12 @@ vi.mock("../hooks/useWorkdayTime", () => ({
 vi.mock("../hooks/useAccountsPayable", () => ({
   useAPAging: apMocks.aging,
   useAPVendors: apMocks.vendors,
+  useAPMappings: apMocks.mappings,
   useAPBills: apMocks.bills,
   useAPMutations: () => ({
     createVendor: { mutateAsync: vi.fn(), isPending: false },
+    createMapping: { mutateAsync: vi.fn(), isPending: false },
+    createBill: { mutateAsync: vi.fn(), isPending: false },
     submitBill: { mutateAsync: apMocks.submitBill, isPending: false },
     approveBill: { mutateAsync: apMocks.approveBill, isPending: false },
   }),
