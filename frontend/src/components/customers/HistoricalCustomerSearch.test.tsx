@@ -84,6 +84,8 @@ describe("HistoricalCustomerSearch", () => {
           { source_id: "invoice-2", source_job_id: "job-1", number: "I-101", status: "cancelled", amount_cents: 12500, balance_cents: 10000, payments: [], refunds: [] },
           { source_id: "invoice-3", source_job_id: "job-2", number: "I-200", status: "open", amount_cents: 5000, balance_cents: 5000, payments: [], refunds: [] },
           { source_id: "invoice-4", source_job_id: "job-3", number: "I-300", status: "open", amount_cents: 5000, balance_cents: 5000, payments: [{ source_id: "payment-failed", status: "failed", amount_cents: 5000, payment_method: "card", overlap_disposition: "HCP_ONLY_SOURCE_EVIDENCE" }], refunds: [] },
+          { source_id: "invoice-5", source_job_id: "job-3", number: "I-301", status: "paid", amount_cents: 5000, balance_cents: 0, payments: [{ source_id: "payment-failed-only", status: "failed", amount_cents: 5000, payment_method: "card", overlap_disposition: "HCP_ONLY_SOURCE_EVIDENCE" }], refunds: [] },
+          { source_id: "invoice-6", source_job_id: "job-3", number: "I-302", status: "paid", amount_cents: 5000, balance_cents: 0, payments: [{ source_id: "payment-refunded", status: "succeeded", amount_cents: 5000, payment_method: "card", overlap_disposition: "HCP_ONLY_SOURCE_EVIDENCE" }], refunds: [{ source_id: "refund-1", source_evidence_identity: "refund-1", status: "succeeded", amount_cents: 5000, payment_method: "card", identity_disposition: "EXACT_PROVIDER_REFUND_ID", aggregation_safe: false, authority: "HCP_SOURCE_BACKED_REFUND_EVIDENCE_NOT_ACCOUNTING_POSTING" }] },
         ],
       } : undefined,
     }));
@@ -112,14 +114,16 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getByText("Invoice I-100")).toBeVisible();
     expect(within(journey).getByText("Invoice I-101")).toBeVisible();
     expect(within(journey).getAllByText(/Source status: Canceled/).length).toBeGreaterThan(0);
-    expect(within(journey).getByText("Historical source due: $0.00")).toBeVisible();
+    expect(within(journey).getAllByText("Historical source due: $0.00").length).toBeGreaterThan(0);
     expect(within(journey).getByText("Historical source due: $100.00")).toBeVisible();
     expect(within(journey).getAllByText(/Collectible balance: Not collectible — canceled/)).toHaveLength(2);
     expect(within(journey).queryByText("Paid")).not.toBeInTheDocument();
     expect(within(journey).getByText(/Payment payment-1/)).toBeVisible();
     expect(within(journey).getByText(/Appointment retrieval succeeded/)).toBeVisible();
     expect(within(journey).getByText(/Request timestamp unavailable/)).toBeVisible();
-    expect(within(journey).getByText(/Payment payment-failed/)).toBeVisible();
+    expect(within(journey).getAllByText(/Payment payment-failed/).length).toBeGreaterThan(0);
+    expect(within(journey).getAllByText(/Source status: paid; no successful payment transaction in source evidence/).length).toBeGreaterThan(0);
+    expect(within(journey).getAllByText(/Source status: paid; successful payment evidence is fully refunded/).length).toBeGreaterThan(0);
     expect(within(journey).getByText("Inspect each fixture")).toBeVisible();
     expect(within(journey).queryByText(/source evidence contains no payment record/i)).not.toBeInTheDocument();
     expect(within(journey).getByText("On my way")).toBeVisible();

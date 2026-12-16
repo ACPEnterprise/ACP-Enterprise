@@ -59,6 +59,13 @@ def _finite_decimal(value: object, *, field: str) -> Decimal:
     return result
 
 
+def _cent_decimal(value: object, *, field: str) -> Decimal:
+    result = _finite_decimal(value, field=field)
+    if result != result.quantize(Decimal("0.01")):
+        raise ValueError(f"{field} must use exact cents")
+    return result
+
+
 def _aware_time(value: object, *, field: str) -> datetime:
     if not isinstance(value, str) or not value:
         raise ValueError(f"{field} is invalid")
@@ -208,24 +215,29 @@ def build_financial_reconciliation_readiness(
     digest_payload.pop("evidence_digest", None)
     if expected_ar_digest != _digest(digest_payload):
         raise ValueError("QBO A/R control semantic digest mismatch")
+    if ar_control.get("cutoff") != "2026-08-31":
+        raise ValueError("QBO A/R cutoff is invalid")
+    if ar_control.get("post_cutoff_rows") != 0:
+        raise ValueError("QBO A/R control contains post-cutoff rows")
 
     type_balances = ar_control.get("type_open_balances") or {}
-    if not isinstance(type_balances, dict) or not {
+    required_types = {
         "Invoice",
         "Payment",
         "Deposit",
-    }.issubset(type_balances):
+    }
+    if not isinstance(type_balances, dict) or set(type_balances) != required_types:
         raise ValueError("QBO A/R type balances are incomplete")
-    invoice_amount = _finite_decimal(
+    invoice_amount = _cent_decimal(
         type_balances["Invoice"], field="QBO Invoice open balance"
     )
-    payment_amount = _finite_decimal(
+    payment_amount = _cent_decimal(
         type_balances["Payment"], field="QBO Payment open balance"
     )
-    deposit_amount = _finite_decimal(
+    deposit_amount = _cent_decimal(
         type_balances["Deposit"], field="QBO Deposit open balance"
     )
-    report_amount = _finite_decimal(
+    report_amount = _cent_decimal(
         ar_control.get("open_balance"), field="QBO report open balance"
     )
     if invoice_amount + payment_amount + deposit_amount != report_amount:
@@ -234,10 +246,16 @@ def build_financial_reconciliation_readiness(
     payment_open = str(payment_amount)
     deposit_open = str(deposit_amount)
     report_open = str(report_amount)
-    _finite_decimal(
+    current_amount = _cent_decimal(
+        ar_control.get("observed_current_balance"),
+        field="QBO observed current balance",
+    )
+    variance_amount = _cent_decimal(
         ar_control.get("cutoff_to_current_variance"),
         field="QBO cutoff-to-current variance",
     )
+    if report_amount - current_amount != variance_amount:
+        raise ValueError("QBO cutoff-to-current variance does not tie")
     ar_readiness: dict[str, object] = {
         "gross_open_ready": True,
         "gross_open_qbo_invoice_balance": invoice_open,
@@ -535,6 +553,20 @@ def _validate_may_registration(
         raise ValueError("May QBO ProfitAndLoss evidence body is invalid") from error
     if not projection.get("rows"):
         raise ValueError("May QBO ProfitAndLoss evidence body has no report rows")
+    monetary_values = 0
+    for row in projection["rows"]:
+        if not isinstance(row, dict) or row.get("kind") not in {"data", "summary"}:
+            continue
+        values = row.get("values")
+        if not isinstance(values, list):
+            continue
+        for value in values[1:]:
+            if value in (None, ""):
+                continue
+            _cent_decimal(value, field="May QBO ProfitAndLoss monetary value")
+            monetary_values += 1
+    if monetary_values == 0:
+        raise ValueError("May QBO ProfitAndLoss evidence body has no monetary rows")
     return {
         "control_id": MAY_CONTROL_ID,
         "registration_sha256": registration["_registration_sha256"],

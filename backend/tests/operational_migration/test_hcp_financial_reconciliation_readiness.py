@@ -164,6 +164,9 @@ def _evidence(tmp_path: Path) -> tuple[Path, Path]:
             "Deposit": "-5.00",
         },
         "negative_open_item_count": 2,
+        "cutoff": "2026-08-31",
+        "post_cutoff_rows": 0,
+        "observed_current_balance": "77.00",
         "cutoff_to_current_variance": "3.00",
     }
     from app.operational_migration.hcp_financial_reconciliation_readiness import _digest
@@ -484,6 +487,73 @@ def test_rejects_incomplete_or_untied_ar_and_duplicate_payment(tmp_path: Path) -
     invoice_path.write_text(json.dumps(page))
     _seal_pages(source)
     with pytest.raises(ValueError, match="duplicate HCP Payment identity"):
+        build_financial_reconciliation_readiness(
+            source_root=source, qbo_controls_root=controls
+        )
+
+
+@pytest.mark.parametrize(
+    "mutation,error",
+    [
+        (lambda value: value.update(cutoff="2026-11-01"), "cutoff is invalid"),
+        (lambda value: value.update(post_cutoff_rows=1), "post-cutoff rows"),
+        (
+            lambda value: value["type_open_balances"].update({"Credit Memo": "-5.00"}),
+            "type balances are incomplete",
+        ),
+        (
+            lambda value: value.update(
+                open_balance="80.001",
+                observed_current_balance="77.000",
+                cutoff_to_current_variance="3.001",
+            ),
+            "exact cents",
+        ),
+        (
+            lambda value: value.update(cutoff_to_current_variance="999.00"),
+            "variance does not tie",
+        ),
+    ],
+)
+def test_rejects_invalid_cutoff_component_or_variance_controls(
+    tmp_path: Path, mutation, error: str
+) -> None:
+    source, controls = _evidence(tmp_path)
+    path = controls / "qbo-cutoff-ar-aging-control-2026-08-31-v1.json"
+    value = json.loads(path.read_text())
+    mutation(value)
+    value["evidence_digest"] = _digest(
+        {key: item for key, item in value.items() if key != "evidence_digest"}
+    )
+    path.write_text(json.dumps(value))
+
+    with pytest.raises(ValueError, match=error):
+        build_financial_reconciliation_readiness(
+            source_root=source, qbo_controls_root=controls
+        )
+
+
+@pytest.mark.parametrize("amount", ["NaN", "bad"])
+def test_rejects_nonfinite_or_invalid_may_report_amount(
+    tmp_path: Path, amount: str
+) -> None:
+    source, controls = _evidence(tmp_path)
+    registration_path = _register_may_report(controls)
+    registration = json.loads(registration_path.read_text())
+    raw_path = controls / "raw" / f"{registration['raw_sha256']}.json"
+    document = json.loads(raw_path.read_text())
+    document["Rows"]["Row"][0]["Summary"]["ColData"][1]["value"] = amount
+    raw = json.dumps(document, sort_keys=True, separators=(",", ":")).encode()
+    digest = hashlib.sha256(raw).hexdigest()
+    (controls / "raw" / f"{digest}.json").write_bytes(raw)
+    registration.update(
+        raw_sha256=digest,
+        byte_size=len(raw),
+        storage_reference=f"evidence://controls/raw/{digest}.json",
+    )
+    registration_path.write_text(json.dumps(registration))
+
+    with pytest.raises(ValueError, match="monetary value"):
         build_financial_reconciliation_readiness(
             source_root=source, qbo_controls_root=controls
         )

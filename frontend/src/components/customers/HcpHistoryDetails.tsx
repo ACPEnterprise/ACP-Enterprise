@@ -128,20 +128,38 @@ function invoiceStatus(
 ) {
   if (!invoice) return "Payment status unavailable in source evidence";
   const sourceStatus = invoice.status?.trim().toLowerCase().replaceAll("_", " ");
+  const sourceStatusLabel = invoice.status?.trim()
+    ? `Source status: ${invoice.status.trim()}`
+    : "Source status unavailable";
   if (sourceStatus === "canceled" || sourceStatus === "cancelled") {
     return "Source status: Canceled";
   }
   if (sourceStatus === "void" || sourceStatus === "voided") {
     return "Source status: Void";
   }
-  if (invoice.balance_cents === 0 && invoice.amount_cents === 0 && invoice.payments.length === 0) {
-    return "Source status: paid; payment transaction unavailable";
+  const succeededPayments = invoice.payments.filter(
+    (payment) => payment.status?.trim().toLowerCase() === "succeeded",
+  );
+  const succeededAmount = succeededPayments.reduce(
+    (total, payment) => total + payment.amount_cents,
+    0,
+  );
+  const refundedAmount = invoice.refunds
+    .filter((refund) => refund.status?.trim().toLowerCase() === "succeeded")
+    .reduce((total, refund) => total + refund.amount_cents, 0);
+  if (invoice.balance_cents === 0) {
+    if (succeededPayments.length === 0) {
+      return `${sourceStatusLabel}; no successful payment transaction in source evidence`;
+    }
+    if (succeededAmount > 0 && refundedAmount >= succeededAmount) {
+      return `${sourceStatusLabel}; successful payment evidence is fully refunded`;
+    }
+    return `${sourceStatusLabel}; successful payment evidence is present`;
   }
-  if (invoice.balance_cents === 0) return "Paid";
   if (typeof invoice.balance_cents === "number" && invoice.balance_cents > 0) {
-    return "Partially paid or unpaid";
+    return `${sourceStatusLabel}; partially paid or unpaid`;
   }
-  return invoice.status ?? "Payment status unavailable in source evidence";
+  return sourceStatusLabel;
 }
 
 function collectibleBalance(
