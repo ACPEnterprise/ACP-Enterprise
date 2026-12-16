@@ -1,0 +1,45 @@
+{
+  "contract": "twelvehats.accounting-exception-workspace-qualification.v1",
+  "observed_at": "2026-12-16T17:04:00-05:00",
+  "branch": "work/om2-native-accounting-completion-20261216",
+  "commit": "227f698a9ddf135933d7cb0f30a78fb3ce3d0442",
+  "baseline": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
+  "scope": {
+    "source_population_versions": true,
+    "bounded_operational_exceptions": true,
+    "beacon_luminary_lia_evidence_contract": "twelvehats.accounting-intelligence-evidence.v1",
+    "authenticated_accountant_workspace": "/accounting/exceptions",
+    "recommendation_is_non_posting": true,
+    "terminal_resolution_requires_finance_approval": true
+  },
+  "qualification": {
+    "focused_vitest": {
+      "result": "PASS",
+      "test_files": 3,
+      "tests": 11
+    },
+    "typescript_build": "PASS",
+    "targeted_eslint": "PASS",
+    "database_persistence": "PENDING_EXCLUSIVE_HEAVYWEIGHT_SLOT",
+    "authenticated_rendered_browser": "PENDING_EXCLUSIVE_HEAVYWEIGHT_SLOT"
+  },
+  "runtime": {
+    "lockfile_node": "24.22.3",
+    "qualification_node": "22.23.2",
+    "disposition": "FOCUSED_PASS_WITH_SUPPORTED_RUNTIME_REQUALIFICATION_REQUIRED"
+  },
+  "safety": {
+    "production_mutation": false,
+    "financial_posting": false,
+    "provider_write": false,
+    "protected_source_access": false,
+    "payroll_heavyweight_slot_preserved": true
+  },
+  "acceptance": "TECHNICALLY_QUALIFIED_NOT_OPERATIONALLY_ACCEPTED",
+  "remaining_gates": [
+    "PostgreSQL persistence qualification on the exact consolidated migration graph",
+    "authenticated rendered browser qualification under Node 24.22.3",
+    "independent exact-SHA review",
+    "Laptop Master integration"
+  ]
+}
