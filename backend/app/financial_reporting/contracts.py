@@ -2,11 +2,37 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    field_serializer,
+)
+
+MONEY_QUANTUM = Decimal("0.01")
+MONEY_MAXIMUM = Decimal("9999999999999999.99")
+
+
+def canonical_money(value: Decimal) -> str:
+    """Serialize an available Numeric(18,2) value without float conversion."""
+
+    if not value.is_finite():
+        raise ValueError("financial report money must be finite")
+    quantized = value.quantize(MONEY_QUANTUM)
+    if quantized != value:
+        raise ValueError("financial report money exceeds Numeric(18,2) precision")
+    if abs(quantized) > MONEY_MAXIMUM:
+        raise ValueError("financial report money exceeds Numeric(18,2) range")
+    return format(quantized, ".2f")
 
 
 class ReportingModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+    @field_serializer("*", when_used="json", check_fields=False)
+    def serialize_decimal_as_canonical_money(self, value: object) -> object:
+        if isinstance(value, Decimal):
+            return canonical_money(value)
+        return value
 
 
 class ReportScope(ReportingModel):

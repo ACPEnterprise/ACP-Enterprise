@@ -1,3 +1,4 @@
+import json
 from dataclasses import replace
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -279,6 +280,64 @@ async def test_general_ledger_is_stable_and_ties_to_account_balance() -> None:
     assert result.total_credits == Decimal(40)
     assert result.ending_balance == Decimal(60)
     assert result.rows[-1].running_balance == Decimal(60)
+
+
+@pytest.mark.asyncio
+async def test_all_report_json_uses_exact_numeric_18_2_money() -> None:
+    service, _, context, branch_id, accounts = _runtime()
+    session = cast(Any, object())
+    reports = (
+        await service.trial_balance(
+            session,
+            context=context,
+            as_of=date(2026, 12, 31),
+            branch_id=branch_id,
+        ),
+        await service.balance_sheet(
+            session,
+            context=context,
+            as_of=date(2026, 12, 31),
+            branch_id=branch_id,
+        ),
+        await service.income_statement(
+            session,
+            context=context,
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 12, 31),
+            branch_id=branch_id,
+        ),
+        await service.general_ledger(
+            session,
+            context=context,
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 12, 31),
+            branch_id=branch_id,
+            account_id=accounts["receivable"],
+        ),
+    )
+
+    serialized = [json.loads(report.model_dump_json()) for report in reports]
+    trial, balance, income, ledger = serialized
+    assert trial["total_beginning_balance"] == "0.00"
+    assert trial["total_debits"] == "160.00"
+    assert trial["rows"][0]["beginning_balance"] == "0.00"
+    assert balance["total_liabilities"] == "0.00"
+    assert balance["total_equity"] == "0.00"
+    assert balance["total_assets"] == "80.00"
+    assert income["total_revenue"] == "100.00"
+    assert income["net_income"] == "80.00"
+    assert ledger["beginning_balance"] == "0.00"
+    assert ledger["total_credits"] == "40.00"
+    assert ledger["rows"][0]["debit"] == "100.00"
+    assert all("Unavailable" not in json.dumps(value) for value in serialized)
+
+
+def test_report_json_rejects_money_outside_numeric_18_2() -> None:
+    from app.financial_reporting.contracts import ReportQuality
+
+    quality = ReportQuality(variance=Decimal("0.001"))
+    with pytest.raises(ValueError, match=r"Numeric\(18,2\) precision"):
+        quality.model_dump_json()
 
 
 @pytest.mark.asyncio

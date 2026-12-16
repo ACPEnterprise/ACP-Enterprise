@@ -241,29 +241,7 @@ def test_python_producer_matches_cross_language_consumer_fixture() -> None:
     assert consumer_shape == json.loads(FIXTURE.read_text(encoding="utf-8"))
 
 
-def test_actual_generated_receipt_passes_javascript_accounting_checks() -> None:
-    module = load_script()
-    expectations, seal = module.seal_financial_report_expectations(
-        candidate_sha=SHA,
-        runtime_identity=identity(module),
-        company_id="company-1",
-        branch_id="branch-1",
-        receivable_account_id="account-ar",
-        as_of="2026-12-16",
-        start_date="2026-01-01",
-        reports=reports(),
-    )
-    receipt = {
-        "candidate_sha": SHA,
-        "serving_sha": SHA,
-        "environment": "preview",
-        "company_id": "company-1",
-        "branch_id": "branch-1",
-        "receivable_account_id": "account-ar",
-        "statement_checksums": seal["manifest_checksums"],
-        "financial_report_expectations": expectations,
-        "financial_report_expectations_seal": seal,
-    }
+def assert_javascript_accepts(receipt: dict[str, object]) -> None:
     javascript = """
       import { pathToFileURL } from 'node:url';
       let raw = '';
@@ -290,8 +268,34 @@ def test_actual_generated_receipt_passes_javascript_accounting_checks() -> None:
     assert result.returncode == 0, result.stderr
 
 
+def test_actual_generated_receipt_passes_javascript_accounting_checks() -> None:
+    module = load_script()
+    expectations, seal = module.seal_financial_report_expectations(
+        candidate_sha=SHA,
+        runtime_identity=identity(module),
+        company_id="company-1",
+        branch_id="branch-1",
+        receivable_account_id="account-ar",
+        as_of="2026-12-16",
+        start_date="2026-01-01",
+        reports=reports(),
+    )
+    receipt = {
+        "candidate_sha": SHA,
+        "serving_sha": SHA,
+        "environment": "preview",
+        "company_id": "company-1",
+        "branch_id": "branch-1",
+        "receivable_account_id": "account-ar",
+        "statement_checksums": seal["manifest_checksums"],
+        "financial_report_expectations": expectations,
+        "financial_report_expectations_seal": seal,
+    }
+    assert_javascript_accepts(receipt)
+
+
 @pytest.mark.asyncio
-async def test_actual_service_serialization_holds_unavailable_structural_zero() -> None:
+async def test_actual_service_serialization_passes_javascript_contract() -> None:
     module = load_script()
     service_test = load_service_test()
     service, repository, context, branch_id, accounts = service_test._runtime()
@@ -370,18 +374,36 @@ async def test_actual_service_serialization_holds_unavailable_structural_zero() 
     serialized = {
         name: json.loads(result.model_dump_json()) for name, result in values.items()
     }
-    with pytest.raises(module.AcceptanceFailure, match="canonical money"):
-        module.seal_financial_report_expectations(
-            candidate_sha=SHA,
-            runtime_identity=identity(module),
-            company_id=str(context.company.id),
-            branch_id=str(branch_id),
-            receivable_account_id=str(accounts["receivable"]),
-            as_of=as_of.isoformat(),
-            start_date=start.isoformat(),
-            reports=serialized,
+    expectations, seal = module.seal_financial_report_expectations(
+        candidate_sha=SHA,
+        runtime_identity=identity(module),
+        company_id=str(context.company.id),
+        branch_id=str(branch_id),
+        receivable_account_id=str(accounts["receivable"]),
+        as_of=as_of.isoformat(),
+        start_date=start.isoformat(),
+        reports=serialized,
+    )
+    receipt = {
+        "candidate_sha": SHA,
+        "serving_sha": SHA,
+        "environment": "preview",
+        "company_id": str(context.company.id),
+        "branch_id": str(branch_id),
+        "receivable_account_id": str(accounts["receivable"]),
+        "statement_checksums": seal["manifest_checksums"],
+        "financial_report_expectations": expectations,
+        "financial_report_expectations_seal": seal,
+    }
+    for expectation in expectations.values():
+        for row in expectation["rows"]:
+            assert all(
+                module.MONEY.fullmatch(value) for value in row["fields"].values()
+            )
+        assert all(
+            module.MONEY.fullmatch(value) for value in expectation["totals"].values()
         )
-    assert serialized["trial_balance"]["rows"][0]["beginning_balance"] == "0"
+    assert_javascript_accepts(receipt)
 
 
 def test_seal_changes_for_value_scope_and_manifest_changes() -> None:
