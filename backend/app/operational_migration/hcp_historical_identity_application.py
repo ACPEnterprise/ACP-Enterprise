@@ -98,6 +98,8 @@ class HistoricalIdentityBridgeApplication:
                 location["source"] += 1
                 if item.disposition is BridgeDisposition.AMBIGUOUS:
                     location["ambiguous"] += 1
+                elif item.disposition is BridgeDisposition.QUARANTINED:
+                    location["quarantined"] += 1
                 elif item.native_location_id is None:
                     location["unmatched"] += 1
                 else:
@@ -124,6 +126,8 @@ class HistoricalIdentityBridgeApplication:
             )
         )
         if existing is not None:
+            if existing.branch_id != self.branch_id:
+                raise ValueError("SOURCE.4 Customer branch mismatch")
             if existing.customer_id != native_id:
                 raise ValueError(
                     f"SOURCE.4 Customer identity target changed: {source_id}:"
@@ -163,6 +167,12 @@ class HistoricalIdentityBridgeApplication:
         source_id: str,
         native_id: UUID,
     ) -> bool:
+        if (
+            customer_identity.company_id != self.company_id
+            or customer_identity.branch_id != self.branch_id
+            or customer_identity.source_system != SOURCE4_SOURCE
+        ):
+            raise ValueError("SOURCE.4 Location parent scope mismatch")
         existing = await session.scalar(
             select(ServiceLocationSourceIdentity).where(
                 ServiceLocationSourceIdentity.company_id == self.company_id,
@@ -172,7 +182,9 @@ class HistoricalIdentityBridgeApplication:
         )
         if existing is not None:
             if (
-                existing.service_location_id != native_id
+                existing.branch_id != self.branch_id
+                or existing.customer_source_identity_id != customer_identity.id
+                or existing.service_location_id != native_id
                 or existing.customer_id != customer_identity.customer_id
             ):
                 raise ValueError("SOURCE.4 Location identity target changed")
@@ -196,12 +208,18 @@ class HistoricalIdentityBridgeApplication:
             )
         )
         legacy: CustomerSourceIdentity | ServiceLocationSourceIdentity
+        predecessor = await self._legacy_customer(session, customer_identity.customer_id)
         if legacy_location is None:
             # Some legacy imports retained Customer lineage but did not create a
             # provider Location crosswalk. The already-bound parent Customer plus
             # exact in-parent address is still deterministic relationship evidence.
-            legacy = await self._legacy_customer(session, customer_identity.customer_id)
+            legacy = predecessor
         else:
+            if (
+                legacy_location.branch_id not in (None, self.branch_id)
+                or legacy_location.customer_source_identity_id != predecessor.id
+            ):
+                raise ValueError("legacy Location parent scope mismatch")
             legacy = legacy_location
         digest = _digest(
             {
@@ -251,8 +269,8 @@ class HistoricalIdentityBridgeApplication:
                 CustomerSourceIdentity.customer_id == native_id,
             )
         )
-        if value is None:
-            raise ValueError("deterministic Customer lacks predecessor lineage")
+        if value is None or value.branch_id != self.branch_id:
+            raise ValueError("deterministic Customer lacks in-branch predecessor lineage")
         return value
 
     async def _evidence(

@@ -120,12 +120,12 @@ class HistoricalIdentityBridgePlan:
             raise ValueError("historical identity bridge counts are inconsistent")
 
 
-def build_historical_identity_bridge(
+def classify_customer_claims(
     *,
     source: tuple[SourceCustomerEvidence, ...],
     canonical: tuple[CanonicalCustomerEvidence, ...],
-) -> HistoricalIdentityBridgePlan:
-    """Classify every source Customer and its Locations without fuzzy matching."""
+) -> tuple[CustomerBridgeDecision, ...]:
+    """Index once and retain all independent claims for collision resolution."""
     source_ids = [row.source_customer_id for row in source]
     native_ids = [row.native_customer_id for row in canonical]
     if len(source_ids) != len(set(source_ids)):
@@ -149,18 +149,29 @@ def build_historical_identity_bridge(
         for location in canonical_row.locations:
             indexes["address"][_address(location.address)].append(canonical_row)
 
+    return tuple(
+        _classify_customer(row, by_native, existing, indexes)
+        for row in sorted(source, key=lambda item: item.source_customer_id)
+    )
+
+
+def build_historical_identity_bridge(
+    *,
+    source: tuple[SourceCustomerEvidence, ...],
+    canonical: tuple[CanonicalCustomerEvidence, ...],
+) -> HistoricalIdentityBridgePlan:
+    """Classify every source Customer and its Locations without fuzzy matching."""
     decisions: list[CustomerBridgeDecision] = []
     claimed_targets: dict[str, str] = {}
     duplicates_prevented = 0
-    for source_row in sorted(source, key=lambda value: value.source_customer_id):
-        decision = _classify_customer(source_row, by_native, existing, indexes)
+    for decision in classify_customer_claims(source=source, canonical=canonical):
         native_customer_id = decision.native_customer_id
         if native_customer_id is not None:
             prior = claimed_targets.get(native_customer_id)
-            if prior and prior != source_row.source_customer_id:
+            if prior and prior != decision.source_customer_id:
                 duplicates_prevented += 1
                 decision = CustomerBridgeDecision(
-                    source_customer_id=source_row.source_customer_id,
+                    source_customer_id=decision.source_customer_id,
                     native_customer_id=None,
                     disposition=BridgeDisposition.AMBIGUOUS,
                     evidence_dimensions=decision.evidence_dimensions,
@@ -169,7 +180,7 @@ def build_historical_identity_bridge(
                     reason="multiple opaque source Customers claim one canonical Customer",
                 )
             else:
-                claimed_targets[native_customer_id] = source_row.source_customer_id
+                claimed_targets[native_customer_id] = decision.source_customer_id
         decisions.append(decision)
 
     counts = Counter(row.disposition for row in decisions)

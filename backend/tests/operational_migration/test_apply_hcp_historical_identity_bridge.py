@@ -314,3 +314,61 @@ def test_source_evidence_symlink_is_rejected(tmp_path: Path) -> None:
 
     with pytest.raises(ValueError, match="must not be a symlink"):
         _source_root_digest(tmp_path)
+
+
+def test_bulk_claims_equal_individual_claims_before_collision_resolution() -> None:
+    from app.operational_migration.hcp_historical_identity_bridge import (
+        build_historical_identity_bridge,
+        classify_customer_claims,
+    )
+
+    canonical = (_canonical("native", source_ids=("existing",)),)
+    inputs = tuple(_source(f"source-{i}") for i in range(12)) + (_source("existing"),)
+    claims = classify_customer_claims(source=inputs, canonical=canonical)
+    assert claims == tuple(
+        build_historical_identity_bridge(source=(row,), canonical=canonical).decisions[0]
+        for row in sorted(inputs, key=lambda item: item.source_customer_id)
+    )
+    plan = _harden_plan(source=inputs, canonical=canonical)
+    assert plan.bridged == 1 and plan.ambiguous == 12
+    assert plan.digest == _harden_plan(source=inputs[::-1], canonical=canonical).digest
+
+
+@pytest.mark.asyncio
+async def test_branch_and_parent_conflicts_cannot_replay_or_create_a_binding() -> None:
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, Mock
+    from uuid import uuid4
+
+    from app.operational_migration.hcp_historical_identity_application import (
+        HistoricalIdentityBridgeApplication,
+    )
+
+    company, branch, other, customer, location = (uuid4() for _ in range(5))
+    service = HistoricalIdentityBridgeApplication(
+        company_id=company, branch_id=branch, master_run_id=uuid4(),
+        customer_run_id=uuid4(), package_digest="a" * 64,
+    )
+    parent = SimpleNamespace(
+        id=uuid4(), company_id=company, branch_id=branch,
+        customer_id=customer, source_system="housecall_pro_source4",
+    )
+    session = Mock()
+    session.scalar = AsyncMock(return_value=SimpleNamespace(branch_id=other, customer_id=customer))
+    with pytest.raises(ValueError, match="branch mismatch"):
+        await service._customer(session, "source", customer)
+    with pytest.raises(ValueError, match="predecessor lineage"):
+        await service._legacy_customer(session, customer)
+    for scope, owner in ((other, parent.id), (branch, uuid4()), (branch, parent.id)):
+        session.scalar.return_value = SimpleNamespace(
+            branch_id=scope, customer_source_identity_id=owner,
+            service_location_id=location, customer_id=customer,
+        )
+        kwargs = {"customer_identity": parent, "source_id": "source-location", "native_id": location}
+        if scope == branch and owner == parent.id:
+            assert await service._location(session, **kwargs) is False
+        else:
+            with pytest.raises(ValueError, match="Location identity target changed"):
+                await service._location(session, **kwargs)
+    session.add.assert_not_called()
+    session.flush.assert_not_called()

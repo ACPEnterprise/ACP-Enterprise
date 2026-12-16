@@ -34,7 +34,7 @@ from app.operational_migration.hcp_historical_identity_bridge import (
     HistoricalIdentityBridgePlan,
     LocationBridgeDecision,
     SourceCustomerEvidence,
-    build_historical_identity_bridge,
+    classify_customer_claims,
 )
 from app.operational_migration.hcp_historical_identity_bridge import (
     _address as normalized_address,
@@ -391,10 +391,8 @@ def _harden_plan(
         )
     }
     individual: dict[str, CustomerBridgeDecision] = {}
-    for item in source:
-        decision = build_historical_identity_bridge(
-            source=(item,), canonical=canonical
-        ).decisions[0]
+    for decision in classify_customer_claims(source=source, canonical=canonical):
+        item = by_source[decision.source_customer_id]
         candidates = tuple(
             by_native[candidate]
             for candidate in decision.candidate_native_ids
@@ -571,7 +569,11 @@ async def run(
                         ("housecall_pro", "housecall_pro_source4")
                     ),
                 )
-                .where(Customer.company_id == master.company_id)
+                .where(
+                    Customer.company_id == master.company_id,
+                    CustomerSourceIdentity.company_id == master.company_id,
+                    CustomerSourceIdentity.branch_id == master.branch_id,
+                )
                 .distinct()
             )
         ).all()
@@ -594,6 +596,8 @@ async def run(
         location_identities = (
             await session.scalars(
                 select(ServiceLocationSourceIdentity).where(
+                    ServiceLocationSourceIdentity.company_id == master.company_id,
+                    ServiceLocationSourceIdentity.branch_id == master.branch_id,
                     ServiceLocationSourceIdentity.service_location_id.in_(location_ids),
                     ServiceLocationSourceIdentity.source_system
                     == "housecall_pro_source4",
@@ -603,7 +607,9 @@ async def run(
         identities = (
             await session.scalars(
                 select(CustomerSourceIdentity).where(
-                    CustomerSourceIdentity.customer_id.in_(customer_ids)
+                    CustomerSourceIdentity.company_id == master.company_id,
+                    CustomerSourceIdentity.branch_id == master.branch_id,
+                    CustomerSourceIdentity.customer_id.in_(customer_ids),
                 )
             )
         ).all()
@@ -667,7 +673,9 @@ async def run(
 
             customer_run = await session.scalar(
                 select(CustomerMigrationRun).where(
-                    CustomerMigrationRun.master_run_id == master.id
+                    CustomerMigrationRun.master_run_id == master.id,
+                    CustomerMigrationRun.company_id == master.company_id,
+                    CustomerMigrationRun.branch_id == master.branch_id,
                 )
             )
             if customer_run is None:
@@ -695,6 +703,9 @@ async def run(
                 await session.scalars(
                     select(HcpSource4NativeBindingEvidence.source4_source_id).where(
                         HcpSource4NativeBindingEvidence.company_id == master.company_id,
+                        HcpSource4NativeBindingEvidence.branch_id == master.branch_id,
+                        HcpSource4NativeBindingEvidence.master_run_id == master.id,
+                        HcpSource4NativeBindingEvidence.package_digest == master.package_digest,
                         HcpSource4NativeBindingEvidence.domain == "customer",
                         HcpSource4NativeBindingEvidence.evidence["contract"].astext
                         == APPLICATION_CONTRACT,
@@ -720,6 +731,9 @@ async def run(
                 await session.scalars(
                     select(HcpSource4NativeBindingEvidence.source4_source_id).where(
                         HcpSource4NativeBindingEvidence.company_id == master.company_id,
+                        HcpSource4NativeBindingEvidence.branch_id == master.branch_id,
+                        HcpSource4NativeBindingEvidence.master_run_id == master.id,
+                        HcpSource4NativeBindingEvidence.package_digest == master.package_digest,
                         HcpSource4NativeBindingEvidence.domain == "service_location",
                         HcpSource4NativeBindingEvidence.evidence["contract"].astext
                         == APPLICATION_CONTRACT,
