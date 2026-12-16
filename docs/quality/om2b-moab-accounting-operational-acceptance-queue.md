@@ -168,7 +168,8 @@ lineage.
   recomputes four native reports to zero unexplained variance. Its receipt marks
   the fixture synthetic and never claims All County operational acceptance.
 - Published harness successor
-  `7311036b14318cf8cd13788d57551b1c4c5dd2df` supersedes
+  `82ae17d2c88378bbeba6d0b9b9f923fab42de822` supersedes
+  `7311036b14318cf8cd13788d57551b1c4c5dd2df`,
   `66bd5aeb7d2a62c89f4ad3615b49525b8185e644`,
   `5789d040ef113a8877abcb7645d0e8f65d9f0722` and
   `40753914fbf2ee0d7a3e8ca8e579922ac15fc3cd` and extends
@@ -193,8 +194,12 @@ lineage.
   qualified Chromium runtime with the mode-0600 synthetic credential and
   accounting receipt files. Trial Balance now visibly totals debits and credits,
   Profit & Loss visibly totals revenue and expenses, and the harness requires
-  those exact independently reconciled receipt amounts in the rendered reports.
-  Nineteen focused browser-contract and Financial Reports tests pass. This
+  those exact independently reconciled receipt amounts under their correct
+  visible labels. General Ledger evidence is tied to the exact account and
+  source identity on one visible row; swapped, duplicated, hidden, zero-size,
+  or misplaced values fail closed, while unrelated legitimate ledger rows do
+  not collide. Twenty-two focused browser-contract and Financial Reports tests
+  pass. This
   managed host did not expose a Chrome debugging
   endpoint, so authenticated rendered acceptance remains pending and is not
   inferred from the harness checks.
@@ -226,3 +231,9 @@ lineage.
   this branch does not change payroll calculation or execution.
 - OM2 Enterprise and Laptop Master: integration baseline, Golden Workflow
   non-overlap, independent browser review, and all deployment decisions.
+- An unpublished OM2 Enterprise draft also touches Financial Reports and the
+  browser evidence collector using raw-value projections. Integration must
+  choose one receipt contract and preserve OM2-B's visible-value, exact-label,
+  source-row, reload, date, Company, and Branch controls; raw attributes alone
+  cannot establish rendered acceptance, and duplicate-key projection collapse
+  must remain fail-closed.
