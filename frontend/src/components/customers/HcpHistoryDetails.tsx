@@ -540,6 +540,18 @@ export function HcpHistoryDetails({
         </section>
       )}
 
+      {!!history.held_appointment_attempts?.length && (
+        <section aria-label="Earlier appointment lookup gaps" className="mt-4 rounded-lg border border-status-warning p-3">
+          <h5 className="font-medium">Earlier appointment history is incomplete</h5>
+          <p className="text-sm">The earlier lookup failed. An appointment may still have existed. The original request time is unavailable.</p>
+          <ul className="mt-2 text-sm">
+            {history.held_appointment_attempts.map((attempt) => (
+              <li key={attempt.source_job_id}>Job {attempt.source_job_id} · {dateValue(attempt.source_cutoff)} acquisition · {attempt.retry_response_sha256 ? "Retry returned HTTP 400" : "HTTP 400"}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {history.customer_note && (
         <section aria-label="Source-backed customer note" className="mt-4 rounded-lg border border-stroke bg-surface p-3">
           <h5 className="font-medium">Customer note</h5>

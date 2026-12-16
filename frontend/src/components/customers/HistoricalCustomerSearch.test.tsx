@@ -88,6 +88,9 @@ describe("HistoricalCustomerSearch", () => {
       isError: false,
       data: sourceId ? {
         source_customer_id: sourceId,
+        held_appointment_attempts: [
+          { source_job_id: "job-earlier", source_customer_id: sourceId, source_cutoff: "2026-01-01T00:00:00Z", http_status: 400, retry_response_sha256: "b".repeat(64) },
+        ],
         historical_contact: { display_name: "Richard Example", work_number: "727-555-0101", customer_number: "82716" },
         customer_note: { content: "Customer-level access instructions", source_customer_id: sourceId, source_manifest_sha256: "a".repeat(64), source_cutoff: "2026-08-31T23:59:59Z", authority: "HCP_SOURCE_BACKED_CUSTOMER_NOTE" },
         source_manifest_sha256: "a".repeat(64),
@@ -141,6 +144,10 @@ describe("HistoricalCustomerSearch", () => {
     const journey = screen.getByRole("region", { name: "Historical customer journey" });
     expect(within(journey).getByText("SOURCE BACKED")).toBeVisible();
     expect(within(journey).getByRole("heading", { name: "Customer note" })).toBeVisible();
+    const gaps = within(journey).getByRole("region", { name: "Earlier appointment lookup gaps" });
+    expect(gaps).toHaveTextContent("Job job-earlier");
+    expect(gaps).toHaveTextContent("Retry returned HTTP 400");
+    expect(gaps).toHaveTextContent("An appointment may still have existed");
     expect(within(journey).getByText("727-555-0101")).toBeVisible();
     expect(within(journey).getByText("82716")).toBeVisible();
     expect(within(journey).getByText("Customer-level access instructions")).toBeVisible();

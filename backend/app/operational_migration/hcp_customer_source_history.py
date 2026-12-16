@@ -628,6 +628,68 @@ def _earlier_appointment_versions(
     return earlier_by_customer, held_by_customer
 
 
+def _held_appointment_attempts(
+    root: Path, active: Mapping[str, Any],
+) -> dict[str, tuple[dict[str, Any], ...]]:
+    """Keep failed lookups under their original Job owner without inventing a Visit."""
+    pin = active.get("held_earlier_appointment_failures_sha256")
+    if pin is None:
+        if (root / "reconciliation/held-earlier-appointment-failures.json").exists():
+            raise HcpCustomerSourceHistoryError("appointment_hold_index_unbound")
+        return {}
+
+    def read_index(name: str, expected: object) -> Any:
+        path = root / "reconciliation" / name
+        if not _valid_sha256(expected) or path.is_symlink() or not path.is_file():
+            raise HcpCustomerSourceHistoryError("appointment_hold_index_invalid")
+        raw = path.read_bytes()
+        if hashlib.sha256(raw).hexdigest() != expected:
+            raise HcpCustomerSourceHistoryError("appointment_hold_index_mismatch")
+        return json.loads(raw)
+
+    failures = read_index("held-earlier-appointment-failures.json", pin)
+    jobs = read_index("earlier-job-snapshot-index.json", active.get("earlier_job_snapshot_index_sha256"))
+    visits = read_index("earlier-appointment-snapshot-index.json", active.get("earlier_appointment_snapshot_index_sha256"))
+    if not isinstance(failures, list) or any(
+        jobs.get(field) != visits.get(field)
+        for field in ("original_source_manifest_sha256", "earlier_acquisition_cutoff")
+    ):
+        raise HcpCustomerSourceHistoryError("appointment_hold_scope_mismatch")
+    # Both indexes and their response bodies have already passed their own
+    # membership and scope checks in _source_indexes.
+    owners = {row["source_job_id_sha256"]: row for row in jobs["entries"]}
+    seen = {row["source_job_id_sha256"] for row in visits["entries"]}
+    result: dict[str, list[dict[str, Any]]] = {}
+    for row in failures:
+        if not isinstance(row, Mapping):
+            raise HcpCustomerSourceHistoryError("appointment_hold_invalid")
+        key = row.get("job_identity_sha256")
+        retry = row.get("effective_retry_sha256")
+        if (
+            not isinstance(key, str) or key not in owners or key in seen
+            or row.get("http_status") != 400
+            or row.get("disposition") != "HELD_MISSING_REQUEST_EVIDENCE"
+            or not _valid_sha256(row.get("response_sha256"))
+            or (retry is not None and not _valid_sha256(retry))
+        ):
+            raise HcpCustomerSourceHistoryError("appointment_hold_invalid")
+        seen.add(key)
+        parent = owners[key]
+        customer_id = parent["source_customer_id"]
+        result.setdefault(customer_id, []).append({
+            "source_job_id": parent["source_job_id"],
+            "source_customer_id": customer_id,
+            "disposition": row["disposition"],
+            "source_cutoff": jobs["earlier_acquisition_cutoff"],
+            "original_source_manifest_sha256": jobs["original_source_manifest_sha256"],
+            "http_status": 400,
+            "request_timestamp": None,
+            "response_sha256": row["response_sha256"],
+            "retry_response_sha256": retry,
+        })
+    return {key: tuple(values) for key, values in result.items()}
+
+
 def _earlier_job_versions(
     root: Path,
     *,
@@ -1584,6 +1646,10 @@ def _validated_attachment_index(
                     scope = value.get(key)
                     if not isinstance(scope, str) or not scope.strip() or scope != source_manifest.get(key):
                         raise HcpCustomerSourceHistoryError(f"attachment_{key}_mismatch")
+            if source_manifest.get("application_sha") is not None and (
+                value.get("application_sha") != source_manifest["application_sha"]
+            ):
+                raise HcpCustomerSourceHistoryError("attachment_application_mismatch")
             if value.get("mode") == "SYNTHETIC_QUALIFICATION":
                 from app.core.config import settings
 
@@ -1928,6 +1994,7 @@ def _source_indexes(
         active_manifest_sha256=manifest_sha256,
         jobs_by_id=jobs_by_id,
     )
+    held_attempts = _held_appointment_attempts(root, active_manifest)
     # A current acquisition can contain exact child rows whose Customer is not
     # present in its Customer collection.  Keep those identities accessible,
     # but never substitute an earlier Customer payload as current truth.  The
@@ -1949,6 +2016,9 @@ def _source_indexes(
             referenced_customer_domains.setdefault(customer_id, set()).add(
                 "earlier_job_held"
             )
+    for customer_id in set(held_attempts) | set(earlier_jobs_by_customer):
+        if customer_id not in customers_by_id and customer_id not in referenced_customer_domains:
+            referenced_customer_domains[customer_id] = {"earlier_job"}
     earlier_snapshots = _earlier_customer_snapshots(root)
     if set(earlier_snapshots) - set(referenced_customer_domains):
         raise HcpCustomerSourceHistoryError(
@@ -1977,6 +2047,7 @@ def _source_indexes(
         if isinstance(customer_id, str):
             invoices_by_customer.setdefault(customer_id, []).append(invoice)
     return {
+        "held_appointment_attempts": held_attempts,
         "customers": {key: (value,) for key, value in customers_by_id.items()},
         "jobs": {key: tuple(value) for key, value in jobs_by_customer.items()},
         "appointments": {
@@ -2486,6 +2557,7 @@ def project_customer_source_history(
         "locations": location_items,
         "jobs": job_items,
         "appointments": appointment_items,
+        "held_appointment_attempts": list(indexes["held_appointment_attempts"].get(source_customer_id, ())),
         "earlier_appointment_versions": list(earlier_appointment_versions),
         "held_earlier_appointment_versions": list(
             held_earlier_appointment_versions

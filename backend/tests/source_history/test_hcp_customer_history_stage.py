@@ -1,0 +1,277 @@
+"""Exercise the actual offline conversion and application reader without a database."""
+
+import importlib.util
+import json
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from app.operational_migration.hcp_customer_source_history import (
+    HcpCustomerSourceHistoryError,
+    project_customer_source_history,
+    search_customer_source_history,
+)
+
+script = Path(__file__).resolve().parents[3] / "scripts/hcp_customer_history_stage.py"
+spec = importlib.util.spec_from_file_location("history_stage", script)
+assert spec and spec.loader
+stage = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(stage)
+
+
+def put(path: Path, value: object) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = json.dumps(value).encode()
+    path.write_bytes(body)
+    return stage.sha(body)
+
+
+@pytest.fixture
+def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    old, current = tmp_path / "earlier", tmp_path / "current"
+    jobs = [
+        {"id": name, "company_id": "provider", "customer": {"id": owner}}
+        for name, owner in (("one", "known"), ("two", "absent"), ("three", "known"))
+    ]
+    listed = {"id": "known", "company_id": "provider", "display_name": "Listed"}
+    detail = {"id": "absent", "company_id": "provider", "display_name": "Earlier Only"}
+    key = stage.sha(b"absent")
+    pin = put(old / f"raw/customer-details-referenced-not-listed/{key}.json", detail)
+    closure = put(
+        old / "reconciliation/referenced-customer-closure-safe.json",
+        {
+            "results": [
+                {
+                    "customer_native_id_sha256": key,
+                    "response_sha256": pin,
+                    "http_status": 200,
+                }
+            ]
+        },
+    )
+    job_page = put(old / "raw/jobs/page-0001.json", {"jobs": jobs})
+    collection = put(
+        old / "collection-manifest.json",
+        {
+            "acquisition_completed_at": "2026-01-01T00:00:00Z",
+            "collections": {"jobs": {"page_sha256s": [job_page]}},
+        },
+    )
+    artifacts = []
+    for name in ("one", "two", "three"):
+        digest = stage.sha(name.encode())
+        error = {"native_job_id": name, "http_status": 400, "response": None}
+        response = {"appointments": [{"id": "prior"}]} if name == "one" else error
+        if name == "two":
+            response = {**error, "http_status": "retry_exhausted"}
+        original = put(old / f"raw/job-appointments-2023-plus/{digest}.json", response)
+        retry = (
+            put(old / f"raw/job-appointments-retry/{digest}.json", error)
+            if name == "two"
+            else None
+        )
+        artifacts.append(
+            {
+                "job_identity_sha256": digest,
+                "http_status": 200 if name == "one" else 400,
+                "response_sha256": original,
+                "effective_retry_sha256": retry,
+            }
+        )
+    appointments = put(
+        old / "relationship-appointments-manifest.json", {"artifacts": artifacts}
+    )
+    earlier = put(
+        old / "acquisition-package-manifest.json",
+        {
+            "request_methods": ["GET"],
+            "collection_manifest_sha256": collection,
+            "referenced_customer_closure_sha256": closure,
+            "appointments_manifest_sha256": appointments,
+        },
+    )
+    families = {}
+    for family, rows in (
+        ("customers", [listed]),
+        ("jobs", jobs),
+        ("estimates", [{"id": "est", "customer": listed, "company_id": "provider"}]),
+        ("invoices", [{"id": "invoice", "job_id": "one"}]),
+    ):
+        digest = put(current / f"raw/{family}/page-0001.json", {family: rows})
+        families[family] = {
+            "method": "GET",
+            "complete_pagination": True,
+            "page_count": 1,
+            "object_count": len(rows),
+            "pages": [
+                {
+                    "file": "page-0001.json",
+                    "sha256": digest,
+                    "count": len(rows),
+                    "status": 200,
+                }
+            ],
+        }
+    visit = put(
+        current / "raw/appointments/job-one.json", {"appointments": [{"id": "current"}]}
+    )
+    families["appointments"] = {
+        "parent_job_count": 1,
+        "object_count": 1,
+        "results": [
+            {
+                "file": "job-one.json",
+                "job_id": "one",
+                "status": 200,
+                "count": 1,
+                "sha256": visit,
+            }
+        ],
+    }
+    latest = put(
+        current / "current-source-manifest.json",
+        {
+            "policy": "GET_ONLY",
+            "completed_at": "2026-02-01T00:00:00Z",
+            "contract": "hcp-current-provider-acquisition/v1",
+            "families": families,
+        },
+    )
+    monkeypatch.setattr(stage, "CURRENT", latest)
+    monkeypatch.setattr(stage, "EARLIER", earlier)
+    monkeypatch.setattr(
+        stage,
+        "EXPECTED",
+        {
+            "customers": 1,
+            "estimates": 1,
+            "invoices": 1,
+            "jobs": 3,
+            "earlier_jobs": 3,
+            "earlier_customers": 1,
+            "current_visit_parents": 1,
+            "earlier_visit_parents": 1,
+            "current_visits": 1,
+            "earlier_visits": 1,
+            "failed_direct": 1,
+            "failed_retry": 1,
+        },
+    )
+    return (
+        old,
+        current,
+        {
+            "provider_company_id": "provider",
+            "company_id": str(uuid4()),
+            "branch_id": str(uuid4()),
+            "application_sha": "a" * 40,
+        },
+    )
+
+
+def test_stage_replays_earlier_records_and_keeps_failure_separate(
+    tmp_path: Path, inputs
+) -> None:
+    old, current, authority = inputs
+    out = tmp_path / "projection"
+    check = stage.stage(old, current)
+    assert not out.exists() and "derived_sha256" not in check
+    receipt = stage.stage(old, current, out, authority)
+    company = authority["company_id"]
+    found = search_customer_source_history(
+        out, query="Earlier Only", expected_company_id=company
+    )
+    assert found["source_manifest_sha256"] == receipt["derived_sha256"]
+    assert found["items"][0]["source_customer_id"] == "absent"
+    history = project_customer_source_history(
+        out, source_customer_id="absent", expected_company_id=company
+    )
+    assert history["historical_contact"] is None and history["appointments"] == []
+    (held,) = history["held_appointment_attempts"]
+    assert held["source_job_id"] == "two" and held["retry_response_sha256"]
+    assert held["request_timestamp"] is None
+    known = project_customer_source_history(
+        out, source_customer_id="known", expected_company_id=company
+    )
+    assert known["appointments"][0]["source_id"] == "current"
+    assert known["earlier_appointment_versions"][0]["source_id"] == "prior"
+    assert known["held_appointment_attempts"][0]["source_job_id"] == "three"
+    assert all(
+        path.stat().st_mode & 0o077 == 0 for path in out.rglob("*") if path.is_file()
+    )
+    assert stage.stage(old, current) == check
+
+
+def test_stage_rejects_wrong_provider_and_tampered_retry(
+    tmp_path: Path, inputs
+) -> None:
+    old, current, authority = inputs
+    with pytest.raises(ValueError, match="provider binding"):
+        stage.stage(
+            old,
+            current,
+            tmp_path / "private",
+            {**authority, "provider_company_id": "other"},
+        )
+    next((old / "raw/job-appointments-retry").glob("*.json")).write_text("{}")
+    with pytest.raises(ValueError, match="digest"):
+        stage.stage(old, current)
+
+
+def test_reader_rejects_changed_failure_index(tmp_path: Path, inputs) -> None:
+    old, current, authority = inputs
+    out = tmp_path / "fresh"
+    stage.stage(old, current, out, authority)
+    (out / "reconciliation/held-earlier-appointment-failures.json").write_text("[]")
+    with pytest.raises(HcpCustomerSourceHistoryError, match="hold_index_mismatch"):
+        search_customer_source_history(out, expected_company_id=authority["company_id"])
+
+
+def test_cli_requires_scoped_fresh_output_and_matching_application(
+    tmp_path: Path,
+    inputs,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+
+    old, current, authority = inputs
+    out = tmp_path / "bundle"
+    token = tmp_path / "authority.json"
+    authority.update(
+        contract="hcp-customer-history-stage-authority/v1",
+        earlier_sha256=stage.EARLIER,
+        current_sha256=stage.CURRENT,
+    )
+    digest = put(token, authority)
+    token.chmod(0o600)
+    tmp_path.chmod(0o700)
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "stage",
+            "--current",
+            str(current),
+            "--earlier",
+            str(old),
+            "--output",
+            str(out),
+            "--authority",
+            str(token),
+            "--authority-sha256",
+            digest,
+        ],
+    )
+    monkeypatch.setattr(stage.subprocess, "check_output", lambda *a, **kw: "b" * 40)
+    with pytest.raises(ValueError, match="revision mismatch"):
+        stage.main()
+    assert not out.exists()
+    monkeypatch.setattr(
+        stage.subprocess,
+        "check_output",
+        lambda cmd, **kw: "a" * 40 if cmd[1] == "rev-parse" else b"",
+    )
+    assert stage.main() == 0
+    with pytest.raises(ValueError, match="fresh output"):
+        stage.main()
+    assert out.stat().st_mode & 0o777 == 0o700

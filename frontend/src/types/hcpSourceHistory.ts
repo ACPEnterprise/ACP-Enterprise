@@ -34,6 +34,17 @@ export type HcpCustomerSourceHistory = {
     work_number?: string;
     phone?: string;
   } | null;
+  held_appointment_attempts?: Array<{
+    source_job_id: string;
+    source_customer_id: string;
+    source_cutoff: string;
+    original_source_manifest_sha256: string;
+    disposition: "HELD_MISSING_REQUEST_EVIDENCE";
+    http_status: 400;
+    request_timestamp: null;
+    response_sha256: string;
+    retry_response_sha256: string | null;
+  }>;
   customer_note?: {
     content: string;
     source_customer_id: string;

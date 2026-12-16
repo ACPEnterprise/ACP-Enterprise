@@ -1,0 +1,452 @@
+"""Verify All County inputs offline, optionally stage a fresh authorized projection.
+
+Default mode reads only. The published directory is never an acquisition input.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+import tempfile
+from collections import Counter
+from pathlib import Path
+from typing import Any
+from uuid import UUID
+
+EARLIER = "2845b7a6b503071f0d4a9c53ba65b99f07e5fe7bbd2b1efbb8cb0591aad62075"
+CURRENT = "18109586be5becbc1bfceb585452180fe84d6fbd13a3ad4e8640e8fad326b832"
+EXPECTED = {
+    "customers": 5381,
+    "jobs": 5898,
+    "estimates": 1348,
+    "invoices": 5854,
+    "current_visit_parents": 374,
+    "current_visits": 478,
+    "earlier_customers": 43,
+    "earlier_jobs": 5801,
+    "earlier_visit_parents": 3030,
+    "earlier_visits": 3219,
+    "failed_direct": 908,
+    "failed_retry": 12,
+    "invoices_without_job": 154,
+}
+
+
+def require(condition: object, reason: str) -> None:
+    if not condition:
+        raise ValueError(reason)
+
+
+def unique(items: list[tuple[str, Any]]) -> dict[str, Any]:
+    result = dict(items)
+    require(len(result) == len(items), "duplicate JSON key")
+    return result
+
+
+def sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def encode(value: object) -> bytes:
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode()
+
+
+def read(path: Path, pin: str) -> tuple[dict[str, Any], bytes]:
+    require(path.absolute() == path.resolve() and path.is_file(), "unsafe input")
+    data = path.read_bytes()
+    require(sha(data) == pin, "input digest mismatch")
+    obj = json.loads(data, object_pairs_hook=unique)
+    require(isinstance(obj, dict), "invalid source object")
+    return obj, data
+
+
+def scope_authority(path: Path, pin: str) -> dict[str, Any]:
+    require(stat.S_IMODE(path.stat().st_mode) == 0o600, "private authority required")
+    authority, _ = read(path, pin)
+    require(
+        authority["contract"] == "hcp-customer-history-stage-authority/v1", "authority"
+    )
+    for field in ("company_id", "branch_id"):
+        value = UUID(authority[field])
+        require(value.int and str(value) == authority[field], "invalid scope")
+    require(
+        authority["earlier_sha256"] == EARLIER
+        and authority["current_sha256"] == CURRENT,
+        "authority source mismatch",
+    )
+    repo = Path(__file__).resolve().parents[1]
+    head = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=repo, text=True
+    ).strip()
+    require(head == authority["application_sha"], "application revision mismatch")
+    require(
+        not subprocess.check_output(
+            [
+                "git",
+                "status",
+                "--porcelain",
+                "--",
+                "backend/app",
+                "scripts/hcp_customer_history_stage.py",
+            ],
+            cwd=repo,
+        ),
+        "application changes pending",
+    )
+    return authority
+
+
+def stage(
+    old: Path,
+    current: Path,
+    output: Path | None = None,
+    authority: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    require((output is None) == (authority is None), "authority required for staging")
+    earlier, _ = read(old / "acquisition-package-manifest.json", EARLIER)
+    latest, _ = read(current / "current-source-manifest.json", CURRENT)
+    require(
+        earlier["request_methods"] == ["GET"] and latest["policy"] == "GET_ONLY",
+        "read-only acquisitions required",
+    )
+    collection, _ = read(
+        old / "collection-manifest.json", earlier["collection_manifest_sha256"]
+    )
+    cutoff = collection["acquisition_completed_at"]
+    counts: Counter[str] = Counter()
+    providers: set[str] = set()
+
+    def emit(relative: str, body: bytes) -> str:
+        if output is not None:
+            path = output / relative
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            with path.open("xb") as stream:
+                os.fchmod(stream.fileno(), 0o600)
+                stream.write(body)
+        return sha(body)
+
+    active = {key: latest[key] for key in ("contract", "policy", "completed_at")}
+    families: dict[str, Any] = {}
+    listed: set[str] = set()
+    parents: set[str] = set()
+    current_jobs: set[str] = set()
+    for family in ("customers", "jobs", "estimates", "invoices"):
+        info = latest["families"][family]
+        require(
+            info["method"] == "GET" and info["complete_pagination"] is True,
+            "pagination",
+        )
+        pages = []
+        ids: set[str] = set()
+        for n, entry in enumerate(info["pages"], 1):
+            name = f"page-{n:04d}.json"
+            require(
+                Path(entry["file"]).name == name and entry["status"] == 200, "page path"
+            )
+            relative = f"raw/{family}/{name}"
+            page, body = read(current / relative, entry["sha256"])
+            require(len(page[family]) == entry["count"], "page count")
+            for row in page[family]:
+                key = row["id"]
+                require(
+                    isinstance(key, str) and key and key not in ids, "source identity"
+                )
+                ids.add(key)
+                if family != "invoices":
+                    providers.add(row["company_id"])
+                if family in ("jobs", "estimates"):
+                    parents.add(row["customer"]["id"])
+                if family == "invoices" and row.get("job_id") not in current_jobs:
+                    counts["invoices_without_job"] += 1
+            pages.append(dict(entry, file=name))
+            emit(relative, body)
+        counts[family] = len(ids)
+        require(
+            len(pages) == info["page_count"] and len(ids) == info["object_count"],
+            "family count",
+        )
+        families[family] = {
+            "pages": pages,
+            "page_count": len(pages),
+            "object_count": len(ids),
+        }
+        if family == "customers":
+            listed = ids
+        if family == "jobs":
+            current_jobs = ids
+
+    visits = latest["families"]["appointments"]
+    results = []
+    seen: set[str] = set()
+    for result in visits["results"]:
+        job_id = result["job_id"]
+        name = Path(result["file"]).name
+        require(
+            job_id in current_jobs
+            and job_id not in seen
+            and result["status"] == 200
+            and name == f"job-{job_id}.json",
+            "current appointment parent",
+        )
+        seen.add(job_id)
+        path = f"raw/appointments/{name}"
+        doc, body = read(current / path, result["sha256"])
+        require(len(doc["appointments"]) == result["count"], "current visit count")
+        counts["current_visits"] += result["count"]
+        results.append(dict(result, file=name))
+        emit(path, body)
+    counts["current_visit_parents"] = len(results)
+    require(
+        len(results) == visits["parent_job_count"]
+        and counts["current_visits"] == visits["object_count"],
+        "current appointment membership",
+    )
+    families["appointments"] = {
+        "results": results,
+        "parent_job_count": len(results),
+        "object_count": counts["current_visits"],
+    }
+
+    closure, _ = read(
+        old / "reconciliation/referenced-customer-closure-safe.json",
+        earlier["referenced_customer_closure_sha256"],
+    )
+    customer_entries = []
+    outstanding = parents - listed
+    for item in closure["results"]:
+        digest = item["customer_native_id_sha256"]
+        require(
+            re.fullmatch("[0-9a-f]{64}", digest) and item["http_status"] == 200,
+            "closure",
+        )
+        name = digest + ".json"
+        detail, body = read(
+            old / "raw/customer-details-referenced-not-listed" / name,
+            item["response_sha256"],
+        )
+        customer_id = detail["id"]
+        require(
+            customer_id in outstanding and sha(customer_id.encode()) == digest,
+            "customer parent",
+        )
+        outstanding.remove(customer_id)
+        providers.add(detail["company_id"])
+        customer_entries.append(
+            {
+                "source_customer_id": customer_id,
+                "source_customer_id_sha256": digest,
+                "file": name,
+                "response_sha256": emit("raw/earlier-customer-snapshots/" + name, body),
+            }
+        )
+    require(not outstanding, "missing prior customer")
+    counts["earlier_customers"] = len(customer_entries)
+
+    jobs = {}
+    for n, pin in enumerate(collection["collections"]["jobs"]["page_sha256s"], 1):
+        page, _ = read(old / f"raw/jobs/page-{n:04d}.json", pin)
+        for row in page["jobs"]:
+            job_id, customer_id = row["id"], row["customer"]["id"]
+            key = sha(job_id.encode())
+            require(key not in jobs and customer_id, "earlier job identity")
+            providers.add(row["company_id"])
+            name = key + ".json"
+            jobs[key] = {
+                "source_job_id": job_id,
+                "source_job_id_sha256": key,
+                "source_customer_id": customer_id,
+                "source_customer_id_sha256": sha(customer_id.encode()),
+                "file": name,
+                "body_sha256": emit("raw/earlier-job-snapshots/" + name, encode(row)),
+            }
+    counts["earlier_jobs"] = len(jobs)
+    require(len(providers) == 1 and all(providers), "provider mismatch")
+    prior_visits, _ = read(
+        old / "relationship-appointments-manifest.json",
+        earlier["appointments_manifest_sha256"],
+    )
+    responses = []
+    failures = []
+    seen.clear()
+    for artifact in prior_visits["artifacts"]:
+        key = artifact["job_identity_sha256"]
+        require(key in jobs and key not in seen, "earlier appointment parent")
+        seen.add(key)
+        job = jobs[key]
+        name = key + ".json"
+        doc, body = read(
+            old / "raw/job-appointments-2023-plus" / name, artifact["response_sha256"]
+        )
+        retry = artifact["effective_retry_sha256"]
+        if retry:
+            require(
+                doc.get("http_status") == "retry_exhausted"
+                and doc.get("native_job_id") == job["source_job_id"]
+                and doc.get("response") is None,
+                "retry origin mismatch",
+            )
+            doc, body = read(old / "raw/job-appointments-retry" / name, retry)
+        if artifact["http_status"] == 400:
+            require(
+                doc["http_status"] == 400
+                and doc["native_job_id"] == job["source_job_id"]
+                and doc["response"] is None,
+                "failure mismatch",
+            )
+            counts["failed_retry" if retry else "failed_direct"] += 1
+            failures.append(dict(artifact, disposition="HELD_MISSING_REQUEST_EVIDENCE"))
+            continue
+        require(
+            artifact["http_status"] == 200 and isinstance(doc["appointments"], list),
+            "visit status",
+        )
+        entry = {k: v for k, v in job.items() if k != "body_sha256"}
+        entry.update(
+            response_sha256=emit("raw/earlier-appointment-snapshots/" + name, body),
+            count=len(doc["appointments"]),
+        )
+        responses.append(entry)
+        counts["earlier_visits"] += entry["count"]
+    counts["earlier_visit_parents"] = len(responses)
+    require(counts == Counter(EXPECTED), "population mismatch")
+    receipt = {
+        "counts": dict(counts),
+        "earlier_sha256": EARLIER,
+        "current_sha256": CURRENT,
+    }
+    if authority is None:
+        return receipt
+    require(authority["provider_company_id"] in providers, "provider binding mismatch")
+    scope = {
+        key: authority[key]
+        for key in ("company_id", "branch_id", "provider_company_id")
+    }
+    active.update(
+        scope,
+        families=families,
+        original_source_manifest_sha256=CURRENT,
+        application_sha=authority["application_sha"],
+        authority_digest=sha(encode(authority)),
+    )
+    customers = dict(
+        scope,
+        contract="hcp-earlier-customer-snapshot-index/v1",
+        acquisition_cutoff=cutoff,
+        entries=customer_entries,
+        earlier_source_manifest_sha256=EARLIER,
+    )
+    active["earlier_customer_snapshot_index_sha256"] = emit(
+        "reconciliation/earlier-customer-snapshot-index.json", encode(customers)
+    )
+    for kind, field, entries in (
+        ("job", "jobs", list(jobs.values())),
+        ("appointment", "responses", responses),
+    ):
+        prefix = f"reconciliation/earlier-{kind}"
+        origin = dict(scope, original_source_manifest_sha256=EARLIER)
+        source = dict(
+            origin,
+            contract=f"hcp-earlier-{kind}-source-manifest/v1",
+            acquisition_cutoff=cutoff,
+        )
+        source[field] = entries
+        source_pin = emit(prefix + "-source-manifest.json", encode(source))
+        index = dict(
+            origin,
+            contract=f"hcp-earlier-{kind}-snapshot-index/v1",
+            entries=entries,
+            earlier_acquisition_cutoff=cutoff,
+            earlier_source_manifest_sha256=source_pin,
+        )
+        active[f"earlier_{kind}_snapshot_index_sha256"] = emit(
+            prefix + "-snapshot-index.json", encode(index)
+        )
+    active["held_earlier_appointment_failures_sha256"] = emit(
+        "reconciliation/held-earlier-appointment-failures.json", encode(failures)
+    )
+    active["manifest_sha256"] = sha(encode(active))
+    receipt["derived_sha256"] = emit("current-source-manifest.json", encode(active))
+    return receipt
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--earlier", required=True, type=Path)
+    parser.add_argument("--current", required=True, type=Path)
+    parser.add_argument("--authority", type=Path)
+    parser.add_argument("--authority-sha256")
+    parser.add_argument("--output", type=Path)
+    args = parser.parse_args()
+    if args.output is None:
+        require(
+            not args.authority and not args.authority_sha256,
+            "check mode takes source paths only",
+        )
+        result = stage(args.earlier, args.current)
+    else:
+        require(
+            args.authority and args.authority_sha256,
+            "authority and independent digest required",
+        )
+        authority = scope_authority(args.authority, args.authority_sha256)
+        output = args.output.absolute()
+        parent = output.parent
+        require(
+            output == output.resolve()
+            and not output.exists()
+            and parent.is_dir()
+            and not stat.S_IMODE(parent.stat().st_mode) & 0o077,
+            "private fresh output required",
+        )
+        for root in (args.earlier, args.current, Path(__file__).resolve().parents[1]):
+            require(
+                not output.is_relative_to(root.resolve()),
+                "output inside input or repository",
+            )
+        from app.operational_migration.hcp_customer_source_history import (
+            search_customer_source_history,
+        )
+
+        with tempfile.TemporaryDirectory(dir=parent) as tmp:
+            staged = Path(tmp) / "projection"
+            staged.mkdir(mode=0o700)
+            result = stage(args.earlier, args.current, staged, authority)
+            check = search_customer_source_history(
+                staged,
+                expected_company_id=authority["company_id"],
+                limit=1,
+            )
+            require(
+                check["match_count"]
+                == EXPECTED["customers"] + EXPECTED["earlier_customers"]
+                and check["source_manifest_sha256"] == result["derived_sha256"],
+                "application readback",
+            )
+            require(
+                not output.exists() and not output.is_symlink(), "output already exists"
+            )
+            staged.rename(output)
+    print(json.dumps(result, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    os.umask(0o077)
+    try:
+        raise SystemExit(main())
+    except (
+        OSError,
+        KeyError,
+        ValueError,
+        TypeError,
+        subprocess.SubprocessError,
+    ) as error:
+        print(json.dumps({"status": "held", "reason": type(error).__name__}))
+        raise SystemExit(1) from None
