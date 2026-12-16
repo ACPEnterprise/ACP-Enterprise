@@ -25,7 +25,7 @@ const servingSha = process.env.OM2B_SERVING_SHA;
 if (!/^[0-9a-f]{40}$/.test(servingSha ?? "")) {
   throw new Error("OM2B_SERVING_SHA must be an exact lowercase Git SHA");
 }
-const healthResponse = await fetch(new URL("/backend-health", baseUrl));
+const healthResponse = await fetch(new URL("/backend-health", baseUrl), { redirect: "error" });
 if (!healthResponse.ok) {
   throw new Error(`runtime health request failed with HTTP ${healthResponse.status}`);
 }
@@ -33,6 +33,8 @@ const runtimeHealth = await healthResponse.json();
 if (
   runtimeHealth?.status !== "healthy"
   || runtimeHealth?.version !== servingSha
+  || typeof runtimeHealth?.environment !== "string"
+  || runtimeHealth.environment.length === 0
   || runtimeHealth?.environment === "production"
 ) {
   throw new Error("runtime health does not match the authorized non-production serving SHA");
@@ -275,7 +277,7 @@ try {
     await setViewport(check.viewport);
     await navigate(check.path);
     const expectedLocation = new URL(check.path, baseUrl);
-    const renderedLocation = await evaluate("location.pathname + location.search");
+    let renderedLocation = await evaluate("location.pathname + location.search");
     if (renderedLocation !== expectedLocation.pathname + expectedLocation.search) {
       throw new Error(`${check.name} rendered unexpected scope: expected ${expectedLocation.pathname + expectedLocation.search}, received ${renderedLocation}`);
     }
@@ -373,6 +375,12 @@ try {
       }
       return text;
     }, check.name === "qbo-historical-accounting" ? 60_000 : 20_000);
+    if (check.name !== "payroll-administration") {
+      renderedLocation = await evaluate("location.pathname + location.search");
+      if (renderedLocation !== expectedLocation.pathname + expectedLocation.search) {
+        throw new Error(`${check.name} left its requested scope after rendering: expected ${expectedLocation.pathname + expectedLocation.search}, received ${renderedLocation}`);
+      }
+    }
     artifacts.push(await screenshot(`${phase}-${check.name}`));
     results.push({ name: check.name, requested_path: check.path, rendered_path: renderedLocation, expected_text: check.expected, text_length: body.length, status: "PASS" });
   }
