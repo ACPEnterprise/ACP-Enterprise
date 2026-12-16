@@ -746,6 +746,47 @@ async def assemble_run(
         employee_ids=ids,
         evidence_digest=canonical_digest(population_content),
     )
+    active = await session.scalar(
+        select(PayrollRunRecord).where(
+            PayrollRunRecord.company_id == context.company.id,
+            PayrollRunRecord.pay_period_id == payload.pay_period_id,
+            PayrollRunRecord.lifecycle.in_(
+                ("assembled", "under_review", "reviewed", "approved")
+            ),
+        )
+    )
+    if active is not None:
+        active_members = tuple(
+            (
+                await session.scalars(
+                    select(PayrollRunMemberRecord).where(
+                        PayrollRunMemberRecord.company_id == context.company.id,
+                        PayrollRunMemberRecord.run_id == active.id,
+                    )
+                )
+            ).all()
+        )
+        requested = {
+            item.employee_id: (item.disposition.value, item.tax_result_id)
+            for item in members
+        }
+        persisted = {
+            item.employee_id: (item.disposition, item.tax_result_id)
+            for item in active_members
+        }
+        if (
+            active.currency != payload.currency
+            or active.population_digest != population.evidence_digest
+            or persisted != requested
+        ):
+            raise HTTPException(
+                409, "Active Payroll run conflicts with the requested population."
+            )
+        return {
+            "run_id": active.id,
+            "lifecycle": active.lifecycle,
+            "run_digest": active.run_digest,
+        }
     try:
         service = PayrollRunService()
         candidate = await service.assemble_candidate(
