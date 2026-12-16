@@ -245,13 +245,22 @@ class ReceivablesAgingBucket(InvoiceSchema):
     amount: Decimal | None
 
 
+class ReceivablesReconstructionHold(InvoiceSchema):
+    invoice_id: UUID
+    reason: str
+
+
 class ReceivablesSummary(InvoiceSchema):
     as_of: date
     generated_at: datetime
     branch_id: UUID | None
     currency: str | None
-    evidence_state: Literal["AVAILABLE", "MEASURED_ZERO", "CONFLICTING_CURRENCIES"]
+    evidence_state: Literal[
+        "AVAILABLE", "MEASURED_ZERO", "CONFLICTING_CURRENCIES", "REVIEW_REQUIRED"
+    ]
     open_invoice_count: int = Field(ge=0)
+    reconstruction_hold_count: int = Field(ge=0)
+    reconstruction_holds: tuple[ReceivablesReconstructionHold, ...]
     total_open_amount: Decimal | None
     due_today_amount: Decimal | None
     buckets: tuple[ReceivablesAgingBucket, ...]

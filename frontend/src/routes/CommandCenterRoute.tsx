@@ -713,10 +713,14 @@ export function CommandCenterRoute() {
   );
   const overdue = useMemo(
     () =>
-      ar.data
+      ar.data && ar.data.buckets.every((bucket) => bucket.amount !== null)
         ? ar.data.buckets
             .filter((bucket) => bucket.key.startsWith("past_due"))
-            .reduce((total, bucket) => total + Number(bucket.amount), 0)
+            .reduce(
+              (total, bucket) =>
+                bucket.amount === null ? total : total + Number(bucket.amount),
+              0,
+            )
         : null,
     [ar.data],
   );
@@ -890,15 +894,19 @@ export function CommandCenterRoute() {
                 ? "Not available"
                 : ar.isError
                 ? "Unavailable"
-                : ar.data
+                : ar.data?.total_open_amount !== null && ar.data
                   ? money(ar.data.total_open_amount, ar.data.currency ?? "USD")
+                  : ar.data
+                    ? "Review required"
                   : "Loading…"
             }
             detail={
               !canReadInvoices
                 ? "Invoice data is not available for this account"
-                : ar.data
-                  ? `${ar.data.open_invoice_count} open Invoices`
+                : ar.data?.evidence_state === "REVIEW_REQUIRED"
+                  ? `${ar.data.reconstruction_hold_count} Invoice balances need evidence review`
+                  : ar.data
+                    ? `${ar.data.open_invoice_count} open Invoices`
                   : "Open Invoices could not be measured yet"
             }
             to={`/invoices?state=open&asOf=${today}${branchId ? `&branchId=${encodeURIComponent(branchId)}` : ""}`}
@@ -910,11 +918,17 @@ export function CommandCenterRoute() {
                 ? "Not available"
                 : ar.isError
                 ? "Unavailable"
-                : ar.data
+                : ar.data && overdue !== null
                   ? money(overdue, ar.data.currency ?? "USD")
+                  : ar.data
+                    ? "Review required"
                   : "Loading…"
             }
-            detail="Past-due Invoices only"
+            detail={
+              ar.data?.evidence_state === "REVIEW_REQUIRED"
+                ? "Historical A/R evidence is incomplete"
+                : "Past-due Invoices only"
+            }
             to={`/invoices?state=overdue&asOf=${today}${branchId ? `&branchId=${encodeURIComponent(branchId)}` : ""}`}
             tone={overdue ? "warning" : "normal"}
           />

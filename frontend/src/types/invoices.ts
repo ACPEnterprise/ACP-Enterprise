@@ -264,8 +264,14 @@ export interface ReceivablesSummary {
   generated_at: string;
   branch_id: string | null;
   currency: string | null;
-  evidence_state: "AVAILABLE" | "MEASURED_ZERO" | "CONFLICTING_CURRENCIES";
+  evidence_state:
+    | "AVAILABLE"
+    | "MEASURED_ZERO"
+    | "CONFLICTING_CURRENCIES"
+    | "REVIEW_REQUIRED";
   open_invoice_count: number;
+  reconstruction_hold_count: number;
+  reconstruction_holds: Array<{ invoice_id: string; reason: string }>;
   total_open_amount: string | null;
   due_today_amount: string | null;
   buckets: ReceivablesAgingBucket[];

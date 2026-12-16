@@ -25,6 +25,12 @@ from app.events.models import BusinessEvent
 from app.events.schemas import BusinessEventCreate
 from app.events.service import BusinessEventService
 from app.events.types import EventType
+from app.invoicing.ar_aging import (
+    ARInvoiceFact,
+    ARLedgerFact,
+    ARReconstructionDisposition,
+    reconstruct_ar_balance,
+)
 from app.invoicing.contracts import (
     AmountMutation,
     CreateDirectInvoice,
@@ -401,24 +407,43 @@ class InvoiceService:
             scoped_branches = (
                 frozenset({branch_id}) if branch_id in branches else frozenset()
             )
-        rows = tuple(
+        invoices = tuple(
             (
-                await session.execute(
-                    select(
-                        Invoice.due_date,
-                        Invoice.open_amount,
-                        Invoice.currency,
-                    ).where(
+                await session.scalars(
+                    select(Invoice).where(
                         Invoice.company_id == company_id,
                         Invoice.branch_id.in_(scoped_branches),
+                        # Current status is not an as-of balance. Paid and voided
+                        # Invoices can have had a historical open balance, so retain
+                        # them and reconstruct from the immutable A/R fact stream.
                         Invoice.status.in_(
-                            ("draft", "issued", "partially_paid", "adjusted")
+                            ("issued", "partially_paid", "adjusted", "paid", "voided")
                         ),
-                        Invoice.open_amount > 0,
+                        Invoice.issued_at.is_not(None),
+                        Invoice.issue_date <= as_of,
                     )
                 )
             ).all()
         )
+        invoice_ids = tuple(invoice.id for invoice in invoices)
+        ledger_entries = (
+            tuple(
+                (
+                    await session.scalars(
+                        select(ARLedgerEntry).where(
+                            ARLedgerEntry.company_id == company_id,
+                            ARLedgerEntry.branch_id.in_(scoped_branches),
+                            ARLedgerEntry.invoice_id.in_(invoice_ids),
+                        )
+                    )
+                ).all()
+            )
+            if invoice_ids
+            else ()
+        )
+        entries_by_invoice: dict[UUID, list[ARLedgerEntry]] = {}
+        for entry in ledger_entries:
+            entries_by_invoice.setdefault(entry.invoice_id, []).append(entry)
         keys = (
             ("not_due", "Current / Not Due"),
             ("due_today", "Due Today"),
@@ -429,37 +454,96 @@ class InvoiceService:
         counts = {key: 0 for key, _ in keys}
         amounts = {key: Decimal("0.00") for key, _ in keys}
         currencies: set[str] = set()
-        for due_date, open_amount, currency in rows:
+        generated_at = datetime.now(timezone.utc)
+        available_rows: list[tuple[date, Decimal, str]] = []
+        reconstruction_holds: list[dict[str, object]] = []
+        for invoice in invoices:
+            result = reconstruct_ar_balance(
+                ARInvoiceFact(
+                    invoice_id=invoice.id,
+                    company_id=invoice.company_id,
+                    branch_id=invoice.branch_id,
+                    status=invoice.status,
+                    issue_date=invoice.issue_date,
+                    due_date=invoice.due_date,
+                    issued_at=invoice.issued_at,
+                    total_amount=invoice.total_amount,
+                    current_open_amount=invoice.open_amount,
+                    currency=invoice.currency,
+                ),
+                (
+                    ARLedgerFact(
+                        entry_id=entry.id,
+                        company_id=entry.company_id,
+                        branch_id=entry.branch_id,
+                        invoice_id=entry.invoice_id,
+                        entry_type=entry.entry_type,
+                        amount=entry.amount,
+                        currency=entry.currency,
+                        source_version=entry.source_version,
+                        occurred_at=entry.occurred_at,
+                    )
+                    for entry in entries_by_invoice.get(invoice.id, ())
+                ),
+                as_of=as_of,
+                current_date=generated_at.date(),
+            )
+            if result.disposition == ARReconstructionDisposition.REVIEW_REQUIRED:
+                reconstruction_holds.append(
+                    {
+                        "invoice_id": invoice.id,
+                        "reason": result.reason or "UNAVAILABLE_HISTORICAL_EVIDENCE",
+                    }
+                )
+                continue
+            if (
+                result.disposition != ARReconstructionDisposition.AVAILABLE
+                or result.open_amount is None
+                or result.open_amount <= 0
+            ):
+                continue
+            available_rows.append(
+                (invoice.due_date, result.open_amount, invoice.currency)
+            )
+
+        for due_date, open_amount, currency in available_rows:
             key = command_center_aging_bucket(due_date, as_of)
             counts[key] += 1
             amounts[key] += open_amount
             currencies.add(currency)
         conflicting = len(currencies) > 1
+        incomplete = bool(reconstruction_holds)
         currency = next(iter(currencies)) if len(currencies) == 1 else None
         evidence_state = (
-            "CONFLICTING_CURRENCIES"
+            "REVIEW_REQUIRED"
+            if incomplete
+            else "CONFLICTING_CURRENCIES"
             if conflicting
             else "MEASURED_ZERO"
-            if not rows
+            if not available_rows
             else "AVAILABLE"
         )
         return {
             "as_of": as_of,
-            "generated_at": datetime.now(timezone.utc),
+            "generated_at": generated_at,
             "branch_id": branch_id,
             "currency": currency,
             "evidence_state": evidence_state,
-            "open_invoice_count": len(rows),
+            "open_invoice_count": len(available_rows),
+            "reconstruction_hold_count": len(reconstruction_holds),
+            "reconstruction_holds": tuple(reconstruction_holds),
             "total_open_amount": None
-            if conflicting
+            if conflicting or incomplete
             else sum(amounts.values(), Decimal("0.00")),
-            "due_today_amount": None if conflicting else amounts["due_today"],
+            "due_today_amount": None
+            if conflicting or incomplete
+            else amounts["due_today"],
             "buckets": tuple(
                 {
                     "key": key,
                     "label": label,
                     "invoice_count": counts[key],
-                    "amount": None if conflicting else amounts[key],
+                    "amount": None if conflicting or incomplete else amounts[key],
                 }
                 for key, label in keys
             ),
