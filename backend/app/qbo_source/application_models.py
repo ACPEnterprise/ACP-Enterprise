@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
@@ -10,6 +11,7 @@ from sqlalchemy import (
     ForeignKeyConstraint,
     Index,
     Integer,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -234,3 +236,173 @@ class QboNativeReviewDecision(Base):
         DateTime(timezone=True), nullable=False, default=utc_now
     )
     superseded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class QboUnappliedReceiptDecision(Base):
+    """Independently approved, source-revision-bound unapplied receipt authority."""
+
+    __tablename__ = "qbo_unapplied_receipt_decisions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "branch_id"],
+            ["branches.company_id", "branches.id"],
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["customer_source_identity_id", "company_id", "branch_id", "customer_id"],
+            [
+                "customer_source_identities.id",
+                "customer_source_identities.company_id",
+                "customer_source_identities.branch_id",
+                "customer_source_identities.customer_id",
+            ],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "treatment = 'RETAIN_AS_UNAPPLIED_CUSTOMER_RECEIPT'",
+            name="ck_qbo_unapplied_decision_treatment",
+        ),
+        CheckConstraint(
+            "duplicate_disposition = 'PROVEN_UNIQUE'",
+            name="ck_qbo_unapplied_decision_duplicate",
+        ),
+        CheckConstraint(
+            "amount > 0 AND currency = 'USD'",
+            name="ck_qbo_unapplied_decision_amount",
+        ),
+        CheckConstraint(
+            "length(source_digest) = 64 AND length(accountant_register_digest) = 64 "
+            "AND length(duplicate_register_digest) = 64 "
+            "AND length(hcp_evidence_digest) = 64 AND length(manual_evidence_digest) = 64 "
+            "AND length(processor_evidence_digest) = 64 "
+            "AND length(unapplied_control_digest) = 64 AND length(decision_digest) = 64",
+            name="ck_qbo_unapplied_decision_digests",
+        ),
+        CheckConstraint(
+            "approved_by_user_id <> independently_approved_by_user_id",
+            name="ck_qbo_unapplied_decision_separation",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "realm_id",
+            "provider_record_id",
+            "provider_version",
+            "source_digest",
+            name="uq_qbo_unapplied_decision_source_revision",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    branch_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    realm_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    provider_record_id: Mapped[str] = mapped_column(String(191), nullable=False)
+    provider_version: Mapped[str] = mapped_column(String(80), nullable=False)
+    source_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    customer_source_identity_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), nullable=False
+    )
+    customer_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    transaction_date: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    amount: Mapped[Decimal] = mapped_column(Numeric(18, 2), nullable=False)
+    treatment: Mapped[str] = mapped_column(String(80), nullable=False)
+    duplicate_disposition: Mapped[str] = mapped_column(String(32), nullable=False)
+    accountant_register_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    duplicate_register_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    hcp_evidence_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    manual_evidence_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    processor_evidence_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    unapplied_control_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    decision_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    approved_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    approved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    independently_approved_by_user_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    independently_approved_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )
+
+
+class QboPaymentReceiptSourceMapping(Base):
+    """Append-only QBO revision to native receipt-evidence identity mapping."""
+
+    __tablename__ = "qbo_payment_receipt_source_mappings"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "branch_id"],
+            ["branches.company_id", "branches.id"],
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "length(source_digest) = 64 AND length(evidence_digest) = 64",
+            name="ck_qbo_receipt_mapping_digests",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "realm_id",
+            "provider_record_id",
+            "provider_version",
+            name="uq_qbo_receipt_mapping_source_revision",
+        ),
+        UniqueConstraint(
+            "company_id", "receipt_evidence_id", name="uq_qbo_receipt_mapping_native"
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True), primary_key=True, default=uuid4
+    )
+    company_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("companies.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    branch_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    realm_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    provider_record_id: Mapped[str] = mapped_column(String(191), nullable=False)
+    provider_version: Mapped[str] = mapped_column(String(80), nullable=False)
+    source_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    receipt_evidence_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("invoice_payment_receipt_evidence.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    decision_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("qbo_unapplied_receipt_decisions.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    customer_source_identity_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("customer_source_identities.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    deposit_account_reference: Mapped[str | None] = mapped_column(String(191))
+    evidence_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    acquired_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now
+    )

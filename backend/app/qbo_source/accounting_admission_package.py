@@ -419,6 +419,14 @@ def build_family_admission_plan(
                 "tax or item ambiguity, or incomplete dependencies are held independently; no application, "
                 "posting, payment, or provider write is authorized"
             )
+        elif family == "payment":
+            disposition = "ADMIT_GOVERNED_UNAPPLIED_RECEIPT_EVIDENCE"
+            integrity_rule = (
+                "exact source revision, QBO customer binding, authorized active branch, date, USD total, "
+                "fully-unapplied evidence, independently approved accountant decision, and HCP/manual/processor "
+                "duplicate-exclusion register are required; linked, partial, ambiguous, or undecided payments "
+                "are held independently; no invoice, AR, GL, cash, bank, or provider mutation is authorized"
+            )
         elif family in EXACT_BINDING_FAMILIES:
             disposition = "ADMIT_ONLY_EXACT_EXISTING_NATIVE_BINDINGS"
             integrity_rule = "missing exact identity is held independently"
@@ -444,7 +452,8 @@ def build_family_admission_plan(
         "families": families,
         "safe_admission_definition": (
             "exact source-backed account, complete Vendor, dependency-complete open Bill, "
-            "dependency-complete unapplied VendorCredit, or source-to-existing-native binding "
+            "dependency-complete unapplied VendorCredit, governed fully-unapplied Payment receipt evidence, "
+            "or source-to-existing-native binding "
             "under current Accounting authority"
         ),
         "chart_currency": next(iter(source_currencies), None),

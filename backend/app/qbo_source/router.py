@@ -86,6 +86,10 @@ from .runtime import (
 )
 from .secrets import SandboxSecretStoreError
 from .source_report import project_aged_receivables, project_profit_and_loss
+from .unapplied_receipt_admission import (
+    QboUnappliedReceiptAdmissionError,
+    qbo_unapplied_receipt_admission_service,
+)
 from .vendor_admission import QboVendorAdmissionError, qbo_vendor_admission_service
 from .vendor_credit_admission import (
     QboVendorCreditAdmissionError,
@@ -395,6 +399,12 @@ async def apply_qbo_native_clean_majority(
             authority=authority,
             envelopes=envelopes,
         )
+        unapplied_receipt_result = await qbo_unapplied_receipt_admission_service.admit(
+            factory,
+            context=authorization,
+            authority=authority,
+            envelopes=envelopes,
+        )
         result = await qbo_native_application_service.apply_clean_majority(
             factory,
             context=authorization,
@@ -410,6 +420,7 @@ async def apply_qbo_native_clean_majority(
         QboChartAdmissionError,
         QboVendorAdmissionError,
         QboVendorCreditAdmissionError,
+        QboUnappliedReceiptAdmissionError,
     ):
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
@@ -480,6 +491,18 @@ async def apply_qbo_native_clean_majority(
                 "application_authority": "none",
                 "posting_authority": "none",
                 "payment_authority": "none",
+            },
+            "unapplied_receipt_admission": {
+                "authorized": unapplied_receipt_result.authorized,
+                "processed": unapplied_receipt_result.processed,
+                "created": unapplied_receipt_result.created,
+                "replayed": unapplied_receipt_result.replayed,
+                "held": unapplied_receipt_result.held,
+                "authority_digest": unapplied_receipt_result.authority_digest,
+                "invoice_application_authority": "none",
+                "ar_mutation_authority": "none",
+                "posting_authority": "none",
+                "cash_mutation_authority": "none",
             },
             "qbo_write_performed": False,
             "accounting_posting_performed": False,
