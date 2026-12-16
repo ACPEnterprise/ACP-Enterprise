@@ -186,6 +186,20 @@ class ControlProbeResult:
                     "restart probe lacks matching persisted before/after evidence"
                 )
             _sha(str(before), "restart persistence evidence")
+        if self.control in {"idempotent_replay", "concurrency"}:
+            if (
+                details.get("run_id") != run_id
+                or details.get("cycle") != cycle
+                or details.get("replay_states") != [False, True]
+            ):
+                raise ExecutionFailure(
+                    "replay control lacks exact concurrent replay evidence"
+                )
+            _sha(str(details.get("run_digest")), "replay run digest")
+            _sha(
+                str(details.get("idempotency_key_digest")),
+                "replay idempotency-key digest",
+            )
         return {
             "control": self.control,
             "run_id": self.run_id,
@@ -1704,20 +1718,30 @@ async def execute_cycle(
         clock=clock,
         ordinal=2,
     )
-    replay_digest = _digest(
-        {
-            "run_id": run_id,
-            "run_digest": run_digest,
-            "idempotency_key": calculation_key,
-            "replay_states": [False, True],
-        }
-    )
+    replay_details = {
+        "run_id": run_id,
+        "cycle": plan.sequence,
+        "run_digest": run_digest,
+        "idempotency_key_digest": _digest(calculation_key),
+        "replay_states": [False, True],
+    }
+    replay_digest = _digest(replay_details)
     native_controls = {
         "idempotent_replay": ControlProbeResult(
-            "idempotent_replay", run_id, plan.sequence, "VERIFIED", replay_digest
+            "idempotent_replay",
+            run_id,
+            plan.sequence,
+            "VERIFIED",
+            replay_digest,
+            details=replay_details,
         ),
         "concurrency": ControlProbeResult(
-            "concurrency", run_id, plan.sequence, "VERIFIED", replay_digest
+            "concurrency",
+            run_id,
+            plan.sequence,
+            "VERIFIED",
+            replay_digest,
+            details=replay_details,
         ),
     }
 

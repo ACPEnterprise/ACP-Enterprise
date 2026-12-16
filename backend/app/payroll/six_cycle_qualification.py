@@ -242,6 +242,21 @@ def _validate_control(
             raise QualificationFailure(
                 f"cycle {cycle} restart persistence did not verify"
             )
+    elif control in {"idempotent_replay", "concurrency"}:
+        if (
+            _identity(details.get("run_id"), "replay run identity") != run_id
+            or details.get("cycle") != cycle
+            or details.get("replay_states") != [False, True]
+        ):
+            raise QualificationFailure(
+                f"cycle {cycle} replay/concurrency detail does not tie"
+            )
+        for field in ("run_digest", "idempotency_key_digest"):
+            item = details.get(field)
+            if not isinstance(item, str) or not DIGEST_RE.fullmatch(item):
+                raise QualificationFailure(
+                    f"cycle {cycle} replay/concurrency digest is invalid"
+                )
     elif details:
         raise QualificationFailure(f"cycle {cycle} {control} has unsupported details")
     return observed_at, observation
@@ -308,6 +323,22 @@ def _validate_cycle(cycle: object, *, index: int, candidate_sha: str) -> dict[st
         raise QualificationFailure(
             f"cycle {index} replay and concurrency evidence do not tie"
         )
+    calculate_evidence = _object(
+        _object(stages["calculate"], f"cycle {index} calculate stage").get("evidence"),
+        f"cycle {index} calculate evidence",
+    )
+    for control in ("idempotent_replay", "concurrency"):
+        detail = _object(
+            control_results[control][1].get("details"),
+            f"cycle {index} {control} details",
+        )
+        if (
+            detail.get("run_digest") != calculate_evidence.get("run_digest")
+            or detail.get("replay_states") != calculate_evidence.get("replay_states")
+        ):
+            raise QualificationFailure(
+                f"cycle {index} replay/concurrency does not bind calculated run"
+            )
 
     reconciliation = _object(
         value.get("reconciliation"), f"cycle {index} reconciliation"

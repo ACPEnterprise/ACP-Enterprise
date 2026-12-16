@@ -50,7 +50,14 @@ def passed(
 def control_pass(sequence: int, control: str) -> dict[str, Any]:
     run_id = f"synthetic-run-{sequence}"
     denial = control in {"tenant_isolation", "permission_negative"}
-    shared_digest = digest({"run_id": run_id, "replay": True})
+    replay_details = {
+        "run_id": run_id,
+        "cycle": sequence,
+        "run_digest": digest({"run": run_id}),
+        "idempotency_key_digest": digest({"key": run_id}),
+        "replay_states": [False, True],
+    }
+    shared_digest = digest(replay_details)
     details: dict[str, Any] = {}
     if denial:
         details = {"run_id": run_id, "cycle": sequence, "status_code": 403}
@@ -77,6 +84,8 @@ def control_pass(sequence: int, control: str) -> dict[str, Any]:
             "pay_statements_rendered": 4,
             "artifact_digest": digest({"cycle": sequence, "browser": True}),
         }
+    elif control in {"idempotent_replay", "concurrency"}:
+        details = replay_details
     observation = {
         "control": control,
         "run_id": run_id,
@@ -172,6 +181,20 @@ def cycle(sequence: int) -> dict[str, Any]:
             "accounting_variance": "0.00",
             "accounting_source_receipt": source_receipt,
         },
+    }
+    calculate_observation = {
+        "run_id": f"synthetic-run-{sequence}",
+        "run_digest": digest({"run": f"synthetic-run-{sequence}"}),
+        "replay_states": [False, True],
+    }
+    value["stages"]["calculate"] = {
+        "status": "PASS",
+        "observed_at": datetime(
+            2026, 12, 16, 12, 2, tzinfo=timezone.utc
+        ).isoformat(),
+        "ordinal": 2,
+        "evidence": calculate_observation,
+        "evidence_digest": digest(calculate_observation),
     }
     historical_observation = {
         "source_baseline_digest": digest({"historical-source": sequence}),
@@ -661,6 +684,20 @@ def test_independent_qualification_revalidates_control_semantics(
     resign_control(payload, control)
 
     with pytest.raises(QualificationFailure, match=message):
+        qualify(payload, expected_sha=SHA)
+
+
+def test_replay_controls_must_bind_the_calculated_run() -> None:
+    payload = evidence()
+    for control in ("idempotent_replay", "concurrency"):
+        observation = payload["cycles"][0]["controls"][control]["evidence"]
+        observation["details"]["run_digest"] = "e" * 64
+        observation["evidence_digest"] = digest(observation["details"])
+        receipt = payload["cycles"][0]["controls"][control]
+        receipt["evidence_digest"] = digest(observation)
+    resign(payload["cycles"][0])
+
+    with pytest.raises(QualificationFailure, match="does not bind calculated run"):
         qualify(payload, expected_sha=SHA)
 
 
