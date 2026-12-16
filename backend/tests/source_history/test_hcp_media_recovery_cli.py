@@ -76,6 +76,12 @@ def test_checkpoint_body_is_reopened_and_stream_verified(tmp_path: Path) -> None
     ]
 
 
+def test_checkpoint_rejects_unknown_contract() -> None:
+    module = _load_script()
+    with pytest.raises(ValueError, match="unsupported media checkpoint contract"):
+        module._checkpoint({"contract": "unknown/v1", "recovered": []})
+
+
 def test_receipt_requires_reference_and_byte_controls_for_complete_custody(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -210,6 +216,75 @@ def test_missing_controls_cannot_claim_complete_custody(
     assert module.main() == 0
     receipt = json.loads((output / "recovery-receipt.json").read_text())
     assert receipt["counts"]["recovered"] == 1
+    assert receipt["custody"]["custody_complete"] is False
+
+
+def test_unavailable_orphan_checkpoint_body_blocks_complete_custody(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    module = _load_script()
+    body = b"verified-source-body"
+    evidence = _recovered("attachment-1", body)
+    orphan = _recovered("orphan", b"missing-orphan-body")
+    output = tmp_path / "media"
+    output.mkdir()
+    (output / evidence.artifact_name).write_bytes(body)
+    references = tmp_path / "references.json"
+    references.write_text(
+        json.dumps(
+            {
+                "contract": "hcp-approved-media-get-references/v1",
+                "expected_reference_count": 1,
+                "expected_declared_bytes": len(body),
+                "attachments": [
+                    {
+                        "source_attachment_id": evidence.source_attachment_id,
+                        "source_job_id": "job-1",
+                        "source_customer_id": "customer-1",
+                        "source_updated_at": None,
+                        "original_file_name": None,
+                        "content_type": None,
+                        "signed_get_url": None,
+                    }
+                ],
+            }
+        )
+    )
+    checkpoint = tmp_path / "checkpoint.json"
+    checkpoint.write_text(
+        json.dumps(
+            {
+                "contract": "hcp-media-recovery-checkpoint/v1",
+                "recovered": [
+                    {
+                        "source_attachment_id": row.source_attachment_id,
+                        "content_sha256": row.content_sha256,
+                        "size_bytes": row.size_bytes,
+                        "artifact_name": row.artifact_name,
+                    }
+                    for row in (evidence, orphan)
+                ],
+            }
+        )
+    )
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        [
+            "hcp_media_recovery.py",
+            "--references",
+            str(references),
+            "--checkpoint",
+            str(checkpoint),
+            "--output",
+            str(output),
+        ],
+    )
+
+    assert module.main() == 0
+    receipt = json.loads((output / "recovery-receipt.json").read_text())
+    assert receipt["counts"]["recovered"] == 1
+    assert receipt["custody"]["metadata_only_unavailable_count"] == 1
     assert receipt["custody"]["custody_complete"] is False
 
 

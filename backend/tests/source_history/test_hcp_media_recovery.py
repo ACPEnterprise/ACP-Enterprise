@@ -37,6 +37,8 @@ def test_reconciles_recovered_retrievable_and_missing_bodies() -> None:
         "retrieve": 1,
         "missing_body": 1,
         "orphaned_media": 0,
+        "recovered_bytes": 42,
+        "orphaned_bytes": 0,
     }
     assert plan.items[1].reference.source_job_id == "job-1"
     assert plan.items[1].signed_get_url_sha256 is not None
@@ -66,3 +68,32 @@ def test_rejects_unapproved_url_and_duplicate_identity() -> None:
         assert "duplicate" in str(error)
     else:
         raise AssertionError("duplicate identity was accepted")
+
+
+def test_rejects_malformed_recovered_digest_including_orphan() -> None:
+    for digest in ("", " " * 64, "g" * 64):
+        recovered = RecoveredMedia(
+            "orphan", digest, 1, artifact_name("orphan")
+        )
+        try:
+            reconcile_media((reference("a-1", None),), (recovered,))
+        except ValueError as error:
+            assert "SHA-256" in str(error)
+        else:
+            raise AssertionError("malformed recovered digest was accepted")
+
+
+def test_plan_digest_binds_recovered_and_orphan_byte_evidence() -> None:
+    first = RecoveredMedia("a-1", "a" * 64, 1, artifact_name("a-1"))
+    changed = RecoveredMedia("a-1", "a" * 64, 2, artifact_name("a-1"))
+    assert reconcile_media((reference("a-1"),), (first,)).plan_digest != reconcile_media(
+        (reference("a-1"),), (changed,)
+    ).plan_digest
+
+    orphan = RecoveredMedia("orphan", "b" * 64, 1, artifact_name("orphan"))
+    orphan_changed = RecoveredMedia(
+        "orphan", "b" * 64, 2, artifact_name("orphan")
+    )
+    assert reconcile_media((), (orphan,)).plan_digest != reconcile_media(
+        (), (orphan_changed,)
+    ).plan_digest

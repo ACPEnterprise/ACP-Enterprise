@@ -70,6 +70,21 @@ def artifact_name(source_attachment_id: str) -> str:
     return f"attachment-{hashlib.sha256(source_attachment_id.encode()).hexdigest()}.bin"
 
 
+def _validate_recovered_media(row: RecoveredMedia) -> None:
+    if not row.source_attachment_id or row.size_bytes < 0:
+        raise ValueError("recovered media evidence is invalid")
+    if len(row.content_sha256) != 64:
+        raise ValueError("recovered media SHA-256 is invalid")
+    try:
+        decoded_digest = bytes.fromhex(row.content_sha256)
+    except ValueError as error:
+        raise ValueError("recovered media SHA-256 is invalid") from error
+    if len(decoded_digest) != 32:
+        raise ValueError("recovered media SHA-256 is invalid")
+    if row.artifact_name != artifact_name(row.source_attachment_id):
+        raise ValueError("recovered media artifact identity mismatch")
+
+
 def reconcile_media(
     references: tuple[AttachmentReference, ...],
     recovered_media: tuple[RecoveredMedia, ...],
@@ -80,6 +95,8 @@ def reconcile_media(
         raise ValueError("duplicate HCP attachment reference")
     if len(recovered_ids) != len(set(recovered_ids)):
         raise ValueError("duplicate recovered HCP attachment")
+    for recovered_evidence in recovered_media:
+        _validate_recovered_media(recovered_evidence)
 
     recovered_by_id = {row.source_attachment_id: row for row in recovered_media}
     items: list[MediaRecoveryItem] = []
@@ -94,10 +111,6 @@ def reconcile_media(
             raise ValueError("attachment source and parent identities are required")
         recovered = recovered_by_id.get(reference.source_attachment_id)
         if recovered is not None:
-            if len(recovered.content_sha256) != 64 or recovered.size_bytes < 0:
-                raise ValueError("recovered media evidence is invalid")
-            if recovered.artifact_name != artifact_name(reference.source_attachment_id):
-                raise ValueError("recovered media artifact identity mismatch")
             disposition: MediaDisposition = "RECOVERED"
         elif reference.signed_get_url is None:
             disposition = "MISSING_BODY"
@@ -125,6 +138,10 @@ def reconcile_media(
         "retrieve": sum(row.disposition == "RETRIEVE" for row in items),
         "missing_body": sum(row.disposition == "MISSING_BODY" for row in items),
         "orphaned_media": len(orphaned),
+        "recovered_bytes": sum(
+            row.recovered.size_bytes for row in items if row.recovered is not None
+        ),
+        "orphaned_bytes": sum(row.size_bytes for row in orphaned),
     }
     canonical = {
         "items": [
@@ -136,12 +153,26 @@ def reconcile_media(
                 "recovered_sha256": (
                     row.recovered.content_sha256 if row.recovered else None
                 ),
+                "recovered_size_bytes": (
+                    row.recovered.size_bytes if row.recovered else None
+                ),
                 "source_updated_at": row.reference.source_updated_at,
                 "url_sha256": row.signed_get_url_sha256,
             }
             for row in items
         ],
-        "orphans": [row.source_attachment_id for row in orphaned],
+        "orphans": [
+            {
+                "attachment": row.source_attachment_id,
+                "recovered_sha256": row.content_sha256,
+                "recovered_size_bytes": row.size_bytes,
+            }
+            for row in orphaned
+        ],
+        "byte_controls": {
+            "orphaned_bytes": counts["orphaned_bytes"],
+            "recovered_bytes": counts["recovered_bytes"],
+        },
     }
     plan_digest = hashlib.sha256(
         json.dumps(canonical, sort_keys=True, separators=(",", ":")).encode()

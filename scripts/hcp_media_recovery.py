@@ -75,6 +75,8 @@ def _references(value: object) -> tuple[AttachmentReference, ...]:
 def _checkpoint(value: object) -> tuple[RecoveredMedia, ...]:
     if not isinstance(value, dict) or not isinstance(value.get("recovered"), list):
         raise TypeError("checkpoint must contain recovered media")
+    if value.get("contract") != "hcp-media-recovery-checkpoint/v1":
+        raise ValueError("unsupported media checkpoint contract")
     return tuple(RecoveredMedia(**row) for row in value["recovered"])
 
 
@@ -326,6 +328,10 @@ def main() -> int:
     custody_complete = (
         reference_count_reconciled
         and declared_bytes_reconciled
+        and not any(
+            row["disposition"] in {METADATA_ONLY_UNAVAILABLE, UNAVAILABLE}
+            for row in custody_dispositions
+        )
         and plan.counts["recovered"] == len(references)
         and plan.counts["retrieve"] == 0
         and plan.counts["missing_body"] == 0
