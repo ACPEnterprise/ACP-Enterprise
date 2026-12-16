@@ -40,6 +40,9 @@ seal its own independent review.
 - Ruff `0.16.8`: **PASS**
 - strict MyPy, Python 3.12 target: **PASS**
 - Python AST/compile and Git whitespace checks: **PASS**
+- Dependency-free payroll calculation, overtime, commission, federal and
+  jurisdiction tax, historical/YTD, reporting, and accounting-control suite:
+  **182 passed**
 - Broader no-service payroll probe: four tests passed; the first persistence
   test correctly required PostgreSQL and was stopped rather than pointed at an
   existing or protected database.
