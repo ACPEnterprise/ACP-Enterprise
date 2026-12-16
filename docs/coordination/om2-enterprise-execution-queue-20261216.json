@@ -102,6 +102,22 @@
         "reversals prove economic inverse by account and currency while allocations have deterministic source allocation evidence",
         "synthetic probes and repository-backed tenant/scope negatives pass on the required baseline successor"
       ]
+    },
+    {
+      "assignment": "OM2B-FINANCIAL-REPORT-URL-SCOPE-02",
+      "state": "HELD_FOR_REQUIRED_BASELINE",
+      "observed_commit": "27b972928cbd73c725656b06b6c86a1b94ab1f08",
+      "synthetic_findings": [
+        "General Ledger URL generation includes branch, date range and account, but URL remount retains only account and resets branch to company-wide and dates to year-to-date"
+      ],
+      "verified_partial_behavior": [
+        "mocked explicit sign-in, protected-cache seed, sign-out, token/company/permission/cache clearing and fresh Company-2 login pass independently"
+      ],
+      "required_acceptance": [
+        "branch, start date, end date and account round-trip through reload, back, forward and clear-filter URL navigation",
+        "authenticated rendered-browser lifecycle proves logout persistence isolation and fresh-login tenant isolation",
+        "exact required-baseline successor passes full frontend regression and build"
+      ]
     }
   ],
   "queue": [

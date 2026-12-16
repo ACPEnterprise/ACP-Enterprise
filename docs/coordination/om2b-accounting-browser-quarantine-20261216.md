@@ -38,8 +38,9 @@ technical qualification only.
 
 1. Prove explicit `signIn` → post-login protected-cache seed → `signOut` → cache,
    token, Company and authorization denial, then fresh-login readback showing no
-   prior-tenant data. Current evidence covers restored refresh-token session
-   logout only.
+   prior-tenant data. Independent jsdom probing now passes this mocked lifecycle,
+   including fresh Company-2 login, but rendered authenticated-browser and
+   persistence evidence remain required.
 2. Prove authenticated browser General Ledger account selection, neutral empty/
    unavailable state, Back/Forward, clear-filter and persistence of account,
    period and Branch URL state.
@@ -49,6 +50,12 @@ technical qualification only.
    activity or missing native admission.
 5. Run full regression/build and independent exact-SHA reproduction after
    required-baseline composition.
+
+Independent URL-remount probing found a concrete navigation defect at
+`27b97292`: a Branch-1, February 10–March 20, Account-1 General Ledger URL is
+generated correctly, but remounting that URL retains only Account-1; Branch
+resets to Company-wide and dates reset to year-to-date. Period and Branch state
+must round-trip through the URL before browser navigation acceptance can pass.
 
 ## Financial report integrity hold
 
