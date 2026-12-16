@@ -151,13 +151,20 @@ not duplicate or preempt the source owner.
   replay does not duplicate, rejects contradictory provenance, and independently
   recomputes four native reports to zero unexplained variance. Its receipt marks
   the fixture synthetic and never claims All County operational acceptance.
-- `ACCOUNTING_ACCEPTANCE=true` selects the authenticated accounting checks in
+- Published harness successor
+  `40753914fbf2ee0d7a3e8ca8e579922ac15fc3cd` extends
+  `ACCOUNTING_ACCEPTANCE=true` in
   `frontend/tests/real-browser-workflow.mjs`. The mode checks rendered operator
   text and captures hashed screenshots for Accounting, account-scoped General
-  Ledger, Accounts Payable, disconnected Banking, and Inventory. Execute it in
-  Laptop Master's qualified Chromium runtime with the mode-0600 synthetic
+  Ledger, Trial Balance, Balance Sheet, Profit & Loss, Accounts Payable,
+  disconnected Banking, and Inventory. Trial Balance must expose integrity,
+  reconciliation, debit, and credit evidence; Balance Sheet must expose asset,
+  liability, and total evidence; Profit & Loss must expose revenue, expense,
+  net-income, and integrity evidence. Node syntax validation passes. Execute it
+  in Laptop Master's qualified Chromium runtime with the mode-0600 synthetic
   credential and accounting receipt files; this managed host did not expose a
-  Chrome debugging endpoint, so local rendered acceptance remains pending.
+  Chrome debugging endpoint, so authenticated rendered acceptance remains
+  pending and is not inferred from the harness checks.
 - Accounts Payable publishes bounded, deterministic, Company-scoped vendor and
   mapping readback plus Branch-scoped bill readback. The operator interface now
   supports vendor and mapping setup, source-backed draft entry, submission,
