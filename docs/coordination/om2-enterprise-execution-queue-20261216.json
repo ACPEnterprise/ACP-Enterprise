@@ -1,0 +1,148 @@
+{
+  "schema": "twelvehats.om2-enterprise-execution-queue/v1",
+  "generated_at": "2026-12-16T14:37:19Z",
+  "coordinator": "OM2_ENTERPRISE",
+  "authority": {
+    "integration_owner": "LAPTOP_MASTER",
+    "independent_reviewer": "LAPTOP_REVIEWER",
+    "candidate_sha": "989e89d08046083067fc345862a124b8ba5557bb",
+    "review_freeze_sha": "28a1abe7c5b715812d19d71538155fe6e7d237bf",
+    "deployment_authorized": false,
+    "protected_mutation_authorized": false,
+    "external_provider_activation_authorized": false
+  },
+  "capacity": {
+    "host": "iMac19,1",
+    "physical_cores": 6,
+    "memory_gib": 16,
+    "disk_free_tib": 1.5,
+    "heavyweight_limit": 1,
+    "light_lane_limit": 2,
+    "test_worker_limit": 2,
+    "preserved_compose_projects": [
+      "om2_csr_p0",
+      "om2b_real_browser_history_02"
+    ]
+  },
+  "exclusions": [
+    "OM1-owned native payroll implementation",
+    "production deployment",
+    "HCP or QBO source writes",
+    "financial posting or execution",
+    "banking provider activation",
+    "credential transfer or exposure"
+  ],
+  "queue": [
+    {
+      "sequence": 1,
+      "assignment": "OM2B-PROTECTED-ACCOUNTING-ADMISSION-01",
+      "owner": "OM2B",
+      "weight": "HEAVY",
+      "status": "WAITING_PROTECTED_CUSTODY",
+      "candidate": "a6b14e7c1d95f8ddd6e0f49d2169410bf1988c70",
+      "dependencies": [
+        "Laptop Master protected-host isolated recovery database",
+        "digest-verified 20,748-record QBO evidence mount",
+        "exact company and realm binding"
+      ],
+      "acceptance": [
+        "idempotent package execution receipt",
+        "independently safe exact bindings admitted separately from held families",
+        "zero unexplained source-to-native financial variance",
+        "authenticated native report browser evidence",
+        "independent Laptop Reviewer reproduction"
+      ]
+    },
+    {
+      "sequence": 2,
+      "assignment": "OM2A-HCP-IDENTITY-RECONCILIATION-01",
+      "owner": "OM2A",
+      "weight": "LIGHT",
+      "status": "WAITING_PROTECTED_EVIDENCE",
+      "candidate": "628ab1aa8ca0d382ff0298f5393d857462b40c3b",
+      "dependencies": [
+        "sanitized hcp-update-runtime-successor-inventory/v1 for 417 bindings",
+        "record-level identity sets for 5,464 owner, 5,253 sealed, 5,381 acquisition and 635 restored customers"
+      ],
+      "acceptance": [
+        "all 417 bindings classified from authoritative identifiers",
+        "no name-only joins",
+        "record-level population crosswalk with unresolved rows held",
+        "independent digest verification"
+      ]
+    },
+    {
+      "sequence": 3,
+      "assignment": "OM2A-HCP-MEDIA-APPOINTMENT-RECONCILIATION-01",
+      "owner": "OM2A",
+      "weight": "LIGHT",
+      "status": "WAITING_PROTECTED_EVIDENCE",
+      "candidate": "6c79c8db2b5c64c192399e8bd108cd8b8f6a6bb9",
+      "dependencies": [
+        "621-reference attachment manifest and authorized media custody receipt",
+        "provider evidence for 920 appointment HTTP 400 responses"
+      ],
+      "acceptance": [
+        "621 references reconciled to body, confirmed absence, or explicit unavailable custody",
+        "original job/customer/media relationships and digests preserved",
+        "920 appointment failures classified without fabrication"
+      ]
+    },
+    {
+      "sequence": 4,
+      "assignment": "OM2B-ACCOUNTING-EXCEPTION-DECISIONS-01",
+      "owner": "OM2B",
+      "weight": "LIGHT",
+      "status": "WAITING_ACCOUNTANT_DECISIONS",
+      "candidate": "a6b14e7c1d95f8ddd6e0f49d2169410bf1988c70",
+      "dependencies": [
+        "record-level decisions for the $100,801.91 A/R bridge",
+        "record-level decisions for 73 unlinked payments totaling $85,414.91"
+      ],
+      "acceptance": [
+        "decision register identifies source evidence, amount, treatment, alternatives and consequence",
+        "approved decisions replay idempotently",
+        "unapproved rows remain held"
+      ]
+    },
+    {
+      "sequence": 5,
+      "assignment": "OM2B-BANKING-HISTORICAL-QUALIFICATION-01",
+      "owner": "OM2B",
+      "weight": "LIGHT",
+      "status": "READY_AFTER_ACCOUNTING_BASELINE",
+      "candidate": "9b28900c1ed89ae3be7a92a1b4d6c3cc62bc1b9f",
+      "dependencies": [
+        "accounting reconciliation baseline and approved synthetic or sanitized statements"
+      ],
+      "acceptance": [
+        "BANKING_PROVIDER_ENABLED remains false",
+        "CSV, OFX and QFX evidence retains provenance",
+        "duplicate and inter-account transfer controls pass",
+        "authenticated browser qualification passes",
+        "no automatic financial posting"
+      ]
+    },
+    {
+      "sequence": 6,
+      "assignment": "OM2-ENTERPRISE-SUCCESSOR-INTEGRATION-01",
+      "owner": "OM2_ENTERPRISE",
+      "weight": "HEAVY",
+      "status": "WAITING_PREDECESSORS",
+      "candidate": "989e89d08046083067fc345862a124b8ba5557bb",
+      "dependencies": [
+        "accepted HCP and QBO reconciliation receipts",
+        "Laptop Master successor reservation",
+        "Laptop Reviewer independent qualification reservation"
+      ],
+      "acceptance": [
+        "single migration head and clean upgrade",
+        "full regression",
+        "authenticated historical, accounting and banking browser workflows",
+        "security, permissions and cross-tenant negative tests",
+        "zero unexplained financial variance",
+        "immutable candidate-bound evidence"
+      ]
+    }
+  ]
+}
