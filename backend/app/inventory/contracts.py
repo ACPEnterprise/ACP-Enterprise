@@ -282,6 +282,7 @@ class MaterialIssueRecord:
     reversal_of_issue_id: UUID | None
     external_reference_type: str | None
     external_reference_id: UUID | None
+    source_event_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

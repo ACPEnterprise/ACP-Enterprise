@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import datetime
 from uuid import UUID
 
@@ -392,7 +393,7 @@ class InventoryService:
                     external_reference_id=reservation.demand_id,
                 ),
             )
-            await self._event(
+            source_event_id = await self._event(
                 session,
                 context,
                 EventType.INVENTORY_MATERIAL_ISSUED,
@@ -409,7 +410,7 @@ class InventoryService:
                 },
                 occurred_at=record.occurred_at,
             )
-        return record
+        return replace(record, source_event_id=source_event_id)
 
     async def reverse_material_issue(
         self,
@@ -434,7 +435,7 @@ class InventoryService:
                     idempotency_key=data.idempotency_key,
                 ),
             )
-            await self._event(
+            source_event_id = await self._event(
                 session,
                 context,
                 EventType.INVENTORY_MATERIAL_ISSUE_REVERSED,
@@ -450,7 +451,7 @@ class InventoryService:
                     "movement_id": str(record.movement_id),
                 },
             )
-        return record
+        return replace(record, source_event_id=source_event_id)
 
     async def post_adjustment(
         self,
@@ -662,7 +663,7 @@ class InventoryService:
         branch_id: UUID,
         payload: dict[str, object],
         occurred_at: datetime | None = None,
-    ) -> None:
+    ) -> UUID:
         existing = await session.scalar(
             select(BusinessEvent.id).where(
                 BusinessEvent.company_id == context.company.id,
@@ -672,8 +673,8 @@ class InventoryService:
             )
         )
         if existing is not None:
-            return
-        BusinessEventService.stage(
+            return existing
+        event = BusinessEventService.stage(
             session,
             BusinessEventCreate(
                 event_type=event_type,
@@ -686,6 +687,7 @@ class InventoryService:
                 occurred_at=occurred_at,
             ),
         )
+        return event.id
 
 
 inventory_service = InventoryService()

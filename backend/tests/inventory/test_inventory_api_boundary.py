@@ -49,6 +49,19 @@ def test_cycle_count_history_publishes_bounded_pagination_contract() -> None:
     assert parameters["offset"]["schema"]["minimum"] == 0
 
 
+def test_material_issue_response_exposes_authoritative_posting_event() -> None:
+    operation = app.openapi()["paths"][
+        "/api/v1/inventory/reservations/{reservation_id}/issues"
+    ]["post"]
+    schema_ref = operation["responses"]["201"]["content"]["application/json"][
+        "schema"
+    ]["$ref"]
+    schema = app.openapi()["components"]["schemas"][schema_ref.rsplit("/", 1)[-1]]
+
+    assert "source_event_id" in schema["required"]
+    assert schema["properties"]["source_event_id"]["format"] == "uuid"
+
+
 @pytest.mark.asyncio
 async def test_cycle_count_service_rejects_unbounded_internal_requests() -> None:
     with pytest.raises(InventoryValidation, match="pagination"):
