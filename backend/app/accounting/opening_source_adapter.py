@@ -13,6 +13,10 @@ from pathlib import Path
 from app.accounting.errors import AccountingNotFound, AccountingValidation
 from app.accounting.opening_controls import OpeningControlPreviewRequest
 from app.qbo_source.bounded_evidence import latest_bounded_evidence
+from app.qbo_source.opening_control_package import (
+    OpeningPackageError,
+    verify_opening_control_authority,
+)
 
 
 class SealedOpeningPackageAdapter:
@@ -38,6 +42,13 @@ class SealedOpeningPackageAdapter:
             ) from error
         if not isinstance(document, dict):
             raise AccountingValidation("Sealed opening authority is malformed")
+        if document.get("contract") == "qbo-sealed-opening-control-authority/v1":
+            try:
+                verify_opening_control_authority(document)
+            except OpeningPackageError as error:
+                raise AccountingValidation(
+                    "Sealed opening authority envelope conflicts"
+                ) from error
         payload = document.get("opening_control_request")
         declared_digest = document.get("opening_control_request_digest")
         if not isinstance(payload, dict) or not isinstance(declared_digest, str):
