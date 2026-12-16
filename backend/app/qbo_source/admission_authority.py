@@ -20,8 +20,11 @@ class QboAdmissionAuthority:
     bounded_snapshot_sha256: str
     admission_plan_sha256: str
     admission_plan_digest: str
+    family_plan_digest: str
     accountant_register_sha256: str
     accountant_register_digest: str
+    reconciliation_register_sha256: str
+    archive_controls_sha256: str
     package_receipt_sha256: str
     source_record_count: int
 
@@ -156,30 +159,34 @@ def load_qbo_admission_authority(
         raise QboAdmissionAuthorityError("package_external_mutation_invalid")
     if receipt.get("qbo_write_authority") != "none":
         raise QboAdmissionAuthorityError("package_qbo_authority_invalid")
-    if receipt.get("admission_plan_sha256") != plan_sha:
-        raise QboAdmissionAuthorityError("admission_plan_sha256_mismatch")
-    if receipt.get("accountant_register_sha256") != register_sha:
-        raise QboAdmissionAuthorityError("accountant_register_sha256_mismatch")
-    if receipt.get("source_manifest_sha256") != expected_source_manifest_sha256:
-        raise QboAdmissionAuthorityError("package_source_manifest_mismatch")
-    if receipt.get("bounded_snapshot_sha256") != expected_bounded_snapshot_sha256:
-        raise QboAdmissionAuthorityError("package_bounded_snapshot_mismatch")
-
-    plan_digest, _ = _verify_plan(plan)
+    plan_digest, family_digest = _verify_plan(plan)
     register_digest = _verify_register(register)
-    if plan.get("source_manifest_sha256") != expected_source_manifest_sha256:
-        raise QboAdmissionAuthorityError("plan_source_manifest_mismatch")
-    if plan.get("bounded_snapshot_sha256") != expected_bounded_snapshot_sha256:
-        raise QboAdmissionAuthorityError("plan_bounded_snapshot_mismatch")
-    if plan.get("plan_digest") != receipt.get("admission_plan_digest"):
-        raise QboAdmissionAuthorityError("receipt_admission_plan_digest_mismatch")
-    _hex_digest(plan.get("archive_controls_sha256"), "archive_controls_sha256")
-    if plan.get("accountant_register_digest") != register_digest:
-        raise QboAdmissionAuthorityError("plan_accountant_register_mismatch")
-    if plan.get("reconciliation_register_sha256") != receipt.get(
-        "reconciliation_register_sha256"
-    ):
-        raise QboAdmissionAuthorityError("reconciliation_register_sha256_mismatch")
+    exact: dict[str, object] = {
+        "source_manifest_sha256": expected_source_manifest_sha256,
+        "bounded_snapshot_sha256": expected_bounded_snapshot_sha256,
+        "admission_plan_sha256": plan_sha,
+        "admission_plan_digest": plan_digest,
+        "family_plan_digest": family_digest,
+        "accountant_register_sha256": register_sha,
+        "accountant_register_digest": register_digest,
+        "reconciliation_register_sha256": plan.get(
+            "reconciliation_register_sha256"
+        ),
+        "archive_controls_sha256": plan.get("archive_controls_sha256"),
+    }
+    for field, expected in exact.items():
+        if field.endswith(("sha256", "digest")):
+            expected = _hex_digest(expected, field)
+        if plan.get(field) != expected and field in {
+            "source_manifest_sha256",
+            "bounded_snapshot_sha256",
+            "accountant_register_digest",
+            "reconciliation_register_sha256",
+            "archive_controls_sha256",
+        }:
+            raise QboAdmissionAuthorityError(f"plan_{field}_mismatch")
+        if receipt.get(field) != expected:
+            raise QboAdmissionAuthorityError(f"package_{field}_mismatch")
     count = receipt.get("source_record_count")
     if not isinstance(count, int) or isinstance(count, bool) or count < 1:
         raise QboAdmissionAuthorityError("package_source_record_count_invalid")
@@ -193,8 +200,16 @@ def load_qbo_admission_authority(
         bounded_snapshot_sha256=expected_bounded_snapshot_sha256,
         admission_plan_sha256=plan_sha,
         admission_plan_digest=plan_digest,
+        family_plan_digest=family_digest,
         accountant_register_sha256=register_sha,
         accountant_register_digest=register_digest,
+        reconciliation_register_sha256=_hex_digest(
+            plan.get("reconciliation_register_sha256"),
+            "reconciliation_register_sha256",
+        ),
+        archive_controls_sha256=_hex_digest(
+            plan.get("archive_controls_sha256"), "archive_controls_sha256"
+        ),
         package_receipt_sha256=receipt_sha,
         source_record_count=count,
     )

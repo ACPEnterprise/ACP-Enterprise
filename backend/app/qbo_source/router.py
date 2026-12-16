@@ -148,8 +148,11 @@ class QboNativeApplicationRequest(BaseModel):
     bounded_snapshot_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     admission_plan_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     admission_plan_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    family_plan_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     accountant_register_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     accountant_register_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    reconciliation_register_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    archive_controls_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     package_receipt_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
@@ -250,8 +253,13 @@ def _sealed_evidence_readiness(
                 "bounded_snapshot_sha256": authority.bounded_snapshot_sha256,
                 "admission_plan_sha256": authority.admission_plan_sha256,
                 "admission_plan_digest": authority.admission_plan_digest,
+                "family_plan_digest": authority.family_plan_digest,
                 "accountant_register_sha256": authority.accountant_register_sha256,
                 "accountant_register_digest": authority.accountant_register_digest,
+                "reconciliation_register_sha256": (
+                    authority.reconciliation_register_sha256
+                ),
+                "archive_controls_sha256": authority.archive_controls_sha256,
                 "package_receipt_sha256": authority.package_receipt_sha256,
                 "admission_reason": None,
             }
@@ -318,8 +326,13 @@ async def apply_qbo_native_clean_majority(
             bounded_snapshot_sha256=authority.bounded_snapshot_sha256,
             admission_plan_sha256=authority.admission_plan_sha256,
             admission_plan_digest=authority.admission_plan_digest,
+            family_plan_digest=authority.family_plan_digest,
             accountant_register_sha256=authority.accountant_register_sha256,
             accountant_register_digest=authority.accountant_register_digest,
+            reconciliation_register_sha256=(
+                authority.reconciliation_register_sha256
+            ),
+            archive_controls_sha256=authority.archive_controls_sha256,
             package_receipt_sha256=authority.package_receipt_sha256,
         ):
             raise QboAdmissionAuthorityError("admission_command_digest_mismatch")
@@ -378,8 +391,13 @@ async def apply_qbo_native_clean_majority(
             "bounded_snapshot_sha256": authority.bounded_snapshot_sha256,
             "admission_plan_sha256": authority.admission_plan_sha256,
             "admission_plan_digest": authority.admission_plan_digest,
+            "family_plan_digest": authority.family_plan_digest,
             "accountant_register_sha256": authority.accountant_register_sha256,
             "accountant_register_digest": authority.accountant_register_digest,
+            "reconciliation_register_sha256": (
+                authority.reconciliation_register_sha256
+            ),
+            "archive_controls_sha256": authority.archive_controls_sha256,
             "package_receipt_sha256": authority.package_receipt_sha256,
             "processed": result.processed,
             "created": result.created,

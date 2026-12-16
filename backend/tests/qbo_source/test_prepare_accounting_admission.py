@@ -116,5 +116,8 @@ def test_package_binds_reconciliation_register_and_complete_plan(
     assert plan["reconciliation_register_sha256"] == source_digest
     assert receipt["reconciliation_register_sha256"] == source_digest
     assert receipt["bounded_snapshot_sha256"] == "b" * 64
+    assert receipt["family_plan_digest"] == "d" * 64
+    assert receipt["accountant_register_digest"] == "c" * 64
+    assert receipt["archive_controls_sha256"] == plan["archive_controls_sha256"]
     assert plan_digest == hashlib.sha256(admission._canonical(plan)).hexdigest()
     assert receipt["admission_plan_digest"] == plan_digest

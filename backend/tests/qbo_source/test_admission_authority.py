@@ -99,8 +99,11 @@ def _package(root: Path, manifest: str = "a" * 64) -> dict[str, str]:
         "bounded_snapshot_sha256": bounded_snapshot,
         "reconciliation_register_sha256": "c" * 64,
         "admission_plan_digest": plan["plan_digest"],
+        "family_plan_digest": plan["family_plan_digest"],
         "admission_plan_sha256": plan_sha,
         "accountant_register_sha256": register_sha,
+        "accountant_register_digest": register["register_digest"],
+        "archive_controls_sha256": "d" * 64,
         "accountant_decisions_required": 1,
         "external_mutation": False,
         "qbo_write_authority": "none",
@@ -125,6 +128,9 @@ def test_loads_only_the_exact_digest_linked_package(tmp_path: Path) -> None:
 
     assert authority.source_manifest_sha256 == expected["manifest"]
     assert authority.package_receipt_sha256 == expected["receipt"]
+    assert authority.family_plan_digest
+    assert authority.reconciliation_register_sha256 == "c" * 64
+    assert authority.archive_controls_sha256 == "d" * 64
     assert authority.source_record_count == 1
 
 
@@ -149,9 +155,34 @@ def test_rejects_changed_register_even_if_receipt_is_unchanged(tmp_path: Path) -
     register["decision_count"] = 99
     _write(register_path, register)
 
-    with pytest.raises(
-        QboAdmissionAuthorityError, match="accountant_register_sha256_mismatch"
-    ):
+    with pytest.raises(QboAdmissionAuthorityError, match="register_digest_mismatch"):
+        load_qbo_admission_authority(
+            tmp_path,
+            expected_receipt_sha256=expected["receipt"],
+            expected_source_manifest_sha256=expected["manifest"],
+            expected_bounded_snapshot_sha256=expected["bounded_snapshot"],
+        )
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        "family_plan_digest",
+        "accountant_register_digest",
+        "reconciliation_register_sha256",
+        "archive_controls_sha256",
+    ],
+)
+def test_rejects_changed_package_authority_with_a_resealed_receipt(
+    tmp_path: Path, field: str
+) -> None:
+    expected = _package(tmp_path)
+    receipt_path = tmp_path / "accounting-admission-package-receipt.json"
+    receipt = json.loads(receipt_path.read_text())
+    receipt[field] = "f" * 64
+    expected["receipt"] = _write(receipt_path, receipt)
+
+    with pytest.raises(QboAdmissionAuthorityError, match=f"package_{field}_mismatch"):
         load_qbo_admission_authority(
             tmp_path,
             expected_receipt_sha256=expected["receipt"],

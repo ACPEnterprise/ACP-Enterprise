@@ -19,8 +19,11 @@ export interface QboSourceEvidenceReadiness {
   admission_reason?: string | null;
   admission_plan_sha256?: string;
   admission_plan_digest?: string;
+  family_plan_digest?: string;
   accountant_register_sha256?: string;
   accountant_register_digest?: string;
+  reconciliation_register_sha256?: string;
+  archive_controls_sha256?: string;
   package_receipt_sha256?: string;
 }
 
@@ -71,8 +74,11 @@ export interface QboApplicationReceipt {
   bounded_snapshot_sha256: string;
   admission_plan_sha256: string;
   admission_plan_digest: string;
+  family_plan_digest: string;
   accountant_register_sha256: string;
   accountant_register_digest: string;
+  reconciliation_register_sha256: string;
+  archive_controls_sha256: string;
   package_receipt_sha256: string;
   processed: number;
   created: number;
@@ -95,8 +101,11 @@ export interface QboAdmissionAuthorityInput {
   bounded_snapshot_sha256: string;
   admission_plan_sha256: string;
   admission_plan_digest: string;
+  family_plan_digest: string;
   accountant_register_sha256: string;
   accountant_register_digest: string;
+  reconciliation_register_sha256: string;
+  archive_controls_sha256: string;
   package_receipt_sha256: string;
 }
 

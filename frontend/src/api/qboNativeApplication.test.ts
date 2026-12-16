@@ -18,8 +18,11 @@ describe("QBO native application API", () => {
       bounded_snapshot_sha256: "1".repeat(64),
       admission_plan_sha256: "b".repeat(64),
       admission_plan_digest: "c".repeat(64),
+      family_plan_digest: "6".repeat(64),
       accountant_register_sha256: "d".repeat(64),
       accountant_register_digest: "e".repeat(64),
+      reconciliation_register_sha256: "7".repeat(64),
+      archive_controls_sha256: "8".repeat(64),
       package_receipt_sha256: "f".repeat(64),
     };
     await applyQboSafeMajority(authority);
