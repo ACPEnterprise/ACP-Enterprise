@@ -353,7 +353,7 @@ export function RecoveredAttachment({
   const mediaType = typeof attachment.file_type === "string" ? attachment.file_type.trim().toLowerCase() : "";
   const image = ["image/jpeg", "image/png", "image/gif", "image/webp"].includes(mediaType);
   const preview = image || mediaType === "application/pdf";
-  const fileName = (typeof attachment.file_name === "string" && attachment.file_name || attachment.source_id).split(/[\\/]/).pop()?.trim() || "attachment";
+  const fileName = (typeof attachment.file_name === "string" && attachment.file_name || attachment.source_id || "").split(/[\\/]/).pop()?.trim() || "attachment";
   const objectUrl = validEvidence && loaded?.version === version ? loaded.objectUrl : null;
   const error = !validEvidence || failedVersion === version;
 
@@ -464,6 +464,9 @@ function fileText(file: JobFile) {
 }
 
 function HistoricalFile({ file, scope }: { file: JobFile; scope: string }) {
+  if (file?.conflict_reason === "attachment_relationship_held") {
+    return <p className="text-sm">File details withheld while the source records are reconciled.</p>;
+  }
   if (!file?.source_id) return <p>File reference unavailable for this job.</p>;
   if (file.body_available && file.view_url) {
     return <RecoveredAttachment attachment={file} scopeIdentity={scope} />;
@@ -492,9 +495,10 @@ function CustomerJobFiles({ jobs, history, showJob }: {
     return job.attachments.flatMap((file, index) => {
       const text = [job.source_id, job.number, job.source_location_id, location, date, fileText(file)].join(" ").toLowerCase();
       if (!words.every(word => text.includes(word))) return [];
-      const media = typeof file?.file_type === "string" ? file.file_type.trim().toLowerCase() : "";
+      const media = typeof file?.file_type === "string" ? file.file_type.split(";")[0].trim().toLowerCase() : "";
       const photo = media.startsWith("image/") || ((!media || media === "application/octet-stream")
-        && /\.(jpe?g|png|gif|webp|heic|tiff?)$/i.test(file?.file_name ?? ""));
+        && /\.(jpe?g|png|gif|webp|heic|heif|tiff?)$/i.test(file?.file_name ?? ""));
+      if (!file?.source_id && (kind === "photos" || kind === "documents")) return [];
       if ((kind === "photos" && !photo) || (kind === "documents" && photo)) return [];
       const available = !!file && hasRecoveredMedia(file);
       if ((kind === "available" && !available) || (kind === "missing" && available)) return [];

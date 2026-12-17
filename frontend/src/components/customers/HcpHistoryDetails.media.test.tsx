@@ -269,6 +269,31 @@ describe("RecoveredAttachment source evidence integrity", () => {
     expect(get.mock.calls.every(([url]) => url === recovered.view_url)).toBe(true);
   });
 
+  it("separates withheld files from identifiable job photos and documents", () => {
+    const history = {
+      source_customer_id: "owner", source_manifest_sha256: "pin", counts: {},
+      appointments: [], estimates: [], invoices: [],
+      jobs: [{ source_id: "job", source_customer_id: "owner", attachments: [
+        { source_id: null, conflict_reason: "attachment_relationship_held", body_available: false },
+        { source_id: "photo", file_name: "porch.HEIF", file_type: "application/octet-stream; charset=binary" },
+        { source_id: "document", file_name: "plan.pdf" },
+      ] }],
+    } as unknown as HcpCustomerSourceHistory;
+    render(<HcpHistoryDetails history={history} compact />);
+    fireEvent.click(screen.getByText("Browse files across jobs"));
+    const gallery = within(screen.getByRole("region", { name: "Files across historical jobs" }));
+    const category = gallery.getByLabelText("Historical file filter");
+    fireEvent.change(category, { target: { value: "missing" } });
+    expect(gallery.getByText(/File details withheld/)).toBeVisible();
+    fireEvent.change(category, { target: { value: "documents" } });
+    expect(gallery.getByText(/plan.pdf/)).toBeVisible();
+    expect(gallery.getByText("1–1 of 1 historical files")).toBeVisible();
+    fireEvent.change(category, { target: { value: "photos" } });
+    expect(gallery.getByText(/porch.HEIF/)).toBeVisible();
+    expect(gallery.getByText("1–1 of 1 historical files")).toBeVisible();
+    expect(get).not.toHaveBeenCalled();
+  });
+
   it("keeps the historical file browser on the selected property when opening a job", () => {
     const history = {
       source_customer_id: "owner", source_manifest_sha256: "pin", counts: {}, held_location_count: 2,

@@ -128,7 +128,7 @@ export type HcpCustomerSourceHistory = {
     tags?: string[];
     assigned_employee_names: string[];
     attachments: Array<{
-      source_id: string;
+      source_id: string | null;
       file_name: string | null;
       file_type: string | null;
       size_bytes: number | null;

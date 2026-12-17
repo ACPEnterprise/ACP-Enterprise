@@ -3337,3 +3337,65 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
         (custody / "test.bin").write_bytes(b"changed")
         assert (await client.get(download)).status_code != 200
         assert (await client.get(url, params={**params, "verify_id": item["id"]})).json()["items"] == []
+
+def test_disputed_file_details_never_cross_customer_history(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+        search_historical_files,
+    )
+    from hcp_crm_exceptions import attachment_conflicts
+
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    path = root / "acquisition-package-manifest.json"
+    path.write_text(json.dumps({
+        **json.loads(path.read_bytes()), "company_id": "company", "branch_id": "branch",
+    }))
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    data = b"verified sibling"
+    (custody / "good.bin").write_bytes(data)
+    row = {
+        "job_id": "job-1", "customer_id": "customer-1", "file_name": "private.pdf",
+        "file_type": "application/pdf", "status": "RECOVERED", "artifact": "good.bin",
+        "size_bytes": len(data), "content_sha256": hashlib.sha256(data).hexdigest(),
+    }
+    manifest = _sealed_custody_manifest([
+        {**row, "source_id": "private-wrong", "customer_id": "different"},
+        {**row, "source_id": "private-company", "company_id": "different",
+         "status": "UNAVAILABLE", "unavailable_reason": "private reason"},
+        {**row, "source_id": "private-duplicate", "job_id": "job-other", "customer_id": "customer-other"},
+        {**row, "source_id": "private-duplicate"},
+        {**row, "source_id": "missing", "status": "UNAVAILABLE",
+         "file_name": "missing.pdf", "unavailable_reason": "private reason"},
+        {**row, "source_id": "good", "file_name": "good.pdf"},
+    ], company_id="company", conflicts=[
+        {"attachment_id": "private-conflict", "job_id": "job-1", "reason": "private reason"},
+    ])
+    manifest["branch_id"] = "branch"
+    del manifest["digest"]
+    manifest["digest"] = hashlib.sha256(
+        json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    path = custody / "attachment-custody-manifest.json"
+    path.write_text(json.dumps(manifest))
+    scope = {"expected_company_id": "company"}
+    owner = {"source_customer_id": "customer-1", "attachment_root": custody}
+    for view in (
+        project_customer_source_history(root, **owner, **scope),
+        project_service_history(root, **owner, **scope, expected_branch_id="branch", scheduling=False),
+    ):
+        files = view["jobs"][0]["attachments"]
+        assert "private" not in json.dumps(files)
+        assert [f["source_id"] for f in files if f["body_available"]] == ["good"]
+        anonymous = [f for f in files if f["source_id"] is None]
+        assert len(anonymous) == 4
+        for f in anonymous:
+            assert not any(f[k] for k in ("file_name", "file_type", "size_bytes", "content_sha256", "view_url"))
+        assert any(f["file_name"] == "missing.pdf" and not f["body_available"] for f in files)
+    results = search_historical_files(root, custody, filename=".pdf", **scope, expected_branch_id="branch")
+    assert [f["id"] for f in results["items"]] == ["good"]
+    packet = attachment_conflicts(root, "company", custody, hashlib.sha256(path.read_bytes()).hexdigest())
+    assert len(packet["cases"]) == 5 and "private" not in json.dumps(packet)
+    assert packet["counts"]["ATTACHMENT_COMPANY_MISMATCH"] == 1

@@ -2303,6 +2303,15 @@ def _attachment_label(value: object) -> str | None:
     return None
 
 
+def _held_attachment() -> dict[str, Any]:
+    # The job may carry a notice, but no identifiers or metadata from a disputed file.
+    return {
+        "source_id": None, "file_name": None, "file_type": None, "size_bytes": None,
+        "content_sha256": None, "status": "UNRESOLVED", "body_available": False,
+        "conflict_reason": "attachment_relationship_held", "view_url": None,
+    }
+
+
 def _validated_attachment_index(
     root: Path,
     attachment_root: Path | None,
@@ -2377,6 +2386,8 @@ def _validated_attachment_index(
         return {}, {}
 
     conflicts: dict[str, dict[str, Any]] = {}
+    disputed: dict[str, str] = {}
+    held_parents: dict[str, set[str]] = {}
     declarations: dict[str, list[Mapping[str, Any]]] = {}
     custody_rows: dict[str, list[Mapping[str, Any]]] = {}
     for manifest_index, manifest in enumerate(manifests):
@@ -2384,7 +2395,11 @@ def _validated_attachment_index(
         for conflict in manifest.get("conflicts", []):
             if not isinstance(conflict, Mapping) or not conflict.get("attachment_id"):
                 continue
-            conflicts[str(conflict["attachment_id"])] = dict(conflict)
+            identity = str(conflict["attachment_id"])
+            disputed.setdefault(identity, "attachment_relationship_held")
+            if isinstance(conflict.get("job_id"), str):
+                held_parents.setdefault(identity, set()).add(conflict["job_id"])
+            conflicts[identity] = dict(conflict)
         for item in manifest.get("attachments", []):
             if not isinstance(item, Mapping) or not item.get("source_id"):
                 if review is not None and isinstance(item, Mapping):
@@ -2397,11 +2412,7 @@ def _validated_attachment_index(
                 and row_company_id is not None
                 and str(row_company_id) != expected_company_id
             ):
-                conflicts[source_id] = {
-                    "attachment_id": source_id,
-                    "job_id": item.get("job_id"),
-                    "reason": "attachment_company_mismatch",
-                }
+                disputed[source_id] = "attachment_company_mismatch"
             if (
                 item.get("status") == "RECOVERED"
                 and not _valid_attachment_digest(item.get("content_sha256"))
@@ -2418,10 +2429,10 @@ def _validated_attachment_index(
                 conflicts[source_id] = {
                     "attachment_id": source_id,
                     "job_id": item.get("job_id"),
-                    "reason": str(
-                        item.get("unavailable_reason")
-                        or "attachment_custody_unavailable"
-                    ),
+                    "reason": item.get("unavailable_reason") if item.get("unavailable_reason") in (
+                        "NO_APPROVED_GET_REFERENCE", "APPROVED_GET_REFERENCE_REQUIRES_EXECUTION",
+                        "BODY_CUSTODY_UNAVAILABLE",
+                    ) else "attachment_unavailable",
                 }
             if (
                 manifest_index not in custody_manifest_indexes
@@ -2433,11 +2444,7 @@ def _validated_attachment_index(
                     "reason": "attachment_source_status_held",
                 }
             if source_id in seen_in_manifest:
-                conflicts[source_id] = {
-                    "attachment_id": source_id,
-                    "job_id": item.get("job_id"),
-                    "reason": "duplicate_attachment_identity",
-                }
+                disputed.setdefault(source_id, "duplicate_attachment_identity")
             seen_in_manifest.add(source_id)
             declarations.setdefault(source_id, []).append(item)
             if manifest_index in custody_manifest_indexes:
@@ -2453,11 +2460,7 @@ def _validated_attachment_index(
                 left = item.get(field)
                 right = other.get(field)
                 if left is not None and right is not None and left != right:
-                    conflicts[source_id] = {
-                        "attachment_id": source_id,
-                        "job_id": item.get("job_id") or other.get("job_id"),
-                        "reason": "conflicting_attachment_declaration",
-                    }
+                    disputed.setdefault(source_id, "conflicting_attachment_declaration")
             for field, value in other.items():
                 if item.get(field) is None and value is not None:
                     item[field] = value
@@ -2478,11 +2481,7 @@ def _validated_attachment_index(
             and declared_customer_id is not None
             and declared_customer_id != source_customer_id
         ):
-            conflicts[source_id] = {
-                "attachment_id": source_id,
-                "job_id": job_id,
-                "reason": "attachment_customer_mismatch",
-            }
+            disputed.setdefault(source_id, "attachment_customer_mismatch")
         if (
             source_id in (".", "..") or not _attachment_label(source_id)
             or "/" in source_id or chr(92) in source_id
@@ -2491,6 +2490,15 @@ def _validated_attachment_index(
             conflicts[source_id] = {
                 "attachment_id": source_id, "job_id": job_id,
                 "reason": "attachment_identity_invalid",
+            }
+        if source_id in disputed:
+            # Record every affected job, even when the first claim belongs to
+            # a different customer. Never use declaration order to pick an owner.
+            held_parents.setdefault(source_id, set()).update(
+                row["job_id"] for row in rows if isinstance(row.get("job_id"), str)
+            )
+            conflicts[source_id] = {
+                "attachment_id": source_id, "job_id": job_id, "reason": disputed[source_id],
             }
         conflict = conflicts.get(source_id)
         # Reconcile all declarations before narrowing live body access. A
@@ -2527,12 +2535,14 @@ def _validated_attachment_index(
                 ):
                     code = str(reason).upper()
             review[hashlib.sha256(source_id.encode()).hexdigest()] = code
+        if source_id in disputed:
+            continue
         row = {
             "source_id": source_id,
             "file_name": _attachment_label(item.get("file_name")),
             "file_type": _attachment_label(item.get("file_type")),
-            "size_bytes": item.get("size_bytes"),
-            "content_sha256": item.get("content_sha256"),
+            "size_bytes": item.get("size_bytes") if type(item.get("size_bytes")) is int else None,
+            "content_sha256": item.get("content_sha256") if _valid_attachment_digest(item.get("content_sha256")) else None,
             "status": (
                 "UNRESOLVED"
                 if conflict or (item.get("status") == "RECOVERED" and not body_available)
@@ -2559,31 +2569,9 @@ def _validated_attachment_index(
             review.setdefault(hashlib.sha256(source_id.encode()).hexdigest(), "ATTACHMENT_HELD")
         if requested_id is not None and source_id != requested_id:
             continue
-        if requested_jobs is not None and (
-            not isinstance(conflict.get("job_id"), str) or conflict["job_id"] not in requested_jobs
-        ):
-            continue
-        if any(
-            row.get("source_id") == source_id
-            for rows in by_job.values()
-            for row in rows
-        ):
-            continue
-        job_id = conflict.get("job_id")
-        if isinstance(job_id, str):
-            by_job.setdefault(job_id, []).append(
-                {
-                    "source_id": source_id,
-                    "file_name": None,
-                    "file_type": None,
-                    "size_bytes": None,
-                    "content_sha256": None,
-                    "status": "UNRESOLVED",
-                    "body_available": False,
-                    "conflict_reason": _attachment_label(conflict.get("reason")),
-                    "view_url": None,
-                }
-            )
+        for parent in sorted(held_parents.get(source_id, ())):
+            if parent in jobs_by_id and (requested_jobs is None or parent in requested_jobs):
+                by_job.setdefault(parent, []).append(_held_attachment())
     return {key: tuple(value) for key, value in by_job.items()}, by_id
 
 
@@ -3343,6 +3331,8 @@ def project_service_history(
                 })
     def attachment(item: Mapping[str, Any]) -> dict[str, Any]:
         # Do not forward nested provider fields or free-form custody reasons.
+        if item["source_id"] is None:
+            return _held_attachment()
         return {
             "source_id": item["source_id"], "file_name": item["file_name"],
             "file_type": item["file_type"],

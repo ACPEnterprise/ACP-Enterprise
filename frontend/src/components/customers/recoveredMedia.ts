@@ -29,6 +29,7 @@ export function hasRecoveredMedia(attachment: HcpCustomerSourceHistory["jobs"][n
     && !attachment.conflict_reason
     && attachment.status === "RECOVERED"
     && Boolean(attachment.view_url)
+    && typeof attachment.source_id === "string"
     && validAttachmentViewUrl(attachment.view_url ?? "", attachment.source_id)
     && typeof expectedDigest === "string"
     && /^[0-9a-f]{64}$/.test(expectedDigest)
