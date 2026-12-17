@@ -1284,7 +1284,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY_BOUNDED_BROWSER",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "AUTHENTICATED_SOURCE_GOVERNANCE_PASS_RESTART_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER",
       "candidate": "57ce58823d500069663615751a7cc320449e941d",
       "expected_migration_head": "h6j8l0n2p4r6",
       "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_OPERATING_REGISTERS_SLOT_RETURN",
@@ -1322,6 +1322,16 @@
         "rendered governance state, API readback and audit trail persist across restart and logout denies access",
         "exact serving-SHA application, browser, qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/57ce5882-governance",
+        "manifest_sha256": "54c96e775bf1e98003d4bf68c9c918b964943c3e8f04bfa60a5f973fb0a18784",
+        "manifest_verification": "all files listed by SHA256SUMS pass and sealed Python 3.12 verifier reconstructs evidence digests, identities, actors, ordered events, audits, rendered state, API restart and session revocation",
+        "candidate": "57ce58823d500069663615751a7cc320449e941d",
+        "result": "version succession and exact replay pass; changed count, company and stale predecessor return 409; USD 0.0001 SYN-HELD remains scoped while SYN-FREE succeeds; recommendation-return-recommendation reaches independent Finance resolution at version 5; original evidence digests remain retained and released draft succeeds with zero posted journals",
+        "restart_and_logout": "rendered governance state, API responses, seven ordered events and audit evidence persist across PostgreSQL/FastAPI restart; every session sign-out denies subsequent access",
+        "cleanup": "PostgreSQL, Redis, FastAPI/SPA and browser stopped; loopback ports 54582 and 54714 absent; /tmp/acgov.pvQ7Dr and private credentials removed",
+        "claim_boundary": "synthetic source governance only; no historical investigation, protected reconciliation, provider activity, deployment or real financial action"
+      },
       "return_procedure": [
         "stop the campaign browser, FastAPI/SPA, Redis and PostgreSQL process",
         "remove only the fresh disposable database, socket directory and campaign-owned runtime artifacts",
