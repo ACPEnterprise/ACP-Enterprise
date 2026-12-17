@@ -6,7 +6,8 @@ Status: CONTINUED — QBO CROSSWALK AND HCP SOURCE QUALIFICATION IMPLEMENTED; RU
 
 - Working directory: `/Users/michaelfouse/Development/ACP-Enterprise-QBO-Intelligence-Reconciliation-20261216`
 - Branch: `work/qbo-intelligence-reconciliation-workspace-20261216`
-- Current HEAD: `9d7e011afc233fc30041fc3e761bcd8e259799fd`
+- Current branch tip: verify locally and against origin with the restart
+  commands below.
 - Published branch: `origin/work/qbo-intelligence-reconciliation-workspace-20261216`
 - Existing implementation worktree was clean before this handoff record.
 
