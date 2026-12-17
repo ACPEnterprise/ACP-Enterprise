@@ -411,15 +411,25 @@ export async function getCustomer(customerId: string): Promise<CustomerDetail> {
 export async function createCustomer(
   input: CustomerIntakeInput,
 ): Promise<CustomerCreateResponse> {
+  const { request_id, ...payload } = input;
   const response = await apiClient.post<{
     customer: CustomerDetailResponse;
     duplicate_warnings: DuplicateMatchResponse[];
   }>(
     "/api/v1/customers/intake",
-    input,
+    payload,
+    { headers: { "Idempotency-Key": request_id ?? crypto.randomUUID() } },
   );
+  const customer = normalizeCustomerDetail(response.data.customer);
+  const site = input.initial_location;
+  if (site && !customer.properties.some(row => row.id && row.is_primary && row.active && !row.archived_at
+    && row.address_line_1 === site.address && (row.address_line_2 ?? null) === (site.address_line_2 ?? null)
+    && row.city === site.city && row.state === site.state && row.postal_code === site.postal_code
+    && row.country === site.country)) {
+    throw new Error("The initial service location could not be confirmed. Check the customer record before retrying.");
+  }
   return {
-    customer: normalizeCustomerDetail(response.data.customer),
+    customer,
     duplicate_warnings: response.data.duplicate_warnings.map(
       normalizeDuplicateMatch,
     ),
@@ -479,10 +489,12 @@ function confirmChild(record: CustomerResponseRecord, customerId: string, expect
 export async function addCustomerProperty(
   customerId: string,
   input: CustomerPropertyInput,
+  requestId: string = crypto.randomUUID(),
 ): Promise<CustomerProperty> {
   const response = await apiClient.post<CustomerResponseRecord>(
     `/api/v1/customers/${customerId}/locations`,
     propertyPayload(input),
+    { headers: { "Idempotency-Key": requestId } },
   );
   confirmChild(response.data, customerId);
   return normalizeProperty(response.data);
@@ -504,10 +516,12 @@ export async function updateCustomerProperty(
 export async function addCustomerContact(
   customerId: string,
   input: CustomerContactInput,
+  requestId: string = crypto.randomUUID(),
 ): Promise<CustomerContact> {
   const response = await apiClient.post<CustomerResponseRecord>(
     `/api/v1/customers/${customerId}/contacts`,
     contactPayload(input),
+    { headers: { "Idempotency-Key": requestId } },
   );
   confirmChild(response.data, customerId);
   return normalizeContact(response.data);

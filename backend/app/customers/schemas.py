@@ -671,6 +671,17 @@ class CustomerTimelineResponse(StrictSchema):
 class CustomerIntakeCreate(StrictSchema):
     """Launch intake contract translated into the authoritative aggregate."""
 
+    initial_location: ServiceLocationCreate | None = None
+
+    @field_validator("initial_location")
+    @classmethod
+    def validate_initial_location(
+        cls, value: ServiceLocationCreate | None
+    ) -> ServiceLocationCreate | None:
+        if value is not None and not value.active:
+            raise ValueError("The initial service location must be active.")
+        return value
+
     reviewed_duplicate_ids: set[UUID] = Field(default_factory=set)
 
     customer_type: str

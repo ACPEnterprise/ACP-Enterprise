@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -406,46 +407,125 @@ class CustomerService:
     ) -> CustomerContact:
         async with session.begin():
             customer = await self._customer_for_update(session, context, customer_id)
-            if data.is_preferred:
-                await CustomerRepository.clear_preferred_contacts(
-                    session, customer_id=customer.id
+            return await self._stage_contact(
+                session, context=context, customer=customer, data=data
+            )
+
+    async def add_child_idempotent(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        customer_id: UUID,
+        data: ContactCreate | ServiceLocationCreate,
+        idempotency_key: str,
+    ) -> tuple[CustomerContact | ServiceLocation, MutationDisposition]:
+        branch_id = context.active_branch.id if context.active_branch else None
+        entity = "contact" if isinstance(data, ContactCreate) else "service_location"
+        payload = data.model_dump(mode="json")
+        for key in ("gps_latitude", "gps_longitude"):
+            if payload.get(key) is not None:
+                payload[key] = Decimal(str(payload[key]))
+
+        async def mutate() -> AuthoritativeOutcome[CustomerContact | ServiceLocation]:
+            customer = await self._customer_for_update(session, context, customer_id)
+            record: CustomerContact | ServiceLocation
+            if isinstance(data, ContactCreate):
+                record = await self._stage_contact(
+                    session, context=context, customer=customer, data=data
                 )
-            contact = CustomerContact(
-                customer_id=customer.id,
-                first_name=data.first_name,
-                last_name=data.last_name,
-                title=data.title,
-                email=data.email,
-                normalized_email=normalize_email(data.email) if data.email else None,
-                mobile_phone=data.mobile_phone,
-                normalized_mobile_phone=(
-                    normalize_phone(data.mobile_phone) if data.mobile_phone else None
-                ),
-                office_phone=data.office_phone,
-                normalized_office_phone=(
-                    normalize_phone(data.office_phone) if data.office_phone else None
-                ),
-                is_preferred=data.is_preferred,
-                active=data.active,
-                notes=data.notes,
-                relationship_or_role=data.relationship_or_role,
-                can_approve_work=data.can_approve_work,
-            )
-            session.add(contact)
-            await session.flush()
-            if contact.is_preferred:
-                customer.primary_contact_id = contact.id
-            self._stage_event(
+            else:
+                record = await self.stage_location(
+                    session, context=context, customer=customer, data=data
+                )
+            return AuthoritativeOutcome(record, entity, record.id, 201)
+
+        async def recover(result_id: UUID) -> CustomerContact | ServiceLocation | None:
+            if isinstance(data, ContactCreate):
+                return await CustomerRepository.get_contact(
+                    session,
+                    company_id=context.company.id,
+                    customer_id=customer_id,
+                    contact_id=result_id,
+                )
+            return await CustomerRepository.get_location(
                 session,
-                context=context,
-                event_type=EventType.CONTACT_CREATED,
-                entity_type="contact",
-                entity_id=contact.id,
-                payload={
-                    "customer_id": str(customer.id),
-                    "is_preferred": contact.is_preferred,
-                },
+                company_id=context.company.id,
+                customer_id=customer_id,
+                location_id=result_id,
             )
+
+        result = await mutation_reliability_service.execute(
+            session,
+            identity=IdempotencyIdentity(
+                company_id=context.company.id,
+                branch_id=branch_id,
+                operation=f"customers.add_{entity}",
+                idempotency_key=idempotency_key,
+            ),
+            actor_user_id=context.user.id,
+            request_digest=canonical_request_digest(
+                {
+                    "customer": customer_id,
+                    "actor": context.user.id,
+                    "branch": branch_id,
+                    "data": payload,
+                }
+            ),
+            retention_class=RetentionClass.OPERATIONAL,
+            mutate=mutate,
+            recover=recover,
+        )
+        return result.value, result.disposition
+
+    async def _stage_contact(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        customer: Customer,
+        data: ContactCreate,
+    ) -> CustomerContact:
+        if data.is_preferred:
+            await CustomerRepository.clear_preferred_contacts(
+                session, customer_id=customer.id
+            )
+        contact = CustomerContact(
+            customer_id=customer.id,
+            first_name=data.first_name,
+            last_name=data.last_name,
+            title=data.title,
+            email=data.email,
+            normalized_email=normalize_email(data.email) if data.email else None,
+            mobile_phone=data.mobile_phone,
+            normalized_mobile_phone=(
+                normalize_phone(data.mobile_phone) if data.mobile_phone else None
+            ),
+            office_phone=data.office_phone,
+            normalized_office_phone=(
+                normalize_phone(data.office_phone) if data.office_phone else None
+            ),
+            is_preferred=data.is_preferred,
+            active=data.active,
+            notes=data.notes,
+            relationship_or_role=data.relationship_or_role,
+            can_approve_work=data.can_approve_work,
+        )
+        session.add(contact)
+        await session.flush()
+        if contact.is_preferred:
+            customer.primary_contact_id = contact.id
+        self._stage_event(
+            session,
+            context=context,
+            event_type=EventType.CONTACT_CREATED,
+            entity_type="contact",
+            entity_id=contact.id,
+            payload={
+                "customer_id": str(customer.id),
+                "is_preferred": contact.is_preferred,
+            },
+        )
         return contact
 
     async def update_contact(
@@ -591,34 +671,52 @@ class CustomerService:
     ) -> ServiceLocation:
         async with session.begin():
             customer = await self._customer_for_update(session, context, customer_id)
-            if data.is_primary and data.active:
-                await CustomerRepository.clear_primary_locations(
-                    session, customer_id=customer.id
-                )
-            values = data.model_dump()
-            if not data.active:
-                values["is_primary"] = False
-            location = ServiceLocation(
-                customer_id=customer.id,
-                **values,
-                normalized_address=build_normalized_address(
-                    data.address,
-                    data.address_line_2,
-                    data.city,
-                    data.state,
-                    data.postal_code,
-                ),
+            return await self.stage_location(
+                session, context=context, customer=customer, data=data
             )
-            session.add(location)
-            await session.flush()
-            self._stage_event(
-                session,
-                context=context,
-                event_type=EventType.SERVICE_LOCATION_CREATED,
-                entity_type="service_location",
-                entity_id=location.id,
-                payload={"customer_id": str(customer.id)},
+
+    async def stage_location(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        customer: Customer,
+        data: ServiceLocationCreate,
+    ) -> ServiceLocation:
+        """Stage a location for a newly inserted or locked customer."""
+        if (
+            customer.company_id != context.company.id
+            or customer.archived_at is not None
+        ):
+            raise CustomerNotFoundError(customer.id)
+        if data.is_primary and data.active:
+            await CustomerRepository.clear_primary_locations(
+                session, customer_id=customer.id
             )
+        values = data.model_dump()
+        if not data.active:
+            values["is_primary"] = False
+        location = ServiceLocation(
+            customer_id=customer.id,
+            **values,
+            normalized_address=build_normalized_address(
+                data.address,
+                data.address_line_2,
+                data.city,
+                data.state,
+                data.postal_code,
+            ),
+        )
+        session.add(location)
+        await session.flush()
+        self._stage_event(
+            session,
+            context=context,
+            event_type=EventType.SERVICE_LOCATION_CREATED,
+            entity_type="service_location",
+            entity_id=location.id,
+            payload={"customer_id": str(customer.id)},
+        )
         return location
 
     async def update_location(

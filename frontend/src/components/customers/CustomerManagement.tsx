@@ -4,6 +4,7 @@ import { ChevronLeft, ChevronRight, Plus, Search, Star } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { getOperatorApiError } from "../../api/errors";
+import { useIntakeAttempt, intakeMatch } from "../../hooks/useIntakeAttempt";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { useHasPermission } from "../../auth";
 import {
@@ -11,7 +12,7 @@ import {
   useCustomerSearch,
 } from "../../hooks/useCustomers";
 import { customerContactPath, customerDetailPath, customerLocationPath } from "../../routing/paths";
-import { serviceLocationLabel, type CustomerInput, type DuplicateMatch } from "../../types/customers";
+import { serviceLocationLabel, type CustomerIntakeInput, type DuplicateMatch } from "../../types/customers";
 import { Alert, Button, Card, EmptyState, Input, Spinner } from "../../ui";
 import { ArchivedCustomerRow } from "./ArchivedCustomerRow";
 import { CustomerForm } from "./CustomerForm";
@@ -75,23 +76,26 @@ function CustomerDirectory({ scope }: { scope: string }) {
   });
   const mutations = useCustomerMutations();
 
-  const checkIntake = (input: CustomerInput, submit: boolean) => {
+  const attempt = useIntakeAttempt();
+  const saveIntake = (command: CustomerIntakeInput) => mutations.create.mutate(command, {
+    onSuccess: result => {
+      attempt.clear();
+      setIsCreating(false);
+      navigate(customerDetailPath(result.customer.id), { state: { rosterKey: location.key } });
+    },
+    onError: attempt.reject,
+  });
+
+  const checkIntake = (input: CustomerIntakeInput, submit: boolean) => {
     if (mutations.create.isPending || mutations.duplicateCheck.isPending) return;
-    const reviewed = duplicateWarnings.map((row) => row.id);
-    mutations.duplicateCheck.mutate({
-      first_name: input.first_name, last_name: input.last_name,
-      business_name: input.business_name, phone: input.primary_phone,
-      secondary_phone: input.secondary_phone, email: input.email,
-    }, {
-      onSuccess: (matches) => {
+    const retry = attempt.retry(input);
+    if (submit && retry) return saveIntake(retry);
+    const reviewed = duplicateWarnings.map(row => row.id);
+    mutations.duplicateCheck.mutate(intakeMatch(input), {
+      onSuccess: matches => {
         setDuplicateWarnings(matches);
-        if (!submit || matches.some((row) => !reviewed.includes(row.id))) return;
-        mutations.create.mutate({ ...input, reviewed_duplicate_ids: matches.map((row) => row.id) }, {
-          onSuccess: (result) => {
-            setIsCreating(false);
-            navigate(customerDetailPath(result.customer.id), { state: { rosterKey: location.key } });
-          },
-        });
+        if (!submit || matches.some(row => !reviewed.includes(row.id))) return;
+        saveIntake(attempt.prepare(input, matches));
       },
     });
   };
@@ -113,7 +117,7 @@ function CustomerDirectory({ scope }: { scope: string }) {
       {canManage && <Button disabled={isCreating} type="button" onClick={() => { setDuplicateWarnings([]); setIsCreating(true); }} leadingIcon={<Plus size={18} />}>New Customer</Button>}
     </section>
 
-    {canManage && isCreating && <Card className="p-ui-4 sm:p-ui-6"><h3 className="text-xl font-semibold">Create customer</h3><p className="mt-1 text-sm text-content-muted">Create the Customer record first, then add Service Locations and Contacts.</p><div className="mt-6"><CustomerForm rosterKey={location.key} duplicateWarnings={duplicateWarnings} isSaving={mutations.create.isPending} isCheckingDuplicates={mutations.duplicateCheck.isPending} error={mutations.create.error ?? mutations.duplicateCheck.error} onCancel={() => setIsCreating(false)} onIdentityChange={() => setDuplicateWarnings([])}
+    {canManage && isCreating && <Card className="p-ui-4 sm:p-ui-6"><h3 className="text-xl font-semibold">Create customer</h3><p className="mt-1 text-sm text-content-muted">Add the first service location now or save the customer and add locations later.</p><div className="mt-6"><CustomerForm rosterKey={location.key} duplicateWarnings={duplicateWarnings} isSaving={mutations.create.isPending} isCheckingDuplicates={mutations.duplicateCheck.isPending} error={mutations.create.error ?? mutations.duplicateCheck.error} onCancel={() => { attempt.clear(); setIsCreating(false); }} onIdentityChange={() => setDuplicateWarnings([])}
       onCheckDuplicates={(input) => checkIntake(input, false)}
       onSubmit={(input) => checkIntake(input, true)} /></div></Card>}
 

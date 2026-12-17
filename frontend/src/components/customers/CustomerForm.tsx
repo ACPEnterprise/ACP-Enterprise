@@ -8,6 +8,7 @@ import {
   normalizeCustomerSource,
   type CustomerDetail,
   type CustomerInput,
+  type CustomerIntakeInput,
   type DuplicateMatch,
 } from "../../types/customers";
 
@@ -60,8 +61,8 @@ interface CustomerFormProps {
   isCheckingDuplicates?: boolean;
   error?: unknown;
   onIdentityChange?: () => void;
-  onCheckDuplicates?: (input: CustomerInput) => void;
-  onSubmit: (input: CustomerInput) => void;
+  onCheckDuplicates?: (input: CustomerIntakeInput) => void;
+  onSubmit: (input: CustomerIntakeInput) => void;
   onCancel: () => void;
 }
 
@@ -80,6 +81,8 @@ export function CustomerForm({
   const [form, setForm] = useState<CustomerInput>(() =>
     editableCustomer(customer),
   );
+  const [includeSite, setIncludeSite] = useState(false);
+  const [site, setSite] = useState({ nickname: "", address: "", address_line_2: "", city: "", state: "", postal_code: "", country: "US" });
   const [validationError, setValidationError] = useState<string | null>(null);
 
   const update = <Key extends keyof CustomerInput>(
@@ -103,10 +106,19 @@ export function CustomerForm({
     if (form.preferred_contact_method === "email" && !form.email) {
       return "Email is required when email is preferred.";
     }
+    if (includeSite && (!site.address.trim() || !site.city.trim() || !site.state.trim()
+      || !site.postal_code.trim() || !/^[a-z]{2}$/i.test(site.country))) {
+      return "Enter a complete service address and two-letter country code.";
+    }
     return null;
   };
 
-  const normalizedInput = (): CustomerInput => ({
+  const normalizedInput = (): CustomerIntakeInput => ({
+    ...(includeSite ? { initial_location: {
+      address: site.address.trim(), address_line_2: nullable(site.address_line_2),
+      city: site.city.trim(), state: site.state.trim(), postal_code: site.postal_code.trim(),
+      country: site.country.toUpperCase(), nickname: nullable(site.nickname),
+    } } : {}),
     ...form,
     first_name: nullable(form.first_name),
     last_name: nullable(form.last_name),
@@ -262,6 +274,28 @@ export function CustomerForm({
         />
         VIP customer
       </label>
+
+      {!customer && <div className="space-y-3">
+        <label className="flex min-h-11 items-center gap-3 text-sm">
+          <input type="checkbox" checked={includeSite} className="h-5 w-5"
+            onChange={event => { onIdentityChange?.(); setIncludeSite(event.target.checked); }} />
+          Add a primary service location
+        </label>
+        {includeSite && <fieldset className="grid gap-3 sm:grid-cols-2">
+          {([
+            ["nickname", "Location nickname", 150], ["address", "Service address", 200],
+            ["address_line_2", "Unit or suite", 200], ["city", "City", 100],
+            ["state", "State or province", 100], ["postal_code", "Postal code", 20], ["country", "Country code", 2],
+          ] as const).map(([field, label, limit]) => <label className={labelClass} key={field}>
+            {label}
+            <input className={inputClass} maxLength={limit} required={field !== "nickname" && field !== "address_line_2"}
+              value={site[field]} onChange={event => {
+                onIdentityChange?.();
+                setSite({ ...site, [field]: event.target.value });
+              }} />
+          </label>)}
+        </fieldset>}
+      </div>}
 
       {duplicateWarnings.length > 0 && (
         <div className="rounded-xl border border-amber-700 bg-amber-950/40 p-4">

@@ -140,9 +140,28 @@ export function useCustomerTimeline(customerId: string | null, page = 1, pageSiz
   });
 }
 
+function useChildCreate<Input, Result>(
+  customerId: string | undefined, scope: string,
+  save: (id: string, input: Input, requestId: string) => Promise<Result>,
+) {
+  const pending = useRef<{ fingerprint: string; key: string } | null>(null);
+  return async (input: Input) => {
+    if (!customerId) throw new Error("Select a customer before saving.");
+    const fingerprint = JSON.stringify([scope, customerId, input]);
+    const request = pending.current?.fingerprint === fingerprint
+      ? pending.current : { fingerprint, key: crypto.randomUUID() };
+    pending.current = request;
+    const saved = await save(customerId, input, request.key);
+    if (pending.current === request) pending.current = null;
+    return saved;
+  };
+}
+
 export function useCustomerMutations(customerId?: string) {
   const scope = useCustomerScope();
-  const pendingNote = useRef<{ scope: string; customer: string; text: string; requestId: string } | null>(null);
+  const addContact = useChildCreate(customerId, scope, addCustomerContact);
+  const addProperty = useChildCreate(customerId, scope, addCustomerProperty);
+  const addNote = useChildCreate(customerId, scope, addCustomerNote);
   const queryClient = useQueryClient();
   const refresh = async (id?: string) => {
     await queryClient.invalidateQueries({ queryKey: ["customers"] });
@@ -174,8 +193,7 @@ export function useCustomerMutations(customerId?: string) {
     }),
     duplicateCheck: useMutation({ mutationFn: checkCustomerDuplicates }),
     addProperty: useMutation({
-      mutationFn: (input: Parameters<typeof addCustomerProperty>[1]) =>
-        addCustomerProperty(customerId as string, input),
+      mutationFn: addProperty,
       onSuccess: () => refresh(customerId),
     }),
     updateProperty: useMutation({
@@ -189,8 +207,7 @@ export function useCustomerMutations(customerId?: string) {
       onSuccess: () => refresh(customerId),
     }),
     addContact: useMutation({
-      mutationFn: (input: Parameters<typeof addCustomerContact>[1]) =>
-        addCustomerContact(customerId as string, input),
+      mutationFn: addContact,
       onSuccess: () => refresh(customerId),
     }),
     updateContact: useMutation({
@@ -204,17 +221,7 @@ export function useCustomerMutations(customerId?: string) {
       onSuccess: () => refresh(customerId),
     }),
     addNote: useMutation({
-      mutationFn: async (body: string) => {
-        if (!customerId) throw new Error("Select a customer before saving a note.");
-        const text = body.trim();
-        const pending = pendingNote.current;
-        const request = pending?.scope === scope && pending.customer === customerId && pending.text === text
-          ? pending : { scope, customer: customerId, text, requestId: crypto.randomUUID() };
-        pendingNote.current = request;
-        const note = await addCustomerNote(customerId, text, request.requestId);
-        if (pendingNote.current === request) pendingNote.current = null;
-        return note;
-      },
+      mutationFn: (body: string) => addNote(body.trim()),
       onSuccess: async note => {
         queryClient.setQueryData<CustomerDetail>(["customer", customerId, scope], current =>
           current && current.id === note.customer_id && !current.notes.some(row => row.id === note.id)

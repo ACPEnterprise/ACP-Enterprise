@@ -155,9 +155,8 @@ async def test_duplicate_search_includes_secondary_and_contact_fields_only_in_co
         assert [(row.id, row.reasons) for row in other.matches] == [(owner, ["phone"])]
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize("person", [False, True])
-async def test_intake_round_trip_without_invented_contact(monkeypatch, person):
+@pytest.fixture
+def intake_store(monkeypatch):
     from app.customer_migration.models import CustomerSourceIdentity
     from app.customers.models import (
         Customer,
@@ -166,6 +165,7 @@ async def test_intake_round_trip_without_invented_contact(monkeypatch, person):
         ServiceLocation,
     )
     from app.platform.company import membership_models, models
+    from app.platform.idempotency.models import MutationReceipt
     from app.platform.permissions import models as permissions
     from app.platform.users import models as users
     from sqlalchemy import create_engine
@@ -173,7 +173,12 @@ async def test_intake_round_trip_without_invented_contact(monkeypatch, person):
 
     assert all((membership_models, models, permissions, users))
     company = uuid4()
-    context = SimpleNamespace(active_branch=None, company=SimpleNamespace(id=company))
+    context = SimpleNamespace(
+        active_branch=None,
+        company=SimpleNamespace(id=company),
+        user=SimpleNamespace(id=uuid4()),
+        has_permission=lambda _: True,
+    )
     service = CustomerLaunchService()
     events = []
 
@@ -194,10 +199,14 @@ async def test_intake_round_trip_without_invented_contact(monkeypatch, person):
             CustomerNote,
             ServiceLocation,
             CustomerSourceIdentity,
+            MutationReceipt,
         ):
             table = model.__table__
             columns = ",".join(f'"{column.name}"' for column in table.columns)
             db.connection().exec_driver_sql(f'CREATE TABLE "{table.name}" ({columns})')
+        db.connection().connection.driver_connection.create_function(
+            "pg_advisory_xact_lock", 1, lambda key: None
+        )
         db.commit()
 
         class Offline:
@@ -212,8 +221,8 @@ async def test_intake_round_trip_without_invented_contact(monkeypatch, person):
             async def flush(self):
                 db.flush()
 
-            async def execute(self, statement):
-                return db.execute(statement)
+            async def execute(self, statement, params=None):
+                return db.execute(statement, params)
 
             async def scalars(self, statement):
                 return db.scalars(statement)
@@ -221,29 +230,208 @@ async def test_intake_round_trip_without_invented_contact(monkeypatch, person):
             async def scalar(self, statement):
                 return db.scalar(statement)
 
-        data = CustomerIntakeCreate(
-            customer_type="business",
-            business_name="Sample Service",
-            first_name="Test" if person else None,
-            last_name="Person" if person else None,
-            primary_phone="7275550101",
-            secondary_phone="7275550102",
-            is_vip=True,
+        yield db, service, context, events, Offline()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("person", [False, True])
+async def test_intake_round_trip_without_invented_contact(intake_store, person):
+    from app.customers.models import Customer
+
+    db, service, context, events, session = intake_store
+    data = CustomerIntakeCreate(
+        customer_type="business",
+        business_name="Sample Service",
+        first_name="Test" if person else None,
+        last_name="Person" if person else None,
+        primary_phone="7275550101",
+        secondary_phone="7275550102",
+        is_vip=True,
+    )
+    result = await service.intake(session, context=context, data=data)
+    customer = result.customer
+    assert customer.business_name == "Sample Service" and customer.is_vip
+    assert (
+        customer.secondary_phone == "7275550102"
+        and customer.primary_phone == "7275550101"
+    )
+    assert len(customer.contacts) == int(person)
+    if person:
+        assert customer.preferred_contact.last_name == "Person"
+        assert events == ["customer", "contact"]
+    else:
+        assert customer.preferred_contact is None and events == ["customer"]
+    db.rollback()
+    with pytest.raises(CustomerDuplicateReviewRequired):
+        await service.intake(session, context=context, data=data)
+    assert db.query(Customer).count() == 1
+
+
+@pytest.mark.asyncio
+async def test_atomic_intake_retries_and_rechecks_the_address(
+    intake_store, monkeypatch
+):
+    import httpx
+    from app.customers import router as routes
+    from app.customers.models import Customer, CustomerContact, ServiceLocation
+    from app.customers.service import customer_service
+    from app.database.session import get_database_session
+    from app.platform.idempotency.models import MutationReceipt
+    from app.platform.permissions.dependencies import get_authorization_context
+    from fastapi import FastAPI
+
+    db, service, context, events, session = intake_store
+    app = FastAPI()
+    app.include_router(routes.router)
+    monkeypatch.setattr(routes, "customer_launch_service", service)
+    app.dependency_overrides[get_database_session] = lambda: session
+    app.dependency_overrides[get_authorization_context] = lambda: context
+    body = {
+        "customer_type": "residential",
+        "first_name": "Sam",
+        "last_name": "Hill",
+        "primary_phone": "8135551234",
+        "initial_location": {
+            "address": "123 Main",
+            "city": "Tampa",
+            "state": "FL",
+            "postal_code": "33602",
+            "gps_latitude": 0.0,
+        },
+    }
+    headers = {"Idempotency-Key": str(uuid4())}
+    path = "/api/v1/customers/intake"
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("Location event could not be saved")
+
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://offline",
+    ) as client:
+        monkeypatch.setattr(customer_service, "_stage_event", fail)
+        failed = await client.post(path, json=body, headers=headers)
+        assert failed.status_code == 500
+        with db.begin():
+            for model in (Customer, CustomerContact, ServiceLocation, MutationReceipt):
+                assert db.query(model).count() == 0
+        events.clear()
+        monkeypatch.setattr(
+            customer_service,
+            "_stage_event",
+            lambda *args, **kw: events.append(kw["entity_type"]),
         )
-        result = await service.intake(Offline(), context=context, data=data)
-        customer = result.customer
-        assert customer.business_name == "Sample Service" and customer.is_vip
+        first = await client.post(path, json=body, headers=headers)
+        assert first.status_code == 201, first.text
+        assert first.headers["Idempotency-Status"] == "executed"
+        record = first.json()["customer"]
+        (location,) = record["locations"]
+        assert location["customer_id"] == record["id"] and location["is_primary"]
+        assert location["gps_latitude"] == 0.0
+        replay = await client.post(path, json=body, headers=headers)
+        assert replay.status_code == 201, replay.text
+        assert replay.headers["Idempotency-Status"] == "replayed"
+        assert replay.json()["customer"]["id"] == record["id"]
+        assert replay.json()["customer"]["locations"][0]["id"] == location["id"]
+        changed = {
+            **body,
+            "first_name": "Morgan",
+            "last_name": "Jones",
+            "primary_phone": "7275555555",
+        }
+        mismatch = await client.post(path, json=changed, headers=headers)
         assert (
-            customer.secondary_phone == "7275550102"
-            and customer.primary_phone == "7275550101"
+            mismatch.status_code == 409
+            and mismatch.json()["detail"]["code"] == "idempotency_conflict"
         )
-        assert len(customer.contacts) == int(person)
-        if person:
-            assert customer.preferred_contact.last_name == "Person"
-            assert events == ["customer", "contact"]
-        else:
-            assert customer.preferred_contact is None and events == ["customer"]
-        db.rollback()
-        with pytest.raises(CustomerDuplicateReviewRequired):
-            await service.intake(Offline(), context=context, data=data)
-        assert db.query(Customer).count() == 1
+        duplicate = await client.post(
+            path, json=changed, headers={"Idempotency-Key": str(uuid4())}
+        )
+        assert (
+            duplicate.status_code == 409
+            and duplicate.json()["detail"]["code"] == "resource_state_conflict"
+        )
+        assert events == ["customer", "contact", "service_location"]
+        for model in (Customer, CustomerContact, ServiceLocation, MutationReceipt):
+            assert db.query(model).count() == 1
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("contacts", [True, False], ids=["contacts", "locations"])
+async def test_child_retry_cannot_reapply_old_preference(
+    intake_store, monkeypatch, contacts
+):
+    import httpx
+    from app.customers.router import router
+    from app.customers.service import customer_service
+    from app.database.session import get_database_session
+    from app.platform.idempotency.models import MutationReceipt
+    from app.platform.permissions.dependencies import get_authorization_context
+    from fastapi import FastAPI
+
+    db, service, context, events, session = intake_store
+    parent = await service.intake(
+        session,
+        context=context,
+        data=CustomerIntakeCreate(
+            customer_type="business",
+            business_name="Service",
+            primary_phone="8135558888",
+        ),
+    )
+    events.clear()
+    monkeypatch.setattr(
+        customer_service,
+        "_stage_event",
+        lambda *args, **kw: events.append(kw["entity_id"]),
+    )
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_database_session] = lambda: session
+    app.dependency_overrides[get_authorization_context] = lambda: context
+    if contacts:
+        kind = "contacts"
+        flag = "is_preferred"
+        original = {
+            "first_name": "Sam",
+            "last_name": "Hill",
+            "mobile_phone": "8135551234",
+            flag: True,
+        }
+        later = {**original, "first_name": "Jamie"}
+    else:
+        kind = "locations"
+        flag = "is_primary"
+        original = {
+            "address": "123 Main",
+            "city": "Tampa",
+            "state": "FL",
+            "postal_code": "33602",
+            "gps_longitude": -82.5,
+            flag: True,
+        }
+        later = {**original, "address": "456 Main"}
+    path = f"/api/v1/customers/{parent.customer.id}/{kind}"
+    headers = {"Idempotency-Key": str(uuid4())}
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://offline"
+    ) as client:
+        first = await client.post(path, json=original, headers=headers)
+        assert first.status_code == 201, first.text
+        assert first.json()[flag]
+        second = await client.post(
+            path, json=later, headers={"Idempotency-Key": str(uuid4())}
+        )
+        assert second.status_code == 201 and second.json()[flag]
+        replay = await client.post(path, json=original, headers=headers)
+        assert replay.headers["Idempotency-Status"] == "replayed"
+        assert replay.json()["id"] == first.json()["id"]
+        assert not replay.json()[flag]
+        conflict = await client.post(path, json=later, headers=headers)
+        assert conflict.status_code == 409
+        other = await client.post(
+            f"/api/v1/customers/{uuid4()}/{kind}", json=original, headers=headers
+        )
+        assert other.status_code == 409
+        assert [str(key) for key in events] == [first.json()["id"], second.json()["id"]]
+        assert db.query(MutationReceipt).count() == 2

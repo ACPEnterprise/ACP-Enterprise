@@ -216,7 +216,19 @@ export interface CustomerCreateResponse {
   duplicate_warnings: DuplicateMatch[];
 }
 
-export type CustomerIntakeInput = CustomerInput & { reviewed_duplicate_ids?: string[] };
+export interface CustomerIntakeInput extends CustomerInput {
+  reviewed_duplicate_ids?: string[];
+  request_id?: string;
+  initial_location?: {
+    address: string;
+    address_line_2?: string | null;
+    city: string;
+    state: string;
+    postal_code: string;
+    country: string;
+    nickname?: string | null;
+  };
+}
 
 export interface DuplicateCheckInput {
   secondary_phone?: string | null;

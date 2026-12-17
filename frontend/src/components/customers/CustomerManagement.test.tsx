@@ -111,6 +111,48 @@ describe("CustomerManagement", () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ last_name: "Names", reviewed_duplicate_ids: ["match"] }), expect.anything());
   });
 
+  it("checks the initial site and replays the same unconfirmed customer and location", async () => {
+    const user = userEvent.setup();
+    const create = vi.fn();
+    const check = vi.fn((_input, callbacks) => callbacks.onSuccess([]));
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    vi.mocked(customerHooks.useCustomerMutations).mockReturnValue({
+      create: { ...mutation, mutate: create }, duplicateCheck: { ...mutation, mutate: check },
+    } as never);
+    render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+    await user.click(screen.getByRole("button", { name: "New Customer" }));
+    await user.type(screen.getByLabelText("First name"), "Sam");
+    await user.type(screen.getByLabelText("Last name"), "Hill");
+    await user.type(screen.getByLabelText("Primary phone"), "8135551234");
+    await user.click(screen.getByLabelText("Add a primary service location"));
+    await user.click(screen.getByRole("button", { name: "Create customer" }));
+    expect(create).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Service address"), "123 Main");
+    await user.type(screen.getByLabelText("Unit or suite"), "Unit 2");
+    await user.type(screen.getByLabelText("Location nickname"), "Rear door");
+    await user.type(screen.getByLabelText("City"), "Tampa");
+    await user.type(screen.getByLabelText("State or province"), "FL");
+    await user.type(screen.getByLabelText("Postal code"), "33602");
+    await user.click(screen.getByRole("button", { name: "Create customer" }));
+    expect(check).toHaveBeenCalledWith(expect.objectContaining({
+      address_line_1: "123 Main", address_line_2: "Unit 2", city: "Tampa", state: "FL", postal_code: "33602",
+    }), expect.anything());
+    const command = create.mock.calls[0][0];
+    expect(command.initial_location).toEqual({
+      address: "123 Main", address_line_2: "Unit 2", nickname: "Rear door",
+      city: "Tampa", state: "FL", postal_code: "33602", country: "US",
+    });
+    expect(command.request_id).toBeTruthy();
+    create.mock.calls[0][1].onError(new Error("lost response"));
+    await user.click(screen.getByRole("button", { name: "Create customer" }));
+    expect(create.mock.calls[1][0]).toEqual(command);
+    expect(check).toHaveBeenCalledTimes(1);
+    create.mock.calls[1][1].onError({ response: { status: 409 } });
+    await user.click(screen.getByRole("button", { name: "Create customer" }));
+    expect(check).toHaveBeenCalledTimes(2);
+    expect(create.mock.calls[2][0].request_id).not.toBe(command.request_id);
+  });
+
   it("keeps archived activity accessible and gates restoration without opening hidden detail", async () => {
     const user = userEvent.setup();
     const restore = vi.fn();

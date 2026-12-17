@@ -1,4 +1,4 @@
-import { serviceLocationLabel, serviceLocationsForWork, type CustomerSummary, type DuplicateMatch } from "../../types/customers";
+import { serviceLocationLabel, serviceLocationsForWork, type CustomerSummary, type CustomerIntakeInput, type DuplicateMatch } from "../../types/customers";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
@@ -6,7 +6,8 @@ import { useAuth } from "../../auth";
 import { useCustomerDetail, useCustomerSearch } from "../../hooks/useCustomers";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { useCreateServiceRequest } from "../../hooks/useOperations";
-import { addCustomerProperty, checkCustomerDuplicates, createCustomer } from "../../api/customers";
+import { useIntakeAttempt, intakeMatch } from "../../hooks/useIntakeAttempt";
+import { checkCustomerDuplicates, createCustomer } from "../../api/customers";
 import { appointmentDetailPath, jobDetailPath, schedulingReturnPath, withSchedulingReturn } from "../../routing/paths";
 import type { JobPriority } from "../../types/jobs";
 import type { ServiceRequestCreateInput } from "../../types/operations";
@@ -79,79 +80,57 @@ function ScopedBooking({ onClose, returnTo }: BookingProps) {
   const [intakePending, setIntakePending] = useState(false);
   const [intakeError, setIntakeError] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState<DuplicateMatch[]>([]);
-  const [createdCustomer, setCreatedCustomer] = useState<{ id: string; displayName: string } | null>(null);
+  const intakeAttempt = useIntakeAttempt();
   const [recentIntake, setRecentIntake] = useState<{ customerId: string; customerName: string; locationId: string; locationLabel: string } | null>(null);
   const confirmIntake = async () => {
     setIntakePending(true);
     setIntakeError(null);
     try {
       const [firstName, ...last] = newCustomer.name.trim().split(/\s+/);
-      if (!createdCustomer) {
-        const matches = await checkCustomerDuplicates({
-          first_name: firstName, last_name: last.join(" "), phone: newCustomer.phone.trim(),
-          email: newCustomer.email.trim() || null, address_line_1: newCustomer.address.trim(),
-          city: newCustomer.city.trim(), state: newCustomer.state.trim(), postal_code: newCustomer.postalCode.trim(),
-        });
+      if (!last.length) {
+        setIntakeError("Enter both first and last name.");
+        return;
+      }
+      const input: CustomerIntakeInput = {
+        customer_type: "residential", first_name: firstName, last_name: last.join(" "), business_name: null,
+        primary_phone: newCustomer.phone.trim(), secondary_phone: null, email: newCustomer.email.trim() || null,
+        preferred_contact_method: newCustomer.email.trim() ? "email" : "phone",
+        status: "active", source: "csr_dispatch_intake", is_vip: false, internal_notes: null,
+        initial_location: {
+          address: newCustomer.address.trim(), city: newCustomer.city.trim(),
+          state: newCustomer.state.trim(), postal_code: newCustomer.postalCode.trim(), country: "US",
+        },
+      };
+      let command = intakeAttempt.retry(input);
+      if (!command) {
+        const matches = await checkCustomerDuplicates(intakeMatch(input));
         if (!mounted.current) return;
         setReviewed(matches);
-        if (matches.some((match) => !reviewed.some((row) => row.id === match.id))) return;
+        if (matches.some(match => !reviewed.some(row => row.id === match.id))) return;
+        command = intakeAttempt.prepare(input, matches);
       }
-      const created = createdCustomer ? null : await createCustomer({
-        reviewed_duplicate_ids: reviewed.map((match) => match.id),
-        customer_type: "residential",
-        first_name: firstName || null,
-        last_name: last.join(" ") || null,
-        business_name: null,
-        primary_phone: newCustomer.phone.trim(),
-        secondary_phone: null,
-        email: newCustomer.email.trim() || null,
-        preferred_contact_method: newCustomer.email.trim() ? "email" : "phone",
-        status: "active",
-        source: "csr_dispatch_intake",
-        is_vip: false,
-        internal_notes: null,
-      });
+      const { customer: saved } = await createCustomer(command);
       if (!mounted.current) return;
-      const resolvedCustomer = created
-        ? { id: created.customer.id, displayName: created.customer.display_name ?? newCustomer.name }
-        : createdCustomer;
-      if (!resolvedCustomer) throw new Error("Customer identity was not preserved.");
-      if (created) {
-        setCreatedCustomer(resolvedCustomer);
-        setReviewed([]);
+      const location = serviceLocationsForWork(saved, saved.id).find(row => row.is_primary);
+      if (saved.status !== "active" || !location) {
+        throw new Error("Check the saved customer and primary location before booking.");
       }
-      const location = await addCustomerProperty(resolvedCustomer.id, {
-        address_line_1: newCustomer.address.trim(),
-        address_line_2: null,
-        city: newCustomer.city.trim(),
-        state: newCustomer.state.trim(),
-        postal_code: newCustomer.postalCode.trim(),
-        property_type: "unknown",
-        gate_access_instructions: null,
-        water_shutoff_location: null,
-        sewer_septic: "unknown",
-        property_notes: null,
-        is_primary: true,
-      });
-      if (!mounted.current) return;
-      if (location.customer_id !== resolvedCustomer.id || location.active === false || location.archived_at) {
-        throw new Error("Location ownership or availability could not be confirmed.");
-      }
-      setCustomerId(resolvedCustomer.id);
+      const displayName = saved.display_name || newCustomer.name.trim();
+      setCustomerId(saved.id);
       setPage(1);
-      setCustomerSearch(resolvedCustomer.displayName);
+      setCustomerSearch(displayName);
       setLocationId(location.id);
       setRecentIntake({
-        customerId: resolvedCustomer.id,
-        customerName: resolvedCustomer.displayName,
-        locationId: location.id,
-        locationLabel: serviceLocationLabel(location) || `${newCustomer.address.trim()}, ${newCustomer.city.trim()}`,
+        customerId: saved.id, customerName: displayName,
+        locationId: location.id, locationLabel: serviceLocationLabel(location),
       });
-      setCreatedCustomer(null);
+      intakeAttempt.clear();
+      setReviewed([]);
       setNewCustomer(emptyIntake);
       setCustomerMode("existing");
     } catch (error) {
-      setIntakeError(error instanceof Error ? error.message : "Customer intake failed.");
+      intakeAttempt.reject(error);
+      setIntakeError("Check the customer and address. If the connection was interrupted, retry without changing the form.");
     } finally {
       setIntakePending(false);
     }
@@ -245,7 +224,7 @@ function ScopedBooking({ onClose, returnTo }: BookingProps) {
         {customerMode === "new" && (
           <section className="grid gap-4 rounded-lg border border-stroke bg-surface-subtle p-4 md:col-span-2 md:grid-cols-2" aria-label="Compact Customer intake">
             <Alert className="md:col-span-2" title="Confirmation required">No Customer or Location is created until you select Confirm Customer and Location.</Alert>
-            <fieldset disabled={intakePending || Boolean(createdCustomer)} className="contents" onChange={() => setReviewed([])}>
+            <fieldset disabled={intakePending} className="contents" onChange={() => setReviewed([])}>
             <Field label="Customer name" required><Input value={newCustomer.name} onChange={(event) => setNewCustomer((value) => ({ ...value, name: event.target.value }))} /></Field>
             <Field label="Phone" required><Input type="tel" value={newCustomer.phone} onChange={(event) => setNewCustomer((value) => ({ ...value, phone: event.target.value }))} /></Field>
             <Field label="Email"><Input type="email" value={newCustomer.email} onChange={(event) => setNewCustomer((value) => ({ ...value, email: event.target.value }))} /></Field>
@@ -256,8 +235,8 @@ function ScopedBooking({ onClose, returnTo }: BookingProps) {
             <Field label="State" required><Input value={newCustomer.state} onChange={(event) => setNewCustomer((value) => ({ ...value, state: event.target.value }))} /></Field>
             <Field label="Postal code" required><Input value={newCustomer.postalCode} onChange={(event) => setNewCustomer((value) => ({ ...value, postalCode: event.target.value }))} /></Field>
             </fieldset>
-            <div className="flex items-end"><Button type="button" disabled={intakePending || !newCustomer.name.trim() || !newCustomer.phone.trim() || !newCustomer.address.trim() || !newCustomer.city.trim() || !newCustomer.state.trim() || !newCustomer.postalCode.trim()} onClick={() => void confirmIntake()}>{createdCustomer ? "Retry Location" : reviewed.length ? "Create separate Customer and Location" : "Confirm Customer and Location"}</Button></div>
-            {intakeError && <Alert className="md:col-span-2" variant="danger" title="Customer intake not saved">{intakeError}</Alert>}
+            <div className="flex items-end"><Button type="button" disabled={intakePending || !newCustomer.name.trim() || !newCustomer.phone.trim() || !newCustomer.address.trim() || !newCustomer.city.trim() || !newCustomer.state.trim() || !newCustomer.postalCode.trim()} onClick={() => void confirmIntake()}>{reviewed.length ? "Create separate Customer and Location" : "Confirm Customer and Location"}</Button></div>
+            {intakeError && <Alert className="md:col-span-2" variant="danger" title="Customer intake unconfirmed">{intakeError}</Alert>}
             {reviewed.length > 0 && <Alert className="md:col-span-2" variant="warning" title="Possible duplicate customers">
               {reviewed.map((match) => <p key={match.id}>
                 <Link className="underline" to={`/customers/${encodeURIComponent(match.id)}`}>{match.display_name || match.customer_number}</Link> · {match.reasons.join(", ")}

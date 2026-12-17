@@ -13,6 +13,8 @@ import {
 
 vi.mock("../api/customers", async (original) => ({
   ...await original<typeof import("../api/customers")>(),
+  addCustomerContact: vi.fn(),
+  addCustomerProperty: vi.fn(),
   addCustomerNote: vi.fn().mockResolvedValue({ id: "note-1" }),
   admitCustomerCleanMajority: vi.fn(),
   listCustomerConsents: vi.fn(),
@@ -116,6 +118,32 @@ describe("useCustomerMutations activity consistency", () => {
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["customer-timeline", "customer-1"] }));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["customers"] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["customer", "customer-1"] });
+  });
+
+  it("keeps independent retry keys for a site and contact until each is saved", async () => {
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const contact = vi.mocked(customerApi.addCustomerContact).mockRejectedValueOnce(new Error("timeout"));
+    const location = vi.mocked(customerApi.addCustomerProperty).mockRejectedValueOnce(new Error("timeout"));
+    const { result } = renderHook(() => useCustomerMutations("customer-1"), { wrapper });
+    const person = { first_name: "Sam", last_name: "Hill", phone: "5551234", email: null,
+      relationship_or_role: null, is_preferred: true, can_approve_work: false };
+    const site = { address_line_1: "10 Main", address_line_2: null, city: "Tampa", state: "FL",
+      postal_code: "33602", property_type: "unknown" as const, gate_access_instructions: null,
+      water_shutoff_location: null, sewer_septic: null, property_notes: null, is_primary: true };
+    await act(async () => {
+      await expect(result.current.addContact.mutateAsync(person)).rejects.toThrow("timeout");
+      await expect(result.current.addProperty.mutateAsync(site)).rejects.toThrow("timeout");
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await result.current.addContact.mutateAsync({ ...person });
+        await result.current.addProperty.mutateAsync({ ...site });
+      }
+    });
+    expect(contact.mock.calls[0][2]).not.toBe(location.mock.calls[0][2]);
+    for (const calls of [contact.mock.calls, location.mock.calls]) {
+      expect(calls[1][2]).toBe(calls[0][2]);
+      expect(calls[2][2]).not.toBe(calls[0][2]);
+    }
   });
 
   it("reuses an uncertain note ID only until a confirmed save", async () => {

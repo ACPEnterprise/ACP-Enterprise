@@ -161,9 +161,21 @@ async def intake_customer(
     data: CustomerIntakeCreate,
     context: CustomerManageContext,
     session: DatabaseSession,
+    response: Response,
+    idempotency_key: Annotated[UUID | None, Header(alias="Idempotency-Key")] = None,
 ) -> CustomerIntakeResponse:
     try:
-        return await customer_launch_service.intake(session, context=context, data=data)
+        if idempotency_key is None:
+            return await customer_launch_service.intake(
+                session, context=context, data=data
+            )
+        record, disposition = await customer_launch_service.intake_idempotent(
+            session, context=context, data=data, idempotency_key=str(idempotency_key)
+        )
+        response.headers["Idempotency-Status"] = disposition.value
+        return record
+    except MutationReliabilityError as error:
+        raise reliability_http_error(error) from error
     except CustomerDuplicateReviewRequired as error:
         failure = SafeFailure(
             FailureCode.RESOURCE_STATE_CONFLICT,
@@ -403,11 +415,25 @@ async def create_contact(
     data: ContactCreate,
     context: CustomerManageContext,
     session: DatabaseSession,
+    response: Response,
+    idempotency_key: Annotated[UUID | None, Header(alias="Idempotency-Key")] = None,
 ) -> ContactResponse:
     try:
-        record = await customer_service.add_contact(
-            session, context=context, customer_id=customer_id, data=data
-        )
+        if idempotency_key is None:
+            record = await customer_service.add_contact(
+                session, context=context, customer_id=customer_id, data=data
+            )
+        else:
+            record, disposition = await customer_service.add_child_idempotent(
+                session,
+                context=context,
+                customer_id=customer_id,
+                data=data,
+                idempotency_key=str(idempotency_key),
+            )
+            response.headers["Idempotency-Status"] = disposition.value
+    except MutationReliabilityError as error:
+        raise reliability_http_error(error) from error
     except CustomerError as error:
         raise not_found(error) from error
     return ContactResponse.model_validate(record)
@@ -464,11 +490,25 @@ async def create_location(
     data: ServiceLocationCreate,
     context: CustomerManageContext,
     session: DatabaseSession,
+    response: Response,
+    idempotency_key: Annotated[UUID | None, Header(alias="Idempotency-Key")] = None,
 ) -> ServiceLocationResponse:
     try:
-        record = await customer_service.add_location(
-            session, context=context, customer_id=customer_id, data=data
-        )
+        if idempotency_key is None:
+            record = await customer_service.add_location(
+                session, context=context, customer_id=customer_id, data=data
+            )
+        else:
+            record, disposition = await customer_service.add_child_idempotent(
+                session,
+                context=context,
+                customer_id=customer_id,
+                data=data,
+                idempotency_key=str(idempotency_key),
+            )
+            response.headers["Idempotency-Status"] = disposition.value
+    except MutationReliabilityError as error:
+        raise reliability_http_error(error) from error
     except CustomerError as error:
         raise not_found(error) from error
     return ServiceLocationResponse.model_validate(record)

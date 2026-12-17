@@ -116,10 +116,12 @@ describe("BookCustomerWorkPanel", () => {
 
   it("holds both creation steps when the submitted service address matches", async () => {
     vi.mocked(createCustomer).mockResolvedValue({
-      customer: { id: "customer-new", display_name: "Jamie New" },
+      customer: { id: "customer-new", display_name: "Jamie New", status: "active", properties: [{
+        id: "location-new", customer_id: "customer-new", is_primary: true, active: true,
+        address_line_1: "20 Main St", city: "Albany", state: "NY", postal_code: "12207", country: "US",
+      }] },
       duplicate_warnings: [],
     } as never);
-    vi.mocked(addCustomerProperty).mockResolvedValue({ id: "location-new", customer_id: "customer-new" } as never);
     vi.mocked(checkCustomerDuplicates).mockResolvedValue([{ id: "match", display_name: "Existing address", status: "active", reasons: ["address"] }] as never);
     render(<MemoryRouter><BookCustomerWorkPanel onClose={vi.fn()} /></MemoryRouter>);
     await userEvent.click(screen.getByRole("button", { name: "New Customer intake" }));
@@ -142,10 +144,12 @@ describe("BookCustomerWorkPanel", () => {
 
   it("requires explicit confirmation before creating a new Customer and Location", async () => {
     vi.mocked(createCustomer).mockResolvedValue({
-      customer: { id: "customer-new", display_name: "Jamie New" },
+      customer: { id: "customer-new", display_name: "Jamie New", status: "active", properties: [{
+        id: "location-new", customer_id: "customer-new", is_primary: true, active: true,
+        address_line_1: "20 Main St", city: "Albany", state: "NY", postal_code: "12207", country: "US",
+      }] },
       duplicate_warnings: [],
     } as never);
-    vi.mocked(addCustomerProperty).mockResolvedValue({ id: "location-new", customer_id: "customer-new" } as never);
     render(<MemoryRouter><BookCustomerWorkPanel onClose={vi.fn()} /></MemoryRouter>);
     await userEvent.click(screen.getByRole("button", { name: "New Customer intake" }));
     await userEvent.type(screen.getByRole("textbox", { name: /Customer name/ }), "Jamie New");
@@ -157,15 +161,22 @@ describe("BookCustomerWorkPanel", () => {
     expect(createCustomer).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Confirm Customer and Location" }));
     expect(createCustomer).toHaveBeenCalledWith(expect.objectContaining({ first_name: "Jamie", last_name: "New", source: "csr_dispatch_intake", status: "active" }));
-    expect(addCustomerProperty).toHaveBeenCalledWith("customer-new", expect.objectContaining({ address_line_1: "20 Main St", is_primary: true }));
+    expect(createCustomer).toHaveBeenCalledWith(expect.objectContaining({
+      initial_location: { address: "20 Main St", city: "Albany", state: "NY", postal_code: "12207", country: "US" },
+      request_id: expect.any(String),
+    }));
+    expect(addCustomerProperty).not.toHaveBeenCalled();
   });
 
   it("uses the newly created customer and address in booking review", async () => {
     vi.mocked(createCustomer).mockResolvedValue({
-      customer: { id: "customer-new", display_name: "Jamie New" },
+      customer: { id: "customer-new", display_name: "Jamie New", status: "active", properties: [{
+        id: "location-new", customer_id: "customer-new", is_primary: true, active: true,
+        address_line_1: "20 Main St", city: "Albany", state: "NY", postal_code: "12207", country: "US",
+      }] },
       duplicate_warnings: [],
     } as never);
-    vi.mocked(addCustomerProperty).mockResolvedValue({ id: "location-new", customer_id: "customer-new" } as never);
+    vi.mocked(createCustomer).mockRejectedValueOnce(new Error("Lost response"));
     render(<MemoryRouter><BookCustomerWorkPanel onClose={vi.fn()} /></MemoryRouter>);
     await userEvent.click(screen.getByRole("button", { name: "New Customer intake" }));
     await userEvent.type(screen.getByRole("textbox", { name: /Customer name/ }), "Jamie New");
@@ -175,6 +186,12 @@ describe("BookCustomerWorkPanel", () => {
     await userEvent.type(screen.getByRole("textbox", { name: /State/ }), "NY");
     await userEvent.type(screen.getByRole("textbox", { name: /Postal code/ }), "12207");
     await userEvent.click(screen.getByRole("button", { name: "Confirm Customer and Location" }));
+    expect(await screen.findByText("Customer intake unconfirmed")).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Confirm Customer and Location" }));
+    expect(checkCustomerDuplicates).toHaveBeenCalledTimes(1);
+    expect(createCustomer).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(createCustomer).mock.calls[0][0]).toEqual(vi.mocked(createCustomer).mock.calls[1][0]);
+    expect(addCustomerProperty).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Review booking" }));
     expect(screen.getByRole("dialog", { name: "Book this customer work?" })).toHaveTextContent("Jamie New · 20 Main St");
   });

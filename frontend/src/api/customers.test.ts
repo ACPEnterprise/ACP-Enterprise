@@ -331,6 +331,28 @@ describe("customer response normalization", () => {
     });
   });
 
+  it("checks the saved primary site and sends the retry key only as a header", async () => {
+    const site = { address: "10 Main", city: "Albany", state: "NY", postal_code: "12207", country: "US" };
+    const payload = {
+      customer_type: "residential" as const, first_name: "Alex", last_name: "Rivera",
+      business_name: null, primary_phone: "555-0100", secondary_phone: null,
+      email: null, preferred_contact_method: "phone" as const, status: "active" as const,
+      source: "referral", is_vip: false, internal_notes: null, initial_location: site,
+    };
+    const input = { ...payload, request_id: "intake-key" };
+    const location = { ...site, id: "site", customer_id: customerResponse.id, active: true, is_primary: true };
+    const response = (locations: typeof location[]) => ({ data: {
+      customer: { ...customerResponse, locations, contacts: [], note_history: [] }, duplicate_warnings: [],
+    } });
+    const post = vi.spyOn(apiClient, "post").mockResolvedValueOnce(response([]))
+      .mockResolvedValueOnce(response([{ ...location, address: "Elsewhere" }]))
+      .mockResolvedValueOnce(response([location]));
+    await expect(createCustomer(input)).rejects.toThrow(/location could not be confirmed/);
+    await expect(createCustomer(input)).rejects.toThrow(/location could not be confirmed/);
+    expect((await createCustomer(input)).customer.properties[0].id).toBe("site");
+    expect(post).toHaveBeenCalledWith("/api/v1/customers/intake", payload, { headers: { "Idempotency-Key": "intake-key" } });
+  });
+
   it("uses the launch intake and authoritative child-resource contracts", async () => {
     const post = vi.spyOn(apiClient, "post").mockResolvedValueOnce({
       data: {
@@ -351,8 +373,8 @@ describe("customer response normalization", () => {
     await addCustomerContact("customer-1", { first_name: "Alex", last_name: "Rivera", relationship_or_role: "Owner", phone: "555-0100", email: null, is_preferred: true, can_approve_work: true });
     await addCustomerProperty("customer-1", { address_line_1: "10 Main", address_line_2: null, city: "Albany", state: "NY", postal_code: "12207", property_type: "condo", gate_access_instructions: null, water_shutoff_location: null, sewer_septic: "sewer", property_notes: null, is_primary: true });
     expect(post.mock.calls[0]?.[0]).toBe("/api/v1/customers/intake");
-    expect(post.mock.calls[1]).toEqual(["/api/v1/customers/customer-1/contacts", expect.objectContaining({ mobile_phone: "555-0100", relationship_or_role: "Owner", can_approve_work: true })]);
-    expect(post.mock.calls[2]).toEqual(["/api/v1/customers/customer-1/locations", expect.objectContaining({ address: "10 Main", property_type: "condo", is_primary: true })]);
+    expect(post.mock.calls[1]).toEqual(["/api/v1/customers/customer-1/contacts", expect.objectContaining({ mobile_phone: "555-0100", relationship_or_role: "Owner", can_approve_work: true }), { headers: { "Idempotency-Key": expect.any(String) } }]);
+    expect(post.mock.calls[2]).toEqual(["/api/v1/customers/customer-1/locations", expect.objectContaining({ address: "10 Main", property_type: "condo", is_primary: true }), { headers: { "Idempotency-Key": expect.any(String) } }]);
   });
 });
 
