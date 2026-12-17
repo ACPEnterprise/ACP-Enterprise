@@ -7,16 +7,23 @@ Branch: `work/qbo-intelligence-reconciliation-workspace-20261216`
 This successor is read-only. It does not apply payments, change A/R, post
 Accounting, write QuickBooks, move money, or create native identity bindings.
 
-## Authorized evidence currently established
+## Authorized evidence and current custody state
 
 Company: All County Plumbing and Leak  
 Realm: `9130357972400696`  
 Cutoff: `2026-11-19`  
-Run: `qbo-production-allcounty-20261216T200709Z`  
-Fresh manifest: `0f3c62dab4c70e0439ac263aab66000e4b6ceb1781c32cb98cc2707ab10ae18c`  
-Fresh population: `20,864` records  
-Historical bounded population: `20,748` records  
+Historical archive run: `qbo-production-20261119T235000Z`  
+Historical archive manifest: `b9a8bd5139bf70e80131c0c8096459e4f1c65576049ee58d91b683d8eeb5378f`  
 Historical archive population: `20,702` records
+
+The preserved handoff references a later bounded run
+(`qbo-production-allcounty-20261216T200709Z`, manifest
+`0f3c62dab4c70e0439ac263aab66000e4b6ceb1781c32cb98cc2707ab10ae18c`, fresh
+population `20,864`, historical bounded population `20,748`). That bounded
+manifest and its current register/crosswalk are not present in the currently
+mounted `ReleaseEvidence` custody. Running the QBO qualifier against the
+available archive returns `BLOCKED_SOURCE_UNAVAILABLE` / exit 2; the preserved
+fresh figures are not treated as current runtime evidence until re-admitted.
 
 Population delta:
 
@@ -26,7 +33,7 @@ Population delta:
 - Items: `+4`
 - Payments: `+8`
 
-Payment discrepancy:
+Preserved handoff payment discrepancy (pending current packet re-admission):
 
 - Current: `77` unlinked payments totaling `$108,114.91 USD`
 - Historical control: `73` totaling `$85,414.91 USD`
