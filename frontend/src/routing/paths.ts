@@ -26,14 +26,16 @@ export function schedulingReturnPath(value: string | null): string {
   }
 }
 
-export function customerReturnPath(value: string | null): string | null {
+export function customerReturnPath(value: string | null, customerId?: string, siteId?: string | null): string | null {
   if (!value) return null;
   try {
     const url = new URL(value, "https://acp.invalid");
-    return url.origin === "https://acp.invalid" &&
-      /^\/customers\/[^/]+$/.test(url.pathname)
-      ? url.pathname
-      : null;
+    if (url.origin !== "https://acp.invalid" || !/^\/customers\/[a-zA-Z0-9_-]+$/.test(url.pathname)) return null;
+    if (customerId && url.pathname !== customerDetailPath(customerId)) return null;
+    if (!url.hash) return url.pathname;
+    if (!/^#service-location-[a-zA-Z0-9_-]+$/.test(url.hash)) return null;
+    if (siteId !== undefined && (!siteId || url.hash !== `#service-location-${siteId}`)) return url.pathname;
+    return url.pathname + url.hash;
   } catch {
     return null;
   }

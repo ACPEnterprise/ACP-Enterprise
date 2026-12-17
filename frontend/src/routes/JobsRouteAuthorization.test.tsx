@@ -40,6 +40,14 @@ describe("JobsRoute authorization", () => {
     expect(useJobs).toHaveBeenCalledWith(expect.any(Object), true);
   });
 
+  it("keeps the creation panel closed for a read-only location link", () => {
+    permissions = new Set(["COMPANY_JOB_READ"]);
+    renderRoute("/jobs?create=1&customerId=customer-1&locationId=location-1");
+    expect(screen.queryByText("Create Job panel")).toBeNull();
+    expect(screen.getByRole("link", { name: "Return to Customer" }))
+      .toHaveAttribute("href", "/customers/customer-1#service-location-location-1");
+  });
+
   it("exposes creation only with Job manage authority", () => {
     permissions = new Set(["COMPANY_JOB_READ", "COMPANY_JOB_MANAGE"]);
     renderRoute();

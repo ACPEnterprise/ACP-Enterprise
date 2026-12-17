@@ -1,3 +1,4 @@
+import { useCustomerRosterState } from "../hooks/useCustomerRosterState";
 import { useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, Plus, Search } from "lucide-react";
 import { Link, useSearchParams } from "react-router";
@@ -10,6 +11,7 @@ import {
 import { JobsTable } from "../components/jobs/JobsTable";
 import { CreateJobPanel } from "../components/jobs/CreateJobPanel";
 import { useAuth, useHasPermission } from "../auth";
+import { customerDetailPath, customerLocationPath } from "../routing/paths";
 import { useJobs } from "../hooks/useJobs";
 import type {
   JobPriority,
@@ -31,7 +33,10 @@ export function JobsRoute() {
   const initialCompletedEndAt = searchParams.get("completedEndAt") ?? undefined;
   const initialBranchId = searchParams.get("branchId") ?? "";
   const initialStatus = searchParams.get("status");
-  const hasCustomerContext = Boolean(initialCustomerId);
+  const rosterState = useCustomerRosterState();
+  const customerPath = !initialCustomerId ? undefined : initialLocationId
+    ? customerLocationPath(encodeURIComponent(initialCustomerId), encodeURIComponent(initialLocationId))
+    : customerDetailPath(encodeURIComponent(initialCustomerId));
   const [creating, setCreating] = useState(searchParams.get("create") === "1");
   const [input, setInput] = useState("");
   const [searchText, setSearchText] = useState("");
@@ -88,14 +93,15 @@ export function JobsRoute() {
           </Button>
         )}
       </header>
-      {creating && (
+      {canManage && creating && (
         <CreateJobPanel
           onCancel={() => setCreating(false)}
+          key={JSON.stringify([activeCompany?.id, initialCustomerId, initialLocationId])}
           initialCustomerId={initialCustomerId}
           initialLocationId={initialLocationId}
         />
       )}
-      {hasCustomerContext && (
+      {customerPath && (
         <Alert title="Customer work context">
           <span>
             Showing only Jobs for the Customer
@@ -104,7 +110,7 @@ export function JobsRoute() {
           </span>{" "}
           <Link
             className="font-semibold text-action-primary underline"
-            to={`/customers/${encodeURIComponent(initialCustomerId)}`}
+            to={customerPath} state={rosterState}
           >
             Return to Customer
           </Link>{" "}
@@ -241,7 +247,7 @@ export function JobsRoute() {
           </div>
         )}
         {query.data && query.data.items.length > 0 && (
-          <JobsTable jobs={query.data.items} />
+          <JobsTable jobs={query.data.items} customerPath={customerPath} rosterState={rosterState} />
         )}
         {query.data && query.data.total_pages > 0 && (
           <footer className="flex flex-col gap-3 border-t border-stroke p-ui-4 text-sm text-content-muted sm:flex-row sm:items-center sm:justify-between">

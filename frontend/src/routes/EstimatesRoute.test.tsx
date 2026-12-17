@@ -378,6 +378,13 @@ describe("EstimatesRoute", () => {
     );
   });
 
+  it("returns an estimate to the linked customer service location", async () => {
+    permissions = new Set(["COMPANY_ESTIMATE_READ", "COMPANY_CUSTOMER_READ"]);
+    renderRoute("/estimates?id=estimate-1&returnTo=%2Fcustomers%2Fcustomer-1%23service-location-location-1");
+    expect(await screen.findByRole("link", { name: /Back to Customer/ }))
+      .toHaveAttribute("href", "/customers/customer-1#service-location-location-1");
+  });
+
   it("starts authoring from Customer and Service Location context", async () => {
     permissions = new Set([
       "COMPANY_ESTIMATE_READ",

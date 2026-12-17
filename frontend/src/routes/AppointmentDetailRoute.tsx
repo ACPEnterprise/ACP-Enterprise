@@ -1,3 +1,4 @@
+import { useCustomerRosterState } from "../hooks/useCustomerRosterState";
 import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
@@ -38,6 +39,7 @@ const timestamp = (value: string | null) =>
 export function AppointmentDetailRoute() {
   const { appointmentId } = useParams();
   const [searchParams] = useSearchParams();
+  const rosterState = useCustomerRosterState();
   const canRead = useHasPermission("COMPANY_SCHEDULING_READ");
   const canManage = useHasPermission("COMPANY_SCHEDULING_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
@@ -145,6 +147,7 @@ export function AppointmentDetailRoute() {
       <Link
         className="inline-flex min-h-11 items-center gap-2 text-sm text-action-primary"
         to={returnTo}
+        state={backToCustomer ? rosterState : undefined}
       >
         <ArrowLeft size={16} />
         {backToCustomer ? "Back to Customer" : "Back to Scheduling"}

@@ -44,11 +44,9 @@ export async function configureBranchSchedulingPolicy(
 export async function getAppointment(
   appointmentId: string,
 ): Promise<AppointmentDetail> {
-  return (
-    await apiClient.get<AppointmentDetail>(
-      `${APPOINTMENTS_PATH}/${appointmentId}`,
-    )
-  ).data;
+  const { data } = await apiClient.get<AppointmentDetail>(`${APPOINTMENTS_PATH}/${appointmentId}`);
+  if (data.id !== appointmentId) throw new Error("Appointment identity mismatch");
+  return data;
 }
 
 export async function rescheduleAppointment(
@@ -78,18 +76,20 @@ export async function cancelAppointment(
 export async function listAppointments(
   query: AppointmentListParams,
 ): Promise<CalendarQueryResult> {
-  return (
-    await apiClient.get<CalendarQueryResult>(APPOINTMENTS_PATH, {
-      params: {
-        start_at: query.startAt,
-        end_at: query.endAt,
-        branch_id: query.branchId,
-        status: query.status,
-        page: query.page,
-        page_size: query.pageSize,
-        customer_id: query.customerId,
-        include_unscheduled: query.includeUnscheduled,
-      },
-    })
-  ).data;
+  const { data } = await apiClient.get<CalendarQueryResult>(APPOINTMENTS_PATH, {
+    params: {
+      start_at: query.startAt,
+      end_at: query.endAt,
+      branch_id: query.branchId,
+      status: query.status,
+      page: query.page,
+      page_size: query.pageSize,
+      customer_id: query.customerId,
+      include_unscheduled: query.includeUnscheduled,
+    },
+  });
+  if (query.customerId && !data.items.every(item => item.customer_id === query.customerId)) {
+    throw new Error("Appointment history ownership mismatch");
+  }
+  return data;
 }

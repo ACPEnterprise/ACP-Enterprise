@@ -224,6 +224,12 @@ export interface DuplicateCheckInput {
   postal_code?: string | null;
 }
 
+export function serviceLocationLabel(site: CustomerProperty) {
+  const region = [site.state, site.postal_code].filter(Boolean).join(" ");
+  return [site.nickname, site.address_line_1, site.address_line_2, site.city, region]
+    .filter(Boolean).join(", ");
+}
+
 /** Historical addresses stay on the customer but cannot receive new work. */
 export function serviceLocationsForWork(customer: CustomerDetail | undefined, customerId: string) {
   if (!customer || customer.archived_at || customer.id !== customerId) return [];

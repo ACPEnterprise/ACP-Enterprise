@@ -1,3 +1,4 @@
+import { useCustomerRosterState } from "../../hooks/useCustomerRosterState";
 import { useState } from "react";
 import { Link } from "react-router";
 
@@ -50,16 +51,17 @@ const terminalJobStates = new Set(["completed", "cancelled"]);
 const evidenceLabel = { CURRENT_AUTHORITATIVE: "Current ACP evidence", HISTORICAL_SOURCE_EVIDENCE: "Historical source evidence", STALE: "Source evidence is stale", CONFLICTING: "Evidence conflicts", PARTIAL: "Evidence is partial", UNAVAILABLE: "Evidence unavailable" } as const;
 
 function JobList({ jobs, empty, customerId }: { readonly jobs: readonly JobListItem[]; readonly empty: string; readonly customerId: string }) {
-  if (jobs.length === 0) return <p className="text-sm text-content-muted">{empty}</p>;
+  const rosterState = useCustomerRosterState();
+  if (jobs.length === 0) return !empty ? null : <p className="text-sm text-content-muted">{empty}</p>;
   const returnTo = encodeURIComponent(`/customers/${customerId}`);
   return jobs.map((job) => (
     <div key={job.id} className="rounded-lg bg-surface-subtle p-3 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <Link to={`/jobs/${job.id}?returnTo=${returnTo}`} className="font-medium text-action-primary hover:underline">{job.job_number}</Link>
+        <Link state={rosterState} to={`/jobs/${job.id}?returnTo=${returnTo}`} className="font-medium text-action-primary hover:underline">{job.job_number}</Link>
         <Badge variant="neutral">{job.status.replaceAll("_", " ")}</Badge>
       </div>
       <p className="mt-1 break-words text-content-muted">{job.service_location_label}</p>
-      {!terminalJobStates.has(job.status) && <Link to={`/jobs/${job.id}?returnTo=${returnTo}`} className="mt-2 inline-block text-xs text-action-primary">Open Job{job.appointment_count === 0 ? " to schedule" : ""}</Link>}
+      {!terminalJobStates.has(job.status) && <Link state={rosterState} to={`/jobs/${job.id}?returnTo=${returnTo}`} className="mt-2 inline-block text-xs text-action-primary">Open Job{job.appointment_count === 0 ? " to schedule" : ""}</Link>}
     </div>
   ));
 }
@@ -91,6 +93,7 @@ export function CustomerOperationsPanel({
   onPreviousTimelinePage?: () => void;
   onNextTimelinePage?: () => void;
 }) {
+  const rosterState = useCustomerRosterState();
   const canManageJobs = useHasPermission("COMPANY_JOB_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const canReadScheduling = useHasPermission("COMPANY_SCHEDULING_READ");
@@ -141,17 +144,22 @@ export function CustomerOperationsPanel({
   const nativeEvidence = evidence.find((item) => item.source_system === "acp_native");
   const sourceEvidence = evidence.filter((item) => item.source_system !== "acp_native");
   const nativeAvailable = nativeEvidence && nativeEvidence.classification !== "UNAVAILABLE";
-  const canonicalHistoryCount = (currentJobs.data?.items.length ?? 0)
-    + (historicalJobs.data?.items.length ?? 0)
-    + (appointments.data?.items.length ?? 0)
-    + (estimates.data?.items.length ?? 0)
+  const currentPage = canReadJobs && !currentJobs.isError ? currentJobs.data : undefined;
+  const historyPage = canReadJobs && !historicalJobs.isError ? historicalJobs.data : undefined;
+  const appointmentResults = canReadScheduling && !appointments.isError ? appointments.data : undefined;
+  const estimateResults = canReadEstimates && !estimates.isError ? estimates.data : undefined;
+  const canonicalHistoryCount = (currentPage?.items.length ?? 0)
+    + (historyPage?.items.length ?? 0)
+    + (appointmentResults?.items.length ?? 0)
+    + (estimateResults?.items.length ?? 0)
     + (invoices.data?.length ?? 0)
     + (payments.data?.length ?? 0);
   const historyNeedsReconciliation = !queries.some((query) => query.isLoading)
     && canReadHistory && canonicalHistoryCount === 0
     && (historyUnavailable || (visibleHistory?.counts.estimates ?? 0) + (visibleHistory?.counts.invoices ?? 0) > 0);
+  const partialJobs = Boolean((currentPage && historicalJobs.isError) || (historyPage && currentJobs.isError));
   const unavailableDomains = [
-    ...(!canReadJobs || currentJobs.isError || historicalJobs.isError ? ["Jobs"] : []),
+    ...(!canReadJobs || (!partialJobs && (currentJobs.isError || historicalJobs.isError)) ? ["Jobs"] : []),
     ...(!canReadScheduling || appointments.isError ? ["Appointments"] : []),
     ...(!canReadEstimates || estimates.isError ? ["Estimates"] : []),
     ...(!canReadInvoices || invoices.isError ? ["Invoices"] : []),
@@ -167,8 +175,8 @@ export function CustomerOperationsPanel({
           <p className="mt-2 text-sm text-content-muted">Jobs, appointments, estimates, invoices, payments, and activity are shown together from their canonical records.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          {canManageEstimates && <Link className="inline-flex min-h-11 items-center justify-center rounded-md border border-stroke-strong px-ui-4 text-sm font-semibold text-action-primary hover:bg-surface-subtle" to={`/estimates?customerId=${encodeURIComponent(customerId)}&returnTo=${encodeURIComponent(`/customers/${customerId}`)}`}>Create Estimate</Link>}
-          {canManageJobs && <Link className="inline-flex min-h-11 items-center justify-center rounded-md bg-action-primary px-ui-4 text-sm font-semibold text-content-inverse hover:bg-action-primary-hover" to={`/jobs?create=1&customerId=${encodeURIComponent(customerId)}`}>Create Job</Link>}
+          {canManageEstimates && <Link className="inline-flex min-h-11 items-center justify-center rounded-md border border-stroke-strong px-ui-4 text-sm font-semibold text-action-primary hover:bg-surface-subtle" state={rosterState} to={`/estimates?customerId=${encodeURIComponent(customerId)}&returnTo=${encodeURIComponent(`/customers/${customerId}`)}`}>Create Estimate</Link>}
+          {canManageJobs && <Link className="inline-flex min-h-11 items-center justify-center rounded-md bg-action-primary px-ui-4 text-sm font-semibold text-content-inverse hover:bg-action-primary-hover" state={rosterState} to={`/jobs?create=1&customerId=${encodeURIComponent(customerId)}`}>Create Job</Link>}
         </div>
       </div>
       {queries.some((query) => query.isLoading) && <div className="mt-4"><Spinner label="Loading related work" /></div>}
@@ -185,10 +193,11 @@ export function CustomerOperationsPanel({
         ]}
         customerId={customerId}
         locations={locations}
-        currentJobs={canReadJobs ? currentJobs.data?.items ?? [] : []}
-        historicalJobs={canReadJobs ? historicalJobs.data?.items ?? [] : []}
-        appointments={canReadScheduling ? appointments.data?.items ?? [] : []}
-        estimates={canReadEstimates ? estimates.data?.items ?? [] : []}
+        partialJobs={partialJobs}
+        currentJobs={currentPage?.items ?? []}
+        historicalJobs={historyPage?.items ?? []}
+        appointments={appointmentResults?.items ?? []}
+        estimates={estimateResults?.items ?? []}
         invoices={listedInvoices}
         payments={listedPayments}
         evidence={evidence}
@@ -216,9 +225,14 @@ export function CustomerOperationsPanel({
         </HistoryBoundary>
       )}
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
-        {canReadJobs && <section className="rounded-xl border border-stroke p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Jobs</h4><Link to={`/jobs?customerId=${encodeURIComponent(customerId)}`} className="text-xs text-action-primary">View all related Jobs</Link></div>{currentJobs.data && historicalJobs.data && <p className="mt-1 text-xs text-content-muted">Showing {currentJobs.data.items.length + historicalJobs.data.items.length} of {currentJobs.data.total_count + historicalJobs.data.total_count} related Jobs.</p>}<div className="mt-3 space-y-2"><JobList customerId={customerId} jobs={[...(currentJobs.data?.items ?? []), ...(historicalJobs.data?.items ?? [])]} empty={pages.current > 1 || pages.historical > 1 ? "This page is empty." : "No Jobs are linked to this Customer."} /></div>
-          <PageControls label="current jobs" page={pages.current} more={(currentJobs.data?.total_count ?? 0) > pages.current * 25} change={changePage("current")} />
-          <PageControls label="historical jobs" page={pages.historical} more={(historicalJobs.data?.total_count ?? 0) > pages.historical * 25} change={changePage("historical")} />
+        {canReadJobs && <section className="rounded-xl border border-stroke p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Jobs</h4><Link state={rosterState} to={`/jobs?customerId=${encodeURIComponent(customerId)}`} className="text-xs text-action-primary">View all related Jobs</Link></div>
+          {currentJobs.isError && <Alert variant="warning" title="Current jobs unavailable"
+            action={<Button onClick={() => void currentJobs.refetch()}>Retry current jobs</Button>} />}
+          {historicalJobs.isError && <Alert variant="warning" title="Job history unavailable"
+            action={<Button onClick={() => void historicalJobs.refetch()}>Retry job history</Button>} />}
+          {currentPage && historyPage && <p className="mt-1 text-xs text-content-muted">Showing {currentPage.items.length + historyPage.items.length} of {currentPage.total_count + historyPage.total_count} related Jobs.</p>}<div className="mt-3 space-y-2"><JobList customerId={customerId} jobs={[...(currentPage?.items ?? []), ...(historyPage?.items ?? [])]} empty={!currentPage || !historyPage ? "" : pages.current > 1 || pages.historical > 1 ? "This page is empty." : "No Jobs are linked to this Customer."} /></div>
+          <PageControls label="current jobs" page={pages.current} more={(currentPage?.total_count ?? 0) > pages.current * 25} change={changePage("current")} />
+          <PageControls label="historical jobs" page={pages.historical} more={(historyPage?.total_count ?? 0) > pages.historical * 25} change={changePage("historical")} />
         </section>}
         {canReadScheduling && <section className="rounded-xl border border-stroke p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Appointments</h4><Link to="/scheduling" className="text-xs text-action-primary">Open Scheduling</Link></div>
           <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
@@ -230,26 +244,31 @@ export function CustomerOperationsPanel({
           </div>
           <p className="mt-1 text-xs text-content-muted">{start} through {shiftDay(start, appointmentDays - 1)} UTC, plus unscheduled appointments.</p>
           <div className="mt-3 space-y-2">
-            {(appointments.data?.items ?? []).map((item) => (
-              <Link key={item.id} to={`/appointments/${item.id}?returnTo=${encodeURIComponent(`/customers/${customerId}`)}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm">
+            {appointments.isError && <Alert variant="warning" title="Appointments unavailable"
+              action={<Button onClick={() => void appointments.refetch()}>Retry appointments</Button>} />}
+            {(appointmentResults?.items ?? []).map((item) => (
+              <Link key={item.id} state={rosterState} to={`/appointments/${item.id}?returnTo=${encodeURIComponent(`/customers/${customerId}`)}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm">
                 <span>{item.appointment_number} · {item.arrival_window_start_at ? new Date(item.arrival_window_start_at).toLocaleString() : "Unscheduled"}</span>
                 <Badge variant="neutral">{item.status}</Badge>
               </Link>
             ))}
-            {appointments.isSuccess && appointments.data.items.length === 0 && (
+            {appointments.isSuccess && appointmentResults?.items.length === 0 && (
               <p className="text-sm text-content-muted">{appointmentPage > 1 ? "This appointment page is empty." : "No Appointments are linked to this Customer in the displayed window."}</p>
             )}
           </div>
-          {(appointmentPage > 1 || (appointments.data?.total_count ?? 0) > 100) && (
+          {(appointmentPage > 1 || (appointmentResults?.total_count ?? 0) > 100) && (
             <nav aria-label="Customer appointment pages" className="mt-3 flex flex-wrap items-center gap-3 text-sm">
               <button type="button" disabled={appointmentPage === 1} onClick={() => openWindow(start, appointmentPage - 1)}>Previous appointments</button>
               <span>Page {appointmentPage}</span>
-              <button type="button" disabled={appointmentPage * 100 >= (appointments.data?.total_count ?? 0)} onClick={() => openWindow(start, appointmentPage + 1)}>More appointments</button>
+              <button type="button" disabled={appointmentPage * 100 >= (appointmentResults?.total_count ?? 0)} onClick={() => openWindow(start, appointmentPage + 1)}>More appointments</button>
             </nav>
           )}
         </section>}
-        {canReadEstimates && <section className="rounded-xl border border-stroke p-4"><h4 className="font-semibold">Estimates</h4><div className="mt-3 space-y-2">{(estimates.data?.items ?? []).map((item) => <Link key={item.id} to={`/estimates?id=${item.id}&returnTo=${encodeURIComponent(`/customers/${customerId}`)}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm"><span>{item.estimate_number} · {item.proposal_title}</span><Badge variant="neutral">{humanizeCommercialState(item.status)}</Badge></Link>)}{estimates.isSuccess && estimates.data.items.length === 0 && <p className="text-sm text-content-muted">{pages.estimates > 1 ? "This page is empty." : "No Estimates are linked to this Customer."}</p>}</div>
-          <PageControls label="estimates" page={pages.estimates} more={(estimates.data?.total ?? 0) > pages.estimates * 25} change={changePage("estimates")} />
+        {canReadEstimates && <section className="rounded-xl border border-stroke p-4"><h4 className="font-semibold">Estimates</h4><div className="mt-3 space-y-2">
+            {estimates.isError && <Alert variant="warning" title="Estimates unavailable"
+              action={<Button onClick={() => void estimates.refetch()}>Retry estimates</Button>} />}
+            {(estimateResults?.items ?? []).map((item) => <Link key={item.id} state={rosterState} to={`/estimates?id=${item.id}&returnTo=${encodeURIComponent(`/customers/${customerId}`)}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm"><span>{item.estimate_number} · {item.proposal_title}</span><Badge variant="neutral">{humanizeCommercialState(item.status)}</Badge></Link>)}{estimates.isSuccess && estimateResults?.items.length === 0 && <p className="text-sm text-content-muted">{pages.estimates > 1 ? "This page is empty." : "No Estimates are linked to this Customer."}</p>}</div>
+          <PageControls label="estimates" page={pages.estimates} more={(estimateResults?.total ?? 0) > pages.estimates * 25} change={changePage("estimates")} />
         </section>}
         {canReadInvoices && <section className="rounded-xl border border-stroke p-4"><h4 className="font-semibold">Invoices</h4><p className="mt-1 text-xs text-content-muted">Customer invoices as of {asOf}, including open and closed records.</p><div className="mt-3 space-y-2">{listedInvoices.map((item) => <Link key={item.id} to={`/invoices/${item.id}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm"><span>{item.invoice_number} · {item.currency} {Number(item.open_amount) > 0 ? `${item.open_amount} open` : `${item.total_amount} total`}</span><Badge variant="neutral">{item.status}</Badge></Link>)}{invoices.isSuccess && invoices.data.length === 0 && <p className="text-sm text-content-muted">{pages.invoices > 1 ? "This page is empty." : "No Invoices are linked to this Customer."}</p>}</div>
           <PageControls label="invoices" page={pages.invoices} more={(invoices.data?.length ?? 0) > receiptPageSize} change={changePage("invoices")} />

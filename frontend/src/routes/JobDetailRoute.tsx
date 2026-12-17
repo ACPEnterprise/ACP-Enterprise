@@ -1,3 +1,4 @@
+import { useCustomerRosterState } from "../hooks/useCustomerRosterState";
 import { ArrowLeft } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -25,9 +26,7 @@ export function JobDetailRoute() {
   const [searchParams] = useSearchParams();
   const returnTo = schedulingReturnPath(searchParams.get("returnTo"));
   const hasSchedulingReturn = searchParams.has("returnTo") && returnTo !== "/scheduling";
-  const customerReturn = customerReturnPath(searchParams.get("returnTo"));
-  const backPath = customerReturn ?? (hasSchedulingReturn ? returnTo : "/jobs");
-  const backLabel = customerReturn ? "Back to Customer" : hasSchedulingReturn ? "Back to Schedule" : "Back to Jobs";
+  const rosterState = useCustomerRosterState();
   const canRead = useHasPermission("COMPANY_JOB_READ");
   const canReadCustomer = useHasPermission("COMPANY_CUSTOMER_READ");
   const canExecute = useHasPermission("COMPANY_JOB_EXECUTE");
@@ -52,12 +51,16 @@ export function JobDetailRoute() {
     );
   }
   const job = query.data;
+  const customerReturn = customerReturnPath(searchParams.get("returnTo"), job.customer.id, job.service_location.id);
+  const backPath = customerReturn ?? (hasSchedulingReturn ? returnTo : "/jobs");
+  const backLabel = customerReturn ? "Back to Customer" : hasSchedulingReturn ? "Back to Schedule" : "Back to Jobs";
   return (
     <div className="min-w-0 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           className="inline-flex min-h-11 items-center gap-2 text-sm text-action-primary"
           to={backPath}
+          state={customerReturn ? rosterState : undefined}
         >
           <ArrowLeft size={16} /> {backLabel}
         </Link>

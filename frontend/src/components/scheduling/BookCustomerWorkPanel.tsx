@@ -1,4 +1,4 @@
-import { serviceLocationsForWork, type DuplicateMatch } from "../../types/customers";
+import { serviceLocationLabel, serviceLocationsForWork, type DuplicateMatch } from "../../types/customers";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
@@ -245,7 +245,7 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
         <Field label="Service Location" required helperText={customerId && customer.data && !freshLocation && locations.length === 0 ? "This Customer has no authorized Service Locations." : undefined}>
           <Select value={locationId} onChange={(event) => setLocationId(event.target.value)} disabled={!customerId || customer.isLoading} required>
             <option value="">Select Service Location</option>
-            {locations.map((item) => <option value={item.id} key={item.id}>{item.address_line_1}, {item.city}</option>)}
+            {locations.map((item) => <option value={item.id} key={item.id}>{serviceLocationLabel(item)}</option>)}
             {freshLocation && <option value={freshLocation.locationId}>{freshLocation.locationLabel}</option>}
           </Select>
         </Field>
@@ -270,7 +270,7 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
       {confirmation && (
         <ConfirmationDialog
           title="Book this customer work?"
-          description={`${selectedCustomer?.business_name || `${selectedCustomer?.first_name ?? ""} ${selectedCustomer?.last_name ?? ""}`.trim() || customerSearch.trim() || "Selected Customer"} · ${selectedLocation?.address_line_1 ?? (newCustomer.address.trim() || "Selected Location")} · ${start.toLocaleString()}–${end.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. No technician will be assigned automatically.`}
+          description={`${selectedCustomer?.business_name || `${selectedCustomer?.first_name ?? ""} ${selectedCustomer?.last_name ?? ""}`.trim() || customerSearch.trim() || "Selected Customer"} · ${selectedLocation ? serviceLocationLabel(selectedLocation) : (newCustomer.address.trim() || "Selected Location")} · ${start.toLocaleString()}–${end.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. No technician will be assigned automatically.`}
           confirmLabel="Confirm booking"
           pending={create.isPending}
           onConfirm={confirm}

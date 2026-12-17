@@ -45,6 +45,7 @@ export function CustomerDetailRoute() {
       <CustomerDetailView
         customerId={customerId}
         locationId={locationId}
+        rosterKey={typeof rosterKey === "string" ? rosterKey : undefined}
         onBack={() => searchParams.has("returnTo")
           ? navigate(returnTo)
           : navigate("/customers", { state: typeof rosterKey === "string" ? { rosterKey } : null })}

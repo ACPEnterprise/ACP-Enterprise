@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, Edit3, MapPin, Plus, RotateCcw, Star, UserRound } from "lucide-react";
-import { customerDetailPath } from "../../routing/paths";
+import { customerDetailPath, customerLocationPath } from "../../routing/paths";
 import { Link } from "react-router";
 
 import { getApiErrorMessage, getOperatorApiError } from "../../api/errors";
@@ -32,6 +32,7 @@ import { PropertyForm } from "./PropertyForm";
 interface CustomerDetailViewProps {
   customerId: string;
   locationId?: string;
+  rosterKey?: string;
   onBack: () => void;
 }
 
@@ -64,7 +65,7 @@ function focusLocation(element: HTMLElement | null) {
   element.scrollIntoView?.({ block: "center" });
 }
 
-function CustomerRecord({ customerId, locationId, onBack }: CustomerDetailViewProps) {
+function CustomerRecord({ customerId, locationId, rosterKey, onBack }: CustomerDetailViewProps) {
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const canManageJobs = useHasPermission("COMPANY_JOB_MANAGE");
@@ -358,9 +359,9 @@ function CustomerRecord({ customerId, locationId, onBack }: CustomerDetailViewPr
               )}
               {(property.active === false || property.archived_at) && <p>Inactive service location</p>}
               {canManage && !archived && !property.archived_at && <button type="button" onClick={() => setEditingProperty(property)} className="mt-3 text-sm text-action-primary">Edit property</button>}
-              {canReadJobs && <Link className="mt-3 ml-4 inline-block text-sm font-semibold text-action-primary" to={`/jobs?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>View Jobs for this Location</Link>}
-              {canManageEstimates && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" to={`/estimates?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}&returnTo=${encodeURIComponent(`/customers/${customer.id}`)}`}>Create Estimate for this Location</Link>}
-              {canManageJobs && customer.status === "active" && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" to={`/jobs?create=1&customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>Create Job for this Location</Link>}
+              {canReadJobs && <Link className="mt-3 ml-4 inline-block text-sm font-semibold text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/jobs?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>View Jobs for this Location</Link>}
+              {canManageEstimates && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/estimates?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}&returnTo=${encodeURIComponent(customerLocationPath(customer.id, property.id))}`}>Create Estimate for this Location</Link>}
+              {canManageJobs && customer.status === "active" && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/jobs?create=1&customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>Create Job for this Location</Link>}
             </article>
           ))}
         </div>

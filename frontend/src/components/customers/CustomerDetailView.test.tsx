@@ -156,7 +156,7 @@ describe("CustomerDetailView", () => {
     render(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
 
     expect(screen.getByRole("link", { name: "Create Job for this Location" })).toHaveAttribute("href", "/jobs?create=1&customerId=customer-1&locationId=location-1");
-    expect(screen.getByRole("link", { name: "Create Estimate for this Location" })).toHaveAttribute("href", "/estimates?customerId=customer-1&locationId=location-1&returnTo=%2Fcustomers%2Fcustomer-1");
+    expect(screen.getByRole("link", { name: "Create Estimate for this Location" })).toHaveAttribute("href", "/estimates?customerId=customer-1&locationId=location-1&returnTo=%2Fcustomers%2Fcustomer-1%23service-location-location-1");
     expect(screen.getByRole("link", { name: "View Jobs for this Location" })).toHaveAttribute("href", "/jobs?customerId=customer-1&locationId=location-1");
   });
 

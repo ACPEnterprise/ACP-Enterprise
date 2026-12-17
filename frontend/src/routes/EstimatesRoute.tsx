@@ -1,4 +1,5 @@
-import { serviceLocationsForWork } from "../types/customers";
+import { useCustomerRosterState } from "../hooks/useCustomerRosterState";
+import { serviceLocationLabel, serviceLocationsForWork } from "../types/customers";
 import { useState, type FormEvent } from "react";
 import axios from "axios";
 import { Link, useSearchParams } from "react-router";
@@ -62,12 +63,15 @@ export function EstimatesRoute() {
   const initialCustomerId = params.get("customerId") ?? "";
   const initialLocationId = params.get("locationId") ?? "";
   const targetJobId = params.get("jobId") ?? undefined;
-  const returnTo = customerReturnPath(params.get("returnTo"));
+  const rosterState = useCustomerRosterState();
   const estimate = useEstimate(id, canRead && Boolean(id));
   const estimateCustomer = useCustomerDetail(
     estimate.data?.customer_id ?? null,
     canRead && Boolean(estimate.data?.customer_id),
   );
+  const returnTo = customerReturnPath(params.get("returnTo"),
+    estimate.data?.customer_id ?? initialCustomerId,
+    estimate.data ? estimate.data.service_location_id : initialLocationId);
   const mutations = useEstimateMutations();
   const priceBookMutations = usePriceBookMutations();
   const [statusFilter, setStatusFilter] = useState("");
@@ -245,7 +249,8 @@ export function EstimatesRoute() {
       setParams({
         id: created.id,
         ...(targetJobId ? { jobId: targetJobId } : {}),
-      });
+        ...(returnTo && form.customer === initialCustomerId ? { returnTo } : {}),
+      }, { state: rosterState });
     } catch {
       // React Query retains the governed error; proposal evidence remains editable.
     }
@@ -423,7 +428,7 @@ export function EstimatesRoute() {
                   {returnTo ? (
                     <Link
                       className="text-action-primary hover:underline"
-                      to={returnTo}
+                      to={returnTo} state={rosterState}
                     >
                       ← Back to Customer
                     </Link>
@@ -722,7 +727,7 @@ export function EstimatesRoute() {
                   <option value="">No Service Location selected</option>
                   {locations.map((location) => (
                     <option key={location.id} value={location.id}>
-                      {location.address_line_1}, {location.city}
+                      {serviceLocationLabel(location)}
                     </option>
                   ))}
                 </Select>

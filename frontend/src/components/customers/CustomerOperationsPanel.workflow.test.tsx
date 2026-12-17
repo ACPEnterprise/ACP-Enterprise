@@ -38,6 +38,28 @@ describe("CustomerOperationsPanel office workflow", () => {
     );
   });
 
+  it("withholds failed reads, keeps current jobs and retries only the selected history", () => {
+    const retryHistory = vi.fn();
+    const retryAppointments = vi.fn();
+    vi.mocked(jobHooks.useJobs).mockImplementation(filters => (filters.status?.includes("completed")
+      ? { isError: true, refetch: retryHistory, data: { items: [job("stale-job", "completed")] } }
+      : query({ items: [job("active-job", "ready")], total_count: 1 })) as never);
+    vi.mocked(schedulingHooks.useAppointments).mockReturnValue({
+      isError: true, refetch: retryAppointments, data: { items: [{ appointment_number: "OLD-APPT" }] },
+    } as never);
+    render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
+    expect(screen.queryByText(/STALE-JOB|OLD-APPT|No Jobs are linked/)).toBeNull();
+    const links = screen.getAllByRole("link", { name: "ACTIVE-JOB" });
+    expect(links).toHaveLength(2);
+    for (const link of links) expect(link).toHaveAttribute("href", "/jobs/active-job?returnTo=%2Fcustomers%2Fcustomer-1");
+    expect(screen.getByText("1 shown · partial")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Retry job history" }));
+    expect(retryHistory).toHaveBeenCalledOnce();
+    expect(retryAppointments).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Retry appointments" }));
+    expect(retryAppointments).toHaveBeenCalledOnce();
+  });
+
   it.each([true, false])("keeps native work usable with failed or incomplete history (failed=%s)", (failed) => {
     const refetch = vi.fn();
     vi.mocked(sourceHistoryHooks.useHcpCustomerSourceHistory).mockReturnValue({

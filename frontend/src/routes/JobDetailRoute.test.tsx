@@ -78,6 +78,16 @@ describe("JobDetailRoute", () => {
     renderRoute("/jobs/job-1?returnTo=%2Fcustomers%2Fcustomer-1");
     expect(screen.getByRole("link", { name: "Back to Customer" })).toHaveAttribute("href", "/customers/customer-1");
   });
+  it.each([
+    ["customer-1#service-location-location-1", "/customers/customer-1#service-location-location-1"],
+    ["customer-1#service-location-elsewhere", "/customers/customer-1"],
+    ["customer-2#service-location-location-1", "/jobs"],
+  ])("checks the requested customer and site against the job %s", (target, expected) => {
+    vi.mocked(useJob).mockReturnValue({ isLoading: false, isError: false, data: job } as never);
+    renderRoute(`/jobs/job-1?returnTo=${encodeURIComponent("/customers/" + target)}`);
+    expect(screen.getByRole("link", { name: /^Back to/ })).toHaveAttribute("href", expected);
+  });
+
   it("rejects a foreign return target", () => {
     vi.mocked(useJob).mockReturnValue({ isLoading: false, isError: false, data: job } as never);
     renderRoute("/jobs/job-1?returnTo=https%3A%2F%2Fevil.example%2Fcustomers%2Fcustomer-1");

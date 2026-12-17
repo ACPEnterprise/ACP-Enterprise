@@ -37,6 +37,11 @@ export async function listJobs(query: JobListParams): Promise<PaginatedJobs> {
       completed_end_at: query.completedEndAt,
     },
   });
+  if ((query.customerId || query.serviceLocationId) && !response.data.items.every(job =>
+    (!query.customerId || job.customer_id === query.customerId)
+    && (!query.serviceLocationId || job.service_location_id === query.serviceLocationId))) {
+    throw new Error("Job history ownership mismatch");
+  }
   return response.data;
 }
 export async function getCompletedJobTrend(
@@ -55,7 +60,9 @@ export async function getCompletedJobTrend(
   ).data;
 }
 export async function getJob(jobId: string): Promise<JobDetail> {
-  return (await apiClient.get<JobDetail>(`${JOBS_PATH}/${jobId}`)).data;
+  const { data } = await apiClient.get<JobDetail>(`${JOBS_PATH}/${jobId}`);
+  if (data.id !== jobId) throw new Error("Job identity mismatch");
+  return data;
 }
 export async function createJob(
   input: JobCreateInput,

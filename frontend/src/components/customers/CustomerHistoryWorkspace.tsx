@@ -1,3 +1,4 @@
+import { useCustomerRosterState } from "../../hooks/useCustomerRosterState";
 import { hasRecoveredMedia } from "./recoveredMedia";
 import { Link } from "react-router";
 
@@ -17,6 +18,7 @@ type CompletenessState = "COMPLETE" | "PARTIAL" | "SOURCE_BACKED" | "NOT_ADMITTE
 interface CustomerHistoryWorkspaceProps {
   readonly customerId: string;
   readonly locations: readonly CustomerProperty[];
+  readonly partialJobs?: boolean;
   readonly currentJobs: readonly JobListItem[];
   readonly historicalJobs: readonly JobListItem[];
   readonly appointments: readonly AppointmentDetail[];
@@ -57,6 +59,7 @@ function displayTime(value: string) {
 }
 
 export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
+  const rosterState = useCustomerRosterState();
   const timelinePages = props.timelineTotalPages ?? 0;
   const source = props.sourceHistory;
   const references = source?.jobs
@@ -82,13 +85,13 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
       <p className="mt-1 text-xs text-content-muted">Counts reflect the pages shown below. Use the page and date controls to review more history.</p>
       <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4 lg:grid-cols-7">
         <div><dt className="text-content-muted">Locations</dt><dd className="text-lg font-semibold">{props.locations.length}</dd></div>
-        <div><dt className="text-content-muted">Jobs</dt><dd className="text-lg font-semibold">{visibleCount("Jobs", allJobs.length)}</dd></div>
+        <div><dt className="text-content-muted">Jobs</dt><dd className="text-lg font-semibold">{props.partialJobs ? `${allJobs.length} shown · partial` : visibleCount("Jobs", allJobs.length)}</dd></div>
         <div><dt className="text-content-muted">Appointments</dt><dd className="text-lg font-semibold">{visibleCount("Appointments", props.appointments.length)}</dd></div>
         <div><dt className="text-content-muted">Estimates</dt><dd className="text-lg font-semibold">{visibleCount("Estimates", props.estimates.length)}</dd></div>
         <div><dt className="text-content-muted">Invoices</dt><dd className="text-lg font-semibold">{visibleCount("Invoices", props.invoices.length)}</dd></div>
         <div><dt className="text-content-muted">Payments</dt><dd className="text-lg font-semibold">{visibleCount("Payments", props.payments.length)}</dd></div>
       </dl>
-      <p className="mt-3 text-sm text-content-muted">{latestJob ? <>Most recent job on these pages · <Link className="font-medium text-action-primary" to={`/jobs/${latestJob.id}?returnTo=${encodeURIComponent(`/customers/${props.customerId}`)}`}>{latestJob.job_number}</Link> · {displayTime(latestJob.updated_at)}</> : "No job is displayed on these pages."}</p>
+      <p className="mt-3 text-sm text-content-muted">{latestJob ? <>Most recent job on these pages · <Link className="font-medium text-action-primary" state={rosterState} to={`/jobs/${latestJob.id}?returnTo=${encodeURIComponent(`/customers/${props.customerId}`)}`}>{latestJob.job_number}</Link> · {displayTime(latestJob.updated_at)}</> : "No job is displayed on these pages."}</p>
     </section>
 
     <section aria-label="History completeness" className="rounded-xl border border-stroke p-4">
@@ -97,7 +100,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
       <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {completeness("Customer", "COMPLETE", "The Customer record is available.")}
         {completeness("Locations", domainState("Locations"), unavailable.has("Locations") ? "Location evidence could not be loaded." : "Customer locations are available in the unified record.")}
-        {completeness("Jobs", domainState("Jobs"), unavailable.has("Jobs") ? "Job evidence could not be loaded." : "Migrated and TwelveHats Jobs are shown together.")}
+        {completeness("Jobs", domainState("Jobs"), props.partialJobs ? "Only some job records loaded. Retry the missing history below." : unavailable.has("Jobs") ? "Job evidence could not be loaded." : "Migrated and TwelveHats Jobs are shown together.")}
         {completeness("Appointments", domainState("Appointments"), unavailable.has("Appointments") ? "Appointment history could not be loaded." : props.appointmentWindow ? `Selected dates · ${props.appointmentWindow}. Unscheduled visits are included.` : "Appointments for the selected dates.")}
         {completeness("Estimates", domainState("Estimates"), unavailable.has("Estimates") ? "Estimate evidence could not be loaded." : "Customer-linked Estimates are shown in the same workflow.")}
         {completeness("Invoices", invoiceState, "Use invoice paging to review earlier invoices.")}
@@ -126,9 +129,9 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
           return <article className="rounded-lg bg-surface-subtle p-4" key={location.id}>
             <h5 className="font-medium">{location.address_line_1}</h5>
             <p className="text-sm text-content-muted">{location.address_line_2 ? `${location.address_line_2}, ` : ""}{location.city}, {location.state} {location.postal_code}</p>
-            <p className="mt-2 text-sm">{unavailable.has("Jobs") ? "Jobs unavailable" : loading.has("Jobs") ? "Loading jobs…" : `${open.length} open · ${historical.length} closed`} · {unavailable.has("Appointments") ? "Appointments unavailable" : loading.has("Appointments") ? "Loading appointments…" : `${locationAppointments.length} Appointments`}</p>
+            <p className="mt-2 text-sm">{props.partialJobs ? `${locationJobs.length} jobs shown · partial` : unavailable.has("Jobs") ? "Jobs unavailable" : loading.has("Jobs") ? "Loading jobs…" : `${open.length} open · ${historical.length} closed`} · {unavailable.has("Appointments") ? "Appointments unavailable" : loading.has("Appointments") ? "Loading appointments…" : `${locationAppointments.length} Appointments`}</p>
             <p className="mt-1 text-xs text-content-muted">{latest ? `Most recent job shown ${displayTime(latest.updated_at)}.` : "No jobs shown on these pages."}</p>
-            <Link className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-primary" to={`/jobs?customerId=${encodeURIComponent(props.customerId)}&locationId=${encodeURIComponent(location.id)}`}>View Location Jobs</Link>
+            <Link className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-primary" state={rosterState} to={`/jobs?customerId=${encodeURIComponent(props.customerId)}&locationId=${encodeURIComponent(location.id)}`}>View Location Jobs</Link>
           </article>;
         })}
         {props.locations.length === 0 && <p className="text-sm text-content-muted">No Service Locations are available in this customer record.</p>}
@@ -139,7 +142,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
       <h4 className="font-semibold">Activity timeline</h4>
       <p className="mt-1 text-xs text-content-muted">Showing the selected pages of related work and customer activity, newest first. Activity paging changes customer events only.</p>
       <ol className="mt-3 space-y-2">
-        {history.map((item) => <li className="rounded-lg bg-surface-subtle p-3 text-sm" id={item.kind === "activity" ? item.href.slice(1) : undefined} key={item.id}><div className="flex flex-wrap items-start justify-between gap-2">{item.kind === "activity" ? <span className="font-medium text-content">{item.title}</span> : <Link className="font-medium text-action-primary" to={item.href}>{item.title}</Link>}{Number.isFinite(historyTime(item.occurredAt))
+        {history.map((item) => <li className="rounded-lg bg-surface-subtle p-3 text-sm" id={item.kind === "activity" ? item.href.slice(1) : undefined} key={item.id}><div className="flex flex-wrap items-start justify-between gap-2">{item.kind === "activity" ? <span className="font-medium text-content">{item.title}</span> : <Link className="font-medium text-action-primary" state={rosterState} to={item.href}>{item.title}</Link>}{Number.isFinite(historyTime(item.occurredAt))
           ? <time className="text-xs text-content-muted" dateTime={item.occurredAt}>{new Date(item.occurredAt).toLocaleString()}</time>
           : <span className="text-xs text-content-muted">Date unavailable</span>}</div><p className="mt-1 text-content-muted">{item.detail}</p></li>)}
         {history.length === 0 && !props.timelineLoading && !loading.size && !props.timelineUnavailable && (

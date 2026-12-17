@@ -33,6 +33,16 @@ describe("Jobs API", () => {
     expect(params.get("customer_id")).toBe("customer-1");
   });
 
+  it("withholds jobs from a different customer or location and rejects the wrong job detail", async () => {
+    const query = { customerId: "c", serviceLocationId: "s", page: 1, pageSize: 20 };
+    for (const [customer_id, service_location_id] of [["other", "s"], ["c", "other"]]) {
+      get.mockResolvedValueOnce({ data: { items: [{ customer_id, service_location_id }] } });
+      await expect(listJobs(query)).rejects.toThrow("ownership mismatch");
+    }
+    get.mockResolvedValueOnce({ data: { id: "other" } });
+    await expect(getJob("job-1")).rejects.toThrow("identity mismatch");
+  });
+
   it("maps list filters and detail to the canonical endpoint", async () => {
     get.mockResolvedValueOnce({
       data: {

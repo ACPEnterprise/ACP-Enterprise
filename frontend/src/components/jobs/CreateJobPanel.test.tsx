@@ -1,6 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useCustomerDetail, useCustomerSearch } from "../../hooks/useCustomers";
@@ -40,6 +40,29 @@ describe("CreateJobPanel", () => {
     await userEvent.click(submit);
     expect(mutate).toHaveBeenCalledWith(expect.objectContaining({ branch_id: "branch-1", customer_id: "customer-1", service_location_id: "location-1", customer_reported_problem: "No cooling" }), expect.objectContaining({ onSuccess: expect.any(Function) }));
   });
+  it("searches on Enter without creating work and returns a new job to its exact site", async () => {
+    const user = userEvent.setup();
+    mutate.mockImplementationOnce((_data, options) => options.onSuccess({ id: "job-1" }));
+    vi.mocked(useCustomerDetail).mockReturnValue({ data: { id: "customer-1", status: "active", properties: [{
+      customer_id: "customer-1", id: "location-1", nickname: "Annex", address_line_1: "10 Main",
+      address_line_2: "Unit 2", city: "Albany", state: "NY", postal_code: "12207",
+    }] } } as never);
+    function Destination() {
+      const { search, state } = useLocation();
+      return <output data-testid="destination">{new URLSearchParams(search).get("returnTo")} · {state?.rosterKey}</output>;
+    }
+    render(<MemoryRouter initialEntries={[{ pathname: "/jobs", state: { rosterKey: "roster" } }]}>
+      <CreateJobPanel initialCustomerId="customer-1" initialLocationId="location-1" onCancel={vi.fn()} />
+      <Destination />
+    </MemoryRouter>);
+    expect(screen.getByRole("option", { name: "Annex, 10 Main, Unit 2, Albany, NY 12207" })).toBeVisible();
+    await user.type(screen.getByRole("textbox", { name: "Find Customer" }), "Annex{Enter}");
+    expect(mutate).not.toHaveBeenCalled();
+    expect(useCustomerSearch).toHaveBeenLastCalledWith(expect.objectContaining({ query: "Annex", page: 1 }));
+    await user.click(screen.getByRole("button", { name: "Create Job" }));
+    expect(screen.getByTestId("destination")).toHaveTextContent("/customers/customer-1#service-location-location-1 · roster");
+  });
+
   it("prevents duplicate submissions while creation is pending", () => {
     vi.mocked(useCreateJob).mockReturnValue({ mutate, isPending: true, error: null } as never);
     render(<MemoryRouter><CreateJobPanel onCancel={vi.fn()} /></MemoryRouter>);

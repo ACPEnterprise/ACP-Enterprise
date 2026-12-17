@@ -11,7 +11,7 @@ import {
   useCustomerSearch,
 } from "../../hooks/useCustomers";
 import { customerDetailPath, customerLocationPath } from "../../routing/paths";
-import { type CustomerInput, type DuplicateMatch } from "../../types/customers";
+import { serviceLocationLabel, type CustomerInput, type DuplicateMatch } from "../../types/customers";
 import { Alert, Button, Card, EmptyState, Input, Spinner } from "../../ui";
 import { ArchivedCustomerRow } from "./ArchivedCustomerRow";
 import { CustomerForm } from "./CustomerForm";
@@ -153,8 +153,7 @@ function CustomerDirectory({ scope }: { scope: string }) {
             <li key={site.id}>
               <Link to={customerLocationPath(customer.id, site.id)} state={{ rosterKey: location.key }}
                 className="block min-h-11 break-words px-3 py-3 text-sm text-action-primary underline">
-                {site.active === false ? "Inactive location" : "Matching location"} · {[site.nickname, site.address_line_1,
-                  site.address_line_2, site.city, [site.state, site.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ")}
+                {site.active === false ? "Inactive location" : "Matching location"} · {serviceLocationLabel(site)}
               </Link>
             </li>
           ))}
