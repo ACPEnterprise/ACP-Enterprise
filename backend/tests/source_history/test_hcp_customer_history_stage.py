@@ -672,6 +672,25 @@ async def test_history_http_journey_with_scoped_permissions(
             assert (await client.post(notes, json={"term": "cafe"})).status_code == 403
             lookup = f"{service}/search"
             assert (await client.post(lookup, json={"term": "one"})).status_code == 403
+            estimates = "/api/v1/migration/source-history/estimates/search"
+            assert (await client.post(estimates, json={"term": "est"})).status_code == 403
+            grants.add(EstimatePermission.READ)
+            matches = await client.post(estimates, json={"term": "est"})
+            assert matches.headers["cache-control"] == "private, no-store"
+            (hit,) = matches.json()["items"]
+            assert hit["id"] == "est" and hit["native_customer_id"] == str(native)
+            assert "options" not in hit and "Original terms" not in matches.text
+            pick = {
+                "term": "est", "selected": "est", "selected_customer": "known",
+                "expected_pin": matches.json()["source_manifest_sha256"],
+            }
+            assert (await client.post(estimates, json=pick)).json()["items"][0]["options"] == []
+            for wrong in ({"page": 2}, {"selected_customer": "absent"}, {"expected_pin": "0" * 64},
+                          {"selected": "other"}, {"location_query": "Main"}, {"customer_query": "absent"}):
+                rejected = await client.post(estimates, json={**pick, **wrong})
+                assert rejected.status_code == 503 and "options" not in rejected.text
+            grants.remove(EstimatePermission.READ)
+            assert (await client.post(estimates, json=pick)).status_code == 403
             grants.add(JobPermission.READ)
             by_phone = {"customer_query": "(727) 555-0199"}
             assert not (await client.post(lookup, json={**by_phone, "location_query": "unrelated"})).json()["items"]
@@ -1080,3 +1099,41 @@ def test_current_work_rejects_ambiguous_parent_or_inventory(case_index_source, f
         "pagination": "incomplete current work inventory",
     }[fault]):
         index.current_work(current, manifest, cases, {"provider"}, single=fault == "listed")
+
+
+def test_estimate_search_exact_first_paging_and_unlisted_owner(tmp_path, monkeypatch):
+    from app.operational_migration import hcp_customer_source_history as history
+
+    pin = stage.sha(b"manifest")
+    held = "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"
+    rows = [{
+        "id": f"row-{i:02}", "estimate_number": "221" if i == 20 else f"221{i}",
+        "address": {"street": "10 Oak", "city": "Largo", "id": "site"},
+        "customer": {"id": "missing"},
+        "options": [{"id": "option", "name": "Valve", "total_amount": 12345,
+                     "notes": [{"content": "Café gate"}]}],
+    } for i in range(22)]
+    indexes = {
+        "customers": {"missing": ({"id": "missing", "_history_disposition": held},)},
+        "estimates": {"missing": rows + [{**rows[0], "id": "wrong", "customer": {"id": "other"}}]},
+    }
+    monkeypatch.setattr(history, "_directory_indexes", lambda *_: (pin, indexes))
+    monkeypatch.setattr(history, "read_history_manifest", lambda *_: (b"manifest", {"branch_id": "branch"}))
+
+    def find(term, page=1, **kwargs):
+        return history.search_historical_estimates(
+            tmp_path, term=term, page=page, expected_company_id="company",
+            expected_branch_id="branch", **kwargs,
+        )
+
+    first = find("#221")
+    assert first["items"][0]["id"] == "row-20" and first["has_more"]
+    assert len(first["items"]) == 20 and "Café" not in json.dumps(first, ensure_ascii=False)
+    filters = {"customer_query": "missing", "location_query": "Oak Largo"}
+    last = find("cafe valve", 2, **filters)
+    assert [item["id"] for item in last["items"]] == ["row-20", "row-21"] and not last["has_more"]
+    (item,) = find("cafe valve", 2, selected="row-21", selected_customer="missing",
+                   expected_pin=pin, **filters)["items"]
+    assert item["customer_evidence_disposition"] == held
+    assert item["options"] == [{"id": "option", "name": "Valve", "notes": ["Café gate"]}]
+    assert item["source_location_id"] == "site" and item["display_name"] == "Name unavailable"

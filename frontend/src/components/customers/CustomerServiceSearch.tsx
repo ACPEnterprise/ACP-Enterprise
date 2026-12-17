@@ -21,6 +21,7 @@ const sources = {
   jobs: "Saved jobs",
   appointments: "Saved appointments",
   imported: "Imported jobs",
+  estimates: "Imported estimates",
   archiveNotes: "Imported customer notes",
 };
 type Source = keyof typeof sources;
@@ -34,9 +35,15 @@ type Props = {
 const noteLabels = {
   note: "Note", context: "Internal context", location: "Property notes", contact: "Contact notes",
 };
+const importedEstimatesUrl = "/api/v1/migration/source-history/estimates/search";
 const importedNotesUrl = "/api/v1/migration/source-history/notes/search";
 
+type EstimateOption = {
+  id?: string; name?: string; status?: string; approval_status?: string; notes: string[];
+};
 type Match = NativeBinding & {
+  estimate_number?: string | null; status?: string | null; source_location_id?: string | null;
+  options?: EstimateOption[];
   visit?: Visit;
   kind?: keyof typeof noteLabels; content?: string;
   id: string; customer_id: string; display_name: string;
@@ -90,6 +97,47 @@ function ImportedNote({ row, state, pin, branch, scope }: {
   </div>;
 }
 
+function ImportedEstimate({ row, state, pin, branch, scope }: {
+  row: Match; state: ServiceSearchState; pin: string; branch: string; scope: string;
+}) {
+  const detail = useQuery({
+    queryKey: ["imported-estimate", scope, pin, row.customer_id, row.id, state],
+    retry: false,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.post<Results>(importedEstimatesUrl, {
+        ...criteria(state), selected: row.id, selected_customer: row.customer_id, expected_pin: pin,
+      }, { signal, timeout: 90000 });
+      const selected = data.items?.[0];
+      if (data.branch_id !== branch || data.source_manifest_sha256 !== pin || data.items?.length !== 1
+        || selected?.id !== row.id || selected.customer_id !== row.customer_id
+        || selected.estimate_number !== row.estimate_number || selected.source_location_id !== row.source_location_id
+        || !Array.isArray(selected.options) || !selected.options.every(option =>
+          Array.isArray(option?.notes) && option.notes.every(nonempty)
+          && [option.id, option.name, option.status, option.approval_status].every(value => value === undefined || nonempty(value)))) {
+        throw new Error("Unexpected imported estimate");
+      }
+      return selected.options;
+    },
+  });
+  if (detail.isFetching) return <Spinner label="Opening imported estimate" />;
+  if (detail.isError || !detail.data) return <Alert variant="warning" title="Imported estimate unavailable"
+    action={<Button onClick={() => void detail.refetch()}>Retry imported estimate</Button>}>
+    Run the search again if the source changed.
+  </Alert>;
+  return <section aria-label="Imported estimate details" className="space-y-2 rounded border border-stroke p-3">
+    <p className="text-sm">Read-only Housecall Pro estimate · {row.id} · Customer {row.customer_id}</p>
+    {row.source_location_id && <p>Source location · {row.source_location_id}</p>}
+    {!detail.data.length && <p>No option details available in the source.</p>}
+    {detail.data.map((option, index) => <div key={index} className="border-t border-stroke py-2">
+      <p className="font-medium">{option.name || "Option " + (index + 1)}{option.id && " · " + option.id}</p>
+      {option.status && <p>Option status · {option.status}</p>}
+      {option.approval_status && <p>Approval · {option.approval_status}</p>}
+      {option.notes.map((note, i) => <p key={i} className="whitespace-pre-wrap">Option note · {note}</p>)}
+    </div>)}
+  </section>;
+}
+
 function criteria({ term, page, customer, location }: ServiceSearchState) {
   return { term, page, ...(customer && { customer_query: customer }), ...(location && { location_query: location }) };
 }
@@ -107,21 +155,24 @@ async function search(state: ServiceSearchState, branch: string | undefined, sig
     results = (await apiClient.post<Results>("/api/v1/customers/jobs/search", { ...body, branch_id: branch }, { signal })).data;
     if (results.branch_id !== branch) throw new Error("Unexpected job branch");
   } else {
-    const url = source === "archiveNotes" ? importedNotesUrl : source === "notes" ? "/api/v1/customers/notes/search" : "/api/v1/migration/source-history/service/search";
+    const url = source === "estimates" ? importedEstimatesUrl : source === "archiveNotes" ? importedNotesUrl : source === "notes" ? "/api/v1/customers/notes/search" : "/api/v1/migration/source-history/service/search";
     results = (await apiClient.post<Results>(url, body, { signal, timeout: 90000 })).data;
     if (source !== "notes" && (results.branch_id !== branch || typeof results.source_manifest_sha256 !== "string"
       || !/^[a-f0-9]{64}$/.test(results.source_manifest_sha256))) {
       throw new Error("Unexpected source");
     }
   }
-  const validId = source === "imported" || source === "archiveNotes" ? nonempty : nativeId;
+  const validId = source === "estimates" || source === "imported" || source === "archiveNotes" ? nonempty : nativeId;
   if (!Array.isArray(results.items) || results.items.length > 20 || typeof results.has_more !== "boolean"
   ) throw new Error("Unexpected service results");
   const checked = searchRows(results.items, row => !(
       !validId(row.id) || !validId(row.customer_id) || !nonempty(row.display_name)
       || (source === "jobs" && (!nativeId(row.site) || !nonempty(row.job_number) || typeof row.address !== "string"))
       || (state.location && (source === "notes" && row.kind !== "location"
-        || !nonempty(source === "imported" ? row.service_address : row.address)))
+        || !nonempty(source === "imported" || source === "estimates" ? row.service_address : row.address)))
+      || (source === "estimates" && (row.options !== undefined
+        || [row.status, row.created_at, row.source_location_id, row.service_address, row.estimate_number]
+          .some(value => value != null && !nonempty(value))))
       || (source === "archiveNotes" && (row.customer_id !== row.id || row.content !== undefined))
       || (source === "notes" && ((row.kind !== undefined && (typeof row.kind !== "string" || !Object.hasOwn(noteLabels, row.kind)))
         || (row.kind === "location" && row.address != null && typeof row.address !== "string")
@@ -146,7 +197,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
   const [customerInput, setCustomerInput] = useState(state?.customer ?? "");
   const [selected, setSelected] = useState("");
   const source = state?.source ?? "notes";
-  const readable = { notes: true, archiveNotes: history, jobs, imported: jobs, appointments: scheduling };
+  const readable = { notes: true, archiveNotes: history, estimates, jobs, imported: jobs, appointments: scheduling };
   const allowed = customers && readable[source] && (source === "notes" || Boolean(branch));
   const location = source === "archiveNotes" ? "" : locationInput.trim();
   const customer = customerInput.trim();
@@ -171,12 +222,12 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
     setLocationInput(next?.location ?? "");
     change(next);
   };
+  const kinds = [jobs && "job", scheduling && branch && "appointment", estimates && branch && "estimate"].filter(Boolean);
+  const searchKinds = kinds.length ? kinds.join(", ") + " or note" : "note";
   return <Card className="space-y-3 p-ui-4">
     <Button variant="outline" aria-expanded={Boolean(state)}
       onClick={() => reset(state ? null : { source: jobs && branch ? "jobs" : scheduling && branch ? "appointments" : "notes", term: "", customer: "", location: "", page: 1 })}>
-      {state ? "Close service search" : scheduling && branch
-        ? jobs ? "Find a customer by job, appointment or note" : "Find a customer by appointment or note"
-        : jobs ? "Find a customer by job or note" : "Find a customer by note"}
+      {state ? "Close service search" : "Find a customer by " + searchKinds}
     </Button>
     {state && <>
       <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
@@ -197,10 +248,10 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
         <Input type="search" aria-label="Service customer" value={customerInput} maxLength={300}
           placeholder="Customer name, phone, email or ID" onChange={event => setCustomerInput(event.target.value)} />
         {source !== "archiveNotes" && <Input type="search" aria-label="Service record location" value={locationInput}
-          maxLength={300} placeholder={source === "imported" ? "Original job address" : "Service address or nickname"}
+          maxLength={300} placeholder={source === "estimates" ? "Original estimate address" : source === "imported" ? "Original job address" : "Service address or nickname"}
           onChange={event => setLocationInput(event.target.value)} />}
-        <Input type="search" aria-label={source === "appointments" ? "Appointment search" : "Job or note text"} value={draft} maxLength={200}
-          placeholder={source === "appointments" ? "Appointment number, customer or address" : source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, address, date, note, tag or technician" : "Job, address, date, note or tag"}
+        <Input type="search" aria-label={source === "estimates" ? "Estimate search" : source === "appointments" ? "Appointment search" : "Job or note text"} value={draft} maxLength={200}
+          placeholder={source === "estimates" ? "Estimate number, option, note, date or ID" : source === "appointments" ? "Appointment number, customer or address" : source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, address, date, note, tag or technician" : "Job, address, date, note or tag"}
           onChange={event => setDraft(event.target.value)} />
         <Button type="submit" disabled={!searchable}>Find records</Button>
       </form>
@@ -230,6 +281,18 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                     <NativeCustomerLink match={row} rosterKey={rosterKey} />
                   </div>
                   {selected === row.id && <ImportedNote row={row} state={state} pin={results.data.source_manifest_sha256!}
+                    branch={branch!} scope={scope} />}
+                </> : source === "estimates" ? <>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button variant="outline" aria-expanded={selected === row.id}
+                      onClick={() => setSelected(selected === row.id ? "" : row.id)}>
+                      {row.display_name} · Imported estimate {row.estimate_number || row.id}
+                    </Button>
+                    <NativeCustomerLink match={row} rosterKey={rosterKey} />
+                  </div>
+                  <p className="text-sm text-content-muted">{[row.service_address, row.status,
+                    row.created_at?.slice(0, 10)].filter(Boolean).join(" · ")}</p>
+                  {selected === row.id && <ImportedEstimate row={row} state={state} pin={results.data.source_manifest_sha256!}
                     branch={branch!} scope={scope} />}
                 </> : source === "jobs" ? <div className="flex flex-wrap gap-3">
                   <Link className="underline" state={{ rosterKey }} to={site}>{row.display_name} · {row.address}</Link>

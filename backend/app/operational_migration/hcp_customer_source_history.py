@@ -3528,6 +3528,106 @@ def search_historical_customer_notes(
     }
 
 
+def _estimate_service_options(estimate: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Operational fields only. Omit unrelated provider fields and amounts."""
+    options = estimate.get("options")
+    if not isinstance(options, list):
+        return []
+    return [
+        {
+            **{key: option[key] for key in ("id", "name", "status", "approval_status")
+               if isinstance(option.get(key), str) and option[key].strip()},
+            "notes": [
+                note["content"] for note in option.get("notes") or []
+                if isinstance(note, Mapping) and isinstance(note.get("content"), str)
+                and note["content"].strip()
+            ],
+        }
+        for option in options if isinstance(option, Mapping)
+    ]
+
+
+def search_historical_estimates(
+    root: Path, *, term: str, page: int, expected_company_id: str, expected_branch_id: str,
+    customer_query: str = "", location_query: str = "", selected: str | None = None,
+    selected_customer: str | None = None, expected_pin: str | None = None,
+) -> dict[str, Any]:
+    """Re-run the same scoped page before disclosing the selected option notes."""
+    needle = _directory_text(term).removeprefix("#").strip()
+    site = _directory_text(location_query)
+    if (
+        not (needle or site or _directory_text(customer_query))
+        or not 1 <= page <= 100000 or len(term) > 200
+        or len(location_query) > 300 or len(customer_query) > 300
+        or (selected is None and (selected_customer is not None or expected_pin is not None))
+        or (selected is not None and not (selected and selected_customer and expected_pin))
+    ):
+        raise HcpCustomerSourceHistoryError("invalid_estimate_search")
+    pin, indexes = _directory_indexes(root, expected_company_id)
+    raw, manifest = read_history_manifest(root)
+    if not expected_company_id or not expected_branch_id or (
+        hashlib.sha256(raw).hexdigest() != pin or manifest.get("branch_id") != expected_branch_id
+        or (expected_pin is not None and expected_pin != pin)
+    ):
+        raise HcpCustomerSourceHistoryError("estimate_history_scope_mismatch")
+    terms = needle.split()
+    site_terms = set(address_search_terms(location_query))
+    matches = []
+    for owner, rows in indexes["estimates"].items():
+        customers = indexes["customers"].get(owner, ())
+        if len(customers) != 1 or customers[0]["id"] != owner:
+            continue
+        customer = customers[0]
+        if customer_query and not _matches_customer_identity(customer, customer_query):
+            continue
+        for estimate in rows:
+            if (estimate.get("customer") or {}).get("id") != owner:
+                continue
+            address = estimate.get("address") or {}
+            label = _directory_address(address)
+            if site and (not label or not _matches_directory_site(site, site_terms, _directory_text(label), address)):
+                continue
+            key = estimate["id"]
+            number = estimate.get("estimate_number")
+            number = str(number).strip() if type(number) in (str, int) else ""
+            status = estimate.get("work_status")
+            created = estimate.get("created_at")
+            summary = {
+                "id": key, "customer_id": owner, "estimate_number": number or None,
+                "service_address": label or None,
+                "status": status if isinstance(status, str) else None,
+                "created_at": created if isinstance(created, str) else None,
+                "source_location_id": _site_id(address),
+            }
+            exact = bool(needle) and needle in (_directory_text(key), _directory_text(number))
+            if terms and not exact:
+                fields = list(summary.values())
+                for option in _estimate_service_options(estimate):
+                    fields.extend(option.get(k) for k in ("id", "name", "status", "approval_status"))
+                    fields.extend(option["notes"])
+                text = _directory_text(" ".join(value for value in fields if value))
+                if not all(word in text for word in terms):
+                    continue
+            matches.append((not exact, key, summary, customer, estimate))
+    matches.sort(key=lambda hit: (hit[0], hit[1]))
+    start = (page - 1) * 20
+    items = []
+    for _, key, summary, customer, estimate in matches[start:start + 20]:
+        if selected is not None and (key != selected or summary["customer_id"] != selected_customer):
+            continue
+        items.append({
+            **summary, **_missing_profile_notice(customer),
+            "display_name": _historical_contact(customer)["display_name"],
+            **({"options": _estimate_service_options(estimate)} if selected is not None else {}),
+        })
+    if selected is not None and len(items) != 1:
+        raise HcpCustomerSourceHistoryError("selected_estimate_unavailable")
+    return {
+        "source_manifest_sha256": pin, "branch_id": expected_branch_id,
+        "items": items, "has_more": selected is None and len(matches) > start + 20,
+    }
+
+
 def search_historical_jobs(
     root: Path, *, scheduling: bool = False, term: str, page: int, expected_company_id: str, expected_branch_id: str,
     customer_query: str = "", location_query: str = "",

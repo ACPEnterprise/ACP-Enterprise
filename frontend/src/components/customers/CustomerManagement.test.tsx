@@ -133,7 +133,7 @@ describe("CustomerManagement", () => {
     } } as never);
     try {
       render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
-      await user.click(screen.getByText("Find a customer by note"));
+      await user.click(screen.getByText("Find a customer by estimate or note"));
       await user.type(screen.getByLabelText("Service record location"), "Oak");
       await user.click(screen.getByText("Find records"));
       expect(await screen.findByRole("link", { name: /Property notes · 12 Oak St, Suite 2/ }))
@@ -184,6 +184,38 @@ describe("CustomerManagement", () => {
     } finally { post.mockRestore(); }
   });
 
+  it("finds imported estimates with customer and estimate access and rechecks the exact selection", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_ESTIMATE_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { id: "est", estimate_number: "221", customer_id: "hcp", display_name: "Ada",
+      service_address: "10 Oak", source_location_id: "site", native_customer_id: "cust" };
+    const page = { source_manifest_sha256: "a".repeat(64), branch_id: "branch", has_more: false };
+    const post = vi.spyOn(apiClient, "post")
+      .mockResolvedValueOnce({ data: { ...page, items: [row] } } as never)
+      .mockResolvedValueOnce({ data: { ...page, items: [{ ...row, customer_id: "other", options: [{ notes: ["Private"] }] }] } } as never)
+      .mockResolvedValueOnce({ data: { ...page, items: [{ ...row, options: [{ name: "Valve", notes: ["Café gate"] }] }] } } as never);
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer by estimate or note"));
+      await user.selectOptions(screen.getByLabelText("Search records"), "estimates");
+      await user.type(screen.getByLabelText("Estimate search"), "#221");
+      await user.type(screen.getByLabelText("Service record location"), "Oak");
+      await user.click(screen.getByText("Find records"));
+      await user.click(await screen.findByText("Ada · Imported estimate 221"));
+      expect(await screen.findByText("Imported estimate unavailable")).toBeVisible();
+      expect(screen.queryByText(/Private/)).toBeNull();
+      await user.click(screen.getByText("Retry imported estimate"));
+      expect(await screen.findByText("Option note · Café gate")).toBeVisible();
+      expect(screen.getByText("Source location · site")).toBeVisible();
+      expect(screen.getByText("Open linked customer")).toHaveAttribute("href", "/customers/cust");
+      expect(post).toHaveBeenLastCalledWith("/api/v1/migration/source-history/estimates/search",
+        { term: "#221", location_query: "Oak", page: 1, selected: "est", selected_customer: "hcp",
+          expected_pin: page.source_manifest_sha256 }, expect.anything());
+    } finally { post.mockRestore(); }
+  });
+
   it("opens an imported note only for the exact source customer and manifest", async () => {
     for (const domain of ["CUSTOMER", "ESTIMATE", "INVOICE", "PAYMENT"]) permissions.add("COMPANY_" + domain + "_READ");
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
@@ -199,7 +231,7 @@ describe("CustomerManagement", () => {
       .mockResolvedValueOnce({ data: { ...page, items: [{ ...row, content: "Garden entry" }] } } as never);
     try {
       render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
-      await user.click(screen.getByText("Find a customer by note"));
+      await user.click(screen.getByText("Find a customer by estimate or note"));
       await user.selectOptions(screen.getByLabelText("Search records"), "archiveNotes");
       await user.type(screen.getByLabelText("Service customer"), "Ada");
       await user.click(screen.getByText("Find records"));

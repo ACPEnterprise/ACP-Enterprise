@@ -44,6 +44,7 @@ from .hcp_customer_source_history import (
     read_history_manifest,
     search_customer_source_history,
     search_historical_customer_notes,
+    search_historical_estimates,
     search_historical_files,
     search_historical_jobs,
     verified_source_attachment,
@@ -592,6 +593,36 @@ async def hcp_customer_history_by_source(
         )
     except (OSError, ValueError, HcpCustomerSourceHistoryError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
+
+
+class ImportedEstimateLookup(CustomerServiceLookup):
+    selected: str | None = None
+    selected_customer: str | None = None
+    expected_pin: str | None = None
+
+
+@router.post("/source-history/estimates/search")
+async def hcp_estimate_search(
+    context: CustomerRead, estimate_context: EstimateRead, query: ImportedEstimateLookup,
+    session: DatabaseSession,
+) -> JSONResponse:
+    if not settings.hcp_source4_evidence_root:
+        return _history_unavailable()
+    root = Path(settings.hcp_source4_evidence_root)
+    try:
+        branch = _history_source_branch(root, context, estimate_context)
+    except (OSError, ValueError, TypeError, PermissionError) as error:
+        return _history_scope_response(error)
+    try:
+        result = await run_in_threadpool(
+            search_historical_estimates, root, **query.model_dump(),
+            expected_company_id=str(context.company.id), expected_branch_id=str(branch),
+        )
+    except (HcpCustomerSourceHistoryError, OSError, ValueError, TypeError):
+        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    if query.selected is None:
+        await _attach_native_links(result, "customer_id", session, context, branch)
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
 
