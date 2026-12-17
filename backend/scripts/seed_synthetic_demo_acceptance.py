@@ -1,10 +1,10 @@
 """Create the guarded preserved Sales Demo fixture for disposable acceptance.
 
 This command is intentionally usable only in the isolated acceptance runtime.
-It publishes the approved agreement, removes the ordinary bootstrap identity's
-access-bearing membership from the disposable tenant, and invokes the same
-preserved-company restoration service used by the hosted operator.  It never
-changes credentials and emits only tenant identities and non-secret counts.
+It publishes the approved agreement, creates a separate Demo-only identity,
+and invokes the same preserved-company restoration service used by the hosted
+operator.  It never changes the bootstrap credentials and emits only tenant
+identities and non-secret counts.
 """
 
 from __future__ import annotations
@@ -26,6 +26,7 @@ from app.core.config import settings
 from app.database.session import AsyncSessionFactory, engine
 from app.demo.enrichment import demo_enrichment_service
 from app.demo.service import PRESERVED_DEMO_COMPANY_ID, sales_demo_service
+from app.platform.auth.passwords import PasswordService
 from app.platform.company.membership_models import Membership
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.users.models import UserCredential
@@ -93,56 +94,82 @@ async def execute() -> dict[str, object]:
         or settings.identity_outbox_worker_enabled
     ):
         raise RuntimeError("external delivery or production integration is enabled")
-    email = os.environ.get("ACCEPTANCE_OWNER_EMAIL", "").strip().lower()
-    if not email:
-        raise RuntimeError("ACCEPTANCE_OWNER_EMAIL is required")
+    bootstrap_email = os.environ.get("ACCEPTANCE_OWNER_EMAIL", "").strip().lower()
+    demo_email = os.environ.get("SYNTHETIC_DEMO_OWNER_EMAIL", "").strip().lower()
+    demo_password = os.environ.get("SYNTHETIC_DEMO_OWNER_PASSWORD", "")
+    if not bootstrap_email or not demo_email or not demo_password:
+        raise RuntimeError(
+            "ACCEPTANCE_OWNER_EMAIL, SYNTHETIC_DEMO_OWNER_EMAIL, and "
+            "SYNTHETIC_DEMO_OWNER_PASSWORD are required"
+        )
 
     async with AsyncSessionFactory() as session:
-        user = await session.scalar(
+        bootstrap_user = await session.scalar(
             select(User).where(
-                User.normalized_email == email,
+                User.normalized_email == bootstrap_email,
                 User.status == "active",
                 User.archived_at.is_(None),
             )
         )
-        if user is None:
+        if bootstrap_user is None:
             raise RuntimeError("the disposable bootstrap identity was not found")
-        credential = await session.scalar(
-            select(UserCredential).where(UserCredential.user_id == user.id)
+        foreign_membership = await session.scalar(
+            select(Membership).where(
+                Membership.user_id == bootstrap_user.id,
+                Membership.status == "active",
+            )
         )
-        if credential is None:
+        if foreign_membership is None:
+            raise RuntimeError("the disposable bootstrap tenant membership was not found")
+        bootstrap_credential = await session.scalar(
+            select(UserCredential).where(UserCredential.user_id == bootstrap_user.id)
+        )
+        if bootstrap_credential is None:
             raise RuntimeError("the disposable bootstrap credential was not found")
-        identity_id = user.id
-        credential_hash = credential.password_hash
-        credential_version = credential.credential_version
+        foreign_company_id = foreign_membership.company_id
 
-    agreement = await publish_agreement(created_by_user_id=identity_id)
+    agreement = await publish_agreement(created_by_user_id=bootstrap_user.id)
     if agreement.get("status") != "published":
         raise RuntimeError("the mandatory Sales Demo agreement was not published")
 
     async with AsyncSessionFactory() as session:
-        user = await session.scalar(select(User).where(User.id == identity_id))
-        if user is None:
-            raise RuntimeError("the disposable bootstrap identity disappeared")
+        existing_demo = await session.scalar(
+            select(User).where(User.normalized_email == demo_email)
+        )
+        if existing_demo is not None:
+            raise RuntimeError("the synthetic Demo identity already exists")
+        now = datetime.now(UTC)
+        demo_user = User(
+            normalized_email=demo_email,
+            first_name="Synthetic",
+            last_name="Demo Reviewer",
+            display_name="Synthetic Demo Reviewer",
+            status="active",
+            authorization_version=1,
+            email_verified_at=now,
+        )
+        session.add(demo_user)
+        await session.flush()
+        demo_credential_hash = PasswordService(settings).hash_password(demo_password)
+        session.add(
+            UserCredential(
+                user_id=demo_user.id,
+                password_hash=demo_credential_hash,
+                password_changed_at=now,
+                failed_login_count=0,
+                credential_version=1,
+            )
+        )
+        identity_id = demo_user.id
+        demo_credential_version = 1
+        await session.flush()
         memberships = (
             await session.scalars(
                 select(Membership).where(Membership.user_id == identity_id)
             )
         ).all()
-        if not memberships:
-            raise RuntimeError("the disposable bootstrap identity has no membership")
-        if any(
-            membership.company_id == PRESERVED_DEMO_COMPANY_ID
-            and membership.status in {"invited", "active", "suspended"}
-            for membership in memberships
-        ):
-            raise RuntimeError("the preserved Demo membership already exists")
-        for membership in memberships:
-            if membership.status in {"invited", "active", "suspended"}:
-                membership.status = "archived"
-        user.authorization_version += 1
-        await session.flush()
-
+        if memberships:
+            raise RuntimeError("the synthetic Demo identity already has membership")
         context = cast(
             AuthorizationContext,
             SimpleNamespace(user=SimpleNamespace(id=identity_id)),
@@ -158,8 +185,8 @@ async def execute() -> dict[str, object]:
         )
         if (
             refreshed is None
-            or refreshed.password_hash != credential_hash
-            or refreshed.credential_version != credential_version
+            or refreshed.password_hash != demo_credential_hash
+            or refreshed.credential_version != demo_credential_version
         ):
             raise RuntimeError("Sales Demo restoration changed the credential")
         demo_agreement = await session.scalar(
@@ -177,11 +204,7 @@ async def execute() -> dict[str, object]:
             "synthetic_only": True,
             "demo_company_id": str(result.company_id),
             "foreign_company_id": str(
-                next(
-                    membership.company_id
-                    for membership in memberships
-                    if membership.company_id != result.company_id
-                )
+                foreign_company_id
             ),
             "branch_id": str(result.branch_id),
             "action": result.action,

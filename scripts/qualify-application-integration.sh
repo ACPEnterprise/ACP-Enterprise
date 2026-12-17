@@ -113,6 +113,10 @@ backup_password="$(openssl rand -hex 32)"
 owner_password="$(openssl rand -hex 32)Aa1!"
 frontend_port="${ACCEPTANCE_FRONTEND_PORT:-18181}"
 owner_email="${ACCEPTANCE_OWNER_EMAIL:-acceptance-owner@example.invalid}"
+if [[ "${SYNTHETIC_DEMO_ACCEPTANCE:-false}" == "true" ]]; then
+  synthetic_demo_email="${SYNTHETIC_DEMO_OWNER_EMAIL:-synthetic-demo-reviewer@example.invalid}"
+  synthetic_demo_password="$(openssl rand -hex 32)Aa1!"
+fi
 
 printf '%s\n' \
   "ACCEPTANCE_ADMIN_PASSWORD=$admin_password" \
@@ -122,6 +126,8 @@ printf '%s\n' \
   "ACCEPTANCE_OWNER_PASSWORD=$owner_password" \
   "ACCEPTANCE_APP_VERSION=$ACCEPTANCE_APP_VERSION" \
   "ACCEPTANCE_OWNER_EMAIL=$owner_email" \
+  "SYNTHETIC_DEMO_OWNER_EMAIL=${synthetic_demo_email:-}" \
+  "SYNTHETIC_DEMO_OWNER_PASSWORD=${synthetic_demo_password:-}" \
   "ACCEPTANCE_COMPANY_NAME=${ACCEPTANCE_COMPANY_NAME:-TwelveHats Isolated Acceptance}" \
   "ACCEPTANCE_COMPANY_CODE=${ACCEPTANCE_COMPANY_CODE:-ACCEPTANCE}" \
   "QBO_HISTORICAL_ARCHIVE_HOST=${QBO_HISTORICAL_ARCHIVE_HOST:-}" \
@@ -166,6 +172,10 @@ if [[ "${SYNTHETIC_DEMO_ACCEPTANCE:-false}" == "true" ]]; then
   fi
   export SYNTHETIC_DEMO_COMPANY_ID="$demo_company_id"
   export SYNTHETIC_DEMO_FOREIGN_COMPANY_ID="$foreign_company_id"
+  printf '%s\n' \
+    '{"email":"'"$synthetic_demo_email"'","password":"'"$synthetic_demo_password"'"}' \
+    >"$RUNTIME_CUSTODY_DIR/synthetic-demo-credentials.json"
+  chmod 600 "$RUNTIME_CUSTODY_DIR/synthetic-demo-credentials.json"
 fi
 compose up --detach --wait backend frontend
 
@@ -197,7 +207,7 @@ if [[ "${SYNTHETIC_INTELLIGENCE_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
   OM2B_SERVING_SHA="$QUALIFICATION_CANDIDATE" \
     node "$ROOT_DIR/frontend/tests/synthetic-intelligence-onboarding-browser.mjs" \
       "http://127.0.0.1:${published_frontend_port}" \
-      "$CREDENTIAL_FILE" \
+      "$RUNTIME_CUSTODY_DIR/synthetic-demo-credentials.json" \
       "$intelligence_output" \
       "$SYNTHETIC_DEMO_COMPANY_ID" \
       "$SYNTHETIC_DEMO_FOREIGN_COMPANY_ID" \
