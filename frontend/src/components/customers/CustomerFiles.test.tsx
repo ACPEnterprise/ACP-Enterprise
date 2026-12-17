@@ -155,3 +155,128 @@ it("aborts a pending batch and clears the picker when write access changes", asy
   expect(screen.queryByLabelText("Choose customer file")).toBeNull();
   await screen.findByText("yard.jpg");
 });
+
+it("stops a batch, preserves completed receipts and resumes only unconfirmed and unsent files", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue(page);
+  const files = ["first.jpg", "next.jpg", "last.jpg"].map(name => photo("abc", name));
+  const post = vi.mocked(apiClient.post)
+    .mockResolvedValueOnce({ status: 201, data: file })
+    .mockImplementationOnce(() => new Promise(() => {}))
+    .mockResolvedValue({ status: 200, data: file });
+  render(<CustomerFiles customerId="customer" canManage />);
+  await screen.findByText("yard.jpg");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files } });
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByText("Stop transfer"));
+  expect(post.mock.calls[1][2]?.signal?.aborted).toBe(true);
+  expect(await screen.findByText("Saved yard.jpg.")).toBeVisible();
+  expect(screen.getByText("Stopped before confirmation.")).toBeVisible();
+  expect(screen.getByText("Not sent.")).toBeVisible();
+  const retry = screen.getByText("Retry unverified files");
+  await waitFor(() => expect(retry).toBeEnabled());
+  fireEvent.click(retry);
+  await waitFor(() => expect(screen.queryByText("Retry unverified files")).toBeNull());
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(4));
+  expect(post.mock.calls.map(call => call[1])).toEqual([files[0], files[1], files[1], files[2]]);
+  await waitFor(() => expect(screen.getAllByText("Already saved as yard.jpg.")).toHaveLength(2));
+});
+
+it("keeps unconfirmed uploads across new selections and allows individual removal", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue(page);
+  const post = vi.mocked(apiClient.post)
+    .mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ status: 200, data: file });
+  render(<CustomerFiles customerId="customer" canManage />);
+  await screen.findByText("yard.jpg");
+  const first = photo("abc", "first.jpg");
+  const picker = screen.getByLabelText("Choose customer file");
+  fireEvent.change(picker, { target: { files: [first, photo("def", "remove.jpg")] } });
+  fireEvent.click(await screen.findByRole("button", { name: "Remove remove.jpg from retries" }));
+  fireEvent.change(picker, { target: { files: [photo("abc", "another.jpg")] } });
+  await screen.findByText("Already saved as yard.jpg.");
+  const retry = screen.getByText("Retry unverified files");
+  await waitFor(() => expect(retry).toBeEnabled());
+  fireEvent.click(retry);
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(4));
+  expect(post.mock.calls[3][1]).toBe(first);
+  expect(screen.queryByText("Retry unverified files")).toBeNull();
+});
+
+it("opens an older PDF by its duplicate receipt without losing the current file search", async () => {
+  const pdf = { ...file, id: "older", filename: "permit.pdf", media_type: "application/pdf" };
+  const empty = { data: { items: [], has_more: false } };
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce(page).mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce(empty).mockResolvedValueOnce({ data: photo("abc", "permit.pdf", "application/pdf") });
+  vi.mocked(apiClient.post).mockResolvedValueOnce({ status: 200, data: pdf });
+  render(<CustomerFiles customerId="customer" canManage />);
+  await screen.findByText("yard.jpg");
+  fireEvent.change(screen.getByLabelText("File name"), { target: { value: "other" } });
+  fireEvent.click(screen.getByText("Search files"));
+  await screen.findByText("No files match this name.");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [photo("abc", "scan.pdf", "application/pdf")] } });
+  const open = await screen.findByRole("button", { name: "Open saved file permit.pdf" });
+  await waitFor(() => expect(open).toBeEnabled());
+  expect(get.mock.calls[2][1]).toMatchObject({ params: { filename: "other", page: 1, branch_id: "branch" } });
+  fireEvent.click(open);
+  expect(await screen.findByRole("link", { name: "Download" })).toHaveAttribute("download", "permit.pdf");
+  expect(get.mock.calls[3][0]).toBe("/api/v1/customers/customer/files/older");
+  expect(screen.queryByRole("img")).toBeNull();
+  expect(screen.getByLabelText("File name")).toHaveValue("other");
+});
+
+it("isolates damaged file metadata and cancels a slow download without losing the list", async () => {
+  const get = vi.mocked(apiClient.get)
+    .mockResolvedValueOnce({ data: { items: [file, { ...file, id: "other", sha256: "" }], has_more: false } })
+    .mockImplementationOnce(() => new Promise(() => {}))
+    .mockResolvedValueOnce({ data: photo("abc") });
+  render(<CustomerFiles customerId="customer" canManage={false} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Some file details");
+  fireEvent.click(screen.getByText("View photo"));
+  fireEvent.click(screen.getByText("Stop transfer"));
+  expect(get.mock.calls[1][1]?.signal?.aborted).toBe(true);
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("View photo"));
+  expect(await screen.findByRole("img")).toHaveAttribute("alt", "yard.jpg");
+});
+
+it.each([true, false])("rechecks access after a missing file before restoring pending uploads (access=%s)", async allowed => {
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce(page).mockRejectedValueOnce({ response: { status: 404 } });
+  if (allowed) get.mockResolvedValueOnce(page);
+  else get.mockRejectedValueOnce({ response: { status: 403 } });
+  vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("offline"));
+  render(<CustomerFiles customerId="customer" canManage />);
+  await screen.findByText("yard.jpg");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [photo("def", "pending.jpg")] } });
+  await screen.findByText("Retry unverified files");
+  fireEvent.click(screen.getByText("View photo"));
+  await screen.findByText(/That file is unavailable/);
+  expect(get).toHaveBeenCalledTimes(3);
+  if (allowed) {
+    expect(await screen.findByText("Retry unverified files")).toBeEnabled();
+    expect(screen.getByText("View photo")).toBeEnabled();
+  } else {
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
+    expect(screen.queryByLabelText("Upload results")).toBeNull();
+    get.mockResolvedValueOnce(page);
+    fireEvent.click(screen.getByText("Refresh files"));
+    await screen.findByText("yard.jpg");
+    expect(screen.queryByText("Retry unverified files")).toBeNull();
+  }
+});
+
+it("distinguishes same-name versions and keeps a verified download if the browser cannot preview it", async () => {
+  const other = { ...file, id: "another", sha256: createHash("sha256").update("def").digest("hex") };
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [file, other], has_more: false } })
+    .mockResolvedValueOnce({ data: photo("def") });
+  render(<CustomerFiles customerId="customer" canManage={false} />);
+  expect(await screen.findByText(/File another/)).toBeVisible();
+  fireEvent.click(screen.getAllByText("View photo")[1]);
+  const link = await screen.findByRole("link", { name: "Download" });
+  expect(link).toHaveFocus();
+  expect(get.mock.calls[1][0]).toBe("/api/v1/customers/customer/files/another");
+  fireEvent.error(screen.getByRole("img"));
+  expect(screen.getByText(/Photo preview unavailable/)).toBeVisible();
+  expect(link).toHaveAttribute("download", "yard.jpg");
+  fireEvent.click(screen.getByText("Close"));
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
+});

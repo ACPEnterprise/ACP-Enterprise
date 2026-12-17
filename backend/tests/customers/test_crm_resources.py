@@ -337,3 +337,37 @@ async def test_receipt_history(fixture):
         )
         f.context.authorized_branch_ids.clear()
         assert (await client.get(url + "applications")).json()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_customer_file_retry_after_interruption(fixture):
+    """Resend an unacknowledged upload and verify independently stored same-name files."""
+    f = fixture
+    newer = PDF.replace(b"fixture", b"updated")
+    async with f.client as client:
+        async def send(data):
+            return await client.post(f.url, params=f.params, headers=headers(data), content=data)
+
+        first = await send(PDF)
+        second = await send(newer)
+        assert first.status_code == second.status_code == 201
+        original, replacement = first.json(), second.json()
+        assert original["filename"] == replacement["filename"]
+        assert original["id"] != replacement["id"]
+        resumed = await send(PDF)
+        assert resumed.status_code == 200 and resumed.json() == original
+        listing = await client.get(f.url, params=f.params)
+        assert {item["id"] for item in listing.json()["items"]} == {
+            original["id"], replacement["id"],
+        }
+
+        f.conn.execute(
+            update(files).where(files.c.sha256 == original["sha256"]).values(content=newer)
+        )
+        f.conn.commit()
+        assert (await send(PDF)).status_code == 409
+        assert (await client.get(f.url + "/" + original["id"], params=f.params)).status_code == 409
+        good = await client.get(f.url + "/" + replacement["id"], params=f.params)
+        assert good.content == newer
+        assert good.headers["X-Content-SHA256"] == sha256(newer).hexdigest()
+        assert (await send(newer)).json() == replacement
