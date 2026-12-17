@@ -477,7 +477,7 @@ async def employee_readiness(
         )
     except (PayrollAuthorityError, PayrollConflictError, ValueError) as error:
         raise HTTPException(
-            409, "Payroll readiness evidence is unavailable."
+            409, f"Payroll readiness evidence is unavailable: {error}"
         ) from error
     readiness = assembly.readiness.employees[0]
     return EmployeeReadinessProjection(
