@@ -446,7 +446,10 @@ try {
         const apiMemberGross = apiRegister.members.reduce((sum, member) => sum + Number(member.gross ?? 0), 0).toFixed(2);
         const apiMemberNet = apiRegister.members.reduce((sum, member) => sum + Number(member.net_pay ?? 0), 0).toFixed(2);
         const apiEmployerTaxes = apiRegister.members.reduce((sum, member) => sum + Number(member.employer_liabilities ?? 0), 0).toFixed(2);
-        if (apiMemberGross !== String(expected.gross) || apiMemberNet !== String(expected.net) || apiEmployerTaxes !== String(expected.employer_taxes)) {
+        const expectedGross = Number(expected.gross).toFixed(2);
+        const expectedNet = Number(expected.net).toFixed(2);
+        const expectedEmployerTaxes = Number(expected.employer_taxes).toFixed(2);
+        if (apiMemberGross !== expectedGross || apiMemberNet !== expectedNet || apiEmployerTaxes !== expectedEmployerTaxes) {
           throw new Error(`cycle ${expected.sequence} authenticated register totals conflict: expected gross=${expected.gross} net=${expected.net} employer=${expected.employer_taxes}; observed gross=${apiMemberGross} net=${apiMemberNet} employer=${apiEmployerTaxes}`);
         }
         const paperChecks = paperCheckResponse.body.filter((item) => expected.paper_check_ids.includes(item.id));
