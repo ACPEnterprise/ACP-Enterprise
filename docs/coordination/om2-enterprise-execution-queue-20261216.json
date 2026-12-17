@@ -1636,7 +1636,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY_BOUNDED_BROWSER",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "FAIL_INCOMPLETE_MOVEMENT_VALUATION_SLOT_RELEASED_RECEIPT_AND_CLEANUP_VERIFIED_AWAITING_EXACT_SUCCESSOR",
       "candidate": "57ce58823d500069663615751a7cc320449e941d",
       "expected_migration_head": "h6j8l0n2p4r6",
       "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_POSITIVE_BANK_MATCH_SLOT_RETURN",
@@ -1680,6 +1680,17 @@
         "rendered operator state and API readback persist across restart while foreign scope and logout are denied",
         "exact serving-SHA application, browser, qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/57ce5882-inventory",
+        "manifest_sha256": "acfef0084bfb78531d7108297a6c19fa20cca4f736cc0f8cf48fcd959007d33d",
+        "manifest_verification": "all files listed by SHA256SUMS pass and saved responses preserve the recorded failure",
+        "candidate": "57ce58823d500069663615751a7cc320449e941d",
+        "passed_scope": "240-unit issue costs 320 and ties to job and journal; remaining 60 units initially value at 80; count actor cannot self-complete; scope and changed replay are denied and exact replay preserves identity",
+        "failure": "six-unit damage and three-unit count loss omit weighted cost; valuation returns INCOMPLETE_MOVEMENT_VALUATION and null instead of 72 then 68, and restart preserves the defect",
+        "financial_boundary": "12 of inventory reduction remains outside job usage and has no journal; receipt preview is not a GL posting",
+        "cleanup": "PostgreSQL, Redis, FastAPI/SPA and browser stopped; loopback ports 56680 and 56827 absent; /tmp/acinv.7dOZpV and private credentials removed",
+        "successor_gate": "require exact successor SHA, migration head, forward-constraint scope and targeted regression before admission"
+      },
       "return_procedure": [
         "stop the campaign browser, FastAPI/SPA, Redis and PostgreSQL process",
         "remove only the fresh disposable database, socket directory and campaign-owned artifacts",
