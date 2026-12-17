@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "../../api/client";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
-import { RecoveredAttachment } from "./HcpHistoryDetails";
+import { HcpHistoryDetails, RecoveredAttachment } from "./HcpHistoryDetails";
 
 vi.mock("../../api/client", () => ({
   apiClient: { get: vi.fn() },
@@ -204,5 +204,63 @@ describe("RecoveredAttachment source evidence integrity", () => {
     } finally {
       clicked.mockRestore();
     }
+  });
+
+  it("keeps a verified download when the browser cannot render a photo", async () => {
+    const body = bytes(1, 2, 3);
+    get.mockResolvedValueOnce({ data: body } as never);
+    vi.mocked(URL.createObjectURL).mockReturnValue("blob:photo");
+    render(<RecoveredAttachment attachment={await attachment(body)} scopeIdentity="manifest:customer:job" />);
+    fireEvent.error(await screen.findByRole("img"));
+    expect(screen.getByText(/Preview unavailable/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Download fixture.jpg" })).toBeEnabled();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("finds files across owned jobs, pages held references, and focuses the exact parent", async () => {
+    const body = bytes(1, 2, 3);
+    const recovered = await attachment(body, {
+      source_id: "doc #1?%", view_url: "/api/v1/migration/source-history/attachments/doc%20%231%3F%25",
+      file_name: "Warranty.pdf", file_type: "application/pdf",
+    });
+    get.mockResolvedValue({ data: body } as never);
+    vi.mocked(URL.createObjectURL).mockReturnValue("blob:doc");
+    const history = {
+      source_customer_id: "owner", source_manifest_sha256: "pin", counts: {},
+      appointments: [], estimates: [], invoices: [], locations: [{ source_id: null, address: "Unknown Road" }],
+      jobs: [
+        { source_id: "first", number: "J-1", source_customer_id: "owner", service_date: "2026-03-01",
+          attachments: Array.from({ length: 9 }, (_, index) => ({
+            source_id: "held-" + index, file_name: "yard-" + index + ".jpg", status: "HELD", body_available: false,
+          })) },
+        { source_id: "second", number: "J-2", source_customer_id: "owner", service_date: "2025-02-01",
+          source_location_id: null, source_location: { address: "Oak Street" }, attachments: [recovered] },
+        { source_id: "other", source_customer_id: "foreign", attachments: [{ ...recovered, file_name: "private.pdf" }] },
+      ],
+    } as unknown as HcpCustomerSourceHistory;
+    render(<HcpHistoryDetails history={history} compact />);
+    fireEvent.change(screen.getByLabelText("Filter historical jobs"), { target: { value: "J-1" } });
+    fireEvent.click(screen.getByText("Browse files across jobs"));
+    const gallery = within(screen.getByRole("region", { name: "Files across historical jobs" }));
+    expect(gallery.getByText("1–8 of 10 historical files")).toBeVisible();
+    fireEvent.click(gallery.getByText("More historical files"));
+    expect(await gallery.findByText("Download Warranty.pdf")).toBeVisible();
+    expect(gallery.queryByText(/private.pdf|Unknown Road/)).toBeNull();
+    const category = gallery.getByLabelText("Historical file filter");
+    fireEvent.change(category, { target: { value: "photos" } });
+    expect(gallery.getByText("1–8 of 9 historical files")).toBeVisible();
+    fireEvent.change(category, { target: { value: "available" } });
+    expect(gallery.getByText("1–1 of 1 historical files")).toBeVisible();
+    const search = gallery.getByLabelText("Search historical files");
+    fireEvent.change(search, { target: { value: "Oak Street, 2025-02 Warranty J-2" } });
+    expect(await gallery.findByText("Download Warranty.pdf")).toBeVisible();
+    fireEvent.change(category, { target: { value: "missing" } });
+    expect(gallery.getByText("No matching historical files")).toBeVisible();
+    fireEvent.change(category, { target: { value: "documents" } });
+    fireEvent.click(gallery.getByText("View job J-2"));
+    expect(screen.queryByLabelText("Files across historical jobs")).toBeNull();
+    expect(screen.getByText("Job J-2").closest("article")).toHaveFocus();
+    expect(await screen.findByText("Download Warranty.pdf")).toBeVisible();
+    expect(get.mock.calls.every(([url]) => url === recovered.view_url)).toBe(true);
   });
 });

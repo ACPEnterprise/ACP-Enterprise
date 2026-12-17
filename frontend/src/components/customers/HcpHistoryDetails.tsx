@@ -106,6 +106,7 @@ function locationLabel(
   history: HcpCustomerSourceHistory,
   sourceLocationId: string | null,
 ) {
+  if (!sourceLocationId) return "Held relationship: source Location unavailable";
   const location = history.locations.find((item) => item.source_id === sourceLocationId);
   if (!location) return "Held relationship: source Location unavailable";
   return [location.address, location.address_line_2, location.city, location.state, location.postal_code]
@@ -326,6 +327,7 @@ export function RecoveredAttachment({
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
   const [loaded, setLoaded] = useState<{ version: string; objectUrl: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const [failedPreview, setFailedPreview] = useState<string>();
   const [failedVersion, setFailedVersion] = useState<string | null>(null);
   const version = JSON.stringify({
     scopeIdentity,
@@ -343,10 +345,10 @@ export function RecoveredAttachment({
   const expectedDigest = attachment.content_sha256;
   const expectedSize = attachment.size_bytes;
   const validEvidence = hasRecoveredMedia(attachment);
-  const mediaType = attachment.file_type?.trim().toLowerCase() ?? "";
+  const mediaType = typeof attachment.file_type === "string" ? attachment.file_type.trim().toLowerCase() : "";
   const image = ["image/jpeg", "image/png", "image/gif", "image/webp"].includes(mediaType);
   const preview = image || mediaType === "application/pdf";
-  const fileName = (attachment.file_name || attachment.source_id).split(/[\\/]/).pop()?.trim() || "attachment";
+  const fileName = (typeof attachment.file_name === "string" && attachment.file_name || attachment.source_id).split(/[\\/]/).pop()?.trim() || "attachment";
   const objectUrl = validEvidence && loaded?.version === version ? loaded.objectUrl : null;
   const error = !validEvidence || failedVersion === version;
 
@@ -424,8 +426,8 @@ export function RecoveredAttachment({
     <div ref={host} className="min-w-0 rounded-lg border border-stroke bg-surface-subtle p-2">
       {objectUrl ? (
         <>
-          {preview && <a className="block text-action-primary underline" href={objectUrl} target="_blank" rel="noreferrer">
-            {image ? <img className="aspect-[4/3] w-full rounded-md object-cover" src={objectUrl} alt={fileName} /> : <span className="block p-2">Open {fileName}</span>}
+          {image && failedPreview === objectUrl ? <p role="status">Preview unavailable. Download the verified photo below.</p> : preview && <a className="block text-action-primary underline" href={objectUrl} target="_blank" rel="noreferrer">
+            {image ? <img onError={() => setFailedPreview(objectUrl)} className="aspect-[4/3] w-full rounded-md object-cover" src={objectUrl} alt={fileName} /> : <span className="block p-2">Open {fileName}</span>}
           </a>}
           <button type="button" onClick={download} className="mt-1 min-h-11 w-full truncate text-left text-sm text-action-primary underline">
             Download {fileName}
@@ -454,6 +456,85 @@ const filesPerPage = 8;
 
 function fileText(file: JobFile) {
   return [file?.file_name, file?.source_id, file?.file_type].join(" ").toLowerCase();
+}
+
+function HistoricalFile({ file, scope }: { file: JobFile; scope: string }) {
+  if (!file?.source_id) return <p>File reference unavailable for this job.</p>;
+  if (file.body_available && file.view_url) {
+    return <RecoveredAttachment attachment={file} scopeIdentity={scope} />;
+  }
+  return <div className="min-w-0 rounded-lg border border-stroke bg-surface-subtle p-2">
+    <span className="block break-all text-sm">{file.file_name ?? file.source_id} · {file.status ?? "Unavailable"}</span>
+    {file.conflict_reason && <span className="text-xs text-content-muted"> · {file.conflict_reason}</span>}
+  </div>;
+}
+
+type HistoryJob = HcpCustomerSourceHistory["jobs"][number];
+
+function CustomerJobFiles({ jobs, history, showJob }: {
+  jobs: HistoryJob[];
+  history: HcpCustomerSourceHistory;
+  showJob: (id: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const [kind, setKind] = useState("all");
+  const [page, setPage] = useState(0);
+  const words = query.trim().toLowerCase().split(/[,\s]+/).filter(Boolean);
+  const matches = jobs.flatMap(job => {
+    if (!job.attachments?.length) return [];
+    const location = sourceLocationLabel(history, job.source_location_id, job.source_location);
+    const date = jobDate(job);
+    return job.attachments.flatMap((file, index) => {
+      const text = [job.source_id, job.number, location, date, fileText(file)].join(" ").toLowerCase();
+      if (!words.every(word => text.includes(word))) return [];
+      const media = typeof file?.file_type === "string" ? file.file_type.trim().toLowerCase() : "";
+      const photo = media.startsWith("image/") || ((!media || media === "application/octet-stream")
+        && /\.(jpe?g|png|gif|webp|heic|tiff?)$/i.test(file?.file_name ?? ""));
+      if ((kind === "photos" && !photo) || (kind === "documents" && photo)) return [];
+      const available = !!file && hasRecoveredMedia(file);
+      if ((kind === "available" && !available) || (kind === "missing" && available)) return [];
+      return [{ file, index, job, location, date }];
+    });
+  });
+  const last = Math.max(0, Math.ceil(matches.length / filesPerPage) - 1);
+  const current = Math.min(page, last);
+  const start = current * filesPerPage;
+  return <section className="mt-3 space-y-3" aria-label="Files across historical jobs">
+    <div className="flex flex-wrap items-center gap-2">
+      <Input type="search" aria-label="Search historical files" placeholder="File, job number, address, date or source ID"
+        value={query} onChange={event => { setQuery(event.target.value); setPage(0); }} />
+      <select aria-label="Historical file filter" className="min-h-11 rounded-lg border border-stroke bg-surface px-3"
+        value={kind} onChange={event => { setKind(event.target.value); setPage(0); }}>
+        <option value="all">All files</option>
+        <option value="photos">Photos</option>
+        <option value="documents">Documents and other files</option>
+        <option value="available">Available for verification</option>
+        <option value="missing">Unavailable or held</option>
+      </select>
+      {(query || kind !== "all") && <Button type="button" variant="ghost"
+        onClick={() => { setQuery(""); setKind("all"); setPage(0); }}>Clear file filters</Button>}
+    </div>
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <span role="status">{matches.length
+        ? `${start + 1}–${Math.min(start + filesPerPage, matches.length)} of ${matches.length} historical files`
+        : "No matching historical files"}</span>
+      {last > 0 && <>
+        <Button type="button" variant="outline" disabled={!current} onClick={() => setPage(current - 1)}>Previous historical files</Button>
+        <Button type="button" variant="outline" disabled={current === last} onClick={() => setPage(current + 1)}>More historical files</Button>
+      </>}
+    </div>
+    <div className="grid gap-3 sm:grid-cols-2">
+      {matches.slice(start, start + filesPerPage).map(({ file, index, job, location, date }) => {
+        const scope = JSON.stringify([history.source_manifest_sha256, history.source_customer_id, job.source_id]);
+        return <div key={JSON.stringify([scope, file?.source_id, index])} className="min-w-0 space-y-1">
+          <button type="button" className="min-h-11 text-sm font-medium text-action-primary underline"
+            onClick={() => showJob(job.source_id)}>View job {job.number || job.source_id}</button>
+          <p className="break-words text-sm text-content-muted">{dateValue(date)} · {location}</p>
+          <HistoricalFile file={file} scope={scope} />
+        </div>;
+      })}
+    </div>
+  </section>;
 }
 
 function ImportedJobFiles({ files, scope, jobLabel, terms }: {
@@ -494,14 +575,7 @@ function ImportedJobFiles({ files, scope, jobLabel, terms }: {
     <div className="mt-2 grid gap-3 sm:grid-cols-2">
       {matches.slice(start, start + filesPerPage).map(({ file, index }) => {
         const key = JSON.stringify([file?.source_id, index]);
-        if (!file?.source_id) return <p key={key}>File reference unavailable for this job.</p>;
-        if (file.body_available && file.view_url) {
-          return <RecoveredAttachment attachment={file} scopeIdentity={scope} key={key} />;
-        }
-        return <div className="min-w-0 rounded-lg border border-stroke bg-surface-subtle p-2" key={key}>
-          <span className="block break-all text-sm">{file.file_name ?? file.source_id} · {file.status ?? "Unavailable"}</span>
-          {file.conflict_reason && <span className="text-xs text-content-muted"> · {file.conflict_reason}</span>}
-        </div>;
+        return <HistoricalFile file={file} scope={scope} key={key} />;
       })}
     </div>
   </>;
@@ -569,14 +643,17 @@ export function HcpHistoryDetails({
   readonly refreshing?: boolean;
 }) {
   const [filter, setFilter] = useState("");
+  const [browseFiles, setBrowseFiles] = useState(false);
+  const focusJob = useRef<string | null>(null);
   const belongsToCustomer = (row: { source_customer_id: string }) =>
     Boolean(history.source_customer_id) && row.source_customer_id === history.source_customer_id;
   const jobs = history.jobs.filter(belongsToCustomer).sort((left, right) =>
     jobDate(right).localeCompare(jobDate(left)),
   );
   const heldAttempts = history.held_appointment_attempts?.filter(belongsToCustomer);
+  const hasFiles = jobs.some(job => job.attachments?.length);
   const filesUnavailable = history.attachment_index_unavailable || jobs.some(job =>
-    job.attachments?.some(file => !file?.source_id || file.status === "UNRESOLVED" && !file.body_available),
+    job.attachments?.some(file => !file?.source_id || !hasRecoveredMedia(file)),
   );
   const priorJobs = (history.earlier_job_versions ?? []).filter(belongsToCustomer);
   const priorAppointments = (history.earlier_appointment_versions ?? []).filter(belongsToCustomer);
@@ -631,10 +708,22 @@ export function HcpHistoryDetails({
         <Badge variant="information">SOURCE BACKED</Badge>
       </div>
 
+      {hasFiles && <Button type="button" variant="outline" aria-expanded={browseFiles}
+        onClick={() => setBrowseFiles(!browseFiles)}>
+        {browseFiles ? "Show files with each job" : "Browse files across jobs"}
+      </Button>}
+      {browseFiles && hasFiles && <CustomerJobFiles jobs={jobs} history={history}
+        key={JSON.stringify([history.source_customer_id, history.source_manifest_sha256])}
+        showJob={id => {
+          focusJob.current = id;
+          if (!matchingJobs.some(job => job.source_id === id)) setFilter("");
+          setBrowseFiles(false);
+        }} />}
+
       {filesUnavailable && (
         <Alert variant="warning" title="Some imported files are unavailable" action={retryFiles && (
           <Button type="button" disabled={refreshing} onClick={retryFiles}>
-            {refreshing ? "Checking imported files…" : "Retry imported files"}
+            {refreshing ? "Checking historical files…" : history.attachment_index_unavailable ? "Retry imported files" : "Recheck file availability"}
           </Button>
         )}>
           {history.attachment_index_unavailable
@@ -851,7 +940,12 @@ export function HcpHistoryDetails({
           ].filter((item): item is [string, string] => typeof item[1] === "string" && item[1].length > 0);
           const estimateRelationshipHeld = estimateLinks.heldJobs.has(job.source_id);
           return (
-            <article className="rounded-xl border-2 border-[#c01529] bg-surface p-4" key={job.source_id}>
+            <article tabIndex={-1} ref={node => {
+              if (node && focusJob.current === job.source_id) {
+                focusJob.current = null;
+                node.focus();
+              }
+            }} className="rounded-xl border-2 border-[#c01529] bg-surface p-4" key={job.source_id}>
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <p className="text-xs font-semibold uppercase tracking-wide text-action-primary">{dateValue(jobDate(job))}</p>
@@ -910,12 +1004,12 @@ export function HcpHistoryDetails({
                   <summary className="cursor-pointer font-medium">Notes</summary>
                   {notes.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{notes.map((note, index) => <li key={note.source_id ?? `note-${index}`}>{note.content ?? "Note content unavailable in source evidence"}</li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No notes are present in source evidence.</p>}
                 </details>
-                <details open className="rounded-lg border border-stroke p-3">
+                {(!browseFiles || !hasFiles) && <details open className="rounded-lg border border-stroke p-3">
                   <summary className="cursor-pointer font-medium">Photographs and documents</summary>
                   {attachments.length > 0 ? <ImportedJobFiles files={attachments} terms={terms}
                     jobLabel={job.number || job.source_id}
                     scope={JSON.stringify([history.source_manifest_sha256, history.source_customer_id, job.source_id])} /> : <p className="mt-1 text-sm text-content-muted">{history.attachment_index_unavailable ? "Imported file list unavailable for this job." : "No photographs or documents are present in source evidence."}</p>}
-                </details>
+                </details>}
               </div>
             </article>
           );

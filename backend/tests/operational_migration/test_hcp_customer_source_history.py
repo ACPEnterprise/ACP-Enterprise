@@ -2518,3 +2518,91 @@ def test_differing_embedded_snapshots_do_not_choose_a_customer_by_file_order(tmp
     assert result["held_customer_count"] == 1
     assert "customer-other" not in json.dumps(result)
     assert search_customer_source_history(root, query="Richard")["match_count"] == 1
+
+
+def test_invalid_media_parent_does_not_hide_verified_siblings(tmp_path: Path) -> None:
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    _bind_company(root)
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    body = b"verified"
+    (custody / "body.bin").write_bytes(body)
+    record = {
+        "job_id": "job-1", "artifact": "body.bin", "customer_id": "customer-1",
+        "status": "RECOVERED", "size_bytes": len(body),
+        "content_sha256": hashlib.sha256(body).hexdigest(),
+    }
+    manifest = _sealed_custody_manifest([
+        {**record, "source_id": "broken", "job_id": ["job-1"]},
+        {**record, "source_id": "unsafe/path"},
+        {**record, "source_id": "doc #1?%", "file_name": {"bad": True}, "file_type": [1]},
+    ], company_id="company-1", conflicts=[{"attachment_id": "held", "job_id": {}}])
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+    history = project_customer_source_history(
+        root, source_customer_id="customer-1", attachment_root=custody,
+        expected_company_id="company-1", allow_unavailable_media=True,
+    )
+    assert not history.get("attachment_index_unavailable")
+    files = {row["source_id"]: row for row in history["jobs"][0]["attachments"]}
+    assert set(files) == {"unsafe/path", "doc #1?%"}
+    assert not files["unsafe/path"]["body_available"]
+    good = files["doc #1?%"]
+    assert good["view_url"].endswith("/doc%20%231%3F%25")
+    assert good["file_name"] is None and good["file_type"] is None
+    for identity in ("unsafe/path", "broken", "held", "doc #1?%"):
+        result = verified_source_attachment(
+            root, custody, attachment_id=identity, expected_company_id="company-1",
+        )
+        if identity == "doc #1?%":
+            assert result is not None and result[1].read_bytes() == body
+        else:
+            assert result is None
+
+
+def test_private_attachment_conflicts_verify_pins_and_omit_identifiers(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from hcp_crm_exceptions import attachment_conflicts
+
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    _bind_company(root)
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    body = b"private attachment"
+    (custody / "private.bin").write_bytes(body)
+    record = {
+        "job_id": "job-1", "artifact": "private.bin", "customer_id": "customer-1",
+        "status": "RECOVERED", "size_bytes": len(body), "file_name": "private.pdf",
+        "content_sha256": hashlib.sha256(body).hexdigest(),
+    }
+    manifest = _sealed_custody_manifest([
+        {**record, "source_id": "private-good"},
+        {**record, "source_id": "private-broken", "job_id": {}},
+        {**record, "source_id": "private-missing", "artifact": "missing.bin"},
+        {**record, "source_id": "private-held", "status": "UNAVAILABLE", "unavailable_reason": "private"},
+        {**record, "source_id": "private-wrong", "customer_id": "other"},
+        {**record, "source_id": None},
+    ], company_id="company-1")
+    path = custody / "attachment-custody-manifest.json"
+    path.write_text(json.dumps(manifest))
+    pin = hashlib.sha256(path.read_bytes()).hexdigest()
+    packet = attachment_conflicts(root, "company-1", custody, pin)
+    assert packet == attachment_conflicts(root, "company-1", custody, pin)
+    assert packet["counts"] == {
+        "ATTACHMENT_SOURCE_RELATIONSHIP_UNAVAILABLE": 1, "ATTACHMENT_BODY_UNVERIFIED": 1,
+        "ATTACHMENT_HELD": 1, "ATTACHMENT_CUSTOMER_MISMATCH": 1, "ATTACHMENT_ID_MISSING": 1,
+    }
+    assert all(
+        row["authority"] == "REVIEW_ONLY" and not row["blocks_ordinary_crm"]
+        for row in packet["cases"]
+    )
+    assert "private" not in json.dumps(packet)
+    assert hashlib.sha256(b"private-good").hexdigest() not in json.dumps(packet)
+    with pytest.raises(HcpCustomerSourceHistoryError, match="attachment_generation_mismatch"):
+        attachment_conflicts(root, "company-1", custody, "a" * 64)
+    with pytest.raises(HcpCustomerSourceHistoryError, match="company_mismatch"):
+        attachment_conflicts(root, "company-2", custody, pin)
+    path.unlink()
+    with pytest.raises(HcpCustomerSourceHistoryError, match="attachment_custody_manifest_missing"):
+        attachment_conflicts(root, "company-1", custody, pin)

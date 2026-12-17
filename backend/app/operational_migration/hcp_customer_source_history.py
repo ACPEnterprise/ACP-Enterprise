@@ -10,6 +10,7 @@ from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Final
+from urllib.parse import quote
 
 CONTRACT: Final = "hcp-customer-source-history/v3"
 EARLIER_CUSTOMER_SNAPSHOT_CONTRACT: Final = "hcp-earlier-customer-snapshot-index/v1"
@@ -2050,6 +2051,12 @@ def _validate_custody_manifest(value: Mapping[str, Any]) -> None:
         raise HcpCustomerSourceHistoryError("attachment_custody_manifest_count_mismatch")
 
 
+def _attachment_label(value: object) -> str | None:
+    if isinstance(value, str) and value.strip() and value.isprintable():
+        return value
+    return None
+
+
 def _validated_attachment_index(
     root: Path,
     attachment_root: Path | None,
@@ -2059,6 +2066,8 @@ def _validated_attachment_index(
     requested_jobs: set[str] | None = None,
     requested_id: str | None = None,
     allow_unreadable_files: bool = False,
+    review: dict[str, str] | None = None,
+    custody_pin: str | None = None,
     expected_company_id: str | None = None,
 ) -> tuple[
     dict[str, tuple[dict[str, Any], ...]],
@@ -2089,6 +2098,8 @@ def _validated_attachment_index(
         if is_custody_manifest:
             from app.core.config import settings
 
+            if custody_pin is not None and hashlib.sha256(manifest_bytes).hexdigest() != custody_pin:
+                raise HcpCustomerSourceHistoryError("attachment_generation_mismatch")
             pin = settings.hcp_historical_attachment_manifest_sha256
             if pin and hashlib.sha256(manifest_bytes).hexdigest() != pin:
                 raise HcpCustomerSourceHistoryError("attachment_generation_mismatch")
@@ -2113,6 +2124,8 @@ def _validated_attachment_index(
         manifests.append(value)
         if is_custody_manifest:
             custody_manifest_indexes.add(len(manifests) - 1)
+    if custody_pin is not None and not custody_manifest_indexes:
+        raise HcpCustomerSourceHistoryError("attachment_custody_manifest_missing")
     if not manifests:
         return {}, {}
 
@@ -2127,6 +2140,8 @@ def _validated_attachment_index(
             conflicts[str(conflict["attachment_id"])] = dict(conflict)
         for item in manifest.get("attachments", []):
             if not isinstance(item, Mapping) or not item.get("source_id"):
+                if review is not None and isinstance(item, Mapping):
+                    review[_row_digest(item)] = "ATTACHMENT_ID_MISSING"
                 continue
             source_id = str(item["source_id"])
             row_company_id = item.get("company_id")
@@ -2212,20 +2227,30 @@ def _validated_attachment_index(
             }
         declared_customer_id = item.get("customer_id")
         if (
-            declared_customer_id is not None
-            and str(declared_customer_id) != str(source_customer_id)
+            isinstance(source_customer_id, str)
+            and declared_customer_id is not None
+            and declared_customer_id != source_customer_id
         ):
             conflicts[source_id] = {
                 "attachment_id": source_id,
                 "job_id": job_id,
                 "reason": "attachment_customer_mismatch",
             }
+        if (
+            source_id in (".", "..") or not _attachment_label(source_id)
+            or "/" in source_id or chr(92) in source_id
+            or any(not isinstance(row["source_id"], str) for row in rows)
+        ):
+            conflicts[source_id] = {
+                "attachment_id": source_id, "job_id": job_id,
+                "reason": "attachment_identity_invalid",
+            }
         conflict = conflicts.get(source_id)
         # Reconcile all declarations before narrowing live body access. A
         # conflicting parent outside the requested scope must still hold the ID.
         if requested_id is not None and source_id != requested_id:
             continue
-        if requested_jobs is not None and job_id not in requested_jobs:
+        if requested_jobs is not None and (not isinstance(job_id, str) or job_id not in requested_jobs):
             continue
         custody_candidates = custody_rows.get(source_id, [])
         custody_item = custody_candidates[0] if len(custody_candidates) == 1 else None
@@ -2239,10 +2264,24 @@ def _validated_attachment_index(
                 # One unreadable body must not suppress independently verified files.
                 conflict = {"reason": "attachment_custody_unavailable"}
         body_available = body is not None
+        if review is not None and not body_available:
+            # Never copy an arbitrary provider reason, path or filename to Intelligence.
+            code = "ATTACHMENT_BODY_UNVERIFIED"
+            if conflict is not None:
+                reason = conflict.get("reason")
+                code = "ATTACHMENT_HELD"
+                if reason in (
+                    "attachment_identity_invalid", "attachment_source_relationship_unavailable",
+                    "attachment_customer_mismatch", "duplicate_attachment_identity",
+                    "attachment_company_mismatch", "conflicting_attachment_declaration",
+                    "attachment_digest_invalid", "attachment_custody_unavailable",
+                ):
+                    code = str(reason).upper()
+            review[hashlib.sha256(source_id.encode()).hexdigest()] = code
         row = {
             "source_id": source_id,
-            "file_name": item.get("file_name"),
-            "file_type": item.get("file_type"),
+            "file_name": _attachment_label(item.get("file_name")),
+            "file_type": _attachment_label(item.get("file_type")),
             "size_bytes": item.get("size_bytes"),
             "content_sha256": item.get("content_sha256"),
             "status": (
@@ -2251,9 +2290,9 @@ def _validated_attachment_index(
                 else item.get("status")
             ),
             "body_available": body_available,
-            "conflict_reason": conflict.get("reason") if conflict else None,
+            "conflict_reason": _attachment_label(conflict.get("reason")) if conflict else None,
             "view_url": (
-                f"/api/v1/migration/source-history/attachments/{source_id}"
+                f"/api/v1/migration/source-history/attachments/{quote(source_id, safe='')}"
                 if body_available
                 else None
             ),
@@ -2264,9 +2303,13 @@ def _validated_attachment_index(
             by_id[source_id] = (row, body)
     for conflict in conflicts.values():
         source_id = str(conflict["attachment_id"])
+        if review is not None:
+            review.setdefault(hashlib.sha256(source_id.encode()).hexdigest(), "ATTACHMENT_HELD")
         if requested_id is not None and source_id != requested_id:
             continue
-        if requested_jobs is not None and conflict.get("job_id") not in requested_jobs:
+        if requested_jobs is not None and (
+            not isinstance(conflict.get("job_id"), str) or conflict["job_id"] not in requested_jobs
+        ):
             continue
         if any(
             row.get("source_id") == source_id
@@ -2285,7 +2328,7 @@ def _validated_attachment_index(
                     "content_sha256": None,
                     "status": "UNRESOLVED",
                     "body_available": False,
-                    "conflict_reason": conflict.get("reason"),
+                    "conflict_reason": _attachment_label(conflict.get("reason")),
                     "view_url": None,
                 }
             )
@@ -2301,7 +2344,7 @@ def verified_attachment_path(
     artifact = item.get("artifact")
     digest = item.get("content_sha256")
     size = item.get("size_bytes")
-    if not isinstance(artifact, str) or not artifact:
+    if not isinstance(artifact, str) or not artifact or "\x00" in artifact:
         return None
     if not _valid_attachment_digest(digest):
         return None
@@ -2889,6 +2932,29 @@ def customer_conflict_evidence(root: Path, *, expected_company_id: str) -> tuple
         identity: tuple(dict(row) for row in rows)
         for identity, rows in indexes["customer_conflicts"].items()
     }
+
+
+def attachment_conflict_evidence(
+    root: Path, custody: Path, *, expected_company_id: str, custody_pin: str,
+) -> tuple[str, dict[str, str]]:
+    """Offline only. Verify every body against its sealed parent and custody manifest."""
+    if not expected_company_id or not _valid_attachment_digest(custody_pin):
+        raise HcpCustomerSourceHistoryError("attachment_review_scope_missing")
+    source_pin, indexes = _directory_indexes(root, expected_company_id)
+    raw, manifest = read_history_manifest(root)
+    if hashlib.sha256(raw).hexdigest() != source_pin:
+        raise HcpCustomerSourceHistoryError("source_generation_mismatch")
+    review: dict[str, str] = {}
+    _validated_attachment_index(
+        root, custody,
+        {
+            key: rows[0] for key, rows in indexes["jobs_by_id"].items()
+            if rows and (rows[0].get("customer") or {}).get("id") in indexes["customers"]
+        },
+        source_manifest=manifest, expected_company_id=expected_company_id,
+        allow_unreadable_files=True, review=review, custody_pin=custody_pin,
+    )
+    return source_pin, review
 
 
 def search_customer_source_history(

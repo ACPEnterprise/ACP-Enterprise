@@ -274,6 +274,37 @@ def directory_conflicts(root, company_id):
     }
 
 
+def attachment_conflicts(root, company_id, custody, custody_pin):
+    """Use PYTHONPATH=backend and a separately pinned custody manifest."""
+    from app.operational_migration.hcp_customer_source_history import (
+        attachment_conflict_evidence,
+    )
+
+    pin, conflicts = attachment_conflict_evidence(
+        root, custody, expected_company_id=company_id, custody_pin=custody_pin,
+    )
+    queue = Exceptions()
+    for identity, reason in conflicts.items():
+        queue.add(reason, [{
+            "source_domain": "housecall_pro",
+            "record_type": "attachments",
+            "record_id": identity,
+            "acquisition_sha256": pin,
+            "artifact_sha256": custody_pin,
+        }])
+    cases = sorted(queue.rows.values(), key=lambda row: row["case_id"])
+    return {
+        "contract": "twelvehats.crm.attachment-conflicts/v1",
+        "source_manifest_sha256": pin,
+        "custody_manifest_sha256": custody_pin,
+        "recipients": ["Beacon", "Luminary", "LIA"],
+        "scope": {"company_id": company_id},
+        "mutation_authority": "none",
+        "counts": dict(Counter(row["reason"] for row in cases)),
+        "cases": cases,
+    }
+
+
 def publish(packet, output):
     output = output.absolute()
     source.require(
@@ -297,20 +328,32 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--earlier", type=Path)
     mode.add_argument("--directory-company-id", help="Only export sealed directory identity conflicts")
+    mode.add_argument("--attachment-company-id", help="Verify custody and export held file references")
+    parser.add_argument("--custody", type=Path)
+    parser.add_argument("--custody-sha256")
     for arg in ("current", "output"):
         parser.add_argument("--" + arg, type=Path, required=True)
     args = parser.parse_args()
-    for folder in (args.current, args.earlier, Path(__file__).resolve().parents[1]):
+    if args.attachment_company_id is not None:
+        if not args.custody or not args.custody_sha256:
+            parser.error("Attachment reconciliation requires --custody and --custody-sha256")
+    elif args.custody or args.custody_sha256:
+        parser.error("Custody options require --attachment-company-id")
+    for folder in (args.current, args.earlier, args.custody, Path(__file__).resolve().parents[1]):
         if folder is None:
             continue
         source.require(
             not args.output.resolve().is_relative_to(folder.resolve()),
             "output overlaps input",
         )
-    packet = (
-        build(args.earlier, args.current) if args.earlier is not None
-        else directory_conflicts(args.current, args.directory_company_id)
-    )
+    if args.earlier is not None:
+        packet = build(args.earlier, args.current)
+    elif args.attachment_company_id is not None:
+        packet = attachment_conflicts(
+            args.current, args.attachment_company_id, args.custody, args.custody_sha256,
+        )
+    else:
+        packet = directory_conflicts(args.current, args.directory_company_id)
     print(
         source.encode(
             {"sha256": publish(packet, args.output), "counts": packet["counts"]}
