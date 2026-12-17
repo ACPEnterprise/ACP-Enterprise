@@ -56,6 +56,7 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
   const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
   const [input, setInput] = useState("");
   const [filename, setFilename] = useState("");
+  const [category, setCategory] = useState("");
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<Page>();
@@ -78,11 +79,15 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void apiClient.get<Page>(url, { params: { branch_id: branch, page, filename: filename || undefined }, signal }).then(({ data }) => {
+    void apiClient.get<Page>(url, { params: { branch_id: branch, page, filename: filename || undefined, category: category || undefined }, signal }).then(({ data }) => {
       if (signal.aborted) return;
       if (!Array.isArray(data?.items) || typeof data.has_more !== "boolean" || !data.items.every(file => file?.customer_id === customerId && file.branch_id === branch)) {
         setUploads([]);
         throw new Error();
+      }
+      if (category && data.items.some(file => validFile(file) &&
+        (category === "documents") !== (file.media_type === "application/pdf"))) {
+        throw new Error("File category unavailable");
       }
       setResult(data);
     }).catch(error => {
@@ -91,7 +96,7 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
       setFailed(true);
     });
     return () => controller.abort();
-  }, [url, customerId, branch, page, filename, revision]);
+  }, [url, customerId, branch, page, filename, category, revision]);
 
   function loadFiles(nextPage = page, nextFilename = filename, notice = "") {
     setPage(nextPage);
@@ -220,7 +225,9 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
         return;
       }
       if (signal.aborted) return;
-      const type = /^image\/(jpeg|png|webp)$/.test(file.media_type) ? file.media_type : "application/octet-stream";
+      // The server checks the stored format on every download. Use the
+      // allowlisted metadata only after verifying the complete byte stream.
+      const type = file.media_type;
       setPreviewFailed(false);
       setOpen({ file, url: URL.createObjectURL(new Blob([data], { type })) });
     }, { downloadId: file.id });
@@ -247,9 +254,19 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
       }}>
         <Input aria-label="File name" placeholder="Search by file name" maxLength={180}
           value={input} onChange={event => setInput(event.target.value)} />
+        <select aria-label="File type" className="rounded-lg border border-stroke bg-surface px-3"
+          disabled={busy} value={category} onChange={event => {
+            setCategory(event.target.value);
+            loadFiles(1, input.trim());
+          }}>
+          <option value="">All file types</option>
+          <option value="photos">Photos</option>
+          <option value="documents">PDF documents</option>
+        </select>
         <Button type="submit" variant="outline" disabled={busy}>Search files</Button>
-        {filename && <Button type="button" variant="ghost" disabled={busy} onClick={() => {
+        {(filename || category) && <Button type="button" variant="ghost" disabled={busy} onClick={() => {
           setInput("");
+          setCategory("");
           loadFiles(1, "");
         }}>Clear file search</Button>}
       </form>
@@ -259,6 +276,9 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
         <div className="flex flex-wrap items-center gap-3">
           <strong className="break-all">{open.file.filename}</strong>
           <span className="text-sm text-content-muted">{fileDetails(open.file)}</span>
+          {!previewFailed && <a className="text-action-primary underline" href={open.url} target="_blank" rel="noopener noreferrer">
+            {open.file.media_type === "application/pdf" ? "Open PDF in new tab" : "Open full photo in new tab"}
+          </a>}
           <a ref={download} className="text-action-primary underline" href={open.url} download={open.file.filename}>Download</a>
           <Button type="button" variant="ghost" onClick={() => setOpen(undefined)}>Close</Button>
         </div>
@@ -284,14 +304,14 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
       </section>}
       {failed ? <p role="alert">Could not load customer files. Refresh files to try again.</p> : !result ? <p>Loading files…</p> :
         <>
-          {!result.items.length && <p className="mt-3">{page > 1 ? "No more files." : filename ? "No files match this name." : "No files saved here yet."}</p>}
+          {!result.items.length && <p className="mt-3">{page > 1 ? "No more files." : category ? "No files match these filters." : filename ? "No files match this name." : "No files saved here yet."}</p>}
           {result.items.some(file => !validFile(file)) && <p role="alert">Some file details could not be verified. Refresh files to try again.</p>}
           {result.items.filter(validFile).map(file => <div key={file.id} className="mt-3 border-t border-stroke pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0"><p className="break-all font-medium">{file.filename}</p>
                 <p className="text-sm text-content-muted">{fileDetails(file)}</p></div>
               <Button type="button" variant="outline" disabled={busy} onClick={() => view(file)}>
-                {file.media_type === "application/pdf" ? "Prepare download" : "View photo"}
+                {file.media_type === "application/pdf" ? "View PDF" : "View photo"}
               </Button>
             </div>
           </div>)}

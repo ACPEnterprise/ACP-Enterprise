@@ -1,3 +1,4 @@
+import { WorkCustomerFiles } from "../components/customers/WorkCustomerFiles";
 import { useCustomerRosterState } from "../hooks/useCustomerRosterState";
 import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
@@ -249,6 +250,9 @@ export function AppointmentDetailRoute() {
           )}
         </Card>
       </div>
+      {canReadCustomers && appointment.id === appointmentId && (!customer || customer.id === appointment.customer_id) && (
+        <WorkCustomerFiles work={appointment} />
+      )}
       {canCancel && (
         <Card className="p-ui-4 sm:p-ui-6">
           <h3 className="font-semibold">Cancel appointment</h3>

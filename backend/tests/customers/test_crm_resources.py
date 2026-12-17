@@ -203,6 +203,17 @@ async def test_photo_and_pagination(fixture):
         # Filter the whole collection, including files beyond the first page.
         match = await client.get(f.url, params={**f.params, "filename": " CAFé.PNG "})
         assert match.json() == last
+        photos = await client.get(f.url, params={**f.params, "category": "photos"})
+        assert photos.json() == last
+        documents = await client.get(f.url, params={**f.params, "category": "documents"})
+        assert len(documents.json()["items"]) == 20
+        assert not documents.json()["has_more"]
+        combined = await client.get(
+            f.url, params={**f.params, "category": "documents", "filename": "caf"}
+        )
+        assert combined.json() == {"items": [], "has_more": False}
+        invalid = await client.get(f.url, params={**f.params, "category": "unknown"})
+        assert invalid.status_code == 422
         for value in ("%", "_", "absent"):
             empty = await client.get(f.url, params={**f.params, "filename": value})
             assert empty.json() == {"items": [], "has_more": False}

@@ -1,5 +1,6 @@
+import { apiClient } from "../api/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,13 +9,13 @@ import type { JobDetail } from "../types/jobs";
 import { JobDetailRoute } from "./JobDetailRoute";
 
 let permissions = new Set(["COMPANY_JOB_READ", "COMPANY_JOB_EXECUTE"]);
-vi.mock("../auth", () => ({ useAuth: () => ({ activeCompany: { branches: [{ id: "branch-1", name: "Main Branch", code: "MAIN" }] } }), useHasPermission: (code: string) => permissions.has(code) }));
+vi.mock("../auth", () => ({ useAuth: () => ({ activeCompany: { id: "company", branches: [{ id: "branch-1", name: "Main Branch", code: "MAIN" }] } }), useHasPermission: (code: string) => permissions.has(code) }));
 vi.mock("../hooks/useJobs");
 vi.mock("../components/jobs/LifecycleActionButtons", () => ({ LifecycleActionButtons: () => <div>Lifecycle controls</div> }));
 vi.mock("../components/jobs/JobCompletionStatus", () => ({ JobCompletionStatus: () => <div>Completion status</div> }));
 vi.mock("../components/jobs/ScheduleJobPanel", () => ({ ScheduleJobPanel: () => <div>Schedule Job panel</div> }));
 
-const job = { id: "job-1", job_number: "JOB-000001", branch_id: "branch-1", status: "ready", priority: "high", concurrency_version: 2, job_type_code: "repair", customer_reported_problem: "No heat", internal_description: "Inspect furnace", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", activated_at: "2026-01-02T00:00:00Z", started_at: null, paused_at: null, pause_reason_code: null, completed_at: null, completed_by_user_id: null, cancelled_at: null, cancelled_by_user_id: null, cancellation_reason_code: null, customer: { id: "customer-1", customer_number: "CUS-1", display_name: "Taylor Home" }, service_location: { id: "location-1", nickname: "Home", address_line_1: "10 Main", address_line_2: null, city: "Albany", state: "NY", postal_code: "12207", country: "US" }, appointments: [] } as unknown as JobDetail;
+const job = { company_id: "company", customer_id: "customer-1", id: "job-1", job_number: "JOB-000001", branch_id: "branch-1", status: "ready", priority: "high", concurrency_version: 2, job_type_code: "repair", customer_reported_problem: "No heat", internal_description: "Inspect furnace", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", activated_at: "2026-01-02T00:00:00Z", started_at: null, paused_at: null, pause_reason_code: null, completed_at: null, completed_by_user_id: null, cancelled_at: null, cancelled_by_user_id: null, cancellation_reason_code: null, customer: { id: "customer-1", customer_number: "CUS-1", display_name: "Taylor Home" }, service_location: { id: "location-1", nickname: "Home", address_line_1: "10 Main", address_line_2: null, city: "Albany", state: "NY", postal_code: "12207", country: "US" }, appointments: [] } as unknown as JobDetail;
 function renderRoute(entry = "/jobs/job-1") { const client = new QueryClient(); return render(<MemoryRouter initialEntries={[entry]}><QueryClientProvider client={client}><Routes><Route path="/jobs/:jobId" element={<JobDetailRoute />} /></Routes></QueryClientProvider></MemoryRouter>); }
 
 describe("JobDetailRoute", () => {
@@ -22,9 +23,36 @@ describe("JobDetailRoute", () => {
     permissions = new Set(["COMPANY_JOB_READ", "COMPANY_JOB_EXECUTE"]);
     vi.clearAllMocks();
   });
+  it("loads only the job customer's branch files on demand and allows customer managers to upload", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_CUSTOMER_MANAGE");
+    vi.mocked(useJob).mockReturnValue({ data: job } as never);
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: { items: [], has_more: false } });
+    try {
+      renderRoute();
+      expect(get).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("Customer photos and documents"));
+      expect(await screen.findByText("No files saved here yet.")).toBeVisible();
+      expect(get).toHaveBeenCalledWith("/api/v1/customers/customer-1/files",
+        expect.objectContaining({ params: { branch_id: "branch-1", page: 1 } }));
+      expect(screen.getByText("Add photo or document")).toBeEnabled();
+      expect(screen.getByText(/shared across their service locations/)).toBeVisible();
+    } finally {
+      get.mockRestore();
+    }
+  });
+  it.each([{ company_id: "other" }, { branch_id: "other" }, { customer_id: "other" }, { id: "other" }])(
+    "withholds files when the job context differs %j", override => {
+      permissions.add("COMPANY_CUSTOMER_READ");
+      vi.mocked(useJob).mockReturnValue({ data: { ...job, ...override } } as never);
+      renderRoute();
+      expect(screen.queryByText("Customer photos and documents")).toBeNull();
+    },
+  );
   it("renders loading and complete operational detail states", () => {
     vi.mocked(useJob).mockReturnValueOnce({ isLoading: true } as never); const view = renderRoute(); expect(screen.getByRole("status", { name: "Loading Jobs" })).toBeInTheDocument();
     vi.mocked(useJob).mockReturnValue({ isLoading: false, isError: false, data: job } as never); view.unmount(); renderRoute();
+    expect(screen.queryByText("Customer photos and documents")).toBeNull();
     expect(screen.getByRole("heading", { name: "JOB-000001" })).toBeInTheDocument(); expect(screen.getByText("Taylor Home")).toBeInTheDocument(); expect(screen.getByText("Main Branch (MAIN)")).toBeInTheDocument();
   });
   it("renders a concealed not-found response without retry", () => {

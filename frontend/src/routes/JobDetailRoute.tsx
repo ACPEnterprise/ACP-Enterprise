@@ -1,3 +1,4 @@
+import { WorkCustomerFiles } from "../components/customers/WorkCustomerFiles";
 import { useCustomerRosterState } from "../hooks/useCustomerRosterState";
 import { ArrowLeft } from "lucide-react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -96,6 +97,9 @@ export function JobDetailRoute() {
         <CustomerSummaryCard job={job} canOpenCustomer={canReadCustomer} returnTo={hasSchedulingReturn ? returnTo : undefined} />
         <ServiceLocationCard job={job} />
       </div>
+      {canReadCustomer && job.id === jobId && job.customer_id === job.customer.id && (
+        <WorkCustomerFiles work={job} />
+      )}
       <JobOperationalDetails job={job} />
       {canReadInvoices && <div className="rounded-xl border border-stroke p-ui-4 sm:p-ui-6"><h3 className="font-semibold">Invoices</h3><p className="mt-2 text-sm text-content-muted">Find invoices connected to this job. Invoice details open in the Invoices workspace.</p><Link className="mt-3 inline-flex min-h-11 items-center font-semibold text-action-primary hover:underline" to={`/invoices?query=${encodeURIComponent(job.job_number)}`}>View related invoices</Link></div>}
       {canManageJobs && job.appointments.length > 0 ? <div className="rounded-xl border border-stroke p-ui-4 sm:p-ui-6"><h3 className="font-semibold">Estimate this Job</h3><p className="mt-2 text-sm text-content-muted">Create an approved Price Book-backed Estimate for this Job without creating a duplicate Job.</p><Link className="mt-3 inline-flex min-h-11 items-center font-semibold text-action-primary hover:underline" to={`/estimates?customerId=${encodeURIComponent(job.customer.id)}&locationId=${encodeURIComponent(job.service_location.id)}&jobId=${encodeURIComponent(job.id)}`}>Create Estimate for this Job</Link></div> : null}

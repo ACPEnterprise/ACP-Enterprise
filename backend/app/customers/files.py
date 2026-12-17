@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 from hashlib import sha256
-from typing import Annotated
+from typing import Annotated, Literal
 from urllib.parse import quote, unquote
 from uuid import UUID
 
@@ -133,6 +133,7 @@ async def list_files(
     response: Response,
     page: Annotated[int, Query(ge=1, le=100000)] = 1,
     filename: Annotated[str, Query(max_length=180)] = "",
+    category: Literal["photos", "documents"] | None = None,
 ) -> FilePage:
     owner = scope(context, customer_id, branch_id)
     await require_customer(db, owner)
@@ -145,6 +146,12 @@ async def list_files(
     )
     if term := filename.strip():
         query = query.where(files.c.filename.icontains(term, autoescape=True))
+    if category == "photos":
+        query = query.where(
+            files.c.media_type.in_(("image/jpeg", "image/png", "image/webp"))
+        )
+    elif category == "documents":
+        query = query.where(files.c.media_type == "application/pdf")
     rows = (await db.execute(query)).mappings().all()
     response.headers.update(PRIVATE)
     return FilePage(items=rows[:PAGE], has_more=len(rows) > PAGE)

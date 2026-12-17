@@ -1,3 +1,4 @@
+import { apiClient } from "../api/client";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -27,6 +28,7 @@ let permissions = new Set([
 vi.mock("../auth", () => ({
   useAuth: () => ({
     activeCompany: {
+      id: "company",
       branches: [{ id: "branch-1", name: "Main Branch", code: "MAIN" }],
     },
   }),
@@ -38,6 +40,7 @@ vi.mock("../hooks/useScheduling");
 vi.mock("../hooks/useDispatch");
 
 const appointment = {
+  company_id: "company",
   id: "appointment-1",
   appointment_number: "APT-000001",
   branch_id: "branch-1",
@@ -104,6 +107,7 @@ describe("AppointmentDetailRoute", () => {
     } as never);
     vi.mocked(useCustomerDetail).mockReturnValue({
       data: {
+        id: "customer-1",
         first_name: "Alex",
         last_name: "Taylor",
         business_name: null,
@@ -119,6 +123,24 @@ describe("AppointmentDetailRoute", () => {
         ],
       },
     } as never);
+  });
+  it("keeps customer files read-only for scheduling managers and retries without losing the appointment", async () => {
+    vi.mocked(useJobForAppointment).mockReturnValue({ data: { items: [] } } as never);
+    const get = vi.spyOn(apiClient, "get").mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ data: { items: [], has_more: false } });
+    try {
+      renderRoute();
+      await userEvent.click(screen.getByText("Customer photos and documents"));
+      expect(await screen.findByText(/Could not load customer files/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Cancel appointment" })).toBeVisible();
+      await userEvent.click(screen.getByText("Refresh files"));
+      expect(await screen.findByText("No files saved here yet.")).toBeVisible();
+      expect(get).toHaveBeenLastCalledWith("/api/v1/customers/customer-1/files",
+        expect.objectContaining({ params: { branch_id: "branch-1", page: 1 } }));
+      expect(screen.queryByText("Add photo or document")).toBeNull();
+    } finally {
+      get.mockRestore();
+    }
   });
   it("requires confirmation and submits the controlled cancellation reason", async () => {
     vi.mocked(useJobForAppointment).mockReturnValue({ isLoading: false, isError: false, data: { items: [] } } as never);

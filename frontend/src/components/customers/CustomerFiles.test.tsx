@@ -34,7 +34,8 @@ it("keeps downloads scoped, verifies all bytes before showing a photo and revoke
   expect(URL.createObjectURL).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("View photo"));
   expect(await screen.findByRole("img")).toHaveAttribute("src","blob:photo");
-  expect(screen.getByRole("link")).toHaveAttribute("download","yard.jpg");
+  expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("download","yard.jpg");
+  expect(screen.getByRole("link", { name: "Open full photo in new tab" })).toHaveAttribute("href", "blob:photo");
   expect(apiClient.get).toHaveBeenLastCalledWith("/api/v1/customers/customer/files/photo", expect.objectContaining({ params: { branch_id:"branch" } }));
   view.rerender(<CustomerFiles customerId="other" canManage={false} />);
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
@@ -279,4 +280,46 @@ it("distinguishes same-name versions and keeps a verified download if the browse
   expect(link).toHaveAttribute("download", "yard.jpg");
   fireEvent.click(screen.getByText("Close"));
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
+});
+
+it("filters file types across pages and clears both filters together", async () => {
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [file], has_more: true } })
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({ data: { items: [], has_more: false } })
+    .mockResolvedValueOnce(page);
+  render(<CustomerFiles customerId="customer" canManage={false} />);
+  fireEvent.click(await screen.findByText("More files"));
+  await screen.findByText("Previous files");
+  fireEvent.change(screen.getByLabelText("File name"), { target: { value: " yard " } });
+  fireEvent.change(screen.getByLabelText("File type"), { target: { value: "documents" } });
+  expect(await screen.findByText("No files match these filters.")).toBeVisible();
+  expect(get.mock.calls[2][1]?.params).toEqual({
+    branch_id: "branch", category: "documents", filename: "yard", page: 1,
+  });
+  fireEvent.click(screen.getByText("Clear file search"));
+  expect(await screen.findByText("yard.jpg")).toBeVisible();
+  expect(screen.getByLabelText("File type")).toHaveValue("");
+  expect(get.mock.calls[3][1]?.params).toEqual({ branch_id: "branch", page: 1 });
+});
+
+it("opens a verified PDF with the stored media type and revokes its link on close", async () => {
+  const content = "%PDF-1.4\n%%EOF";
+  const pdf = { ...file, filename: "permit.pdf", media_type: "application/pdf",
+    size_bytes: content.length, sha256: createHash("sha256").update(content).digest("hex") };
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [pdf], has_more: false } })
+    .mockResolvedValueOnce({ data: photo(content.replace("1.4", "1.5")) })
+    .mockResolvedValueOnce({ data: photo(content, "file", "application/octet-stream") });
+  render(<CustomerFiles customerId="customer" canManage={false} />);
+  fireEvent.click(await screen.findByText("View PDF"));
+  await screen.findByText(/integrity check failed/);
+  expect(screen.queryByRole("link")).toBeNull();
+  fireEvent.click(screen.getByText("View PDF"));
+  const open = await screen.findByRole("link", { name: "Open PDF in new tab" });
+  expect(URL.createObjectURL).toHaveBeenCalledWith(expect.objectContaining({ type: "application/pdf" }));
+  expect(open).toHaveAttribute("target", "_blank");
+  expect(open).toHaveAttribute("rel", "noopener noreferrer");
+  expect(screen.getByRole("link", { name: "Download" })).toHaveAttribute("download", "permit.pdf");
+  fireEvent.click(screen.getByText("Close"));
+  expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
+  expect(screen.queryByRole("link")).toBeNull();
 });
