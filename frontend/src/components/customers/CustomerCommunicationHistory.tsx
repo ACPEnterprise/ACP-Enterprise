@@ -139,7 +139,7 @@ function DeliveryHistory({ customerId, scope }: { customerId: string; scope: str
           </article>;
         })}
       </div>
-      {history.isSuccess && !items.length && !withheld && !history.hasNextPage && <p className="mt-4 text-sm text-content-muted">No communication requests have been recorded for this Customer.</p>}
+      {history.isSuccess && !items.length && !withheld && !history.hasNextPage && <p className="mt-4 text-sm text-content-muted">No communication requests appear in the available records for this customer. Earlier Housecall Pro messages may be missing.</p>}
       {history.isSuccess && items.some((item) => item.authority === "source_backed_history" && (item.evidence_state === "unavailable" || item.evidence_state === "conflicting")) && <Alert variant="warning" title="Historical communication evidence unavailable">At least one historical timeline entry retains its source identity, but its sealed message evidence is missing or conflicting. No message content was fabricated.</Alert>}
       {history.isSuccess && history.hasNextPage && <Button disabled={history.isFetching} onClick={() => void history.fetchNextPage()}>
         {history.isFetchingNextPage ? "Loading older communications" : "Load older communications"}

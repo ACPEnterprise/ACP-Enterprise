@@ -1280,10 +1280,10 @@ def test_estimate_search_separates_versions_and_locations(tmp_path, monkeypatch)
     assert hit["service_address"] == "10 Bay, Unit 3, Tampa"
     assert "options" not in hit
 
-    def at_property(location):
+    def at_property(location, missing=False):
         return history.project_estimate_history(
             tmp_path, source_customer_id="owner", expected_company_id="company",
-            expected_branch_id="branch", location_id=location, saved_location=True,
+            expected_branch_id="branch", location_id=location, saved_location=True, missing_location_id=missing,
         )["items"]
 
     indexes["held_estimate_counts"] = {}
@@ -1293,6 +1293,17 @@ def test_estimate_search_separates_versions_and_locations(tmp_path, monkeypatch)
     latest, = at_property("site")
     assert latest["number"] == "302" and "earlier" not in latest
     assert "Valve" in str(latest) and "Café gate" not in str(latest)
+    prior["source_location_id"] = None
+    unassigned, = at_property("site", missing=True)
+    assert unassigned["earlier_cutoff"] == "2025-12-01" and "Valve" not in str(unassigned)
+    assert "Café gate" in str(unassigned) and "Café gate" not in str(at_property("site"))
+    with pytest.raises(history.HcpCustomerSourceHistoryError, match="saved_location_source_mismatch"):
+        at_property("absent", missing=True)
+    prior["source_location_id"] = "old"
+    current["address"]["id"] = None
+    latest_only, = at_property("old", missing=True)
+    assert "Valve" in str(latest_only) and "Café gate" not in str(latest_only)
+    current["address"]["id"] = "site"
     indexes["customers"]["owner"][0]["addresses"] = [{"id": "empty"}]
     assert not at_property("empty")
     indexes["customers"]["other"] = ({"id": "other", "addresses": [{"id": "old"}]},)

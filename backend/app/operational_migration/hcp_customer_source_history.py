@@ -3983,7 +3983,7 @@ def _earlier_estimates_for_owner(indexes, owner: str, current_ids: set[str]):
 def project_estimate_history(
     root: Path, *, source_customer_id: str, expected_company_id: str,
     expected_branch_id: str, expected_pin: str | None = None, location_id: str | None = None,
-    saved_location: bool = False,
+    saved_location: bool = False, missing_location_id: bool = False,
 ) -> dict[str, Any]:
     pin, indexes = _directory_indexes(root, expected_company_id)
     raw, manifest = read_history_manifest(root)
@@ -3995,7 +3995,7 @@ def project_estimate_history(
     customers = indexes["customers"].get(source_customer_id, ())
     if len(customers) != 1 or customers[0]["id"] != source_customer_id:
         raise HcpCustomerSourceHistoryError("exact_source_customer_unavailable")
-    if saved_location:
+    if saved_location or missing_location_id:
         if not location_id:
             raise HcpCustomerSourceHistoryError("saved_location_source_mismatch")
         listed = _listed_saved_site(indexes, customers[0], source_customer_id, location_id)
@@ -4014,22 +4014,30 @@ def project_estimate_history(
     if location_id is not None:
         # Pair by verified owner and estimate before filtering. A revision may
         # be the only version for this property, even at an identical address.
+        target = None if missing_location_id else location_id
         selected = {}
+        referenced = False
+        unlinked = 0
         for key, row in items.items():
             previous = row.pop("earlier", None)
-            if row["location_id"] == location_id:
-                if previous and previous["location_id"] == location_id:
+            if row["location_id"] == location_id or (previous and previous["location_id"] == location_id):
+                referenced = True
+            if row["location_id"] is None or (previous and previous["location_id"] is None):
+                unlinked += 1
+            if row["location_id"] == target:
+                if previous and previous["location_id"] == target:
                     row["earlier"] = previous
                 selected[key] = row
-            elif previous and previous["location_id"] == location_id:
+            elif previous and previous["location_id"] == target:
                 previous["earlier_cutoff"] = previous.pop("cutoff")
                 selected[key] = previous
-        if saved_location and not listed and not selected:
+        if (saved_location or missing_location_id) and not listed and not referenced:
             raise HcpCustomerSourceHistoryError("saved_location_source_mismatch")
         items = selected
     return {
         "contract": "hcp-customer-estimates/v1", "mutation_authority": "none",
-        **({"location_id": location_id} if location_id is not None else {}),
+        **({"location_id": location_id, "missing_location_id": missing_location_id,
+            "unlinked_estimate_count": unlinked} if location_id is not None else {}),
         "source_manifest_sha256": pin, "branch_id": expected_branch_id,
         "source_customer_id": source_customer_id, **_missing_profile_notice(customers[0]),
         "items": list(items.values()), "withheld": withheld,

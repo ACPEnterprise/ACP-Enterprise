@@ -29,6 +29,57 @@ describe("HistoricalCustomerSearch", () => {
     historyHook.mockReturnValue({ isLoading: false, isError: false, data: undefined });
   });
 
+  it.each(["native", "source"])("separates estimates without IDs from the %s property and rejects stale links", async mode => {
+    const manifest = "b".repeat(64);
+    const native = mode === "native";
+    const binding = native ? { native_customer_id: "customer", native_location_id: "location" } : {};
+    const row = { customer_id: "owner", id: "estimate", location_id: "site", number: "312",
+      address: "12 Main St", options: [{ notes: ["Property note"] }] };
+    const data = {
+      ...binding, contract: "hcp-customer-estimates/v1", mutation_authority: "none", branch_id: "branch-1",
+      source_customer_id: "owner", source_manifest_sha256: manifest, location_id: "site", withheld: 0,
+      unlinked_estimate_count: 2, missing_location_id: false, items: [row],
+    };
+    const separate = { ...data, missing_location_id: true, items: [
+      { ...row, id: "other", number: "201", location_id: null, options: [{ notes: ["Side gate"] }],
+        earlier: { ...row, id: "other", cutoff: "2026-01-01" } },
+      { ...row, id: "moved", number: "202", location_id: null, earlier_cutoff: "2026-01-01", options: [] },
+      row, { ...row, location_id: undefined, id: "malformed" },
+    ] };
+    const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data } as never)
+      .mockResolvedValueOnce({ data: { ...separate, source_customer_id: "changed" } } as never)
+      .mockResolvedValueOnce({ data: separate } as never)
+      .mockResolvedValueOnce({ data } as never);
+    try {
+      render(<QueryClientProvider client={new QueryClient()}>
+        {native ? <ImportedEstimateHistory customerId="customer" savedLocationId="location" initiallyOpen />
+          : <ImportedEstimateHistory sourceId="owner" locationId="site" manifest={manifest} />}
+      </QueryClientProvider>);
+      fireEvent.click(await screen.findByText("View customer estimates without location IDs (2)"));
+      await screen.findByText("Retry estimate history");
+      expect(screen.queryByText(/Property note|Side gate/)).toBeNull();
+      expect(get.mock.calls[1][1]?.params).toEqual({
+        ...(native ? { customer_id: "customer", native_location_id: "location" }
+          : { source_customer_id: "owner", location_id: "site" }),
+        expected_pin: manifest, missing_location_id: true,
+      });
+      fireEvent.click(screen.getByText("Retry estimate history"));
+      fireEvent.click(await screen.findByText(/Estimate 201/));
+      expect(screen.getByText(/Side gate/)).toBeVisible();
+      expect(screen.getByText(/Earlier estimate 202/)).toBeVisible();
+      expect(screen.getByText(/does not establish which property/)).toBeVisible();
+      expect(screen.queryByText(/Property note|Estimate 312|location · site|at HCP location/)).toBeNull();
+      fireEvent.change(screen.getByLabelText("Filter imported estimates"), { target: { value: "gate" } });
+      expect(screen.getByText("1–1 of 1 imported estimates")).toBeVisible();
+      fireEvent.click(screen.getByText("Return to property estimates"));
+      expect(await screen.findByText(/Estimate 312/)).toBeVisible();
+      expect(screen.queryByText(/Side gate|Earlier estimate 202/)).toBeNull();
+      expect(get).toHaveBeenCalledTimes(4);
+    } finally {
+      get.mockRestore();
+    }
+  });
+
   it("opens only the selected historical customer's estimates without job or full history access", async () => {
     hasPermission.mockImplementation(code => ["COMPANY_CUSTOMER_READ", "COMPANY_ESTIMATE_READ"].includes(code));
     const pin = "a".repeat(64);

@@ -751,6 +751,7 @@ async def hcp_estimate_history(
     context: CustomerRead, estimate_context: EstimateRead, session: DatabaseSession,
     customer_id: UUID | None = None,
     native_location_id: UUID | None = None,
+    missing_location_id: bool = False,
     source_customer_id: Annotated[str | None, Query(min_length=1)] = None,
     location_id: Annotated[str | None, Query(min_length=1, max_length=300)] = None,
     expected_pin: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
@@ -759,6 +760,10 @@ async def hcp_estimate_history(
         source_customer_id is not None and expected_pin is None
     ) or (
         native_location_id is not None and (customer_id is None or location_id is not None)
+    ) or (
+        missing_location_id and (expected_pin is None or (
+            native_location_id is None and (location_id is None or source_customer_id is None)
+        ))
     ):
         return _history_unavailable(status.HTTP_422_UNPROCESSABLE_CONTENT)
     if not settings.hcp_source4_evidence_root:
@@ -793,6 +798,7 @@ async def hcp_estimate_history(
             project_estimate_history, root, source_customer_id=source_customer_id,
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),
             expected_pin=expected_pin, location_id=location_id, saved_location=native_location_id is not None,
+            missing_location_id=missing_location_id,
         )
     except (OSError, ValueError, TypeError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)

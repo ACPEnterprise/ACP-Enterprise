@@ -4369,6 +4369,22 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
             assert [item["id"] for item in estimate_view.json()["items"]] == ["estimate-1"]
             assert "Repair access note" in estimate_view.text
             assert "Sibling option" not in estimate_view.text and "total_amount" not in estimate_view.text
+            assert estimate_view.json()["unlinked_estimate_count"] == 1 and not estimate_view.json()["missing_location_id"]
+            pin = estimate_view.json()["source_manifest_sha256"]
+            unassigned = {**query, "expected_pin": pin, "missing_location_id": "true"}
+            for lookup in (
+                unassigned,
+                {"source_customer_id": "customer-1", "location_id": "location-1",
+                 "expected_pin": pin, "missing_location_id": "true"},
+            ):
+                separate = await client.get(estimate_url, params=lookup)
+                assert separate.status_code == 200 and separate.json()["missing_location_id"]
+                assert separate.json()["location_id"] == "location-1"
+                assert [item["id"] for item in separate.json()["items"]] == ["excluded-None"]
+                assert "Repair access note" not in separate.text and "excluded-location-2" not in separate.text
+            assert (await client.get(estimate_url, params={**query, "missing_location_id": "true"})).status_code == 422
+            stale = await client.get(estimate_url, params={**unassigned, "expected_pin": "0" * 64})
+            assert stale.status_code == 503 and "Sibling option" not in stale.text
             assert (await client.get(site_url, params=site_query)).status_code == 403
             for change in ({"native_location_id": str(other)}, {"customer_id": str(other)}):
                 assert (await client.get(estimate_url, params={**query, **change})).status_code == 404
@@ -4406,6 +4422,8 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
                     db.exec_driver_sql(sql)
                     missing = await client.get(site_url, params=unlinked_query)
                     assert missing.status_code in (404, 503) and "Unassigned repair" not in missing.text
+                    rejected = await client.get(estimate_url, params=unassigned)
+                    assert rejected.status_code in (404, 503) and "Sibling option" not in rejected.text
                     restricted = await client.get(estimate_url, params=query)
                     assert restricted.status_code in (404, 503) and "Repair access note" not in restricted.text
                     denied = await client.get(site_url, params=site_query)

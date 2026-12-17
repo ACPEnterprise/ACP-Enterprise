@@ -85,7 +85,7 @@ describe("CustomerCommunicationHistory", () => {
 
     expect(screen.getByLabelText("Loading communication history")).toBeInTheDocument();
     resolveHistory([]);
-    expect(await screen.findByText(/No communication requests have been recorded/)).toBeInTheDocument();
+    expect(await screen.findByText(/No communication requests appear in the available records.*Earlier Housecall Pro messages may be missing/)).toBeInTheDocument();
   });
 
   it("shows historical source lineage and unavailable evidence without send controls", async () => {

@@ -20,6 +20,7 @@ type Version = {
 };
 type Estimate = Version & { earlier_cutoff?: string; earlier?: Version & { cutoff: string } };
 type History = {
+  unlinked_estimate_count?: number; missing_location_id?: boolean;
   native_location_id?: string; location_id?: string; contract: string; mutation_authority: string; native_customer_id?: string;
   source_customer_id: string; source_manifest_sha256: string; branch_id: string;
   customer_evidence_disposition?: string; withheld: number; items: Estimate[];
@@ -66,7 +67,7 @@ type Props = { selection: Selection; branch: string; scope: string };
 function EstimateDisclosure({ initiallyOpen, propertySearch, ...props }: Props & { initiallyOpen: boolean; propertySearch?: boolean }) {
   const [open, setOpen] = useState(initiallyOpen);
   return <section aria-label="Imported customer estimates" className="my-4 space-y-3 rounded-xl border border-stroke p-4">
-    {props.selection.locationId ? <p className="break-all">Estimates at HCP location {props.selection.locationId}</p> :
+    {!props.selection.locationId &&
     <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? "Hide" : "View"} {props.selection.savedLocationId ? "imported estimates for this location"
         : propertySearch ? "estimates by property" : "imported estimates"}
@@ -75,19 +76,40 @@ function EstimateDisclosure({ initiallyOpen, propertySearch, ...props }: Props &
   </section>;
 }
 
-function EstimateList({ selection, branch, scope }: Props) {
+type PropertyContext = { owner: string; location: string; manifest: string };
+
+function EstimateList(props: Props) {
+  const [unlinked, setUnlinked] = useState<PropertyContext>();
+  return <>
+    {unlinked ? <>
+      <p role="status">Customer estimates without location IDs. The source does not establish which property these estimates belong to.</p>
+      <Button type="button" variant="outline" onClick={() => setUnlinked(undefined)}>Return to property estimates</Button>
+    </> : props.selection.locationId && <p className="break-all">Estimates at HCP location {props.selection.locationId}</p>}
+    <EstimateRecords key={unlinked ? "unlinked" : "property"} {...props} unlinked={unlinked} showUnlinked={setUnlinked} />
+  </>;
+}
+
+function EstimateRecords({ selection, branch, scope, unlinked, showUnlinked }: Props & {
+  unlinked?: PropertyContext; showUnlinked: (context: PropertyContext) => void;
+}) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
   const [site, setSite] = useState("");
   const history = useQuery({
-    queryKey: ["imported-customer-estimates", scope, branch, selection],
+    queryKey: ["imported-customer-estimates", scope, branch, selection, unlinked],
     retry: false, gcTime: 0, refetchOnMount: "always",
     queryFn: async ({ signal }) => {
       const { data } = await apiClient.get<History>("/api/v1/migration/source-history/estimates", {
-        params: selection.customerId ? { customer_id: selection.customerId,
-          ...(selection.savedLocationId && { native_location_id: selection.savedLocationId }) }
-          : { source_customer_id: selection.sourceId, expected_pin: selection.manifest,
-            ...(selection.locationId && { location_id: selection.locationId }) },
+        params: {
+          ...(selection.customerId ? {
+            customer_id: selection.customerId,
+            ...(selection.savedLocationId && { native_location_id: selection.savedLocationId }),
+          } : {
+            source_customer_id: selection.sourceId, expected_pin: selection.manifest,
+            ...(selection.locationId && { location_id: selection.locationId }),
+          }),
+          ...(unlinked && { missing_location_id: true, expected_pin: unlinked.manifest }),
+        },
         signal, timeout: 90000,
       });
       if (data?.mutation_authority !== "none" || data.native_customer_id !== selection.customerId) {
@@ -106,8 +128,13 @@ function EstimateList({ selection, branch, scope }: Props) {
         || !Number.isSafeInteger(data.withheld) || data.withheld < 0 || !Array.isArray(data.items)) {
         throw new Error("Unexpected estimate scope");
       }
+      if ((data.missing_location_id ?? false) !== !!unlinked || (unlinked && (
+        location !== unlinked.location || data.source_customer_id !== unlinked.owner
+        || data.source_manifest_sha256 !== unlinked.manifest))) {
+        throw new Error("Property estimate context changed");
+      }
       const valid = (row: Version) => validVersion(row, data.source_customer_id)
-        && (!location || row.location_id === location);
+        && (unlinked ? row.location_id === null : !location || row.location_id === location);
       const validCutoff = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
       const checked = searchRows(data.items, row => valid(row)
         && (row.earlier_cutoff === undefined || (!!location && !row.earlier && validCutoff(row.earlier_cutoff))));
@@ -130,7 +157,8 @@ function EstimateList({ selection, branch, scope }: Props) {
       : "Check the selected customer and refresh the directory if the source changed."}
   </Alert>;
   if (!history.data) return <p>No Housecall Pro estimates are linked to this customer in this branch.</p>;
-  const { items, withheld, source_customer_id: owner } = history.data;
+  const { items, withheld, source_customer_id: owner, location_id: location,
+    unlinked_estimate_count: count, source_manifest_sha256: manifest } = history.data;
   const terms = historicalSearchText(query).trim().replace(/^#/, "").split(/\s+/).filter(Boolean);
   const sites = items.flatMap(row => [row, ...(row.earlier ? [row.earlier] : [])])
     .map(version => ({ id: version.location_id, label: version.address || "Address unavailable" }));
@@ -148,14 +176,20 @@ function EstimateList({ selection, branch, scope }: Props) {
     {withheld > 0 && <Alert variant="warning" title="Estimate history is incomplete">
       Records or earlier versions withheld for reconciliation · {withheld}
     </Alert>}
-    {selection.savedLocationId && <p>Housecall Pro location · {history.data.location_id}</p>}
+    {!unlinked && selection.savedLocationId && <p>Housecall Pro location · {location}</p>}
+    {!unlinked && location && Number.isSafeInteger(count) && (count ?? 0) > 0 &&
+      <Button type="button" variant="outline" onClick={() => showUnlinked({ owner, location, manifest })}>
+        View customer estimates without location IDs ({count})
+      </Button>}
     {!history.data.location_id && <HistoricalSiteFilter estimates sites={sites} selection={site}
       select={value => { setSite(value); setPage(0); }} />}
     {items.length > 0 && <Input type="search" aria-label="Filter imported estimates" value={query}
       placeholder="Number, date, address, option or note" onChange={event => { setQuery(event.target.value); setPage(0); }} />}
     <div className="flex flex-wrap items-center gap-2">
       <span role="status">{matches.length ? `${start + 1}–${Math.min(matches.length, start + 10)} of ${matches.length} imported estimates`
-        : terms.length || site ? "No matches in available estimates." : withheld ? "No verified estimates to display." : selection.savedLocationId ? "No imported estimates at this location." : "No estimates in this source record."}</span>
+        : terms.length || site ? "No matches in available estimates." : withheld ? "No verified estimates to display."
+        : unlinked ? "No verified estimates without location IDs."
+        : location ? "No imported estimates at this location." : "No estimates in this source record."}</span>
       {start > 0 && <Button onClick={() => setPage(start / 10 - 1)}>Previous imported estimates</Button>}
       {start + 10 < matches.length && <Button onClick={() => setPage(start / 10 + 1)}>More imported estimates</Button>}
       <Button variant="ghost" onClick={() => void history.refetch()}>Refresh estimates</Button>
