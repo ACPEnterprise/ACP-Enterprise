@@ -18,8 +18,6 @@ from sqlalchemy import func, select
 
 from tests.accounting.test_service_persistence import journal_command
 
-pytest_plugins = ("tests.accounting.test_service_persistence",)
-
 
 def command(
     company,
@@ -349,6 +347,7 @@ async def test_database_backed_first_native_close_and_later_correction_pass(
     report_context = SimpleNamespace(
         company=company,
         user=contexts[0].user,
+        membership=SimpleNamespace(has_all_branch_access=True),
         can_access_branch=contexts[0].can_access_branch,
         has_permission=lambda _permission: True,
         branch_ids=frozenset({branch.id}),
@@ -410,7 +409,7 @@ async def test_database_backed_first_native_close_and_later_correction_pass(
             assert row.journal_id is not None
             journal_ids.append(row.journal_id)
 
-    for journal_id in journal_ids:
+    async def approve_and_post(journal_id):
         async with factory() as session:
             draft = await session.get(Journal, journal_id)
             assert draft is not None
@@ -439,6 +438,9 @@ async def test_database_backed_first_native_close_and_later_correction_pass(
                 expected_version=approved.version,
             )
             assert posted.status == "posted"
+
+    for journal_id in journal_ids:
+        await approve_and_post(journal_id)
 
     async with factory() as session:
         trial_balance = await reporting.trial_balance(
@@ -531,3 +533,23 @@ async def test_database_backed_first_native_close_and_later_correction_pass(
         )
     assert corrected.period_id == correction_period.id
     assert corrected.journal_type == "corrective"
+    await approve_and_post(corrected.id)
+    async with factory() as session:
+        prior = await reporting.trial_balance(
+            session, context=report_context, as_of=period.end_date
+        )
+        current = await reporting.trial_balance(
+            session,
+            context=report_context,
+            start_date=correction_period.start_date,
+            as_of=correction_period.end_date,
+            period_id=correction_period.id,
+        )
+        updated = await reporting.balance_sheet(
+            session, context=report_context, as_of=correction_period.end_date
+        )
+    assert prior.rows == trial_balance.rows
+    assert prior.total_debits == prior.total_credits == Decimal("301.0000")
+    assert current.total_debits == current.total_credits == Decimal("75.2500")
+    assert updated.total_assets == Decimal("376.2500")
+    assert updated.total_assets == updated.liabilities_equity_and_current_earnings
