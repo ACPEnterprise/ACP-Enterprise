@@ -784,6 +784,51 @@
       ]
     },
     {
+      "sequence": 10.5,
+      "assignment": "OM2-ACCOUNTING-MIXED-PRICE-VALUATION-E71A21E7",
+      "assignment_id": "OM2-ACCOUNTING-MIXED-PRICE-VALUATION-E71A21E7",
+      "owner": "OM2_ENTERPRISE_ACCOUNTING",
+      "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "BOUNDED_DATABASE",
+      "status": "AUTHORIZED_NOT_STARTED",
+      "candidate": "e71a21e78f78f832b6b18f1a3180182f80df6c3a",
+      "predecessor_candidate": "31f093d9ec6c5deb0b04d977348fdb467b7736b0",
+      "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_ACCOUNTING_SLOT_RETURN",
+      "integration_owner": "LAPTOP_MASTER",
+      "qualification_boundary": "one synthetic mixed-price weighted-valuation receipt test for the 399.99/400 and 500.01/500 boundary correction; no broader qualification inheritance, protected data, deployment or real financial action",
+      "runtime_contract": {
+        "postgres_version": "16",
+        "network": "private Unix socket only; no TCP listener",
+        "compose": false,
+        "workers": 1,
+        "database": "fresh disposable synthetic database",
+        "concurrency": "sole bounded accounting executor; no browser, API, UI, Redis or heavyweight campaign"
+      },
+      "preflight": [
+        "verify exact clean candidate e71a21e78f78f832b6b18f1a3180182f80df6c3a and expected migration head",
+        "verify prior om2acct_q_0335224b project and reserved listeners remain absent",
+        "verify PostgreSQL binds only a new private Unix socket and owns a fresh disposable database",
+        "use synthetic valuation fixtures and no protected credentials or source evidence"
+      ],
+      "acceptance": [
+        "399.99 against 400 and 500.01 against 500 mixed-price weighted valuation cases reconcile exactly under the intended rounding policy",
+        "control, replay, tenant and failure-path checks pass",
+        "exact-SHA qualification and cleanup receipts are sealed for Laptop Reviewer"
+      ],
+      "return_procedure": [
+        "stop only the reserved Unix-socket PostgreSQL process",
+        "remove only the fresh disposable database and campaign-owned socket artifacts",
+        "publish qualification and cleanup receipts and notify OM2 Enterprise of slot return"
+      ],
+      "stop_conditions": [
+        "candidate SHA or migration head differs from the reservation",
+        "TCP, Compose, browser, shared persistent service or more than one worker is required",
+        "protected data, actual financial posting, provider access or deployment is required",
+        "Laptop Master publishes a conflicting reservation"
+      ]
+    },
+    {
       "sequence": 11,
       "assignment": "OM2-ENTERPRISE-SUCCESSOR-INTEGRATION-01",
       "owner": "OM2_ENTERPRISE",
