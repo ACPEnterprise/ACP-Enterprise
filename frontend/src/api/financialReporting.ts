@@ -131,6 +131,7 @@ export interface GeneralLedger {
   scope: ReportScope;
   manifest: ReportManifest;
   quality: ReportQuality;
+  account_id: string | null;
   beginning_balance: string;
   total_debits: string;
   total_credits: string;

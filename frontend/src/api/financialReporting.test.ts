@@ -77,6 +77,7 @@ describe("financial reporting API", () => {
     expect(first).toBe(second);
     expect(first).toContain('"beginning_balance": "9007199254740993.01"');
     expect(first.endsWith("\n")).toBe(true);
+    expect(first).toContain('"account_id": null');
     expect(first.indexOf('"account_id"')).toBeLessThan(first.indexOf('"beginning_balance"'));
   });
 });
