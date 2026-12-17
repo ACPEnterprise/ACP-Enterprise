@@ -1,6 +1,6 @@
 # Session Restart Handoff — QBO Intelligence Reconciliation
 
-Status: CONTINUED — CROSSWALK PROJECTION IMPLEMENTED; RUNTIME EVIDENCE STILL REQUIRED
+Status: CONTINUED — QBO CROSSWALK AND HCP SOURCE QUALIFICATION IMPLEMENTED; RUNTIME EVIDENCE STILL REQUIRED
 
 ## Working state
 
@@ -44,6 +44,16 @@ compilation and `git diff --check` passed.
 The standalone read-only register qualification command and its missing-source
 test also pass (`5` focused QBO tests total); it correctly exits closed when no
 bounded production packet is present.
+
+The successor also adds `qualify_hcp_current_provider_package.py`, which checks
+GET-only policy, company binding, every manifest artifact digest, domain counts,
+and source identity uniqueness without opening a provider connection or writing
+evidence. On the authorized All County HCP v2 packet it verified 12,573
+artifacts and the 5,489/6,052/1,389/5,987/444 domain counts, then correctly
+returned closed because 998 job-detail artifacts are provider-error payloads
+(with 4,902 appointment-shaped artifacts in the same family). This is now a
+machine-readable source-completeness blocker rather than an inferred repair.
+The focused QBO/HCP regression set is `8 passed`.
 
 Exact runtime dependency:
 

@@ -47,6 +47,26 @@ the file digest, manifest binding, cutoff-bounded dates, exact record count,
 exact amount total, and duplicate IDs before projecting it. A valid crosswalk remains read-only
 evidence; it never applies a payment, binds an identity, or posts Accounting.
 
+## HCP source qualification
+
+The authorized All County HCP packet was checked with the new read-only
+qualification command:
+
+```sh
+PYTHONPATH=backend python backend/scripts/qualify_hcp_current_provider_package.py \
+  --package-root /protected/hcp/migration-company-source-20261127/current-provider-history-package-20261127-v2 \
+  --expected-company-id f8b460b4-e08c-4437-abc0-f8fd17ad8966
+```
+
+Manifest digest `114c6c90848e409df4c964d79a8589c0ea7299ad267bdb56287ddd178477185b`
+has 12,573 present, hash-valid artifacts and unchanged domain counts of 5,489
+Customers, 6,052 Jobs, 1,389 Estimates, 5,987 Invoices, and 444 Appointments.
+The packet is not admitted as complete: 6,052 job-detail objects coexist with
+4,902 appointment payloads and 998 provider-error payloads in the job-detail
+artifact family. The qualifier therefore returns
+`BLOCKED_SOURCE_INVALID` with `job_detail_provider_error_payloads`; this is a
+source completeness blocker, not a permission to infer or repair records.
+
 ## Implemented behavior
 
 ### Reconciliation workspace
@@ -134,6 +154,8 @@ amount controls. The receipt always reports mutation authority `none`.
 Passed locally:
 
 - Python compilation for the changed QBO/Beacon modules and tests.
+- HCP current-provider qualification tests: `3 passed`; protected v2 artifact
+  check completed with the disclosed 998-error fail-closed result.
 - Read-only digest-bound register projection smoke logic was statically checked.
 - Focused backend QBO reconciliation/qualification tests: `5 passed` in a
   temporary pytest environment.
