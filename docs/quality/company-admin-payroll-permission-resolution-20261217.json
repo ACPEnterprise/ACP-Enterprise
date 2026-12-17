@@ -1,0 +1,41 @@
+{
+  "recorded_at": "2026-12-17T21:35:00Z",
+  "scope": "All County Plumbing & Leak company-level administration",
+  "baseline_candidate": "ec41c23ca44c2d71322a2bcaef67d1091e44bbb7",
+  "finding": {
+    "classification": "core_role_mapping_and_rendered_permission_editor_defect",
+    "live_company_administrator_permission_count": 41,
+    "live_owner_permission_count": 170,
+    "company_administrator_payroll_permissions": [
+      "COMPANY_PAYROLL_CUTOVER_APPROVE",
+      "COMPANY_PAYROLL_CUTOVER_OWNER_CERTIFY",
+      "COMPANY_PAYROLL_CUTOVER_READ",
+      "COMPANY_PAYROLL_REPORTING_READ"
+    ],
+    "ec41_resolves_defect": false,
+    "evidence": [
+      "The backend profile mapping declared COMPANY_ADMINISTRATOR and OWNER as aliases but selected only the first matching role.",
+      "The Workforce route rendered only COMPANY_PAYROLL_STATEMENT_OWN_READ and COMPANY_PAYROLL_REPORTING_READ as Payroll controls.",
+      "The live Beta application was not modified by this investigation; it returned HTTP 200 after the earlier controlled rollback."
+    ]
+  },
+  "correction": {
+    "backend": "Non-CUSTOM profiles now assign every role in the declared profile mapping and revoke only other canonical profile roles. Company Administrator therefore resolves both COMPANY_ADMINISTRATOR and OWNER where both are configured.",
+    "frontend": "The Workforce permission editor now renders the complete active company-scoped permission catalog grouped by business area and loads the union of all role catalogs represented by a profile.",
+    "security": "Platform-scoped permissions are excluded by the existing COMPANY_ filter. Payroll payment execution authorization and remittance execution are explicitly excluded from the rendered editor and rejected by the backend override path; they remain separately controlled. User identity, tenant binding and audit behavior are unchanged."
+  },
+  "verification": {
+    "backend_python_compile": "passed",
+    "frontend_workforce_tests": "8 passed",
+    "frontend_production_build": "passed",
+    "git_diff_check": "passed",
+    "live_beta_http": 200,
+    "live_beta_database_and_serving_containers": "healthy and preserved",
+    "backend_database_integration_tests": "not executable locally: test fixture resolves database host postgres, which is not available in the local runtime"
+  },
+  "deployment_state": {
+    "serving_beta_changed": false,
+    "corrected_successor_deployed": false,
+    "reason": "The prior owner authorization named the exact ec41 candidate; ec41 does not contain this correction. Deployment of the corrected successor requires owner approval for that successor after image and migration preflight."
+  }
+}

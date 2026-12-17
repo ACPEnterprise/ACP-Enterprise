@@ -58,19 +58,10 @@ const ACCESS_PROFILES = [
   { label: "Helper", code: "HELPER", aliases: ["HELPER"] },
 ] as const;
 
-const PERMISSION_GROUPS = [
-  { label: "Customers", area: "Customers", options: [{ label: "View", code: "COMPANY_CUSTOMER_READ" }, { label: "Create / Edit", code: "COMPANY_CUSTOMER_MANAGE" }] },
-  { label: "Estimates", area: "Estimates", options: [{ label: "View", code: "COMPANY_ESTIMATE_READ" }, { label: "Create / Edit", code: "COMPANY_ESTIMATE_MANAGE" }] },
-  { label: "Jobs", area: "Jobs", options: [{ label: "View assigned", code: "COMPANY_JOB_READ" }, { label: "Update", code: "COMPANY_JOB_MANAGE" }, { label: "Complete work", code: "COMPANY_JOB_EXECUTE" }] },
-  { label: "Scheduling", area: "Scheduling", options: [{ label: "View schedule", code: "COMPANY_SCHEDULING_READ" }, { label: "Schedule others", code: "COMPANY_SCHEDULING_MANAGE" }] },
-  { label: "Dispatch", area: "Dispatch", options: [{ label: "View assigned", code: "COMPANY_DISPATCH_READ" }, { label: "Dispatch technicians", code: "COMPANY_DISPATCH_MANAGE" }] },
-  { label: "Invoices", area: "Invoices", options: [{ label: "View", code: "COMPANY_INVOICE_READ" }, { label: "Create / Edit", code: "COMPANY_INVOICE_MANAGE" }, { label: "Issue", code: "COMPANY_INVOICE_ISSUE" }, { label: "Adjust", code: "COMPANY_INVOICE_ADJUST" }] },
-  { label: "Employees", area: "Workforce", options: [{ label: "View", code: "COMPANY_WORKFORCE_READ" }, { label: "Add / Edit", code: "COMPANY_WORKFORCE_MANAGE" }, { label: "Capability setup", code: "COMPANY_WORKFORCE_CAPABILITY_MANAGE" }] },
-  { label: "Accounting", area: "Accounting", options: [{ label: "View", code: "COMPANY_ACCOUNTING_READ" }, { label: "Post journals", code: "COMPANY_ACCOUNTING_JOURNAL_POST" }, { label: "Reconcile", code: "COMPANY_ACCOUNTING_RECONCILE" }] },
-  { label: "Payroll", area: "Payroll", options: [{ label: "View own", code: "COMPANY_PAYROLL_STATEMENT_OWN_READ" }, { label: "Review workforce", code: "COMPANY_PAYROLL_REPORTING_READ" }] },
-  { label: "Inventory", area: "Inventory", options: [{ label: "View", code: "COMPANY_INVENTORY_READ" }, { label: "Use materials", code: "COMPANY_INVENTORY_MOVE" }, { label: "Adjust inventory", code: "COMPANY_INVENTORY_ADJUST" }] },
-  { label: "LIA / Beacon / Luminary", area: "Intelligence", options: [{ label: "Use", code: "COMPANY_BEACON_REVIEW" }, { label: "Management actions", code: "COMPANY_BEACON_ASSIGN" }] },
-] as const;
+const NON_DELEGABLE_PERMISSION_CODES = new Set([
+  "COMPANY_PAYROLL_PAYMENT_EXECUTION_AUTHORIZE",
+  "COMPANY_PAYROLL_REMITTANCE_EXECUTE",
+]);
 
 function weeklyTimecardSummaries(employee: AdminEmployeeTimecard, periodStart: string) {
   const start = Date.parse(`${periodStart}T00:00:00Z`);
@@ -261,6 +252,22 @@ export function WorkforceRoute() {
     () => new Set((administration.data?.permissions ?? []).filter((permission) => permission.authority !== "DENIED").map((permission) => permission.code)),
     [administration.data?.permissions],
   );
+  const permissionGroups = useMemo(() => {
+    const grouped = new Map<string, EmployeePermissionExplanation[]>();
+    for (const permission of administration.data?.permissions ?? []) {
+      if (NON_DELEGABLE_PERMISSION_CODES.has(permission.code)) continue;
+      const area = permission.business_area || "Other company access";
+      const permissions = grouped.get(area) ?? [];
+      permissions.push(permission);
+      grouped.set(area, permissions);
+    }
+    return [...grouped.entries()]
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([label, permissions]) => ({
+        label,
+        options: permissions.sort((left, right) => left.code.localeCompare(right.code)),
+      }));
+  }, [administration.data?.permissions]);
   const draftPermissionCodes = activeSelected && permissionDrafts[activeSelected]
     ? new Set(permissionDrafts[activeSelected])
     : savedPermissionCodes;
@@ -285,12 +292,14 @@ export function WorkforceRoute() {
     setSelectedProfile(profileCode);
     if (profileCode === "CUSTOM") return;
     const profile = ACCESS_PROFILES.find((item) => item.code === profileCode);
-    const targetRole = roles.data?.find((role) => profile?.aliases.some((alias) => alias === role.code));
-    if (!targetRole) return;
+    const targetRoles = roles.data?.filter((role) => profile?.aliases.some((alias) => alias === role.code)) ?? [];
+    if (!targetRoles.length) return;
     setPermissionPresetPending(true);
     try {
-      const catalog = await listPermissions(targetRole.id);
-      setPermissionDraft(new Set(catalog.filter((permission) => permission.assigned).map((permission) => permission.code)));
+      const catalogs = await Promise.all(
+        targetRoles.map((role) => listPermissions(role.id)),
+      );
+      setPermissionDraft(new Set(catalogs.flatMap((catalog) => catalog.filter((permission) => permission.assigned).map((permission) => permission.code))));
     } catch {
       setPermissionError("The selected Access Profile could not be loaded. Your saved permissions are unchanged.");
     } finally {
@@ -1059,7 +1068,7 @@ export function WorkforceRoute() {
                 </div>
               </div>
               <div><h4 className="text-lg font-semibold">Permissions</h4><div className="mt-3 grid gap-3 md:grid-cols-2 xl:grid-cols-3">
-                {PERMISSION_GROUPS.map((group) => <section className="rounded-xl border border-stroke bg-surface-subtle p-3" key={group.label}><h5 className="font-semibold">{group.label}</h5><div className="mt-2 space-y-2">{group.options.map((option) => { const available = administration.data?.permissions.some((permission) => permission.code === option.code); const checked = draftPermissionCodes.has(option.code); return <label className={`flex min-h-9 items-center gap-2 text-sm ${available ? "cursor-pointer" : "cursor-not-allowed text-content-muted"}`} key={option.code}><input type="checkbox" checked={checked} disabled={!canManageMembership || !available || permissionUpdate.isPending} onChange={() => { const next = new Set(draftPermissionCodes); if (next.has(option.code)) next.delete(option.code); else next.add(option.code); setSelectedProfile("CUSTOM"); setPermissionDraft(next); }} /><span>{option.label}</span>{!available && <span className="text-xs text-content-muted">Unavailable</span>}</label>; })}</div></section>)}
+                {permissionGroups.map((group) => <section className="rounded-xl border border-stroke bg-surface-subtle p-3" key={group.label}><h5 className="font-semibold">{group.label}</h5><div className="mt-2 space-y-2">{group.options.map((option) => { const checked = draftPermissionCodes.has(option.code); const denied = option.authority === "DENIED"; return <label className={`flex min-h-9 items-start gap-2 text-sm ${denied ? "text-content-muted" : "cursor-pointer"}`} key={option.code}><input aria-label={option.name.replace(/^Company /, "")} type="checkbox" checked={checked} disabled={!canManageMembership || permissionUpdate.isPending} onChange={() => { const next = new Set(draftPermissionCodes); if (next.has(option.code)) next.delete(option.code); else next.add(option.code); setSelectedProfile("CUSTOM"); setPermissionDraft(next); }} /><span><span className="block">{option.name.replace(/^Company /, "")}</span><span className="block text-xs text-content-muted">{option.code}</span></span></label>; })}</div></section>)}
               </div></div>
               {(permissionMessage || permissionError) && <Alert className="mt-4" variant={permissionError ? "danger" : "success"}>{permissionError ?? permissionMessage}</Alert>}
               <div className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stroke bg-surface p-3 shadow-lg" aria-label="Permission editor actions">

@@ -4,6 +4,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.payroll.permissions import PayrollPermission
 from app.platform.audit.service import AuditEntry, audit_service
 from app.platform.company.membership_models import Membership
 from app.platform.employees.models import Employee
@@ -30,6 +31,16 @@ PROFILE_ROLE_CODES: dict[str, tuple[str, ...]] = {
     "TECHNICIAN": ("TECHNICIAN",),
     "HELPER": ("HELPER",),
 }
+
+# These boundaries are intentionally absent from the canonical OWNER bundle and
+# cannot be recreated as an employee-level override. They authorize external
+# payroll side effects and remain separately controlled.
+NON_DELEGABLE_PERMISSION_CODES = frozenset(
+    {
+        PayrollPermission.PAYMENT_EXECUTION_AUTHORIZE,
+        PayrollPermission.REMITTANCE_EXECUTE,
+    }
+)
 
 
 class EmployeePermissionEditorService:
@@ -91,6 +102,11 @@ class EmployeePermissionEditorService:
                 raise EmployeePermissionEditorConflict(
                     "One or more permissions are unavailable."
                 )
+            non_delegable = requested_codes & NON_DELEGABLE_PERMISSION_CODES
+            if non_delegable:
+                raise EmployeePermissionEditorConflict(
+                    "Payroll payment execution and remittance execution remain separately controlled."
+                )
 
             if data.access_profile != "CUSTOM":
                 role_codes = PROFILE_ROLE_CODES[data.access_profile]
@@ -104,13 +120,15 @@ class EmployeePermissionEditorService:
                         )
                     )
                 )
-                target_role = next(
-                    (role for role in roles if role.code in role_codes), None
-                )
-                if target_role is None:
+                roles_by_code = {role.code: role for role in roles}
+                missing_role_codes = set(role_codes) - roles_by_code.keys()
+                if missing_role_codes:
                     raise EmployeePermissionEditorConflict(
                         "The selected Access Profile is not configured for this Company."
                     )
+                desired_role_ids = {
+                    roles_by_code[role_code].id for role_code in role_codes
+                }
                 active_roles = tuple(
                     await session.scalars(
                         select(MembershipRole).where(
@@ -131,21 +149,22 @@ class EmployeePermissionEditorService:
                             for codes in PROFILE_ROLE_CODES.values()
                             for code in codes
                         }
-                        and assignment.role_id != target_role.id
+                        and assignment.role_id not in desired_role_ids
                     ):
                         assignment.revoked_at = now
                         assignment.revoked_by_user_id = context.user.id
                         assignment.revocation_reason = "Access Profile changed"
-                if not any(
-                    assignment.role_id == target_role.id
-                    and assignment.revoked_at is None
+                active_role_ids = {
+                    assignment.role_id
                     for assignment in active_roles
-                ):
+                    if assignment.revoked_at is None
+                }
+                for role_id in desired_role_ids - active_role_ids:
                     session.add(
                         MembershipRole(
                             company_id=context.company.id,
                             membership_id=membership.id,
-                            role_id=target_role.id,
+                            role_id=role_id,
                             assigned_by_user_id=context.user.id,
                         )
                     )
