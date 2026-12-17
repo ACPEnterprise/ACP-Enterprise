@@ -269,7 +269,9 @@ def build_package(
         raise ValueError("QBO source control artifact canonical encoding mismatch")
     receipt: dict[str, object] = {
         "contract": "all-county-accounting-admission-package-receipt/v1",
-        "state": "EXECUTABLE_PACKAGE_READY",
+        # This package is safe to execute phase-by-phase; it does not prove
+        # that native admission or source-to-native reconciliation occurred.
+        "state": "DISPOSITION_PACKAGE_READY",
         "source_record_count": len(envelopes),
         "source_manifest_sha256": packet.manifest_sha256,
         "bounded_snapshot_sha256": packet.manifest.get("bounded_snapshot_sha256"),

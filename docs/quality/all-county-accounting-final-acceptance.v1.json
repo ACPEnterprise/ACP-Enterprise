@@ -25,6 +25,11 @@
     "pending_rows": 102
   },
   "contract": "all-county-accounting-final-acceptance/v1",
+  "disposition_package": {
+    "state": "DISPOSITION_PACKAGE_READY",
+    "native_migration_proof": false,
+    "note": "A disposition package can execute independently governed phases. It is not evidence that native admission or source-to-native reconciliation completed."
+  },
   "external_mutation_authority": "none",
   "external_mutations": 0,
   "historical_source": {
@@ -44,6 +49,13 @@
     "corrected_by_preserved_handoff": false,
     "protected_observed_status": 404,
     "source_evidence_substitution_allowed": false
+  },
+  "native_migration_verification": {
+    "required_contract": "twelvehats.qbo-native-migration-verification-receipt.v1",
+    "required_state": "NATIVE_MIGRATION_VERIFIED",
+    "receipt_observed": false,
+    "state": "NOT_EXECUTED_IN_PROTECTED_CUSTODY",
+    "zero_unexplained_variance_observed": false
   },
   "result": "ARCHIVE_PATH_CORRECTED_NATIVE_ADMISSION_BLOCKED"
 }

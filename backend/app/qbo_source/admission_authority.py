@@ -354,7 +354,7 @@ def load_qbo_admission_authority(
         raise QboAdmissionAuthorityError("package_receipt_sha256_mismatch")
     if receipt.get("contract") != "all-county-accounting-admission-package-receipt/v1":
         raise QboAdmissionAuthorityError("package_receipt_contract_invalid")
-    if receipt.get("state") != "EXECUTABLE_PACKAGE_READY":
+    if receipt.get("state") != "DISPOSITION_PACKAGE_READY":
         raise QboAdmissionAuthorityError("package_receipt_state_invalid")
     if receipt.get("external_mutation") is not False:
         raise QboAdmissionAuthorityError("package_external_mutation_invalid")

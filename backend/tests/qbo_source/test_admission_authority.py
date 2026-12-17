@@ -149,7 +149,7 @@ def _package(root: Path, manifest: str = "a" * 64) -> dict[str, str]:
     register_sha = _write(root / "accountant-decision-register.json", register)
     receipt = {
         "contract": "all-county-accounting-admission-package-receipt/v1",
-        "state": "EXECUTABLE_PACKAGE_READY",
+        "state": "DISPOSITION_PACKAGE_READY",
         "source_record_count": 1,
         "source_manifest_sha256": manifest,
         "bounded_snapshot_sha256": bounded_snapshot,

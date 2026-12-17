@@ -1,0 +1,258 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import stat
+from pathlib import Path
+
+import pytest
+from app.qbo_source.post_admission_verification import (
+    REQUIRED_CONTROL_IDS,
+    REQUIRED_FAMILY_IDS,
+    NativeMigrationVerificationError,
+    build_native_migration_verification,
+    canonical_digest,
+)
+
+
+def _input() -> dict[str, object]:
+    scope = {
+        "company_id": "company-1",
+        "branch_id": "branch-1",
+        "source_run_id": "source-run-1",
+        "accounting_date_cutoff": "2026-11-19",
+        "currency": "USD",
+        "candidate_sha": "a" * 40,
+        "package_receipt_sha256": "b" * 64,
+        "admission_run_id": "admission-run-1",
+        "admission_completion_receipt_digest": "c" * 64,
+        "population_authority_version": "all-county-qbo/v1",
+        "population_authority_digest": "d" * 64,
+    }
+    authentication = {
+        "state": "AUTHENTICATED_READBACK",
+        "prepared_by": "finance-preparer-1",
+        "captured_at": "2026-12-16T15:00:00Z",
+        "authenticated_session_receipt_digest": "e" * 64,
+        "runtime_identity_digest": "f" * 64,
+    }
+    controls = [
+        {
+            "control_id": identity,
+            "authoritative_source_total": "100.00",
+            "native_total": "100.00",
+            "variance": "0.00",
+            "unexplained_variance": "0.00",
+            "quality_state": "COMPLETE_RECONCILED",
+            "report_checksum": hashlib.sha256(f"report:{identity}".encode()).hexdigest(),
+            "source_evidence_digest": hashlib.sha256(
+                f"source:{identity}".encode()
+            ).hexdigest(),
+            "cutoff": scope["accounting_date_cutoff"],
+            "currency": scope["currency"],
+            "branch_id": scope["branch_id"],
+        }
+        for identity in REQUIRED_CONTROL_IDS
+    ]
+    families = [
+        {
+            "family_id": identity,
+            "source_count": 2,
+            "admitted_count": 1,
+            "held_count": 1,
+            "explained_hold_count": 1,
+            "approved_exception_count": 0,
+            "unexplained_hold_count": 0,
+            "disposition_digest": hashlib.sha256(
+                f"family:{identity}".encode()
+            ).hexdigest(),
+        }
+        for identity in REQUIRED_FAMILY_IDS
+    ]
+    subject = {
+        "contract": "twelvehats.qbo-native-migration-verification-input.v1",
+        "state": "AUTHENTICATED_NATIVE_READBACK",
+        "scope": scope,
+        "authentication": authentication,
+        "required_families": sorted(REQUIRED_FAMILY_IDS),
+        "controls": sorted(controls, key=lambda item: item["control_id"]),
+        "family_dispositions": sorted(families, key=lambda item: item["family_id"]),
+    }
+    subject_digest = canonical_digest(subject)
+    review = {
+        "decision": "APPROVED",
+        "reviewed_by": "independent-reviewer-1",
+        "reviewed_at": "2026-12-16T16:00:00Z",
+        "reviewed_evidence_digest": subject_digest,
+        "reviewer_session_receipt_digest": "1" * 64,
+    }
+    review["reviewer_attestation_digest"] = canonical_digest(
+        review | {"subject_digest": subject_digest}
+    )
+    return {
+        **subject,
+        "controls": controls,
+        "family_dispositions": families,
+        "readback_digest": subject_digest,
+        "independent_review": review,
+    }
+
+
+def test_verifies_only_complete_exact_zero_variance_evidence() -> None:
+    result = build_native_migration_verification(_input())
+
+    assert result["state"] == "NATIVE_MIGRATION_VERIFIED"
+    assert result["issues"] == []
+    assert result["zero_unexplained_variance"] is True
+    assert result["disposition_complete"] is True
+    assert result["external_mutation"] is False
+    assert len(str(result["verification_digest"])) == 64
+
+
+def test_nonzero_or_unexplained_control_never_verifies() -> None:
+    value = _input()
+    controls = value["controls"]
+    assert isinstance(controls, list)
+    control = controls[0]
+    assert isinstance(control, dict)
+    control["native_total"] = "101.00"
+    control["variance"] = "1.00"
+    control["unexplained_variance"] = "1.00"
+    _reseal(value)
+
+    result = build_native_migration_verification(value)
+
+    assert result["state"] == "REVIEW_REQUIRED"
+    assert any("nonzero_variance" in item for item in result["issues"])
+    assert result["zero_unexplained_variance"] is False
+
+
+def test_missing_family_and_unexplained_hold_never_verify() -> None:
+    value = _input()
+    families = value["family_dispositions"]
+    assert isinstance(families, list)
+    families.pop()
+    family = families[0]
+    assert isinstance(family, dict)
+    family["explained_hold_count"] = 0
+    family["unexplained_hold_count"] = 1
+    _reseal(value)
+
+    result = build_native_migration_verification(value)
+
+    assert result["state"] == "REVIEW_REQUIRED"
+    assert any("required_family_missing" in item for item in result["issues"])
+    assert any("unexplained_holds" in item for item in result["issues"])
+
+
+def test_rejects_unauthenticated_or_digest_changed_readback() -> None:
+    value = _input()
+    authentication = value["authentication"]
+    assert isinstance(authentication, dict)
+    authentication["state"] = "SYNTHETIC"
+    with pytest.raises(
+        NativeMigrationVerificationError, match="readback_not_authenticated"
+    ):
+        build_native_migration_verification(value)
+
+    value = _input()
+    value["readback_digest"] = "9" * 64
+    with pytest.raises(
+        NativeMigrationVerificationError,
+        match="authenticated_readback_digest_mismatch",
+    ):
+        build_native_migration_verification(value)
+
+
+def test_reviewer_must_be_independent_and_attest_exact_subject() -> None:
+    value = _input()
+    review = value["independent_review"]
+    assert isinstance(review, dict)
+    review["reviewed_by"] = "finance-preparer-1"
+    review["reviewer_attestation_digest"] = "8" * 64
+
+    result = build_native_migration_verification(value)
+
+    assert result["state"] == "REVIEW_REQUIRED"
+    assert "independent_reviewer_not_distinct" in result["issues"]
+    assert "independent_review_attestation_mismatch" in result["issues"]
+
+
+def test_decimal_numbers_must_not_arrive_as_binary_floats() -> None:
+    value = _input()
+    controls = value["controls"]
+    assert isinstance(controls, list)
+    control = controls[0]
+    assert isinstance(control, dict)
+    control["native_total"] = 100.0
+    with pytest.raises(NativeMigrationVerificationError, match="native_total_invalid"):
+        build_native_migration_verification(value)
+
+
+def _reseal(value: dict[str, object]) -> None:
+    subject = {
+        key: value[key]
+        for key in (
+            "contract",
+            "state",
+            "scope",
+            "authentication",
+            "required_families",
+            "controls",
+            "family_dispositions",
+        )
+    }
+    subject["controls"] = sorted(
+        subject["controls"], key=lambda item: item["control_id"]  # type: ignore[index]
+    )
+    subject["family_dispositions"] = sorted(
+        subject["family_dispositions"],  # type: ignore[arg-type]
+        key=lambda item: item["family_id"],  # type: ignore[index]
+    )
+    digest = canonical_digest(subject)
+    value["readback_digest"] = digest
+    review = value["independent_review"]
+    assert isinstance(review, dict)
+    review["reviewed_evidence_digest"] = digest
+    review_without_attestation = {
+        key: review[key]
+        for key in (
+            "decision",
+            "reviewed_by",
+            "reviewed_at",
+            "reviewed_evidence_digest",
+            "reviewer_session_receipt_digest",
+        )
+    }
+    review["reviewer_attestation_digest"] = canonical_digest(
+        review_without_attestation | {"subject_digest": digest}
+    )
+
+
+def test_secure_cli_writes_owner_only_idempotent_receipt(tmp_path: Path) -> None:
+    from scripts.verify_qbo_native_migration import verify_file
+
+    input_path = tmp_path / "input.json"
+    output_dir = tmp_path / "output"
+    output_dir.mkdir(mode=0o700)
+    payload = (
+        json.dumps(_input(), sort_keys=True, separators=(",", ":")) + "\n"
+    ).encode()
+    input_path.write_bytes(payload)
+    input_path.chmod(0o600)
+    expected = hashlib.sha256(payload).hexdigest()
+
+    first = verify_file(
+        input_path=input_path,
+        expected_input_sha256=expected,
+        output_dir=output_dir,
+    )
+    second = verify_file(
+        input_path=input_path,
+        expected_input_sha256=expected,
+        output_dir=output_dir,
+    )
+
+    assert first["receipt_sha256"] == second["receipt_sha256"]
+    receipt = output_dir / "native-migration-verification-receipt.json"
+    assert stat.S_IMODE(receipt.stat().st_mode) == 0o600
