@@ -123,6 +123,16 @@ async function setInput(label, value) {
     element.dispatchEvent(new Event('change', { bubbles: true }));
   })()`);
 }
+async function setSelector(selector, value) {
+  await evaluate(`(() => {
+    const element = document.querySelector(${JSON.stringify(selector)});
+    if (!element) throw new Error('field not found: ' + ${JSON.stringify(selector)});
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(element, ${JSON.stringify(value)});
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  })()`);
+}
 async function clickText(text) {
   await eventually(async () => {
     const result = await evaluate(`(() => {
@@ -213,12 +223,12 @@ try {
   record("duplicate_identity_prevention", duplicate.status === 409 ? "PASS" : "FAIL", { status_code: duplicate.status });
 
   const employeeView = await api("GET", `/api/v1/workforce/employees/${employeeId}`, ownerToken, undefined, [200]);
-  record("role_and_branch_persistence", employeeView.value.home_branch_id === branchId && employeeView.value.technician === true ? "PASS" : "FAIL", { branch_match: employeeView.value.home_branch_id === branchId, technician: employeeView.value.technician });
+  record("role_and_branch_persistence", employeeView.value.home_branch_id === branchId ? "PASS" : "FAIL", { branch_match: employeeView.value.home_branch_id === branchId });
   activationToken = (await api("POST", `/api/v1/identity-onboarding/${onboardingId}/owner-claim`, ownerToken, undefined, [200])).value.activation_token;
   if (!activationToken) throw new Error("owner claim did not return a protected activation token");
   renderedRoutes.push(await navigate(`/activate?token=${encodeURIComponent(activationToken)}`, ["Activate your ACP account", "Create the password only you will use"], "employee-activation"));
-  await setInput("New password", employeePassword);
-  await setInput("Confirm new password", employeePassword);
+  await setSelector("#activation-password", employeePassword);
+  await setSelector("#activation-password-confirmation", employeePassword);
   await clickText("Activate account");
   await eventually(async () => { if (!(await bodyText()).includes("Your account is activated")) throw new Error("activation result did not render"); });
   record("password_creation_and_activation", "PASS");
@@ -226,6 +236,10 @@ try {
   record("single_use_activation_replay_prevention", replay.status === 409 ? "PASS" : "FAIL", { status_code: replay.status });
 
   employeeToken = await login(employeeEmail, employeePassword);
+  const employeeContext = await api("GET", "/api/v1/authorization/context", employeeToken, undefined, [200]);
+  const employeeRoleCodes = Array.isArray(employeeContext.value.role_codes) ? employeeContext.value.role_codes : [];
+  if (!employeeRoleCodes.includes("TECHNICIAN") || !employeeRoleCodes.includes("ACP_EMPLOYEE_MOBILE")) throw new Error("employee role assignment did not persist to authenticated context");
+  record("authenticated_role_assignment", "PASS", { technician_role: true, mobile_role: true });
   const agreement = await api("GET", "/api/v1/access-agreements/current", employeeToken, undefined, [200]);
   if (agreement.value.required !== false) throw new Error("FIELD_TECH employee was unexpectedly routed into an applicable agreement lane");
   record("applicable_nda_evaluation", "PASS", { required: false, accepted: false, reason: "FIELD_TECH profile is not Sales Demo; NDA not applicable" });
