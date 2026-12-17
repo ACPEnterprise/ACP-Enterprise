@@ -65,7 +65,10 @@ async function api(method, path, token, body, expected = [200], extraHeaders = {
   const response = await fetch(new URL(path, baseUrl), { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   let value = {};
   try { value = await response.json(); } catch { value = {}; }
-  if (!expected.includes(response.status)) throw new Error(`${method} ${path} returned ${response.status}; expected ${expected.join(",")}`);
+  if (!expected.includes(response.status)) {
+    const diagnostic = typeof value === "object" && value !== null ? JSON.stringify(value).slice(0, 500) : String(value).slice(0, 500);
+    throw new Error(`${method} ${path} returned ${response.status}; expected ${expected.join(",")}; response=${diagnostic}`);
+  }
   return { status: response.status, value };
 }
 async function login(email, password) {
