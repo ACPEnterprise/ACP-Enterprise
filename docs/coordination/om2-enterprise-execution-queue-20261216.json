@@ -623,7 +623,7 @@
       "integration_owner": "LAPTOP_MASTER",
       "qualification_boundary": "consolidated synthetic authenticated GL, AR, AP, banking, reconciliation, inventory, financial reports, journals, close, logout and restart persistence including all remaining AR workflows; no protected data, live money, actual financial execution, external action, deployment or integration authority",
       "ledger_control_pin_release": {
-        "state": "APPROVED_FOR_THIS_LOCAL_SYNTHETIC_CAMPAIGN_ONLY",
+        "state": "APPROVED_V1_AND_V2_FOR_THIS_LOCAL_SYNTHETIC_CAMPAIGN_ONLY",
         "reviewer": "OM2_ENTERPRISE_COORDINATION",
         "helper_path": "/tmp/acc-independent-0335224b/ledger.py",
         "helper_sha256": "76b7a33d2cf47536c9505d0a5d7b0f4275c3d814ce8b413df1bbbf5e06a640c3",
@@ -636,12 +636,23 @@
         "balanced_debits": "167.4000",
         "balanced_credits": "167.4000",
         "reproduction": "helper output, raw bytes and registration reproduced byte-for-byte in a fresh directory; canonical bill and disbursement source digests independently recomputed",
+        "version_2": {
+          "version": 2,
+          "raw_sha256": "8e02162adbe189d2dcb9e940cdb0a995d53d95fbb8924fa416adb12017e3f3a4",
+          "manifest_sha256": "f88ad086736d80e78f8cf15e8eaecdff00c492b37102fa730f330043682e3180",
+          "registration_sha256": "1ec949b464b9d1f0abcec809127350dc816b7e18ba7e4b2ce9472e32494bbba1",
+          "record_count": 14,
+          "balanced_debits": "398.6500",
+          "balanced_credits": "398.6500",
+          "baseline_drift": "V1 input plus correction_id only",
+          "reproduction": "helper output, raw bytes and registration reproduced byte-for-byte against V1; 14 movement identities and ordinals are unique; reversal is the exact account-and-ordinal inverse of the supplied original correction UUID"
+        },
         "configuration": {
           "method": "ACCOUNTING_LEDGER_CONTROL_VERSION_PINS",
-          "value": {"c71b17da-97ee-4c3f-984d-c15f20fc1dbe/9a123fd5-53dc-401c-ab87-556990588856/2026-12-17": {"1": "c9b2a463c631d1a9bd8c0f16d651d886ec1893f23c288d53ff7ff24d4b512a63"}},
+          "value": {"c71b17da-97ee-4c3f-984d-c15f20fc1dbe/9a123fd5-53dc-401c-ab87-556990588856/2026-12-17": {"1": "c9b2a463c631d1a9bd8c0f16d651d886ec1893f23c288d53ff7ff24d4b512a63", "2": "f88ad086736d80e78f8cf15e8eaecdff00c492b37102fa730f330043682e3180"}},
           "single_pin_for_same_population": "PROHIBITED"
         },
-        "limits": "synthetic fixture only; grants no v2 pin, protected-source completeness, All County acceptance, posting authority or close authority"
+        "limits": "synthetic fixture only; grants no v3 or later pin, protected-source completeness, All County acceptance, posting authority or close authority"
       },
       "runtime_contract": {
         "postgres_database": "accounting_qualification_auth103",
