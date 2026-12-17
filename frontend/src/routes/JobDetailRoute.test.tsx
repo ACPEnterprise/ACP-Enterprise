@@ -15,7 +15,7 @@ vi.mock("../components/jobs/LifecycleActionButtons", () => ({ LifecycleActionBut
 vi.mock("../components/jobs/JobCompletionStatus", () => ({ JobCompletionStatus: () => <div>Completion status</div> }));
 vi.mock("../components/jobs/ScheduleJobPanel", () => ({ ScheduleJobPanel: () => <div>Schedule Job panel</div> }));
 
-const job = { company_id: "company", customer_id: "customer-1", id: "job-1", job_number: "JOB-000001", branch_id: "branch-1", status: "ready", priority: "high", concurrency_version: 2, job_type_code: "repair", customer_reported_problem: "No heat", internal_description: "Inspect furnace", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", activated_at: "2026-01-02T00:00:00Z", started_at: null, paused_at: null, pause_reason_code: null, completed_at: null, completed_by_user_id: null, cancelled_at: null, cancelled_by_user_id: null, cancellation_reason_code: null, customer: { id: "customer-1", customer_number: "CUS-1", display_name: "Taylor Home" }, service_location: { id: "location-1", nickname: "Home", address_line_1: "10 Main", address_line_2: null, city: "Albany", state: "NY", postal_code: "12207", country: "US" }, appointments: [] } as unknown as JobDetail;
+const job = { service_location_id: "location-1", company_id: "company", customer_id: "customer-1", id: "job-1", job_number: "JOB-000001", branch_id: "branch-1", status: "ready", priority: "high", concurrency_version: 2, job_type_code: "repair", customer_reported_problem: "No heat", internal_description: "Inspect furnace", created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-02T00:00:00Z", activated_at: "2026-01-02T00:00:00Z", started_at: null, paused_at: null, pause_reason_code: null, completed_at: null, completed_by_user_id: null, cancelled_at: null, cancelled_by_user_id: null, cancellation_reason_code: null, customer: { id: "customer-1", customer_number: "CUS-1", display_name: "Taylor Home" }, service_location: { id: "location-1", nickname: "Home", address_line_1: "10 Main", address_line_2: null, city: "Albany", state: "NY", postal_code: "12207", country: "US" }, appointments: [] } as unknown as JobDetail;
 function renderRoute(entry = "/jobs/job-1") { const client = new QueryClient(); return render(<MemoryRouter initialEntries={[entry]}><QueryClientProvider client={client}><Routes><Route path="/jobs/:jobId" element={<JobDetailRoute />} /></Routes></QueryClientProvider></MemoryRouter>); }
 
 describe("JobDetailRoute", () => {
@@ -37,6 +37,7 @@ describe("JobDetailRoute", () => {
         expect.objectContaining({ params: { branch_id: "branch-1", page: 1 } }));
       expect(screen.getByText("Add photo or document")).toBeEnabled();
       expect(screen.getByText(/shared across their service locations/)).toBeVisible();
+      expect(screen.getByRole("option", { name: /Home, 10 Main/ })).toHaveValue("location-1");
     } finally {
       get.mockRestore();
     }

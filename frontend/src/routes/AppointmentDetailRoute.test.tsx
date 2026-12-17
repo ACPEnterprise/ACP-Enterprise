@@ -114,6 +114,7 @@ describe("AppointmentDetailRoute", () => {
         properties: [
           {
             id: "location-1",
+            customer_id: "customer-1",
             address_line_1: "10 Main Street",
             address_line_2: null,
             city: "Albany",
@@ -138,6 +139,7 @@ describe("AppointmentDetailRoute", () => {
       expect(get).toHaveBeenLastCalledWith("/api/v1/customers/customer-1/files",
         expect.objectContaining({ params: { branch_id: "branch-1", page: 1 } }));
       expect(screen.queryByText("Add photo or document")).toBeNull();
+      expect(screen.getByRole("option", { name: /10 Main Street/ })).toHaveValue("location-1");
     } finally {
       get.mockRestore();
     }

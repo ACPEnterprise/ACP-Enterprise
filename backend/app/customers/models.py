@@ -457,6 +457,13 @@ class CustomerFile(Base):
             "company_id",
             "branch_id",
             "customer_id",
+            "id",
+            name="uq_customer_files_owner_id",
+        ),
+        UniqueConstraint(
+            "company_id",
+            "branch_id",
+            "customer_id",
             "sha256",
             name="uq_customer_files_content",
         ),
@@ -486,6 +493,47 @@ class CustomerFile(Base):
     sha256: Mapped[str] = mapped_column(String(64))
     size_bytes: Mapped[int] = mapped_column(Integer)
     content: Mapped[bytes] = mapped_column(LargeBinary, deferred=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utc_now
+    )
+
+
+class CustomerFileLocation(Base):
+    """Optional site associations leave the verified customer file immutable."""
+
+    __tablename__ = "customer_file_locations"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["company_id", "branch_id", "customer_id", "file_id"],
+            [
+                "customer_files.company_id",
+                "customer_files.branch_id",
+                "customer_files.customer_id",
+                "customer_files.id",
+            ],
+            name="fk_customer_file_locations_file",
+        ),
+        ForeignKeyConstraint(
+            ["location_id", "customer_id"],
+            ["service_locations.id", "service_locations.customer_id"],
+            name="fk_customer_file_locations_site",
+        ),
+        Index(
+            "ix_customer_file_locations_site",
+            "company_id",
+            "branch_id",
+            "customer_id",
+            "location_id",
+            "file_id",
+        ),
+    )
+
+    file_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    location_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    company_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True))
+    branch_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True))
+    customer_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True))
+    author_user_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now
     )

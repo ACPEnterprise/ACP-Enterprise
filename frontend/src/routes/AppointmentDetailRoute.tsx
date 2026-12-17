@@ -251,7 +251,7 @@ export function AppointmentDetailRoute() {
         </Card>
       </div>
       {canReadCustomers && appointment.id === appointmentId && (!customer || customer.id === appointment.customer_id) && (
-        <WorkCustomerFiles work={appointment} />
+        <WorkCustomerFiles work={appointment} location={location?.customer_id === appointment.customer_id ? location : undefined} />
       )}
       {canCancel && (
         <Card className="p-ui-4 sm:p-ui-6">

@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from app.customers.files import LIMIT, files, router
+from app.customers.files import LIMIT, files, links, router
 from app.database.session import get_database_session
 from app.platform.permissions.codes import CustomerPermission
 from app.platform.permissions.dependencies import get_authorization_context
@@ -66,7 +66,11 @@ def fixture():
             conn.exec_driver_sql(
                 "INSERT INTO customers VALUES (?,?,NULL)", (key.hex, company.hex)
             )
+        conn.exec_driver_sql(
+            "CREATE TABLE service_locations (id, customer_id, active, archived_at)"
+        )
         files.create(conn)
+        links.create(conn)
     with engine.connect() as conn:
         yield SimpleNamespace(
             client=httpx.AsyncClient(
@@ -205,7 +209,9 @@ async def test_photo_and_pagination(fixture):
         assert match.json() == last
         photos = await client.get(f.url, params={**f.params, "category": "photos"})
         assert photos.json() == last
-        documents = await client.get(f.url, params={**f.params, "category": "documents"})
+        documents = await client.get(
+            f.url, params={**f.params, "category": "documents"}
+        )
         assert len(documents.json()["items"]) == 20
         assert not documents.json()["has_more"]
         combined = await client.get(
@@ -242,10 +248,21 @@ def test_postgres_migration_offline():
     )
     with Operations.context(context):
         migration["upgrade"]()
+        location_migration = run_path(
+            str(path.with_name("d35f9743c2a8_customer_file_locations.py"))
+        )
+        assert location_migration["down_revision"] == migration["revision"]
+        location_migration["upgrade"]()
+        location_migration["downgrade"]()
     sql = out.getvalue()
+    assert "ALTER TABLE customer_file_locations FORCE ROW LEVEL SECURITY" in sql
+    assert "REFERENCES service_locations (id, customer_id)" in sql
+    assert "REFERENCES customer_files (company_id, branch_id, customer_id, id)" in sql
+    assert "DROP TABLE customer_file_locations" in sql
+    assert "DROP TABLE customer_files" not in sql
     assert "FORCE ROW LEVEL SECURITY" in sql
-    assert sql.count("acp_rls_branch_allowed(branch_id)") == 2
-    assert sql.count("company_id = acp_rls_company_id()") == 2
+    assert sql.count("acp_rls_branch_allowed(branch_id)") == 4
+    assert sql.count("company_id = acp_rls_company_id()") == 4
     assert "content BYTEA NOT NULL" in sql
     assert (
         "FOREIGN KEY(company_id, customer_id) REFERENCES customers (company_id, id)"
@@ -356,8 +373,11 @@ async def test_customer_file_retry_after_interruption(fixture):
     f = fixture
     newer = PDF.replace(b"fixture", b"updated")
     async with f.client as client:
+
         async def send(data):
-            return await client.post(f.url, params=f.params, headers=headers(data), content=data)
+            return await client.post(
+                f.url, params=f.params, headers=headers(data), content=data
+            )
 
         first = await send(PDF)
         second = await send(newer)
@@ -369,16 +389,143 @@ async def test_customer_file_retry_after_interruption(fixture):
         assert resumed.status_code == 200 and resumed.json() == original
         listing = await client.get(f.url, params=f.params)
         assert {item["id"] for item in listing.json()["items"]} == {
-            original["id"], replacement["id"],
+            original["id"],
+            replacement["id"],
         }
 
         f.conn.execute(
-            update(files).where(files.c.sha256 == original["sha256"]).values(content=newer)
+            update(files)
+            .where(files.c.sha256 == original["sha256"])
+            .values(content=newer)
         )
         f.conn.commit()
         assert (await send(PDF)).status_code == 409
-        assert (await client.get(f.url + "/" + original["id"], params=f.params)).status_code == 409
+        assert (
+            await client.get(f.url + "/" + original["id"], params=f.params)
+        ).status_code == 409
         good = await client.get(f.url + "/" + replacement["id"], params=f.params)
         assert good.content == newer
         assert good.headers["X-Content-SHA256"] == sha256(newer).hexdigest()
         assert (await send(newer)).json() == replacement
+
+
+def add_site(f, customer, active=True):
+    site = uuid4()
+    f.conn.exec_driver_sql(
+        "INSERT INTO service_locations VALUES (?,?,?,NULL)",
+        (site.hex, customer.hex, active),
+    )
+    f.conn.commit()
+    return str(site)
+
+
+@pytest.mark.asyncio
+async def test_site_file_links(fixture):
+    f = fixture
+    first = add_site(f, f.first)
+    second = add_site(f, f.first)
+    async with f.client as client:
+
+        async def upload(site):
+            return await client.post(
+                f.url,
+                params={**f.params, "location_id": site},
+                headers=headers(),
+                content=PDF,
+            )
+
+        saved = await upload(first)
+        assert saved.status_code == 201
+        assert saved.json()["location_ids"] == [first]
+        duplicate = await upload(second)
+        assert duplicate.status_code == 200
+        assert duplicate.json()["id"] == saved.json()["id"]
+        assert duplicate.json()["location_ids"] == sorted([first, second])
+        assert (await upload(second)).json() == duplicate.json()
+        path = f.url + "/" + saved.json()["id"]
+        link = path + "/locations/" + second
+        for _ in range(2):
+            removed = await client.delete(link, params=f.params)
+            assert removed.json() == saved.json()
+        params = {
+            **f.params,
+            "location_id": second,
+            "filename": "proposal",
+            "category": "documents",
+        }
+        assert (await client.get(f.url, params=params)).json()["items"] == []
+        for _ in range(2):
+            added = await client.put(link, params=f.params)
+            assert added.json() == duplicate.json()
+        assert (await client.get(f.url, params=params)).json()["items"] == [
+            duplicate.json()
+        ]
+        assert (await client.get(f.url, params=f.params)).json()["items"] == [
+            duplicate.json()
+        ]
+        assert (await client.get(path, params=f.params)).content == PDF
+
+
+@pytest.mark.asyncio
+async def test_site_file_scope(fixture):
+    f = fixture
+    site = add_site(f, f.first)
+    wrong = add_site(f, f.second)
+    inactive = add_site(f, f.first, False)
+    async with f.client as client:
+        for invalid in (wrong, inactive):
+            response = await client.post(
+                f.url,
+                params={**f.params, "location_id": invalid},
+                headers=headers(),
+                content=PDF,
+            )
+            assert response.status_code == 404
+        assert (await client.get(f.url, params=f.params)).json()["items"] == []
+        assert (
+            await client.get(f.url, params={**f.params, "location_id": wrong})
+        ).status_code == 404
+        file = (
+            await client.post(f.url, params=f.params, headers=headers(), content=PDF)
+        ).json()
+        path = "/" + file["id"] + "/locations/"
+        assert (
+            await client.put(f.other + path + wrong, params=f.params)
+        ).status_code == 404
+        assert (
+            await client.put(f.url + path + wrong, params=f.params)
+        ).status_code == 404
+        assert (
+            await client.put(f.url + path + inactive, params=f.params)
+        ).status_code == 404
+        link = f.url + path + site
+        assert (
+            await client.put(link, params={"branch_id": str(uuid4())})
+        ).status_code == 403
+        f.permissions.remove(CustomerPermission.MANAGE)
+        for method in (client.put, client.delete):
+            assert (await method(link, params=f.params)).status_code == 403
+        assert (await client.get(f.url, params=f.params)).json()["items"][0][
+            "location_ids"
+        ] == []
+
+
+@pytest.mark.asyncio
+async def test_site_file_rollback(fixture):
+    f = fixture
+    site = add_site(f, f.first)
+    f.conn.exec_driver_sql(
+        "CREATE TRIGGER reject_site BEFORE INSERT ON customer_file_locations BEGIN SELECT RAISE(ABORT, 'failed'); END"
+    )
+    f.conn.commit()
+    from sqlalchemy.exc import IntegrityError
+
+    async with f.client as client:
+        with pytest.raises(IntegrityError):
+            await client.post(
+                f.url,
+                params={**f.params, "location_id": site},
+                headers=headers(),
+                content=PDF,
+            )
+        assert (await client.get(f.url, params=f.params)).json()["items"] == []

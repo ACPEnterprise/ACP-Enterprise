@@ -239,7 +239,9 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, routeKey = 
         This workspace combines migrated and TwelveHats records in one customer view. Missing or unavailable history is never treated as none or zero.
       </Alert>
 
-      {!archived && <CustomerFiles customerId={customerId} canManage={canManage} />}
+      {!archived && <CustomerFiles customerId={customerId} canManage={canManage}
+        sites={customer.properties.filter(site => site.customer_id === customerId)}
+        initialSite={target ? target.id : undefined} />}
       <CustomerOperationsPanel
         customerId={customerId}
         locations={customer.properties}

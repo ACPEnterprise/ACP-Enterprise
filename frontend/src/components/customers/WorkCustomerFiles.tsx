@@ -2,16 +2,17 @@ import { useState } from "react";
 
 import { useAuth, useHasPermission } from "../../auth";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
-import { CustomerFiles } from "./CustomerFiles";
+import { CustomerFiles, type FileSite } from "./CustomerFiles";
 
 type CustomerWork = {
   id: string;
   company_id: string;
   branch_id: string;
   customer_id: string;
+  service_location_id: string;
 };
 
-export function WorkCustomerFiles({ work }: { work: CustomerWork }) {
+export function WorkCustomerFiles({ work, location }: { work: CustomerWork; location?: FileSite }) {
   const { activeCompany } = useAuth();
   const scope = useCustomerScope();
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
@@ -21,10 +22,11 @@ export function WorkCustomerFiles({ work }: { work: CustomerWork }) {
     return <p className="text-sm text-content-muted">Customer files are available in the branch assigned to this work.</p>;
   }
   return <FileDisclosure key={JSON.stringify([scope, work.id, work.customer_id, canManage])}
+    site={location && location.id === work.service_location_id ? location : undefined}
     customerId={work.customer_id} canManage={canManage} />;
 }
 
-function FileDisclosure({ customerId, canManage }: { customerId: string; canManage: boolean }) {
+function FileDisclosure({ customerId, canManage, site }: { customerId: string; canManage: boolean; site?: FileSite }) {
   // Keep transfers and retry selections alive if the operator collapses the panel.
   const [started, setStarted] = useState(false);
   return (
@@ -35,7 +37,7 @@ function FileDisclosure({ customerId, canManage }: { customerId: string; canMana
         These files belong to the customer and are shared across their service locations in this branch.
         {canManage && " New uploads are saved to the customer record."}
       </p>
-      {started && <CustomerFiles customerId={customerId} canManage={canManage} />}
+      {started && <CustomerFiles customerId={customerId} canManage={canManage} sites={site ? [site] : []} />}
     </details>
   );
 }

@@ -9,10 +9,15 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import insert, select
+from sqlalchemy import delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.customers.models import Customer, CustomerFile
+from app.customers.models import (
+    Customer,
+    CustomerFile,
+    CustomerFileLocation,
+    ServiceLocation,
+)
 from app.database.session import get_database_session
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import CustomerPermission
@@ -31,6 +36,8 @@ PRIVATE = {
     "Content-Security-Policy": "sandbox; default-src 'none'",
 }
 files = CustomerFile.__table__
+links = CustomerFileLocation.__table__
+sites = ServiceLocation.__table__
 customers = Customer.__table__
 
 
@@ -45,8 +52,12 @@ class FileInfo(BaseModel):
     created_at: datetime
 
 
+class LocatedFile(FileInfo):
+    location_ids: tuple[UUID, ...]
+
+
 class FilePage(BaseModel):
-    items: list[FileInfo]
+    items: list[LocatedFile]
     has_more: bool
 
 
@@ -124,6 +135,92 @@ async def require_customer(db, owner, *, lock=False):
         raise HTTPException(404, "Customer unavailable.")
 
 
+async def require_site(db, owner, location_id, *, adding=False):
+    query = select(sites.c.id).where(
+        sites.c.id == location_id,
+        sites.c.customer_id == owner["customer_id"],
+    )
+    if adding:
+        query = query.where(
+            sites.c.active.is_(True), sites.c.archived_at.is_(None)
+        ).with_for_update()
+    if await db.scalar(query) is None:
+        raise HTTPException(404, "Service location unavailable.")
+
+
+async def located_files(db, owner, items: list[FileInfo]) -> list[LocatedFile]:
+    if not items:
+        return []
+    by_file: dict[UUID, list[UUID]] = {item.id: [] for item in items}
+    query = (
+        select(links.c.file_id, links.c.location_id)
+        .filter_by(**owner)
+        .where(links.c.file_id.in_(list(by_file)))
+        .order_by(links.c.location_id)
+    )
+    for row in (await db.execute(query)).all():
+        by_file[row.file_id].append(row.location_id)
+    return [
+        LocatedFile(**item.model_dump(), location_ids=tuple(by_file[item.id]))
+        for item in items
+    ]
+
+
+async def add_link(db, owner, file_id, location_id, user_id):
+    # All writes for this customer hold the customer lock, including upload retries.
+    key = dict(owner, file_id=file_id, location_id=location_id)
+    if await db.scalar(select(links.c.file_id).filter_by(**key)) is None:
+        await db.execute(insert(links).values(**key, author_user_id=user_id))
+
+
+@router.put(
+    "/{file_id}/locations/{location_id}",
+    dependencies=[Depends(require_permission(CustomerPermission.MANAGE))],
+)
+@router.delete(
+    "/{file_id}/locations/{location_id}",
+    dependencies=[Depends(require_permission(CustomerPermission.MANAGE))],
+)
+async def change_location(
+    customer_id: UUID,
+    branch_id: UUID,
+    file_id: UUID,
+    location_id: UUID,
+    context: Reader,
+    db: Database,
+    request: Request,
+    response: Response,
+) -> LocatedFile:
+    owner = scope(context, customer_id, branch_id)
+    response.headers.update(PRIVATE)
+    async with db.begin():
+        await require_customer(db, owner, lock=True)
+        adding = request.method == "PUT"
+        await require_site(db, owner, location_id, adding=adding)
+        row = (
+            (
+                await db.execute(
+                    select(*(files.c[key] for key in FileInfo.model_fields)).filter_by(
+                        **owner, id=file_id
+                    )
+                )
+            )
+            .mappings()
+            .first()
+        )
+        if row is None:
+            raise HTTPException(404, "File unavailable.")
+        if adding:
+            await add_link(db, owner, file_id, location_id, context.user.id)
+        else:
+            await db.execute(
+                delete(links).filter_by(
+                    **owner, file_id=file_id, location_id=location_id
+                )
+            )
+        return (await located_files(db, owner, [FileInfo.model_validate(row)]))[0]
+
+
 @router.get("")
 async def list_files(
     customer_id: UUID,
@@ -134,6 +231,7 @@ async def list_files(
     page: Annotated[int, Query(ge=1, le=100000)] = 1,
     filename: Annotated[str, Query(max_length=180)] = "",
     category: Literal["photos", "documents"] | None = None,
+    location_id: UUID | None = None,
 ) -> FilePage:
     owner = scope(context, customer_id, branch_id)
     await require_customer(db, owner)
@@ -144,6 +242,13 @@ async def list_files(
         .limit(PAGE + 1)
         .offset((page - 1) * PAGE)
     )
+    if location_id is not None:
+        await require_site(db, owner, location_id)
+        query = query.where(
+            files.c.id.in_(
+                select(links.c.file_id).filter_by(**owner, location_id=location_id)
+            )
+        )
     if term := filename.strip():
         query = query.where(files.c.filename.icontains(term, autoescape=True))
     if category == "photos":
@@ -154,7 +259,10 @@ async def list_files(
         query = query.where(files.c.media_type == "application/pdf")
     rows = (await db.execute(query)).mappings().all()
     response.headers.update(PRIVATE)
-    return FilePage(items=rows[:PAGE], has_more=len(rows) > PAGE)
+    items = await located_files(
+        db, owner, [FileInfo.model_validate(row) for row in rows[:PAGE]]
+    )
+    return FilePage(items=items, has_more=len(rows) > PAGE)
 
 
 @router.post("", dependencies=[Depends(require_permission(CustomerPermission.MANAGE))])
@@ -167,7 +275,8 @@ async def upload_file(
     response: Response,
     x_file_name: Annotated[str, Header()],
     x_content_sha256: Annotated[str, Header()],
-) -> FileInfo:
+    location_id: UUID | None = None,
+) -> LocatedFile:
     owner = scope(context, customer_id, branch_id)
     if request.headers.get("content-type") != "application/octet-stream":
         raise HTTPException(415, "Raw file required.")
@@ -193,26 +302,32 @@ async def upload_file(
     response.headers.update(PRIVATE)
     async with db.begin():
         await require_customer(db, owner, lock=True)
+        if location_id is not None:
+            await require_site(db, owner, location_id, adding=True)
         previous = (
             await db.execute(select(files).filter_by(**owner, sha256=digest))
         ).first()
         if previous is not None:
-            return verified(previous)
-        result = await db.execute(
-            insert(files)
-            .values(
-                **owner,
-                author_user_id=context.user.id,
-                filename=name,
-                media_type=media,
-                sha256=digest,
-                size_bytes=len(data),
-                content=data,
+            item = verified(previous)
+        else:
+            result = await db.execute(
+                insert(files)
+                .values(
+                    **owner,
+                    author_user_id=context.user.id,
+                    filename=name,
+                    media_type=media,
+                    sha256=digest,
+                    size_bytes=len(data),
+                    content=data,
+                )
+                .returning(*files.c)
             )
-            .returning(*files.c)
-        )
-        response.status_code = 201
-        return verified(result.one())
+            response.status_code = 201
+            item = verified(result.one())
+        if location_id is not None:
+            await add_link(db, owner, item.id, location_id, context.user.id)
+        return (await located_files(db, owner, [item]))[0]
 
 
 @router.get("/{file_id}", response_class=Response)

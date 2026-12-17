@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { apiClient } from "../../api/client";
 import { CustomerFiles } from "./CustomerFiles";
 
-vi.mock("../../api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }));
+vi.mock("../../api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 vi.mock("../../auth", () => ({ useAuth: () => ({ activeCompany: { default_branch_id: "branch" } }) }));
 
 const file = { id: "photo", customer_id: "customer", branch_id: "branch", filename: "yard.jpg",
@@ -322,4 +322,96 @@ it("opens a verified PDF with the stored media type and revokes its link on clos
   fireEvent.click(screen.getByText("Close"));
   expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:photo");
   expect(screen.queryByRole("link")).toBeNull();
+});
+
+const east = { id: "east", address_line_1: "12 Elm", city: "Albany", state: "NY", postal_code: "12207" };
+const west = { ...east, id: "west", address_line_1: "90 Pine" };
+const linked = { ...file, location_ids: ["east"] };
+const unlinked = { ...file, location_ids: [] };
+const empty = { data: { items: [], has_more: false } };
+
+it("links and unlinks a saved file without another upload or file deletion", async () => {
+  const unlinkedPage = { data: { items: [unlinked], has_more: false } };
+  vi.mocked(apiClient.get).mockResolvedValueOnce(unlinkedPage)
+    .mockResolvedValueOnce({ data: { items: [linked], has_more: false } })
+    .mockResolvedValueOnce(unlinkedPage);
+  vi.mocked(apiClient.put).mockResolvedValueOnce({ data: linked });
+  vi.mocked(apiClient.delete).mockResolvedValueOnce({ data: unlinked });
+  render(<CustomerFiles customerId="customer" canManage sites={[east, west]} />);
+  fireEvent.click(await screen.findByText(/No linked locations/));
+  fireEvent.click(screen.getByRole("button", { name: /Link yard.jpg to 12 Elm/ }));
+  expect(await screen.findByText("File linked to the location.")).toBeVisible();
+  const url = "/api/v1/customers/customer/files/photo/locations/east";
+  const config = expect.objectContaining({ params: { branch_id: "branch" } });
+  expect(apiClient.put).toHaveBeenCalledWith(url, null, config);
+  fireEvent.click(await screen.findByText(/Linked locations \(1\)/));
+  fireEvent.click(screen.getByRole("button", { name: /Unlink yard.jpg from 12 Elm/ }));
+  expect(await screen.findByText(/customer file is still saved/)).toBeVisible();
+  expect(apiClient.delete).toHaveBeenCalledWith(url, config);
+  expect(await screen.findByText("yard.jpg")).toBeVisible();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+it("keeps the original site on retry after changing the location filter", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue(empty);
+  const post = vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("lost"))
+    .mockResolvedValueOnce({ data: linked, status: 200 });
+  render(<CustomerFiles customerId="customer" canManage sites={[east, west]} initialSite="east" />);
+  await screen.findByText("No files match these filters.");
+  expect(apiClient.get).toHaveBeenCalledWith(expect.any(String),
+    expect.objectContaining({ params: { branch_id: "branch", page: 1, location_id: "east" } }));
+  const upload = photo("abc");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [upload] } });
+  await screen.findByText(/Retry location 12 Elm/);
+  fireEvent.change(screen.getByLabelText("File location"), { target: { value: "west" } });
+  fireEvent.click(await screen.findByText("Retry unverified files"));
+  expect(await screen.findByText(/Already saved as yard.jpg. Linked to 12 Elm/)).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(2);
+  for (const call of post.mock.calls) expect(call[2]).toMatchObject({ params: { location_id: "east" } });
+  expect(screen.getByLabelText("File location")).toHaveValue("west");
+});
+
+it("rejects unrelated results on a site page and recovers through all customer files", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [unlinked], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [linked], has_more: false } });
+  render(<CustomerFiles customerId="customer" canManage={false} sites={[east, west]} initialSite="east" />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
+  expect(screen.queryByText("yard.jpg")).toBeNull();
+  fireEvent.change(screen.getByLabelText("File location"), { target: { value: "" } });
+  fireEvent.click(await screen.findByText(/Linked locations/));
+  expect(screen.getByText(/12 Elm.*Linked/)).toBeVisible();
+  expect(screen.queryByText("Unlink location")).toBeNull();
+});
+
+it("allows looking up retired sites without adding new uploads", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [linked], has_more: false } });
+  render(<CustomerFiles customerId="customer" canManage sites={[{ ...east, active: false }]} initialSite="east" />);
+  expect(await screen.findByText("yard.jpg")).toBeVisible();
+  expect(screen.queryByText("Add photo or document")).toBeNull();
+  expect(screen.getByText("View photo")).toBeEnabled();
+});
+
+it("resets the visible collection on a new location deep link for the same customer", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [linked], has_more: false } })
+    .mockResolvedValueOnce(empty);
+  const view = (id: string) => <CustomerFiles customerId="customer" canManage sites={[east, west]} initialSite={id} />;
+  const mounted = render(view("east"));
+  await screen.findByText("yard.jpg");
+  mounted.rerender(view("west"));
+  expect(screen.queryByText("yard.jpg")).toBeNull();
+  expect(await screen.findByText("No files match these filters.")).toBeVisible();
+  expect(screen.getByLabelText("File location")).toHaveValue("west");
+});
+
+it("rechecks customer access after a site disappears and never silently retries without a site", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue(empty);
+  const post = vi.mocked(apiClient.post).mockRejectedValueOnce({ response: { status: 404 } });
+  render(<CustomerFiles customerId="customer" canManage sites={[east]} initialSite="east" />);
+  await screen.findByText("No files match these filters.");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [photo("abc"), photo("def")] } });
+  expect(await screen.findByText("Check the original location before retrying.")).toBeVisible();
+  expect(screen.getByText("Not sent.")).toBeVisible();
+  expect(screen.getByLabelText("File location")).toHaveValue("");
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(screen.getByText("Add photo or document")).toBeEnabled();
 });
