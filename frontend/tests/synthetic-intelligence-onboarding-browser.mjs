@@ -169,7 +169,10 @@ async function setLabeledInput(labelText, value) {
 }
 async function authenticatedFetch(path, companyId) {
   if (!bearer) throw new Error("browser Authorization header was not observed");
-  return evaluate(`fetch(${JSON.stringify(path)}, { headers: { Authorization: ${JSON.stringify(bearer)}, 'X-Company-ID': ${JSON.stringify(companyId)}, Accept: 'application/json' } }).then(async (response) => ({ status: response.status, body: await response.text() }))`);
+  const branchId = companyId === demoCompanyId
+    ? (companiesResponse?.[0]?.default_branch_id ?? companiesResponse?.[0]?.branches?.[0]?.id ?? null)
+    : null;
+  return evaluate(`fetch(${JSON.stringify(path)}, { headers: { Authorization: ${JSON.stringify(bearer)}, 'X-Company-ID': ${JSON.stringify(companyId)}, ...( ${JSON.stringify(branchId)} ? { 'X-Branch-ID': ${JSON.stringify(branchId)} } : {} ), Accept: 'application/json' } }).then(async (response) => ({ status: response.status, body: await response.text() }))`);
 }
 function parseJsonResponse(response, label) {
   if (![200, 201].includes(response.status)) throw new Error(`${label} returned HTTP ${response.status}`);
