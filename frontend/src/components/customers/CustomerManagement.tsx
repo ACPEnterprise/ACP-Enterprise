@@ -13,7 +13,7 @@ import {
   useCustomerSearch,
 } from "../../hooks/useCustomers";
 import { customerContactPath, customerDetailPath, customerLocationPath } from "../../routing/paths";
-import { serviceLocationLabel, type CustomerIntakeInput, type DuplicateMatch } from "../../types/customers";
+import { serviceLocationLabel, type CustomerIntakeInput, type CustomerSearchCriteria, type DuplicateMatch } from "../../types/customers";
 import { Alert, Button, Card, EmptyState, Input, Spinner } from "../../ui";
 import { ArchivedCustomerRow } from "./ArchivedCustomerRow";
 import { CustomerForm } from "./CustomerForm";
@@ -23,7 +23,25 @@ import { HistoricalCustomerSearch } from "./HistoricalCustomerSearch";
 
 const PAGE_SIZE = 20;
 
+type DirectoryFilters = {
+  location: string;
+  contact: string;
+  sites: string;
+  vip: string;
+  sort: NonNullable<CustomerSearchCriteria["sort_by"]>;
+  direction: NonNullable<CustomerSearchCriteria["sort_direction"]>;
+};
+const sortLabels: Record<DirectoryFilters["sort"], string> = {
+  display_name: "Customer name", customer_number: "Customer number",
+  created_at: "Date created", updated_at: "Last updated", status: "Status",
+};
+const defaults: DirectoryFilters = {
+  location: "", contact: "", sites: "", vip: "", sort: "display_name", direction: "asc",
+};
+const selection = (value: string) => value === "" ? undefined : value === "yes";
+
 type Roster = {
+  filters: DirectoryFilters;
   search: string;
   status: string;
   customerType: string;
@@ -58,6 +76,8 @@ function CustomerDirectory({ scope }: { scope: string }) {
   });
   const [searchInput, setSearchInput] = useState(saved?.search ?? queryFromUrl);
   const [search, setSearch] = useState(saved?.search ?? queryFromUrl);
+  const [filters, setFilters] = useState(saved?.filters ?? defaults);
+  const [siteInput, setSiteInput] = useState(filters.location);
   const [status, setStatus] = useState(saved?.status ?? "");
   const [customerType, setCustomerType] = useState(saved?.customerType ?? "");
   const [recordState, setRecordState] = useState<Roster["recordState"]>(saved?.recordState ?? (reviewCustomer ? "all" : "current"));
@@ -67,9 +87,9 @@ function CustomerDirectory({ scope }: { scope: string }) {
   const [historyOffset, setHistoryOffset] = useState(saved?.historyOffset ?? 0);
   useEffect(() => {
     client.setQueryData<Roster>(["customer-roster", scope, location.key], {
-      search, status, customerType, recordState, page, historyOffset, serviceSearch, fileSearch,
+      search, status, customerType, recordState, filters, page, historyOffset, serviceSearch, fileSearch,
     });
-  }, [client, scope, location.key, search, status, customerType, recordState, page, historyOffset, serviceSearch, fileSearch]);
+  }, [client, scope, location.key, search, status, customerType, recordState, filters, page, historyOffset, serviceSearch, fileSearch]);
   const [isCreating, setIsCreating] = useState(false);
   const [duplicateWarnings, setDuplicateWarnings] = useState<DuplicateMatch[]>([]);
 
@@ -77,8 +97,12 @@ function CustomerDirectory({ scope }: { scope: string }) {
     query: search || undefined,
     status: status ? status as "prospect" | "active" | "inactive" : undefined,
     customer_type: customerType ? customerType as "residential" | "commercial" | "municipal" | "hoa" | "property_management" : undefined,
-    sort_by: "display_name",
-    sort_direction: "asc",
+    location_query: filters.location || undefined,
+    has_active_service_locations: selection(filters.sites),
+    has_preferred_contact: selection(filters.contact),
+    is_vip: selection(filters.vip),
+    sort_by: filters.sort,
+    sort_direction: filters.direction,
     record_state: recordState,
     page,
     page_size: PAGE_SIZE,
@@ -108,14 +132,32 @@ function CustomerDirectory({ scope }: { scope: string }) {
     });
   };
 
+  const filtered = Boolean(status || customerType || recordState !== "current"
+    || filters.location || filters.contact || filters.sites || filters.vip);
+  const sorted = filters.sort !== defaults.sort || filters.direction !== defaults.direction;
+  const appliedFilters = [
+    status, customerType.replaceAll("_", " "),
+    recordState === "archived" ? "archived only" : recordState === "all" && "including archived",
+    filters.location && `location “${filters.location}”`,
+    filters.contact && (filters.contact === "yes" ? "preferred contact assigned" : "no preferred contact assigned"),
+    filters.sites && (filters.sites === "yes" ? "with active service location" : "no active service locations"),
+    filters.vip && (filters.vip === "yes" ? "VIP" : "non-VIP"),
+    sorted && `sorted by ${sortLabels[filters.sort].toLowerCase()} ${filters.direction === "asc" ? "ascending" : "descending"}`,
+  ].filter(Boolean).join(" · ");
+  const changeFilters = (changes: Partial<DirectoryFilters>) => {
+    setFilters(current => ({ ...current, ...changes }));
+    setPage(1);
+  };
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
     setPage(1);
     setHistoryOffset(0);
     setSearch(searchInput.trim());
+    changeFilters({ location: siteInput.trim() });
   };
   const clearFilters = () => {
     setHistoryOffset(0);
+    setFilters(defaults); setSiteInput("");
     setSearchInput(""); setSearch(""); setStatus(""); setCustomerType(""); setRecordState("current"); setPage(1);
   };
 
@@ -133,28 +175,57 @@ function CustomerDirectory({ scope }: { scope: string }) {
     <CustomerFileSearch state={fileSearch} change={setFileSearch} rosterKey={location.key} scope={scope} />
     <Card>
       <div className="border-b border-stroke p-ui-4 sm:p-ui-5">
-        <form onSubmit={submitSearch} className="flex flex-col gap-3 sm:flex-row">
-          <label className="relative min-w-0"><span className="sr-only">Search customers and history</span><Search size={18} className="pointer-events-none absolute left-3 top-3 text-content-muted" /><Input aria-label="Search customers" value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Name, number, contact, phone, email, or address" className="pl-10" /></label>
+        <form onSubmit={submitSearch} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_auto]">
+          <label className="relative min-w-0"><span className="sr-only">Search customers and history</span><Search size={18} className="pointer-events-none absolute left-3 top-3 text-content-muted" /><Input aria-label="Search customers" maxLength={300} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Name, number, contact, phone, email, or address" className="pl-10" /></label>
+          <Input aria-label="Narrow customers by service location" placeholder="Service address or nickname" maxLength={300}
+            value={siteInput} onChange={event => setSiteInput(event.target.value)} />
           <Button type="submit" variant="primary">Search</Button>
         </form>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <span className="text-xs text-content-muted">Search by name in either order, phone, email, contact role, street and city, location nickname, imported customer tag, or customer number.</span>
-          <details className="relative">
+          <details className="w-full">
             <summary className="cursor-pointer text-xs font-semibold text-action-primary">More filters</summary>
-            <div className="absolute left-0 z-10 mt-2 grid min-w-64 gap-2 rounded-lg border border-stroke bg-surface p-3 shadow-lg">
+            <div className="mt-2 grid gap-2 rounded-lg border border-stroke bg-surface p-3 sm:grid-cols-2 lg:grid-cols-4">
               <select aria-label="Customer status" className="min-h-10 rounded-lg border border-stroke-strong bg-surface px-3 text-sm" value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}><option value="">All statuses</option><option value="prospect">Prospect</option><option value="active">Active</option><option value="inactive">Inactive</option></select>
               <select aria-label="Customer type" className="min-h-10 rounded-lg border border-stroke-strong bg-surface px-3 text-sm" value={customerType} onChange={(event) => { setCustomerType(event.target.value); setPage(1); }}><option value="">All types</option><option value="residential">Residential</option><option value="commercial">Commercial</option><option value="municipal">Municipal</option><option value="hoa">HOA</option><option value="property_management">Property management</option></select>
               <select aria-label="Customer record state" className="min-h-10 rounded-lg border border-stroke-strong bg-surface px-3 text-sm" value={recordState} onChange={(event) => { setRecordState(event.target.value as "current" | "archived" | "all"); setPage(1); }}><option value="current">Current records</option><option value="archived">Archived records</option><option value="all">Current and archived</option></select>
+              <select aria-label="Preferred contact assignment" className="min-h-10 rounded-lg border border-stroke-strong bg-surface px-3 text-sm"
+                value={filters.contact} onChange={event => changeFilters({ contact: event.target.value })}>
+                <option value="">Any preferred contact status</option>
+                <option value="yes">Preferred contact assigned</option>
+                <option value="no">No preferred contact assigned</option>
+              </select>
+              <select aria-label="Active service locations" className="min-h-10 rounded-lg border border-stroke-strong bg-surface px-3 text-sm"
+                value={filters.sites} onChange={event => changeFilters({ sites: event.target.value })}>
+                <option value="">Any service location status</option>
+                <option value="yes">With active service location</option>
+                <option value="no">No active service locations</option>
+              </select>
+              <select aria-label="VIP status" className="min-h-10 rounded-lg border border-stroke-strong bg-surface px-3 text-sm"
+                value={filters.vip} onChange={event => changeFilters({ vip: event.target.value })}>
+                <option value="">Any VIP status</option><option value="yes">VIP customers</option><option value="no">Non-VIP customers</option>
+              </select>
+              <select aria-label="Sort customers by" className="min-h-10 rounded-lg border border-stroke-strong bg-surface px-3 text-sm"
+                value={filters.sort} onChange={event => changeFilters({ sort: event.target.value as DirectoryFilters["sort"] })}>
+                {Object.entries(sortLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select>
+              <select aria-label="Customer sort direction" className="min-h-10 rounded-lg border border-stroke-strong bg-surface px-3 text-sm"
+                value={filters.direction} onChange={event => changeFilters({ direction: event.target.value as DirectoryFilters["direction"] })}>
+                <option value="asc">Ascending</option><option value="desc">Descending</option>
+              </select>
             </div>
           </details>
-          {(search || status || customerType || recordState !== "current") && <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button>}
+          {(filtered || sorted) && <p className="break-words text-xs text-content-muted">
+            Saved customers · {appliedFilters}. Imported history uses the main search term only.
+          </p>}
+          {(search || filtered || sorted) && <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button>}
         </div>
       </div>
 
       {customers.isLoading && <div className="flex justify-center p-ui-8"><Spinner label="Loading customers" /></div>}
       {customers.isError && (() => { const error = getOperatorApiError(customers.error, "Customer roster"); return <div className="p-ui-4"><Alert variant="danger" title={error.title} action={error.retryable ? <Button variant="outline" onClick={() => void customers.refetch()}>Retry</Button> : undefined}>{error.message}</Alert></div>; })()}
       {customers.data && customers.data.items.length === 0 && customers.data.total_count > 0 && <EmptyState title="This roster page is no longer available." description="The authoritative result set changed. Return to the first page and refresh the current roster." primaryAction={<Button type="button" variant="outline" onClick={() => setPage(1)}>Return to first page</Button>} />}
-      {customers.data && customers.data.items.length === 0 && customers.data.total_count === 0 && <EmptyState title={search || status || customerType || recordState !== "current" ? "No Customers match these filters." : "No Customer records are available."} description={search || status || customerType || recordState !== "current" ? "Change the search or filters." : "Customer history may still be importing or reconciling."} />}
+      {customers.data && customers.data.items.length === 0 && customers.data.total_count === 0 && <EmptyState title={search || filtered ? "No Customers match these filters." : "No Customer records are available."} description={search || filtered ? "Change the search or filters." : "Customer history may still be importing or reconciling."} />}
       {customers.data && customers.data.items.length > 0 && <div className="divide-y divide-stroke"><div className="hidden grid-cols-[minmax(14rem,1.5fr)_minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(12rem,1.2fr)_auto] gap-3 bg-surface-subtle px-ui-4 py-ui-2 text-overline uppercase tracking-wide text-content-muted sm:grid"><span>Customer</span><span>Primary location</span><span>Phone</span><span>Email</span><span>Status</span></div>{customers.data.items.map((customer) => customer.archived_at
         ? <ArchivedCustomerRow rosterKey={location.key} key={customer.id} customer={customer} />
         : <div key={customer.id}><Link state={{ rosterKey: location.key }} to={customerDetailPath(customer.id)} className="grid min-h-11 w-full min-w-0 gap-2 p-ui-3 text-left transition hover:bg-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus sm:grid-cols-[minmax(14rem,1.5fr)_minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(12rem,1.2fr)_auto] sm:items-center sm:gap-3">
@@ -193,7 +264,7 @@ function CustomerDirectory({ scope }: { scope: string }) {
         </ul>
       )}
       </div>)}</div>}
-      {customers.data && customers.data.total_count > 0 && <div className="flex flex-col gap-3 border-t border-stroke p-ui-4 text-sm text-content-muted sm:flex-row sm:items-center sm:justify-between"><span>Showing {(customers.data.page - 1) * customers.data.page_size + 1}–{Math.min(customers.data.page * customers.data.page_size, customers.data.total_count)} of {customers.data.total_count} Customers · page {customers.data.page} of {customers.data.total_pages}</span><div className="flex gap-2"><Button type="button" variant="outline" disabled={page === 1} onClick={() => setPage((value) => Math.max(1, value - 1))} leadingIcon={<ChevronLeft size={16} />}>Previous</Button><Button type="button" variant="outline" disabled={page >= customers.data.total_pages} onClick={() => setPage((value) => value + 1)} trailingIcon={<ChevronRight size={16} />}>Next</Button></div></div>}
+      {customers.data && customers.data.items.length > 0 && customers.data.total_count > 0 && <div className="flex flex-col gap-3 border-t border-stroke p-ui-4 text-sm text-content-muted sm:flex-row sm:items-center sm:justify-between"><span>Showing {(customers.data.page - 1) * customers.data.page_size + 1}–{Math.min(customers.data.page * customers.data.page_size, customers.data.total_count)} of {customers.data.total_count} Customers · page {customers.data.page} of {customers.data.total_pages}</span><div className="flex gap-2"><Button type="button" variant="outline" disabled={page === 1} onClick={() => setPage((value) => Math.max(1, value - 1))} leadingIcon={<ChevronLeft size={16} />}>Previous</Button><Button type="button" variant="outline" disabled={page >= customers.data.total_pages} onClick={() => setPage((value) => value + 1)} trailingIcon={<ChevronRight size={16} />}>Next</Button></div></div>}
       {!(reviewCustomer && search === reviewId) && <HistoricalCustomerSearch rosterKey={location.key} pagination={{ offset: historyOffset, onChange: setHistoryOffset }} query={search} nativeItems={customers.data?.items ?? []} />}
     </Card>
   </div>;

@@ -526,6 +526,8 @@ class CustomerRecordState(StrEnum):
 
 
 class CustomerSearchQuery(StrictSchema):
+    location_query: str | None = Field(default=None, min_length=1, max_length=300)
+    is_vip: bool | None = None
     query: str | None = Field(default=None, min_length=1, max_length=300)
     status: CustomerStatus | None = None
     customer_type: CustomerType | None = None

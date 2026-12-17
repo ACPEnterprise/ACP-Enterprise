@@ -3,14 +3,22 @@
 import sqlite3
 from contextlib import closing
 from types import SimpleNamespace
+from typing import get_args
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
+import httpx
 import pytest
 from app.customers.models import Customer, CustomerContact, ServiceLocation
 from app.customers.repository import _directory_match
-from app.customers.router import search_customers
+from app.customers.router import (
+    CustomerReadContext,
+    get_database_session,
+    router,
+    search_customers,
+)
 from app.customers.schemas import CustomerSearchQuery
+from fastapi import FastAPI
 from sqlalchemy import create_engine, select
 from sqlalchemy.dialects import sqlite
 from sqlalchemy.orm import Session
@@ -215,3 +223,57 @@ async def test_directory_returns_only_matching_sites_without_changing_primary():
             assert [row.matching_channels for row in item.matching_contacts] == contact_channels
             assert "8765" not in result.model_dump_json()
             assert "former@example.com" not in result.model_dump_json()
+
+        async def filtered(**criteria):
+            return await search_customers(CustomerSearchQuery(**criteria), context, session)
+
+        combined = await filtered(query="Smith", location_query="pump house", is_vip=True)
+        (item,) = combined.items
+        assert [c.first_name for c in item.matching_contacts] == ["Jess", "Lee"]
+        assert [s.nickname for s in item.matching_locations] == ["Pump house", "Old pump house"]
+        assert item.primary_location.nickname == "Home"
+        active = await filtered(location_query="pump house", has_active_service_locations=True)
+        assert [s.nickname for s in active.items[0].matching_locations] == ["Pump house"]
+        assert not (await filtered(query="Smith", location_query="Old pump", has_active_service_locations=True)).items
+        assert not (await filtered(query="Smith", location_query="Elsewhere")).items
+        assert not (await filtered(query="West", is_vip=False)).items
+        assert not (await filtered(location_query="pump house", has_active_service_locations=False)).items
+        assert (await filtered(query="555-012", location_query="Unit 2")).items[0].matching_channels == ["primary_phone"]
+        preferred = next(contact for contact in customer.contacts if contact.first_name == "Jess")
+        preferred.is_preferred = False
+        customer.primary_contact_id = preferred.id
+        db.commit()
+        assert (await filtered(has_preferred_contact=True)).total_count == 1
+        assert not (await filtered(has_preferred_contact=False)).items
+        preferred.active = False
+        db.commit()
+        assert not (await filtered(has_preferred_contact=True)).items
+        assert (await filtered(has_preferred_contact=False)).total_count == 1
+
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_database_session] = lambda: session
+        app.dependency_overrides[get_args(CustomerReadContext)[1].dependency] = lambda: context
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            params = {
+                "query": "West",
+                "location_query": "pump house",
+                "has_preferred_contact": "false",
+                "has_active_service_locations": "true",
+                "is_vip": "true",
+                "sort_by": "updated_at",
+                "sort_direction": "desc",
+            }
+            path = "/api/v1/customers/search"
+            response = await client.get(path, params=params)
+            assert response.status_code == 200, response.text
+            (row,) = response.json()["items"]
+            assert row["id"] == str(customer.id)
+            assert [site["nickname"] for site in row["matching_locations"]] == ["Pump house"]
+            assert "do not project" not in response.text
+            page = await client.get(path, params={**params, "page": 2})
+            assert page.json()["total_count"] == 1 and page.json()["items"] == []
+            excluded = await client.get(path, params={**params, "is_vip": "false"})
+            assert excluded.json()["total_count"] == 0
+            invalid = await client.get(path, params={"location_query": "x" * 301})
+            assert invalid.status_code == 422

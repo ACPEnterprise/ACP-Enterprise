@@ -384,7 +384,7 @@ class CustomerRepository:
             select(1).where(
                 CustomerContact.customer_id == Customer.id,
                 CustomerContact.active.is_(True),
-                CustomerContact.is_preferred.is_(True),
+                or_(CustomerContact.id == Customer.primary_contact_id, CustomerContact.is_preferred.is_(True)),
                 CustomerContact.archived_at.is_(None),
             )
         )
@@ -403,9 +403,19 @@ class CustomerRepository:
             contacts = contacts.with_expression(
                 CustomerContact.matches_directory_query, _contact_match(criteria.query)
             )
-            locations = locations.with_expression(
-                ServiceLocation.matches_directory_query, location_match(criteria.query)
-            )
+        # A separate location criterion intersects the customer search. Apply
+        # site status to that same matching property before paging customers.
+        site_query = (criteria.location_query or "").strip()
+        if site_query:
+            site_filter = location_match(site_query)
+            if criteria.has_active_service_locations is True:
+                site_filter = and_(site_filter, ServiceLocation.active.is_(True), ServiceLocation.archived_at.is_(None))
+            filters.append(exists(select(1).where(ServiceLocation.customer_id == Customer.id, site_filter)))
+            locations = locations.with_expression(ServiceLocation.matches_directory_query, site_filter)
+        elif criteria.query and criteria.query.strip():
+            locations = locations.with_expression(ServiceLocation.matches_directory_query, location_match(criteria.query))
+        if criteria.is_vip is not None:
+            filters.append(Customer.is_vip.is_(criteria.is_vip))
         if criteria.status is not None:
             filters.append(Customer.status == criteria.status.value)
         if criteria.customer_type is not None:

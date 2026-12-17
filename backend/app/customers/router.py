@@ -244,7 +244,7 @@ async def search_customers(
             if location.customer_id != record.id:
                 continue
             active = location.active and location.archived_at is None
-            matched = bool(criteria.query and location.matches_directory_query)
+            matched = bool((criteria.location_query or criteria.query) and location.matches_directory_query)
             if not matched and (primary is not None or not active):
                 continue
             summary = CustomerSearchLocationResponse(

@@ -66,6 +66,8 @@ export interface CustomerSummary extends CustomerInput {
 }
 
 export interface CustomerSearchCriteria {
+  location_query?: string;
+  is_vip?: boolean;
   query?: string;
   status?: "prospect" | "active" | "inactive";
   customer_type?: Exclude<CustomerType, "individual" | "business">;

@@ -883,16 +883,36 @@ describe("CustomerManagement", () => {
       </Routes>
     </MemoryRouter>);
     await user.type(screen.getByLabelText("Search customers"), "7275551212");
+    await user.type(screen.getByLabelText("Narrow customers by service location"), "Main unit 5");
     await user.click(screen.getByRole("button", { name: "Search" }));
     await user.click(screen.getByText("More filters"));
     await user.selectOptions(screen.getByLabelText("Customer status"), "active");
+    await user.selectOptions(screen.getByLabelText("Preferred contact assignment"), "no");
+    await user.selectOptions(screen.getByLabelText("Active service locations"), "yes");
+    await user.selectOptions(screen.getByLabelText("VIP status"), "no");
+    await user.selectOptions(screen.getByLabelText("Sort customers by"), "updated_at");
+    await user.selectOptions(screen.getByLabelText("Customer sort direction"), "desc");
     await user.click(screen.getByRole("button", { name: "Next" }));
     await user.click(screen.getByRole("link", { name: /Taylor Home/ }));
     expect(screen.getByTestId("navigation")).not.toHaveTextContent("7275551212");
+    expect(screen.getByTestId("navigation")).not.toHaveTextContent("Main unit 5");
     await user.click(screen.getByText("Return to results"));
     expect(screen.getByLabelText("Search customers")).toHaveValue("7275551212");
     expect(screen.getByTestId("navigation")).not.toHaveTextContent("7275551212");
-    expect(customerHooks.useCustomerSearch).toHaveBeenLastCalledWith(expect.objectContaining({ query: "7275551212", status: "active", page: 2 }));
+    expect(screen.getByText(/Saved customers · active/)).toHaveTextContent(
+      "no preferred contact assigned · with active service location · non-VIP · sorted by last updated descending",
+    );
+    expect(screen.getByLabelText("Narrow customers by service location")).toHaveValue("Main unit 5");
+    expect(customerHooks.useCustomerSearch).toHaveBeenLastCalledWith(expect.objectContaining({
+      query: "7275551212", status: "active", page: 2, location_query: "Main unit 5", is_vip: false,
+      has_preferred_contact: false, has_active_service_locations: true, sort_by: "updated_at", sort_direction: "desc",
+    }));
+    await user.click(screen.getByText("Clear filters"));
+    expect(screen.getByLabelText("Narrow customers by service location")).toHaveValue("");
+    expect(customerHooks.useCustomerSearch).toHaveBeenLastCalledWith(expect.objectContaining({
+      query: undefined, page: 1, location_query: undefined, is_vip: undefined,
+      has_preferred_contact: undefined, has_active_service_locations: undefined, sort_by: "display_name", sort_direction: "asc",
+    }));
   });
 
   it("returns to the linked history page and discards the search after a grant change", async () => {
