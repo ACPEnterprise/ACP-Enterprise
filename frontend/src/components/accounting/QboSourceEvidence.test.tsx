@@ -274,7 +274,7 @@ describe("QboSourceEvidence", () => {
     ).toBeVisible();
     expect(screen.queryByText("Real total open A/R")).not.toBeInTheDocument();
     expect(screen.getByText("Acceptance Customer")).toBeVisible();
-    expect(screen.getByText("payment-1")).toBeVisible();
+    expect(screen.getAllByText("payment-1").length).toBeGreaterThanOrEqual(1);
   });
 
   it("fails closed and supports a read-only retry when A/R evidence is unavailable", () => {
@@ -332,6 +332,7 @@ describe("QboSourceEvidence", () => {
             evidence: ["source_manifest_sha256"],
           }],
           individual_payment_evidence: "NOT_ADMITTED",
+          payment_crosswalk: null,
           mutation_authority: "none" as const,
         },
       },
@@ -346,6 +347,58 @@ describe("QboSourceEvidence", () => {
     expect(screen.getByText(/Accountant crosswalk by provider payment ID/i)).toBeVisible();
     expect(screen.getByText(/Individual payment IDs are not admitted/i)).toBeVisible();
     expect(screen.queryByRole("button", { name: /resolve|apply|post/i })).not.toBeInTheDocument();
+  });
+
+  it("renders admitted crosswalk evidence without creating a mutation action", () => {
+    vi.mocked(useQboAccountingEvidence).mockReturnValue({
+      isPending: false,
+      isError: false,
+      data: {
+        ...historicalValue,
+        reconciliation: {
+          contract_version: "qbo-reconciliation-register/v1",
+          state: "REVIEW_REQUIRED",
+          source_manifest_sha256: "1".repeat(64),
+          source_cutoff: "2026-11-19",
+          fresh_record_count: 1,
+          historical_bounded_record_count: 1,
+          historical_archive_record_count: 1,
+          population_delta: {},
+          unlinked_payments: { count: 1, total: { amount: "10.00", currency: "USD", state: "available" as const } },
+          historical_unlinked_payments: { count: 0, total: { amount: "0.00", currency: "USD", state: "available" as const } },
+          ar_bridge: {},
+          exceptions: [],
+          individual_payment_evidence: "ADMITTED",
+          payment_crosswalk: {
+            contract_version: "qbo-payment-crosswalk/v1",
+            source_manifest_sha256: "1".repeat(64),
+            crosswalk_sha256: "2".repeat(64),
+            record_count: 1,
+            total: { amount: "10.00", currency: "USD", state: "available" as const },
+            classification_counts: { MATCHED: 1 },
+            state: "ADMITTED",
+            records: [{
+              provider_payment_id: "payment-1",
+              amount: { amount: "10.00", currency: "USD", state: "available" as const },
+              transaction_date: "2026-11-19",
+              customer_reference: "customer-1",
+              invoice_candidate_evidence: [],
+              source_version: "SyncToken-4",
+              custody_digest: "a".repeat(64),
+              classification: "MATCHED",
+            }],
+          },
+          mutation_authority: "none" as const,
+        },
+      },
+    } as unknown as ReturnType<typeof useQboAccountingEvidence>);
+
+    render(<QboSourceEvidence enabled />);
+
+    expect(screen.getByText("Admitted payment crosswalk evidence")).toBeVisible();
+    expect(screen.getAllByText("payment-1").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText(/Classifications are evidence supplied for accountant review/i)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /apply|post|resolve/i })).not.toBeInTheDocument();
   });
 
   it("navigates to source-backed report detail with provenance and no posting claim", () => {

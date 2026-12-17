@@ -1,6 +1,6 @@
 # Session Restart Handoff — QBO Intelligence Reconciliation
 
-Status: READY FOR SESSION EXIT
+Status: CONTINUED — CROSSWALK PROJECTION IMPLEMENTED; RUNTIME EVIDENCE STILL REQUIRED
 
 ## Working state
 
@@ -25,9 +25,21 @@ because the required dependencies and admitted runtime register are unavailable.
 
 ## Outstanding work
 
-This handoff record is the only new uncommitted change after `23bdc31e`.
-Do not rewrite or amend the published implementation commit. Commit this record
-as a separate documentation-only checkpoint if desired on restart.
+The restart record was initially the only change after `23bdc31e`. The resumed
+session has since added a read-only payment-crosswalk projection and UI
+coverage on top of that published implementation. The changes are intentionally
+kept as a new successor commit; do not rewrite or amend `23bdc31e`.
+
+The crosswalk implementation accepts only an explicitly admitted, custody-bound
+file. It verifies the QBO manifest digest, file digest, exact record count and
+amount total, unique provider payment IDs, ISO dates, USD amounts, source
+versions, custody digests, and explicit classifications. It exposes evidence
+in Financial Reports and QuickBooks Cutover, while retaining mutation authority
+`none`.
+
+Local continuation evidence: backend reconciliation tests `4 passed`; focused
+frontend QBO tests `11 passed`; TypeScript/Vite production build passed; full
+frontend ESLint passed; Python compilation and `git diff --check` passed.
 
 Exact runtime dependency:
 
@@ -61,5 +73,8 @@ sed -n '1,260p' docs/quality/qbo-intelligence-reconciliation-workspace-20261216.
 
 After the evidence is admitted, run the pinned repository qualification only
 after Reviewer/runtime admission. Preserve the fail-closed behavior if the
-register is absent or digest-mismatched. Do not deploy, mutate accounting,
-write QuickBooks, move money, or stop another session's runtime.
+register or crosswalk is absent, malformed, or digest-mismatched. The rendered
+Beacon→Luminary→LIA receipt remains open for an exact current serving SHA;
+historical synthetic receipts do not qualify this successor. Do not deploy,
+mutate accounting, write QuickBooks, move money, or stop another session's
+runtime.

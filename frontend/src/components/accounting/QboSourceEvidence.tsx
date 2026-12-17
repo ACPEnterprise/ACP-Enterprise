@@ -193,8 +193,9 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
             </div>
             <Alert variant="warning" title="Human judgment required">
               The current source population differs from the historical control.
-              Individual payment IDs are not admitted to this workspace, so no
-              automatic crosswalk or resolution is proposed.
+              {value.reconciliation.payment_crosswalk?.state === "ADMITTED"
+                ? " The exact payment crosswalk is visible as evidence only; accountant disposition remains required and no payment is applied here."
+                : " Individual payment IDs are not admitted to this workspace, so no automatic crosswalk or resolution is proposed."}
             </Alert>
             <div>
               <h3 className="font-semibold">Population differences</h3>
@@ -217,6 +218,50 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
                 ))}
               </ul>
             </div>
+            {value.reconciliation.payment_crosswalk?.state === "ADMITTED" ? (
+              <div>
+                <h3 className="font-semibold">Admitted payment crosswalk evidence</h3>
+                <p className="mt-1 text-sm text-content-muted">
+                  {value.reconciliation.payment_crosswalk.record_count} exact
+                  provider records totaling {money(value.reconciliation.payment_crosswalk.total)}.
+                  Classifications are evidence supplied for accountant review,
+                  not application instructions.
+                </p>
+                <div className="mt-2 overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left">
+                        <th className="py-2 pr-3">Provider payment ID</th>
+                        <th className="py-2 pr-3">Date</th>
+                        <th className="py-2 pr-3">Amount</th>
+                        <th className="py-2 pr-3">Customer reference</th>
+                        <th className="py-2 pr-3">Invoice evidence</th>
+                        <th className="py-2">Classification</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {value.reconciliation.payment_crosswalk.records.map((record) => (
+                        <tr className="border-b border-stroke" key={record.provider_payment_id}>
+                          <td className="py-2 pr-3 font-mono">{record.provider_payment_id}</td>
+                          <td className="py-2 pr-3">{record.transaction_date}</td>
+                          <td className="py-2 pr-3">{money(record.amount)}</td>
+                          <td className="py-2 pr-3">{record.customer_reference ?? "Unavailable"}</td>
+                          <td className="py-2 pr-3">
+                            {record.invoice_candidate_evidence.length
+                              ? record.invoice_candidate_evidence.map((candidate) => `${candidate.provider_invoice_id}: ${candidate.reason}`).join("; ")
+                              : "None supplied"}
+                          </td>
+                          <td className="py-2">{record.classification}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="mt-2 break-all text-xs text-content-muted">
+                  Crosswalk digest {value.reconciliation.payment_crosswalk.crosswalk_sha256} · source manifest {value.reconciliation.payment_crosswalk.source_manifest_sha256}
+                </p>
+              </div>
+            ) : null}
             <p className="break-all text-xs text-content-muted">
               Cutoff {value.reconciliation.source_cutoff} · source manifest {value.reconciliation.source_manifest_sha256} · individual payment evidence {value.reconciliation.individual_payment_evidence} · mutation authority {value.reconciliation.mutation_authority}
             </p>
