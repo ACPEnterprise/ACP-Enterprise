@@ -216,6 +216,44 @@ describe("CustomerManagement", () => {
     } finally { post.mockRestore(); }
   });
 
+  it("pins earlier estimate details and rejects a current response for a historical match", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_ESTIMATE_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { id: "estimate", customer_id: "source", estimate_number: "93", display_name: "Lee" };
+    const earlier = { ...row, earlier_cutoff: "2025-12-01" };
+    const page = { branch_id: "branch", source_manifest_sha256: "a".repeat(64), has_more: false };
+    const post = vi.spyOn(apiClient, "post")
+      .mockResolvedValueOnce({ data: { ...page, items: [earlier] } } as never)
+      .mockResolvedValueOnce({ data: { ...page, items: [{ ...row, options: [{ notes: ["Wrong version"] }] }] } } as never)
+      .mockResolvedValueOnce({ data: { ...page, items: [{ ...earlier, options: [{ notes: ["Prior work"] }] }] } } as never)
+      .mockResolvedValueOnce({ data: { ...page, items: [row] } } as never);
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer by estimate or note"));
+      await user.selectOptions(screen.getByLabelText("Search records"), "estimates");
+      await user.type(screen.getByLabelText("Estimate search"), "Prior work");
+      await user.click(screen.getByText("Find records"));
+      expect(await screen.findByText("Earlier estimate version · Source cutoff 2025-12-01")).toBeVisible();
+      await user.click(screen.getByText("Lee · Imported estimate 93"));
+      expect(await screen.findByText("Imported estimate unavailable")).toBeVisible();
+      expect(screen.queryByText(/Wrong version/)).toBeNull();
+      await user.click(screen.getByText("Retry imported estimate"));
+      expect(await screen.findByText("Option note · Prior work")).toBeVisible();
+      expect(post).toHaveBeenLastCalledWith("/api/v1/migration/source-history/estimates/search", {
+        term: "Prior work", page: 1, selected: "estimate", selected_customer: "source",
+        expected_pin: page.source_manifest_sha256, expected_cutoff: earlier.earlier_cutoff,
+      }, expect.anything());
+      await user.selectOptions(screen.getByLabelText("Search records"), "earlierEstimates");
+      await user.click(screen.getByText("Find records"));
+      expect(post).toHaveBeenLastCalledWith("/api/v1/migration/source-history/estimates/search",
+        { term: "Prior work", page: 1, earlier_only: true }, expect.anything());
+      expect(await screen.findByText("Service search unavailable")).toBeVisible();
+      expect(screen.queryByText(/Imported estimate 93/)).toBeNull();
+    } finally { post.mockRestore(); }
+  });
+
   it("opens an imported note only for the exact source customer and manifest", async () => {
     for (const domain of ["CUSTOMER", "ESTIMATE", "INVOICE", "PAYMENT"]) permissions.add("COMPANY_" + domain + "_READ");
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);

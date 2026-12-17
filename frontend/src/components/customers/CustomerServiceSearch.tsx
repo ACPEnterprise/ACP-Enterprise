@@ -24,6 +24,7 @@ const sources = {
   appointments: "Saved appointments",
   imported: "Imported jobs",
   estimates: "Imported estimates",
+  earlierEstimates: "Earlier estimate versions",
   archiveNotes: "Imported customer notes",
 };
 type Source = keyof typeof sources;
@@ -41,6 +42,7 @@ const importedEstimatesUrl = "/api/v1/migration/source-history/estimates/search"
 const importedNotesUrl = "/api/v1/migration/source-history/notes/search";
 
 type Match = NativeBinding & {
+  earlier_cutoff?: string;
   estimate_number?: string | null; status?: string | null; source_location_id?: string | null;
   options?: EstimateOption[];
   visit?: Visit;
@@ -100,17 +102,19 @@ function ImportedEstimate({ row, state, pin, branch, scope }: {
   row: Match; state: ServiceSearchState; pin: string; branch: string; scope: string;
 }) {
   const detail = useQuery({
-    queryKey: ["imported-estimate", scope, pin, row.customer_id, row.id, state],
+    queryKey: ["imported-estimate", scope, pin, row.customer_id, row.id, row.earlier_cutoff, state],
     retry: false,
     gcTime: 0,
     queryFn: async ({ signal }) => {
       const { data } = await apiClient.post<Results>(importedEstimatesUrl, {
         ...criteria(state), selected: row.id, selected_customer: row.customer_id, expected_pin: pin,
+        ...(row.earlier_cutoff && { expected_cutoff: row.earlier_cutoff }),
       }, { signal, timeout: 90000 });
       const selected = data.items?.[0];
       if (data.branch_id !== branch || data.source_manifest_sha256 !== pin || data.items?.length !== 1
         || selected?.id !== row.id || selected.customer_id !== row.customer_id
         || selected.estimate_number !== row.estimate_number || selected.source_location_id !== row.source_location_id
+        || selected.earlier_cutoff !== row.earlier_cutoff || selected.service_address !== row.service_address
         || !validEstimateOptions(selected.options)) {
         throw new Error("Unexpected imported estimate");
       }
@@ -129,12 +133,13 @@ function ImportedEstimate({ row, state, pin, branch, scope }: {
   </section>;
 }
 
-function criteria({ term, page, customer, location }: ServiceSearchState) {
-  return { term, page, ...(customer && { customer_query: customer }), ...(location && { location_query: location }) };
+function criteria({ term, page, customer, location, source }: ServiceSearchState) {
+  return { term, page, ...(source === "earlierEstimates" && { earlier_only: true }), ...(customer && { customer_query: customer }), ...(location && { location_query: location }) };
 }
 
 async function search(state: ServiceSearchState, branch: string | undefined, signal: AbortSignal) {
   const { source } = state;
+  const estimateSearch = source === "estimates" || source === "earlierEstimates";
   const body = criteria(state);
   let results: Results;
   let withheld = 0;
@@ -146,22 +151,24 @@ async function search(state: ServiceSearchState, branch: string | undefined, sig
     results = (await apiClient.post<Results>("/api/v1/customers/jobs/search", { ...body, branch_id: branch }, { signal })).data;
     if (results.branch_id !== branch) throw new Error("Unexpected job branch");
   } else {
-    const url = source === "estimates" ? importedEstimatesUrl : source === "archiveNotes" ? importedNotesUrl : source === "notes" ? "/api/v1/customers/notes/search" : "/api/v1/migration/source-history/service/search";
+    const url = estimateSearch ? importedEstimatesUrl : source === "archiveNotes" ? importedNotesUrl : source === "notes" ? "/api/v1/customers/notes/search" : "/api/v1/migration/source-history/service/search";
     results = (await apiClient.post<Results>(url, body, { signal, timeout: 90000 })).data;
     if (source !== "notes" && (results.branch_id !== branch || typeof results.source_manifest_sha256 !== "string"
       || !/^[a-f0-9]{64}$/.test(results.source_manifest_sha256))) {
       throw new Error("Unexpected source");
     }
   }
-  const validId = source === "estimates" || source === "imported" || source === "archiveNotes" ? nonempty : nativeId;
+  const validId = estimateSearch || source === "imported" || source === "archiveNotes" ? nonempty : nativeId;
   if (!Array.isArray(results.items) || results.items.length > 20 || typeof results.has_more !== "boolean"
   ) throw new Error("Unexpected service results");
   const checked = searchRows(results.items, row => !(
       !validId(row.id) || !validId(row.customer_id) || !nonempty(row.display_name)
       || (source === "jobs" && (!nativeId(row.site) || !nonempty(row.job_number) || typeof row.address !== "string"))
       || (state.location && (source === "notes" && row.kind !== "location"
-        || !nonempty(source === "imported" || source === "estimates" ? row.service_address : row.address)))
-      || (source === "estimates" && (row.options !== undefined
+        || !nonempty(source === "imported" || estimateSearch ? row.service_address : row.address)))
+      || (estimateSearch && (row.options !== undefined
+        || (source === "earlierEstimates" && !row.earlier_cutoff)
+        || (row.earlier_cutoff !== undefined && (!nonempty(row.earlier_cutoff) || !Number.isFinite(Date.parse(row.earlier_cutoff))))
         || [row.status, row.created_at, row.source_location_id, row.service_address, row.estimate_number]
           .some(value => value != null && !nonempty(value))))
       || (source === "archiveNotes" && (row.customer_id !== row.id || row.content !== undefined))
@@ -188,7 +195,8 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
   const [customerInput, setCustomerInput] = useState(state?.customer ?? "");
   const [selected, setSelected] = useState("");
   const source = state?.source ?? "notes";
-  const readable = { notes: true, archiveNotes: history, estimates, jobs, imported: jobs, appointments: scheduling };
+  const estimateSearch = source === "estimates" || source === "earlierEstimates";
+  const readable = { notes: true, archiveNotes: history, estimates, earlierEstimates: estimates, jobs, imported: jobs, appointments: scheduling };
   const allowed = customers && readable[source] && (source === "notes" || Boolean(branch));
   const location = source === "archiveNotes" ? "" : locationInput.trim();
   const customer = customerInput.trim();
@@ -239,13 +247,16 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
         <Input type="search" aria-label="Service customer" value={customerInput} maxLength={300}
           placeholder="Customer name, phone, email or ID" onChange={event => setCustomerInput(event.target.value)} />
         {source !== "archiveNotes" && <Input type="search" aria-label="Service record location" value={locationInput}
-          maxLength={300} placeholder={source === "estimates" ? "Original estimate address" : source === "imported" ? "Original job address" : "Service address or nickname"}
+          maxLength={300} placeholder={estimateSearch ? "Original estimate address" : source === "imported" ? "Original job address" : "Service address or nickname"}
           onChange={event => setLocationInput(event.target.value)} />}
-        <Input type="search" aria-label={source === "estimates" ? "Estimate search" : source === "appointments" ? "Appointment search" : "Job or note text"} value={draft} maxLength={200}
-          placeholder={source === "estimates" ? "Estimate number, option, note, date or ID" : source === "appointments" ? "Appointment number, customer or address" : source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, address, date, note, tag or technician" : "Job, address, date, note or tag"}
+        <Input type="search" aria-label={estimateSearch ? "Estimate search" : source === "appointments" ? "Appointment search" : "Job or note text"} value={draft} maxLength={200}
+          placeholder={estimateSearch ? "Estimate number, option, note, date or ID" : source === "appointments" ? "Appointment number, customer or address" : source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, address, date, note, tag or technician" : "Job, address, date, note or tag"}
           onChange={event => setDraft(event.target.value)} />
         <Button type="submit" disabled={!searchable}>Find records</Button>
       </form>
+      {estimateSearch && <p className="text-xs text-content-muted">{source === "earlierEstimates"
+        ? "Search changed versions from the earlier import. Estimates that changed customers are withheld."
+        : "Search current and earlier versions. Choose Earlier estimate versions to limit results to the earlier import."}</p>}
       {source === "notes" && location && <p className="text-xs text-content-muted">An address limits results to property notes.</p>}
       {source === "archiveNotes" && <p className="text-xs text-content-muted">Imported customer notes apply to the whole customer. Search imported jobs for notes at a specific address.</p>}
       {!allowed ? <p>Select a branch to search these records.</p> : submitted && <>
@@ -273,7 +284,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                   </div>
                   {selected === row.id && <ImportedNote row={row} state={state} pin={results.data.source_manifest_sha256!}
                     branch={branch!} scope={scope} />}
-                </> : source === "estimates" ? <>
+                </> : estimateSearch ? <>
                   <div className="flex flex-wrap items-center gap-3">
                     <Button variant="outline" aria-expanded={selected === row.id}
                       onClick={() => setSelected(selected === row.id ? "" : row.id)}>
@@ -281,6 +292,9 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                     </Button>
                     <NativeCustomerLink match={row} rosterKey={rosterKey} />
                   </div>
+                  {row.earlier_cutoff && <p className="text-sm text-status-warning">
+                    Earlier estimate version · Source cutoff {row.earlier_cutoff}
+                  </p>}
                   <p className="text-sm text-content-muted">{[row.service_address, row.status,
                     row.created_at?.slice(0, 10)].filter(Boolean).join(" · ")}</p>
                   {selected === row.id && <ImportedEstimate row={row} state={state} pin={results.data.source_manifest_sha256!}

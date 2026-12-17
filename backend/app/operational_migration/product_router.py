@@ -636,6 +636,8 @@ async def hcp_estimate_history(
 
 
 class ImportedEstimateLookup(CustomerServiceLookup):
+    earlier_only: bool = False
+    expected_cutoff: str | None = None
     selected: str | None = None
     selected_customer: str | None = None
     expected_pin: str | None = None

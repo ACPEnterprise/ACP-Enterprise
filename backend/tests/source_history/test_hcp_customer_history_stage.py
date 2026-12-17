@@ -708,6 +708,24 @@ async def test_history_http_journey_with_scoped_permissions(
                           {"selected": "other"}, {"location_query": "Main"}, {"customer_query": "absent"}):
                 rejected = await client.post(estimates, json={**pick, **wrong})
                 assert rejected.status_code == 503 and "options" not in rejected.text
+            past = {**pick, "term": "Original terms"}
+            lookup_body = {"term": "Original terms"}
+            prior_result = await client.post(estimates, json=lookup_body)
+            (summary,) = prior_result.json()["items"]
+            assert "Original terms" not in prior_result.text and summary["id"] == "est"
+            cutoff = summary["earlier_cutoff"]
+            assert cutoff == est["earlier"]["cutoff"]
+            assert (await client.post(estimates, json=past)).status_code == 503
+            past["expected_cutoff"] = cutoff
+            detail = await client.post(estimates, json=past)
+            assert detail.json()["items"][0]["options"][0]["notes"] == ["Original terms"]
+            for change in ({"term": "est"}, {"expected_cutoff": "other"}, {"selected_customer": "previous"}):
+                mismatch = await client.post(estimates, json={**past, **change})
+                assert mismatch.status_code == 503 and "Original terms" not in mismatch.text
+            by_id = await client.post(estimates, json={**past, "term": "est", "earlier_only": True})
+            assert by_id.json()["items"] == detail.json()["items"]
+            disputed = await client.post(estimates, json={"term": "Previous private scope"})
+            assert disputed.json()["items"] == []
             grants.remove(EstimatePermission.READ)
             assert (await client.post(estimates, json=pick)).status_code == 403
             grants.add(JobPermission.READ)
@@ -1156,3 +1174,49 @@ def test_estimate_search_exact_first_paging_and_unlisted_owner(tmp_path, monkeyp
     assert item["customer_evidence_disposition"] == held
     assert item["options"] == [{"id": "option", "name": "Valve", "notes": ["Café gate"]}]
     assert item["source_location_id"] == "site" and item["display_name"] == "Name unavailable"
+
+
+def test_estimate_search_separates_versions_and_locations(tmp_path, monkeypatch):
+    from app.operational_migration import hcp_customer_source_history as history
+
+    pin = stage.sha(b"manifest")
+    current = {
+        "id": "est", "customer": {"id": "owner"}, "estimate_number": "302",
+        "address": {"street": "12 Oak", "city": "Largo", "id": "site"},
+        "options": [{"name": "Replacement", "notes": [{"content": "Valve 301"}]}],
+    }
+    prior = history._project_estimates(({
+        **current, "estimate_number": "301",
+        "address": {"street": "10 Bay", "street_line_2": "Unit 3", "city": "Tampa", "id": "old"},
+        "options": [{"name": "Repair", "notes": [{"content": "Café gate"}]}],
+    },))[0]
+    earlier = {
+        "source_customer_id": "owner", "source_id": "est", "disposition": "EARLIER_CHANGED_VERSION",
+        "source_cutoff": "2025-12-01", "estimate": prior,
+    }
+    indexes = {
+        "customers": {"owner": ({"id": "owner"},)}, "estimates": {"owner": [current]},
+        "earlier_estimate_versions": {"owner": [earlier]},
+    }
+    monkeypatch.setattr(history, "_directory_indexes", lambda *_: (pin, indexes))
+    monkeypatch.setattr(history, "read_history_manifest", lambda *_: (b"manifest", {"branch_id": "branch"}))
+
+    def find(term, **kwargs):
+        return history.search_historical_estimates(
+            tmp_path, term=term, page=1, expected_company_id="company",
+            expected_branch_id="branch", **kwargs,
+        )["items"]
+
+    assert not find("repair replacement")
+    assert not find("cafe", location_query="12 Oak")
+    assert not find("valve", location_query="Bay")
+    assert not find("replacement", earlier_only=True)
+    assert find("est")[0]["estimate_number"] == "302"
+    assert find("#301")[0]["estimate_number"] == "301"
+    (hit,) = find("repair cafe", location_query="10 Bay Tampa")
+    assert hit["source_location_id"] == "old" and hit["earlier_cutoff"] == "2025-12-01"
+    assert hit["service_address"] == "10 Bay, Unit 3, Tampa"
+    assert "options" not in hit
+    earlier["source_customer_id"] = "other"
+    assert not find("cafe")
+    assert find("replacement")[0]["estimate_number"] == "302"

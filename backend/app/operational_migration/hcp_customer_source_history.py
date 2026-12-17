@@ -3571,6 +3571,24 @@ def _operational_estimate(row: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _earlier_estimates_for_owner(indexes, owner: str, current_ids: set[str]):
+    """Only compare snapshots with an exact, unchanged source parent."""
+    verified = {}
+    withheld = 0
+    for version in indexes.get("earlier_estimate_versions", {}).get(owner, ()):
+        prior = version.get("estimate")
+        key = version["source_id"]
+        if (
+            version["disposition"] != "EARLIER_CHANGED_VERSION"
+            or version["source_customer_id"] != owner or key not in current_ids
+            or not prior or prior["source_customer_id"] != owner or prior["source_id"] != key
+        ):
+            withheld += 1
+            continue
+        verified[key] = (prior, version["source_cutoff"])
+    return verified, withheld
+
+
 def project_estimate_history(
     root: Path, *, source_customer_id: str, expected_company_id: str,
     expected_branch_id: str, expected_pin: str | None = None,
@@ -3593,18 +3611,10 @@ def project_estimate_history(
             withheld += 1
             continue
         items[row["source_id"]] = _operational_estimate(row)
-    for version in indexes["earlier_estimate_versions"].get(source_customer_id, ()):
-        prior = version.get("estimate")
-        item = items.get(version["source_id"])
-        if (
-            version["disposition"] != "EARLIER_CHANGED_VERSION"
-            or version["source_customer_id"] != source_customer_id
-            or item is None or not prior or prior["source_customer_id"] != source_customer_id
-            or prior["source_id"] != item["id"]
-        ):
-            withheld += 1
-            continue
-        item["earlier"] = {**_operational_estimate(prior), "cutoff": version["source_cutoff"]}
+    earlier, unavailable = _earlier_estimates_for_owner(indexes, source_customer_id, set(items))
+    withheld += unavailable
+    for key, (prior, cutoff) in earlier.items():
+        items[key]["earlier"] = {**_operational_estimate(prior), "cutoff": cutoff}
     return {
         "contract": "hcp-customer-estimates/v1", "mutation_authority": "none",
         "source_manifest_sha256": pin, "branch_id": expected_branch_id,
@@ -3617,6 +3627,7 @@ def search_historical_estimates(
     root: Path, *, term: str, page: int, expected_company_id: str, expected_branch_id: str,
     customer_query: str = "", location_query: str = "", selected: str | None = None,
     selected_customer: str | None = None, expected_pin: str | None = None,
+    earlier_only: bool = False, expected_cutoff: str | None = None,
 ) -> dict[str, Any]:
     """Re-run the same scoped page before disclosing the selected option notes."""
     needle = _directory_text(term).removeprefix("#").strip()
@@ -3625,7 +3636,7 @@ def search_historical_estimates(
         not (needle or site or _directory_text(customer_query))
         or not 1 <= page <= 100000 or len(term) > 200
         or len(location_query) > 300 or len(customer_query) > 300
-        or (selected is None and (selected_customer is not None or expected_pin is not None))
+        or (selected is None and (selected_customer is not None or expected_pin is not None or expected_cutoff is not None))
         or (selected is not None and not (selected and selected_customer and expected_pin))
     ):
         raise HcpCustomerSourceHistoryError("invalid_estimate_search")
@@ -3646,45 +3657,74 @@ def search_historical_estimates(
         customer = customers[0]
         if customer_query and not _matches_customer_identity(customer, customer_query):
             continue
+        current_ids = {row["id"] for row in rows if (row.get("customer") or {}).get("id") == owner}
+        earlier, _ = _earlier_estimates_for_owner(indexes, owner, current_ids)
         for estimate in rows:
             if (estimate.get("customer") or {}).get("id") != owner:
                 continue
-            address = estimate.get("address") or {}
-            label = _directory_address(address)
-            if site and (not label or not _matches_directory_site(site, site_terms, _directory_text(label), address)):
-                continue
             key = estimate["id"]
-            number = estimate.get("estimate_number")
-            number = str(number).strip() if type(number) in (str, int) else ""
-            status = estimate.get("work_status")
-            created = estimate.get("created_at")
-            summary = {
-                "id": key, "customer_id": owner, "estimate_number": number or None,
-                "service_address": label or None,
-                "status": status if isinstance(status, str) else None,
-                "created_at": created if isinstance(created, str) else None,
-                "source_location_id": _site_id(address),
-            }
-            exact = bool(needle) and needle in (_directory_text(key), _directory_text(number))
-            if terms and not exact:
-                fields = list(summary.values())
-                for option in _estimate_service_options(estimate):
-                    fields.extend(option.get(k) for k in ("id", "name", "status", "approval_status"))
-                    fields.extend(option["notes"])
-                text = _directory_text(" ".join(value for value in fields if value))
-                if not all(word in text for word in terms):
+            versions = []
+            if not earlier_only:
+                versions.append((estimate, None))
+            if key in earlier:
+                versions.append(earlier[key])
+            # Evaluate the address and every term against one version. Prefer an
+            # exact number over a text match, then the current record on ties.
+            best = None
+            for version, cutoff in versions:
+                if cutoff is None:
+                    address = version.get("address") or {}
+                    number = version.get("estimate_number")
+                    status = version.get("work_status")
+                    options = _estimate_service_options(version)
+                else:
+                    stored = version.get("source_location") or {}
+                    address = {**stored, "id": version.get("source_location_id"),
+                               "street_line_2": stored.get("address_line_2")}
+                    number = version.get("number")
+                    status = version.get("status")
+                    options = _operational_estimate(version)["options"]
+                label = _directory_address(address)
+                if site and (not label or not _matches_directory_site(site, site_terms, _directory_text(label), address)):
                     continue
-            matches.append((not exact, key, summary, customer, estimate))
+                number = str(number).strip() if type(number) in (str, int) else ""
+                created = version.get("created_at")
+                summary = {
+                    "id": key, "customer_id": owner, "estimate_number": number or None,
+                    "service_address": label or None,
+                    "status": status if isinstance(status, str) else None,
+                    "created_at": created if isinstance(created, str) else None,
+                    "source_location_id": _site_id(address),
+                    **({"earlier_cutoff": cutoff} if cutoff is not None else {}),
+                }
+                exact = bool(needle) and needle in (_directory_text(key), _directory_text(number))
+                if terms and not exact:
+                    fields = list(summary.values())
+                    for option in options:
+                        fields.extend(option.get(k) for k in ("id", "name", "status", "approval_status"))
+                        fields.extend(option["notes"])
+                    text = _directory_text(" ".join(value for value in fields if value))
+                    if not all(word in text for word in terms):
+                        continue
+                if best is None or exact:
+                    best = (not exact, key, summary, customer, options)
+                if exact:
+                    break
+            if best is not None:
+                matches.append(best)
     matches.sort(key=lambda hit: (hit[0], hit[1]))
     start = (page - 1) * 20
     items = []
-    for _, key, summary, customer, estimate in matches[start:start + 20]:
-        if selected is not None and (key != selected or summary["customer_id"] != selected_customer):
+    for _, key, summary, customer, options in matches[start:start + 20]:
+        if selected is not None and (
+            key != selected or summary["customer_id"] != selected_customer
+            or summary.get("earlier_cutoff") != expected_cutoff
+        ):
             continue
         items.append({
             **summary, **_missing_profile_notice(customer),
             "display_name": _historical_contact(customer)["display_name"],
-            **({"options": _estimate_service_options(estimate)} if selected is not None else {}),
+            **({"options": options} if selected is not None else {}),
         })
     if selected is not None and len(items) != 1:
         raise HcpCustomerSourceHistoryError("selected_estimate_unavailable")
