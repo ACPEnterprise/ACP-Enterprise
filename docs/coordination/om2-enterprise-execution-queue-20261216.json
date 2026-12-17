@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-17T14:31:46Z",
+  "generated_at": "2026-12-17T14:35:05Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "d7c90508fc897010c5460d4f2fab9949d772a0a539a2f03eb047d1fc64252677",
@@ -44,7 +44,7 @@
     "memory_gib": 16,
     "disk_free_tib": 1.5,
     "heavyweight_limit": 1,
-    "heavyweight_launch_state": "ADMITTED_OM2_CRM_FB56F534_ONLY_AFTER_EXECUTOR_DOCKER_PREFLIGHT",
+    "heavyweight_launch_state": "ADMITTED_OM2_CRM_2F17BDE7_ONLY_AFTER_EXECUTOR_DOCKER_PREFLIGHT",
     "last_observed_at": "2026-12-17T14:22:21Z",
     "last_observed_load_average": [2.67, 2.73, 3.53],
     "memory_admission_observation": "three sustained samples: free percentage 63->63->64; compressor pages 606879->614393->590273; swap-in delta fell from 22444 to 10241 pages; swapouts flat; throttled pages zero",
@@ -418,13 +418,21 @@
       "executor_thread": "01a28142-8152-7e30-b1ea-35ebb1415aa0",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY",
-      "status": "ADMITTED_AFTER_EXECUTOR_PREFLIGHT",
+      "status": "QUALIFICATION_FAILED_SLOT_RELEASED_CLEANUP_VERIFIED",
       "candidate": "fb56f53450112ea5dae5db0520998d3434d6d76c",
       "branch": "work/moab-customer-01a27f4d",
       "compose_project": "om2crm_q_fb56f534",
       "registration_authority": "OWNER_DIRECTIVE_RELAYED_2026-12-17_AFTER_ACCOUNTING_AND_PAYROLL_RELEASE",
       "integration_owner": "LAPTOP_MASTER",
       "qualification_boundary": "isolated synthetic CRM PostgreSQL, Redis, migrations and one authenticated browser worker only; no protected custody, integration, production deployment or reviewer authority",
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-crm-receipts-20261217/fb56f534",
+        "manifest_sha256": "fb104548bebdb616fd47ac91147f3def09e97d3e7571a54a26c449ca7f3a8c85",
+        "manifest_verification": "ALL LISTED FILES PASS SHA256 CHECK",
+        "result": "FAIL: Chromium Add note produced no POST/history item and backend regression returned primary_phone where an absent key was required; backend 160 PASS / 1 FAIL",
+        "passed_scope": "migration e27a30c16bd9, authenticated create/edit/search/duplicate/contact/location, JPEG/PDF custody, linked history, concurrency 409, retry, cross-tenant denials and restart persistence",
+        "cleanup": "om2crm_q_fb56f534 containers, network, volume and listeners absent; four om2b-payroll-52b79cb6 services remained healthy"
+      },
       "preflight": [
         "executor verifies exact candidate fb56f53450112ea5dae5db0520998d3434d6d76c and clean isolated worktree",
         "executor verifies project om2crm_q_fb56f534 is isolated and no other heavyweight compose project is active",
@@ -460,7 +468,7 @@
       "executor_thread": "01a28142-8152-7e30-b1ea-35ebb1415aa0",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY",
-      "status": "QUEUED_STRICTLY_AFTER_FB56F534_QUALIFICATION_AND_CLEANUP_RECEIPTS",
+      "status": "ADMITTED_AFTER_PREDECESSOR_FAILURE_AND_VERIFIED_CLEANUP",
       "candidate": "2f17bde73fda2c8ad655dc58b546d815687014fb",
       "predecessor_candidate": "fb56f53450112ea5dae5db0520998d3434d6d76c",
       "branch": "work/moab-customer-01a27f4d",
@@ -470,9 +478,9 @@
       "integration_owner": "LAPTOP_MASTER",
       "qualification_boundary": "isolated synthetic CRM PostgreSQL, Redis, migrations and one authenticated browser worker only; no protected custody, integration, production deployment or reviewer authority",
       "dependencies": [
-        "published exact-SHA qualification receipt for fb56f53450112ea5dae5db0520998d3434d6d76c",
-        "published cleanup receipt proving om2crm_q_fb56f534 services and disposable volumes stopped without touching payroll",
-        "OM2 Enterprise slot-return acknowledgement after the predecessor cleanup",
+        "SATISFIED: predecessor receipt manifest fb104548bebdb616fd47ac91147f3def09e97d3e7571a54a26c449ca7f3a8c85 verified",
+        "SATISFIED: om2crm_q_fb56f534 services, network, volume and listeners absent while payroll stayed healthy",
+        "SATISFIED: OM2 Enterprise acknowledges predecessor slot return in this coordination update",
         "clean exact candidate 2f17bde73fda2c8ad655dc58b546d815687014fb with migration head e27a30c16bd9"
       ],
       "preflight": [
