@@ -152,6 +152,8 @@ export type HcpCustomerSourceHistory = {
     authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY";
   }>;
   earlier_appointment_versions?: Array<{
+    service_start?: string | null;
+    service_end?: string | null;
     source_id: string;
     source_job_id: string;
     source_customer_id: string;

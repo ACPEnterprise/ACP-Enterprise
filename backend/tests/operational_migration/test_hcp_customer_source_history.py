@@ -1842,7 +1842,7 @@ def _earlier_appointment_index(root: Path) -> tuple[Path, Path, Path]:
     return index, source_manifest, earlier_response
 
 
-def _earlier_job_index(root: Path, *, snapshot=None) -> tuple[Path, Path, Path]:
+def _earlier_job_index(root: Path, *, snapshot=None, original="b" * 64) -> tuple[Path, Path, Path]:
     _seal_collection_pages(root, acquisition_completed_at="2026-10-03T00:00:00Z")
     reconciliation = root / "reconciliation"
     reconciliation.mkdir(exist_ok=True)
@@ -1879,7 +1879,7 @@ def _earlier_job_index(root: Path, *, snapshot=None) -> tuple[Path, Path, Path]:
                 "company_id": "company-1",
                 "branch_id": "branch-1",
                 "acquisition_cutoff": "2026-08-03T00:00:00Z",
-                "original_source_manifest_sha256": "b" * 64,
+                "original_source_manifest_sha256": original,
                 "jobs": [entry],
             }
         )
@@ -1895,7 +1895,7 @@ def _earlier_job_index(root: Path, *, snapshot=None) -> tuple[Path, Path, Path]:
                 "earlier_source_manifest_sha256": hashlib.sha256(
                     source.read_bytes()
                 ).hexdigest(),
-                "original_source_manifest_sha256": "b" * 64,
+                "original_source_manifest_sha256": original,
                 "entries": [entry],
             }
         )
@@ -2141,6 +2141,39 @@ def test_service_earlier_visits_require_schedule_and_match_one_version(tmp_path:
         assert hit["scheduled_date"] == visits[key]["start"][:10] and hit["completed_date"] is None
     (current,) = search("appointment-shared")
     assert "earlier_cutoff" not in current and "earlier_visit_id" not in current
+
+
+def test_earlier_appointment_uses_its_own_job_zone_in_both_histories_and_search(tmp_path):
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+        search_historical_jobs,
+    )
+
+    root = _source(tmp_path)
+    path = root / "raw/jobs/page-0001.json"
+    jobs = json.loads(path.read_bytes())
+    job = jobs["jobs"][0]
+    job["schedule"] = {"time_zone": "America/New_York", "scheduled_start": "2026-09-02T12:00:00Z"}
+    path.write_text(json.dumps(jobs))
+    _earlier_appointment_index(root)
+    _earlier_job_index(root, snapshot={**job, "schedule": {"time_zone": "Pacific/Pago_Pago"}}, original="a" * 64)
+    scope = {"expected_company_id": "company-1", "expected_branch_id": "branch-1"}
+    full = project_customer_source_history(root, source_customer_id="customer-1")
+    assert full["appointments"][0]["service_start"] == "2026-10-03T12:00:00-04:00"
+    earlier = next(row for row in full["earlier_appointment_versions"] if row["source_id"] == "appointment-prior-only")
+    assert earlier["scheduled_start"] == "2026-08-01T10:00:00Z"
+    assert earlier["service_start"] == "2026-07-31T23:00:00-11:00"
+    assert earlier["service_end"] == "2026-08-01T00:00:00-11:00"
+    service = project_service_history(root, source_customer_id="customer-1", scheduling=True, attachment_root=None, **scope)
+    visits = service["jobs"][0]["earlier_appointments"]
+    assert next(v for v in visits if v["source_id"] == "appointment-prior-only")["start"] == earlier["service_start"]
+    for day, expected in [("2026-09-02", False), ("2026-10-03", True)]:
+        hits = search_historical_jobs(root, term=f"appointment-shared {day}", page=1, scheduling=True, **scope)
+        assert bool(hits["items"]) is expected
+    term = "appointment-prior-only 2026-07-31"
+    (hit,) = search_historical_jobs(root, term=term, page=1, scheduling=True, **scope)["items"]
+    assert hit["scheduled_date"] == "2026-07-31" and hit["earlier_visit_id"] == "appointment-prior-only"
+    assert not search_historical_jobs(root, term=term, page=1, scheduling=False, **scope)["items"]
 
 
 def test_holds_earlier_appointment_versions_when_customer_parent_moved(

@@ -1,6 +1,6 @@
 import { repeatedPhoneDigits } from "../../types/customers";
 import { HistoricalSiteFilter, HeldLocationNotice, JobLocationIdentity } from "./HistoricalSiteFilter";
-import { historicalLabels, historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
+import { historicalLabels, historicalSearchText, matchesHistoricalSite, matchesVisit } from "./historicalSearchText";
 import { serviceTime } from "./serviceTime";
 import { hasRecoveredMedia, historicalFileName, historicalFileText, pendingMediaUrl, verifiedDownloadName } from "./recoveredMedia";
 import { useEffect, useRef, useState } from "react";
@@ -39,14 +39,25 @@ function appointmentTimestamp(value: string | null | undefined) {
     }).format(date);
 }
 
+type EarlierVisit = NonNullable<HcpCustomerSourceHistory["earlier_appointment_versions"]>[number];
+
+function visitSearchText(visit: EarlierVisit | HcpCustomerSourceHistory["appointments"][number]) {
+  return historicalSearchText([visit.source_id, visit.service_start ?? visit.scheduled_start,
+    visit.service_end ?? visit.scheduled_end].join(" "));
+}
+
 function EarlierAppointmentVersion({ appointment }: {
-  appointment: NonNullable<HcpCustomerSourceHistory["earlier_appointment_versions"]>[number];
+  appointment: EarlierVisit;
 }) {
   const disposition = appointment.version_disposition === "EARLIER_CHANGED_VERSION"
     ? "Changed earlier version"
     : "Earlier prior-only appointment";
   return <li>
-    <strong>{disposition}</strong> · {appointmentTimestamp(appointment.scheduled_start)}{appointment.scheduled_end ? ` – ${appointmentTimestamp(appointment.scheduled_end)}` : ""}
+    <strong>{disposition}</strong> · {appointment.service_start ? serviceTime(appointment.service_start)
+      : appointmentTimestamp(appointment.scheduled_start)}
+    {appointment.scheduled_end && <> – {appointment.service_end ? serviceTime(appointment.service_end)
+      : appointmentTimestamp(appointment.scheduled_end)}</>}
+    <span className="block">Source job · {appointment.source_job_id}</span>
     <span className="block">Assigned source employees: {appointment.assigned_employee_source_ids.length ? appointment.assigned_employee_source_ids.join(", ") : "unavailable"}</span>
     <span className="block text-xs text-content-muted">Earlier source cutoff: {appointmentTimestamp(appointment.source_cutoff)} · This separately sealed version is not a current appointment.</span>
     <span className="block break-all text-xs text-content-muted">Original source ID: {appointment.source_id} · Earlier source manifest: {appointment.source_manifest_sha256} · Original source manifest: {appointment.original_source_manifest_sha256} · Response: {appointment.source_response_sha256} · {appointment.authority}</span>
@@ -746,6 +757,25 @@ export function HcpHistoryDetails({
     if (prior.source_location !== undefined) sites.push({ id: id ?? null, label: embeddedLocationLabel(snapshot ?? null) });
     return matchesHistoricalSite(locationFilter, id);
   });
+  const priorById = new Map(priorJobs.map(job => [job.source_id, job]));
+  const pairedJob = (visit: EarlierVisit) => {
+    const prior = priorById.get(visit.source_job_id);
+    return prior && prior.source_cutoff === visit.source_cutoff
+      && prior.original_source_manifest_sha256 === visit.original_source_manifest_sha256
+      && prior.active_source_manifest_sha256 === visit.active_source_manifest_sha256 ? prior : undefined;
+  };
+  const visitMatches = priorAppointments.filter(visit => {
+    const prior = pairedJob(visit);
+    const current = currentById.get(visit.source_job_id);
+    const unpaired = !prior && priorById.has(visit.source_job_id);
+    const snapshot = prior?.source_location === undefined ? current?.source_location : prior.source_location;
+    const id = prior?.source_location === undefined ? current?.source_location_id : snapshot?.source_id;
+    if (locationFilter && (unpaired || (!prior && !current) || !matchesHistoricalSite(locationFilter, id))) return false;
+    const identity = unpaired ? [] : [prior?.number === undefined ? current?.number : prior.number,
+      id, snapshot && embeddedLocationLabel(snapshot)];
+    const text = historicalSearchText([visit.source_job_id, ...identity, visitSearchText(visit)].join(" "));
+    return terms.every(term => text.includes(term));
+  });
   const earlierMatches = earlierAtSite.filter(prior => {
     const current = currentById.get(prior.source_id);
     const snapshot = prior.source_location === undefined ? current?.source_location : prior.source_location;
@@ -755,7 +785,7 @@ export function HcpHistoryDetails({
       ...(prior.notes ?? []).map(note => note.content), ...Object.values(prior.work_timestamps ?? {}),
       ...Object.values(prior.schedule ?? {}),
     ].join(" "));
-    return terms.every(term => text.includes(term));
+    return terms.every(term => text.includes(term)) || visitMatches.some(visit => pairedJob(visit) === prior);
   });
   const siteJobs = jobs.filter(job => matchesHistoricalSite(locationFilter, job.source_location_id));
   const matchingJobs = terms.length === 0 ? siteJobs : siteJobs.filter(job => {
@@ -763,20 +793,36 @@ export function HcpHistoryDetails({
       ...historicalLabels(job.assigned_employee_names), ...historicalLabels(job.tags),
       job.number, job.source_id, job.source_location_id, jobDate(job), job.description, job.status,
       ...Object.values(job.service_times ?? {}),
-      ...history.appointments.filter(visit => visit.source_job_id === job.source_id)
-        .flatMap(visit => [visit.source_id, visit.service_start ?? visit.scheduled_start, visit.service_end ?? visit.scheduled_end]),
       sourceLocationLabel(history, job.source_location_id, job.source_location),
       ...(job.notes ?? []).map(note => note.content),
       ...(job.attachments ?? []).map(historicalFileText),
       ...(invoicesByJob.get(job.source_id) ?? []).map(invoice => invoice.number),
       ...(estimateLinks.byJob.get(job.source_id) ?? []).map(estimate => estimate.number),
     ].join(" "));
-    return terms.every(term => text.includes(term));
+    const missing = terms.filter(term => !text.includes(term));
+    if (!missing.length) return true;
+    return history.appointments.some(visit => {
+      if (visit.source_job_id !== job.source_id) return false;
+      const visitText = visitSearchText(visit);
+      return matchesVisit(terms, missing, visitText);
+    });
   });
 
   const visibleCurrent = new Set(matchingJobs.map(job => job.source_id));
   const earlierOnlyMatches = earlierMatches.filter(prior =>
     currentById.has(prior.source_id) && !visibleCurrent.has(prior.source_id));
+  const standaloneVisits = visitMatches.filter(visit => currentById.has(visit.source_job_id)
+    && !visibleCurrent.has(visit.source_job_id) && !pairedJob(visit));
+  const currentJobButton = (id: string) => {
+    const job = currentById.get(id);
+    if (!job) return null;
+    return <Button type="button" variant="outline" onClick={() => {
+      focusJob.current = id;
+      setLocationFilter("");
+      setFilter(id);
+      setBrowseFiles(false);
+    }}>Show current job {job.number || id}</Button>;
+  };
   const contact = history.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"
     ? null : history.historical_contact;
   return (
@@ -958,7 +1004,7 @@ export function HcpHistoryDetails({
 
       {(() => {
         const currentJobIds = new Set(jobs.map((job) => job.source_id));
-        const unlinkedEarlier = priorAppointments.filter(
+        const unlinkedEarlier = visitMatches.filter(
           (appointment) => !currentJobIds.has(appointment.source_job_id),
         );
         return unlinkedEarlier.length > 0 ? <section aria-label="Earlier appointment versions without a current job" className="mt-5 rounded-lg border border-stroke bg-surface p-3">
@@ -1000,12 +1046,12 @@ export function HcpHistoryDetails({
         {history.jobs.length > jobs.length && (
           <p role="status">Some jobs are held for customer ownership verification.</p>
         )}
-        {jobs.length > 0 && (
+        {(jobs.length > 0 || priorJobs.length > 0 || priorAppointments.length > 0) && (
           <div className="space-y-2">
             <label className="block font-medium">
               Filter historical jobs
               <Input type="search" value={filter} onChange={event => setFilter(event.target.value)}
-                placeholder="Address, date, note, tag, technician, file, job, invoice or estimate" />
+                placeholder="Job, appointment, address, date, note, tag, technician, file, invoice or estimate" />
             </label>
             {(filter || locationFilter) && <div className="flex items-center gap-3">
               <span role="status">{matchingJobs.length} of {jobs.length} historical jobs</span>
@@ -1013,13 +1059,20 @@ export function HcpHistoryDetails({
             </div>}
           </div>
         )}
+        {standaloneVisits.length > 0 && <section aria-label="Earlier appointment matches">
+          <h5 className="font-medium">Matching earlier appointments ({standaloneVisits.length})</h5>
+          {standaloneVisits.map(visit => <div key={visit.source_id}>
+            <ul><EarlierAppointmentVersion appointment={visit} /></ul>
+            {currentJobButton(visit.source_job_id)}
+          </div>)}
+        </section>}
         {earlierOnlyMatches.length > 0 && <section aria-label="Earlier job matches">
           <h5 className="font-medium">Matching earlier job versions ({earlierOnlyMatches.length})</h5>
           {earlierOnlyMatches.map(prior => <div key={prior.source_body_sha256}>
             <EarlierJobVersion job={prior} />
-            <ul>{priorAppointments.filter(visit => visit.source_job_id === prior.source_id
-              && visit.source_cutoff === prior.source_cutoff).map(visit =>
-              <EarlierAppointmentVersion key={visit.source_response_sha256} appointment={visit} />)}</ul>
+            {currentJobButton(prior.source_id)}
+            <ul>{visitMatches.filter(visit => pairedJob(visit) === prior).map(visit =>
+              <EarlierAppointmentVersion key={visit.source_id} appointment={visit} />)}</ul>
           </div>)}
         </section>}
         {matchingJobs.map((job) => {
@@ -1033,10 +1086,7 @@ export function HcpHistoryDetails({
           const appointments = history.appointments.filter(
             (appointment) => appointment.source_job_id === job.source_id,
           );
-          const earlierAppointmentVersions = priorAppointments.filter(appointment =>
-            appointment.source_job_id === job.source_id && (!locationFilter || !priorJobs.some(prior =>
-              prior.source_id === job.source_id && prior.source_location !== undefined
-              && (!earlierAtSite.includes(prior) || appointment.source_cutoff !== prior.source_cutoff))));
+          const earlierAppointmentVersions = visitMatches.filter(visit => visit.source_job_id === job.source_id);
           const earlierJobVersions = earlierAtSite.filter(
             (earlierJob) => earlierJob.source_id === job.source_id,
           );
@@ -1127,7 +1177,7 @@ export function HcpHistoryDetails({
             </article>
           );
         })}
-        {history.jobs.length === 0 && !history.held_job_count && <p className="text-sm text-content-muted">No historical jobs are available in source evidence.</p>}
+        {!jobs.length && !priorJobs.length && !priorAppointments.length && !history.held_job_count && <p className="text-sm text-content-muted">No historical jobs are available in source evidence.</p>}
       </div>
     </section>
   );

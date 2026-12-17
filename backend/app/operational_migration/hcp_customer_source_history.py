@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import unicodedata
 from collections.abc import Collection, Mapping
 from datetime import datetime
@@ -3345,7 +3346,10 @@ def project_customer_source_history(
         "jobs": job_items,
         "appointments": appointment_items,
         "held_appointment_attempts": list(indexes["held_appointment_attempts"].get(source_customer_id, ())),
-        "earlier_appointment_versions": list(earlier_appointment_versions),
+        "earlier_appointment_versions": [
+            {**visit, **_earlier_visit_times(visit, earlier_job_versions, zones.get(visit["source_job_id"]))}
+            for visit in earlier_appointment_versions
+        ],
         "held_earlier_appointment_versions": list(
             held_earlier_appointment_versions
         ),
@@ -3399,6 +3403,26 @@ def _missing_profile_notice(customer: Mapping[str, Any]) -> dict[str, str]:
     return {}
 
 
+def _earlier_visit_times(visit, revisions, current_zone: ZoneInfo | None) -> dict[str, str | None]:
+    """Use the earlier job schedule when it replaced the current time zone."""
+    zone = current_zone
+    for job in revisions:
+        if job.get("source_id") != visit["source_job_id"]:
+            continue
+        # If the two snapshots cannot be paired, retain the provider offset.
+        same_snapshot = all(
+            job.get(key) and job[key] == visit.get(key)
+            for key in ("source_customer_id", "source_cutoff", "original_source_manifest_sha256",
+                        "active_source_manifest_sha256")
+        )
+        zone = _job_zone(job) if same_snapshot else None
+        break
+    return {
+        "service_start": _service_time(visit.get("scheduled_start"), zone),
+        "service_end": _service_time(visit.get("scheduled_end"), zone),
+    }
+
+
 def _earlier_service_visits(indexes, owner: str, pin: str) -> dict[str, list[dict[str, Any]]]:
     """Scheduling-only projection of verified visit revisions, separate from current appointments."""
     result: dict[str, list[dict[str, Any]]] = {}
@@ -3415,12 +3439,11 @@ def _earlier_service_visits(indexes, owner: str, pin: str) -> dict[str, list[dic
             or len(jobs) != 1 or (jobs[0].get("customer") or {}).get("id") != owner
         ):
             continue
-        zone = _job_zone(jobs[0])
+        times = _earlier_visit_times(visit, indexes.get("earlier_job_versions", {}).get(owner, ()), _job_zone(jobs[0]))
         result.setdefault(key, []).append({
             "source_id": visit["source_id"], "cutoff": cutoff,
             "prior_only": kind == "EARLIER_PRIOR_ONLY",
-            "start": _service_time(visit.get("scheduled_start"), zone),
-            "end": _service_time(visit.get("scheduled_end"), zone),
+            "start": times["service_start"], "end": times["service_end"],
         })
     return result
 
@@ -3916,6 +3939,8 @@ def search_historical_jobs(
         searchable = _directory_text(" ".join(value for value in values if isinstance(value, str)))
         missing = [word for word in terms if word not in searchable]
         if missing:
+            # A job date cannot stand in for the date of a named appointment.
+            visit_terms = [word for word in terms if word in missing or re.fullmatch(r"\d{4}-\d{2}-\d{2}", word)]
             for visit in visits.get((customer_id, key), []):
                 visit_fields = [visit.get("id")]
                 for stamp in (visit.get("start_time") or visit.get("start_date"), visit.get("end_time")):
@@ -3923,7 +3948,7 @@ def search_historical_jobs(
                     if local:
                         visit_fields.append(local[:10])
                 visit_text = _directory_text(" ".join(v for v in visit_fields if isinstance(v, str)))
-                if all(word in visit_text for word in missing):
+                if all(word in visit_text for word in visit_terms):
                     missing = []
                     break
         earlier_cutoff = None

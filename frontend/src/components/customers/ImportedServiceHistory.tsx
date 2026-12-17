@@ -1,6 +1,6 @@
 import { historicalFileName, historicalFileText, pendingMediaUrl } from "./recoveredMedia";
 import { HistoricalSiteFilter, HeldLocationNotice, JobLocationIdentity } from "./HistoricalSiteFilter";
-import { historicalLabels, historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
+import { historicalLabels, historicalSearchText, matchesHistoricalSite, matchesVisit } from "./historicalSearchText";
 import { useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 
@@ -273,7 +273,7 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
     const missing = terms.filter(term => !text.includes(term));
     if (!missing.length || (scheduling && job.appointments?.some(visit => {
       const visitText = historicalSearchText([visit.source_id, visit.service_start ?? visit.start, visit.service_end ?? visit.end].join(" "));
-      return missing.every(term => visitText.includes(term));
+      return matchesVisit(terms, missing, visitText);
     }))) return true;
     const prior = job.earlier;
     const oldSite = prior?.address_changed ? prior.address : job.address;
