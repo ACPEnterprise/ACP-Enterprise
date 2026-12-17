@@ -15,7 +15,7 @@ import { hasRecoveredMedia } from "./recoveredMedia";
 
 type Attachment = HcpCustomerSourceHistory["jobs"][number]["attachments"][number];
 type Match = { matching_locations?: string[]; id: string; customer_id: string; display_name: string; filename: string };
-type Saved = Match & { media_type?: string; has_location?: boolean; branch_id: string; customer_number: string; created_at: string; size_bytes: number };
+type Saved = Match & { caption?: string; media_type?: string; has_location?: boolean; branch_id: string; customer_number: string; created_at: string; size_bytes: number };
 type Imported = Match & NativeBinding & { job_id: string; job_number?: string | null; category?: Category; sha256: string; attachment?: Attachment };
 type Page<T> = { items: T[]; has_more: boolean };
 type Archive = Page<Imported> & { source_manifest_sha256: string; branch_id: string };
@@ -121,6 +121,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
   const native = useQuery({
     queryKey: ["customer-file-directory", scope, branch, term, location, saved, category, withoutLocation],
     enabled: savedEnabled,
+    refetchOnMount: "always",
     retry: false,
     queryFn: async ({ signal }) => {
       const { data } = await apiClient.get<Page<Saved>>("/api/v1/customers/files/search", {
@@ -131,6 +132,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
       });
       if (!valid(data, location) || data.items.some(row => row.branch_id !== branch
         || !/^[a-zA-Z0-9_-]+$/.test(row.id) || !/^[a-zA-Z0-9_-]+$/.test(row.customer_id)
+        || (row.caption !== undefined && typeof row.caption !== "string")
         || (location && row.has_location !== true)
         || (withoutLocation && row.has_location !== false)
         || (category === "documents" && row.media_type !== "application/pdf")
@@ -163,7 +165,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
   if (!state) return <Button type="button" variant="outline" onClick={() => change(empty)}>Find a customer file</Button>;
   return <Card className="space-y-3 p-ui-4">
     <h3 className="font-semibold">Find a customer file</h3>
-    <p className="text-sm">Search by filename, linked service address or location nickname. You can also browse by file type.
+    <p className="text-sm">Search by filename, saved caption, file ID, linked service address or location nickname. You can also browse by file type.
       {canReadJobs && " Imported files use the address on the original job. You can enter a file ID or job number in the filename field."}</p>
     <form className="flex flex-wrap gap-2" onSubmit={event => {
       event.preventDefault();
@@ -174,7 +176,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
       }
       change({ ...empty, location: siteInput.trim(), term: input.trim(), category: typeInput, withoutLocation: missingInput });
     }}>
-      <Input placeholder="Filename" aria-label="Branch file name" value={input} maxLength={180} onChange={event => setInput(event.target.value)} />
+      <Input placeholder="Filename, caption or ID" aria-label="Branch file name" value={input} maxLength={180} onChange={event => setInput(event.target.value)} />
       <Input placeholder="Service address or nickname" aria-label="File service location" disabled={missingInput}
         value={siteInput} maxLength={300} onChange={event => setSiteInput(event.target.value)} />
       <select aria-label="Branch file type" className="rounded border border-stroke bg-surface p-2"
@@ -201,6 +203,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
         <ul>{native.data.items.map(row => <li className="border-t border-stroke py-3" key={row.id}>
           <Link className="break-all font-medium text-action-primary underline" state={{ rosterKey }}
             to={customerDetailPath(row.customer_id) + "#file-" + row.id}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
+          {row.caption && <p className="break-words text-sm">{row.caption}</p>}
           {location && row.matching_locations?.map((label, index) => (
             <p key={index} className="break-words text-sm">Linked location · {label}</p>
           ))}

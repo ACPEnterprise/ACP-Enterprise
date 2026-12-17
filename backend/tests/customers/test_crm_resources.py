@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from app.customers.files import LIMIT, files, links, router
+from app.customers.files import LIMIT, captions, files, links, router
 from app.database.session import get_database_session
 from app.platform.permissions.codes import CustomerPermission
 from app.platform.permissions.dependencies import get_authorization_context
@@ -74,6 +74,7 @@ def fixture():
         )
         files.create(conn)
         links.create(conn)
+        captions.create(conn)
     with engine.connect() as conn:
         yield SimpleNamespace(
             client=httpx.AsyncClient(
@@ -256,16 +257,24 @@ def test_postgres_migration_offline():
         )
         assert location_migration["down_revision"] == migration["revision"]
         location_migration["upgrade"]()
+        caption_migration = run_path(
+            str(path.with_name("f6912854dc71_customer_file_captions.py"))
+        )
+        assert caption_migration["down_revision"] == location_migration["revision"]
+        caption_migration["upgrade"]()
+        caption_migration["downgrade"]()
         location_migration["downgrade"]()
     sql = out.getvalue()
     assert "ALTER TABLE customer_file_locations FORCE ROW LEVEL SECURITY" in sql
     assert "REFERENCES service_locations (id, customer_id)" in sql
     assert "REFERENCES customer_files (company_id, branch_id, customer_id, id)" in sql
+    assert "ALTER TABLE customer_file_captions FORCE ROW LEVEL SECURITY" in sql
+    assert "DROP TABLE customer_file_captions" in sql
     assert "DROP TABLE customer_file_locations" in sql
     assert "DROP TABLE customer_files" not in sql
     assert "FORCE ROW LEVEL SECURITY" in sql
-    assert sql.count("acp_rls_branch_allowed(branch_id)") == 4
-    assert sql.count("company_id = acp_rls_company_id()") == 4
+    assert sql.count("acp_rls_branch_allowed(branch_id)") == 6
+    assert sql.count("company_id = acp_rls_company_id()") == 6
     assert "content BYTEA NOT NULL" in sql
     assert (
         "FOREIGN KEY(company_id, customer_id) REFERENCES customers (company_id, id)"
@@ -746,3 +755,75 @@ async def test_branch_file_location_search(fixture):
         f.conn.exec_driver_sql("UPDATE service_locations SET customer_id=?", (f.second.hex,))
         f.conn.commit()
         assert not (await search("oak"))["items"]
+
+
+@pytest.mark.asyncio
+async def test_file_caption(fixture):
+    f = fixture
+    async with f.client as client:
+        async def upload():
+            return (await client.post(
+                f.url, params=f.params, headers=headers(), content=PDF
+            )).json()
+
+        original = await upload()
+        path = f.url + "/" + original["id"]
+        assert original["caption"] == "" and original["caption_version"] == 0
+
+        async def save(text, version):
+            return await client.put(
+                path + "/caption", params=f.params,
+                json={"sha256": original["sha256"], "caption": text, "version": version},
+            )
+
+        caption = "Fence permit 10%_complete"
+        first = await save(" " + caption + " ", 0)
+        assert first.status_code == 200, first.text
+        assert first.headers["cache-control"] == "private, no-store"
+        assert (await save(caption, 0)).json() == first.json()
+        assert (await save("other", 0)).status_code == 409
+        current = await upload()
+        assert current == {**original, "caption": caption, "caption_version": 1}
+        for term in ("FENCE", "%_", original["id"][:8].upper(), original["id"]):
+            params = {**f.params, "filename": term, "without_location": True}
+            assert (await client.get(f.url, params=params)).json()["items"] == [current]
+            match, = (await client.get("/files/search", params=params)).json()["items"]
+            assert match["caption"] == caption and match["id"] == current["id"]
+            assert "content" not in match and "sha256" not in match
+        assert (await save("Amended permit", 1)).json()["caption_version"] == 2
+        assert (await save("", 2)).json()["caption_version"] == 3
+        assert (await save("stale", 0)).status_code == 409
+        assert (await upload()) == {**original, "caption_version": 3}
+        assert not (await client.get(
+            "/files/search", params={**f.params, "filename": "permit"}
+        )).json()["items"]
+        assert (await client.get(path, params=f.params)).content == PDF
+
+
+@pytest.mark.asyncio
+async def test_caption_scope(fixture):
+    f = fixture
+    async with f.client as client:
+        item = (await client.post(
+            f.url, params=f.params, headers=headers(), content=PDF
+        )).json()
+
+        async def save(url=f.url, params=None, **changes):
+            return await client.put(
+                url + "/" + item["id"] + "/caption", params=params or f.params,
+                json={"sha256": item["sha256"], "caption": "Test", "version": 0, **changes},
+            )
+
+        assert (await save(url=f.other)).status_code == 404
+        assert (await save(params={"branch_id": str(uuid4())})).status_code == 403
+        assert (await save(sha256="a" * 64)).status_code == 409
+        for invalid in ["x" * 501, "bad\x00value", "a\nb"]:
+            assert (await save(caption=invalid)).status_code == 422
+        for permission in (CustomerPermission.READ, CustomerPermission.MANAGE):
+            f.permissions.remove(permission)
+            assert (await save()).status_code == 403
+            f.permissions.add(permission)
+        assert (await client.get(f.url, params=f.params)).json()["items"] == [item]
+        f.conn.exec_driver_sql("UPDATE customers SET archived_at=1")
+        f.conn.commit()
+        assert (await save()).status_code == 404

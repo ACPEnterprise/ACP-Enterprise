@@ -573,7 +573,7 @@ async def test_history_http_journey_with_scoped_permissions(
 
     import httpx
     from app.core.config import settings
-    from app.customers.files import files, links
+    from app.customers.files import captions, files, links
     from app.customers.files import router as files_router
     from app.database.session import get_database_session
     from app.operational_migration.product_router import router
@@ -621,6 +621,7 @@ async def test_history_http_journey_with_scoped_permissions(
         conn.exec_driver_sql("CREATE TABLE customers (id,company_id,archived_at)")
         files.create(conn)
         links.create(conn)
+        captions.create(conn)
         conn.exec_driver_sql(
             "CREATE TABLE customer_source_identities "
             "(customer_id,company_id,branch_id,source_system,source_customer_id)"
@@ -863,9 +864,19 @@ async def test_history_http_journey_with_scoped_permissions(
                     size_bytes=len(document),
                 )
             )
+            from app.customers.models import utc_now
+
+            conn.execute(
+                captions.insert().values(
+                    file_id=file_id, customer_id=native, company_id=company,
+                    branch_id=branch, author_user_id=principal.user.id,
+                    caption="West fence", version=1, updated_at=utc_now(),
+                )
+            )
             path = f"/api/v1/customers/{native}/files"
             scope = {"branch_id": str(branch)}
-            listing = await client.get(path, params={**scope, "filename": "permit"})
+            listing = await client.get(path, params={**scope, "filename": "fence"})
+            assert listing.json()["items"][0]["caption"] == "West fence"
             assert listing.status_code == 200
             assert listing.json()["items"][0]["id"] == str(file_id)
             assert listing.json()["items"][0]["location_ids"] == []

@@ -10,12 +10,20 @@ type CustomerFile = {
   customer_id: string;
   branch_id: string;
   filename: string;
+  caption?: string;
+  caption_version?: number;
   media_type: string;
   size_bytes: number;
   created_at: string;
   sha256: string;
   location_ids?: string[];
 };
+type CaptionEditor = { file: CustomerFile; draft: string; conflict?: boolean };
+function hasCaptionMetadata(file: CustomerFile) {
+  return typeof file.caption === "string" && Array.from(file.caption).length <= 500
+    && Number.isSafeInteger(file.caption_version) && file.caption_version! >= 0;
+}
+
 type UploadResult = {
   name: string;
   outcome: string;
@@ -119,6 +127,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
   const [result, setResult] = useState<Page>();
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [editor, setEditor] = useState<CaptionEditor>();
   const [uploads, setUploads] = useState<UploadResult[]>([]);
   const pending = uploads.flatMap(item => item.retry ? [item.retry] : []);
   const [message, setMessage] = useState("");
@@ -145,6 +154,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
     void apiClient.get<Page>(url, { params: { branch_id: branch, page, file_id: exactFile, location_id: site || undefined, without_location: withoutLocation || undefined, filename: filename || undefined, category: category || undefined }, signal }).then(({ data }) => {
       if (signal.aborted) return;
       if (!Array.isArray(data?.items) || typeof data.has_more !== "boolean" || !data.items.every(file => file?.customer_id === customerId && file.branch_id === branch)) {
+        setEditor(undefined);
         setUploads([]);
         throw new Error();
       }
@@ -180,7 +190,10 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
         setMessage("File location unavailable. Checking all customer files.");
         return;
       }
-      if ([401, 403, 404].includes(error?.response?.status)) setUploads([]);
+      if ([401, 403, 404].includes(error?.response?.status)) {
+        setEditor(undefined);
+        setUploads([]);
+      }
       setFailed(true);
     });
     return () => controller.abort();
@@ -199,6 +212,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
   // A new location deep link can reuse the same mounted customer. Keep pending
   // uploads bound to their original sites and reset only the visible list.
   if ((routeSite !== initialSite || routeFile !== initialFile) && !busy) {
+    setEditor(undefined);
     setRouteFile(initialFile);
     setExactFile(initialFile);
     setCategory("");
@@ -246,6 +260,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
       }
       if (status === 401 || status === 403 || status === 404) {
         setResult(undefined);
+        setEditor(undefined);
         setUploads([]);
         setFailed(true);
       }
@@ -296,6 +311,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
           if (saved?.customer_id !== customerId || saved.branch_id !== branch) {
             setResult(undefined);
             setFailed(true);
+            setEditor(undefined);
             setUploads([]);
             setMessage("Could not confirm the customer and branch. Uploads stopped. Refresh files before retrying.");
             return;
@@ -340,6 +356,59 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
       setUploads([...outcomes, ...remaining]);
       loadFiles(page, filename, "Uploads stopped. Retry the remaining files to verify what was saved.");
     } });
+  }
+
+  function refreshReceipt(row: CustomerFile) {
+    setUploads(items => items.map(item => item.saved?.id === row.id && item.saved.sha256 === row.sha256
+      ? { ...item, saved: { ...item.saved, caption: row.caption, caption_version: row.caption_version } }
+      : item));
+  }
+
+  function saveCaption(edit: CaptionEditor) {
+    if (!canManage || !result || busy) return;
+    const { file } = edit;
+    const caption = edit.draft.trim();
+    function sameFile(row: CustomerFile) {
+      return row?.id === file.id && row.customer_id === customerId && row.branch_id === branch
+        && row.sha256 === file.sha256 && hasCaptionMetadata(row) && validFile(row);
+    }
+    void transfer(async signal => {
+      try {
+        const { data } = await apiClient.put<CustomerFile>(url + "/" + encodeURIComponent(file.id) + "/caption",
+          { caption, version: file.caption_version, sha256: file.sha256 }, { params: { branch_id: branch }, signal });
+        if (signal.aborted) return;
+        if (!sameFile(data) || data.caption !== caption || data.caption_version! <= file.caption_version!) {
+          setMessage("Caption change unconfirmed. Check the file before retrying.");
+          return;
+        }
+        refreshReceipt(data);
+        setEditor(undefined);
+        loadFiles(page, filename, caption ? "File caption saved." : "File caption cleared.");
+      } catch (error) {
+        if (signal.aborted) return;
+        const status = (error as { response?: { status: number } })?.response?.status;
+        if (status === 401 || status === 403 || status === 404) throw error;
+        if (status !== 409) {
+          setMessage("Caption change unconfirmed. Your draft is available to retry.");
+          return;
+        }
+        // Read the exact file even if another edit removed it from the current search.
+        const { data } = await apiClient.get<Page>(url, {
+          params: { branch_id: branch, file_id: file.id, page: 1 }, signal,
+        });
+        if (signal.aborted) return;
+        if (data.has_more !== false || data.items?.length !== 1 || !sameFile(data.items[0])
+          || data.items[0].caption_version! <= file.caption_version!) {
+          setEditor(undefined);
+          loadFiles(page, filename, "Could not verify the current file. Review the refreshed list.");
+          return;
+        }
+        const latest = data.items[0];
+        refreshReceipt(latest);
+        setEditor(latest.caption === caption ? undefined : { ...edit, file: latest, conflict: true });
+        loadFiles(page, filename, latest.caption === caption ? "Caption already up to date." : "");
+      }
+    }, { onStop: () => loadFiles(page, filename, "Caption change interrupted. Check the current caption before retrying.") });
   }
 
   function changeSite(file: CustomerFile, location: FileSite, add: boolean, from?: FileSite) {
@@ -431,7 +500,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
         if (busy) return;
         loadFiles(1, input.trim());
       }}>
-        <Input aria-label="File name" placeholder="Search by file name" maxLength={180}
+        <Input aria-label="File name" placeholder="Filename, caption or file ID" maxLength={180}
           value={input} onChange={event => setInput(event.target.value)} />
         <select aria-label="File type" className="rounded-lg border border-stroke bg-surface px-3"
           disabled={busy} value={category} onChange={event => {
@@ -451,6 +520,26 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
       </form></>}
       <p role="status" className="break-words">{message || (busy ? "Checking file…" : "")}</p>
       {busy && <Button type="button" variant="outline" onClick={() => operation.current?.stop()}>Stop transfer</Button>}
+      {editor && result && canManage && <form aria-label="File caption editor"
+        className="my-3 space-y-2 rounded border border-stroke p-3"
+        onSubmit={event => {
+          event.preventDefault();
+          if (editor.draft.trim() !== editor.file.caption) saveCaption(editor);
+        }}>
+        <p className="break-all">{editor.file.filename} · {fileDetails(editor.file)}</p>
+        {editor.conflict && <p role="alert" className="break-words">
+          The caption changed while you were editing. Current caption · {editor.file.caption || "No caption"}
+        </p>}
+        <Input autoFocus aria-label="File caption" placeholder="Describe this file" value={editor.draft}
+          disabled={busy} maxLength={500} onChange={event => setEditor({ ...editor, draft: event.target.value })} />
+        <p className="text-sm">Visible to staff with access to this customer file. Leave blank to clear the caption.</p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" disabled={busy || editor.draft.trim() === editor.file.caption}>
+            {editor.conflict ? "Replace current caption" : editor.draft.trim() ? "Save caption" : "Clear caption"}
+          </Button>
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditor(undefined)}>Cancel caption edit</Button>
+        </div>
+      </form>}
       {open && <section aria-label="Verified file" className="mt-3 rounded-lg border border-stroke p-3">
         <div className="flex flex-wrap items-center gap-3">
           <strong className="break-all">{open.file.filename}</strong>
@@ -471,6 +560,12 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
             {saved && <span className="text-content-muted"> · {fileDetails(saved)}</span>}
             {saved && <Button type="button" variant="ghost" disabled={busy || !result}
               aria-label={`Open saved file ${saved.filename}`} onClick={() => view(saved)}>Open saved file</Button>}
+            {saved && hasCaptionMetadata(saved) && !result.items.some(row => row.id === saved.id) &&
+              <Button type="button" variant="ghost" disabled={busy || !!editor}
+                aria-label={"Caption saved file " + saved.filename}
+                onClick={() => setEditor({ file: saved, draft: saved.caption ?? "" })}>
+                {saved.caption ? "Edit caption" : "Add caption"}
+              </Button>}
             {retry?.site && <span> · Retry location {siteLabels.get(retry.site) ?? "unavailable"}</span>}
             {retry && (retry.site || sites.some(writable)) && <label className="mt-1 block">
               Retry destination
@@ -515,6 +610,12 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
                 {file.media_type === "application/pdf" ? "View PDF" : "View photo"}
               </Button>
             </div>
+            {hasCaptionMetadata(file) && file.caption && <p className="break-words">{file.caption}</p>}
+            {canManage && hasCaptionMetadata(file) && <Button type="button" variant="ghost"
+              aria-label={(file.caption ? "Edit caption for " : "Add caption for ") + file.filename}
+              disabled={busy || !!editor} onClick={() => setEditor({ file, draft: file.caption ?? "" })}>
+              {file.caption ? "Edit caption" : "Add caption"}
+            </Button>}
             {file.location_ids && (sites.length > 0 || file.location_ids.length > 0) && (
               <details className="mt-2 text-sm">
                 <summary className="cursor-pointer text-action-primary">

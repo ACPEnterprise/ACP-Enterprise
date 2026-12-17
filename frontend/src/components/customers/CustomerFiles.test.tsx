@@ -204,7 +204,7 @@ it("keeps unconfirmed uploads across new selections and allows individual remova
 });
 
 it("opens an older PDF by its duplicate receipt without losing the current file search", async () => {
-  const pdf = { ...file, id: "older", filename: "permit.pdf", media_type: "application/pdf" };
+  const pdf = { ...file, id: "older", filename: "permit.pdf", media_type: "application/pdf", caption: "Old permit", caption_version: 3 };
   const empty = { data: { items: [], has_more: false } };
   const get = vi.mocked(apiClient.get).mockResolvedValueOnce(page).mockResolvedValueOnce(empty)
     .mockResolvedValueOnce(empty).mockResolvedValueOnce({ data: photo("abc", "permit.pdf", "application/pdf") });
@@ -223,6 +223,16 @@ it("opens an older PDF by its duplicate receipt without losing the current file 
   expect(get.mock.calls[3][0]).toBe("/api/v1/customers/customer/files/older");
   expect(screen.queryByRole("img")).toBeNull();
   expect(screen.getByLabelText("File name")).toHaveValue("other");
+  get.mockResolvedValueOnce(empty);
+  const put = vi.mocked(apiClient.put).mockResolvedValueOnce({ data: { ...pdf, caption: "Revised", caption_version: 4 } });
+  fireEvent.click(screen.getByLabelText("Caption saved file permit.pdf"));
+  expect(screen.getByLabelText("File caption")).toHaveValue("Old permit");
+  fireEvent.change(screen.getByLabelText("File caption"), { target: { value: "Revised" } });
+  fireEvent.click(screen.getByText("Save caption"));
+  await screen.findByText("File caption saved.");
+  expect(put.mock.calls[0][1]).toMatchObject({ caption: "Revised", version: 3 });
+  fireEvent.click(await screen.findByLabelText("Caption saved file permit.pdf"));
+  expect(screen.getByLabelText("File caption")).toHaveValue("Revised");
 });
 
 it("isolates damaged file metadata and cancels a slow download without losing the list", async () => {
@@ -615,4 +625,78 @@ it("keeps a retired site's retry pending while sending unrelated files to the se
   expect(screen.getByLabelText("Retry destination for old.jpg")).toHaveValue("east");
   expect(post).toHaveBeenCalledTimes(3);
   expect(post.mock.calls[2][2]).toMatchObject({ params: { location_id: "west" } });
+});
+
+it("saves and clears captions without uploading a new file or losing the active filter", async () => {
+  const blank = { ...file, caption: "", caption_version: 0 };
+  const named = { ...file, caption: "East pump", caption_version: 1 };
+  const cleared = { ...blank, caption_version: 2 };
+  const get = vi.mocked(apiClient.get)
+    .mockResolvedValueOnce({ data: { items: [blank], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [named], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [named], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [], has_more: false } });
+  const put = vi.mocked(apiClient.put)
+    .mockResolvedValueOnce({ data: named }).mockResolvedValueOnce({ data: cleared });
+  render(<CustomerFiles customerId="customer" canManage />);
+  fireEvent.click(await screen.findByText("Add caption"));
+  fireEvent.change(screen.getByLabelText("File caption"), { target: { value: " East pump " } });
+  fireEvent.click(screen.getByText("Save caption"));
+  expect(await screen.findByText("East pump")).toBeVisible();
+  expect(put).toHaveBeenCalledWith("/api/v1/customers/customer/files/photo/caption",
+    { caption: "East pump", version: 0, sha256: file.sha256 }, expect.objectContaining({ params: { branch_id: "branch" } }));
+  fireEvent.change(screen.getByLabelText("File name"), { target: { value: "pump" } });
+  fireEvent.submit(screen.getByLabelText("File name").closest("form")!);
+  fireEvent.click(await screen.findByText("Edit caption"));
+  fireEvent.change(screen.getByLabelText("File caption"), { target: { value: "" } });
+  fireEvent.click(screen.getByText("Clear caption"));
+  expect(await screen.findByText("No files match this name.")).toBeVisible();
+  expect(put.mock.calls[1][1]).toEqual({ caption: "", version: 1, sha256: file.sha256 });
+  expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ filename: "pump" });
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+it("retains the draft and requires explicit replacement after another operator edits the caption", async () => {
+  const initial = { ...file, caption: "First", caption_version: 1 };
+  const newer = { ...file, caption: "Other edit", caption_version: 2 };
+  const final = { ...file, caption: "My draft", caption_version: 3 };
+  const get = vi.mocked(apiClient.get)
+    .mockResolvedValueOnce({ data: { items: [initial], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [newer], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [final], has_more: false } });
+  const put = vi.mocked(apiClient.put)
+    .mockRejectedValueOnce({ response: { status: 409 } })
+    .mockResolvedValueOnce({ data: final });
+  render(<CustomerFiles customerId="customer" canManage />);
+  fireEvent.click(await screen.findByText("Edit caption"));
+  fireEvent.change(screen.getByLabelText("File caption"), { target: { value: "My draft" } });
+  fireEvent.click(screen.getByText("Save caption"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Other edit");
+  expect(get.mock.calls[1][1]?.params).toMatchObject({ file_id: "photo", branch_id: "branch" });
+  expect(screen.getByLabelText("File caption")).toHaveValue("My draft");
+  expect(put).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("Replace current caption"));
+  expect(await screen.findByText("My draft")).toBeVisible();
+  expect(put.mock.calls[1][1]).toEqual({ caption: "My draft", version: 2, sha256: file.sha256 });
+});
+
+it("keeps a caption draft on an interrupted response and removes it on lost permission", async () => {
+  const initial = { ...file, caption: "", caption_version: 0 };
+  vi.mocked(apiClient.get).mockResolvedValue({ data: { items: [initial], has_more: false } });
+  const put = vi.mocked(apiClient.put)
+    .mockRejectedValueOnce(new Error("timeout"))
+    .mockRejectedValueOnce({ response: { status: 403 } });
+  const view = render(<CustomerFiles customerId="customer" canManage />);
+  fireEvent.click(await screen.findByText("Add caption"));
+  fireEvent.change(screen.getByLabelText("File caption"), { target: { value: "Private" } });
+  fireEvent.click(screen.getByText("Save caption"));
+  expect(await screen.findByText(/draft is available/)).toBeVisible();
+  fireEvent.click(screen.getByText("Save caption"));
+  await screen.findByRole("alert");
+  expect(put.mock.calls[1][1]).toEqual(put.mock.calls[0][1]);
+  expect(screen.queryByLabelText("File caption")).toBeNull();
+  view.rerender(<CustomerFiles customerId="customer" canManage={false} />);
+  await screen.findByText("yard.jpg");
+  expect(screen.queryByText("Add caption")).toBeNull();
 });

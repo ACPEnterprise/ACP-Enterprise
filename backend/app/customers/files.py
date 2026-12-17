@@ -9,14 +9,16 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, insert, select
+from sqlalchemy import String, delete, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.models import (
     Customer,
     CustomerFile,
+    CustomerFileCaption,
     CustomerFileLocation,
     ServiceLocation,
+    utc_now,
 )
 from app.customers.repository import location_match
 from app.database.session import get_database_session
@@ -38,6 +40,15 @@ PRIVATE = {
 }
 files = CustomerFile.__table__
 links = CustomerFileLocation.__table__
+captions = CustomerFileCaption.__table__
+described_files = files.outerjoin(
+    captions,
+    (captions.c.file_id == files.c.id)
+    & (captions.c.company_id == files.c.company_id)
+    & (captions.c.branch_id == files.c.branch_id)
+    & (captions.c.customer_id == files.c.customer_id),
+)
+caption_text = func.coalesce(captions.c.caption, "").label("caption")
 sites = ServiceLocation.__table__
 customers = Customer.__table__
 
@@ -51,6 +62,8 @@ class FileInfo(BaseModel):
     sha256: str
     size_bytes: int
     created_at: datetime
+    caption: str = ""
+    caption_version: int = 0
 
 
 class LocatedFile(FileInfo):
@@ -97,6 +110,7 @@ class FileMatch(BaseModel):
     size_bytes: int
     media_type: str
     has_location: bool
+    caption: str
     matching_locations: list[str] = Field(default_factory=list)
 
 
@@ -118,7 +132,15 @@ def apply_file_filters(query, filename, category, without_location):
     if without_location:
         query = query.where(~has_location())
     if term := filename.strip():
-        query = query.where(files.c.filename.icontains(term, autoescape=True))
+        matches = [
+            files.c.filename.icontains(term, autoescape=True),
+            captions.c.caption.icontains(term, autoescape=True),
+        ]
+        if re.fullmatch("[a-fA-F0-9]{8}", term):
+            matches.append(files.c.id.cast(String).startswith(term.lower()))
+        elif re.fullmatch(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", term):
+            matches.append(files.c.id == UUID(term))
+        query = query.where(or_(*matches))
     if category == "photos":
         query = query.where(
             files.c.media_type.in_(("image/jpeg", "image/png", "image/webp"))
@@ -155,11 +177,13 @@ async def search_files(
             customers.c.customer_number,
             customers.c.display_name,
             files.c.filename,
+            caption_text,
             files.c.created_at,
             files.c.size_bytes,
             files.c.media_type,
             has_location().label("has_location"),
         )
+        .select_from(described_files)
         .join(
             customers,
             (customers.c.id == files.c.customer_id)
@@ -320,13 +344,71 @@ async def add_link(db, owner, file_id, location_id, user_id):
         await db.execute(insert(links).values(**key, author_user_id=user_id))
 
 
+def file_metadata(owner):
+    return (
+        select(
+            *(files.c[key] for key in FileInfo.model_fields if key in files.c),
+            caption_text,
+            func.coalesce(captions.c.version, 0).label("caption_version"),
+        )
+        .select_from(described_files)
+        .where(*(files.c[key] == value for key, value in owner.items()))
+    )
+
+
 async def require_file(db, owner, file_id) -> FileInfo:
     row = (await db.execute(
-        select(*(files.c[key] for key in FileInfo.model_fields)).filter_by(**owner, id=file_id)
+        file_metadata(owner).where(files.c.id == file_id)
     )).mappings().first()
     if row is None:
         raise HTTPException(404, "File unavailable.")
     return FileInfo.model_validate(row)
+
+
+class CaptionChange(BaseModel, extra="forbid"):
+    caption: str = Field(max_length=500, pattern=r"^[^\x00-\x1f\x7f]*$")
+    version: int = Field(ge=0, strict=True)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.put(
+    "/{customer_id}/files/{file_id}/caption",
+    dependencies=[Depends(require_permission(CustomerPermission.MANAGE))],
+)
+async def change_caption(
+    customer_id: UUID,
+    branch_id: UUID,
+    file_id: UUID,
+    change: CaptionChange,
+    context: Reader,
+    db: Database,
+    response: Response,
+) -> FileInfo:
+    owner = scope(context, customer_id, branch_id)
+    response.headers.update(PRIVATE)
+    async with db.begin():
+        await require_customer(db, owner, lock=True)
+        current = await require_file(db, owner, file_id)
+        text = change.caption.strip()
+        if current.sha256 != change.sha256:
+            raise HTTPException(409, "File identity changed.")
+        if text == current.caption:
+            return current
+        if current.caption_version != change.version:
+            raise HTTPException(409, "Caption changed. Refresh before editing.")
+        key = dict(owner, file_id=file_id)
+        values = {
+            "caption": text,
+            "version": change.version + 1,
+            "updated_at": utc_now(),
+            "author_user_id": context.user.id,
+        }
+        # Retain the version after clearing to detect stale first edits.
+        if change.version:
+            await db.execute(update(captions).filter_by(**key).values(**values))
+        else:
+            await db.execute(insert(captions).values(**key, **values))
+        return await require_file(db, owner, file_id)
 
 
 class FileMove(BaseModel, extra="forbid"):
@@ -416,8 +498,7 @@ async def list_files(
     owner = scope(context, customer_id, branch_id)
     await require_customer(db, owner)
     query = (
-        select(*(files.c[key] for key in FileInfo.model_fields))
-        .filter_by(**owner)
+        file_metadata(owner)
         .order_by(files.c.created_at.desc(), files.c.id.desc())
         .limit(PAGE + 1)
         .offset((page - 1) * PAGE)
@@ -495,7 +576,8 @@ async def upload_file(
             await db.execute(select(files).filter_by(**owner, sha256=digest))
         ).first()
         if previous is not None:
-            item = verified(previous)
+            original = verified(previous)
+            item = await require_file(db, owner, original.id)
         else:
             result = await db.execute(
                 insert(files)

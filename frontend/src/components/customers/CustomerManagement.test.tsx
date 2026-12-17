@@ -358,7 +358,7 @@ describe("CustomerManagement", () => {
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
     const user = userEvent.setup();
     const row = { branch_id: "branch", customer_id: "customer", customer_number: "CUS-123456", display_name: "Sample",
-      filename: "permit.pdf", size_bytes: 200, created_at: "2026-01-01T12:00:00Z" };
+      filename: "permit.pdf", caption: "Front yard plan", size_bytes: 200, created_at: "2026-01-01T12:00:00Z" };
     const get = vi.spyOn(apiClient, "get").mockImplementation(async (_url, config) => ({
       data: { items: [{ ...row, id: (config?.params as { page: number }).page === 2 ? "older" : "recent" }], has_more: (config?.params as { page: number }).page === 1 },
     }) as never);
@@ -372,6 +372,7 @@ describe("CustomerManagement", () => {
       await user.click(screen.getByText("Find files"));
       await user.click(await screen.findByText("More saved files"));
       const link = await screen.findByRole("link", { name: /permit.pdf.*Sample/ });
+      expect(screen.getByText("Front yard plan")).toBeVisible();
       expect(link).toHaveAttribute("href", "/customers/customer#file-older");
       await user.click(link);
       const back = screen.getByText("Return to results");
