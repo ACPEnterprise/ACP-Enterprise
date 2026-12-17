@@ -89,7 +89,30 @@ export interface QboReconciliationRegister {
     evidence: string[];
   }>;
   individual_payment_evidence: "ADMITTED" | "NOT_ADMITTED" | string;
+  payment_crosswalk: QboPaymentCrosswalk | null;
   mutation_authority: "none";
+}
+export interface QboPaymentCrosswalk {
+  contract_version: string;
+  source_manifest_sha256: string;
+  crosswalk_sha256: string;
+  record_count: number;
+  total: QboAmount;
+  classification_counts: Record<string, number>;
+  state: "ADMITTED" | "PRESENT_NOT_ADMITTED" | string;
+  records: Array<{
+    provider_payment_id: string;
+    amount: QboAmount;
+    transaction_date: string;
+    customer_reference: string | null;
+    invoice_candidate_evidence: Array<{
+      provider_invoice_id: string;
+      reason: string;
+    }>;
+    source_version: string;
+    custody_digest: string;
+    classification: string;
+  }>;
 }
 export interface QboPaymentEvidence {
   source_id: string;

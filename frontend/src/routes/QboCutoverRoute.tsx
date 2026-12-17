@@ -5,6 +5,7 @@ import { useHasPermission } from "../auth";
 import type {
   QboAccountingEvidenceWorkspace,
   QboAmount,
+  QboPaymentCrosswalk,
 } from "../api/qboAccountingEvidence";
 import type {
   QboReviewItem,
@@ -636,6 +637,9 @@ function ReconciliationRegisterReview({
         <Alert variant="warning" title="Human judgment required">
           Individual payment evidence is {register.individual_payment_evidence.toLowerCase().replaceAll("_", " ")}. Do not apply, write off, or bind a payment until an accountant verifies the provider payment ID, customer/invoice relationship, amount, date, and source evidence.
         </Alert>
+        {register.payment_crosswalk?.state === "ADMITTED" ? (
+          <PaymentCrosswalkEvidence crosswalk={register.payment_crosswalk} />
+        ) : null}
         <ul className="divide-y divide-stroke">
           {register.exceptions.map((item) => (
             <li className="space-y-1 py-3" key={item.id}>
@@ -649,6 +653,56 @@ function ReconciliationRegisterReview({
         <p className="break-all text-xs text-content-muted">Source manifest {register.source_manifest_sha256} · mutation authority {register.mutation_authority}</p>
       </CardContent>
     </Card>
+  );
+}
+
+function PaymentCrosswalkEvidence({
+  crosswalk,
+}: {
+  crosswalk: QboPaymentCrosswalk;
+}) {
+  return (
+    <section aria-label="Admitted payment crosswalk evidence" className="space-y-2">
+      <h3 className="font-semibold">Admitted payment crosswalk evidence</h3>
+      <p className="text-sm text-content-muted">
+        {crosswalk.record_count} exact provider records totaling {money(crosswalk.total)}.
+        Classifications are evidence for accountant review only; no payment
+        application or Accounting posting is available here.
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[56rem] text-left text-sm">
+          <thead>
+            <tr>
+              <th className="py-2 pr-3">Provider payment ID</th>
+              <th className="py-2 pr-3">Date</th>
+              <th className="py-2 pr-3">Amount</th>
+              <th className="py-2 pr-3">Customer reference</th>
+              <th className="py-2 pr-3">Invoice evidence</th>
+              <th className="py-2">Classification</th>
+            </tr>
+          </thead>
+          <tbody>
+            {crosswalk.records.map((record) => (
+              <tr className="border-t border-stroke" key={record.provider_payment_id}>
+                <td className="py-2 pr-3 font-mono">{record.provider_payment_id}</td>
+                <td className="py-2 pr-3">{record.transaction_date}</td>
+                <td className="py-2 pr-3">{money(record.amount)}</td>
+                <td className="py-2 pr-3">{record.customer_reference ?? "Unavailable"}</td>
+                <td className="py-2 pr-3">
+                  {record.invoice_candidate_evidence.length
+                    ? record.invoice_candidate_evidence.map((candidate) => `${candidate.provider_invoice_id}: ${candidate.reason}`).join("; ")
+                    : "None supplied"}
+                </td>
+                <td className="py-2">{record.classification}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="break-all text-xs text-content-muted">
+        Crosswalk digest {crosswalk.crosswalk_sha256} · source manifest {crosswalk.source_manifest_sha256}
+      </p>
+    </section>
   );
 }
 
