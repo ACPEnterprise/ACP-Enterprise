@@ -895,6 +895,55 @@
       ]
     },
     {
+      "sequence": 10.7,
+      "assignment": "OM2-ACCOUNTING-NATIVE-COGS-JOURNAL-2E053FF5",
+      "assignment_id": "OM2-ACCOUNTING-NATIVE-COGS-JOURNAL-2E053FF5",
+      "owner": "OM2_ENTERPRISE_ACCOUNTING",
+      "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "BOUNDED_DATABASE",
+      "status": "AUTHORIZED_NOT_STARTED",
+      "candidate": "2e053ff522058c188e399ea639b2cbdcd2f04bfc",
+      "predecessor_candidate": "76cb26997f3831a81e0cf0287fc2f57fec202c1c",
+      "expected_migration_head": "h6j8l0n2p4r6",
+      "registration_authority": "OM2_ENTERPRISE_TO_CLOSE_SYNTHETIC_NATIVE_COGS_JOURNAL_GAP",
+      "integration_owner": "LAPTOP_MASTER",
+      "qualification_boundary": "two focused rollback-scoped synthetic cases only: governed native 320.00 COGS journal for a mixed-price job issue with job-cost readback and source-receipt replay, plus changed valuation-adjustment replay rejection; no protected data, deployment, external provider or real financial execution",
+      "runtime_contract": {
+        "postgres_version": "16",
+        "network": "private Unix socket only; no TCP listener",
+        "compose": false,
+        "workers": 1,
+        "database": "fresh disposable synthetic database",
+        "transactions": "rollback synthetic fixtures with distinct preparer and approver test actors",
+        "concurrency": "sole bounded accounting executor; no browser, API, UI, Redis or heavyweight campaign"
+      },
+      "preflight": [
+        "verify exact clean candidate 2e053ff522058c188e399ea639b2cbdcd2f04bfc and migration head h6j8l0n2p4r6",
+        "verify the 76cb2699 process, database and socket directory remain absent",
+        "verify PostgreSQL binds only a new private Unix socket and owns a fresh disposable database",
+        "verify distinct synthetic actors and rollback boundaries before journal creation"
+      ],
+      "acceptance": [
+        "mixed-price receipt issues inventory to a real synthetic job at governed 320.00 weighted value",
+        "native journal has balanced 320.00 debit and credit with source receipt and distinct-actor evidence",
+        "job-cost readback and exact source receipt replay preserve the same economic event without duplication",
+        "changed valuation adjustment replay is rejected",
+        "exact-SHA qualification and cleanup receipts are sealed for Laptop Reviewer"
+      ],
+      "return_procedure": [
+        "rollback or remove all synthetic fixture state and stop only the reserved Unix-socket PostgreSQL process",
+        "remove only the fresh disposable database and campaign-owned socket artifacts",
+        "publish qualification and cleanup receipts and notify OM2 Enterprise of slot return"
+      ],
+      "stop_conditions": [
+        "candidate SHA or migration head differs from the reservation",
+        "TCP, Compose, API, UI, browser, shared persistent service or more than one worker is required",
+        "protected data, external provider access, non-rollback financial state or deployment is required",
+        "Laptop Master publishes a conflicting reservation"
+      ]
+    },
+    {
       "sequence": 11,
       "assignment": "OM2-ENTERPRISE-SUCCESSOR-INTEGRATION-01",
       "owner": "OM2_ENTERPRISE",
