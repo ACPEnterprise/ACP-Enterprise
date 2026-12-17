@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.customer_migration.models import CustomerSourceIdentity
 from app.customers.models import Customer
+from app.customers.schemas import CustomerServiceLookup
 from app.database.session import get_database_session
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import (
@@ -42,6 +43,7 @@ from .hcp_customer_source_history import (
     read_history_manifest,
     search_customer_source_history,
     search_historical_files,
+    search_historical_jobs,
     verified_source_attachment,
 )
 from .product_projection import build_migration_product_projection
@@ -512,6 +514,27 @@ async def hcp_customer_history_by_source(
             ),
         )
     except (OSError, ValueError, HcpCustomerSourceHistoryError):
+        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
+
+
+@router.post("/source-history/service/search")
+async def hcp_job_search(
+    context: CustomerRead, job_context: JobRead, query: CustomerServiceLookup,
+) -> JSONResponse:
+    if not settings.hcp_source4_evidence_root:
+        return _history_unavailable()
+    root = Path(settings.hcp_source4_evidence_root)
+    try:
+        branch = _history_source_branch(root, context, job_context)
+    except (OSError, ValueError, TypeError, PermissionError) as error:
+        return _history_scope_response(error)
+    try:
+        result = await run_in_threadpool(
+            search_historical_jobs, root, term=query.term, page=query.page,
+            expected_company_id=str(context.company.id), expected_branch_id=str(branch),
+        )
+    except (HcpCustomerSourceHistoryError, OSError, ValueError, TypeError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 

@@ -242,7 +242,6 @@ class JobQueryRepository:
             if value:
                 filters.extend((field >= value.start_at, field < value.end_at))
         if query.search_text:
-            pattern = f"%{query.search_text}%"
             appointment_match = exists(
                 select(1)
                 .select_from(JobAppointmentLink)
@@ -250,18 +249,21 @@ class JobQueryRepository:
                 .where(
                     JobAppointmentLink.job_id == Job.id,
                     JobAppointmentLink.company_id == Job.company_id,
-                    Appointment.appointment_number.ilike(pattern),
+                    Appointment.company_id == Job.company_id,
+                    Appointment.branch_id == Job.branch_id,
+                    Appointment.appointment_number.icontains(query.search_text, autoescape=True),
                 )
             )
             filters.append(
                 or_(
-                    Job.job_number.ilike(pattern),
-                    Customer.display_name.ilike(pattern),
-                    Customer.legal_name.ilike(pattern),
-                    ServiceLocation.address.ilike(pattern),
-                    ServiceLocation.city.ilike(pattern),
-                    ServiceLocation.postal_code.ilike(pattern),
-                    Job.customer_reported_problem.ilike(pattern),
+                    Job.job_number.icontains(query.search_text, autoescape=True),
+                    Customer.display_name.icontains(query.search_text, autoescape=True),
+                    Customer.legal_name.icontains(query.search_text, autoescape=True),
+                    ServiceLocation.address.icontains(query.search_text, autoescape=True),
+                    ServiceLocation.city.icontains(query.search_text, autoescape=True),
+                    ServiceLocation.postal_code.icontains(query.search_text, autoescape=True),
+                    Job.customer_reported_problem.icontains(query.search_text, autoescape=True),
+                    Job.internal_description.icontains(query.search_text, autoescape=True),
                     appointment_match,
                 )
             )

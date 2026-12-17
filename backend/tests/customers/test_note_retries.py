@@ -103,3 +103,53 @@ async def test_note_retry_is_scoped_and_transactional(monkeypatch):
                 await client.post(path, json={**payload, "request_id": str(uuid4())})
             ).status_code == 201
             assert len(db.scalars(select(CustomerNote)).all()) == event.call_count == 4
+
+
+@pytest.mark.asyncio
+async def test_find_customer_by_note():
+    from datetime import UTC, datetime
+
+    company = uuid4()
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=company), user=SimpleNamespace(id=uuid4()),
+        active_branch=None, has_permission=lambda _: True,
+    )
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_authorization_context] = lambda: context
+    with Session(create_engine("sqlite://")) as db:
+        for model in (Customer, CustomerNote):
+            columns = ", ".join(f'"{col.name}"' for col in model.__table__.columns)
+            db.connection().exec_driver_sql(f'CREATE TABLE "{model.__tablename__}" ({columns})')
+        expected = set()
+        for owner, archived, count in [(company, False, 21), (uuid4(), False, 1), (company, True, 1)]:
+            customer = uuid4()
+            db.add(Customer(
+                id=customer, company_id=owner, customer_type="residential",
+                customer_number="CUS-1", display_name="Test", normalized_name="test",
+                archived_at=datetime.now(UTC) if archived else None,
+            ))
+            for _ in range(count):
+                key = uuid4()
+                if count == 21:
+                    expected.add(str(key))
+                db.add(CustomerNote(id=key, customer_id=customer, body="Valve_% private"))
+            db.add(CustomerNote(customer_id=customer, body="Valve X"))
+        db.commit()
+        session = SimpleNamespace(execute=AsyncMock(side_effect=db.execute))
+        app.dependency_overrides[get_database_session] = lambda: session
+        path = "/api/v1/customers/notes/search"
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://offline"
+        ) as client:
+            for page in (1, 2):
+                response = await client.post(path, json={"term": " valve_% ", "page": page})
+                assert response.headers["cache-control"] == "private, no-store"
+                assert "private" not in response.text
+                assert response.json()["has_more"] == (page == 1)
+                for row in response.json()["items"]:
+                    expected.remove(row["id"])
+            assert not expected
+            assert (await client.post(path, json={"term": " "})).status_code == 422
+            context.has_permission = lambda _: False
+            assert (await client.post(path, json={"term": "valve"})).status_code == 403

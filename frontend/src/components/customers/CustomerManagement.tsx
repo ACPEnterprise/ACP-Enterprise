@@ -16,6 +16,7 @@ import { serviceLocationLabel, type CustomerIntakeInput, type DuplicateMatch } f
 import { Alert, Button, Card, EmptyState, Input, Spinner } from "../../ui";
 import { ArchivedCustomerRow } from "./ArchivedCustomerRow";
 import { CustomerForm } from "./CustomerForm";
+import { CustomerServiceSearch, type ServiceSearchState } from "./CustomerServiceSearch";
 import { CustomerFileSearch, type FileSearchState } from "./CustomerFileSearch";
 import { HistoricalCustomerSearch } from "./HistoricalCustomerSearch";
 
@@ -28,6 +29,7 @@ type Roster = {
   recordState: "current" | "archived" | "all";
   page: number;
   historyOffset: number;
+  serviceSearch: ServiceSearchState | null;
   fileSearch: FileSearchState | null;
 };
 
@@ -59,13 +61,14 @@ function CustomerDirectory({ scope }: { scope: string }) {
   const [customerType, setCustomerType] = useState(saved?.customerType ?? "");
   const [recordState, setRecordState] = useState<Roster["recordState"]>(saved?.recordState ?? (reviewCustomer ? "all" : "current"));
   const [page, setPage] = useState(saved?.page ?? 1);
+  const [serviceSearch, setServiceSearch] = useState(saved?.serviceSearch ?? null);
   const [fileSearch, setFileSearch] = useState(saved?.fileSearch ?? null);
   const [historyOffset, setHistoryOffset] = useState(saved?.historyOffset ?? 0);
   useEffect(() => {
     client.setQueryData<Roster>(["customer-roster", scope, location.key], {
-      search, status, customerType, recordState, page, historyOffset, fileSearch,
+      search, status, customerType, recordState, page, historyOffset, serviceSearch, fileSearch,
     });
-  }, [client, scope, location.key, search, status, customerType, recordState, page, historyOffset, fileSearch]);
+  }, [client, scope, location.key, search, status, customerType, recordState, page, historyOffset, serviceSearch, fileSearch]);
   const [isCreating, setIsCreating] = useState(false);
   const [duplicateWarnings, setDuplicateWarnings] = useState<DuplicateMatch[]>([]);
 
@@ -125,6 +128,7 @@ function CustomerDirectory({ scope }: { scope: string }) {
       onCheckDuplicates={(input) => checkIntake(input, false)}
       onSubmit={(input) => checkIntake(input, true)} /></div></Card>}
 
+    <CustomerServiceSearch state={serviceSearch} change={setServiceSearch} rosterKey={location.key} scope={scope} />
     <CustomerFileSearch state={fileSearch} change={setFileSearch} rosterKey={location.key} scope={scope} />
     <Card>
       <div className="border-b border-stroke p-ui-4 sm:p-ui-5">

@@ -218,3 +218,38 @@ async def test_invalid_address_stops_before_new_job_or_capacity_writes(
     with pytest.raises(SchedulingNotFoundError, match="Service Location"):
         await scheduling.create_appointment(session, context=ctx, command=command)
     reserve.assert_not_awaited()
+
+
+def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
+    from app.jobs.models import Job, JobAppointmentLink
+    from app.jobs.query import JobQueryScope, JobSearchQuery
+    from app.jobs.query_repository import JobQueryRepository
+    from app.scheduling.models import Appointment
+
+    db, customer, site = sites
+    for model in (Job, Appointment, JobAppointmentLink):
+        columns = ", ".join(f'"{col.name}"' for col in model.__table__.columns)
+        db.connection().exec_driver_sql(f'CREATE TABLE "{model.__tablename__}" ({columns})')
+    company, branch, job = customer.company_id, uuid4(), uuid4()
+    db.execute(Job.__table__.insert().values(
+        company_id=company, branch_id=branch, customer_id=customer.id, service_location_id=site.id,
+        id=job, job_number="JOB-812", internal_description="Valve_% replacement",
+    ))
+    for code, owner in [("ABC", branch), ("DEF", uuid4())]:
+        visit = uuid4()
+        db.execute(Appointment.__table__.insert().values(
+            company_id=company, branch_id=owner, id=visit, appointment_number=code,
+        ))
+        db.execute(JobAppointmentLink.__table__.insert().values(
+            company_id=company, job_id=job, appointment_id=visit,
+        ))
+    scope = JobQueryScope(company_id=company, authorized_branch_ids=frozenset({branch}))
+
+    def matches(term):
+        filters = JobQueryRepository._filters(scope, JobSearchQuery(search_text=term))
+        return db.scalars(JobQueryRepository._base().with_only_columns(Job.id).where(*filters)).all()
+
+    for term in ("job-812", "valve_%", "abc"):
+        assert matches(term) == [job]
+    for term in ("DEF", "job_812", "valve__"):
+        assert not matches(term)

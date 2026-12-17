@@ -46,7 +46,7 @@ type ServiceHistory = {
   held_job_count?: number;
 };
 type Selection = { customerId: string; sourceId?: never; manifest?: never } |
-  { sourceId: string; manifest: string; customerId?: never };
+  { sourceId: string; manifest: string; jobId?: string; customerId?: never };
 type Unlinked = { contract: "hcp-customer-history-unlinked/v1"; native_customer_id: string; mutation_authority: "none" };
 
 function address(location: Location | null) {
@@ -93,6 +93,11 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
         || (selection.sourceId && (data.source_customer_id !== selection.sourceId || data.source_manifest_sha256 !== selection.manifest))
         || !Array.isArray(data.locations) || !Array.isArray(data.jobs)) {
         throw new Error("Unexpected service history");
+      }
+      if (selection.sourceId && selection.jobId) {
+        const matching = data.jobs.filter(job => job.source_id === selection.jobId);
+        if (matching.length !== 1) throw new Error("Imported job unavailable");
+        return { ...data, jobs: matching };
       }
       return data;
     },

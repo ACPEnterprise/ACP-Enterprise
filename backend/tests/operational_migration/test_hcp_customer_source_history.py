@@ -2664,6 +2664,7 @@ def test_file_directory_checks_only_selected_body(tmp_path: Path, monkeypatch) -
 def test_service_projection_is_scoped_to_job_fields_and_optional_scheduling(tmp_path: Path) -> None:
     from app.operational_migration.hcp_customer_source_history import (
         project_service_history,
+        search_historical_jobs,
     )
 
     root = _source(tmp_path / "source")
@@ -2686,6 +2687,22 @@ def test_service_projection_is_scoped_to_job_fields_and_optional_scheduling(tmp_
             root, source_customer_id="customer-1", expected_company_id="company",
             expected_branch_id=branch, scheduling=scheduling, attachment_root=None,
         )
+
+    def lookup(term, branch="branch", page=1):
+        return search_historical_jobs(
+            root, expected_company_id="company", expected_branch_id=branch,
+            term=term, page=page,
+        )
+
+    for term in ("j-17", "replace VALVE", "shut off water"):
+        hits = lookup(term)
+        assert hits["source_manifest_sha256"] == project()["source_manifest_sha256"]
+        assert hits["items"][0]["customer_id"] == "customer-1"
+        assert "water" not in json.dumps(hits)
+        assert not lookup(term, page=2)["items"]
+    assert not lookup("private")["items"]
+    with pytest.raises(HcpCustomerSourceHistoryError, match="scope_mismatch"):
+        lookup("water", branch="other")
 
     result = project()
     (job,) = result["jobs"]

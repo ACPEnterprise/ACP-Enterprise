@@ -3,6 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from pydantic import ValidationError
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.detail import customer_detail_service
@@ -15,6 +16,7 @@ from app.customers.errors import (
 from app.customers.files import router as files_router
 from app.customers.launch import customer_launch_service
 from app.customers.lifecycle import customer_lifecycle_service
+from app.customers.models import Customer, CustomerNote
 from app.customers.payment_activity import router as activity_router
 from app.customers.schemas import (
     ConsentChannel,
@@ -38,6 +40,7 @@ from app.customers.schemas import (
     CustomerSearchLocationResponse,
     CustomerSearchQuery,
     CustomerSearchResponse,
+    CustomerServiceLookup,
     CustomerStatusUpdate,
     CustomerTimelineResponse,
     CustomerUpdateRequest,
@@ -287,6 +290,32 @@ async def search_customers(
         page_size=criteria.page_size,
         total_count=total,
     )
+
+
+@router.post("/notes/search")
+async def find_customer_notes(
+    query: CustomerServiceLookup,
+    context: CustomerReadContext,
+    session: DatabaseSession,
+    response: Response,
+):
+    response.headers["Cache-Control"] = "private, no-store"
+    rows = (await session.execute(
+        select(
+            CustomerNote.id, CustomerNote.customer_id, CustomerNote.created_at,
+            Customer.customer_number, Customer.display_name,
+        )
+        .join(Customer, Customer.id == CustomerNote.customer_id)
+        .where(
+            Customer.company_id == context.company.id,
+            Customer.archived_at.is_(None),
+            CustomerNote.body.icontains(query.term, autoescape=True),
+        )
+        .order_by(CustomerNote.created_at.desc(), CustomerNote.id.desc())
+        .offset((query.page - 1) * 20)
+        .limit(21)
+    )).mappings().all()
+    return {"items": [dict(row) for row in rows[:20]], "has_more": len(rows) > 20}
 
 
 @router.get("/{customer_id}", response_model=CustomerDetailResponse)

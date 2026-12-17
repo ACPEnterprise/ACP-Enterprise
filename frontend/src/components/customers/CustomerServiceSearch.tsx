@@ -1,0 +1,147 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link } from "react-router";
+
+import { apiClient } from "../../api/client";
+import { listJobs } from "../../api/jobs";
+import { useAuth, useHasPermission } from "../../auth";
+import { customerDetailPath, customerLocationPath, jobDetailPath } from "../../routing/paths";
+import { Alert, Button, Card, Input, Spinner } from "../../ui";
+import { ImportedServiceHistory } from "./ImportedServiceHistory";
+
+const sources = {
+  notes: "Customer notes",
+  jobs: "Saved jobs",
+  imported: "Imported jobs",
+};
+type Source = keyof typeof sources;
+export type ServiceSearchState = { source: Source; term: string; page: number };
+type Props = {
+  state: ServiceSearchState | null;
+  change: (state: ServiceSearchState | null) => void;
+  rosterKey: string;
+  scope: string;
+};
+type Match = {
+  id: string; customer_id: string; display_name: string;
+  customer_number?: string; created_at?: string; job_number?: string | null;
+  site?: string; address?: string;
+};
+type Results = { items: Match[]; has_more: boolean; source_manifest_sha256?: string; branch_id?: string };
+
+const nativeId = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9_-]+$/.test(value);
+const nonempty = (value: unknown) => typeof value === "string" && value.trim().length > 0;
+
+async function search({ source, term, page }: ServiceSearchState, branch: string | undefined, signal: AbortSignal) {
+  let results: Results;
+  if (source === "jobs") {
+    const data = await listJobs({ searchText: term, page, pageSize: 20, branchId: branch });
+    if (data.page !== page || data.page_size !== 20 || !Number.isInteger(data.total_pages)
+      || data.items.some(row => row.branch_id !== branch || !nativeId(row.service_location_id)
+        || !nonempty(row.job_number) || typeof row.service_location_label !== "string")) {
+      throw new Error("Unexpected job page");
+    }
+    results = {
+      items: data.items.map(row => ({
+        id: row.id, customer_id: row.customer_id, display_name: row.customer_display_name,
+        job_number: row.job_number, site: row.service_location_id, address: row.service_location_label,
+      })),
+      has_more: page < data.total_pages,
+    };
+  } else {
+    const url = source === "notes" ? "/api/v1/customers/notes/search" : "/api/v1/migration/source-history/service/search";
+    results = (await apiClient.post<Results>(url, { term, page }, { signal, timeout: 90000 })).data;
+    if (source === "imported" && (results.branch_id !== branch || !/^[a-f0-9]{64}$/.test(results.source_manifest_sha256 ?? ""))) {
+      throw new Error("Unexpected source");
+    }
+  }
+  const validId = source === "imported" ? nonempty : nativeId;
+  if (!Array.isArray(results.items) || results.items.length > 20 || typeof results.has_more !== "boolean"
+    || results.items.some(row => !validId(row.id) || !validId(row.customer_id) || !nonempty(row.display_name)
+      || (source === "notes" && (!nonempty(row.customer_number) || !Number.isFinite(Date.parse(row.created_at ?? ""))))
+      || (source === "imported" && row.job_number != null && !nonempty(row.job_number)))) {
+    throw new Error("Unexpected service results");
+  }
+  return results;
+}
+
+export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props) {
+  const { activeCompany } = useAuth();
+  const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
+  const customers = useHasPermission("COMPANY_CUSTOMER_READ");
+  const jobs = useHasPermission("COMPANY_JOB_READ");
+  const [draft, setDraft] = useState(state?.term ?? "");
+  const [selected, setSelected] = useState("");
+  const source = state?.source ?? "notes";
+  const allowed = customers && (source === "notes" || (jobs && Boolean(branch)));
+  const results = useQuery({
+    queryKey: ["customer-service-search", scope, state],
+    enabled: allowed && Boolean(state?.term),
+    queryFn: ({ signal }) => search(state!, branch, signal),
+    retry: false,
+    gcTime: 0,
+  });
+  if (!customers) return null;
+  const reset = (next: ServiceSearchState | null) => {
+    setSelected("");
+    setDraft(next?.term ?? "");
+    change(next);
+  };
+  return <Card className="space-y-3 p-ui-4">
+    <Button variant="outline" aria-expanded={Boolean(state)}
+      onClick={() => reset(state ? null : { source: jobs && branch ? "jobs" : "notes", term: "", page: 1 })}>
+      {state ? "Close service search" : jobs ? "Find a customer by job or note" : "Find a customer by note"}
+    </Button>
+    {state && <>
+      <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
+        event.preventDefault();
+        if (draft.trim() && allowed) {
+          if (state.page === 1 && state.term === draft.trim()) void results.refetch();
+          reset({ source, term: draft.trim(), page: 1 });
+        }
+      }}>
+        <select aria-label="Search records" value={source} className="rounded border border-stroke bg-surface p-2"
+          onChange={event => {
+            setSelected("");
+            change({ source: event.target.value as Source, term: "", page: 1 });
+          }}>
+          {Object.entries(sources).map(([value, label]) => (value === "notes" || jobs)
+            && <option key={value} value={value}>{label}</option>)}
+        </select>
+        <Input type="search" aria-label="Job or note text" value={draft} maxLength={200}
+          placeholder={source === "notes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : "Job number, ID, description or note"}
+          onChange={event => setDraft(event.target.value)} />
+        <Button type="submit" disabled={!allowed || !draft.trim()}>Find records</Button>
+      </form>
+      {!allowed ? <p>Select a branch to search jobs.</p> : state.term && <>
+        <p className="break-words text-sm">{sources[source]} matching “{state.term}” · Page {state.page}</p>
+        {results.isFetching ? <Spinner label="Finding service records" />
+          : results.isError || !results.data ? <Alert variant="warning" title="Service search unavailable"
+            action={<Button onClick={() => void results.refetch()}>Retry service search</Button>}>Other searches remain available.</Alert>
+          : <>
+            {!results.data.items.length && <p>No matching records on this page.</p>}
+            <ul>{results.data.items.map(row => {
+              const site = customerLocationPath(row.customer_id, row.site ?? "");
+              return <li key={row.id} className="space-y-2 break-words border-t border-stroke py-3">
+                {source === "notes" ? <Link className="underline" state={{ rosterKey }} to={customerDetailPath(row.customer_id) + "#note-" + row.id}>
+                  {row.display_name} · {row.customer_number} · Note from {new Date(row.created_at!).toLocaleString()}
+                </Link> : source === "jobs" ? <div className="flex flex-wrap gap-3">
+                  <Link className="underline" state={{ rosterKey }} to={site}>{row.display_name} · {row.address}</Link>
+                  <Link className="underline" state={{ rosterKey }} to={jobDetailPath(row.id) + "?returnTo=" + encodeURIComponent(site)}>{row.job_number}</Link>
+                </div> : <>
+                  <Button variant="outline" aria-expanded={selected === row.id} onClick={() => setSelected(selected === row.id ? "" : row.id)}>
+                    {row.display_name} · Imported job {row.job_number || row.id}
+                  </Button>
+                  {selected === row.id && <ImportedServiceHistory sourceId={row.customer_id} jobId={row.id} manifest={results.data.source_manifest_sha256!} />}
+                </>}
+              </li>;
+            })}</ul>
+            <div className="flex gap-2">
+              {state.page > 1 && <Button onClick={() => reset({ ...state, page: state.page - 1 })}>Previous records</Button>}
+              {results.data.has_more && <Button onClick={() => reset({ ...state, page: state.page + 1 })}>More records</Button>}
+            </div>
+          </>}
+      </>}
+    </>}
+  </Card>;
+}

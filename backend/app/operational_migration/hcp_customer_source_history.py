@@ -3179,6 +3179,56 @@ def project_service_history(
     }
 
 
+def search_historical_jobs(
+    root: Path, *, term: str, page: int, expected_company_id: str, expected_branch_id: str,
+) -> dict[str, Any]:
+    """Locate a service record without reading attachments or disclosing note bodies."""
+    needle = _directory_text(term)
+    if not needle or len(term) > 200 or not 1 <= page <= 100000:
+        raise HcpCustomerSourceHistoryError("invalid_service_search")
+    pin, indexes = _directory_indexes(root, expected_company_id)
+    raw, manifest = read_history_manifest(root)
+    if not expected_company_id or not expected_branch_id or (
+        hashlib.sha256(raw).hexdigest() != pin or manifest.get("branch_id") != expected_branch_id
+    ):
+        raise HcpCustomerSourceHistoryError("service_history_scope_mismatch")
+    items = []
+    skip = (page - 1) * 20
+    for key in sorted(indexes["jobs_by_id"]):
+        versions = indexes["jobs_by_id"][key]
+        if len(versions) != 1:
+            continue
+        job = versions[0]
+        parent = job.get("customer")
+        if not isinstance(parent, Mapping) or not isinstance(parent.get("id"), str):
+            continue
+        customer_id = parent["id"]
+        customers = indexes["customers"].get(customer_id, ())
+        if len(customers) != 1:
+            continue
+        number = job.get("job_number")
+        number = str(number).strip() if type(number) in (int, str) else None
+        values = [key, number, job.get("description")]
+        notes = job.get("notes")
+        if isinstance(notes, list):
+            values.extend(note.get("content") for note in notes if isinstance(note, Mapping))
+        if not any(isinstance(value, str) and needle in _directory_text(value) for value in values):
+            continue
+        if skip:
+            skip -= 1
+            continue
+        items.append({
+            "id": key, "job_number": number or None, "customer_id": customer_id,
+            "display_name": _historical_contact(customers[0])["display_name"],
+        })
+        if len(items) == 21:
+            break
+    return {
+        "source_manifest_sha256": pin, "branch_id": expected_branch_id,
+        "items": items[:20], "has_more": len(items) > 20,
+    }
+
+
 def search_historical_files(
     root: Path, custody: Path, *, filename: str, expected_company_id: str,
     expected_branch_id: str, page: int = 1, verify_id: str | None = None,

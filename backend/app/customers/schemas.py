@@ -860,3 +860,9 @@ class CustomerConsentResponse(StrictSchema):
     recorded_at: datetime
     recorded_by_user_id: UUID | None
     branch_id: UUID | None
+
+
+class CustomerServiceLookup(StrictSchema):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    term: str = Field(min_length=1, max_length=200, pattern=r"^[^\x00]+$")
+    page: int = Field(default=1, ge=1, le=100000)

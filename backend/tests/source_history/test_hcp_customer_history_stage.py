@@ -633,7 +633,14 @@ async def test_history_http_journey_with_scoped_permissions(
             service = "/api/v1/migration/source-history/service"
             work = f"{service}?customer_id={native}"
             assert (await client.get(work)).status_code == 403
+            lookup = f"{service}/search"
+            assert (await client.post(lookup, json={"term": "one"})).status_code == 403
             grants.add(JobPermission.READ)
+            result = await client.post(lookup, json={"term": "one"})
+            assert result.headers["cache-control"] == "private, no-store"
+            assert ("one", "known") in {
+                (row["id"], row["customer_id"]) for row in result.json()["items"]
+            }
             assert (await client.get(service)).status_code == 422
             assert (await client.get(work + "&source_customer_id=known")).status_code == 422
             response = await client.get(work)

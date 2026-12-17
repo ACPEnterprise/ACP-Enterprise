@@ -29,7 +29,7 @@ function render(ui: ReactElement) {
 }
 
 vi.mock("./CustomerDetailView", () => ({
-  CustomerDetailView: ({ onBack, locationId, contactId, fileId }: {fileId?: string; onBack: () => void; locationId?: string; contactId?: string}) => <button data-file={fileId} data-contact={contactId} data-site={locationId} onClick={onBack}>Return to results</button>,
+  CustomerDetailView: ({ onBack, locationId, contactId, fileId, noteId }: {noteId?: string; fileId?: string; onBack: () => void; locationId?: string; contactId?: string}) => <button data-note={noteId} data-file={fileId} data-contact={contactId} data-site={locationId} onClick={onBack}>Return to results</button>,
 }));
 vi.mock("../../hooks/useCustomers");
 vi.mock("../../features/administration/hooks");
@@ -85,6 +85,73 @@ describe("CustomerManagement", () => {
     vi.mocked(customerHooks.useCustomerCleanMajorityAdmission).mockReturnValue(
       cleanMajorityAdmission as never,
     );
+  });
+
+  it("finds the exact note and restores results without job access", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {
+      items: [{ id: "n2", customer_id: "customer", customer_number: "CUS-2", display_name: "Ada", created_at: "2026-05-01" }],
+      has_more: false,
+    } } as never);
+    try {
+      render(<MemoryRouter initialEntries={["/customers"]}><Routes>
+        <Route path="/customers" element={<CustomerManagement />} />
+        <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+      </Routes></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer by note"));
+      expect(screen.queryByText("Imported jobs")).toBeNull();
+      await user.type(screen.getByLabelText("Job or note text"), "valve");
+      await user.click(screen.getByText("Find records"));
+      const link = await screen.findByRole("link", { name: /Ada.*CUS-2/ });
+      expect(post).toHaveBeenCalledWith("/api/v1/customers/notes/search", { term: "valve", page: 1 }, expect.anything());
+      expect(link).toHaveAttribute("href", "/customers/customer#note-n2");
+      await user.click(link);
+      const back = screen.getByText("Return to results");
+      expect(back).toHaveAttribute("data-note", "n2");
+      await user.click(back);
+      expect(screen.getByLabelText("Job or note text")).toHaveValue("valve");
+      expect(await screen.findByRole("link", { name: /Ada.*CUS-2/ })).toBeVisible();
+    } finally { post.mockRestore(); }
+  });
+
+  it("isolates changed imported evidence and targets the selected job and native site", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const pin = "a".repeat(64);
+    const job = { id: "j2", job_number: "J-2", customer_id: "cust", display_name: "Ada" };
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {
+      items: [job], branch_id: "branch", source_manifest_sha256: pin, has_more: false,
+    } } as never);
+    let manifest = "b".repeat(64);
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async url => ({ data: url === "/api/v1/jobs" ? {
+      items: [{ ...job, branch_id: "branch", customer_display_name: "Ada", service_location_id: "site", service_location_label: "12 Main" }],
+      page: 1, page_size: 20, total_pages: 1,
+    } : {
+      contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: "branch",
+      source_customer_id: "cust", source_manifest_sha256: manifest, locations: [],
+      jobs: ["j1", "j2"].map(id => ({ source_id: id, description: "Details " + id, notes: [], attachments: [] })),
+    } }) as never);
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer by job or note"));
+      await user.type(screen.getByLabelText("Job or note text"), "J-2");
+      await user.selectOptions(screen.getByLabelText("Search records"), "imported");
+      await user.click(screen.getByText("Find records"));
+      await user.click(await screen.findByText(/Imported job J-2/));
+      expect(await screen.findByText("Imported service history unavailable")).toBeVisible();
+      manifest = pin;
+      await user.click(screen.getByText("Retry service history"));
+      expect(await screen.findByText("Details j2")).toBeVisible();
+      expect(screen.queryByText("Details j1")).toBeNull();
+      await user.selectOptions(screen.getByLabelText("Search records"), "jobs");
+      await user.click(screen.getByText("Find records"));
+      expect(await screen.findByText("Ada · 12 Main")).toHaveAttribute("href", "/customers/cust#service-location-site");
+      expect(screen.getByRole("link", { name: "J-2" })).toHaveAttribute("href", "/jobs/j2?returnTo=%2Fcustomers%2Fcust%23service-location-site");
+    } finally { post.mockRestore(); get.mockRestore(); }
   });
 
   it("opens the exact saved file and restores its directory page without exposing filename in the route", async () => {
