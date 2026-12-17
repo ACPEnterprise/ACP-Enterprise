@@ -152,6 +152,22 @@ class Exceptions:
                     list(claims.values()),
                     location_sha256=source.sha(location.encode()),
                 )
+            if acq != old:
+                continue
+            later_claims = self.addresses.get((new, location))
+            if not later_claims:
+                self.add(
+                    "LOCATION_NOT_OBSERVED_LATER",
+                    list(claims.values()),
+                    location_sha256=source.sha(location.encode()),
+                    compared_acquisition_sha256=new,
+                )
+            elif claims.keys() != later_claims.keys():
+                self.add(
+                    "LOCATION_PARENT_CHANGED",
+                    [*claims.values(), *later_claims.values()],
+                    location_sha256=source.sha(location.encode()),
+                )
         for (acq, family, key), (owner, ref) in self.owners.items():
             if acq != old:
                 continue

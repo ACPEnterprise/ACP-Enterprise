@@ -1451,6 +1451,7 @@ def _earlier_snapshot_index(root: Path) -> tuple[Path, Path]:
         "display_name": "Earlier Family Name",
         "addresses": [{
             "street": "44 Earlier Way",
+            "notes": "private entry instructions",
             "street_line_2": "Unit 7",
             "city": "Clearwater",
             "state": "FL",
@@ -1492,6 +1493,7 @@ def test_searches_separately_sealed_earlier_snapshot_without_substitution(
 
     assert search["match_count"] == 1
     assert address_search["match_count"] == 1
+    assert "private entry instructions" not in json.dumps(address_search)
     item = search["items"][0]
     assert item["display_name"] == "Name unavailable"
     assert item["primary_location"] is None

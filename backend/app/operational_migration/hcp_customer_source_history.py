@@ -381,7 +381,11 @@ def _earlier_customer_snapshots(root: Path, customers: Mapping[str, Mapping[str,
             )
             or "Name unavailable",
             "addresses": [
-                dict(address)
+                {
+                    key: str(address[key])
+                    for key in _ADDRESS_FIELDS
+                    if type(address.get(key)) in (str, int)
+                }
                 for address in exact[0].get("addresses") or []
                 if isinstance(address, Mapping)
             ],

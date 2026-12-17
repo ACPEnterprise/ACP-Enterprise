@@ -310,6 +310,7 @@ export type HcpEarlierCustomerSnapshot = {
     city?: string | null;
     state?: string | null;
     zip?: string | null;
+    postal_code?: string | null;
   }>;
   source_manifest_sha256: string;
   acquisition_cutoff: string;

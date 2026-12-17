@@ -576,6 +576,23 @@ export function HcpHistoryDetails({
           cutoff={history.earlier_customer_snapshot.acquisition_cutoff} />
       )}
 
+      {!!history.earlier_customer_snapshot?.addresses.length && (
+        <section aria-label="Earlier customer addresses" className="mt-4 rounded-lg border border-stroke p-3">
+          <h5 className="font-medium">Earlier customer addresses</h5>
+          <p className="text-xs text-content-muted">
+            Recorded at {history.earlier_customer_snapshot.acquisition_cutoff}. Confirm the current service location before scheduling.
+          </p>
+          <ul className="mt-2 space-y-1 text-sm">
+            {history.earlier_customer_snapshot.addresses.map((address, index) => (
+              <li key={index}>
+                {[address.street || address.address, address.street_line_2, address.city, address.state, address.zip || address.postal_code]
+                  .filter(Boolean).join(", ") || "Address details unavailable"}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {!!heldAttempts?.length && (
         <section aria-label="Earlier appointment lookup gaps" className="mt-4 rounded-lg border border-status-warning p-3">
           <h5 className="font-medium">Earlier appointment history is incomplete</h5>

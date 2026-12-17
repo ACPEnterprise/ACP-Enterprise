@@ -54,12 +54,12 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
   );
   const standalone = controlledQuery === undefined;
   const earlierLocation = (item: (typeof sourceItems)[number]) => {
-    const address = item.earlier_customer_snapshot?.addresses[0];
-    return address
-      ? [address.street ?? address.address, address.street_line_2, address.city, address.state, address.zip]
-        .filter(Boolean)
-        .join(", ")
-      : null;
+    const labels = item.earlier_customer_snapshot?.addresses.map(address =>
+      [address.street || address.address, address.street_line_2, address.city, address.state, address.zip || address.postal_code]
+        .filter(Boolean).join(", "),
+    );
+    const normalize = (text: string) => text.toLowerCase().replace(/[,\s]+/g, " ").trim();
+    return labels?.find(label => normalize(label).includes(normalize(query))) ?? labels?.[0];
   };
 
   return (

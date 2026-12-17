@@ -502,3 +502,31 @@ def test_intelligence_exception_export_is_stable_private_and_separate(
         "phone",
     }
     assert "shared@example.org" not in json.dumps(cases)
+
+    locations = export.Exceptions()
+    for acq, owner, ids in (
+        (stage.EARLIER, "before", ["transferred", "absent"]),
+        (stage.CURRENT, "after", ["transferred"]),
+        (stage.EARLIER, "unchanged", ["same"]),
+        (stage.CURRENT, "unchanged", ["same", "new"]),
+    ):
+        locations.observe(
+            acq,
+            "customers",
+            "a" * 64 if acq == stage.EARLIER else "b" * 64,
+            {"id": owner, "addresses": [{"id": key} for key in ids]},
+        )
+    changes = {
+        row["reason"]: row for row in locations.finish()
+        if row["reason"].startswith("LOCATION_")
+    }
+    assert set(changes) == {"LOCATION_PARENT_CHANGED", "LOCATION_NOT_OBSERVED_LATER"}
+    moved = changes["LOCATION_PARENT_CHANGED"]
+    assert moved["facts"]["location_sha256"] == stage.sha(b"transferred")
+    assert {ref["acquisition_sha256"] for ref in moved["evidence"]} == {
+        stage.CURRENT, stage.EARLIER,
+    }
+    missing = changes["LOCATION_NOT_OBSERVED_LATER"]
+    assert missing["facts"]["compared_acquisition_sha256"] == stage.CURRENT
+    assert "transferred" not in json.dumps(changes)
+    assert all(not row["blocks_ordinary_crm"] for row in changes.values())

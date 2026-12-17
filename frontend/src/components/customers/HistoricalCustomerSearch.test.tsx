@@ -278,7 +278,7 @@ describe("HistoricalCustomerSearch", () => {
   it("labels separately sealed earlier metadata without making it current", () => {
     const earlier = {
       display_name: "Earlier Family Name",
-      addresses: [{ street: "44 Earlier Way", street_line_2: "Unit 7", city: "Clearwater", state: "FL", zip: "33755" }],
+      addresses: [{ street: "Old billing street" }, { street: "44 Earlier Way", street_line_2: "Unit 7", city: "Clearwater", state: "FL", zip: "33755" }],
       source_manifest_sha256: "a".repeat(64),
       acquisition_cutoff: "2026-08-31T23:59:59Z",
       authority: "HCP_SOURCE_BACKED_EARLIER_CUSTOMER_SNAPSHOT",
@@ -314,12 +314,16 @@ describe("HistoricalCustomerSearch", () => {
       } : undefined,
     }));
 
-    render(<HistoricalCustomerSearch query="Earlier Family" />);
+    render(<HistoricalCustomerSearch query="Earlier Way" />);
+    expect(screen.getByText(/Earlier Family Name.*44 Earlier Way/)).toBeVisible();
     expect(screen.getByText(/source-backed earlier snapshot.*Earlier Family Name/i)).toBeVisible();
     expect(screen.getByText(/Not current Customer truth/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: /Name unavailable/ }));
     const journey = screen.getByRole("region", { name: "Historical customer journey" });
     expect(within(journey).getByText(/source-backed earlier snapshot.*Earlier Family Name/i)).toBeVisible();
+    const addresses = within(journey).getByRole("region", { name: "Earlier customer addresses" });
+    expect(within(addresses).getByText("Old billing street")).toBeVisible();
+    expect(within(addresses).getByText("44 Earlier Way, Unit 7, Clearwater, FL, 33755")).toBeVisible();
     const priorContact = within(journey).getByRole("region", { name: "Earlier contact details" });
     expect(within(priorContact).getByText("727-555-0199")).toBeVisible();
     expect(within(journey).queryByRole("region", { name: "Historical customer contact" })).toBeNull();
