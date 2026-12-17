@@ -1116,9 +1116,9 @@ class DisposablePayrollActorProvisioner:
         payroll run.  The disposable campaign therefore records and approves
         representative weekly timecards through the same manual-entry,
         submission, and approval endpoints used by an office operator.  The
-        600-minute entry gives every synthetic hourly employee both regular and
-        overtime evidence without creating a job, payment, or accounting
-        mutation.
+        A 3,000-minute entry gives every synthetic hourly employee both regular
+        and overtime evidence under the disposable 2,400-minute weekly
+        threshold without creating a job, payment, or accounting mutation.
 
         Contract doubles from the unit suite do not expose Timekeeping; they
         retain the existing compatibility path when the manual-entry endpoint
@@ -1139,7 +1139,7 @@ class DisposablePayrollActorProvisioner:
                         "employee_id": employee_id,
                         "work_date": plan.period_start.isoformat(),
                         "timezone": "America/New_York",
-                        "approved_duration_minutes": 600,
+                        "approved_duration_minutes": 3000,
                         "reason": "Synthetic six-cycle qualification time entry",
                     },
                 )
