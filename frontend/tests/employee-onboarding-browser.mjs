@@ -350,6 +350,9 @@ try {
   record("employee_permission_boundary", deniedOnboarding.status === 403 ? "PASS" : "FAIL", { status_code: deniedOnboarding.status });
 
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await evaluate("sessionStorage.clear(); location.href='/login'");
+  await eventually(async () => { if ((await evaluate("location.pathname")) !== "/login") throw new Error("owner session reset did not reach login"); });
+  await loginInBrowser(credentials.email, credentials.password);
   renderedRoutes.push(await navigate(`/payroll?employee=${employeeId}&period=${payPeriod.id}`, ["Employee Payroll setup", "READY_FOR_PAYROLL"], "employee-payroll-readiness"));
   const checks = apiChecks.every((item) => item.status === "PASS");
   const receipt = { schema: "twelvehats.employee-onboarding-browser-qualification.v1", contract: "employee-onboarding-complete/v1", serving_sha: servingSha, fixture: "SYNTHETIC_DISPOSABLE_EMPLOYEE", authenticated: true, employee: { id: employeeId, employee_number_present: Boolean(detail.value.employee_number), branch_id: branchId }, rendered_routes: renderedRoutes, checks: apiChecks, no_financial_execution: true, nda: { required: false, accepted: false, explanation: "FIELD_TECH profile; Sales Demo agreement does not apply" }, status: checks ? "PASS" : "FAIL" };
