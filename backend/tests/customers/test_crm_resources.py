@@ -1254,3 +1254,47 @@ async def test_file_metadata_isolation(fixture):
         assert (await client.get(f.url + "/" + saved[0]["id"], params=f.params)).content == PDF.replace(b"fixture", b"0")
         uploaded = await client.post(f.url, params=f.params, headers=headers(), content=PDF)
         assert uploaded.status_code == 201
+
+
+@pytest.mark.asyncio
+async def test_archived_upload_retry_destinations(fixture):
+    f = fixture
+    first, second = add_site(f, f.first), add_site(f, f.first)
+    job = uuid4()
+    f.conn.exec_driver_sql("CREATE TABLE jobs (id, company_id, branch_id, customer_id, job_number)")
+    job_links.create(f.conn)
+    f.conn.exec_driver_sql("INSERT INTO jobs VALUES (?,?,?,?,?)", (
+        job.hex, f.context.company.id.hex, f.context.active_branch.id.hex, f.first.hex, "JOB-000010",
+    ))
+    f.conn.commit()
+    f.permissions.add(JobPermission.READ)
+    target = {**f.params, "location_id": second, "job_id": str(job)}
+    async with f.client as client:
+        original = (await client.post(
+            f.url, params={**f.params, "location_id": first}, headers=headers(), content=PDF,
+        )).json()
+        path = f.url + "/" + original["id"]
+        change = {"sha256": original["sha256"], "version": original["archive_version"], "archived": True}
+        archived = (await client.put(path + "/archive", params=f.params, json=change)).json()
+        renamed = {**headers(), "X-File-Name": "new.pdf"}
+        duplicate = await client.post(f.url, params=target, headers=renamed, content=PDF)
+        assert duplicate.status_code == 409
+        assert duplicate.json()["detail"] == {"code": "FILE_ARCHIVED", "file_id": original["id"]}
+        restored = await client.put(path + "/archive", params=f.params, json={
+            **change, "archived": False, "version": archived["archive_version"],
+        })
+        assert restored.json()["location_ids"] == [first]
+        only = {**f.params, "job_id": str(job), "job_only": True}
+        assert not (await client.get(f.url, params=only)).json()["items"]
+        missing = await client.post(f.url, params={**target, "job_id": str(uuid4())}, headers=renamed, content=PDF)
+        assert missing.status_code == 404
+        assert not (await client.get(f.url, params={**f.params, "location_id": second})).json()["items"]
+        for _ in range(2):
+            retry = await client.post(f.url, params=target, headers=renamed, content=PDF)
+            assert retry.status_code == 200
+            item = retry.json()
+            assert item["id"] == original["id"] and item["filename"] == original["filename"]
+            assert item["location_ids"] == sorted([first, second]) and item["linked_job_id"] == str(job)
+        assert (await client.get(f.url, params=only)).json()["items"] == [item]
+        assert len((await client.get(f.url, params=f.params)).json()["items"]) == 1
+        assert (await client.get(path, params=f.params)).content == PDF

@@ -38,9 +38,10 @@ type UploadResult = {
   repair?: { stem: string; extension: string };
   saved?: CustomerFile;
   archivedId?: string;
+  archivedDigest?: string;
 };
 type Page = { withheld?: number; job_id?: string; job_only?: boolean; items: CustomerFile[]; has_more: boolean; location_id?: string; location_active?: boolean };
-type PendingFile = { jobId?: string; file: File; site: string; review?: boolean; uploadName?: string };
+type PendingFile = { jobId?: string; skipJob?: boolean; file: File; site: string; review?: boolean; uploadName?: string };
 const pendingName = (item: PendingFile) => item.uploadName ?? item.file.name;
 export type FileSite = {
   id: string;
@@ -266,7 +267,8 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
   const [busy, setBusy] = useState(false);
   const [editor, setEditor] = useState<CaptionEditor>();
   const [uploads, setUploads] = useState<UploadResult[]>([]);
-  const pending = uploads.flatMap(item => item.retry && !item.repair ? [item.retry] : []);
+  const expectedDigest = exactFile ? uploads.find(item => item.archivedId === exactFile)?.archivedDigest : undefined;
+  const pending = uploads.flatMap(item => item.retry && !item.repair && !item.archivedId ? [item.retry] : []);
   const [message, setMessage] = useState("");
   const [open, setOpen] = useVerifiedFile();
   const operation = useRef<{ controller: AbortController; stop: () => void } | null>(null);
@@ -298,7 +300,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
         throw new Error("File job unavailable");
       }
       if (exactFile && (data.has_more || data.items.length + (data.withheld ?? 0) > 1
-        || data.items.some(item => item?.id !== exactFile))) {
+        || data.items.some(item => item?.id !== exactFile || (expectedDigest && item.sha256 !== expectedDigest)))) {
         throw new Error("File identity unavailable");
       }
       if ((data.location_id !== undefined || data.location_active !== undefined) &&
@@ -318,7 +320,17 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
       setResult({ ...data, items: checked.items, withheld: checked.withheld + (data.withheld ?? 0) });
     }).catch(error => {
       if (signal.aborted) return;
-      if (site && !linkedJob && error?.response?.status === 404) {
+      if (linkedJob && error?.response?.status === 404) {
+        // A missing job and a missing site can both return 404. Recheck the
+        // customer before displaying pending uploads or marking a site inactive.
+        setJobMode("customer");
+        setLocationFilter("");
+        setResult(undefined);
+        setPage(1);
+        setMessage("Job file view unavailable. Checking customer files.");
+        return;
+      }
+      if (site && error?.response?.status === 404) {
         // Keep retry destinations private until the customer-level read succeeds.
         setInactive(ids => [...new Set([...ids, site])]);
         setResult(undefined);
@@ -334,7 +346,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
       setFailed(true);
     });
     return () => controller.abort();
-  }, [url, customerId, branch, page, filename, category, site, withoutLocation, exactFile, archived, revision, linkedJob, jobOnly]);
+  }, [url, customerId, branch, page, filename, category, site, withoutLocation, exactFile, expectedDigest, archived, revision, linkedJob, jobOnly]);
 
   function loadFiles(nextPage = page, nextFilename = filename, notice = "") {
     setConfirmFile(undefined);
@@ -442,6 +454,8 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
       for (const [index, pending] of files.entries()) {
         if (signal.aborted) return;
         const { file, site: destination } = pending;
+        const targetJob = pending.skipJob ? undefined : pending.jobId;
+        let hash: string | undefined;
         current = index;
         const name = pendingName(pending);
         setMessage(`Checking file ${index + 1} of ${files.length} · ${name}`);
@@ -456,10 +470,10 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
             setUploads([...outcomes]);
             continue;
           }
-          const hash = await digest(buffer);
+          hash = await digest(buffer);
           if (signal.aborted) return;
           const response = await apiClient.post<CustomerFile>(url, file, {
-            params: { branch_id: branch, location_id: destination || undefined, ...(pending.jobId && { job_id: pending.jobId }) }, signal, timeout: 90000,
+            params: { branch_id: branch, location_id: destination || undefined, ...(targetJob && { job_id: targetJob }) }, signal, timeout: 90000,
             headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(name), "X-Content-SHA256": hash },
           });
           if (signal.aborted) return;
@@ -472,34 +486,42 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
             setMessage("Could not confirm the customer and branch. Uploads stopped. Refresh files before retrying.");
             return;
           }
-          if (!validFile(saved) || saved.linked_job_id !== pending.jobId || (destination && !saved.location_ids?.includes(destination)) || saved.size_bytes !== file.size || saved.sha256 !== hash
+          if (!validFile(saved) || saved.archived === true || saved.linked_job_id !== targetJob || (destination && !saved.location_ids?.includes(destination)) || saved.size_bytes !== file.size || saved.sha256 !== hash
             || (response.status === 201 && pending.uploadName && saved.filename !== name)
             || (response.status !== 200 && response.status !== 201)) throw new Error();
           const receipt = response.status === 201 ? `Saved ${saved.filename}.` : `Already saved as ${saved.filename}.`;
           const locationReceipt = destination ? ` Linked to ${siteLabels.get(destination) ?? "the original location"}.` : "";
-          outcomes.push({ name, saved, outcome: receipt + locationReceipt + (pending.jobId ? " Linked to this job." : "") });
+          outcomes.push({ name, saved, outcome: receipt + locationReceipt + (targetJob ? " Linked to this job." : "") });
           savedCount++;
         } catch (error) {
           if (signal.aborted) return;
           const status = (error as { response?: { status: number } })?.response?.status;
           const detail = (error as { response?: { data?: { detail?: { code?: string; file_id?: string } } } }).response?.data?.detail;
-          if (status === 404 && destination) {
-            setInactive(ids => [...new Set([...ids, destination])]);
+          if (status === 404 && (destination || targetJob)) {
+            if (destination && !targetJob) setInactive(ids => [...new Set([...ids, destination])]);
             // A retired site can reject a link. Recheck customer access before
             // showing receipts and keep unrelated pending selections intact.
             setUploads([...outcomes, ...files.slice(index).map((retry, offset) => ({
-              name: pendingName(retry), retry, outcome: offset ? "Not sent." : "Check the original location before retrying.",
+              name: pendingName(retry), retry, outcome: offset ? "Not sent." : targetJob
+                ? "Check the original job and location before retrying." : "Check the original location before retrying.",
             }))]);
+            setJobMode("customer");
             setLocationFilter("");
-            loadFiles(1, filename, "Location upload unavailable. Checking all customer files.");
+            loadFiles(1, filename, "Upload destination unavailable. Checking customer files.");
             return;
           }
           if (status === 401 || status === 403 || status === 404) throw error;
           if (status === 415 || status === 413) {
             outcomes.push({ name, outcome: "Check the file name, size and format. Choose a JPEG, PNG, WebP or PDF up to 10 MiB." });
-          } else if (status === 409 && detail?.code === "FILE_ARCHIVED" && typeof detail.file_id === "string"
+          } else if (status === 409 && hash && detail?.code === "FILE_ARCHIVED" && typeof detail.file_id === "string"
             && /^[a-zA-Z0-9_-]+$/.test(detail.file_id)) {
-            outcomes.push({ name, archivedId: detail.file_id, outcome: "Already archived. Restore it before adding location links." });
+            outcomes.push({
+              name, archivedId: detail.file_id, archivedDigest: hash,
+              retry: destination || targetJob ? pending : undefined,
+              outcome: destination || targetJob
+                ? "Already archived. Restore the copy, then retry to add the requested links."
+                : "Already archived. Restore the copy to use it again.",
+            });
           } else if (status === 409) {
             outcomes.push({ name, outcome: "File integrity check failed. This file cannot be opened." });
           } else {
@@ -632,7 +654,14 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
           unconfirmed();
           return;
         }
-        setUploads(items => items.filter(item => item.saved?.id !== file.id && item.archivedId !== file.id));
+        const resume = archived && uploads.some(item => item.archivedId === file.id && item.archivedDigest === file.sha256 && item.retry);
+        setUploads(items => items.flatMap(item => {
+          if (item.saved?.id === file.id) return [];
+          if (item.archivedId !== file.id) return [item];
+          if (!archived || !item.retry || item.archivedDigest !== file.sha256) return [];
+          return [{ name: item.name, retry: item.retry, outcome: "Restored. Retry to confirm the requested links." }];
+        }));
+        if (resume) setArchived(false);
         if (exactFile) setExactFile(undefined);
         loadFiles(1, filename, archived ? `Restored ${file.filename} to active files.` : `Archived ${file.filename}.`);
       } catch (error) {
@@ -813,7 +842,14 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
                 onClick={() => setEditor({ file: saved, draft: saved.caption ?? "" })}>
                 {saved.caption ? "Edit caption" : "Add caption"}
               </Button>}
-            {retry?.jobId && <span> · Retry will link to this job</span>}
+            {retry?.jobId && <label className="mt-1 block">
+              <input type="checkbox" checked={!retry.skipJob} disabled={busy} aria-label={`Link ${name} to this job on retry`}
+                onChange={event => {
+                  const skipJob = !event.target.checked;
+                  setUploads(uploads.map((item, i) => i === index ? { ...item, retry: { ...retry, skipJob } } : item));
+                }} />
+              {retry.skipJob ? " Retry without adding a job link. Existing links stay in place." : " Retry will link to this job"}
+            </label>}
             {retry?.site && <span> · Retry location {siteLabels.get(retry.site) ?? "unavailable"}</span>}
             {retry && (retry.site || sites.some(writable)) && <label className="mt-1 block">
               Retry destination
@@ -826,7 +862,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
                     outcome: "Destination changed for the next attempt. Existing links will be kept.",
                   }));
                 }}>
-                <option value="">Customer only</option>
+                <option value="">{retry.jobId && !retry.skipJob ? "No additional location" : "Customer only"}</option>
                 {retry.site && !sites.some(item => item.id === retry.site && writable(item)) &&
                   <option disabled value={retry.site}>Original location unavailable</option>}
                 {sites.filter(writable).map(item => <option key={item.id} value={item.id}>{siteName(item)}</option>)}
@@ -850,17 +886,17 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
                 Upload with this name
               </Button>
             </div>}
-            {retry && !repair && pending.length > 1 &&
+            {retry && !repair && (archivedId || pending.length > 1) &&
               <Button type="button" variant="outline" disabled={busy}
                 aria-label={`Retry only ${name}`}
-                onClick={() => upload([retry], uploads.filter((_, i) => i !== index))}>Retry this file</Button>}
+                onClick={() => upload([retry], uploads.filter((_, i) => i !== index))}>{archivedId ? "Retry if already restored" : "Retry this file"}</Button>}
             {retry && <Button type="button" variant="ghost" disabled={busy}
               aria-label={`Remove ${name} from retries`} onClick={() => setUploads(uploads.filter((_, i) => i !== index))}>Remove from retries</Button>}
           </li>)}
         </ul>
         <div className="mt-2 flex flex-wrap gap-2">
           {pending.length > 0 && <Button type="button" variant="outline" disabled={busy || !result}
-            onClick={() => upload(pending, uploads.filter(item => !item.retry || item.repair))}>Retry unverified files</Button>}
+            onClick={() => upload(pending, uploads.filter(item => !item.retry || item.repair || item.archivedId))}>Retry unverified files</Button>}
           <Button type="button" variant="ghost" disabled={busy} onClick={() => setUploads([])}>Dismiss results</Button>
         </div>
       </section>}
@@ -893,6 +929,8 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
             {canReadJobs && file.archived === archived && Number.isSafeInteger(file.archive_version) &&
               <FileJobLinks file={file} confirming={confirmFile === file.id} canManage={canManage} busy={busy || !!editor}
                 change={(target, adding) => changeJobLink(file, target, adding)} />}
+            {archived && uploads.some(item => item.archivedId === file.id && item.retry && item.archivedDigest === file.sha256) &&
+              <p className="text-sm">Restoring keeps existing links. Retry the upload after restoring to confirm the requested job or location.</p>}
             {canManage && file.archived === archived && Number.isSafeInteger(file.archive_version) &&
               (confirmFile === file.id ? <div className="my-2 space-y-2 rounded border border-stroke p-3">
                 <p className="break-words">{archived ? "Restore" : "Archive"} {file.filename}?

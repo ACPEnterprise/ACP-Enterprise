@@ -1131,3 +1131,87 @@ it("distinguishes an unreadable exact file from an absent file", async () => {
   expect(screen.queryByText("The selected file is unavailable for this customer.")).toBeNull();
   expect(screen.getByText("Show all customer files")).toBeEnabled();
 });
+
+const jobFiles = { data: { ...empty.data, job_id: "job", job_only: true } };
+
+async function chooseJobUpload(files: File[], atSite = false) {
+  render(<CustomerFiles customerId="customer" jobId="job" sites={[west]} canManage />);
+  await screen.findByText("No files saved here yet.");
+  fireEvent.change(screen.getByLabelText("Job file view"), { target: { value: "linked" } });
+  await screen.findByText("No matching files linked to this job.");
+  if (atSite) {
+    fireEvent.change(screen.getByLabelText("File location"), { target: { value: "west" } });
+    await screen.findByText("No files match these filters.");
+  }
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files } });
+}
+
+it("requires explicit retry after restoring a duplicate to confirm both requested links", async () => {
+  const restored = { ...activeFile, archive_version: 2 };
+  vi.mocked(apiClient.get).mockResolvedValueOnce(empty).mockResolvedValueOnce(jobFiles).mockResolvedValueOnce(jobFiles)
+    .mockResolvedValueOnce({ data: { ...page.data, items: [archivedFile] } }).mockResolvedValue(empty);
+  vi.mocked(apiClient.put).mockResolvedValueOnce({ data: restored });
+  const send = vi.mocked(apiClient.post).mockRejectedValueOnce({
+    response: { status: 409, data: { detail: { code: "FILE_ARCHIVED", file_id: "photo" } } },
+  }).mockResolvedValueOnce({ status: 200, data: { ...restored, location_ids: ["east", "west"], linked_job_id: "job" } });
+  const selected = photo("abc", "renamed.jpg");
+  await chooseJobUpload([selected], true);
+  fireEvent.click(await screen.findByText("Find archived copy"));
+  fireEvent.click(await screen.findByLabelText("Restore yard.jpg"));
+  fireEvent.click(screen.getByText("Confirm restore"));
+  expect(await screen.findByText("Restored. Retry to confirm the requested links.")).toBeVisible();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(screen.getByLabelText("Retry destination for renamed.jpg")).toHaveValue("west");
+  expect(screen.getByLabelText("Link renamed.jpg to this job on retry")).toBeChecked();
+  fireEvent.click(screen.getByText("Retry unverified files"));
+  expect(await screen.findByText(/Already saved as yard.jpg.*90 Pine.*Linked to this job/)).toBeVisible();
+  expect(send).toHaveBeenCalledTimes(2);
+  for (const call of send.mock.calls) {
+    expect(call[1]).toBe(selected);
+    expect(call[2]?.params).toMatchObject({ job_id: "job", location_id: "west", branch_id: "branch" });
+  }
+});
+
+it("withholds an archived copy whose digest differs from the selected upload", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce(empty).mockResolvedValueOnce(jobFiles)
+    .mockResolvedValueOnce({ data: { ...page.data, items: [{ ...archivedFile, sha256: "0".repeat(64) }] } });
+  vi.mocked(apiClient.post).mockRejectedValueOnce({
+    response: { status: 409, data: { detail: { code: "FILE_ARCHIVED", file_id: "photo" } } },
+  });
+  await chooseJobUpload([photo("abc")]);
+  fireEvent.click(await screen.findByText("Find archived copy"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
+  expect(screen.queryByText("Restore file")).toBeNull();
+  expect(apiClient.put).not.toHaveBeenCalled();
+});
+
+it("keeps an unsent batch after a missing job and changes only the explicitly chosen retry", async () => {
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce(empty).mockResolvedValueOnce(jobFiles)
+    .mockResolvedValueOnce(jobFiles).mockResolvedValue(empty);
+  const send = vi.mocked(apiClient.post).mockRejectedValueOnce({ response: { status: 404 } })
+    .mockResolvedValueOnce({ status: 201, data: { ...file, location_ids: ["west"] } });
+  await chooseJobUpload([photo("abc"), photo("def", "next.jpg")], true);
+  expect(await screen.findByText("Not sent.")).toBeVisible();
+  expect(get.mock.calls.at(-1)?.[1]?.params).not.toHaveProperty("job_id");
+  expect(screen.getByLabelText("Job file view")).toHaveValue("customer");
+  expect(send).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByLabelText("Link yard.jpg to this job on retry"));
+  fireEvent.click(screen.getByLabelText("Retry only yard.jpg"));
+  expect(await screen.findByText(/Saved yard.jpg. Linked to 90 Pine/)).toBeVisible();
+  expect(send.mock.calls[1][2]?.params).toEqual({ branch_id: "branch", location_id: "west" });
+  expect(screen.getByLabelText("Link next.jpg to this job on retry")).toBeChecked();
+  expect(screen.getByLabelText("Retry destination for next.jpg")).toHaveValue("west");
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it("discards pending job files if the customer access recheck fails", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce(empty).mockResolvedValueOnce(jobFiles)
+    .mockRejectedValueOnce({ response: { status: 403 } }).mockResolvedValueOnce(empty);
+  vi.mocked(apiClient.post).mockRejectedValueOnce({ response: { status: 404 } });
+  await chooseJobUpload([photo("abc")]);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
+  fireEvent.click(screen.getByText("Refresh files"));
+  await screen.findByText("No files saved here yet.");
+  expect(screen.queryByText("Retry unverified files")).toBeNull();
+  expect(apiClient.post).toHaveBeenCalledTimes(1);
+});
