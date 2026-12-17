@@ -6,14 +6,14 @@ Status: CONTINUED — QBO CROSSWALK AND HCP SOURCE QUALIFICATION IMPLEMENTED; RU
 
 - Working directory: `/Users/michaelfouse/Development/ACP-Enterprise-QBO-Intelligence-Reconciliation-20261216`
 - Branch: `work/qbo-intelligence-reconciliation-workspace-20261216`
-- HEAD before this handoff record: `23bdc31eccddcbced485608873d477fb65b0870a`
+- Current HEAD: `9b01985cd75ba30b335756c1a36be56251c0e1f1`
 - Published branch: `origin/work/qbo-intelligence-reconciliation-workspace-20261216`
 - Existing implementation worktree was clean before this handoff record.
 
 ## Last completed milestone
 
 Published the read-only QBO reconciliation workspace and Beacon evidence-gap
-integration in `23bdc31e`. It is digest-bound, preserves the current 77 versus
+integration in the QBO successor lineage. It is digest-bound, preserves the current 77 versus
 historical 73 unlinked-payment discrepancy, exposes recommended resolutions and
 human-judgment requirements, and cannot mutate payments, A/R, Accounting, or
 QuickBooks.
