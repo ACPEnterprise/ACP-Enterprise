@@ -54,6 +54,35 @@ the file digest, manifest binding, cutoff-bounded dates, exact record count,
 exact amount total, and duplicate IDs before projecting it. A valid crosswalk remains read-only
 evidence; it never applies a payment, binds an identity, or posts Accounting.
 
+## Protected runtime inspection — 2026-12-16
+
+The preserved All County preview services are healthy at the existing local
+runtime endpoints (`18184` backend and `18185` frontend). The deployed QBO
+source-evidence endpoint is read-only and reports the sealed archive snapshot
+`qbo-production-20261119T235000Z`, cutoff `2026-11-19`, custody manifest
+`f6640c0d531eaa8a822e82f697b3aaead65c8ae7b52a3c527e9616642c4d4f4a`, and
+snapshot digest
+`dc682d25fa20327ee0c7663835a99f61feefdc93e1161466a5f0528c37d998ed`.
+It reports 20,702 QBO records and the sealed source-report controls balance,
+but retains the following unresolved source limitations: five zero-net
+presentation rows in the GL comparison, a `$100,801.91` invoice-to-A/R bridge
+gap, 73 provider-identified payments without a linked transaction, 102 pending
+AMEX rows with four exact repeats, payroll summary/history disagreement, and
+accounting-only scope with no detailed payroll evidence. The endpoint exposes
+no mutation authority; its aged-receivables report remains temporarily
+unavailable.
+
+The current protected image predates the successor financial-reconciliation
+route and does not mount the HCP source package, so the route is intentionally
+not presented as deployed runtime functionality yet. The successor now
+requires an explicit `HCP_SOURCE4_PROVIDER_COMPANY_ID` binding: the HCP
+provider namespace (`f8b460b4-e08c-4437-abc0-f8fd17ad8966`) is distinct from
+the ACP Company UUID. A local route proof against the preserved HCP v2 packet
+and QBO register returned `PASS_WITH_DISCLOSED_EXCEPTIONS`, four named
+HCP/QBO exceptions, and zero external mutations; deployment remains gated on
+Operations mounting the authorized HCP package and binding both source
+identities in the protected runtime.
+
 ## HCP source qualification
 
 The authorized All County HCP packet was checked with the new read-only

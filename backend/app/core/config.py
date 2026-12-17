@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     qbo_production_api_minor_version: int = 75
     qbo_repository_root: str = "/app"
     hcp_source4_evidence_root: str | None = None
+    # HCP provider-company identity is a source namespace, not the ACP Company
+    # UUID. Cross-source routes require this explicit protected binding.
+    hcp_source4_provider_company_id: UUID | None = None
     hcp_historical_attachment_root: str | None = None
 
     # Merchant credentials and webhook signing material are resolved only from
