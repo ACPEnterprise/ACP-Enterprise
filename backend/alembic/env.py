@@ -1,6 +1,7 @@
 from logging.config import fileConfig
 
 from alembic import context
+from app.access_agreements import models as access_agreement_models  # noqa: F401
 from app.accounting import models as accounting_models  # noqa: F401
 from app.accounts_payable import models as accounts_payable_models  # noqa: F401
 from app.beacon import models as beacon_models  # noqa: F401
