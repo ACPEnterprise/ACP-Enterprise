@@ -19,6 +19,7 @@ else:
 source = export.source
 require = source.require
 REASONS = {
+    "APPOINTMENT_CUSTOMER_UNVERIFIED",
     "APPOINTMENT_LOOKUP_FAILED",
     "APPOINTMENT_PARENT_CHANGED",
     "CONTACT_CHANGED",
@@ -274,7 +275,16 @@ def build(old, current, packet, pin, *, selected_case=None, include_current_work
         retry = item["effective_retry_sha256"]
         response = item["response_sha256"]
         if key not in failures:
-            locate(source.EARLIER, "appointment", response, original, index)
+            if retry and (source.EARLIER, "appointment", retry) in wanted:
+                origin = pinned(original, response)
+                require(
+                    item["http_status"] == 200 and origin.get("http_status") == "retry_exhausted"
+                    and source.sha(origin["native_job_id"].encode()) == key and origin.get("response") is None,
+                    "appointment retry origin mismatch",
+                )
+                locate(source.EARLIER, "appointment", retry, old / "raw/job-appointments-retry" / original.name, index)
+            elif not retry:
+                locate(source.EARLIER, "appointment", response, original, index)
             continue
         case = failures[key]
         require(

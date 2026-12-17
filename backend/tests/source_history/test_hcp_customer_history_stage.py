@@ -1436,3 +1436,88 @@ def test_unassigned_current_estimate_does_not_transfer_work_to_an_unlisted_earli
     assert view["historical_contact"] is None and not view["jobs"] and not view["estimates"]
     assert not view["earlier_estimate_versions"] and "Previous private scope" not in json.dumps(view)
     assert view["held_estimate_count"] == 1
+
+
+@pytest.mark.parametrize("lookup", ["failed", "success", "retry_success"])
+def test_unassigned_earlier_work_is_locatable_without_inheriting_current_links(
+    inputs, case_index_source, tmp_path, monkeypatch, lookup,
+):
+    old, current, authority = inputs
+    index = case_index_source[0]
+    manifest = old / "acquisition-package-manifest.json"
+    data = json.loads(manifest.read_bytes())
+    collection = old / "collection-manifest.json"
+    inventory = json.loads(collection.read_bytes())
+    for family, offset in (("jobs", 2), ("estimates", 1)):
+        page = old / f"raw/{family}/page-0001.json"
+        content = json.loads(page.read_bytes())
+        row = content[family][offset]
+        row["customer"] = None if family == "jobs" else {"id": "  "}
+        row["description"] = "Unassigned sensitive details"
+        inventory["collections"][family]["page_sha256s"] = [put(page, content)]
+    data["collection_manifest_sha256"] = put(collection, inventory)
+    if lookup != "failed":
+        visits = old / "relationship-appointments-manifest.json"
+        doc = json.loads(visits.read_bytes())
+        first, _, last = doc["artifacts"]
+        folder = old / "raw/job-appointments-2023-plus"
+        first["http_status"] = 400
+        first["response_sha256"] = put(folder / (first["job_identity_sha256"] + ".json"), {
+            "native_job_id": "one", "http_status": 400, "response": None,
+        })
+        last["http_status"] = 200
+        name = last["job_identity_sha256"] + ".json"
+        field = "response_sha256"
+        if lookup == "retry_success":
+            last[field] = put(folder / name, {
+                "native_job_id": "three", "http_status": "retry_exhausted", "response": None,
+            })
+            field = "effective_retry_sha256"
+            folder = old / "raw/job-appointments-retry"
+        last[field] = put(folder / name, {"appointments": [{"id": "unassigned-visit"}]})
+        data["appointments_manifest_sha256"] = put(visits, doc)
+    monkeypatch.setattr(stage, "EARLIER", put(manifest, data))
+    root = tmp_path / "projection"
+    receipt = stage.stage(old, current, root, authority)
+    assert receipt["counts"] == stage.EXPECTED
+    assert receipt["unassigned_earlier_work"] == {
+        "jobs": 1, "estimates": 1,
+        **({"failed_lookups": 1} if lookup == "failed" else {"visit_parents": 1, "visits": 1}),
+    }
+    assert not (root / "raw/earlier-job-snapshots" / (stage.sha(b"three") + ".json")).exists()
+    assert not (root / "raw/earlier-appointment-snapshots" / (stage.sha(b"three") + ".json")).exists()
+    company = authority["company_id"]
+    assert search_customer_source_history(root, query="", expected_company_id=company)["match_count"] == 3
+    views = [project_customer_source_history(
+        root, source_customer_id=owner, expected_company_id=company, isolate_record_conflicts=True,
+    ) for owner in ("known", "previous", "absent")]
+    known, previous, _ = views
+    assert {job["source_id"] for job in known["jobs"]} == {"one", "three"}
+    assert {item["source_id"] for item in known["estimates"]} == {"est", "other"}
+    assert known["appointments"][0]["source_id"] == "current"
+    assert previous["historical_contact"] is None and not previous["jobs"]
+    assert not previous["held_appointment_attempts"] and not previous["earlier_estimate_versions"]
+    assert "Unassigned sensitive details" not in json.dumps(views)
+    assert "unassigned-visit" not in json.dumps(views)
+    packet = index.export.build(old, current)
+    assert packet["counts"]["MISSING_WORK_CUSTOMER_IDENTITY"] == 2
+    assert packet["counts"]["APPOINTMENT_LOOKUP_FAILED"] == 2
+    path = tmp_path / "unassigned-earlier.json"
+    pin = index.export.publish(packet, path)
+    positions = index.build(old, current, path, pin, include_current_work=True)
+    assert "Unassigned sensitive details" not in json.dumps([packet, positions])
+    assert "unassigned-visit" not in json.dumps([packet, positions])
+    if lookup != "failed":
+        (visit,) = [ref for ref in positions["references"].values() if ref["record_type"] == "appointment"]
+        assert visit["record_id"] == stage.sha(b"unassigned-visit")
+        assert visit["artifact_sha256"] == last[field] and visit["manifest_entry"] == 2
+        case = next(case for case in packet["cases"] if case["reason"] == "APPOINTMENT_CUSTOMER_UNVERIFIED")
+        single = index.build(old, current, path, pin, selected_case=case["case_id"])
+        assert visit in single["references"].values()
+        if lookup == "retry_success":
+            original = old / "raw/job-appointments-2023-plus" / name
+            original.write_bytes(b"{}")
+            with pytest.raises(ValueError, match="digest mismatch"):
+                index.build(old, current, path, pin, selected_case=case["case_id"])
+            other = next(case for case in packet["cases"] if case["reason"] == "CONTACT_CHANGED")
+            assert other["case_id"] in index.build(old, current, path, pin, selected_case=other["case_id"])["cases"]

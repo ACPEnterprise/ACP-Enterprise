@@ -407,7 +407,11 @@ def stage(
     counts["earlier_customers"] = len(customer_entries) - counts["changed_contacts"]
     directory = listed | parents | earlier_listed | unlisted
 
+    # Count and verify the complete acquisition. Only an explicit earlier
+    # customer edge may put work or its visits in a customer-facing index.
+    job_ids: dict[str, str] = {}
     jobs = {}
+    held_work = Counter()
     for n, pin in enumerate(collection["collections"]["jobs"]["page_sha256s"], 1):
         page, _ = read(old / f"raw/jobs/page-{n:04d}.json", pin)
         for row in page["jobs"]:
@@ -416,11 +420,15 @@ def stage(
             job_id, customer_id = row["id"], work_customer_id(row)
             if customer_id in detached and job_id in owners and owners[job_id] is None:
                 detached.remove(customer_id)
+            require(isinstance(job_id, str) and job_id.strip(), "earlier job identity")
             key = sha(job_id.encode())
-            require(
-                key not in jobs and customer_id is not None and customer_id in directory, "earlier job identity"
-            )
+            require(key not in job_ids, "earlier job identity")
+            job_ids[key] = job_id
             providers.add(row["company_id"])
+            if customer_id is None:
+                held_work["jobs"] += 1
+                continue
+            require(customer_id in directory, "earlier job identity")
             name = key + ".json"
             jobs[key] = {
                 "source_job_id": job_id,
@@ -430,7 +438,7 @@ def stage(
                 "file": name,
                 "body_sha256": emit("raw/earlier-job-snapshots/" + name, encode(row)),
             }
-    counts["earlier_jobs"] = len(jobs)
+    counts["earlier_jobs"] = len(job_ids)
     require(len(providers) == 1 and all(providers), "provider mismatch")
     prior_estimates = []
     seen_estimates: set[str] = set()
@@ -449,7 +457,11 @@ def stage(
             seen_estimates.add(key)
             current_owner, current_pin, signature = estimates[key]
             owner = work_customer_id(row)
-            require(owner is not None and owner in directory, "unresolved earlier estimate owner")
+            if owner is None:
+                counts["held_estimate_parents"] += 1
+                held_work["estimates"] += 1
+                continue
+            require(owner in directory, "unresolved earlier estimate owner")
             if current_owner is None:
                 detached.discard(owner)
             if owner != current_owner:
@@ -519,9 +531,9 @@ def stage(
     seen.clear()
     for artifact in prior_visits["artifacts"]:
         key = artifact["job_identity_sha256"]
-        require(key in jobs and key not in seen, "earlier appointment parent")
+        require(key in job_ids and key not in seen, "earlier appointment parent")
         seen.add(key)
-        job = jobs[key]
+        job_id = job_ids[key]
         name = key + ".json"
         doc, body = read(
             old / "raw/job-appointments-2023-plus" / name, artifact["response_sha256"]
@@ -530,7 +542,7 @@ def stage(
         if retry:
             require(
                 doc.get("http_status") == "retry_exhausted"
-                and doc.get("native_job_id") == job["source_job_id"]
+                and doc.get("native_job_id") == job_id
                 and doc.get("response") is None,
                 "retry origin mismatch",
             )
@@ -538,37 +550,41 @@ def stage(
         if artifact["http_status"] == 400:
             require(
                 doc["http_status"] == 400
-                and doc["native_job_id"] == job["source_job_id"]
+                and doc["native_job_id"] == job_id
                 and doc["response"] is None,
                 "failure mismatch",
             )
             counts["failed_retry" if retry else "failed_direct"] += 1
             if observe:
                 observe(EARLIER, "lookup", artifact["response_sha256"], artifact)
-            failures.append(dict(artifact, disposition="HELD_MISSING_REQUEST_EVIDENCE"))
+            if key in jobs:
+                failures.append(dict(artifact, disposition="HELD_MISSING_REQUEST_EVIDENCE"))
+            else:
+                held_work["failed_lookups"] += 1
             continue
         require(
             artifact["http_status"] == 200 and isinstance(doc["appointments"], list),
             "visit status",
         )
-        entry = {k: v for k, v in job.items() if k != "body_sha256"}
+        appointments = doc["appointments"]
+        counts["earlier_visit_parents"] += 1
+        counts["earlier_visits"] += len(appointments)
+        if observe:
+            observe(EARLIER, "visits", sha(body), {"job_id": job_id, "appointments": appointments})
+        if key not in jobs:
+            held_work["visit_parents"] += 1
+            held_work["visits"] += len(appointments)
+            continue
+        entry = {k: v for k, v in jobs[key].items() if k != "body_sha256"}
         entry.update(
             response_sha256=emit("raw/earlier-appointment-snapshots/" + name, body),
-            count=len(doc["appointments"]),
+            count=len(appointments),
         )
         responses.append(entry)
-        if observe:
-            observe(
-                EARLIER,
-                "visits",
-                entry["response_sha256"],
-                {"job_id": job["source_job_id"], "appointments": doc["appointments"]},
-            )
-        counts["earlier_visits"] += entry["count"]
-    counts["earlier_visit_parents"] = len(responses)
     require(counts == Counter(EXPECTED), "population mismatch")
     receipt = {
         "counts": dict(counts),
+        **({"unassigned_earlier_work": dict(held_work)} if held_work else {}),
         "earlier_sha256": EARLIER,
         "current_sha256": CURRENT,
     }

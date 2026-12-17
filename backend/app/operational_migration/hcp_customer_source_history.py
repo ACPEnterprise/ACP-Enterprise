@@ -331,6 +331,7 @@ def _valid_sha256(value: object) -> bool:
 def _earlier_customer_snapshots(
     root: Path, customers: Mapping[str, Mapping[str, Any]],
     conflicts: Mapping[str, Mapping[str, dict[str, Any]]],
+    listed: set[str],
 ) -> dict[str, dict[str, Any]]:
     """Load an explicitly sealed earlier snapshot without making it current.
 
@@ -490,6 +491,12 @@ def _earlier_customer_snapshots(
                 or not _valid_sha256(entry.get("original_page_sha256"))
             ):
                 raise HcpCustomerSourceHistoryError("earlier_customer_snapshot_membership_mismatch")
+        elif "original_page_sha256" in entry:
+            # The earlier listing proves only historical directory membership.
+            # An unlisted detail still needs an independently verified work link.
+            if not _valid_sha256(entry["original_page_sha256"]) or response_digest != _row_digest(exact[0]):
+                raise HcpCustomerSourceHistoryError("earlier_customer_snapshot_membership_mismatch")
+            listed.add(customer_id)
         contact = _historical_contact(exact[0])
         result[customer_id] = {
             "_contact": contact,
@@ -2903,7 +2910,10 @@ def _source_indexes(
     for customer_id in set(held_attempts) | set(earlier_jobs_by_customer):
         if customer_id not in customers_by_id and customer_id not in referenced_customer_domains:
             referenced_customer_domains[customer_id] = {"earlier_job"}
-    earlier_snapshots = _earlier_customer_snapshots(root, customers_by_id, conflicts)
+    earlier_listed: set[str] = set()
+    earlier_snapshots = _earlier_customer_snapshots(root, customers_by_id, conflicts, earlier_listed)
+    for key in earlier_listed.difference(affected):
+        referenced_customer_domains.setdefault(key, {"earlier customer listing"})
     for key in held_prior_owners.intersection(earlier_snapshots).difference(customers_by_id):
         referenced_customer_domains.setdefault(key, set()).add("earlier_estimate_held")
     for key in set(earlier_snapshots).intersection(customers_by_id):

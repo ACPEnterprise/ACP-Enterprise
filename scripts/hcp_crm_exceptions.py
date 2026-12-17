@@ -256,7 +256,9 @@ class Exceptions:
             earlier = self.owners[old, "jobs", job]
             current = self.owners.get((new, "jobs", job))
             later = self.visits.get((new, key))
-            if not current or earlier[0] != current[0] or (later and later[0] != job):
+            if earlier[0] is None:
+                self.add("APPOINTMENT_CUSTOMER_UNVERIFIED", [ref, earlier[1]])
+            elif not current or earlier[0] != current[0] or (later and later[0] != job):
                 self.add(
                     "APPOINTMENT_PARENT_CHANGED",
                     [ref, earlier[1]]
@@ -281,6 +283,17 @@ def build(earlier, current):
     cases = issues.finish()
     counts = Counter(row["reason"] for row in cases)
     controls = receipt["counts"]
+    held = receipt.get("unassigned_earlier_work", {})
+    missing = Counter(
+        case["evidence"][0]["record_type"] for case in cases
+        if case["reason"] == "MISSING_WORK_CUSTOMER_IDENTITY"
+        and case["evidence"][0]["acquisition_sha256"] == source.EARLIER
+    )
+    source.require(
+        all(missing[family] == held.get(family, 0) for family in ("jobs", "estimates"))
+        and counts["APPOINTMENT_CUSTOMER_UNVERIFIED"] == held.get("visits", 0),
+        "unassigned earlier work inventory mismatch",
+    )
     for code, fields in {
         "CONTACT_CHANGED": ["changed_contacts"],
         "MISSING_CURRENT_CUSTOMER": ["earlier_customers"],
