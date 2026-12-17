@@ -69,6 +69,25 @@ describe("AccountingExceptionsRoute", () => {
     expect(resolve).not.toHaveBeenCalled();
   });
 
+  it("retains an active investigation outside the recent register and binds its original version", () => {
+    const current = { ...population, id: "population-2", version: 5 };
+    vi.mocked(hooks.useAccountingOperationalExceptions).mockReturnValue(query([]) as never);
+    vi.mocked(hooks.useAccountingSourcePopulations).mockReturnValue(query([current]) as never);
+    vi.mocked(hooks.useAccountingIntelligenceEvidence).mockReturnValue(query({
+      populations: [current],
+      historical_populations: [{ ...population, status: "superseded" }],
+      exceptions: [exception],
+      open_exception_count: 1,
+      blocking_exception_count: 0,
+      limitations: [],
+    }) as never);
+    render(<AccountingExceptionsRoute />);
+    expect(screen.getByText(/v4 \(superseded\)/)).toBeVisible();
+    expect(screen.getByText(/Source record · qbo-payment-73/)).toBeVisible();
+    expect(screen.getByText(/Investigation owner · Intelligence/)).toBeVisible();
+    expect(screen.queryByText(/No governed source exceptions/)).not.toBeInTheDocument();
+  });
+
   it("withholds terminal actions without finance approval", () => {
     render(<AccountingExceptionsRoute />);
     expect(screen.queryByRole("button", { name: "Approve resolution" })).not.toBeInTheDocument();

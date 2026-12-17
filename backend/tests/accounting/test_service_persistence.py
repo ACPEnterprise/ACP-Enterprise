@@ -6,9 +6,6 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
 from app.accounting.errors import AccountingConflict
 from app.accounting.models import (
     Account,
@@ -27,13 +24,15 @@ from app.database.tenant_context import (
     set_database_tenant_context,
 )
 from app.events.models import BusinessEvent
-from app.platform.audit import models as audit_models  # noqa: F401
+from app.platform.audit import models as audit_models
 from app.platform.branch.models import Branch
 from app.platform.company import membership_models  # noqa: F401
 from app.platform.company.models import Company
 from app.platform.permissions import models as permission_models  # noqa: F401
 from app.platform.users.models import User
 from app.scheduling import models as scheduling_models  # noqa: F401
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 
 @pytest_asyncio.fixture
@@ -267,9 +266,7 @@ async def test_concurrent_journal_create_post_and_reversal_have_one_authority(
     assert first_reversal.id == reversal_replay.id
     assert first_reversal.reversal_evidence_digest == reversal.evidence_digest
 
-    conflicting_reversal = reversal.model_copy(
-        update={"evidence_digest": "6" * 64}
-    )
+    conflicting_reversal = reversal.model_copy(update={"evidence_digest": "6" * 64})
     async with factory() as session:
         with pytest.raises(
             AccountingConflict,
@@ -288,3 +285,197 @@ async def test_concurrent_journal_create_post_and_reversal_have_one_authority(
             )
             == 1
         )
+
+
+@pytest.mark.asyncio
+async def test_governed_population_and_exception_lifecycle(accounting_fixture):
+    from dataclasses import replace
+
+    from app.accounting.exception_governance import (
+        AccountingExceptionGovernanceService,
+        OperationalExceptionDraft,
+        SourcePopulationDraft,
+    )
+    from app.accounting.models import AccountingSourcePopulation
+    from app.accounting.router import accounting_intelligence_evidence
+    from app.events.types import EventType
+
+    factory, company, _, contexts, period, _ = accounting_fixture
+    creator, investigator, approver = (ctx.user.id for ctx in contexts)
+    service = AccountingExceptionGovernanceService()
+    scope = {"company_id": company.id, "actor_id": creator}
+    source = SourcePopulationDraft(
+        source_system=" qbo ",
+        population_key=" history ",
+        version=1,
+        as_of=datetime.now(timezone.utc),
+        record_count=13,
+        manifest_digest="a" * 64,
+        evidence_digest="b" * 64,
+    )
+
+    async def register(draft):
+        async with factory() as session, session.begin():
+            return await service.register_population(session, draft=draft, **scope)
+
+    first, replay = await asyncio.gather(register(source), register(source))
+    assert first.id == replay.id
+    assert first.population_key == "history"
+    with pytest.raises(AccountingConflict):
+        await register(replace(source, record_count=14))
+
+    draft = OperationalExceptionDraft(
+        population_id=first.id,
+        exception_identity="variance:1",
+        family="period_close",
+        classification="unresolved_variance",
+        severity="blocking",
+        operation_restriction="period_close",
+        period_id=period.id,
+        source_identity=None,
+        native_identity=None,
+        amount=Decimal("0.01"),
+        currency="USD",
+        description="Synthetic difference",
+        evidence_digest="c" * 64,
+    )
+
+    async def record(data):
+        async with factory() as session, session.begin():
+            return await service.record_exception(session, draft=data, **scope)
+
+    opened, duplicate = await asyncio.gather(record(draft), record(draft))
+    assert opened.id == duplicate.id
+    with pytest.raises(AccountingConflict):
+        await record(replace(draft, period_id=uuid4()))
+    latest = await register(replace(source, version=3, record_count=15))
+    with pytest.raises(AccountingConflict):
+        await register(replace(source, version=2))
+    async with factory() as session, session.begin():
+        assert (
+            await session.get(AccountingSourcePopulation, first.id)
+        ).status == "superseded"
+        evidence = await accounting_intelligence_evidence(contexts[0], session)
+        assert [p["id"] for p in evidence["populations"]] == [str(latest.id)]
+        assert evidence["historical_populations"][0]["id"] == str(first.id)
+        assert evidence["exceptions"][0]["population_id"] == str(first.id)
+        assert evidence["blocking_exception_count"] == 1
+        await service.recommend(
+            session,
+            company_id=company.id,
+            actor_id=investigator,
+            exception_id=opened.id,
+            expected_version=1,
+            recommendation="Compare superseding evidence",
+            evidence_digest="d" * 64,
+        )
+    async with factory() as session, session.begin():
+        await service.resolve(
+            session,
+            company_id=company.id,
+            actor_id=approver,
+            exception_id=opened.id,
+            expected_version=2,
+            disposition="resolved",
+            resolution="Verified synthetic correction",
+            evidence_digest="e" * 64,
+        )
+    async with factory() as session:
+        evidence = await accounting_intelligence_evidence(contexts[0], session)
+        assert evidence["historical_populations"] == []
+        assert evidence["open_exception_count"] == 0
+        events = (
+            await session.scalars(
+                select(BusinessEvent)
+                .where(BusinessEvent.company_id == company.id)
+                .order_by(BusinessEvent.occurred_at)
+            )
+        ).all()
+        assert [event.event_type for event in events] == [
+            EventType.ACCOUNTING_SOURCE_POPULATION_SEALED.value,
+            EventType.ACCOUNTING_OPERATIONAL_EXCEPTION_OPENED.value,
+            EventType.ACCOUNTING_SOURCE_POPULATION_SEALED.value,
+            EventType.ACCOUNTING_OPERATIONAL_EXCEPTION_RECOMMENDED.value,
+            EventType.ACCOUNTING_OPERATIONAL_EXCEPTION_RESOLVED.value,
+        ]
+        assert events[2].payload["superseded_versions"] == [1]
+        audits = (
+            await session.scalars(
+                select(audit_models.AuditRecord)
+                .where(audit_models.AuditRecord.company_id == company.id)
+                .order_by(audit_models.AuditRecord.occurred_at)
+            )
+        ).all()
+        assert [(a.resource_id, a.action, a.details) for a in audits] == [
+            (e.entity_id, e.event_type, e.payload) for e in events
+        ]
+
+
+@pytest.mark.asyncio
+async def test_hold_isolates_reused_document_numbers_but_follows_linked_invoice(
+    accounting_fixture,
+):
+    from app.accounting.exception_governance import (
+        AccountingExceptionGovernanceService,
+        OperationalExceptionDraft,
+        SourcePopulationDraft,
+    )
+    from app.accounting.operational_holds import active_operational_hold
+
+    factory, company, _, contexts, _, _ = accounting_fixture
+    service = AccountingExceptionGovernanceService()
+    actor = contexts[0].user.id
+    invoice_id = str(uuid4())
+    async with factory() as session, session.begin():
+        population = await service.register_population(
+            session,
+            company_id=company.id,
+            actor_id=actor,
+            draft=SourcePopulationDraft(
+                source_system="qbo",
+                population_key="history",
+                version=1,
+                as_of=datetime.now(timezone.utc),
+                record_count=2,
+                manifest_digest="a" * 64,
+                evidence_digest="b" * 64,
+            ),
+        )
+        for number, native in (("17", "1001"), ("18", invoice_id)):
+            await service.record_exception(
+                session,
+                company_id=company.id,
+                actor_id=actor,
+                draft=OperationalExceptionDraft(
+                    population_id=population.id,
+                    exception_identity=f"invoice:{number}",
+                    family="invoice",
+                    classification="missing_link",
+                    severity="blocking",
+                    operation_restriction="source_identity",
+                    source_identity=number,
+                    native_identity=native,
+                    amount=None,
+                    currency=None,
+                    description="Unverified link",
+                    evidence_digest="c" * 64,
+                ),
+            )
+
+    async with factory() as session:
+
+        async def held(family, source, native):
+            return await active_operational_hold(
+                session,
+                company_id=company.id,
+                families=(family,),
+                source_identities=(source,),
+                native_identities=(native,),
+            )
+
+        assert await held("invoice", "17", "")
+        assert await held("invoice", "", "1001")
+        assert await held("payment", "", invoice_id)
+        assert not await held("bill", "17", "1001")
+        assert not await held("invoice", "1001", "17")
+        assert not await held("payment", "", str(uuid4()))

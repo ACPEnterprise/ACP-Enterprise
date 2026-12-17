@@ -142,6 +142,7 @@ export interface AccountingSourcePopulation {
 export interface AccountingOperationalException {
   id: string;
   population_id: string;
+  period_id?: string | null;
   exception_identity: string;
   family: string;
   classification: string;
@@ -166,6 +167,8 @@ export interface AccountingOperationalException {
 export interface AccountingIntelligenceEvidence {
   contract: "twelvehats.accounting-intelligence-evidence.v1";
   company_id: string;
+  investigation_owner?: "Intelligence";
+  historical_populations?: AccountingSourcePopulation[];
   populations: AccountingSourcePopulation[];
   exceptions: AccountingOperationalException[];
   open_exception_count: number;

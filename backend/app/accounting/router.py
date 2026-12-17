@@ -1574,22 +1574,6 @@ async def accounting_intelligence_evidence(
     context: ReadContext,
     session: DatabaseSession,
 ) -> dict[str, object]:
-    populations = tuple(
-        (
-            await session.scalars(
-                select(AccountingSourcePopulation)
-                .where(
-                    AccountingSourcePopulation.company_id == context.company.id,
-                    AccountingSourcePopulation.status == "sealed",
-                )
-                .order_by(
-                    AccountingSourcePopulation.source_system,
-                    AccountingSourcePopulation.population_key,
-                    AccountingSourcePopulation.version.desc(),
-                )
-            )
-        ).all()
-    )
     exceptions = tuple(
         (
             await session.scalars(
@@ -1601,6 +1585,7 @@ async def accounting_intelligence_evidence(
                     ),
                 )
                 .order_by(
+                    (AccountingOperationalException.severity == "blocking").desc(),
                     AccountingOperationalException.severity.desc(),
                     AccountingOperationalException.family,
                     AccountingOperationalException.id,
@@ -1608,10 +1593,37 @@ async def accounting_intelligence_evidence(
             )
         ).all()
     )
+    populations = tuple(
+        (
+            await session.scalars(
+                select(AccountingSourcePopulation)
+                .where(
+                    AccountingSourcePopulation.company_id == context.company.id,
+                    or_(
+                        AccountingSourcePopulation.status == "sealed",
+                        AccountingSourcePopulation.id.in_(
+                            {row.population_id for row in exceptions}
+                        ),
+                    ),
+                )
+                .order_by(
+                    AccountingSourcePopulation.source_system,
+                    AccountingSourcePopulation.population_key,
+                    AccountingSourcePopulation.version.desc(),
+                )
+            )
+        ).all()
+    )
     return {
         "contract": "twelvehats.accounting-intelligence-evidence.v1",
         "company_id": str(context.company.id),
-        "populations": [_population_document(row) for row in populations],
+        "investigation_owner": "Intelligence",
+        "populations": [
+            _population_document(row) for row in populations if row.status == "sealed"
+        ],
+        "historical_populations": [
+            _population_document(row) for row in populations if row.status != "sealed"
+        ],
         "exceptions": [_exception_document(row) for row in exceptions],
         "open_exception_count": len(exceptions),
         "blocking_exception_count": sum(

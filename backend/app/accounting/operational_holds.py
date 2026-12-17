@@ -13,6 +13,13 @@ from app.accounting.models import AccountingOperationalException
 _ACTIVE = ("open", "held", "recommended")
 
 
+def _is_native_uuid(value: str) -> bool:
+    try:
+        return str(UUID(value)) == value
+    except ValueError:
+        return False
+
+
 async def active_operational_hold(
     session: AsyncSession,
     *,
@@ -41,15 +48,32 @@ async def active_operational_hold(
             (AccountingOperationalException.operation_restriction == "family")
             & AccountingOperationalException.family.in_(family_scope)
         )
-    identity_scope = source_scope + native_scope
-    if identity_scope:
-        restrictions.append(
-            (AccountingOperationalException.operation_restriction == "source_identity")
-            & or_(
-                AccountingOperationalException.source_identity.in_(identity_scope),
-                AccountingOperationalException.native_identity.in_(identity_scope),
+    # Source IDs and document numbers may be reused across families. Only
+    # native primary keys can identify a linked record across family boundaries
+    # (for example a payment being applied to a held invoice).
+    if source_scope or native_scope:
+        matches = []
+        if family_scope:
+            matches.append(
+                AccountingOperationalException.family.in_(family_scope)
+                & or_(
+                    AccountingOperationalException.source_identity.in_(source_scope),
+                    AccountingOperationalException.native_identity.in_(native_scope),
+                )
             )
-        )
+        linked_ids = tuple(value for value in native_scope if _is_native_uuid(value))
+        if linked_ids:
+            matches.append(
+                AccountingOperationalException.native_identity.in_(linked_ids)
+            )
+        if matches:
+            restrictions.append(
+                (
+                    AccountingOperationalException.operation_restriction
+                    == "source_identity"
+                )
+                & or_(*matches)
+            )
     if not restrictions:
         return None
     return await session.scalar(
