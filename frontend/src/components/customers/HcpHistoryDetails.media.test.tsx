@@ -333,6 +333,24 @@ describe("RecoveredAttachment source evidence integrity", () => {
     expect(get.mock.calls.every(([url]) => url === recovered.view_url)).toBe(true);
   });
 
+  it("distinguishes a missing channel from a repeated number while keeping the job visible", () => {
+    const view = (contact: object) => <HcpHistoryDetails history={{
+      source_customer_id: "owner", source_manifest_sha256: "pin", counts: {},
+      historical_contact: { display_name: "Test", ...contact },
+      jobs: [{ source_id: "job", source_customer_id: "owner", number: "J-17", attachments: [] }],
+      appointments: [], estimates: [], invoices: [],
+    } as unknown as HcpCustomerSourceHistory} compact />;
+    const result = render(view({}));
+    expect(screen.getByText(/No phone or email appears/)).toBeVisible();
+    result.rerender(view({ mobile_number: "(000) 000-0000" }));
+    expect(screen.queryByText(/No phone or email appears/)).toBeNull();
+    expect(screen.getByText(/Confirm the repeated-digit/)).toBeVisible();
+    expect(screen.getByText("(000) 000-0000")).toBeVisible();
+    result.rerender(view({ work_number: "7275550199" }));
+    expect(screen.queryByText(/No phone or email appears|Confirm the repeated-digit/)).toBeNull();
+    expect(screen.getByText("Job J-17")).toBeVisible();
+  });
+
   it("separates withheld files from identifiable job photos and documents", () => {
     const history = {
       source_customer_id: "owner", source_manifest_sha256: "pin", counts: {},

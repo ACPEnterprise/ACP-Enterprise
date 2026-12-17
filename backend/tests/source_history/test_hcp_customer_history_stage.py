@@ -1001,3 +1001,27 @@ def test_case_index_rejects_mismatch(case_index_source, fault, tmp_path):
         pin = index.export.publish(packet, path)
     with pytest.raises(ValueError):
         index.build(old, current, path, pin)
+
+def test_contact_gap_cases_require_current_evidence_and_keep_channel_values_private(case_index_source):
+    index, *_ = case_index_source
+    export = index.export
+    queue = export.Exceptions()
+    empty = {"mobile_number": None, "home_number": " ", "work_number": None, "email": ""}
+    for i, fields in enumerate([
+        empty, {**empty, "phone": "7275550199"}, {**empty, "work_number": "7275550199"},
+        {**empty, "email": "name@example.org"}, {"email": None},
+        {**empty, "mobile_number": "(000) 000-0000", "home_number": "1111111"},
+    ]):
+        queue.observe(export.source.CURRENT, "customers", "a" * 64, {"id": f"private-{i}", **fields})
+    queue.observe(export.source.EARLIER, "customers", "b" * 64, {"id": "private-old", **empty})
+    cases = [row for row in queue.finish() if row["reason"].startswith("CUSTOMER_")]
+    assert len(cases) == 2
+    assert {row["reason"] for row in cases} <= index.REASONS
+    assert {row["reason"]: row["facts"] for row in cases} == {
+        "CUSTOMER_CHANNELS_ABSENT": {},
+        "CUSTOMER_PHONE_REPEATED_DIGIT": {"fields": ["home_number", "mobile_number"]},
+    }
+    for case in cases:
+        assert case["authority"] == "REVIEW_ONLY" and not case["blocks_ordinary_crm"]
+        assert case["evidence"][0]["acquisition_sha256"] == export.source.CURRENT
+    assert all(value not in json.dumps(cases) for value in ("private-", "(000)", "1111111", "name@example.org"))

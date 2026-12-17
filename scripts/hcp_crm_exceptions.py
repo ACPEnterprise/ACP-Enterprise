@@ -64,6 +64,25 @@ class Exceptions:
             "blocks_ordinary_crm": False,
         }
 
+    def contact_gaps(self, row, ref):
+        phones = ("mobile_number", "home_number", "work_number", "phone")
+        # An omitted column in a partial export cannot establish absence.
+        if all(key in row for key in (*phones[:3], "email")) and all(
+            row.get(key) is None or (isinstance(row[key], str) and not row[key].strip())
+            for key in (*phones, "email")
+        ):
+            self.add("CUSTOMER_CHANNELS_ABSENT", [ref])
+        repeated = []
+        for key in phones:
+            value = row.get(key)
+            if not isinstance(value, str):
+                continue
+            digits = "".join(c for c in value if c.isdecimal())
+            if len(digits) >= 7 and len(set(digits)) == 1:
+                repeated.append(key)
+        if repeated:
+            self.add("CUSTOMER_PHONE_REPEATED_DIGIT", [ref], fields=sorted(repeated))
+
     def address_gap(self, code, address, ref):
         # An incomplete service address is review evidence only. Do not infer
         # the original job site from the customer's other properties.
@@ -135,6 +154,7 @@ class Exceptions:
                 if isinstance(loc, str) and loc and loc == loc.strip():
                     self.addresses[acq, loc].setdefault(key, ref)
             if now:
+                self.contact_gaps(row, ref)
                 # Provider company_name is shared across the whole HCP account.
                 if row.get("company_id") and not any(
                     isinstance(row.get(field), str) and row[field].strip()

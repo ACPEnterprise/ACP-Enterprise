@@ -605,6 +605,24 @@ describe("CustomerDetailView", () => {
     expect(screen.getByText(/No additional Contacts are linked/)).toBeInTheDocument();
   });
 
+  it("flags a repeated phone number without masking withdrawal or implying readiness", () => {
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, primary_phone: "(000) 000-0000" },
+    } as never);
+    const view = () => <CustomerDetailView customerId={customer.id} onBack={vi.fn()} />;
+    const decision = (value: string) => vi.mocked(customerHooks.useCustomerConsents).mockReturnValue({
+      data: [], latest: [{ channel: "sms", decision: value }],
+    } as never);
+    decision("granted");
+    const result = render(view());
+    expect(screen.getByText(/Confirm the repeated-digit phone/)).toBeVisible();
+    expect(screen.queryByText("Recipient and recorded preference available")).toBeNull();
+    decision("withdrawn");
+    result.rerender(view());
+    expect(screen.getByText("Consent withdrawn")).toBeVisible();
+    expect(screen.getByText(/Primary phone ·/)).toBeVisible();
+  });
+
   it("records explicit consent and renders consent-safe history", async () => {
     const recordConsent = vi.fn();
     vi.mocked(customerHooks.useCustomerConsents).mockReturnValue({

@@ -34,6 +34,11 @@ export function normalizeCustomerSource(value: unknown): string {
   return normalized || "unknown";
 }
 
+export function repeatedPhoneDigits(value: string | null | undefined) {
+  const digits = typeof value === "string" ? value.replace(/\D/g, "") : "";
+  return digits.length >= 7 && new Set(digits).size === 1;
+}
+
 export function validCustomerPhone(value: string | null | undefined) {
   return !!value && value.length <= 30 && /^\d{7,15}$/.test(value.replace(/\D/g, ""));
 }

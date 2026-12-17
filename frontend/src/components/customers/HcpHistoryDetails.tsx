@@ -1,3 +1,4 @@
+import { repeatedPhoneDigits } from "../../types/customers";
 import { HistoricalSiteFilter, HeldLocationNotice } from "./HistoricalSiteFilter";
 import { historicalLabels, historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
 import { serviceTime } from "./serviceTime";
@@ -637,11 +638,18 @@ function HistoryContact({ contact, sourceCustomerId, cutoff }: {
   readonly cutoff?: string;
 }) {
   const company = contact?.company ?? contact?.company_name;
+  const phones = [contact.mobile_number, contact.home_number, contact.work_number, contact.phone];
   const person = [contact?.first_name, contact?.last_name].filter(Boolean).join(" ");
   return (
         <section aria-label={cutoff ? "Earlier contact details" : "Historical customer contact"} className="mt-4 rounded-lg border border-stroke bg-surface p-3">
           {cutoff && <p className="text-sm text-content-muted">Earlier contact details as of {cutoff}. For historical lookup only.</p>}
           <h5 className="font-medium">{contact.display_name}</h5>
+          {!contact.email && !phones.some(Boolean) && <p className="text-sm text-status-warning">
+            No phone or email appears in this customer snapshot.
+          </p>}
+          {phones.some(repeatedPhoneDigits) && <p className="text-sm text-status-warning">
+            Confirm the repeated-digit phone number before use.
+          </p>}
           <dl className="mt-2 grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
             {[
               ["Contact", person !== contact.display_name && person],

@@ -31,6 +31,10 @@ The command prints the output digest and counts. Compare the digest with the han
 | Earlier appointment | `relationship-appointments-manifest.json` → `artifacts[manifest_entry]` | `document.appointments[row]` |
 | Current appointment | `current-source-manifest.json` → `families.appointments.results[manifest_entry]` | `document.appointments[row]` |
 
+For `CUSTOMER_CHANNELS_ABSENT`, the current customer page explicitly contains empty mobile, home, work and email fields and no alternate phone. Check for a verified contact on the customer record. An empty field alone cannot establish whether contact is permitted.
+
+For `CUSTOMER_PHONE_REPEATED_DIGIT`, check the listed field names against the customer page. Seven or more identical digits warrant confirmation. Keep the original number and any existing notification preferences until the source owner verifies a correction. Neither case changes consent, customer identity or access to service history.
+
 For `JOB_LOCATION_ID_MISSING`, check the address snapshot on each referenced job. The case groups observations of the same job across acquisitions. A street match alone cannot establish the service location ID. The job and its files remain available in customer history, including under **No location ID in source** when the customer also has jobs with location IDs.
 
 For a failed appointment lookup, `failed_lookups[case_id].manifest_entry` points to the earlier appointment manifest. Its original response digest and any retry digest were checked against the job identity and the recorded failure. The associated job reference is separate. A missing request timestamp stays null. A failed response cannot establish that a job had no appointments.

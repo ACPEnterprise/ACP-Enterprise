@@ -11,6 +11,7 @@ import { useHasPermission } from "../../auth";
 import { useCustomerConsents, useCustomerDetail, useCustomerMutations, useCustomerTimeline } from "../../hooks/useCustomers";
 import {
   formatCustomerSource,
+  repeatedPhoneDigits,
   validCustomerEmail,
   validCustomerPhone,
   serviceLocationsForWork,
@@ -137,12 +138,14 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
     invalidPrimary && "primary phone", invalidSecondary && "secondary phone", invalidEmail && "email",
   ].filter(Boolean);
   const readiness = (channel: "sms" | "email", recipient: string | null) => {
-    if (!recipient) return "Missing recipient";
-    if (channel === "email" ? invalidEmail : invalidPrimary) return "Recipient needs correction";
     if (consents.isLoading || consents.isRefetching) return "Loading preference…";
     if (consents.isError || mutations.recordConsent.isError) return "Preference unavailable";
     if (mutations.recordConsent.isPending) return "Updating preference…";
     const latest = (consents.latest ?? consents.data ?? []).find(row => row.channel === channel);
+    if (latest?.decision === "withdrawn") return "Consent withdrawn";
+    if (!recipient) return "Missing recipient";
+    if (channel === "email" ? invalidEmail : invalidPrimary) return "Recipient needs correction";
+    if (channel === "sms" && repeatedPhoneDigits(recipient)) return "Confirm the repeated-digit phone number before use.";
     if (!latest) return "Preference not established";
     return latest.decision === "granted" ? "Recipient and recorded preference available" : "Consent withdrawn";
   };
