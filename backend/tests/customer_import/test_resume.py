@@ -1,5 +1,6 @@
 """Exercise customer admission across commits with synthetic scoped SQLite rows."""
 
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
@@ -11,6 +12,7 @@ from app.customer_import.models import (
     CustomerImportRow,
 )
 from app.customer_import.router import (
+    _match_existing,
     admit_customer_import,
     audit_service,
     get_customer_import_batch,
@@ -18,6 +20,7 @@ from app.customer_import.router import (
 )
 from app.customer_migration.models import CustomerMigrationRun, CustomerSourceIdentity
 from app.customers.models import Customer, CustomerContact, ServiceLocation
+from app.customers.repository import CustomerRepository
 from app.customers.service import CustomerService
 from app.operational_migration.models import HcpMigrationMasterRun
 from fastapi import HTTPException, Response
@@ -99,7 +102,14 @@ def admission():
             )
         db.commit()
         methods = ("scalar", "scalars", "execute", "flush", "commit", "get")
+
+        @asynccontextmanager
+        async def nested():
+            with db.begin_nested():
+                yield
+
         session = SimpleNamespace(
+            begin_nested=nested,
             add=db.add,
             **{name: AsyncMock(side_effect=getattr(db, name)) for name in methods},
         )
@@ -233,3 +243,72 @@ async def test_staging_keeps_repeated_source_rows_and_unrelated_customers(
     with pytest.raises(HTTPException) as denied:
         await get_customer_import_batch(result.batch_id, context, session, response)
     assert denied.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_new_customer_is_searchable_even_without_named_contact(
+    admission, monkeypatch
+):
+    db, batch, page, _, session = admission
+    monkeypatch.setattr(
+        CustomerRepository, "next_customer_number", AsyncMock(return_value="CUS-1")
+    )
+    monkeypatch.setattr(CustomerService, "_stage_event", Mock())
+    source = db.scalars(
+        select(CustomerImportRow).where(CustomerImportRow.row_number == 1)
+    ).one()
+    source.payload = {
+        **source.payload,
+        "email": "Office@Example.com",
+        "company_name": "Oak Services",
+    }
+    db.commit()
+    result = await page()
+    assert result.created == 1
+    db.expire_all()
+    customer = db.scalars(select(Customer)).one()
+    assert customer.business_name == "Oak Services"
+    assert customer.email == "Office@Example.com"
+    assert customer.normalized_email == "office@example.com"
+    assert customer.primary_phone == "7275550101"
+    assert customer.normalized_primary_phone == "+17275550101"
+    assert db.scalars(select(ServiceLocation.customer_id)).one() == customer.id
+    assert db.scalars(select(CustomerSourceIdentity.customer_id)).one() == customer.id
+    same = {"email": "office@example.com", "phone": "(727) 555-0101"}
+    assert await _match_existing(session, batch.company_id, same) == (
+        customer.id,
+        False,
+    )
+    assert await _match_existing(session, uuid4(), same) == (None, False)
+    customer.archived_at = customer.created_at
+    db.commit()
+    assert await _match_existing(session, batch.company_id, same) == (None, True)
+
+
+@pytest.mark.asyncio
+async def test_failed_location_rolls_back_only_its_customer(admission, monkeypatch):
+    db, batch, _, context, session = admission
+    monkeypatch.setattr(
+        CustomerRepository,
+        "next_customer_number",
+        AsyncMock(side_effect=["CUS-1", "CUS-2"]),
+    )
+    # The first location event fails after both customer and location flush.
+    monkeypatch.setattr(
+        CustomerService,
+        "_stage_event",
+        Mock(side_effect=[None, ValueError("private canary"), None, None]),
+    )
+    source = db.scalars(
+        select(CustomerImportRow).where(CustomerImportRow.row_number == 1)
+    ).one()
+    source.payload = {**source.payload, "email": "different@example.com"}
+    db.commit()
+    result = await admit_customer_import(batch.id, context, session)
+    assert (result.created, result.held, result.processed) == (1, 1, 2)
+    db.expire_all()
+    assert source.reason_code == "invalid_customer_fields"
+    customer = db.scalars(select(Customer)).one()
+    assert customer.customer_number == "CUS-2"
+    assert db.scalars(select(ServiceLocation.customer_id)).one() == customer.id
+    assert db.scalars(select(CustomerSourceIdentity.customer_id)).one() == customer.id

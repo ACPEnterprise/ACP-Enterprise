@@ -246,6 +246,13 @@ def _customer_from_payload(
     first = payload.get("first_name", "").strip()
     last = payload.get("last_name", "").strip()
     company = payload.get("company_name", "").strip()
+    if (
+        len(first) > 100
+        or len(last) > 100
+        or len(company) > 200
+        or len(payload.get("phone", "").strip()) > 30
+    ):
+        raise ValueError("invalid_customer_fields")
     display = (
         payload.get("display_name", "").strip()
         or company
@@ -323,6 +330,12 @@ async def _match_existing(
                     Customer.company_id == company_id,
                     CustomerContact.normalized_email == normalize_email(email),
                 )
+                .union(
+                    select(Customer.id).where(
+                        Customer.company_id == company_id,
+                        Customer.normalized_email == normalize_email(email),
+                    )
+                )
             )
         ).all()
         for item in ids:
@@ -338,6 +351,13 @@ async def _match_existing(
                     Customer.company_id == company_id,
                     (CustomerContact.normalized_mobile_phone == normalized)
                     | (CustomerContact.normalized_office_phone == normalized),
+                )
+                .union(
+                    select(Customer.id).where(
+                        Customer.company_id == company_id,
+                        (Customer.normalized_primary_phone == normalized)
+                        | (Customer.normalized_secondary_phone == normalized),
+                    )
                 )
             )
         ).all()
@@ -370,7 +390,15 @@ async def _match_existing(
         customer_id for customer_id, values in signals.items() if len(values) == best
     ]
     if best >= 2 and len(candidates) == 1:
-        return candidates[0], False
+        active_id = await session.scalar(
+            select(Customer.id).where(
+                Customer.company_id == company_id,
+                Customer.id == candidates[0],
+                Customer.archived_at.is_(None),
+            )
+        )
+        if active_id is not None:
+            return active_id, False
     return None, True
 
 
@@ -864,15 +892,32 @@ async def admit_customer_import(
                     run.source_count += 1
                     run.unresolved_count += 1
                     continue
-                customer = await customer_service.stage_migrated_customer(
-                    session,
-                    context=context,
-                    customer_data=customer_data,
-                    contact_data=contact_data,
-                    service_location_data=location_data,
-                    billing_address_data=None,
-                )
-                customer_id = customer.id
+                # Keep a failed contact or location from leaving a partial customer.
+                async with session.begin_nested():
+                    customer = await customer_service.stage_migrated_customer(
+                        session,
+                        context=context,
+                        customer_data=customer_data,
+                        contact_data=contact_data,
+                        service_location_data=location_data,
+                        billing_address_data=None,
+                    )
+                    # Display-name-only and commercial rows may have no contact.
+                    # Retain their own searchable values without changing matched records.
+                    customer.first_name = (
+                        row.payload.get("first_name", "").strip() or None
+                    )
+                    customer.last_name = (
+                        row.payload.get("last_name", "").strip() or None
+                    )
+                    customer.business_name = customer_data.legal_name
+                    customer.primary_phone = row.payload["phone"].strip()
+                    customer.normalized_primary_phone = normalize_phone(
+                        customer.primary_phone
+                    )
+                    customer.email = row.payload["email"].strip()
+                    customer.normalized_email = normalize_email(customer.email)
+                    customer_id = customer.id
                 created += 1
             else:
                 matched += 1
