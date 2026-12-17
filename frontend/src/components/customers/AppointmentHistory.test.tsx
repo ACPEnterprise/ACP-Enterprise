@@ -59,3 +59,22 @@ it("rejects mismatched site results and retries within the original location", a
     }), expect.anything());
   } finally { post.mockRestore(); }
 });
+
+it("keeps visits visible beside mismatched or ambiguous appointments and pages past them", async () => {
+  const post = vi.spyOn(apiClient, "post")
+    .mockResolvedValueOnce({ data: { page: 1, items: [visit, null,
+      { ...visit, id: "v2", appointment_number: "Other visit", customer_id: "other" },
+      ...["s1", "s2"].map(service_location_id => ({ ...visit, id: "v3", appointment_number: "Conflict", service_location_id })),
+    ], has_more: true } })
+    .mockResolvedValueOnce({ data: { page: 2, items: [{ ...visit, id: "v4", appointment_number: "Older" }], has_more: false } });
+  try {
+    const user = setup("s1");
+    await user.click(screen.getByText("Browse all appointment dates"));
+    expect(await screen.findByText("APT-000001")).toBeVisible();
+    expect(screen.getByText(/4 results were withheld/)).toBeVisible();
+    expect(screen.queryByText(/Other visit|Conflict/)).toBeNull();
+    await user.click(screen.getByText("More appointments across all dates"));
+    expect(await screen.findByText("Older")).toBeVisible();
+    expect(screen.queryByText(/results were withheld/)).toBeNull();
+  } finally { post.mockRestore(); }
+});

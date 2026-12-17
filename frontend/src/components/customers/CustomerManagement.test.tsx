@@ -300,6 +300,65 @@ describe("CustomerManagement", () => {
     } finally { post.mockRestore(); }
   });
 
+  it("isolates conflicting imported jobs, pages past withheld results and rejects a different branch", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const job = { id: "good", customer_id: "cust", display_name: "Ada" };
+    const base = { branch_id: "branch", source_manifest_sha256: "a".repeat(64), has_more: true };
+    const post = vi.spyOn(apiClient, "post")
+      .mockResolvedValueOnce({ data: { ...base, items: [null, job, ...["cust", "other"].map(customer_id => ({
+        ...job, id: "duplicate", customer_id, display_name: "Conflicting job",
+      }))] } })
+      .mockResolvedValueOnce({ data: { ...base, items: [null] } })
+      .mockResolvedValueOnce({ data: { ...base, branch_id: "other", items: [job] } })
+      .mockResolvedValueOnce({ data: { ...base, has_more: false, items: [{ ...job, id: "later" }] } });
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer by job or note"));
+      await user.selectOptions(screen.getByLabelText("Search records"), "imported");
+      await user.type(screen.getByLabelText("Job or note text"), "valve");
+      await user.click(screen.getByText("Find records"));
+      expect(await screen.findByText("Ada · Imported job good")).toBeVisible();
+      expect(screen.getByText(/3 results were withheld/)).toBeVisible();
+      expect(screen.queryByText(/Conflicting job/)).toBeNull();
+      await user.click(screen.getByText("More records"));
+      expect(await screen.findByText(/1 result was withheld/)).toBeVisible();
+      expect(screen.queryByText("No matching records on this page.")).toBeNull();
+      await user.click(screen.getByText("More records"));
+      await user.click(await screen.findByText("Retry service search"));
+      expect(await screen.findByText("Ada · Imported job later")).toBeVisible();
+      expect(post).toHaveBeenLastCalledWith(expect.anything(), { page: 3, term: "valve" }, expect.anything());
+    } finally { post.mockRestore(); }
+  });
+
+  it("keeps valid file matches separate from broken evidence and wrong-branch rows", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { id: "plan", branch_id: "branch", customer_id: "cust", customer_number: "CUS-2",
+      display_name: "Ada", filename: "plan.pdf", size_bytes: 123, created_at: "2026-01-01", job_id: "job" };
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async url => ({ data: {
+      branch_id: "branch", has_more: false, source_manifest_sha256: "a".repeat(64),
+      items: url.startsWith("/api/v1/migration/")
+        ? [{ ...row, filename: "old-plan.pdf" }, { ...row, id: "bad", filename: "lost.pdf", job_id: null }]
+        : [row, { ...row, id: "foreign", filename: "wrong.pdf", branch_id: "other" }],
+    } }) as never);
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.type(screen.getByLabelText("Branch file name"), "plan");
+      await user.click(screen.getByText("Find files"));
+      expect(await screen.findByText("old-plan.pdf")).toBeVisible();
+      expect(screen.getByRole("link", { name: /plan.pdf.*Ada/ })).toHaveAttribute("href", "/customers/cust#file-plan");
+      expect(screen.queryByText(/lost.pdf|wrong.pdf/)).toBeNull();
+      expect(screen.getAllByText(/1 result was withheld/)).toHaveLength(2);
+      expect(screen.getAllByText("View parent job")).toHaveLength(1);
+    } finally { get.mockRestore(); }
+  });
+
   it("filters by linked site and original job address, preserves the filter and rejects changed evidence", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     permissions.add("COMPANY_JOB_READ");

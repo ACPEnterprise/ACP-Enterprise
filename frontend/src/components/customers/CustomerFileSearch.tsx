@@ -1,3 +1,5 @@
+import { SearchWarning } from "./SearchWarning";
+import { searchRows } from "./searchRows";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -44,12 +46,15 @@ type Props = {
 const archiveUrl = "/api/v1/migration/source-history/files/search";
 const empty: FileSearchState = { customer: "", siteMode: "all", siteId: "", location: "", term: "", saved: 1, imported: 1, category: "", withoutLocation: false, unavailableOnly: false };
 
-function valid(page: Page<Match>, location: string, customer: string) {
-  return (page?.customer_query ?? "") === customer && Array.isArray(page?.items) && page.items.length <= 20 && typeof page.has_more === "boolean"
-    && page.items.every(item => item && (!location || (Array.isArray(item.matching_locations)
+function valid(page: Page<Match>, customer: string) {
+  return (page?.customer_query ?? "") === customer && Array.isArray(page?.items) && page.items.length <= 20 && typeof page.has_more === "boolean";
+}
+
+function validFileMatch(item: Match, location: string) {
+  return (!location || (Array.isArray(item.matching_locations)
       && item.matching_locations.length > 0 && item.matching_locations.every(label => typeof label === "string" && label.trim())))
       && [item.id, item.customer_id, item.display_name, item.filename]
-      .every(value => typeof value === "string" && value.trim()));
+      .every(value => typeof value === "string" && value.trim());
 }
 
 function SavedResults({ items, location, rosterKey, refresh, term }: {
@@ -184,7 +189,8 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
           category: category || undefined, without_location: withoutLocation || undefined,
         }, signal,
       });
-      if (!valid(data, location, customer) || data.items.some(row => row.branch_id !== branch
+      if (!valid(data, customer)) throw new Error("Invalid branch file list");
+      const checked = searchRows(data.items, row => validFileMatch(row, location) && !(row.branch_id !== branch
         || (row.matching_job_id !== undefined && (!canReadJobs || !/^JOB-[0-9]{6,}$/i.test(term)
           || typeof row.matching_job_id !== "string" || !/^[a-zA-Z0-9_-]+$/.test(row.matching_job_id)))
         || !/^[a-zA-Z0-9_-]+$/.test(row.id) || !/^[a-zA-Z0-9_-]+$/.test(row.customer_id)
@@ -193,10 +199,9 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
         || (withoutLocation && row.has_location !== false)
         || (category === "documents" && row.media_type !== "application/pdf")
         || (category === "photos" && !["image/png", "image/jpeg", "image/webp"].includes(row.media_type ?? ""))
-        || typeof row.customer_number !== "string" || !Number.isSafeInteger(row.size_bytes))) {
-        throw new Error("Invalid branch file list");
-      }
-      return data;
+        || typeof row.customer_number !== "string" || !Number.isSafeInteger(row.size_bytes) || row.size_bytes <= 0
+        || typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at))));
+      return { ...checked, has_more: data.has_more };
     },
   });
   const archive = useQuery({
@@ -207,9 +212,10 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
       const { data } = await apiClient.get<Archive>(archiveUrl, {
         params: { ...(unavailableOnly && { unavailable_only: true }), ...siteParams({ siteMode, siteId }), customer_query: customer || undefined, filename: term || undefined, location: location || undefined, category: category || undefined, page: imported }, signal,
       });
-      if (!valid(data, location, customer) || data.branch_id !== branch || !/^[a-f0-9]{64}$/.test(data.source_manifest_sha256)
+      if (!valid(data, customer) || data.branch_id !== branch || !validMediaDigest(data.source_manifest_sha256)
         || (data.unavailable_only ?? false) !== unavailableOnly
-        || data.items.some(row => (row.unavailable ?? false) !== unavailableOnly
+      ) throw new Error("Invalid imported file list");
+      const checked = searchRows(data.items, row => validFileMatch(row, location) && !((row.unavailable ?? false) !== unavailableOnly
           || (unavailableOnly && (row.verification_key !== undefined || row.sha256 !== undefined || row.attachment !== undefined))
           || (location && row.matching_locations?.length !== 1)
           || (category && row.category !== category)
@@ -219,10 +225,8 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
           || (siteMode === "exact" && row.source_location_id !== siteId)
           || (siteMode === "missing" && row.source_location_id !== null)
           || (row.job_number != null && typeof row.job_number !== "string")
-          || typeof row.job_id !== "string" || !row.job_id.trim())) {
-        throw new Error("Invalid imported file list");
-      }
-      return data;
+          || typeof row.job_id !== "string" || !row.job_id.trim()));
+      return { ...checked, has_more: data.has_more, source_manifest_sha256: data.source_manifest_sha256 };
     },
   });
   if (!canRead || !branch) return null;
@@ -279,7 +283,8 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
         <Alert variant="warning" title="Saved file search unavailable">
           <Button type="button" onClick={() => void native.refetch()}>Retry saved file search</Button>
         </Alert> : <>
-        {!native.data.items.length && <p>No matching saved files on this page.</p>}
+        <SearchWarning count={native.data.withheld} empty={!native.data.items.length} label="Saved file search" retry={() => void native.refetch()} />
+        {!native.data.withheld && !native.data.items.length && <p>No matching saved files on this page.</p>}
         <SavedResults term={term} items={native.data.items} rosterKey={rosterKey} location={location} refresh={() => void native.refetch()} />
         <Paging page={saved} label="saved files" more={native.data.has_more} change={next => change({ ...state, saved: next })} />
       </>}
@@ -291,7 +296,8 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
           <Alert variant="warning" title="Imported file search unavailable">
             <Button type="button" onClick={() => void archive.refetch()}>Retry imported file search</Button>
           </Alert> : <>
-          {!archive.data.items.length && <p>No matching imported declarations on this page.</p>}
+          <SearchWarning count={archive.data.withheld} empty={!archive.data.items.length} label="Imported file search" retry={() => void archive.refetch()} />
+          {!archive.data.withheld && !archive.data.items.length && <p>No matching imported declarations on this page.</p>}
           <ul>{archive.data.items.map(match => <ImportedFile refresh={() => void archive.refetch()} customer={customer} key={JSON.stringify([customer, term, location, category, siteMode, siteId, match, archive.data.source_manifest_sha256])}
             site={state} location={location} match={match} rosterKey={rosterKey} category={category} pin={archive.data.source_manifest_sha256} branch={branch} term={term} scope={scope} />)}</ul>
           <Paging page={imported} label="imported files" more={archive.data.has_more} change={next => change({ ...state, imported: next })} />

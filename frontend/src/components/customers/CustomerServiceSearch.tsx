@@ -1,3 +1,5 @@
+import { SearchWarning } from "./SearchWarning";
+import { searchRows } from "./searchRows";
 import { appointmentKeys } from "../../hooks/useScheduling";
 import { AppointmentMatch } from "./AppointmentHistory";
 import { searchAppointments, type Visit } from "./appointmentSearch";
@@ -96,34 +98,37 @@ async function search(state: ServiceSearchState, branch: string | undefined, sig
   const { source } = state;
   const body = criteria(state);
   let results: Results;
+  let withheld = 0;
   if (source === "appointments") {
     const data = await searchAppointments({ ...body, branch_id: branch }, signal);
+    withheld = data.withheld;
     results = { items: data.items.map(visit => ({ ...visit, visit })), has_more: data.has_more };
   } else if (source === "jobs") {
     results = (await apiClient.post<Results>("/api/v1/customers/jobs/search", { ...body, branch_id: branch }, { signal })).data;
-    if (results.branch_id !== branch || results.items.some(row => !nativeId(row.site)
-      || !nonempty(row.job_number) || typeof row.address !== "string")) {
-      throw new Error("Unexpected job page");
-    }
+    if (results.branch_id !== branch) throw new Error("Unexpected job branch");
   } else {
     const url = source === "archiveNotes" ? importedNotesUrl : source === "notes" ? "/api/v1/customers/notes/search" : "/api/v1/migration/source-history/service/search";
     results = (await apiClient.post<Results>(url, body, { signal, timeout: 90000 })).data;
-    if (source !== "notes" && (results.branch_id !== branch || !/^[a-f0-9]{64}$/.test(results.source_manifest_sha256 ?? ""))) {
+    if (source !== "notes" && (results.branch_id !== branch || typeof results.source_manifest_sha256 !== "string"
+      || !/^[a-f0-9]{64}$/.test(results.source_manifest_sha256))) {
       throw new Error("Unexpected source");
     }
   }
   const validId = source === "imported" || source === "archiveNotes" ? nonempty : nativeId;
   if (!Array.isArray(results.items) || results.items.length > 20 || typeof results.has_more !== "boolean"
-    || results.items.some(row => !validId(row.id) || !validId(row.customer_id) || !nonempty(row.display_name)
+  ) throw new Error("Unexpected service results");
+  const checked = searchRows(results.items, row => !(
+      !validId(row.id) || !validId(row.customer_id) || !nonempty(row.display_name)
+      || (source === "jobs" && (!nativeId(row.site) || !nonempty(row.job_number) || typeof row.address !== "string"))
       || (state.location && (source === "notes" && row.kind !== "location"
         || !nonempty(source === "imported" ? row.service_address : row.address)))
       || (source === "archiveNotes" && (row.customer_id !== row.id || row.content !== undefined))
-      || (source === "notes" && ((row.kind !== undefined && !Object.hasOwn(noteLabels, row.kind))
-        || !nonempty(row.customer_number) || !Number.isFinite(Date.parse(row.created_at ?? ""))))
-      || (source === "imported" && row.job_number != null && !nonempty(row.job_number)))) {
-    throw new Error("Unexpected service results");
-  }
-  return results;
+      || (source === "notes" && ((row.kind !== undefined && (typeof row.kind !== "string" || !Object.hasOwn(noteLabels, row.kind)))
+        || (row.kind === "location" && row.address != null && typeof row.address !== "string")
+        || !nonempty(row.customer_number) || typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at))))
+      || (source === "imported" && row.job_number != null && !nonempty(row.job_number))),
+    row => source === "notes" ? JSON.stringify([row.kind ?? "note", row.id]) : row.id);
+  return { ...results, items: checked.items, withheld: checked.withheld + withheld };
 }
 
 export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props) {
@@ -207,9 +212,11 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
           : results.isError || !results.data ? <Alert variant="warning" title="Service search unavailable"
             action={<Button onClick={() => void results.refetch()}>Retry service search</Button>}>Other searches remain available.</Alert>
           : <>
-            {!results.data.items.length && <p>No matching records on this page.</p>}
+            <SearchWarning count={results.data.withheld} label="Service search" empty={!results.data.items.length}
+              retry={() => void results.refetch()} />
+            {!results.data.withheld && !results.data.items.length && <p>No matching records on this page.</p>}
             <ul>{results.data.items.map(row => {
-              const site = customerLocationPath(row.customer_id, row.site ?? "");
+              const site = source === "jobs" ? customerLocationPath(row.customer_id, row.site!) : "";
               return <li key={JSON.stringify([row.kind, row.id])} className="space-y-2 break-words border-t border-stroke py-3">
                 {source === "appointments" && row.visit ? <AppointmentMatch directory visit={row.visit} roster={{ rosterKey }} />
                   : source === "notes" ? <Link className="underline" state={{ rosterKey }} to={notePath(row)}>

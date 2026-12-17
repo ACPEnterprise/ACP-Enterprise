@@ -1,3 +1,4 @@
+import { SearchWarning } from "./SearchWarning";
 import { appointmentKeys } from "../../hooks/useScheduling";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -86,9 +87,12 @@ function AppointmentList({ customerId, locationId, filters, setFilters, roster }
     {result.isFetching ? <Spinner label="Searching appointments" />
       : result.isError || !result.data ? <Alert variant="warning" title="Appointment search unavailable"
         action={<Button onClick={() => void result.refetch()}>Retry appointment search</Button>}>Try again or use the date controls below.</Alert>
-      : result.data.items.length ? <ul>{result.data.items.map(visit => <li className="border-t border-stroke py-2" key={visit.id}>
+      : <>
+        <SearchWarning count={result.data.withheld} empty={!result.data.items.length} label="Appointment search" retry={() => void result.refetch()} />
+        {result.data.items.length ? <ul>{result.data.items.map(visit => <li className="border-t border-stroke py-2" key={visit.id}>
         <AppointmentMatch visit={visit} roster={roster} fromCustomer={!locationId} />
-      </li>)}</ul> : <p>No matching appointments on this page.</p>}
+      </li>)}</ul> : !result.data.withheld && <p>No matching appointments on this page.</p>}
+      </>}
     {filters.page > 1 && <Button onClick={() => setFilters({ ...filters, page: filters.page - 1 })}>Previous appointments across all dates</Button>}
     {!result.isError && result.data?.has_more && <Button onClick={() => setFilters({ ...filters, page: filters.page + 1 })}>More appointments across all dates</Button>}
   </section>;

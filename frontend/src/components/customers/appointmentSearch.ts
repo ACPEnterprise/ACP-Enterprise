@@ -1,3 +1,4 @@
+import { searchRows } from "./searchRows";
 import { apiClient } from "../../api/client";
 
 export const statuses = ["draft", "scheduled", "confirmed", "completed", "cancelled", "no_show"];
@@ -19,7 +20,10 @@ const date = (value: unknown) => value === null || (typeof value === "string" &&
 export async function searchAppointments(query: Search, signal: AbortSignal) {
   const { data } = await apiClient.post<Page>("/api/v1/customers/appointments/search", query, { signal });
   if (data.page !== query.page || !Array.isArray(data.items) || data.items.length > 20
-    || typeof data.has_more !== "boolean" || data.items.some(row =>
+    || typeof data.has_more !== "boolean") {
+    throw new Error("Unexpected appointment results");
+  }
+  const checked = searchRows(data.items, row => !(
       !id(row.id) || !id(row.branch_id) || !id(row.customer_id)
       || (row.service_location_id !== null && !id(row.service_location_id))
       || (query.customer_id && row.customer_id !== query.customer_id)
@@ -30,8 +34,6 @@ export async function searchAppointments(query: Search, signal: AbortSignal) {
       || !date(row.arrival_window_start_at) || !date(row.arrival_window_end_at)
       || !statuses.includes(row.status)
       || (query.status === "unscheduled" ? row.arrival_window_start_at && row.arrival_window_end_at
-        : query.status && query.status !== row.status))) {
-    throw new Error("Unexpected appointment results");
-  }
-  return data;
+        : query.status && query.status !== row.status)));
+  return { ...checked, page: data.page, has_more: data.has_more };
 }
