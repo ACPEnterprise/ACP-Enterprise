@@ -363,3 +363,44 @@ def test_empty_population_cannot_prove_a_migration() -> None:
     assert "source_population_empty" in receipt["issues"]
     assert receipt["disposition_complete"] is False
     assert receipt["zero_unexplained_variance"] is False
+
+
+def test_required_families_cover_supported_evidence() -> None:
+    from app.qbo_source.dimension_master_admission_models import FAMILIES
+    from app.qbo_source.transaction_family_readiness import SUPPORTED_EVIDENCE_FAMILIES
+
+    assert set(FAMILIES) | SUPPORTED_EVIDENCE_FAMILIES <= set(REQUIRED_FAMILY_IDS)
+
+
+def test_readback_rejects_ambiguous_or_redirected_evidence(tmp_path: Path) -> None:
+    from scripts.verify_qbo_native_migration import verify_file
+
+    source = tmp_path / "input.json"
+    output = tmp_path / "output"
+    output.mkdir(mode=0o700)
+    source.write_bytes(b'{"scope":{"currency":"CAD","currency":"USD"}}')
+    source.chmod(0o600)
+
+    def verify(path=source, destination=output):
+        return verify_file(
+            input_path=path,
+            expected_input_sha256=hashlib.sha256(source.read_bytes()).hexdigest(),
+            output_dir=destination,
+        )
+
+    with pytest.raises(ValueError, match="duplicate verification field"):
+        verify()
+    source.write_text(json.dumps(_input()))
+    link = tmp_path / "link"
+    link.symlink_to(source)
+    with pytest.raises(ValueError, match="regular file"):
+        verify(path=link)
+    redirected = tmp_path / "redirected"
+    redirected.symlink_to(output)
+    with pytest.raises(ValueError, match="real directory"):
+        verify(destination=redirected)
+    assert not list(output.iterdir())
+    verify()
+    (output / "native-migration-verification-receipt.json").chmod(0o644)
+    with pytest.raises(ValueError, match="receipt conflicts"):
+        verify()

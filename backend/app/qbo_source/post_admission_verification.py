@@ -53,6 +53,15 @@ REQUIRED_FAMILY_IDS = (
     "sales_receipt",
     "credit_card_payment",
     "tax_payment",
+    "item",
+    "class",
+    "department",
+    "term",
+    "payment_method",
+    "tax_agency",
+    "employee",
+    "purchase_order",
+    "time_activity",
 )
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")

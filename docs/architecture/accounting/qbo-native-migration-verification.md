@@ -34,3 +34,10 @@ with no records still needs a zero-count disposition. The entire source
 population cannot be empty. The reviewer must use a distinct session and
 attest at or after capture with a timezone-aware timestamp. Any unresolved
 verification issue prevents a zero-unexplained-variance assertion.
+
+Disposition coverage also includes the master, dimension and commitment
+families listed in dimension_master_admission_models.FAMILIES. Their
+dispositions document source coverage without authorizing any journal.
+Use regular owner-only input and receipt files. Duplicate JSON fields,
+symlinked input files or output directories, and public receipt replays
+are rejected.
