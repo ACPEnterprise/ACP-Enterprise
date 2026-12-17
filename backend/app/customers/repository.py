@@ -514,7 +514,7 @@ class CustomerRepository:
     @staticmethod
     async def clear_preferred_contacts(
         session: AsyncSession, *, customer_id: UUID, exclude_id: UUID | None = None
-    ) -> None:
+    ) -> list[UUID]:
         records = list(
             (
                 await session.scalars(
@@ -535,6 +535,7 @@ class CustomerRepository:
         if demoted:
             # Release the partial unique index before the ORM orders updates by ID.
             await session.flush()
+        return [record.id for record in demoted]
 
     @staticmethod
     async def get_location(
@@ -565,7 +566,7 @@ class CustomerRepository:
         *,
         customer_id: UUID,
         exclude_id: UUID | None = None,
-    ) -> None:
+    ) -> list[UUID]:
         records = list(
             (
                 await session.scalars(
@@ -580,9 +581,10 @@ class CustomerRepository:
                 )
             ).all()
         )
-        for record in records:
-            if record.id != exclude_id:
-                record.is_primary = False
+        demoted = [record for record in records if record.id != exclude_id]
+        for record in demoted:
+            record.is_primary = False
+        return [record.id for record in demoted]
 
     @staticmethod
     async def list_locations(

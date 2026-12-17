@@ -442,6 +442,16 @@ describe("customer ownership", () => {
     await expect(getCustomer("customer-1")).rejects.toThrow(/ownership mismatch/);
   });
 
+  it("sends exact location activity scope on each page and rejects another location", async () => {
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: { items: [{
+      customer_id: "customer-1", entity: { type: "service_location", id: "site-2" },
+    }] } } as never);
+    await expect(getCustomerTimeline("customer-1", 2, 25, "site:site-1")).rejects.toThrow(/ownership mismatch/);
+    expect(get).toHaveBeenCalledWith("/api/v1/customers/customer-1/timeline", expect.objectContaining({
+      params: { page: 2, page_size: 25, entity_type: "service_location", location_id: "site-1" },
+    }));
+  });
+
   it("rejects mismatched identity, timeline, consent and preferred contact", async () => {
     const other = { customer_id: "other" };
     vi.spyOn(apiClient, "get")

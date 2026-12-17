@@ -415,7 +415,7 @@ async def test_child_retry_cannot_reapply_old_preference(
     monkeypatch.setattr(
         customer_service,
         "_stage_event",
-        lambda *args, **kw: events.append(kw["entity_id"]),
+        lambda *args, **kw: events.append((kw["event_type"].value, str(kw["entity_id"]), kw["payload"])),
     )
     app = FastAPI()
     app.include_router(router)
@@ -455,6 +455,14 @@ async def test_child_retry_cannot_reapply_old_preference(
             path, json=later, headers={"Idempotency-Key": str(uuid4())}
         )
         assert second.status_code == 201 and second.json()[flag]
+        entity = "contact" if contacts else "service_location"
+        assert [(name, key) for name, key, _ in events] == [
+            (f"{entity}.created", first.json()["id"]),
+            (f"{entity}.updated", first.json()["id"]),
+            (f"{entity}.created", second.json()["id"]),
+        ]
+        assert events[1][2] == {"customer_id": str(parent.customer.id), "changed_fields": [flag], flag: False}
+        before_retry = list(events)
         replay = await client.post(path, json=original, headers=headers)
         assert replay.headers["Idempotency-Status"] == "replayed"
         assert replay.json()["id"] == first.json()["id"]
@@ -465,5 +473,5 @@ async def test_child_retry_cannot_reapply_old_preference(
             f"/api/v1/customers/{uuid4()}/{kind}", json=original, headers=headers
         )
         assert other.status_code == 409
-        assert [str(key) for key in events] == [first.json()["id"], second.json()["id"]]
+        assert events == before_retry
         assert db.query(MutationReceipt).count() == 2

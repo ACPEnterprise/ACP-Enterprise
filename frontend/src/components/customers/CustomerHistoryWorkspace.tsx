@@ -1,8 +1,8 @@
 import { useCustomerRosterState } from "../../hooks/useCustomerRosterState";
-import { hasRecoveredMedia } from "./recoveredMedia";
+import { hasRecoveredMedia, pendingMediaUrl } from "./recoveredMedia";
 import { Link, useLocation } from "react-router";
 
-import type { CustomerProperty } from "../../types/customers";
+import { serviceLocationLabel, type CustomerProperty } from "../../types/customers";
 import type { EstimateSummary } from "../../types/estimates";
 import type { InvoiceWorkspaceItem, CustomerEvidenceClassification } from "../../types/invoices";
 import type { JobListItem } from "../../types/jobs";
@@ -31,6 +31,8 @@ interface CustomerHistoryWorkspaceProps {
   readonly appointmentWindow?: string;
   readonly loadingDomains?: readonly string[];
   readonly unavailableDomains: readonly string[];
+  readonly timelineFilter?: string;
+  readonly onTimelineFilter?: (filter: string) => void;
   readonly timelineEntries?: readonly CustomerTimelineEntry[];
   readonly timelinePage?: number;
   readonly timelineTotalCount?: number;
@@ -67,9 +69,11 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
   const references = source?.jobs
     .filter(job => job?.source_customer_id && job.source_customer_id === source.source_customer_id)
     .flatMap(job => job.attachments ?? []) ?? [];
-  const available = references.filter(file => file && hasRecoveredMedia(file)).length;
+  const available = references.filter(file => file && (hasRecoveredMedia(file) || pendingMediaUrl(file))).length;
   const allJobs = [...props.currentJobs, ...props.historicalJobs];
-  const history = buildCustomerHistoryItems(props);
+  const activityFilter = props.timelineFilter ?? "";
+  const history = buildCustomerHistoryItems(props).filter(item => !activityFilter || item.kind === "activity");
+  const ownedSites = props.locations.filter(item => item.customer_id === props.customerId);
   const latestJob = [...allJobs].sort((left, right) => historyTime(right.updated_at) - historyTime(left.updated_at))[0];
   const sourceEvidence = props.evidence.filter((item) => item.source_system !== "acp_native");
   const unavailable = new Set(props.unavailableDomains);
@@ -114,7 +118,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
           "Imported photos & attachments",
           !available ? "UNAVAILABLE" : available < references.length ? "PARTIAL" : "SOURCE_BACKED",
           references.length
-            ? `${available} of ${references.length} imported files have download evidence. Files are verified when opened.`
+            ? `${available} of ${references.length} imported files can be checked. Files are verified when opened.`
             : "Imported photos and attachments are unavailable for this selection.",
         )}
       </div>
@@ -147,7 +151,24 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
 
     <section aria-label="Activity timeline" className="rounded-xl border border-stroke p-4">
       <h4 className="font-semibold">Activity timeline</h4>
-      <p className="mt-1 text-xs text-content-muted">Showing the selected pages of related work and customer activity, newest first. Activity paging changes customer events only.</p>
+      {props.onTimelineFilter && <label className="my-2 block text-sm font-medium">
+        Activity type
+        <select aria-label="Activity type" value={activityFilter} onChange={event => props.onTimelineFilter?.(event.target.value)}
+          className="mt-1 block min-h-11 w-full max-w-full rounded border border-stroke bg-surface p-2">
+          <option value="">All activity</option>
+          <option value="customer">Customer record changes</option>
+          <option value="contact">Contact changes</option>
+          <option value="customer_note">Internal notes</option>
+          <option value="service_location">All service location changes</option>
+          {ownedSites.map(site => <option key={site.id} value={"site:" + site.id}>
+            {serviceLocationLabel(site)}{site.active === false || site.archived_at ? " (inactive)" : ""}
+          </option>)}
+        </select>
+      </label>}
+      {activityFilter ? <p role="status" className="text-sm text-content-muted">
+        {props.timelineUnavailable ? "Filtered activity unavailable." : props.timelineLoading ? "Finding activity…" :
+          `${props.timelineTotalCount ?? history.length} matching customer events. Select All activity to include related work.`}
+      </p> : <p className="mt-1 text-xs text-content-muted">Showing the selected pages of related work and customer activity, newest first. Activity paging changes customer events only.</p>}
       <ol className="mt-3 space-y-2">
         {history.map((item) => <li className="rounded-lg bg-surface-subtle p-3 text-sm" id={item.kind === "activity" ? item.href.slice(1) : undefined} key={item.id}><div className="flex flex-wrap items-start justify-between gap-2">{item.target
           ? <Link className="font-medium text-action-primary underline" state={route.state}
@@ -156,7 +177,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
           : <Link className="font-medium text-action-primary" state={rosterState} to={item.href}>{item.title}</Link>}{Number.isFinite(historyTime(item.occurredAt))
           ? <time className="text-xs text-content-muted" dateTime={item.occurredAt}>{new Date(item.occurredAt).toLocaleString()}</time>
           : <span className="text-xs text-content-muted">Date unavailable</span>}</div><p className="mt-1 text-content-muted">{item.detail}</p></li>)}
-        {history.length === 0 && !props.timelineLoading && !loading.size && !props.timelineUnavailable && (
+        {history.length === 0 && !activityFilter && !props.timelineLoading && !loading.size && !props.timelineUnavailable && (
           <li className="text-sm text-content-muted">
             {unavailable.size ? "Some activity could not be loaded." : "No activity on the selected pages."}
           </li>

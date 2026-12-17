@@ -59,3 +59,180 @@ async def test_deactivation_clears_primary_and_protects_archived(monkeypatch):
     with pytest.raises(CustomerChildNotFoundError):
         await update(False)
     assert location.active
+
+
+def test_timeline_scope_and_location_before_paging():
+    import json
+
+    from app.customers.timeline import _event_filter
+    from app.events.models import BusinessEvent
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.dialects import postgresql
+
+    company, first, second, owner, other, site = (uuid4() for _ in range(6))
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=company), active_branch=SimpleNamespace(id=first),
+        authorized_branch_ids={first, second},
+    )
+    with create_engine("sqlite://").begin() as db:
+        db.exec_driver_sql(
+            "CREATE TABLE business_events (company_id,branch_id,entity_type,entity_id,payload,event_type)"
+        )
+
+        def record(label, kind, entity, customer=owner, branch=first, tenant=company):
+            db.exec_driver_sql("INSERT INTO business_events VALUES (?,?,?,?,?,?)", (
+                tenant.hex, branch.hex if branch else None, kind, entity.hex,
+                json.dumps({"customer_id": str(customer)}), label,
+            ))
+
+        record("1", "customer", other)
+        record("2", "service_location", site, branch=uuid4())
+        record("3", "contact", uuid4(), branch=None)
+        record("4", "service_location", uuid4())
+        record("5", "service_location", site)
+        record("6", "service_location", site, branch=second)
+        record("7", "service_location", site, tenant=uuid4())
+        record("8", "customer", owner, customer=other)
+        record("9", "service_location", site)
+
+        def read(kind=None, location=None, offset=0, limit=20):
+            statement = select(BusinessEvent.event_type).where(
+                _event_filter(context, owner, kind, location)
+            ).order_by(BusinessEvent.event_type).offset(offset).limit(limit)
+            assert "->>" in str(statement.compile(dialect=postgresql.dialect()))
+            return list(db.scalars(statement))
+
+        assert read() == ["3", "4", "5", "8", "9"]
+        assert read("contact") == ["3"]
+        assert read("service_location", site, 1, 1) == ["9"]
+        context.active_branch = None
+        assert read("service_location", site) == ["5", "6", "9"]
+        context.authorized_branch_ids = set()
+        assert read() == ["3"]
+
+
+def test_timeline_isolates_malformed_change_metadata():
+    from datetime import datetime, timezone
+
+    from app.customers.timeline import customer_timeline_service as service
+
+    owner = uuid4()
+    event = SimpleNamespace(
+        id=uuid4(), company_id=uuid4(), branch_id=None, correlation_id=uuid4(),
+        occurred_at=datetime.now(timezone.utc), entity_type="customer", entity_id=owner,
+        event_type="customer.updated",
+        payload={"customer_id": str(uuid4()), "status": [{"private": "value"}],
+                 "changed_fields": ["email", "email", {"private": "value"}, "display_name", "secret"]},
+    )
+    row = service._entry(event, None, customer_id=owner)
+    assert row.metadata == {"changed_fields": ["display_name", "email"]}
+    event.payload = None
+    assert service._entry(event, None, customer_id=owner).metadata == {}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["contact", "service_location"])
+async def test_switch_records_both_sides_without_repeating_events(monkeypatch, kind):
+    from app.customers.schemas import ContactCreate, ContactUpdate
+    from app.customers.timeline import customer_timeline_service
+    from app.events.models import BusinessEvent
+
+    customer_id = uuid4()
+    old = SimpleNamespace(id=uuid4(), is_preferred=True, is_primary=True)
+    owner = SimpleNamespace(id=customer_id, primary_contact_id=old.id)
+    context = SimpleNamespace(company=SimpleNamespace(id=uuid4()), active_branch=None, user=SimpleNamespace(id=uuid4()))
+    service = CustomerService()
+    events = []
+    session = SimpleNamespace(
+        begin=nullcontext, add=events.append, flush=AsyncMock(),
+        scalars=AsyncMock(return_value=SimpleNamespace(all=lambda: [old])),
+    )
+    monkeypatch.setattr(service, "_customer_for_update", AsyncMock(return_value=owner))
+    if kind == "contact":
+        selected = SimpleNamespace(id=uuid4(), archived_at=None, **ContactCreate(
+            first_name="New", last_name="Contact",
+        ).model_dump())
+        monkeypatch.setattr(CustomerRepository, "get_contact", AsyncMock(return_value=selected))
+        change = service.update_contact
+        params = {"contact_id": selected.id, "data": ContactUpdate(is_preferred=True)}
+        field = "is_preferred"
+    else:
+        selected = SimpleNamespace(id=uuid4(), archived_at=None, **ServiceLocationCreate(
+            address="10 Main", city="Tampa", state="FL", postal_code="33602",
+        ).model_dump())
+        monkeypatch.setattr(CustomerRepository, "get_location", AsyncMock(return_value=selected))
+        change = service.update_location
+        params = {"location_id": selected.id, "data": ServiceLocationUpdate(is_primary=True)}
+        field = "is_primary"
+
+    await change(session, context=context, customer_id=customer_id, **params)
+    assert not getattr(old, field) and getattr(selected, field)
+    session.scalars.return_value = SimpleNamespace(all=lambda: [selected])
+    await change(session, context=context, customer_id=customer_id, **params)
+    records = [e for e in events if isinstance(e, BusinessEvent)]
+    assert [e.entity_id for e in records] == [old.id, selected.id]
+    assert [e.payload[field] for e in records] == [False, True]
+    for event in records:
+        assert event.entity_type == kind and event.payload["customer_id"] == str(customer_id)
+        assert event.payload["changed_fields"] == [field]
+    assert "no longer" in customer_timeline_service._summary(records[0])
+    assert "set as" in customer_timeline_service._summary(records[1])
+
+
+@pytest.mark.asyncio
+async def test_location_timeline_http_pages(monkeypatch):
+    import json
+
+    from app.customers.router import router
+    from app.database.session import get_database_session
+    from app.events.models import BusinessEvent
+    from app.platform.permissions.dependencies import get_authorization_context
+    from app.platform.users.models import User
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    owner, site, branch, company = (uuid4() for _ in range(4))
+    principal = SimpleNamespace(
+        company=SimpleNamespace(id=company), active_branch=SimpleNamespace(id=branch),
+        authorized_branch_ids={branch}, has_permission=lambda _: True, user=SimpleNamespace(id=uuid4()),
+    )
+    app = FastAPI()
+    app.include_router(router)
+    monkeypatch.setattr(CustomerRepository, "get_including_archived", AsyncMock(return_value=object()))
+    with create_engine("sqlite://").begin() as conn, Session(conn) as session:
+        for table in (BusinessEvent.__table__, User.__table__):
+            columns = ",".join(f'"{column.name}" TEXT' for column in table.columns)
+            conn.exec_driver_sql(f'CREATE TABLE "{table.name}" ({columns})')
+        for index in range(5):
+            conn.exec_driver_sql(
+                "INSERT INTO business_events (id,company_id,branch_id,event_type,entity_type,entity_id,"
+                "payload,occurred_at,correlation_id) VALUES (?,?,?,?,?,?,?,?,?)",
+                (uuid4().hex, company.hex, branch.hex if index != 4 else uuid4().hex,
+                 "service_location.updated", "service_location", site.hex if index != 3 else uuid4().hex,
+                 json.dumps({"customer_id": str(owner), "changed_fields": ["address_line_2"]}),
+                 f"2026-12-0{index + 1}T12:00:00+00:00", uuid4().hex),
+            )
+
+        async def db():
+            return SimpleNamespace(scalar=AsyncMock(side_effect=session.scalar), execute=AsyncMock(side_effect=session.execute))
+
+        async def auth():
+            return principal
+
+        app.dependency_overrides[get_database_session] = db
+        app.dependency_overrides[get_authorization_context] = auth
+        url = f"/api/v1/customers/{owner}/timeline"
+        params = {"page": 2, "page_size": 2, "entity_type": "service_location", "location_id": str(site)}
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://offline") as client:
+            response = await client.get(url, params=params)
+            assert response.status_code == 200, response.text
+            result = response.json()
+            assert result["total_count"] == 3 and result["total_pages"] == 2
+            (entry,) = result["items"]
+            assert entry["entity"]["id"] == str(site) and entry["timestamp"].startswith("2026-12-01")
+            assert entry["metadata"]["changed_fields"] == ["address_line_2"]
+            assert (await client.get(url, params={**params, "entity_type": "contact"})).status_code == 422
+            principal.has_permission = lambda _: False
+            assert (await client.get(url, params=params)).status_code == 403

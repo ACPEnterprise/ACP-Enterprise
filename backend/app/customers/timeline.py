@@ -1,13 +1,17 @@
 from dataclasses import dataclass
+from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.errors import CustomerNotFoundError
 from app.customers.repository import CustomerRepository
 from app.customers.schemas import (
+    ContactUpdate,
     CustomerTimelineEntry,
+    CustomerUpdateRequest,
+    ServiceLocationUpdate,
     TimelineActor,
     TimelineEntity,
 )
@@ -15,20 +19,48 @@ from app.events.models import BusinessEvent
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.users.models import User
 
+TimelineKind = Literal["customer", "contact", "service_location", "customer_note"]
+CHANGE_FIELDS = frozenset(
+    field for schema in (CustomerUpdateRequest, ContactUpdate, ServiceLocationUpdate)
+    for field in schema.model_fields
+)
+
 SAFE_METADATA_FIELDS = frozenset(
     {
-        "changed_fields",
         "channel",
         "customer_id",
         "customer_number",
         "customer_type",
         "decision",
         "is_preferred",
+        "is_primary",
         "previous_status",
         "status",
         "source",
     }
 )
+
+
+def _event_filter(context, customer_id, entity_type, location_id):
+    # The customer entity owns its events. An inconsistent payload must never
+    # attach that same event to a second customer.
+    branches = context.authorized_branch_ids
+    if context.active_branch is not None:
+        branches = branches.intersection({context.active_branch.id})
+    clauses = [
+        BusinessEvent.company_id == context.company.id,
+        or_(BusinessEvent.branch_id.is_(None), BusinessEvent.branch_id.in_(branches)),
+        or_(
+            (BusinessEvent.entity_type == "customer") & (BusinessEvent.entity_id == customer_id),
+            (BusinessEvent.entity_type != "customer")
+            & (BusinessEvent.payload["customer_id"].astext == str(customer_id)),
+        ),
+    ]
+    if entity_type:
+        clauses.append(BusinessEvent.entity_type == entity_type)
+    if location_id is not None:
+        clauses.extend((BusinessEvent.entity_type == "service_location", BusinessEvent.entity_id == location_id))
+    return and_(*clauses)
 
 
 @dataclass(frozen=True)
@@ -46,6 +78,8 @@ class CustomerTimelineService:
         customer_id: UUID,
         page: int,
         page_size: int,
+        entity_type: TimelineKind | None = None,
+        location_id: UUID | None = None,
     ) -> TimelinePage:
         customer = await CustomerRepository.get_including_archived(
             session,
@@ -55,28 +89,13 @@ class CustomerTimelineService:
         if customer is None:
             raise CustomerNotFoundError(customer_id)
 
-        customer_reference = str(customer_id)
-        event_filter = or_(
-            (BusinessEvent.entity_type == "customer")
-            & (BusinessEvent.entity_id == customer_id),
-            BusinessEvent.payload["customer_id"].astext == customer_reference,
-        )
-        total = await session.scalar(
-            select(func.count())
-            .select_from(BusinessEvent)
-            .where(
-                BusinessEvent.company_id == context.company.id,
-                event_filter,
-            )
-        )
+        event_filter = _event_filter(context, customer_id, entity_type, location_id)
+        total = await session.scalar(select(func.count()).select_from(BusinessEvent).where(event_filter))
         rows = (
             await session.execute(
                 select(BusinessEvent, User)
                 .outerjoin(User, User.id == BusinessEvent.user_id)
-                .where(
-                    BusinessEvent.company_id == context.company.id,
-                    event_filter,
-                )
+                .where(event_filter)
                 .order_by(BusinessEvent.occurred_at.desc(), BusinessEvent.id.desc())
                 .limit(page_size)
                 .offset((page - 1) * page_size)
@@ -99,6 +118,9 @@ class CustomerTimelineService:
     ) -> CustomerTimelineEntry:
         if event.company_id is None:
             raise ValueError("Customer timeline events require Company ownership")
+        metadata = self._safe_metadata(event.payload)
+        if metadata.get("customer_id") != str(customer_id):
+            metadata.pop("customer_id", None)
         return CustomerTimelineEntry(
             id=event.id,
             timestamp=event.occurred_at,
@@ -110,7 +132,7 @@ class CustomerTimelineService:
             ),
             entity=TimelineEntity(type=event.entity_type, id=event.entity_id),
             summary=self._summary(event),
-            metadata=self._safe_metadata(event.payload),
+            metadata=metadata,
             branch_id=event.branch_id,
             company_id=event.company_id,
             customer_id=customer_id,
@@ -119,28 +141,39 @@ class CustomerTimelineService:
 
     @staticmethod
     def _safe_metadata(payload: dict[str, object]) -> dict[str, object]:
-        return {
-            key: value
-            for key, value in payload.items()
-            if key in SAFE_METADATA_FIELDS
-            and isinstance(value, (str, int, float, bool, list, type(None)))
+        if not isinstance(payload, dict):
+            return {}
+        metadata = {
+            key: value for key, value in payload.items()
+            if key in SAFE_METADATA_FIELDS and type(value) in (str, int, bool)
         }
+        changed = payload.get("changed_fields")
+        if isinstance(changed, list):
+            fields = sorted({field for field in changed if isinstance(field, str) and field in CHANGE_FIELDS})
+            if fields:
+                metadata["changed_fields"] = fields
+        return metadata
 
     @staticmethod
     def _summary(event: BusinessEvent) -> str:
+        payload = CustomerTimelineService._safe_metadata(event.payload)
         if event.event_type == "customer.created":
             return "Customer created"
         if event.event_type == "customer.updated":
             return "Customer updated"
         if event.event_type == "customer.status_changed":
             status = (
-                str(event.payload.get("status", "updated")).replace("_", " ").title()
+                str(payload.get("status", "updated")).replace("_", " ").title()
             )
             return f"Status changed to {status}"
         if event.event_type == "contact.created":
             return "Contact added"
         if event.event_type == "contact.updated":
-            changed = event.payload.get("changed_fields", [])
+            if payload.get("is_preferred") is False:
+                return "Contact no longer preferred"
+            if payload.get("is_preferred") is True:
+                return "Contact set as preferred"
+            changed = payload.get("changed_fields", [])
             if isinstance(changed, list) and "is_preferred" in changed:
                 return "Preferred Contact updated"
             return "Contact updated"
@@ -149,14 +182,18 @@ class CustomerTimelineService:
         if event.event_type == "service_location.created":
             return "Service Location added"
         if event.event_type == "service_location.updated":
+            if payload.get("is_primary") is False:
+                return "Service Location no longer primary"
+            if payload.get("is_primary") is True:
+                return "Service Location set as primary"
             return "Service Location updated"
         if event.event_type == "service_location.deactivated":
             return "Service Location deactivated"
         if event.event_type == "customer.note_added":
             return "Internal note added"
         if event.event_type == "customer.consent_recorded":
-            channel = str(event.payload.get("channel", "communication")).upper()
-            decision = str(event.payload.get("decision", "updated")).replace("_", " ")
+            channel = str(payload.get("channel", "communication")).upper()
+            decision = str(payload.get("decision", "updated")).replace("_", " ")
             return f"{channel} consent {decision}"
         if event.event_type.startswith("authentication."):
             return "Customer access authentication event"

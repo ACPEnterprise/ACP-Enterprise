@@ -15,7 +15,13 @@ vi.mock("../../auth", () => ({
   useHasPermission: (code: string) => permissions.has(code),
 }));
 vi.mock("./CustomerOperationsPanel", () => ({
-  CustomerOperationsPanel: () => <div>Customer operational workspace</div>,
+  CustomerOperationsPanel: ({ onNextTimelinePage, onTimelineFilter }: {
+    onNextTimelinePage: () => void; onTimelineFilter: (value: string) => void;
+  }) => <>
+    <div>Customer operational workspace</div>
+    <button onClick={onNextTimelinePage}>Next events page</button>
+    <button onClick={() => onTimelineFilter("contact")}>Contact events</button>
+  </>,
 }));
 
 const customer: CustomerDetail = {
@@ -278,8 +284,11 @@ describe("CustomerDetailView", () => {
       data: { items: [], page: 1, page_size: 25, total_count: 30, total_pages: 2 },
     } as never);
     render(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
-    expect(customerHooks.useCustomerTimeline).toHaveBeenCalledWith(customer.id, 1, 25);
-    expect(customerHooks.useCustomerTimeline).toHaveBeenLastCalledWith(customer.id, 1, 25);
+    expect(customerHooks.useCustomerTimeline).toHaveBeenCalledWith(customer.id, 1, 25, "");
+    await userEvent.click(screen.getByText("Next events page"));
+    expect(customerHooks.useCustomerTimeline).toHaveBeenLastCalledWith(customer.id, 2, 25, "");
+    await userEvent.click(screen.getByText("Contact events"));
+    expect(customerHooks.useCustomerTimeline).toHaveBeenLastCalledWith(customer.id, 1, 25, "contact");
   });
 
   it("uses the shared accessible confirmation before archiving", async () => {

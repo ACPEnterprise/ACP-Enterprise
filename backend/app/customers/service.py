@@ -77,6 +77,34 @@ class CustomerService:
             ),
         )
 
+    async def _clear_preferred_contacts(
+        self, session: AsyncSession, *, context: AuthorizationContext,
+        customer_id: UUID, exclude_id: UUID | None = None,
+    ) -> None:
+        previous = await CustomerRepository.clear_preferred_contacts(
+            session, customer_id=customer_id, exclude_id=exclude_id,
+        )
+        for entity_id in previous:
+            self._stage_event(
+                session, context=context, event_type=EventType.CONTACT_UPDATED,
+                entity_type="contact", entity_id=entity_id,
+                payload={"customer_id": str(customer_id), "changed_fields": ["is_preferred"], "is_preferred": False},
+            )
+
+    async def _clear_primary_locations(
+        self, session: AsyncSession, *, context: AuthorizationContext,
+        customer_id: UUID, exclude_id: UUID | None = None,
+    ) -> None:
+        previous = await CustomerRepository.clear_primary_locations(
+            session, customer_id=customer_id, exclude_id=exclude_id,
+        )
+        for entity_id in previous:
+            self._stage_event(
+                session, context=context, event_type=EventType.SERVICE_LOCATION_UPDATED,
+                entity_type="service_location", entity_id=entity_id,
+                payload={"customer_id": str(customer_id), "changed_fields": ["is_primary"], "is_primary": False},
+            )
+
     @staticmethod
     async def _customer_for_update(
         session: AsyncSession,
@@ -359,8 +387,8 @@ class CustomerService:
         """Stage one validated migrated Contact in the caller's transaction."""
         customer = await self._customer_for_update(session, context, customer_id)
         if data.is_preferred:
-            await CustomerRepository.clear_preferred_contacts(
-                session, customer_id=customer.id
+            await self._clear_preferred_contacts(
+                session, context=context, customer_id=customer.id
             )
         contact = CustomerContact(
             customer_id=customer.id,
@@ -487,8 +515,8 @@ class CustomerService:
         data: ContactCreate,
     ) -> CustomerContact:
         if data.is_preferred:
-            await CustomerRepository.clear_preferred_contacts(
-                session, customer_id=customer.id
+            await self._clear_preferred_contacts(
+                session, context=context, customer_id=customer.id
             )
         contact = CustomerContact(
             customer_id=customer.id,
@@ -559,8 +587,8 @@ class CustomerService:
             )
             validated = candidate.model_dump()
             if changes.get("is_preferred"):
-                await CustomerRepository.clear_preferred_contacts(
-                    session, customer_id=customer.id, exclude_id=contact.id
+                await self._clear_preferred_contacts(
+                    session, context=context, customer_id=customer.id, exclude_id=contact.id
                 )
             changed_fields: list[str] = []
             was_active = contact.active
@@ -612,6 +640,7 @@ class CustomerService:
                     payload={
                         "customer_id": str(customer.id),
                         "changed_fields": sorted(changed_fields),
+                        **({"is_preferred": contact.is_preferred} if "is_preferred" in changed_fields else {}),
                     },
                 )
         return contact
@@ -690,8 +719,8 @@ class CustomerService:
         ):
             raise CustomerNotFoundError(customer.id)
         if data.is_primary and data.active:
-            await CustomerRepository.clear_primary_locations(
-                session, customer_id=customer.id
+            await self._clear_primary_locations(
+                session, context=context, customer_id=customer.id
             )
         values = data.model_dump()
         if not data.active:
@@ -748,8 +777,8 @@ class CustomerService:
             )
             validated = candidate.model_dump()
             if validated["is_primary"] and validated["active"]:
-                await CustomerRepository.clear_primary_locations(
-                    session,
+                await self._clear_primary_locations(
+                    session, context=context,
                     customer_id=customer.id,
                     exclude_id=location.id,
                 )
@@ -793,6 +822,7 @@ class CustomerService:
                     payload={
                         "customer_id": str(customer.id),
                         "changed_fields": sorted(changed_fields),
+                        **({"is_primary": location.is_primary} if "is_primary" in changed_fields else {}),
                     },
                 )
         return location

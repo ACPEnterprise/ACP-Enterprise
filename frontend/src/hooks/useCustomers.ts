@@ -131,11 +131,11 @@ export function useCustomerConsents(customerId: string | null) {
   };
 }
 
-export function useCustomerTimeline(customerId: string | null, page = 1, pageSize = 25) {
+export function useCustomerTimeline(customerId: string | null, page = 1, pageSize = 25, filter = "") {
   const scope = useCustomerScope();
   return useQuery({
-    queryKey: ["customer-timeline", customerId, page, pageSize, scope],
-    queryFn: () => getCustomerTimeline(customerId as string, page, pageSize),
+    queryKey: ["customer-timeline", customerId, page, pageSize, scope, filter],
+    queryFn: ({ signal }) => getCustomerTimeline(customerId as string, page, pageSize, filter, signal),
     enabled: Boolean(customerId),
   });
 }

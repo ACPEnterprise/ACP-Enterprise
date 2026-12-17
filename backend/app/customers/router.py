@@ -59,7 +59,7 @@ from app.customers.schemas import (
 )
 from app.customers.search import customer_search_service
 from app.customers.service import customer_service
-from app.customers.timeline import customer_timeline_service
+from app.customers.timeline import TimelineKind, customer_timeline_service
 from app.customers.update import customer_update_service
 from app.database.session import get_database_session
 from app.platform.idempotency.errors import reliability_http_error
@@ -369,7 +369,11 @@ async def get_customer_timeline(
     session: DatabaseSession,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=200)] = 50,
+    entity_type: TimelineKind | None = None,
+    location_id: UUID | None = None,
 ) -> CustomerTimelineResponse:
+    if location_id is not None and entity_type not in (None, "service_location"):
+        raise HTTPException(422, "A location filter requires service location activity.")
     try:
         timeline = await customer_timeline_service.get_timeline(
             session,
@@ -377,6 +381,8 @@ async def get_customer_timeline(
             customer_id=customer_id,
             page=page,
             page_size=page_size,
+            entity_type=entity_type,
+            location_id=location_id,
         )
     except CustomerError as error:
         raise not_found(error) from error

@@ -90,6 +90,38 @@ describe("CustomerHistoryWorkspace", () => {
     expect(screen.getByRole("region", { name: "Activity timeline" })).toHaveTextContent("Payment receipt");
   });
 
+  it("filters activity independently of related work and shows the fields changed", async () => {
+    const change = vi.fn();
+    const entry = {
+      id: "event", timestamp: "2026-12-09T12:00:00Z", event_type: "service_location.updated",
+      summary: "Service Location updated", entity: { type: "service_location", id: "location-1" },
+      actor: null, metadata: { changed_fields: ["address_line_2", "city"] }, branch_id: null,
+      company_id: "company", customer_id: baseProps.customerId, correlation_id: "corr",
+    };
+    render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} timelineEntries={[entry]}
+      timelineFilter="site:location-1" onTimelineFilter={change} timelineTotalCount={32} /></MemoryRouter>);
+    const timeline = within(screen.getByRole("region", { name: "Activity timeline" }));
+    expect(timeline.getByText(/32 matching customer events/)).toBeVisible();
+    expect(timeline.getByText(/Changed address line 2, city/)).toBeVisible();
+    expect(timeline.getByRole("link")).toHaveAttribute("href", "/#service-location-location-1");
+    expect(timeline.getByLabelText("Activity type")).toHaveValue("site:location-1");
+    await userEvent.selectOptions(timeline.getByLabelText("Activity type"), "customer_note");
+    expect(change).toHaveBeenCalledWith("customer_note");
+  });
+
+  it("distinguishes pending verification from withheld files on the overview", () => {
+    const sourceHistory = {
+      source_customer_id: "owner", jobs: [{ source_customer_id: "owner", attachments: [
+        { status: "VERIFICATION_PENDING", verification_key: "a".repeat(64), source_id: "photo",
+          content_sha256: "c".repeat(64), size_bytes: 123, view_url: null, body_available: false },
+        { status: "UNRESOLVED", source_id: null, body_available: false },
+      ] }],
+    } as unknown as import("../../types/hcpSourceHistory").HcpCustomerSourceHistory;
+    render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} sourceHistory={sourceHistory} /></MemoryRouter>);
+    expect(screen.getByRole("region", { name: "History completeness" }))
+      .toHaveTextContent("Imported photos & attachmentsPARTIAL1 of 2 imported files can be checked");
+  });
+
   it("does not count held import references as available files", () => {
     const sourceHistory = {
       source_customer_id: "owner",

@@ -71,6 +71,7 @@ function JobList({ jobs, empty, customerId }: { readonly jobs: readonly JobListI
 export function CustomerOperationsPanel({
   customerId,
   locations,
+  timelineFilter, onTimelineFilter,
   timelineEntries = [],
   timelinePage = 1,
   timelineTotalCount,
@@ -84,6 +85,8 @@ export function CustomerOperationsPanel({
 }: {
   customerId: string;
   locations: readonly CustomerProperty[];
+  timelineFilter?: string;
+  onTimelineFilter?: (filter: string) => void;
   timelineEntries?: readonly CustomerTimelineEntry[];
   timelinePage?: number;
   timelineTotalCount?: number;
@@ -209,6 +212,8 @@ export function CustomerOperationsPanel({
         sourceHistory={visibleHistory}
         serviceView={canReadJobs && (!canReadHistory || historyUnavailable)}
         unavailableDomains={unavailableDomains}
+        timelineFilter={timelineFilter}
+        onTimelineFilter={onTimelineFilter}
         timelineEntries={timelineEntries}
         timelinePage={timelinePage}
         timelineTotalCount={timelineTotalCount}

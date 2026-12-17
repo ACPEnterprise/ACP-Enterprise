@@ -82,7 +82,8 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
   const mutations = useCustomerMutations(customerId);
   const consents = useCustomerConsents(customerId);
   const [timelinePage, setTimelinePage] = useState(1);
-  const timeline = useCustomerTimeline(customerId, timelinePage, 25);
+  const [timelineFilter, setTimelineFilter] = useState("");
+  const timeline = useCustomerTimeline(customerId, timelinePage, 25, timelineFilter);
   const canReadCommunications = useHasPermission("COMPANY_COMMUNICATIONS_READ");
   const [isEditingCustomer, setIsEditingCustomer] = useState(false);
   const [editingProperty, setEditingProperty] = useState<CustomerProperty | "new" | null>(null);
@@ -248,6 +249,8 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
       <CustomerOperationsPanel
         customerId={customerId}
         locations={customer.properties}
+        timelineFilter={timelineFilter}
+        onTimelineFilter={value => { setTimelineFilter(value); setTimelinePage(1); }}
         timelineUnavailable={timeline.isError}
         timelineEntries={timeline.isError ? [] : timeline.data?.items ?? []}
         timelinePage={timeline.data?.page ?? timelinePage}

@@ -34,6 +34,15 @@ function activityTarget(type: string, id: string) {
   if (type === "service_location") return `#service-location-${id}`;
 }
 
+function activityDetail(item: CustomerTimelineEntry) {
+  const actor = item.actor?.display_name ? `Recorded by ${item.actor.display_name}` : "Recorded activity";
+  const changed = item.metadata?.changed_fields;
+  if (!Array.isArray(changed)) return actor;
+  const fields = changed.filter(field => typeof field === "string" && /^[a-z][a-z_0-9]*$/.test(field))
+    .map(field => field.replaceAll("_", " "));
+  return fields.length ? actor + " · Changed " + fields.join(", ") : actor;
+}
+
 const amount = (currency: string, value: string) => `${currency} ${value}`;
 
 export function historyTime(value: string): number {
@@ -94,9 +103,9 @@ export function buildCustomerHistoryItems(props: CustomerHistorySources): Custom
     id: `activity:${item.id}`,
     occurredAt: item.timestamp,
     title: item.summary,
-    detail: item.actor?.display_name ? `Recorded by ${item.actor.display_name}` : "Recorded activity",
+    detail: activityDetail(item),
     href: item.entity.id ? `#activity-${item.id}` : "#customer-activity",
-    locationId: null,
+    locationId: item.entity.type === "service_location" ? item.entity.id : null,
     kind: "activity" as const,
   }));
   return [...jobs, ...appointments, ...estimates, ...invoices, ...payments, ...activity]
