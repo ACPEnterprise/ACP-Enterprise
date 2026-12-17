@@ -1491,7 +1491,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY_BOUNDED_BROWSER",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "AUTHENTICATED_BANKING_DEPOSIT_PASS_EXCEPTION_HOLDS_VERIFIED_AWAITING_SUPPORTED_CHECK_TRANSFER_AND_LAPTOP_REVIEWER",
       "candidate": "57ce58823d500069663615751a7cc320449e941d",
       "expected_migration_head": "h6j8l0n2p4r6",
       "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_NONZERO_OPENING_DOCUMENTS_SLOT_RETURN",
@@ -1530,6 +1530,17 @@
         "rendered banking state, audit, GL ties and reconciliation persist across restart while foreign scope and logout are denied",
         "exact serving-SHA application, browser, qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/57ce5882-banking",
+        "manifest_sha256": "417c085d89b241f43814d44eb275513dc71b1bfdaee92c25c5f0dd276ceb8fb4",
+        "manifest_verification": "all files listed by SHA256SUMS pass and sealed Python 3.12 verifier confirms matched deposit, reviewed close, zero difference, exception holds, restart, scope, audit, rendered values and replay",
+        "candidate": "57ce58823d500069663615751a7cc320449e941d",
+        "result": "three bank accounts and cash controls register with sealed CSV evidence; exact replay is idempotent, changed row and wrong bank return conflict, foreign scope returns 403; authenticated deposit slip 7001 posts and independently closes at 50 cleared, 50 book and zero difference; GL/trial balance tie at 100 each side",
+        "exception_holds": "unsupported check 6001 for 12 and two distinct unposted transfer legs for 8 each remain outside the ledger and block both affected statements; no unsupported posting or double counting is inferred",
+        "restart_and_logout": "history, audit, ledger, queue and rendered evidence persist across PostgreSQL/API restart and logout revokes each session",
+        "cleanup": "PostgreSQL, Redis, FastAPI/SPA and browser stopped; loopback ports 55809 and 56089 absent; /tmp/acbank.QD1ogZ and private credentials removed",
+        "open_acceptance": "positive matching for a posted vendor check and supported transfer pair, protected comparison and independent Laptop Reviewer execution remain required"
+      },
       "return_procedure": [
         "stop the campaign browser, FastAPI/SPA, Redis and PostgreSQL process",
         "remove only the fresh disposable database, synthetic CSV, socket directory and campaign-owned artifacts",
