@@ -156,6 +156,9 @@ function normalizeProperty(property: CustomerResponseRecord): CustomerProperty {
     address_line_1: stringValue(property.address_line_1 ?? property.address),
     address_line_2: optionalString(property.address_line_2),
     city: stringValue(property.city),
+    country: typeof property.country === "string" ? property.country : undefined,
+    gps_latitude: typeof property.gps_latitude === "number" ? property.gps_latitude : null,
+    gps_longitude: typeof property.gps_longitude === "number" ? property.gps_longitude : null,
     state: stringValue(property.state),
     postal_code: stringValue(property.postal_code),
     property_type: propertyType as CustomerProperty["property_type"],
@@ -572,6 +575,9 @@ function propertyPayload(
   if (input.city !== undefined) payload.city = input.city;
   if (input.state !== undefined) payload.state = input.state;
   if (input.postal_code !== undefined) payload.postal_code = input.postal_code;
+  if (input.country !== undefined) payload.country = input.country;
+  if (input.gps_latitude !== undefined) payload.gps_latitude = input.gps_latitude;
+  if (input.gps_longitude !== undefined) payload.gps_longitude = input.gps_longitude;
   if (input.nickname !== undefined) payload.nickname = input.nickname;
   if (input.gate_code !== undefined) payload.gate_code = input.gate_code;
   if (input.gate_access_instructions !== undefined) {

@@ -355,8 +355,13 @@ function CustomerRecord({ customerId, locationId, contactId, rosterKey, onBack }
                 Location needs review · {property.review_fields.map(field => field.replaceAll("_", " ")).join(", ")}
               </p>}
               {property.nickname && <p className="mb-2 break-words font-semibold">{property.nickname}</p>}
-              <div className="flex min-w-0 flex-wrap justify-between gap-3"><div className="flex min-w-0 gap-3"><MapPin size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{property.address_line_1}</p>{property.address_line_2 && <p className="text-sm text-content-muted">{property.address_line_2}</p>}<p className="text-sm text-content-muted">{property.city}, {property.state} {property.postal_code}</p></div></div>{property.active !== false && !property.archived_at && property.is_primary && <span className="h-fit rounded-full bg-status-information/15 px-2 py-1 text-xs text-status-information">Primary</span>}</div>
+              <div className="flex min-w-0 flex-wrap justify-between gap-3"><div className="flex min-w-0 gap-3"><MapPin size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{property.address_line_1}</p>{property.address_line_2 && <p className="text-sm text-content-muted">{property.address_line_2}</p>}<p className="text-sm text-content-muted">{property.city}, {property.state} {property.postal_code}{property.country && property.country !== "US" && ` · ${property.country}`}</p></div></div>{property.active !== false && !property.archived_at && property.is_primary && <span className="h-fit rounded-full bg-status-information/15 px-2 py-1 text-xs text-status-information">Primary</span>}</div>
               <p className="mt-3 text-xs text-content-muted">{property.property_type.replaceAll("_", " ")} · {property.sewer_septic ?? "waste system unknown"}</p>
+              {(property.gps_latitude != null || property.gps_longitude != null) && (
+                <p className="mt-2 text-sm text-content-muted">
+                  Latitude {property.gps_latitude ?? "unknown"} · Longitude {property.gps_longitude ?? "unknown"}
+                </p>
+              )}
               {(property.gate_code || property.gate_access_instructions || property.water_shutoff_location || property.property_notes) && (
                 <details className="mt-3 text-sm">
                   <summary className="cursor-pointer font-medium">Access and property details</summary>

@@ -279,6 +279,16 @@ describe("customer response normalization", () => {
     ]);
   });
 
+  it("preserves zero coordinates and sends explicit location corrections", async () => {
+    const corrections = { gps_latitude: 0, gps_longitude: null, country: "CA" };
+    const patch = vi.spyOn(apiClient, "patch").mockResolvedValue({
+      data: { id: "location", customer_id: "customer", ...corrections },
+    } as never);
+    const updated = await updateCustomerProperty("customer", "location", corrections);
+    expect(patch).toHaveBeenCalledWith("/api/v1/customers/customer/locations/location", corrections);
+    expect(updated).toMatchObject(corrections);
+  });
+
   it("clears a gate code without overwriting instructions", async () => {
     const patch = vi.spyOn(apiClient, "patch").mockResolvedValue({
       data: { id: "location", customer_id: "customer", nickname: "Rear", gate_access_instructions: "Ring bell", gate_code: null },

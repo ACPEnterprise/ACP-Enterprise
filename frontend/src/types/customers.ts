@@ -86,6 +86,9 @@ export interface CustomerSearchResponse {
 }
 
 export interface CustomerPropertyInput {
+  country?: string;
+  gps_latitude?: number | null;
+  gps_longitude?: number | null;
   nickname?: string | null;
   gate_code?: string | null;
   active?: boolean;

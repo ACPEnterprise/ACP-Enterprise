@@ -21,6 +21,7 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
     address_line_1: property?.address_line_1 ?? "",
     address_line_2: property?.address_line_2 ?? "",
     city: property?.city ?? "",
+    country: property ? property.country : "US",
     state: property?.state ?? "",
     postal_code: property?.postal_code ?? "",
     property_type: property?.property_type ?? "unknown",
@@ -36,10 +37,18 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
     value: CustomerPropertyInput[Key],
   ) => setForm((current) => ({ ...current, [key]: value }));
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (isSaving) return;
+    const data = new FormData(event.currentTarget);
+    const coordinate = (name: string, original?: number | null) => {
+      const value = data.get(name);
+      return value ? Number(value) : original === undefined ? undefined : null;
+    };
     onSubmit({
       ...form,
+      gps_latitude: coordinate("latitude", property?.gps_latitude),
+      gps_longitude: coordinate("longitude", property?.gps_longitude),
       nickname: form.nickname?.trim() || null,
       gate_code: form.gate_code?.trim() || null,
       address_line_2: form.address_line_2?.trim() || null,
@@ -58,16 +67,30 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
         </label>
         <label className="text-sm text-content-secondary md:col-span-2">
           Address line 1
-          <input className={inputClass} required value={form.address_line_1} onChange={(event) => update("address_line_1", event.target.value)} />
+          <input className={inputClass} required maxLength={200} value={form.address_line_1} onChange={(event) => update("address_line_1", event.target.value)} />
         </label>
         <label className="text-sm text-content-secondary md:col-span-2">
           Address line 2
-          <input className={inputClass} value={form.address_line_2 ?? ""} onChange={(event) => update("address_line_2", event.target.value)} />
+          <input className={inputClass} maxLength={200} value={form.address_line_2 ?? ""} onChange={(event) => update("address_line_2", event.target.value)} />
         </label>
-        <label className="text-sm text-content-secondary">City<input className={inputClass} required value={form.city} onChange={(event) => update("city", event.target.value)} /></label>
+        <label className="text-sm text-content-secondary">City<input className={inputClass} required maxLength={100} value={form.city} onChange={(event) => update("city", event.target.value)} /></label>
         <div className="grid grid-cols-2 gap-3">
           <label className="text-sm text-content-secondary">State<input className={inputClass} required maxLength={100} value={form.state} onChange={(event) => update("state", event.target.value.toUpperCase())} /></label>
-          <label className="text-sm text-content-secondary">ZIP<input className={inputClass} required value={form.postal_code} onChange={(event) => update("postal_code", event.target.value)} /></label>
+          <label className="text-sm text-content-secondary">ZIP<input className={inputClass} required maxLength={20} value={form.postal_code} onChange={(event) => update("postal_code", event.target.value)} /></label>
+        </div>
+        <label className="text-sm text-content-secondary">Country code
+          <input className={inputClass} required={form.country !== undefined} pattern="[A-Za-z]{2}" maxLength={2}
+            placeholder="US" value={form.country ?? ""} onChange={event => update("country", event.target.value.toUpperCase())} />
+        </label>
+        <div className="grid grid-cols-2 gap-3">
+          <label className="text-sm text-content-secondary">Latitude
+            <input className={inputClass} name="latitude" type="number" min={-90} max={90} step="0.000001"
+              defaultValue={property?.gps_latitude ?? ""} />
+          </label>
+          <label className="text-sm text-content-secondary">Longitude
+            <input className={inputClass} name="longitude" type="number" min={-180} max={180} step="0.000001"
+              defaultValue={property?.gps_longitude ?? ""} />
+          </label>
         </div>
         <label className="text-sm text-content-secondary">Property type
           <select className={inputClass} value={form.property_type} onChange={(event) => update("property_type", event.target.value as CustomerPropertyInput["property_type"])}>

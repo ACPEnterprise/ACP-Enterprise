@@ -300,6 +300,7 @@ describe("CustomerDetailView", () => {
     vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
       data: { ...customer, properties: [{
         id: "site", customer_id: customer.id, active: true, is_primary: false,
+        country: "??", gps_latitude: 0, gps_longitude: -82.455,
         nickname: "Pump house", gate_code: "0421", gate_access_instructions: "Ring bell",
         water_shutoff_location: "Behind shed", property_notes: "Use rear parking",
         address_line_1: "10 Main", address_line_2: null, city: "Tampa", state: "FL",
@@ -314,11 +315,15 @@ describe("CustomerDetailView", () => {
       expect(screen.getByText(value)).toBeVisible();
     }
     await user.click(screen.getByRole("button", { name: "Edit property" }));
+    expect(screen.getByText("Latitude 0 · Longitude -82.455")).toBeVisible();
+    await user.clear(screen.getByLabelText("Country code"));
+    await user.type(screen.getByLabelText("Country code"), "us");
+    await user.clear(screen.getByLabelText("Longitude"));
     await user.clear(screen.getByLabelText("Gate code"));
     await user.type(screen.getByLabelText("Location nickname"), " A");
     await user.click(screen.getByRole("button", { name: "Save property" }));
     expect(update).toHaveBeenCalledWith({
-      propertyId: "site", input: { nickname: "Pump house A", gate_code: null },
+      propertyId: "site", input: { nickname: "Pump house A", gate_code: null, country: "US", gps_longitude: null },
     }, expect.anything());
   });
 
