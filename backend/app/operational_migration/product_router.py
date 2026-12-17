@@ -755,7 +755,7 @@ async def hcp_source_history_attachment(
     if source_root is None:
         return _history_unavailable()
     try:
-        _history_source_branch(source_root, context)
+        branch = _history_source_branch(source_root, context)
     except (OSError, ValueError, TypeError, PermissionError) as error:
         return _history_scope_response(error)
     # A saved URL must still be authorized by a parent history view.
@@ -771,7 +771,7 @@ async def hcp_source_history_attachment(
             source_root,
             custody,
             attachment_id=attachment_id, verification_key=verification_key,
-            expected_company_id=str(context.company.id),
+            expected_company_id=str(context.company.id), expected_branch_id=str(branch),
         )
         if verified is None:
             return _history_unavailable()

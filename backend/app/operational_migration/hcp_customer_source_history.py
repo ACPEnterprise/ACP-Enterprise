@@ -2657,20 +2657,19 @@ def verified_source_attachment(
     attachment_id: str,
     expected_company_id: str,
     verification_key: str | None = None,
+    expected_branch_id: str | None = None,
 ) -> tuple[dict[str, Any], Path] | None:
-    """Resolve a body through the same tenant/relationship index used for display."""
+    """Recheck sealed source pages and the authorized generation even on a cached lookup."""
+    pin, indexes = _directory_indexes(root, expected_company_id)
     manifest_bytes, manifest = read_history_manifest(root)
-    _validate_manifest_scope(manifest, expected_company_id)
-    indexes = _source_indexes(
-        str(root.resolve()),
-        hashlib.sha256(manifest_bytes).hexdigest(),
-        True,
-        isolate_record_conflicts=True,
-    )
+    if hashlib.sha256(manifest_bytes).hexdigest() != pin or (
+        expected_branch_id is not None and manifest.get("branch_id") != expected_branch_id
+    ):
+        raise HcpCustomerSourceHistoryError("attachment_generation_mismatch")
     jobs_by_id = {
         key: value[0]
         for key, value in indexes["jobs_by_id"].items()
-        if value and (value[0].get("customer") or {}).get("id") in indexes["customers"]
+        if len(value) == 1 and len(indexes["customers"].get((value[0].get("customer") or {}).get("id"), ())) == 1
     }
     _, by_id = _validated_attachment_index(
         root,
@@ -3967,6 +3966,7 @@ def search_historical_files(
     customer_query = customer_query.strip()
     customer_term = _directory_text(customer_query)
     term = _directory_text(filename)
+    job_term = term.removeprefix("#").strip()
     site_term = _directory_text(location)
     site_terms = set(address_search_terms(location))
     if (
@@ -4030,7 +4030,9 @@ def search_historical_files(
             continue
         identity, site = selected_sites[job_id]
         number = _job_number(jobs[job_id])
-        job_match = term in _directory_text(job_id) or term in _directory_text(number or "")
+        job_match = not term or (job_term and (
+            job_term in _directory_text(job_id) or job_term in _directory_text(number or "")
+        ))
         for row in rows:
             if not unavailable_only and (row["conflict_reason"] or not row.get("verification_key")):
                 continue
@@ -4057,7 +4059,19 @@ def search_historical_files(
                 }),
                 **({"attachment": {**row, "file_name": name}} if verify_id is not None else {}),
             })
-    matches.sort(key=lambda row: (_directory_text(row["filename"]), row["id"]))
+    def file_order(row):
+        name = _directory_text(row["filename"])
+        if term and term == _directory_text(row["id"]):
+            rank = 0
+        elif job_term and job_term in (_directory_text(row["job_id"]), _directory_text(row["job_number"] or "")):
+            rank = 1
+        elif term and term == name:
+            rank = 2
+        else:
+            rank = 3
+        return rank, name, row["id"]
+
+    matches.sort(key=file_order)
     offset = (page - 1) * 20
     return {
         **({"customer_query": customer_query} if customer_term else {}),

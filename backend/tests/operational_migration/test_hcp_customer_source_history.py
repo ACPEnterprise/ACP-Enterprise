@@ -3148,6 +3148,7 @@ def test_imported_file_discovery_without_names(tmp_path, monkeypatch, location_i
         search(location=",,,")
     assert not search("private")
     rows = search("91827")
+    assert search("#91827") == rows and not search("#")
     assert len(rows) == 6 and all(item["job_number"] == "91827" for item in rows)
     assert "private" not in json.dumps(rows) and "view_url" not in json.dumps(rows)
     assert reads == []
@@ -3594,6 +3595,8 @@ def test_large_history_defers_bodies_and_keeps_missing_files_independent(tmp_pat
     _bind_company(root)
     custody = tmp_path / "custody"
     custody.mkdir()
+    package = root / "acquisition-package-manifest.json"
+    package.write_text(json.dumps({**json.loads(package.read_text()), "branch_id": "branch"}))
     # Only two tiny bodies exist. The other 619 declarations must not block the job.
     records = []
     for number in range(621):
@@ -3606,7 +3609,11 @@ def test_large_history_defers_bodies_and_keeps_missing_files_independent(tmp_pat
             "status": "RECOVERED", "artifact": name, "file_name": name,
             "size_bytes": len(body), "content_sha256": hashlib.sha256(body).hexdigest(),
         })
+    records[6]["file_name"] = "z-last.bin"
     manifest = _sealed_custody_manifest(records, company_id="company-1")
+    manifest["branch_id"] = "branch"
+    del manifest["digest"]
+    manifest["digest"] = hashlib.sha256(json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
     (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
     checked = []
     original = source.verified_attachment_path
@@ -3623,6 +3630,16 @@ def test_large_history_defers_bodies_and_keeps_missing_files_independent(tmp_pat
     files = {f["source_id"]: f for f in history["jobs"][0]["attachments"]}
     assert len(files) == len({f["verification_key"] for f in files.values()}) == 621
     assert all(not f["body_available"] and f["view_url"] is None for f in files.values())
+    assert checked == []
+
+    exact = source.search_historical_files(
+        root, custody, filename="doc-6", expected_company_id="company-1", expected_branch_id="branch",
+    )
+    assert exact["has_more"] and exact["items"][0]["id"] == "doc-6"
+    with pytest.raises(HcpCustomerSourceHistoryError, match="attachment_generation_mismatch"):
+        verified_source_attachment(
+            root, custody, attachment_id="doc-620", expected_company_id="company-1", expected_branch_id="other",
+        )
     assert checked == []
 
     def resolve(identity, key):

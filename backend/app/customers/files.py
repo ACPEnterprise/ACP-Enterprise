@@ -9,7 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import String, delete, func, insert, or_, select, update
+from sqlalchemy import String, case, delete, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.models import (
@@ -161,13 +161,22 @@ def apply_file_filters(query, filename, category, without_location, *, matching_
             files.c.filename.icontains(term, autoescape=True),
             captions.c.caption.icontains(term, autoescape=True),
         ]
+        exact = []
         if matching_job is not None:
-            matches.append(matching_job.is_not(None))
+            exact.append(matching_job.is_not(None))
         if re.fullmatch("[a-fA-F0-9]{8}", term):
-            matches.append(files.c.id.cast(String).startswith(term.lower()))
+            exact.append(files.c.id.cast(String).startswith(term.lower()))
         elif re.fullmatch(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", term):
-            matches.append(files.c.id == UUID(term))
-        query = query.where(or_(*matches))
+            exact.append(files.c.id == UUID(term))
+        # Rank before pagination. A caption mentioning an ID must not bury the actual file.
+        rank = case(
+            *((condition, 0) for condition in exact),
+            (func.lower(files.c.filename) == func.lower(term), 1),
+            else_=2,
+        ).label("file_rank")
+        query = query.add_columns(rank).where(or_(*matches, *exact)).order_by(None).order_by(
+            rank, files.c.created_at.desc(), files.c.id.desc(),
+        )
     if category == "photos":
         query = query.where(
             files.c.media_type.in_(("image/jpeg", "image/png", "image/webp"))
@@ -286,7 +295,10 @@ async def search_files(
                 (matches.c.file_id == page_files.c.id)
                 & (matches.c.customer_id == page_files.c.customer_id),
             )
-            .order_by(page_files.c.created_at.desc(), page_files.c.id.desc(), matches.c.site_id)
+            .order_by(
+                *([page_files.c.file_rank] if filename.strip() else []),
+                page_files.c.created_at.desc(), page_files.c.id.desc(), matches.c.site_id,
+            )
         )
     # Preserve the database page boundaries, including files with multiple
     # matching sites. An invalid row still consumes one file position.

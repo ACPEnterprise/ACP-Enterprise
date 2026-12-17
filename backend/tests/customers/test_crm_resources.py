@@ -800,6 +800,18 @@ async def test_branch_file_location_search(fixture):
         assert details["archived"] is False and second in details["location_ids"]
         body = await client.get(f"{f.url}/{newest}", params=f.params)
         assert body.status_code == 200 and sha256(body.content).hexdigest() == details["sha256"]
+        # Twenty newer partial matches cannot move the exact file to page two.
+        f.conn.exec_driver_sql("UPDATE customer_files SET filename = 'old-proposal copy.pdf' WHERE id <> ?",
+                               (first.replace("-", ""),))
+        f.conn.commit()
+        ranked = await search("oak", filename="PROPOSAL COPY.pdf")
+        assert ranked["has_more"] and ranked["items"][0]["id"] == first
+        assert set(ranked["items"][1]["matching_location_ids"]) == {primary, second}
+        tail = await search("oak", filename="proposal copy.pdf", page=2)
+        ids = [row["id"] for row in ranked["items"] + tail["items"]]
+        assert len(ids) == len(set(ids)) == 21 and not tail["has_more"]
+        direct = await client.get(f.url, params={**f.params, "filename": "proposal copy.pdf"})
+        assert direct.json()["items"][0]["id"] == first
         assert not (await search("office"))["items"]
         assert not (await search("Oak", category="photos"))["items"]
         assert not (await search("Oak", filename="missing"))["items"]

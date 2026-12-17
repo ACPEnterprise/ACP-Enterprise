@@ -876,6 +876,16 @@ async def test_history_http_journey_with_scoped_permissions(
             assert (await client.get(file_search)).status_code == 403
             grants.add(JobPermission.READ)
             assert (await client.get(download_path, params={"verification_key": key})).content == document
+            # A warm directory cache cannot authorize a file after the job page changes.
+            page = next((root / "raw/jobs").glob("*.json"))
+            sealed = page.read_bytes()
+            page.write_bytes(sealed + b" ")
+            for params in ({}, {"verification_key": key}):
+                stale = await client.get(download_path, params=params)
+                assert stale.status_code == 503 and document not in stale.content
+                assert stale.headers["cache-control"] == "private, no-store"
+            page.write_bytes(sealed)
+            assert (await client.get(download_path, params={"verification_key": key})).content == document
             service_view = (await client.get(work)).json()
             assert not service_view["attachment_index_unavailable"]
             assert [item["view_url"] for job in service_view["jobs"] for item in job["attachments"]] == [download_path]
@@ -916,14 +926,14 @@ async def test_history_http_journey_with_scoped_permissions(
             assert verified.json()["items"][0]["attachment"]["view_url"] == download_path
             grants.add(PaymentPermission.READ)
             principal.active_branch.id = uuid4()
-            for path in (base, linked, prior, file_search, work):
+            for path in (base, linked, prior, file_search, work, download_path):
                 assert (await client.get(path)).status_code == 403
             principal.active_branch.id = branch
             principal.company.id = uuid4()
             assert (await client.get(linked)).status_code == 403
             principal.company.id = company
             monkeypatch.setattr(settings, "hcp_source4_manifest_sha256", "f" * 64)
-            for path in (base, linked, prior, file_search, work):
+            for path in (base, linked, prior, file_search, work, download_path):
                 failed = await client.get(path)
                 assert failed.status_code == 503
                 assert "7275550199" not in failed.text
