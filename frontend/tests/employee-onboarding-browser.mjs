@@ -179,7 +179,7 @@ try {
   const payrollApproverPassword = `Payroll-Approver-${randomUUID()}!Aa9`;
   await api("POST", "/api/v1/identity-onboarding", ownerToken, {
     request_key: `payroll-approver-${randomUUID()}`, branch_id: branchId, first_name: "Acceptance", last_name: `PayrollApprover${unique}`,
-    display_name: `Acceptance Payroll Approver${unique}`, employee_type: "employee", employee_number_prefix: "APR-", employee_number_width: 4,
+    display_name: `Acceptance Payroll Approver${unique}`, employee_type: "employee", employee_number_prefix: "EMP-", employee_number_width: 4,
     role_ids: [], additional_permission_ids: payrollApprovalIds, login_email: payrollApproverEmail,
     admin_password: payrollApproverPassword, require_password_change: false,
   }, [201]);
