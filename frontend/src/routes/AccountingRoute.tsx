@@ -1,3 +1,4 @@
+import { accountingDate, startOfAccountingDay } from "../presentation/accountingDate";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import {
@@ -8,7 +9,7 @@ import {
   type AccountingJournal,
   type AccountingOperation,
 } from "../api/accountingOperations";
-import { useHasPermission } from "../auth";
+import { useAuth, useHasPermission } from "../auth";
 import {
   useAccountingAccounts,
   useAccountingDashboard,
@@ -67,7 +68,6 @@ const links = [
   ["Luminary findings", "/luminary"],
   ["LIA discrepancy review", "/lia?contextDomain=accounting"],
 ];
-const today = new Date().toISOString().slice(0, 10);
 
 function payload(
   kind: string,
@@ -147,6 +147,8 @@ function fieldLabels(kind: string): [string, string, string] {
 }
 
 export function AccountingRoute() {
+  const { activeCompany } = useAuth();
+  const today = accountingDate(activeCompany?.timezone);
   const canRead = useHasPermission("COMPANY_ACCOUNTING_READ"),
     canPrepare = useHasPermission("COMPANY_ACCOUNTING_JOURNAL_PREPARE"),
     canApprove = useHasPermission("COMPANY_ACCOUNTING_FINANCE_APPROVE"),
@@ -184,7 +186,7 @@ export function AccountingRoute() {
     name: "",
     currency: "USD",
     accounting_basis: "accrual",
-    effective_at: `${today}T00:00:00.000Z`,
+    effective_at: today,
   });
   const [accountSetup, setAccountSetup] = useState({
     chart_version_id: "",
@@ -334,10 +336,13 @@ export function AccountingRoute() {
     setActionError("");
     setSetupNotice("");
     try {
+      const effectiveAt = startOfAccountingDay(chartSetup.effective_at, activeCompany?.timezone);
+      if (!effectiveAt) throw new Error("Invalid local chart date");
       const created = await mutations.createChart.mutateAsync({
         ...chartSetup,
+        effective_at: effectiveAt,
         source_checksum: await evidenceDigest(
-          `chart:${chartSetup.name}:${chartSetup.currency}:${chartSetup.accounting_basis}:${chartSetup.effective_at}`,
+          `chart:${chartSetup.name}:${chartSetup.currency}:${chartSetup.accounting_basis}:${effectiveAt}`,
         ),
       });
       setAccountSetup({ ...accountSetup, chart_version_id: created.id });
@@ -493,7 +498,7 @@ export function AccountingRoute() {
                 <Input aria-label="Chart name" required value={chartSetup.name} onChange={(e) => setChartSetup({ ...chartSetup, name: e.target.value })} />
                 <Input aria-label="Chart currency" required pattern="[A-Z]{3}" value={chartSetup.currency} onChange={(e) => setChartSetup({ ...chartSetup, currency: e.target.value.toUpperCase() })} />
                 <Select aria-label="Accounting basis" value={chartSetup.accounting_basis} onChange={(e) => setChartSetup({ ...chartSetup, accounting_basis: e.target.value })}><option value="accrual">Accrual</option><option value="cash">Cash</option></Select>
-                <Input aria-label="Chart effective date" type="date" required value={chartSetup.effective_at.slice(0, 10)} onChange={(e) => setChartSetup({ ...chartSetup, effective_at: `${e.target.value}T00:00:00.000Z` })} />
+                <Input aria-label="Chart effective date" type="date" required value={chartSetup.effective_at} onChange={(e) => setChartSetup({ ...chartSetup, effective_at: e.target.value })} />
                 <Button type="submit" loading={mutations.createChart.isPending}>Create chart</Button>
               </form>
               <form className="grid gap-2" onSubmit={(e) => void submitPeriod(e)}>

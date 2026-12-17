@@ -268,3 +268,15 @@ def test_financial_correction_requires_exact_posted_inverse() -> None:
         MODULE.require_exact_inverse(
             original, {**reversal, "reversal_of_id": "journal-other"}
         )
+
+
+def test_acceptance_date_uses_the_authorized_company_before_fixture_creation() -> None:
+    from datetime import date, datetime, timezone
+
+    instant = datetime(2027, 1, 1, 3, tzinfo=timezone.utc)
+    assert MODULE.accounting_day({"timezone": "America/New_York"}, instant) == date(
+        2026, 12, 31
+    )
+    for invalid in ({}, {"timezone": "invalid"}):
+        with pytest.raises(MODULE.AcceptanceFailure, match="timezone"):
+            MODULE.accounting_day(invalid, instant)

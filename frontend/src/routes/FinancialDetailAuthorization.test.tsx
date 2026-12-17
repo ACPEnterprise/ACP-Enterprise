@@ -10,7 +10,7 @@ import { PaymentDetailRoute } from "./PaymentDetailRoute";
 
 let permissions = new Set<string>();
 
-vi.mock("../auth", () => ({
+vi.mock("../auth", () => ({ useAuth: () => ({ activeCompany: { timezone: "America/New_York" } }),
   useHasPermission: (code: string) => permissions.has(code),
 }));
 vi.mock("../api/invoices", () => ({

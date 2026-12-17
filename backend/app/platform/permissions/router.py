@@ -99,6 +99,7 @@ async def list_accessible_companies(
             id=item.company.id,
             code=item.company.code,
             name=item.company.name,
+            timezone=item.company.timezone,
             membership_id=item.membership.id,
             default_branch_id=item.membership.default_branch_id,
             has_all_branch_access=item.membership.has_all_branch_access,

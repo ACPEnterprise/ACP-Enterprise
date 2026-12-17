@@ -1,3 +1,4 @@
+import { accountingDate } from "../presentation/accountingDate";
 import { useState, type FormEvent } from "react";
 import axios from "axios";
 import { useAuth, useHasPermission } from "../auth";
@@ -906,7 +907,7 @@ export function PurchasingRoute() {
                 reason: purchaseReturn.reason,
                 reason_note: purchaseReturn.reason_note || null,
                 authorization_required: purchaseReturn.authorization_required,
-                effective_date: purchaseReturn.effective_date || new Date().toISOString().slice(0, 10),
+                effective_date: purchaseReturn.effective_date || accountingDate(activeCompany?.timezone),
                 idempotency_key: crypto.randomUUID(),
               }}).then(() => setPurchaseReturn({...purchaseReturn, po_id: ""}));
             }}>

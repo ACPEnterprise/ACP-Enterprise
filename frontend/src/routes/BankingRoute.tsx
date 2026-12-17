@@ -1,3 +1,4 @@
+import { accountingDate } from "../presentation/accountingDate";
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import axios from "axios";
@@ -10,8 +11,6 @@ import { Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, C
 import { BankProviderPanel } from "./BankProviderPanel";
 import { isZeroDecimalMoney } from "../presentation/decimalMoney";
 
-const today = new Date().toISOString().slice(0, 10);
-const monthStart = `${today.slice(0, 8)}01`;
 export const money = (value: string | null, currency: string | null = "USD") => {
   if (value === null || currency === null) return "Unavailable";
   const match = /^(-?)(\d+)(?:\.(\d{1,2}))?$/.exec(value);
@@ -41,7 +40,9 @@ function initialSection(value: string | null): BankingSection {
 }
 
 export function BankingRoute() {
-  const { user } = useAuth();
+  const { activeCompany, user } = useAuth();
+  const today = accountingDate(activeCompany?.timezone);
+  const monthStart = `${today.slice(0, 8)}01`;
   const canRead = useHasPermission("COMPANY_ACCOUNTING_READ");
   const canReconcile = useHasPermission("COMPANY_ACCOUNTING_RECONCILE");
   const canApprove = useHasPermission("COMPANY_ACCOUNTING_FINANCE_APPROVE");

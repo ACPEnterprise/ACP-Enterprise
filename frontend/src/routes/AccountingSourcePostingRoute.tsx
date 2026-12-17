@@ -1,3 +1,4 @@
+import { accountingDate } from "../presentation/accountingDate";
 import { useState, type FormEvent } from "react";
 import { postAccountingJournal, type AccountingJournal } from "../api/accountingOperations";
 import {
@@ -6,12 +7,11 @@ import {
   type SourcePostingRuleLegInput,
   type SourcePostingType,
 } from "../api/accountingSourcePosting";
-import { useHasPermission } from "../auth";
+import { useAuth, useHasPermission } from "../auth";
 import { useAccountingAccounts, useAccountingPeriods } from "../hooks/useAccountingOperations";
 import { useSourcePostingMutations, useSourcePostingRules } from "../hooks/useAccountingSourcePosting";
 import { Alert, Badge, Button, Card, CardContent, CardHeader, CardTitle, Input, Select, Spinner } from "../ui";
 
-const today = new Date().toISOString().slice(0, 10);
 const pairFor = (sourceType: SourcePostingType) =>
   SOURCE_POSTING_PAIRS.find(([source]) => source === sourceType)!;
 const emptyLeg = (side: "debit" | "credit"): SourcePostingRuleLegInput => ({
@@ -22,6 +22,8 @@ const emptyLeg = (side: "debit" | "credit"): SourcePostingRuleLegInput => ({
 });
 
 export function AccountingSourcePostingRoute() {
+  const { activeCompany } = useAuth();
+  const today = accountingDate(activeCompany?.timezone);
   const canRead = useHasPermission("COMPANY_ACCOUNTING_READ");
   const canManage = useHasPermission("COMPANY_ACCOUNTING_PERIOD_MANAGE");
   const canPrepare = useHasPermission("COMPANY_ACCOUNTING_JOURNAL_PREPARE");

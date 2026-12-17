@@ -4,7 +4,7 @@ import * as hooks from "../hooks/useAccountingOperations";
 import { AccountingArReconciliationRoute } from "./AccountingArReconciliationRoute";
 
 let permissions = new Set<string>();
-vi.mock("../auth", () => ({ useHasPermission: (code: string) => permissions.has(code) }));
+vi.mock("../auth", () => ({ useAuth: () => ({ activeCompany: { timezone: "America/New_York" } }), useHasPermission: (code: string) => permissions.has(code) }));
 vi.mock("../hooks/useAccountingOperations");
 
 const projection = {

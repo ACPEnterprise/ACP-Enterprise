@@ -1,10 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useQuery } from "@tanstack/react-query";
 import { AccountingAuditRoute } from "./AccountingAuditRoute";
 
 let permitted = true;
-vi.mock("../auth", () => ({ useHasPermission: () => permitted }));
+vi.mock("../auth", () => ({ useAuth: () => ({ activeCompany: { timezone: "America/New_York" } }), useHasPermission: () => permitted }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: vi.fn() }));
 
 const entry = {
@@ -60,6 +60,19 @@ describe("AccountingAuditRoute", () => {
       isLoading: false,
       isError: false,
     } as never);
+  });
+
+  it("requests the entire local audit day and disables incomplete exports", () => {
+    render(<AccountingAuditRoute />);
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2026-03-08" } });
+    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2026-03-08" } });
+    expect(useQuery).toHaveBeenLastCalledWith(expect.objectContaining({
+      enabled: true,
+      queryKey: ["accounting", "audit", undefined, "2026-03-08T05:00:00.000Z", "2026-03-09T04:00:00.000Z"],
+    }));
+    fireEvent.change(screen.getByLabelText("End date"), { target: { value: "" } });
+    expect(screen.getByRole("button", { name: /Export bounded/ })).toBeDisabled();
+    expect(useQuery).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
   });
 
   it("renders journal, source, receipt, and immutable evidence drill-through", () => {

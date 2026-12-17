@@ -1,14 +1,17 @@
+import { accountingDate } from "../presentation/accountingDate";
 import { useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router";
 
 import { getOperatorApiError } from "../api/errors";
-import { useHasPermission } from "../auth";
+import { useAuth, useHasPermission } from "../auth";
 import { ReceiptSummary } from "../components/payments/ReceiptSummary";
 import { usePayment, usePaymentMutations } from "../hooks/usePayments";
 import { useInvoiceWorkspace } from "../hooks/useInvoices";
 import { Alert, Button, Card, CardContent, CardHeader, CardTitle, Input, Spinner } from "../ui";
 
 export function PaymentDetailRoute() {
+  const { activeCompany } = useAuth();
+  const today = accountingDate(activeCompany?.timezone);
   const { receiptId = "" } = useParams();
   const canRead = useHasPermission("COMPANY_PAYMENT_READ");
   const query = usePayment(receiptId, canRead);
@@ -18,7 +21,6 @@ export function PaymentDetailRoute() {
   const canRefund = useHasPermission("COMPANY_PAYMENT_REFUND");
   const [apply, setApply] = useState({ invoice: "", amount: "" });
   const [refund, setRefund] = useState({ amount: "", reason: "" });
-  const today = new Date().toISOString().slice(0, 10);
   const openInvoices = useInvoiceWorkspace(
     { asOf: today, state: "open", customerId: query.data?.customer_id, limit: 100 },
     canRead && canApply && canReadInvoices && Boolean(query.data?.customer_id),

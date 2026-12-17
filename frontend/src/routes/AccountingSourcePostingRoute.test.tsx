@@ -6,7 +6,7 @@ import * as postingHooks from "../hooks/useAccountingSourcePosting";
 import { AccountingSourcePostingRoute } from "./AccountingSourcePostingRoute";
 
 let permissions = new Set<string>();
-vi.mock("../auth", () => ({ useHasPermission: (code: string) => permissions.has(code) }));
+vi.mock("../auth", () => ({ useAuth: () => ({ activeCompany: { timezone: "America/New_York" } }), useHasPermission: (code: string) => permissions.has(code) }));
 vi.mock("../hooks/useAccountingOperations");
 vi.mock("../hooks/useAccountingSourcePosting");
 

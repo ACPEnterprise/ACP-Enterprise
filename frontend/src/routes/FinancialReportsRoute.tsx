@@ -1,3 +1,4 @@
+import { accountingDate } from "../presentation/accountingDate";
 import { isAxiosError } from "axios";
 import { Link, useSearchParams } from "react-router";
 import { useState } from "react";
@@ -40,8 +41,6 @@ const controlMessages: Record<string, string> = {
   unavailable: "The approved source ledger is unavailable or no longer current.",
 };
 
-const today = new Date().toISOString().slice(0, 10);
-const yearStart = `${today.slice(0, 4)}-01-01`;
 
 function downloadCanonicalEvidence(report: FinancialReport) {
   const blob = new Blob([financialReportEvidenceJson(report)], {
@@ -259,6 +258,7 @@ function ReportBody({ report }: { report: FinancialReport }) {
 
 export function FinancialReportsRoute() {
   const { activeCompany } = useAuth();
+  const today = accountingDate(activeCompany?.timezone);
   const canRead = useHasPermission("COMPANY_ACCOUNTING_REPORT_READ");
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedReport = searchParams.get("report");
@@ -270,8 +270,8 @@ export function FinancialReportsRoute() {
       ? requestedReport
       : "trial-balance";
   const accountId = searchParams.get("account") ?? "";
-  const committedStartDate = searchParams.get("start") ?? yearStart;
   const committedEndDate = searchParams.get("end") ?? today;
+  const committedStartDate = searchParams.get("start") ?? `${committedEndDate.slice(0, 4)}-01-01`;
   const committedBranchId = searchParams.get("branch") ?? "";
   const [reportName, setReportName] = useState<ReportName>(initialReport);
   const [startDate, setStartDate] = useState(committedStartDate);

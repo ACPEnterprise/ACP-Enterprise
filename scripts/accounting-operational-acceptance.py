@@ -13,10 +13,11 @@ import sys
 import urllib.error
 import urllib.parse
 import urllib.request
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 
 class AcceptanceFailure(RuntimeError):
@@ -341,6 +342,16 @@ def require_report_scope(
         raise AcceptanceFailure("financial report quality is not acceptable")
 
 
+def accounting_day(company: dict[str, object], instant: datetime) -> date:
+    zone = company.get("timezone")
+    if not isinstance(zone, str) or not zone or instant.tzinfo is None:
+        raise AcceptanceFailure("accounting company timezone is required")
+    try:
+        return instant.astimezone(ZoneInfo(zone)).date()
+    except (ZoneInfoNotFoundError, ValueError) as error:
+        raise AcceptanceFailure("accounting company timezone is invalid") from error
+
+
 def select_authorized_scope(
     companies: list[dict[str, object]], *, company_id: str, branch_id: str
 ) -> tuple[dict[str, object], dict[str, object]]:
@@ -446,7 +457,10 @@ def main() -> int:
         )
         company_id = str(credentials["company_id"])
         branch_id = str(credentials["branch_id"])
-        select_authorized_scope(companies, company_id=company_id, branch_id=branch_id)
+        company, _ = select_authorized_scope(
+            companies, company_id=company_id, branch_id=branch_id
+        )
+        today = accounting_day(company, datetime.now(timezone.utc))
         suffix = uuid4().hex[:10]
         reviewer_email = f"accounting-reviewer-{suffix}@example.test"
         reviewer_password = secrets.token_urlsafe(24)
@@ -494,7 +508,6 @@ def main() -> int:
         )
         if owner_membership is None:
             raise AcceptanceFailure("acceptance owner membership was not discoverable")
-        today = datetime.now(timezone.utc).date()
         chart = object_call(
             args.base_url,
             "POST",

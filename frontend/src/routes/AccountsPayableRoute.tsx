@@ -1,3 +1,4 @@
+import { accountingDate } from "../presentation/accountingDate";
 import { useState, type FormEvent } from "react";
 import { useAuth, useHasPermission } from "../auth";
 import { ProcurementMatchWorkbench } from "../components/purchasing/ProcurementMatchWorkbench";
@@ -27,7 +28,6 @@ import {
   Spinner,
 } from "../ui";
 
-const today = () => new Date().toISOString().slice(0, 10);
 
 async function sha256(value: string): Promise<string> {
   const bytes = new TextEncoder().encode(value);
@@ -39,6 +39,7 @@ async function sha256(value: string): Promise<string> {
 
 export function AccountsPayableRoute() {
   const { activeCompany, user } = useAuth();
+  const today = accountingDate(activeCompany?.timezone);
   const canReadAP = useHasPermission("COMPANY_ACCOUNTS_PAYABLE_READ");
   const canReadReports = useHasPermission("COMPANY_ACCOUNTS_PAYABLE_REPORT_READ");
   const canManageVendors = useHasPermission("COMPANY_ACCOUNTS_PAYABLE_VENDOR_MANAGE");
@@ -49,7 +50,7 @@ export function AccountsPayableRoute() {
   const canRecordDisbursements = useHasPermission("COMPANY_ACCOUNTS_PAYABLE_DISBURSEMENT_RECORD");
   const canReadMemberships = useHasPermission("COMPANY_MEMBERSHIP_READ");
   const canRead = canReadAP || canReadReports;
-  const [asOf, setAsOf] = useState(today());
+  const [asOf, setAsOf] = useState(today);
   const [agingOffset, setAgingOffset] = useState(0);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
@@ -64,7 +65,7 @@ export function AccountsPayableRoute() {
     mapping_key: "",
     classification: "expense",
     account_id: "",
-    effective_from: today(),
+    effective_from: today,
     policy_version: "operator-approved-v1",
   });
   const [bill, setBill] = useState({
@@ -72,16 +73,16 @@ export function AccountsPayableRoute() {
     vendor_id: "",
     mapping_id: "",
     vendor_document_number: "",
-    bill_date: today(),
-    received_date: today(),
-    due_date: today(),
+    bill_date: today,
+    received_date: today,
+    due_date: today,
     terms_snapshot: "Net 30",
     description: "",
     amount: "",
     evidence_reference: "",
   });
-  const [credit, setCredit] = useState({ bill_id: "", mapping_id: "", credit_number: "", credit_date: today(), amount: "", reason: "" });
-  const [settlement, setSettlement] = useState({ bill_id: "", approver_user_id: "", amount: "", effective_date: today(), method_category: "check_evidence", external_reference: "" });
+  const [credit, setCredit] = useState({ bill_id: "", mapping_id: "", credit_number: "", credit_date: today, amount: "", reason: "" });
+  const [settlement, setSettlement] = useState({ bill_id: "", approver_user_id: "", amount: "", effective_date: today, method_category: "check_evidence", external_reference: "" });
   const aging = useAPAging(asOf, agingOffset, canReadReports);
   const vendors = useAPVendors(canReadAP);
   const mappings = useAPMappings(canReadAP);

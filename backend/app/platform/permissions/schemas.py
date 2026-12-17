@@ -18,6 +18,7 @@ class AccessibleCompanyResponse(StrictSchema):
     id: UUID
     code: str
     name: str
+    timezone: str
     membership_id: UUID
     default_branch_id: UUID | None
     has_all_branch_access: bool

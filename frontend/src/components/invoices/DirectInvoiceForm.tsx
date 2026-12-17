@@ -1,3 +1,4 @@
+import { accountingDate, addCalendarDays } from "../../presentation/accountingDate";
 import { useMemo, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 import { useAuth } from "../../auth";
@@ -33,7 +34,7 @@ const blankLine = (): DirectInvoiceLineInput => ({
   tax_classification_id: undefined,
 });
 
-function dueDate(code: Invoice["payment_terms_code"]): string {
+function dueDate(code: Invoice["payment_terms_code"], timeZone?: string): string {
   const offsets: Partial<Record<Invoice["payment_terms_code"], number>> = {
     due_on_receipt: 0,
     net_15: 15,
@@ -41,10 +42,7 @@ function dueDate(code: Invoice["payment_terms_code"]): string {
     net_45: 45,
     net_60: 60,
   };
-  const days = offsets[code];
-  const date = new Date();
-  if (days !== undefined) date.setDate(date.getDate() + days);
-  return date.toISOString().slice(0, 10);
+  return addCalendarDays(accountingDate(timeZone), offsets[code] ?? 0);
 }
 
 export function DirectInvoiceForm() {
@@ -68,7 +66,7 @@ export function DirectInvoiceForm() {
     workflow_type: "residential_service" as Invoice["workflow_type"],
     billing_type: "standard" as Invoice["billing_type"],
     payment_terms_code: "net_30" as Invoice["payment_terms_code"],
-    due_date: dueDate("net_30"),
+    due_date: dueDate("net_30", activeCompany?.timezone),
     terms: "Net 30",
     contract_reference: "",
     billing_sequence: "",
@@ -309,7 +307,7 @@ export function DirectInvoiceForm() {
                 setForm({
                   ...form,
                   payment_terms_code: code,
-                  due_date: code === "custom" ? form.due_date : dueDate(code),
+                  due_date: code === "custom" ? form.due_date : dueDate(code, activeCompany?.timezone),
                   terms:
                     code === "custom"
                       ? form.terms

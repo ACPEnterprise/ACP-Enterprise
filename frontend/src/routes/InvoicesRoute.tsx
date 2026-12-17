@@ -1,7 +1,8 @@
+import { accountingDate, addCalendarDays } from "../presentation/accountingDate";
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { getOperatorApiError } from "../api/errors";
-import { useHasPermission } from "../auth";
+import { useAuth, useHasPermission } from "../auth";
 import {
   useInvoiceCandidates,
   useInvoiceMutations,
@@ -25,18 +26,13 @@ import {
 import { DirectInvoiceForm } from "../components/invoices/DirectInvoiceForm";
 import { exactMoney, sumDecimalMoney } from "../presentation/decimalMoney";
 
-function defaultDueDate() {
-  const date = new Date();
-  date.setDate(date.getDate() + 30);
-  return date.toISOString().slice(0, 10);
-}
-
 export function InvoicesRoute() {
+  const { activeCompany } = useAuth();
+  const today = accountingDate(activeCompany?.timezone);
   const [searchParams] = useSearchParams();
   const customerId = searchParams.get("customerId") ?? undefined;
   const canRead = useHasPermission("COMPANY_INVOICE_READ");
   const canManage = useHasPermission("COMPANY_INVOICE_MANAGE");
-  const today = new Date().toISOString().slice(0, 10);
   const asOf = searchParams.get("asOf") ?? today;
   const branchId = searchParams.get("branchId") ?? undefined;
   const agingBucket = searchParams.get(
@@ -48,7 +44,7 @@ export function InvoicesRoute() {
   const candidates = useInvoiceCandidates(canRead && canManage);
   const [form, setForm] = useState({
     candidate: "",
-    due: defaultDueDate(),
+    due: addCalendarDays(today, 30),
     terms: "Net 30",
   });
   const [query, setQuery] = useState("");

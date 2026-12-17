@@ -1,3 +1,4 @@
+import { accountingDate, startOfAccountingDay, addCalendarDays } from "../presentation/accountingDate";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -5,7 +6,7 @@ import {
   getAccountingAudit,
   type AccountingAuditEntry,
 } from "../api/accountingAudit";
-import { useHasPermission } from "../auth";
+import { useAuth, useHasPermission } from "../auth";
 import {
   Alert,
   Badge,
@@ -18,14 +19,6 @@ import {
   Input,
   Spinner,
 } from "../ui";
-
-const isoBoundary = (value: string, end = false) =>
-  new Date(`${value}T${end ? "23:59:59.999" : "00:00:00.000"}Z`).toISOString();
-const loadedAt = new Date();
-const defaultEnd = loadedAt.toISOString().slice(0, 10);
-const defaultStart = new Date(loadedAt.getTime() - 30 * 86400000)
-  .toISOString()
-  .slice(0, 10);
 
 function AuditEntry({ entry }: { entry: AccountingAuditEntry }) {
   return (
@@ -73,15 +66,19 @@ function AuditEntry({ entry }: { entry: AccountingAuditEntry }) {
 }
 
 export function AccountingAuditRoute() {
+  const { activeCompany } = useAuth();
   const canRead = useHasPermission("COMPANY_ACCOUNTING_REPORT_READ");
+  const defaultEnd = accountingDate(activeCompany?.timezone);
+  const defaultStart = addCalendarDays(defaultEnd, -30);
   const [start, setStart] = useState(defaultStart);
   const [end, setEnd] = useState(defaultEnd);
-  const startAt = isoBoundary(start);
-  const endAt = isoBoundary(end, true);
+  const startAt = startOfAccountingDay(start, activeCompany?.timezone);
+  const endAt = end ? startOfAccountingDay(addCalendarDays(end, 1), activeCompany?.timezone) : "";
+  const validRange = Boolean(startAt && endAt && startAt < endAt);
   const audit = useQuery({
-    queryKey: ["accounting", "audit", startAt, endAt],
+    queryKey: ["accounting", "audit", activeCompany?.id, startAt, endAt],
     queryFn: () => getAccountingAudit(startAt, endAt),
-    enabled: canRead && Boolean(start && end),
+    enabled: canRead && validRange,
   });
   const [exportState, setExportState] = useState<string | null>(null);
 
@@ -113,7 +110,7 @@ export function AccountingAuditRoute() {
         <CardContent>
           <label>Start date<Input type="date" value={start} onChange={(event) => setStart(event.target.value)} /></label>
           <label>End date<Input type="date" value={end} onChange={(event) => setEnd(event.target.value)} /></label>
-          <Button onClick={() => void download()}>Export bounded JSON manifest</Button>
+          <Button disabled={!validRange} onClick={() => void download()}>Export bounded JSON manifest</Button>
           {exportState && <p>Export evidence: {exportState}</p>}
         </CardContent>
       </Card>

@@ -1,14 +1,16 @@
+import { accountingDate } from "../presentation/accountingDate";
 import { useState } from "react";
-import { useHasPermission } from "../auth";
+import { useAuth, useHasPermission } from "../auth";
 import { useAccountingApReconciliation } from "../hooks/useAccountingOperations";
 import { Alert, Badge, Card, CardContent, CardHeader, CardTitle, Input, Spinner } from "../ui";
 
-const today = new Date().toISOString().slice(0, 10);
 const human = (value: string) => value.replaceAll("_", " ").toLowerCase();
 const money = (value: string | null, currency: string | null) =>
   value === null || currency === null ? "Unavailable" : new Intl.NumberFormat(undefined, { style: "currency", currency }).format(Number(value));
 
 export function AccountingApReconciliationRoute() {
+  const { activeCompany } = useAuth();
+  const today = accountingDate(activeCompany?.timezone);
   const canRead = useHasPermission("COMPANY_ACCOUNTING_READ");
   const canReconcile = useHasPermission("COMPANY_ACCOUNTING_RECONCILE");
   const [asOf, setAsOf] = useState(today);

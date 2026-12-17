@@ -514,6 +514,7 @@ async def test_accessible_companies_router_uses_authenticated_identity(
             "id": str(fixture.company_id),
             "code": "AUTHZDISCOVERYA",
             "name": "AUTHZDISCOVERY Company",
+            "timezone": "America/New_York",
             "membership_id": response.json()[0]["membership_id"],
             "default_branch_id": None,
             "has_all_branch_access": False,

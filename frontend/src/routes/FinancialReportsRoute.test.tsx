@@ -61,6 +61,7 @@ vi.mock("../auth", () => ({
   useHasPermission: () => allowed,
   useAuth: () => ({
     activeCompany: {
+      timezone: "America/New_York",
       branches: [{ id: "branch-1", name: "Main Branch", code: "MAIN" }],
     },
   }),
@@ -169,6 +170,28 @@ describe("FinancialReportsRoute", () => {
         display_balance: "140.5",
       },
     ];
+  });
+
+  it("selects the company year even when UTC has entered the next year", () => {
+    allowed = true;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2027-01-01T03:00:00Z"));
+      renderFinancialReports();
+      expect(useFinancialReport).toHaveBeenLastCalledWith(
+        expect.objectContaining({ startDate: "2026-01-01", endDate: "2026-12-31" }), true,
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("defaults a historical link to the start of the requested year", () => {
+    allowed = true;
+    renderFinancialReports("/financial-reports?report=general-ledger&end=2024-03-31");
+    expect(useFinancialReport).toHaveBeenLastCalledWith(
+      expect.objectContaining({ startDate: "2024-01-01", endDate: "2024-03-31" }), true,
+    );
   });
 
   it("fails closed without report-read permission", () => {

@@ -1,7 +1,8 @@
+import { accountingDate } from "../presentation/accountingDate";
 import { useState } from "react";
 import { Link, useParams } from "react-router";
 import { getPaymentReceiptDocument } from "../api/invoices";
-import { useHasPermission } from "../auth";
+import { useAuth, useHasPermission } from "../auth";
 import { InvoiceSummary } from "../components/invoices/InvoiceSummary";
 import {
   useCustomerBalance,
@@ -36,10 +37,11 @@ import {
 } from "../presentation/commercialLabels";
 
 export function InvoiceDetailRoute() {
+  const { activeCompany } = useAuth();
+  const today = accountingDate(activeCompany?.timezone);
   const { invoiceId = "" } = useParams();
   const canRead = useHasPermission("COMPANY_INVOICE_READ");
   const invoice = useInvoice(invoiceId, canRead);
-  const today = new Date().toISOString().slice(0, 10);
   const officeDetail = useInvoiceOfficeDetail(invoiceId, today, canRead);
   const customerBalance = useCustomerBalance(
     officeDetail.data?.customer_id ?? "",
