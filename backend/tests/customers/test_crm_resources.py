@@ -292,7 +292,30 @@ def test_postgres_migration_offline():
         archive_migration["downgrade"]()
         caption_migration["downgrade"]()
         location_migration["downgrade"]()
+        migration["downgrade"]()
     sql = out.getvalue()
+    # A role restricted to one branch must never mistake hidden rows for
+    # an empty table. Hold the lock until the guarded drop in the same transaction.
+    start = 0
+    for table in (
+        "customer_file_jobs", "customer_file_archives", "customer_file_captions",
+        "customer_file_locations", "customer_files",
+    ):
+        end = sql.index(f"DROP TABLE {table};", start)
+        guard = sql[start:end]
+        steps = (
+            f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE",
+            "current_setting('row_security')",
+            "set_config('row_security', 'off', true)",
+            f"IF EXISTS (SELECT 1 FROM {table})",
+            "RAISE EXCEPTION",
+            "set_config('row_security', prior_rls, true)",
+        )
+        for step in steps:
+            assert step in guard, (table, step)
+            guard = guard.split(step, 1)[1]
+        start = end + len(f"DROP TABLE {table};")
+    assert sql.count("DROP TABLE customer_file") == 5
     assert "ALTER TABLE customer_file_jobs FORCE ROW LEVEL SECURITY" in sql
     assert "REFERENCES jobs (company_id, branch_id, id)" in sql
     assert sql.index("IF EXISTS (SELECT 1 FROM customer_file_jobs)") < sql.index("DROP TABLE customer_file_jobs")
@@ -305,7 +328,6 @@ def test_postgres_migration_offline():
     assert "set_config('row_security', 'off', true)" in sql
     assert sql.index("IF EXISTS (SELECT 1 FROM customer_file_archives)") < sql.index("DROP TABLE customer_file_archives")
     assert "DROP TABLE customer_file_locations" in sql
-    assert "DROP TABLE customer_files" not in sql
     assert "FORCE ROW LEVEL SECURITY" in sql
     assert sql.count("acp_rls_branch_allowed(branch_id)") == 10
     assert sql.count("company_id = acp_rls_company_id()") == 10

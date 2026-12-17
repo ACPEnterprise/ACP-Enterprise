@@ -60,4 +60,18 @@ def upgrade():
 
 
 def downgrade():
+    # Block concurrent inserts and fail closed if branch policies hide rows.
+    op.execute("LOCK TABLE customer_files IN ACCESS EXCLUSIVE MODE")
+    op.execute("""
+        DO $$
+        DECLARE prior_rls text := current_setting('row_security');
+        BEGIN
+            PERFORM set_config('row_security', 'off', true);
+            IF EXISTS (SELECT 1 FROM customer_files) THEN
+                RAISE EXCEPTION 'Original customer files exist. Preserve them before rollback.';
+            END IF;
+            PERFORM set_config('row_security', prior_rls, true);
+        END;
+        $$;
+    """)
     op.drop_table("customer_files")
