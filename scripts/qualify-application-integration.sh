@@ -157,7 +157,7 @@ if [[ "${SYNTHETIC_DEMO_ACCEPTANCE:-false}" == "true" ]]; then
   demo_seed_output="$({
     compose run --rm --no-deps \
       --volume "$ROOT_DIR/docs/legal/TwelveHats_NDA_v1.0_Approved_Source.md:/app/docs/legal/TwelveHats_NDA_v1.0_Approved_Source.md:ro" \
-      backend python /app/scripts/seed_synthetic_demo_acceptance.py
+      backend python -m scripts.seed_synthetic_demo_acceptance
   })"
   if ! jq -e '.status == "PASS"' >/dev/null <<<"$demo_seed_output"; then
     echo "synthetic Demo acceptance fixture did not PASS" >&2
