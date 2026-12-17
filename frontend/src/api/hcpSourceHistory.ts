@@ -1,7 +1,7 @@
 import { apiClient } from "./client";
 import type { HcpCustomerSourceHistory, HcpHistoricalCustomerSearch } from "../types/hcpSourceHistory";
 
-// Cold reads verify sealed pages and the selected customer's media digests.
+// Cold reads verify sealed pages and attachment declarations. File bytes are checked on demand.
 const historyTimeout = 90_000;
 
 type NativeHistoryResponse = { native_customer_id: string } & (
@@ -11,7 +11,7 @@ type NativeHistoryResponse = { native_customer_id: string } & (
 export async function getHcpCustomerSourceHistory(customerId: string, signal?: AbortSignal) {
   const { data } = await apiClient.get<NativeHistoryResponse>(
     `/api/v1/migration/source-history/customers/${encodeURIComponent(customerId)}`,
-    { signal, timeout: historyTimeout },
+    { params: { defer_files: true }, signal, timeout: historyTimeout },
   );
   if (data?.native_customer_id !== customerId || data.mutation_authority !== "none") {
     throw new Error("Customer history could not be verified.");
@@ -37,7 +37,7 @@ export async function getHcpCustomerSourceHistoryBySource(sourceCustomerId: stri
   return (
     await apiClient.get<HcpCustomerSourceHistory>(
       `/api/v1/migration/source-history/customers/by-source/${encodeURIComponent(sourceCustomerId)}`,
-      { signal, timeout: historyTimeout },
+      { params: { defer_files: true }, signal, timeout: historyTimeout },
     )
   ).data;
 }

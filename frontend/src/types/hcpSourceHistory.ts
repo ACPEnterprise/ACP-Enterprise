@@ -135,6 +135,7 @@ export type HcpCustomerSourceHistory = {
       content_sha256: string | null;
       status: string | null;
       body_available: boolean;
+      verification_key?: string;
       conflict_reason: string | null;
       view_url: string | null;
     }>;

@@ -71,6 +71,47 @@ describe("RecoveredAttachment source evidence integrity", () => {
     Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
   });
 
+  it("checks only the requested file and discards the old preview after a listing change", async () => {
+    const body = bytes(1, 2, 3);
+    const pending = await attachment(body, {
+      source_id: "doc #1", status: "VERIFICATION_PENDING", verification_key: "a".repeat(64),
+      body_available: false, view_url: null,
+    });
+    const history = (key: string) => ({
+      source_customer_id: "owner", source_manifest_sha256: "pin", counts: {},
+      appointments: [], estimates: [], invoices: [],
+      jobs: [{ source_id: "job", source_customer_id: "owner", attachments: [
+        { ...pending, verification_key: key }, { ...pending, source_id: "other", file_name: "other.jpg" },
+      ] }],
+    }) as unknown as HcpCustomerSourceHistory;
+    const refresh = vi.fn();
+    get.mockResolvedValueOnce({ data: bytes(7, 8, 9) } as never).mockResolvedValueOnce({ data: body } as never);
+    vi.mocked(URL.createObjectURL).mockReturnValue("blob:checked");
+    const view = render(<HcpHistoryDetails history={history("a".repeat(64))} compact retryFiles={refresh} />);
+    fireEvent.click(screen.getByText("Browse files across jobs"));
+    const gallery = within(screen.getByRole("region", { name: "Files across historical jobs" }));
+    fireEvent.change(gallery.getByLabelText("Historical file filter"), { target: { value: "available" } });
+    expect(get).not.toHaveBeenCalled();
+    expect(screen.queryByText("Some imported files are unavailable")).toBeNull();
+    fireEvent.click(gallery.getByText("Verify and open fixture.jpg"));
+    expect(await gallery.findByText("Retry fixture.jpg")).toBeVisible();
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    fireEvent.click(gallery.getByText("Retry fixture.jpg"));
+    expect(await gallery.findByText("Download fixture.jpg")).toBeVisible();
+    expect(get).toHaveBeenCalledTimes(2);
+    for (const [url, config] of get.mock.calls) {
+      expect(url).toBe("/api/v1/migration/source-history/attachments/doc%20%231");
+      expect(config?.params).toEqual({ verification_key: "a".repeat(64) });
+    }
+    fireEvent.click(screen.getByText("Refresh imported file list"));
+    expect(refresh).toHaveBeenCalledOnce();
+    view.rerender(<HcpHistoryDetails history={history("b".repeat(64))} compact retryFiles={refresh} />);
+    expect(gallery.queryByText("Download fixture.jpg")).toBeNull();
+    expect(gallery.getByText("Verify and open fixture.jpg")).toBeVisible();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:checked");
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
   it("releases offscreen bytes and verifies a fresh response when returning", async () => {
     let intersect!: (visible: boolean) => void;
     vi.stubGlobal("IntersectionObserver", class {

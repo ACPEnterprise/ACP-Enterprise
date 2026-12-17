@@ -2319,6 +2319,8 @@ def _validated_attachment_index(
     *,
     source_manifest: Mapping[str, Any],
     metadata_only: bool = False,
+    defer_files: bool = False,
+    verification_key: str | None = None,
     requested_jobs: set[str] | None = None,
     requested_id: str | None = None,
     allow_unreadable_files: bool = False,
@@ -2452,6 +2454,7 @@ def _validated_attachment_index(
 
     by_job: dict[str, list[dict[str, Any]]] = {}
     by_id: dict[str, tuple[dict[str, Any], Path]] = {}
+    generation = _row_digest(source_manifest) if defer_files or verification_key is not None else None
     for source_id, rows in declarations.items():
         item = dict(rows[0])
         relationship_fields = ("job_id", "customer_id", "content_sha256", "size_bytes")
@@ -2512,7 +2515,17 @@ def _validated_attachment_index(
         body = None
         if metadata_only and (conflict is not None or custody_item is None):
             continue
-        if not metadata_only and attachment_root is not None and conflict is None and custody_item is not None:
+        # A history listing can advertise a verification action, never availability.
+        # Bind that action to the exact source generation, job, owner and declarations.
+        binding = None
+        if generation and not conflict and custody_item and custody_item.get("status") == "RECOVERED":
+            binding = _row_digest({
+                "source": generation, "job": job_id, "customer": source_customer_id,
+                "declarations": rows,
+            })
+        if verification_key is not None and verification_key != binding:
+            continue
+        if not defer_files and not metadata_only and attachment_root is not None and conflict is None and custody_item is not None:
             try:
                 body = verified_attachment_path(attachment_root, custody_item)
             except OSError:
@@ -2556,6 +2569,8 @@ def _validated_attachment_index(
                 else None
             ),
         }
+        if defer_files and binding:
+            row.update(status="VERIFICATION_PENDING", verification_key=binding)
         if isinstance(job_id, str):
             by_job.setdefault(job_id, []).append(row)
         if body is not None:
@@ -2606,6 +2621,7 @@ def verified_source_attachment(
     *,
     attachment_id: str,
     expected_company_id: str,
+    verification_key: str | None = None,
 ) -> tuple[dict[str, Any], Path] | None:
     """Resolve a body through the same tenant/relationship index used for display."""
     manifest_bytes, manifest = read_history_manifest(root)
@@ -2626,7 +2642,7 @@ def verified_source_attachment(
         attachment_root,
         jobs_by_id,
         source_manifest=manifest,
-        requested_id=attachment_id,
+        requested_id=attachment_id, verification_key=verification_key,
         expected_company_id=expected_company_id,
     )
     return by_id.get(attachment_id)
@@ -2941,7 +2957,7 @@ def _matched_channels(record, phone_query, normalized):
 
 def _customer_media(
     root: Path, attachment_root: Path | None, indexes, jobs,
-    manifest: Mapping[str, Any], expected_company_id: str | None, *, allow_unavailable_media: bool,
+    manifest: Mapping[str, Any], expected_company_id: str | None, *, allow_unavailable_media: bool, defer_files: bool,
 ):
     # Custody bodies can be removed or quarantined independently of the sealed
     # source package. Never reuse their prior availability from the source cache.
@@ -2960,7 +2976,7 @@ def _customer_media(
             indexed_jobs,
             source_manifest=manifest,
             requested_jobs={str(job["id"]) for job in jobs},
-            allow_unreadable_files=allow_unavailable_media,
+            allow_unreadable_files=allow_unavailable_media, defer_files=defer_files,
             expected_company_id=expected_company_id,
         )
         if allow_unavailable_media:
@@ -3031,6 +3047,7 @@ def project_customer_source_history(
     attachment_root: Path | None = None,
     expected_company_id: str | None = None,
     allow_unavailable_media: bool = False,
+    defer_files: bool = False,
     isolate_record_conflicts: bool = False,
 ) -> dict[str, object]:
     """Project exact provider-linked history without creating Accounting truth."""
@@ -3093,7 +3110,7 @@ def project_customer_source_history(
     )
     live_attachments, media_unavailable = _customer_media(
         root, attachment_root, indexes, jobs, manifest, expected_company_id,
-        allow_unavailable_media=allow_unavailable_media,
+        allow_unavailable_media=allow_unavailable_media, defer_files=defer_files,
     )
 
     location_items = [
@@ -3280,6 +3297,7 @@ def _held_service_notice(indexes, customer_id: str) -> dict[str, int]:
 def project_service_history(
     root: Path, *, source_customer_id: str, expected_company_id: str,
     expected_branch_id: str, attachment_root: Path | None, scheduling: bool,
+    defer_files: bool = False,
 ) -> dict[str, Any]:
     """Allowlist operational fields from sealed jobs without projecting other domains."""
     pin, indexes = _directory_indexes(root, expected_company_id)
@@ -3300,7 +3318,7 @@ def project_service_history(
     ]
     media, unavailable = _customer_media(
         root, attachment_root, indexes, jobs, manifest, expected_company_id,
-        allow_unavailable_media=True,
+        allow_unavailable_media=True, defer_files=defer_files,
     )
 
     def label(value: object) -> str | None:
@@ -3333,7 +3351,7 @@ def project_service_history(
         # Do not forward nested provider fields or free-form custody reasons.
         if item["source_id"] is None:
             return _held_attachment()
-        return {
+        result = {
             "source_id": item["source_id"], "file_name": item["file_name"],
             "file_type": item["file_type"],
             "size_bytes": item["size_bytes"] if type(item["size_bytes"]) is int else None,
@@ -3342,6 +3360,9 @@ def project_service_history(
             "status": "RECOVERED" if item["body_available"] else "UNRESOLVED",
             "conflict_reason": None if item["body_available"] else "File unavailable",
         }
+        if defer_files and item.get("verification_key"):
+            result.update(status="VERIFICATION_PENDING", verification_key=item["verification_key"], conflict_reason=None)
+        return result
 
     rows = []
     for job in jobs:

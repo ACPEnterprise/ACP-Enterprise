@@ -41,7 +41,7 @@ it("loads native service records on demand and searches notes beyond the first p
   fireEvent.click(screen.getByText("View imported service history"));
   expect(await screen.findByText("Visit 10")).toBeVisible();
   expect(get).toHaveBeenCalledWith("/api/v1/migration/source-history/service",
-    expect.objectContaining({ params: { customer_id: "native" } }));
+    expect.objectContaining({ params: { defer_files: true, customer_id: "native" } }));
   expect(screen.queryByText("Visit 0")).toBeNull();
   expect(screen.queryByText(/Appointment visit-/)).toBeNull();
   fireEvent.click(screen.getByText("More imported jobs"));
@@ -67,7 +67,7 @@ it("matches the directory manifest and removes service evidence when job permiss
   fireEvent.click(await screen.findByText("Retry service history"));
   expect(await screen.findByText(/Appointment visit-10/)).toBeVisible();
   expect(get).toHaveBeenLastCalledWith(expect.any(String),
-    expect.objectContaining({ params: { source_customer_id: "source" } }));
+    expect.objectContaining({ params: { defer_files: true, source_customer_id: "source" } }));
   permissions.delete("COMPANY_JOB_READ");
   mounted.rerender(view());
   expect(screen.queryByText("Visit 10")).toBeNull();

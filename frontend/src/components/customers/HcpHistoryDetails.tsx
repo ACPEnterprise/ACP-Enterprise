@@ -1,7 +1,7 @@
 import { HistoricalSiteFilter, HeldLocationNotice } from "./HistoricalSiteFilter";
 import { historicalLabels, historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
 import { serviceTime } from "./serviceTime";
-import { hasRecoveredMedia } from "./recoveredMedia";
+import { hasRecoveredMedia, pendingMediaUrl } from "./recoveredMedia";
 import { useEffect, useRef, useState } from "react";
 import { apiClient } from "../../api/client";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
@@ -334,7 +334,11 @@ export function RecoveredAttachment({
   const [attempt, setAttempt] = useState(0);
   const [failedPreview, setFailedPreview] = useState<string>();
   const [failedVersion, setFailedVersion] = useState<string | null>(null);
+  const pending = pendingMediaUrl(attachment);
+  const requestUrl = pending || attachment.view_url;
+  const verificationKey = pending ? attachment.verification_key : undefined;
   const version = JSON.stringify({
+    verificationKey,
     scopeIdentity,
     attempt,
     sourceId: attachment.source_id,
@@ -349,7 +353,7 @@ export function RecoveredAttachment({
   });
   const expectedDigest = attachment.content_sha256;
   const expectedSize = attachment.size_bytes;
-  const validEvidence = hasRecoveredMedia(attachment);
+  const validEvidence = !!pending || hasRecoveredMedia(attachment);
   const mediaType = typeof attachment.file_type === "string" ? attachment.file_type.trim().toLowerCase() : "";
   const image = ["image/jpeg", "image/png", "image/gif", "image/webp"].includes(mediaType);
   const preview = image || mediaType === "application/pdf";
@@ -359,7 +363,7 @@ export function RecoveredAttachment({
 
   useEffect(() => {
     const node = host.current;
-    if (!node || !attachment.view_url) return;
+    if (!node || !requestUrl) return;
     if (typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(([entry]) => {
       setVisible(entry.isIntersecting);
@@ -367,15 +371,18 @@ export function RecoveredAttachment({
     }, { rootMargin: "240px" });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [attachment.view_url]);
+  }, [requestUrl]);
 
   useEffect(() => {
-    if (!visible || !attachment.view_url) return;
+    if (!visible || !requestUrl || (pending && !attempt)) return;
     if (!validEvidence || typeof expectedDigest !== "string" || typeof expectedSize !== "number") return;
     const controller = new AbortController();
     let disposed = false;
     let createdObjectUrl: string | null = null;
-    void apiClient.get<Blob>(attachment.view_url, { responseType: "blob", signal: controller.signal, timeout: 90000 })
+    void apiClient.get<Blob>(requestUrl, {
+      responseType: "blob", signal: controller.signal, timeout: 90000,
+      ...(verificationKey ? { params: { verification_key: verificationKey } } : {}),
+    })
       .then(async (response) => {
         if (disposed) return;
         const body = response.data;
@@ -410,7 +417,7 @@ export function RecoveredAttachment({
       if (createdObjectUrl) URL.revokeObjectURL(createdObjectUrl);
     };
   }, [
-    attachment.view_url,
+    requestUrl, pending, attempt, verificationKey,
     expectedDigest,
     expectedSize,
     mediaType,
@@ -429,7 +436,10 @@ export function RecoveredAttachment({
   };
   return (
     <div ref={host} className="min-w-0 rounded-lg border border-stroke bg-surface-subtle p-2">
-      {objectUrl ? (
+      {pending && !attempt ? (
+        <button type="button" className="min-h-11 break-all p-2 text-left text-action-primary underline"
+          onClick={() => setAttempt(1)}>Verify and open {fileName}</button>
+      ) : objectUrl ? (
         <>
           {image && failedPreview === objectUrl ? <p role="status">Preview unavailable. Download the verified photo below.</p> : preview && <a className="block text-action-primary underline" href={objectUrl} target="_blank" rel="noreferrer">
             {image ? <img onError={() => setFailedPreview(objectUrl)} className="aspect-[4/3] w-full rounded-md object-cover" src={objectUrl} alt={fileName} /> : <span className="block p-2">Open {fileName}</span>}
@@ -440,7 +450,7 @@ export function RecoveredAttachment({
         </>
       ) : error ? (
         <>
-          <p className="break-all p-2 text-sm text-status-danger">{fileName} could not be opened in this authenticated session.</p>
+          <p className="break-all p-2 text-sm text-status-danger">{fileName} could not be opened in this authenticated session.{pending && " Refresh the imported file list if the record changed."}</p>
           {validEvidence && <button type="button" className="min-h-11 break-all text-action-primary underline"
             onClick={() => setAttempt(value => value + 1)}>Retry {fileName}</button>}
         </>
@@ -468,8 +478,8 @@ function HistoricalFile({ file, scope }: { file: JobFile; scope: string }) {
     return <p className="text-sm">File details withheld while the source records are reconciled.</p>;
   }
   if (!file?.source_id) return <p>File reference unavailable for this job.</p>;
-  if (file.body_available && file.view_url) {
-    return <RecoveredAttachment attachment={file} scopeIdentity={scope} />;
+  if (pendingMediaUrl(file) || (file.body_available && file.view_url)) {
+    return <RecoveredAttachment key={JSON.stringify([scope, file.source_id, file.verification_key])} attachment={file} scopeIdentity={scope} />;
   }
   return <div className="min-w-0 rounded-lg border border-stroke bg-surface-subtle p-2">
     <span className="block break-all text-sm">{file.file_name ?? file.source_id} · {file.status ?? "Unavailable"}</span>
@@ -500,7 +510,7 @@ function CustomerJobFiles({ jobs, history, showJob }: {
         && /\.(jpe?g|png|gif|webp|heic|heif|tiff?)$/i.test(file?.file_name ?? ""));
       if (!file?.source_id && (kind === "photos" || kind === "documents")) return [];
       if ((kind === "photos" && !photo) || (kind === "documents" && photo)) return [];
-      const available = !!file && hasRecoveredMedia(file);
+      const available = !!file && (hasRecoveredMedia(file) || !!pendingMediaUrl(file));
       if ((kind === "available" && !available) || (kind === "missing" && available)) return [];
       return [{ file, index, job, location, date }];
     });
@@ -671,7 +681,7 @@ export function HcpHistoryDetails({
   const heldAttempts = history.held_appointment_attempts?.filter(belongsToCustomer);
   const hasFiles = jobs.some(job => job.attachments?.length);
   const filesUnavailable = history.attachment_index_unavailable || jobs.some(job =>
-    job.attachments?.some(file => !file?.source_id || !hasRecoveredMedia(file)),
+    job.attachments?.some(file => !file?.source_id || (!hasRecoveredMedia(file) && !pendingMediaUrl(file))),
   );
   const priorJobs = (history.earlier_job_versions ?? []).filter(belongsToCustomer);
   const priorAppointments = (history.earlier_appointment_versions ?? []).filter(belongsToCustomer);
@@ -755,6 +765,11 @@ export function HcpHistoryDetails({
           setBrowseFiles(false);
         }} />}
 
+      {hasFiles && !filesUnavailable && retryFiles && (
+        <Button type="button" variant="ghost" disabled={refreshing} onClick={retryFiles}>
+          {refreshing ? "Refreshing imported files…" : "Refresh imported file list"}
+        </Button>
+      )}
       {filesUnavailable && (
         <Alert variant="warning" title="Some imported files are unavailable" action={retryFiles && (
           <Button type="button" disabled={refreshing} onClick={retryFiles}>

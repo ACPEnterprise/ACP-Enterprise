@@ -313,6 +313,7 @@ async def hcp_service_history(
     session: DatabaseSession,
     customer_id: UUID | None = None,
     source_customer_id: Annotated[str | None, Query(min_length=1)] = None,
+    defer_files: bool = False,
 ) -> JSONResponse:
     if (customer_id is None) == (source_customer_id is None):
         return _history_unavailable(status.HTTP_422_UNPROCESSABLE_CONTENT)
@@ -335,6 +336,7 @@ async def hcp_service_history(
             project_service_history, root, source_customer_id=source_customer_id,
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),
             scheduling=context.has_permission(SchedulingPermission.READ),
+            defer_files=defer_files,
             attachment_root=Path(settings.hcp_historical_attachment_root)
             if settings.hcp_historical_attachment_root else None,
         )
@@ -356,6 +358,7 @@ async def hcp_customer_source_history(
     invoice_context: InvoiceRead,
     payment_context: PaymentRead,
     session: DatabaseSession,
+    defer_files: bool = False,
 ) -> JSONResponse:
     """Expose sealed HCP evidence linked by an exact admitted Customer identity."""
     if not settings.hcp_source4_evidence_root:
@@ -397,6 +400,7 @@ async def hcp_customer_source_history(
             isolate_record_conflicts=True,
             source_customer_id=source_id,
             expected_company_id=str(context.company.id),
+            defer_files=defer_files,
             attachment_root=(
                 Path(settings.hcp_historical_attachment_root)
                 if settings.hcp_historical_attachment_root
@@ -541,6 +545,7 @@ async def hcp_customer_history_by_source(
     estimate_context: EstimateRead,
     invoice_context: InvoiceRead,
     payment_context: PaymentRead,
+    defer_files: bool = False,
 ) -> JSONResponse:
     """Read one sealed historical Customer without creating a native identity."""
     if not settings.hcp_source4_evidence_root:
@@ -575,6 +580,7 @@ async def hcp_customer_history_by_source(
             isolate_record_conflicts=True,
             source_customer_id=source_customer_id,
             expected_company_id=str(context.company.id),
+            defer_files=defer_files,
             attachment_root=(
                 Path(settings.hcp_historical_attachment_root)
                 if settings.hcp_historical_attachment_root
@@ -655,6 +661,7 @@ async def hcp_file_search(
 async def hcp_source_history_attachment(
     attachment_id: str,
     context: CustomerRead,
+    verification_key: Annotated[str | None, Query(pattern="^[a-f0-9]{64}$")] = None,
 ) -> Response:
     """Serve only a recovered, source-indexed body from protected custody."""
     if not settings.hcp_historical_attachment_root:
@@ -676,7 +683,7 @@ async def hcp_source_history_attachment(
             verified_source_attachment,
             source_root,
             custody,
-            attachment_id=attachment_id,
+            attachment_id=attachment_id, verification_key=verification_key,
             expected_company_id=str(context.company.id),
         )
         if verified is None:

@@ -89,7 +89,8 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
     retry: false,
     queryFn: async ({ signal }) => {
       const { data } = await apiClient.get<ServiceHistory | Unlinked>("/api/v1/migration/source-history/service", {
-        params: selection.customerId ? { customer_id: selection.customerId } : { source_customer_id: selection.sourceId },
+        params: { defer_files: true, ...(selection.customerId
+          ? { customer_id: selection.customerId } : { source_customer_id: selection.sourceId }) },
         timeout: 90000, signal,
       });
       if (data?.mutation_authority !== "none" || data.native_customer_id !== selection.customerId) {
@@ -166,6 +167,8 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
       <summary className="cursor-pointer">Imported locations ({history.locations.length})</summary>
       <ul>{history.locations.map((site, i) => <li key={i}>{address(site)}</li>)}</ul>
     </details>}
+    {!history.attachment_index_unavailable && history.jobs.some(job => job.attachments.length > 0) &&
+      <Button type="button" variant="ghost" onClick={refresh}>Refresh imported file list</Button>}
     {history.attachment_index_unavailable && <Alert variant="warning" title="Imported file list unavailable"
       action={<Button onClick={refresh}>Retry imported files</Button>}>Service records are still available.</Alert>}
     <Input type="search" aria-label="Find an imported service job" placeholder={scheduling ? "Job, address, date, note, file, tag or technician" : "Job, address, date, note, file or tag"}

@@ -34,6 +34,7 @@ it("aborts obsolete reads on selection, scope change and unmount", () => {
     "/api/v1/migration/source-history/customers/one",
     "/api/v1/migration/source-history/customers/by-source/hcp-one",
   ]);
+  expect(calls.slice(1).map(([, config]) => config?.params)).toEqual([{ defer_files: true }, { defer_files: true }]);
   const aborted = () => calls.map(([, config]) => config?.signal?.aborted);
   expect(aborted()).toEqual([false, false, false]);
   view.rerender("two");

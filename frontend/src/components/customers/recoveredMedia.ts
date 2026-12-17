@@ -22,18 +22,37 @@ function validAttachmentViewUrl(viewUrl: string, sourceId: string) {
   }
 }
 
-export function hasRecoveredMedia(attachment: HcpCustomerSourceHistory["jobs"][number]["attachments"][number]) {
+type Attachment = HcpCustomerSourceHistory["jobs"][number]["attachments"][number];
+
+function validContent(attachment: Attachment) {
   const expectedDigest = attachment.content_sha256;
   const expectedSize = attachment.size_bytes;
-  return attachment.body_available
-    && !attachment.conflict_reason
-    && attachment.status === "RECOVERED"
-    && Boolean(attachment.view_url)
-    && typeof attachment.source_id === "string"
-    && validAttachmentViewUrl(attachment.view_url ?? "", attachment.source_id)
+  return !attachment.conflict_reason
     && typeof expectedDigest === "string"
     && /^[0-9a-f]{64}$/.test(expectedDigest)
     && typeof expectedSize === "number"
     && Number.isSafeInteger(expectedSize)
     && expectedSize >= 0;
+}
+
+export function hasRecoveredMedia(attachment: Attachment) {
+  return attachment.body_available
+    && attachment.status === "RECOVERED"
+    && typeof attachment.source_id === "string"
+    && validAttachmentViewUrl(attachment.view_url ?? "", attachment.source_id)
+    && validContent(attachment);
+}
+
+export function pendingMediaUrl(attachment: Attachment) {
+  if (attachment.status !== "VERIFICATION_PENDING" || attachment.body_available !== false
+    || attachment.view_url !== null || !validContent(attachment)
+    || typeof attachment.verification_key !== "string" || !/^[a-f0-9]{64}$/.test(attachment.verification_key)
+    || typeof attachment.source_id !== "string" || !attachment.source_id.trim()
+    || attachment.source_id.includes("/") || attachment.source_id.includes(String.fromCharCode(92))) return null;
+  try {
+    const url = ATTACHMENT_ROUTE + encodeURIComponent(attachment.source_id);
+    return validAttachmentViewUrl(url, attachment.source_id) ? url : null;
+  } catch {
+    return null;
+  }
 }

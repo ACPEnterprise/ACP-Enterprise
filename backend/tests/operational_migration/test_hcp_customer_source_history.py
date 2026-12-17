@@ -3270,6 +3270,7 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
     from types import SimpleNamespace
     from uuid import UUID
 
+    from app.operational_migration import hcp_customer_source_history as source
     from app.operational_migration import product_router
     from fastapi import FastAPI
     from httpx import ASGITransport, AsyncClient
@@ -3304,11 +3305,15 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
     monkeypatch.setattr(product_router.settings, "hcp_source4_evidence_root", str(root))
     monkeypatch.setattr(product_router.settings, "hcp_historical_attachment_root", str(custody))
     context = SimpleNamespace(company=SimpleNamespace(id=company), active_branch=SimpleNamespace(id=branch),
-                              authorized_branch_ids={branch})
+                              authorized_branch_ids={branch}, has_permission=lambda _: False)
     app = FastAPI()
     app.include_router(product_router.router)
     for route in product_router.router.routes:
-        if route.endpoint in (product_router.hcp_file_search, product_router.hcp_source_history_attachment):
+        if route.endpoint in (
+            product_router.hcp_file_search, product_router.hcp_source_history_attachment,
+            product_router.hcp_service_history, product_router.hcp_customer_history_by_source,
+            product_router.hcp_customer_source_history,
+        ):
             for dep in route.dependant.dependencies:
                 app.dependency_overrides[dep.call] = lambda: context
 
@@ -3316,9 +3321,37 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
         assert auth is context and source_branch == branch and field == "customer_id"
 
     monkeypatch.setattr(product_router, "_attach_native_links", no_native_links)
+    async def native_identity(*args):
+        return "customer-1"
+
+    monkeypatch.setattr(product_router, "_native_history_identity", native_identity)
+    reads = []
+    original = source.verified_attachment_path
+
+    def counted(folder, item):
+        reads.append(item["source_id"])
+        return original(folder, item)
+
+    monkeypatch.setattr(source, "verified_attachment_path", counted)
     url = "/api/v1/migration/source-history/files/search"
     params = {"location_id": site} if site else {"missing_location_id": "true"}
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        keys = set()
+        for endpoint in (
+            "service?source_customer_id=customer-1&", "customers/by-source/customer-1?", f"customers/{UUID(int=4)}?",
+        ):
+            response = await client.get("/api/v1/migration/source-history/" + endpoint + "defer_files=true")
+            assert response.status_code == 200
+            (file,) = response.json()["jobs"][0]["attachments"]
+            assert file["status"] == "VERIFICATION_PENDING"
+            assert not file["body_available"] and file["view_url"] is None
+            keys.add(file["verification_key"])
+        (key,) = keys
+        path_to_file = "/api/v1/migration/source-history/attachments/doc"
+        assert (await client.get(path_to_file, params={"verification_key": "b" * 64})).status_code != 200
+        assert reads == []
+        assert (await client.get(path_to_file, params={"verification_key": key})).content == body
+        assert reads == ["doc"]
         listing = await client.get(url, params=params)
         assert listing.status_code == 200 and "no-store" in listing.headers["cache-control"]
         (item,) = listing.json()["items"]
@@ -3334,6 +3367,16 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
         assert (await client.get(url, params=params)).status_code == 403
         assert (await client.get(download)).status_code == 403
         context.active_branch.id = branch
+        # Same ID, digest and bytes under a changed declaration require a fresh listing.
+        manifest["attachments"][0]["file_name"] = "changed.pdf"
+        del manifest["digest"]
+        manifest["digest"] = hashlib.sha256(
+            json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+        before = len(reads)
+        assert (await client.get(download, params={"verification_key": key})).status_code != 200
+        assert len(reads) == before
         (custody / "test.bin").write_bytes(b"changed")
         assert (await client.get(download)).status_code != 200
         assert (await client.get(url, params={**params, "verify_id": item["id"]})).json()["items"] == []
@@ -3399,3 +3442,56 @@ def test_disputed_file_details_never_cross_customer_history(tmp_path, monkeypatc
     packet = attachment_conflicts(root, "company", custody, hashlib.sha256(path.read_bytes()).hexdigest())
     assert len(packet["cases"]) == 5 and "private" not in json.dumps(packet)
     assert packet["counts"]["ATTACHMENT_COMPANY_MISMATCH"] == 1
+
+
+def test_large_history_defers_bodies_and_keeps_missing_files_independent(tmp_path, monkeypatch):
+    from app.operational_migration import hcp_customer_source_history as source
+
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    _bind_company(root)
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    # Only two tiny bodies exist. The other 619 declarations must not block the job.
+    records = []
+    for number in range(621):
+        body = f"fixture-{number}".encode()
+        name = f"{number}.bin"
+        if number in (0, 620):
+            (custody / name).write_bytes(body)
+        records.append({
+            "source_id": f"doc-{number}", "job_id": "job-1", "customer_id": "customer-1",
+            "status": "RECOVERED", "artifact": name, "file_name": name,
+            "size_bytes": len(body), "content_sha256": hashlib.sha256(body).hexdigest(),
+        })
+    manifest = _sealed_custody_manifest(records, company_id="company-1")
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+    checked = []
+    original = source.verified_attachment_path
+
+    def track(folder, item):
+        checked.append(item["source_id"])
+        return original(folder, item)
+
+    monkeypatch.setattr(source, "verified_attachment_path", track)
+    history = project_customer_source_history(
+        root, source_customer_id="customer-1", attachment_root=custody,
+        expected_company_id="company-1", allow_unavailable_media=True, defer_files=True,
+    )
+    files = {f["source_id"]: f for f in history["jobs"][0]["attachments"]}
+    assert len(files) == len({f["verification_key"] for f in files.values()}) == 621
+    assert all(not f["body_available"] and f["view_url"] is None for f in files.values())
+    assert checked == []
+
+    def resolve(identity, key):
+        return verified_source_attachment(
+            root, custody, attachment_id=identity, expected_company_id="company-1", verification_key=key,
+        )
+
+    assert resolve("doc-620", files["doc-0"]["verification_key"]) is None
+    assert checked == []
+    assert resolve("doc-619", files["doc-619"]["verification_key"]) is None
+    assert checked == ["doc-619"]
+    selected = resolve("doc-620", files["doc-620"]["verification_key"])
+    assert selected is not None and selected[1].read_bytes() == b"fixture-620"
+    assert checked == ["doc-619", "doc-620"]
