@@ -43,6 +43,7 @@ const importedNotesUrl = "/api/v1/migration/source-history/notes/search";
 
 type Match = NativeBinding & {
   earlier_cutoff?: string;
+  earlier_visit_id?: string;
   estimate_number?: string | null; status?: string | null; source_location_id?: string | null;
   options?: EstimateOption[];
   visit?: Visit;
@@ -137,7 +138,7 @@ function criteria({ term, page, customer, location, source }: ServiceSearchState
   return { term, page, ...(source === "earlierEstimates" && { earlier_only: true }), ...(customer && { customer_query: customer }), ...(location && { location_query: location }) };
 }
 
-async function search(state: ServiceSearchState, branch: string | undefined, signal: AbortSignal) {
+async function search(state: ServiceSearchState, branch: string | undefined, signal: AbortSignal, scheduling: boolean) {
   const { source } = state;
   const estimateSearch = source === "estimates" || source === "earlierEstimates";
   const body = criteria(state);
@@ -175,6 +176,8 @@ async function search(state: ServiceSearchState, branch: string | undefined, sig
       || (source === "notes" && ((row.kind !== undefined && (typeof row.kind !== "string" || !Object.hasOwn(noteLabels, row.kind)))
         || (row.kind === "location" && row.address != null && typeof row.address !== "string")
         || !nonempty(row.customer_number) || typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at))))
+      || (row.earlier_visit_id !== undefined && (source !== "imported" || !scheduling
+        || !nonempty(row.earlier_visit_id) || !row.earlier_cutoff))
       || (source === "imported" && row.earlier_cutoff !== undefined
         && (!nonempty(row.earlier_cutoff) || !Number.isFinite(Date.parse(row.earlier_cutoff))))
       || (source === "imported" && row.job_number != null && !nonempty(row.job_number))),
@@ -209,9 +212,9 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
   const results = useQuery({
     queryKey: source === "appointments"
       ? [...appointmentKeys.lists(), "customer-service-search", scope, state]
-      : ["customer-service-search", scope, state],
+      : ["customer-service-search", scope, state, scheduling],
     enabled: allowed && submitted,
-    queryFn: ({ signal }) => search(state!, branch, signal),
+    queryFn: ({ signal }) => search(state!, branch, signal, scheduling),
     retry: false,
     gcTime: 0,
   });
@@ -252,7 +255,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
           maxLength={300} placeholder={estimateSearch ? "Original estimate address" : source === "imported" ? "Original job address" : "Service address or nickname"}
           onChange={event => setLocationInput(event.target.value)} />}
         <Input type="search" aria-label={estimateSearch ? "Estimate search" : source === "appointments" ? "Appointment search" : "Job or note text"} value={draft} maxLength={200}
-          placeholder={estimateSearch ? "Estimate number, option, note, date or ID" : source === "appointments" ? "Appointment number, customer or address" : source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, address, date, note, tag or technician" : "Job, address, date, note or tag"}
+          placeholder={estimateSearch ? "Estimate number, option, note, date or ID" : source === "appointments" ? "Appointment number, customer or address" : source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, appointment ID, address, date, note, tag or technician" : "Job, address, date, note or tag"}
           onChange={event => setDraft(event.target.value)} />
         <Button type="submit" disabled={!searchable}>Find records</Button>
       </form>
@@ -311,7 +314,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                     </Button>
                     <NativeCustomerLink match={row} rosterKey={rosterKey} />
                   </div>
-                  {row.earlier_cutoff && <p className="text-sm text-status-warning">Matched earlier job version · {row.earlier_cutoff}</p>}
+                  {row.earlier_cutoff && <p className="text-sm text-status-warning">{row.earlier_visit_id ? "Matched earlier appointment " + row.earlier_visit_id : "Matched earlier job version"} · {row.earlier_cutoff}</p>}
                   <p className="text-sm text-content-muted">{[
                     typeof row.service_address === "string" && row.service_address,
                     scheduling && typeof row.scheduled_date === "string" && `Scheduled ${row.scheduled_date}`,
@@ -319,7 +322,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                   ].filter(Boolean).join(" · ")}</p>
                   {!!historicalLabels(row.matching_tags).length && <p>Job tags · {historicalLabels(row.matching_tags).join(", ")}</p>}
                   {scheduling && !!historicalLabels(row.matching_technicians).length && <p>Technicians · {historicalLabels(row.matching_technicians).join(", ")}</p>}
-                  {selected === row.id && <ImportedServiceHistory sourceId={row.customer_id} jobId={row.id} earlierCutoff={row.earlier_cutoff} manifest={results.data.source_manifest_sha256!} />}
+                  {selected === row.id && <ImportedServiceHistory sourceId={row.customer_id} jobId={row.id} earlierCutoff={row.earlier_cutoff} earlierVisitId={row.earlier_visit_id} manifest={results.data.source_manifest_sha256!} />}
                 </>}
               </li>;
             })}</ul>

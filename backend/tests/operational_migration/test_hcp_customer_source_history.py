@@ -2055,6 +2055,46 @@ def test_exposes_prior_only_and_changed_appointment_versions_separately(
     )
 
 
+def test_service_earlier_visits_require_schedule_and_match_one_version(tmp_path: Path) -> None:
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+        search_historical_jobs,
+    )
+
+    root = _source(tmp_path)
+    _earlier_appointment_index(root)
+    scope = {"expected_company_id": "company-1", "expected_branch_id": "branch-1"}
+
+    def search(term, scheduling=True):
+        return search_historical_jobs(root, term=term, scheduling=scheduling, page=1, **scope)["items"]
+
+    for scheduling in (True, False):
+        result = project_service_history(
+            root, source_customer_id="customer-1", scheduling=scheduling, attachment_root=None, **scope,
+        )
+        job = result["jobs"][0]
+        if scheduling:
+            assert [row["source_id"] for row in job["appointments"]] == ["appointment-shared"]
+            visits = {row["source_id"]: row for row in job["earlier_appointments"]}
+            assert visits["appointment-prior-only"]["prior_only"]
+            assert not visits["appointment-shared"]["prior_only"]
+            assert visits["appointment-shared"]["start"] == "2026-08-02T10:00:00Z"
+        else:
+            assert "earlier_appointments" not in job and "appointments" not in job
+
+    assert not search("appointment-prior-only", False)
+    assert not search("appointment-shared 2026-08-02", False)
+    assert not search("appointment-prior-only 2026-08-02")
+    assert not search("appointment-shared 2026-08-01")
+    for term, key in [("appointment-prior-only", "appointment-prior-only"),
+                      ("appointment-shared 2026-08-02", "appointment-shared")]:
+        (hit,) = search(term)
+        assert hit["earlier_visit_id"] == key and hit["earlier_cutoff"] == visits[key]["cutoff"]
+        assert hit["scheduled_date"] == visits[key]["start"][:10] and hit["completed_date"] is None
+    (current,) = search("appointment-shared")
+    assert "earlier_cutoff" not in current and "earlier_visit_id" not in current
+
+
 def test_holds_earlier_appointment_versions_when_customer_parent_moved(
     tmp_path: Path,
 ) -> None:

@@ -30,7 +30,16 @@ type EarlierService = {
   number_changed: boolean;
   service_times: NonNullable<HcpCustomerSourceHistory["jobs"][number]["service_times"]>;
 };
+type EarlierVisit = {
+  source_id: string;
+  cutoff: string;
+  prior_only: boolean;
+  start: string | null;
+  end: string | null;
+};
 type ServiceJob = {
+  earlier_appointments?: EarlierVisit[];
+  incompleteEarlier?: boolean;
   earlier?: EarlierService;
   tags?: string[];
   assigned_employee_names?: string[];
@@ -87,7 +96,7 @@ function selectedFile(job: ServiceJob, target: FileTarget) {
 }
 
 type Selection = { customerId: string; sourceId?: never; manifest?: never } |
-  { sourceId: string; manifest: string; jobId?: string; earlierCutoff?: string; fileTarget?: FileTarget; customerId?: never; locationId?: string };
+  { sourceId: string; manifest: string; jobId?: string; earlierCutoff?: string; earlierVisitId?: string; fileTarget?: FileTarget; customerId?: never; locationId?: string };
 type Unlinked = { contract: "hcp-customer-history-unlinked/v1"; native_customer_id: string; mutation_authority: "none" };
 
 function address(location: Location | null) {
@@ -98,6 +107,22 @@ function address(location: Location | null) {
 function date(value?: string | null) {
   if (!value || !Number.isFinite(Date.parse(value))) return "Date unavailable";
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : new Date(value).toLocaleString();
+}
+
+function readableRevision(job: ServiceJob, scheduling: boolean): ServiceJob {
+  const prior = job.earlier;
+  const validPrior = !prior || (typeof prior.cutoff === "string" && Number.isFinite(Date.parse(prior.cutoff))
+    && Array.isArray(prior.notes) && prior.notes.every(note => typeof note === "string")
+    && [prior.description, prior.status].every(value => value == null || typeof value === "string")
+    && prior.service_times && typeof prior.service_times === "object"
+    && Object.values(prior.service_times).every(value => value == null || typeof value === "string"));
+  const earlier = scheduling ? job.earlier_appointments : undefined;
+  const visits = Array.isArray(earlier) ? earlier.filter(visit =>
+    typeof visit?.source_id === "string" && visit.source_id.trim() && typeof visit.prior_only === "boolean"
+    && typeof visit.cutoff === "string" && Number.isFinite(Date.parse(visit.cutoff))
+    && [visit.start, visit.end].every(value => value === null || (typeof value === "string" && Number.isFinite(Date.parse(value))))) : [];
+  return { ...job, earlier: validPrior ? prior : undefined, earlier_appointments: visits,
+    incompleteEarlier: !validPrior || (earlier !== undefined && (!Array.isArray(earlier) || visits.length !== earlier.length)) };
 }
 
 export function ImportedServiceHistory(props: Selection) {
@@ -136,20 +161,29 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
         || !Array.isArray(data.locations) || !Array.isArray(data.jobs)) {
         throw new Error("Unexpected service history");
       }
+      const records = data.jobs.map(job => readableRevision(job, scheduling));
       if (selection.sourceId && selection.locationId !== undefined) {
         const locations = data.locations.filter(location => location?.source_id === selection.locationId);
         if (!selection.locationId || locations.length !== 1) throw new Error("Imported location unavailable");
         // Retain unlinked work only for the separate customer-level view.
-        const jobs = data.jobs.filter(job => job && (job.address?.source_id == null
+        const jobs = records.filter(job => job && (job.address?.source_id == null
           || job.address.source_id === selection.locationId));
         return { ...data, locations, jobs };
       }
       if (selection.sourceId && selection.jobId) {
-        const matching = data.jobs.filter(job => job?.source_id === selection.jobId);
-        if (matching.length !== 1 || (selection.earlierCutoff && matching[0].earlier?.cutoff !== selection.earlierCutoff)) throw new Error("Imported job unavailable");
+        const matching = records.filter(job => job?.source_id === selection.jobId);
+        if (matching.length !== 1) throw new Error("Imported job unavailable");
+        if (selection.earlierVisitId) {
+          const visits = matching[0].earlier_appointments?.filter(visit => visit.source_id === selection.earlierVisitId);
+          if (!scheduling || visits?.length !== 1 || visits[0].cutoff !== selection.earlierCutoff) {
+            throw new Error("Imported appointment unavailable");
+          }
+        } else if (selection.earlierCutoff && matching[0].earlier?.cutoff !== selection.earlierCutoff) {
+          throw new Error("Imported job version unavailable");
+        }
         return { ...data, jobs: matching };
       }
-      return data;
+      return { ...data, jobs: records };
     },
   });
   if (!branch) return <p>Select a branch to view imported service history.</p>;
@@ -196,6 +230,8 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
     || job.service_times?.completed_at || job.service_times?.started_at || job.created_at || "";
   const siteJobs = jobs.filter(job => matchesHistoricalSite(site, job.address?.source_id))
     // Preserve readable jobs when a file list is damaged.
+    .map(job => (site || locationId) && job.earlier?.address_changed
+      ? { ...job, earlier: undefined, earlier_appointments: [], incompleteEarlier: true } : job)
     .map(job => Array.isArray(job.attachments) ? job : { ...job, filesMissing: true, attachments: [] })
     .sort((a, b) => (Date.parse(jobDate(b)) || 0) - (Date.parse(jobDate(a)) || 0) || a.source_id.localeCompare(b.source_id));
   const partialFiles = siteJobs.some(job => job.filesMissing);
@@ -207,16 +243,24 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
       job.source_id, job.number, job.description, job.status, job.created_at, job.address?.source_id, address(job.address), ...job.notes,
       job.service_times?.on_my_way_at, job.service_times?.started_at, job.service_times?.completed_at,
       ...job.attachments.map(historicalFileText),
-      ...(scheduling ? [job.service_times?.scheduled_start ?? job.scheduled_start, job.service_times?.scheduled_end ?? job.scheduled_end,
-        ...(job.appointments ?? []).flatMap(visit => [visit.source_id, visit.service_start ?? visit.start, visit.service_end ?? visit.end])] : []),
+      ...(scheduling ? [job.service_times?.scheduled_start ?? job.scheduled_start, job.service_times?.scheduled_end ?? job.scheduled_end] : []),
     ].join(" "));
-    if (terms.every(term => text.includes(term))) return true;
+    const missing = terms.filter(term => !text.includes(term));
+    if (!missing.length || (scheduling && job.appointments?.some(visit => {
+      const visitText = historicalSearchText([visit.source_id, visit.service_start ?? visit.start, visit.service_end ?? visit.end].join(" "));
+      return missing.every(term => visitText.includes(term));
+    }))) return true;
     const prior = job.earlier;
-    if (!prior || (site && prior.address_changed)) return false;
+    const shared = [job.source_id, !prior?.number_changed ? job.number : null,
+      ...(!prior?.address_changed ? [job.address?.source_id, address(job.address)] : [])];
+    if (scheduling && job.earlier_appointments?.some(visit => {
+      const visitText = historicalSearchText([...shared, visit.source_id, visit.start, visit.end].join(" "));
+      return terms.every(term => visitText.includes(term));
+    })) return true;
+    if (!prior) return false;
     const times = prior.service_times;
     const previous = historicalSearchText([
-      job.source_id, !prior.number_changed ? job.number : null,
-      ...(!prior.address_changed ? [job.address?.source_id, address(job.address)] : []),
+      ...shared,
       prior.description, prior.status, ...prior.notes,
       times.on_my_way_at, times.started_at, times.completed_at,
       ...(scheduling ? [times.scheduled_start, times.scheduled_end] : []),
@@ -300,13 +344,20 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
       {scheduling && !!historicalLabels(job.assigned_employee_names).length && <p>Technicians · {historicalLabels(job.assigned_employee_names).join(", ")}</p>}
       {job.description && <p className="whitespace-pre-wrap">{job.description}</p>}
       {job.notes.map((note, i) => <p key={i} className="whitespace-pre-wrap">Job note · {note}</p>)}
+      {job.incompleteEarlier && <p role="status">Some earlier details are unavailable in this view.</p>}
       {job.earlier && <EarlierServiceRecord prior={job.earlier} scheduling={scheduling} />}
       {scheduling && <>
         {job.scheduled_start && <p>Scheduled {job.service_times?.scheduled_start ? serviceTime(job.service_times.scheduled_start) : date(job.scheduled_start)}
           {job.scheduled_end && " – " + (job.service_times?.scheduled_end ? serviceTime(job.service_times.scheduled_end) : date(job.scheduled_end))}</p>}
         {job.appointments?.map(visit => <p key={visit.source_id}>Appointment {visit.source_id} · {visit.service_start ? serviceTime(visit.service_start) : date(visit.start)}
           {visit.end && " – " + (visit.service_end ? serviceTime(visit.service_end) : date(visit.end))}</p>)}
-        {!job.appointments?.length && <p className="text-sm">No appointment details available in the source for this job.</p>}
+        {!job.appointments?.length && <p className="text-sm">{job.earlier_appointments?.length
+          ? "No appointments in the current import." : "No appointment details available in the source for this job."}</p>}
+        {job.earlier_appointments?.map(visit => <div key={visit.source_id} className="border-l-2 border-stroke pl-3 text-sm">
+          <p>Earlier appointment {visit.source_id} · {visit.prior_only ? "Earlier import only" : "Earlier version"}</p>
+          <p>{visit.start ? serviceTime(visit.start) : "Start unavailable"}{visit.end && " – " + serviceTime(visit.end)}</p>
+          <p>Source cutoff {visit.cutoff}</p>
+        </div>)}
         {job.appointment_evidence && <p className="text-sm">Appointment evidence · {job.appointment_evidence.replaceAll("_", " ")}</p>}
       </>}
       {(!browseFiles || !hasFiles) && <ServiceFiles job={job} target={target} terms={terms} history={history}

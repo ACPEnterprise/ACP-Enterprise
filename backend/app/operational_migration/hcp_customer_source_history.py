@@ -3359,6 +3359,32 @@ def _missing_profile_notice(customer: Mapping[str, Any]) -> dict[str, str]:
     return {}
 
 
+def _earlier_service_visits(indexes, owner: str, pin: str) -> dict[str, list[dict[str, Any]]]:
+    """Scheduling-only projection of verified visit revisions, separate from current appointments."""
+    result: dict[str, list[dict[str, Any]]] = {}
+    for visit in indexes.get("earlier_appointment_versions", {}).get(owner, ()):
+        key = visit.get("source_job_id")
+        jobs = indexes["jobs_by_id"].get(key, ())
+        cutoff = _service_time(visit.get("source_cutoff"), None)
+        kind = visit.get("version_disposition")
+        if (
+            not cutoff or visit.get("source_customer_id") != owner
+            or not isinstance(visit.get("source_id"), str) or not visit["source_id"].strip()
+            or visit.get("active_source_manifest_sha256") != pin
+            or kind not in ("EARLIER_CHANGED_VERSION", "EARLIER_PRIOR_ONLY")
+            or len(jobs) != 1 or (jobs[0].get("customer") or {}).get("id") != owner
+        ):
+            continue
+        zone = _job_zone(jobs[0])
+        result.setdefault(key, []).append({
+            "source_id": visit["source_id"], "cutoff": cutoff,
+            "prior_only": kind == "EARLIER_PRIOR_ONLY",
+            "start": _service_time(visit.get("scheduled_start"), zone),
+            "end": _service_time(visit.get("scheduled_end"), zone),
+        })
+    return result
+
+
 def _service_revisions(indexes, owner: str, pin: str, scheduling: bool) -> dict[str, dict[str, Any]]:
     """Only pair a revision with an unambiguous current job under the same customer."""
     revisions = {}
@@ -3433,6 +3459,7 @@ def project_service_history(
 
     appointments: dict[str, list[dict[str, str | None]]] = {}
     if scheduling:
+        prior_visits = _earlier_service_visits(indexes, source_customer_id, pin)
         for visit in indexes["appointments"].get(source_customer_id, ()):
             parent = visit.get("_parent_job_id")
             if isinstance(parent, str) and label(visit.get("id")):
@@ -3488,6 +3515,8 @@ def project_service_history(
             for visit in appointments.get(key, []):
                 visit["service_start"] = _service_time(visit["start"], zone)
                 visit["service_end"] = _service_time(visit["end"], zone)
+            if key in prior_visits:
+                row["earlier_appointments"] = prior_visits[key]
             retrieval = indexes["appointment_retrieval"].get(key, ())
             row.update(
                 scheduled_start=label(schedule.get("scheduled_start")) or label(job.get("start_time")),
@@ -3798,6 +3827,7 @@ def search_historical_jobs(
                 if isinstance(parent_id, str):
                     visits.setdefault((owner, parent_id), []).append(visit)
     terms = needle.split()
+    prior_visits: dict[str, dict[str, list[dict[str, Any]]]] = {}
     revisions: dict[str, dict[str, dict[str, Any]]] = {}
     customer_matches: dict[str, bool] = {}
     items = []
@@ -3834,35 +3864,55 @@ def search_historical_jobs(
         notes = job.get("notes")
         if isinstance(notes, list):
             values.extend(note.get("content") for note in notes if isinstance(note, Mapping))
-        for visit in visits.get((customer_id, key), []):
-            values.append(visit.get("id"))
-            for stamp in (visit.get("start_time") or visit.get("start_date"), visit.get("end_time")):
-                local = _service_time(stamp, _job_zone(job))
-                if local:
-                    values.append(local[:10])
         searchable = _directory_text(" ".join(value for value in values if isinstance(value, str)))
+        missing = [word for word in terms if word not in searchable]
+        if missing:
+            for visit in visits.get((customer_id, key), []):
+                visit_fields = [visit.get("id")]
+                for stamp in (visit.get("start_time") or visit.get("start_date"), visit.get("end_time")):
+                    local = _service_time(stamp, _job_zone(job))
+                    if local:
+                        visit_fields.append(local[:10])
+                visit_text = _directory_text(" ".join(v for v in visit_fields if isinstance(v, str)))
+                if all(word in visit_text for word in missing):
+                    missing = []
+                    break
         earlier_cutoff = None
-        if not all(word in searchable for word in terms):
+        earlier_visit_id = None
+        if missing:
             if customer_id not in revisions:
                 revisions[customer_id] = _service_revisions(indexes, customer_id, pin, scheduling)
+                if scheduling:
+                    prior_visits[customer_id] = _earlier_service_visits(indexes, customer_id, pin)
             prior = revisions[customer_id].get(key)
-            if not prior or (site_term and prior["address_changed"]):
-                continue
-            fields = [
-                key, None if prior["number_changed"] else number, None if prior["address_changed"] else site,
-                prior["description"], prior["status"], *prior["notes"],
-                *(stamp[:10] for stamp in prior["service_times"].values()),
-            ]
-            earlier_text = _directory_text(" ".join(value for value in fields if isinstance(value, str)))
-            if not all(word in earlier_text for word in terms):
-                continue
-            earlier_cutoff = prior["cutoff"]
-            times = prior["service_times"]
-            tags, technicians = [], []
-            if prior["address_changed"]:
+            if prior and prior["address_changed"]:
+                if site_term:
+                    continue
                 site = ""
-            if prior["number_changed"]:
+            if prior and prior["number_changed"]:
                 number = None
+            fields = [key, number, site]
+            if prior:
+                fields.extend([prior["description"], prior["status"], *prior["notes"]])
+                fields.extend(stamp[:10] for stamp in prior["service_times"].values())
+            earlier_text = _directory_text(" ".join(value for value in fields if isinstance(value, str)))
+            if prior and all(word in earlier_text for word in terms):
+                earlier_cutoff = prior["cutoff"]
+                times = prior["service_times"]
+            else:
+                for visit in prior_visits.get(customer_id, {}).get(key, ()):
+                    visit_text = _directory_text(" ".join([
+                        key, number or "", site, visit["source_id"],
+                        (visit["start"] or "")[:10], (visit["end"] or "")[:10],
+                    ]))
+                    if all(word in visit_text for word in terms):
+                        earlier_cutoff = visit["cutoff"]
+                        earlier_visit_id = visit["source_id"]
+                        times = {"scheduled_start": visit["start"] or ""}
+                        break
+                if not earlier_visit_id:
+                    continue
+            tags, technicians = [], []
         if skip:
             skip -= 1
             continue
@@ -3871,6 +3921,7 @@ def search_historical_jobs(
 
         matched_tags, matched_staff = matched(tags), matched(technicians)
         items.append({
+            **({"earlier_visit_id": earlier_visit_id} if earlier_visit_id else {}),
             **({"earlier_cutoff": earlier_cutoff} if earlier_cutoff else {}),
             **({"matching_tags": matched_tags} if matched_tags else {}),
             **({"matching_technicians": matched_staff} if matched_staff else {}),

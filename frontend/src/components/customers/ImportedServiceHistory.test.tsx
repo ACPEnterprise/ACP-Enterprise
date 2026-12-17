@@ -311,3 +311,50 @@ it.each([true, false])("retains service notes and declared files with incomplete
   expect(await screen.findByText("Refresh imported file list")).toBeVisible();
   expect(screen.queryByText("Some imported file lists are unavailable")).toBeNull();
 });
+
+const earlierVisit = { source_id: "historic-1", cutoff: "2026-04-01T00:00:00Z", prior_only: true,
+  start: "2026-03-01T21:00:00-05:00", end: null };
+
+it("checks the exact earlier visit on open and searches one appointment at a time", async () => {
+  permissions.add("COMPANY_SCHEDULING_READ");
+  const job = { ...response.jobs[0], appointments: [
+    { source_id: "first", start: "2026-06-01" }, { source_id: "second", start: "2026-06-02" },
+  ], earlier_appointments: [earlierVisit, { ...earlierVisit, source_id: "historic-2", prior_only: false, start: "2026-03-02" }] };
+  get.mockResolvedValueOnce({ data: { ...response, jobs: [{ ...job, earlier_appointments: [job.earlier_appointments[1]] }] } })
+    .mockResolvedValueOnce({ data: { ...response, jobs: [job] } });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ImportedServiceHistory sourceId="source" manifest={pin} jobId="job-0" earlierCutoff={earlierVisit.cutoff} earlierVisitId="historic-1" />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByText("Retry service history"));
+  expect(await screen.findByText("Earlier appointment historic-1 · Earlier import only")).toBeVisible();
+  expect(screen.getByText("Earlier appointment historic-2 · Earlier version")).toBeVisible();
+  expect(screen.getByText("2026-03-01 21:00:00 UTC-05:00")).toBeVisible();
+  const input = screen.getByLabelText("Find an imported service job");
+  for (const value of ["historic-1 2026-03-02", "historic-1 2026-06-02", "first 2026-06-02"]) {
+    fireEvent.change(input, { target: { value } });
+    expect(screen.getByText("No imported jobs match.")).toBeVisible();
+  }
+  fireEvent.change(input, { target: { value: "historic-1 2026-03-01" } });
+  expect(screen.getByText("Visit 0")).toBeVisible();
+});
+
+it("isolates broken revisions and keeps changed properties and scheduling data out of site search", async () => {
+  const site = { source_id: "site", street: "Maple" };
+  const job = { ...response.jobs[0], address: site, earlier_appointments: [earlierVisit] };
+  get.mockResolvedValueOnce({ data: { ...response, locations: [site], jobs: [
+    { ...job, earlier: { notes: null } },
+    { ...job, source_id: "second", description: "Intact", earlier: { notes: ["Previous site"], address_changed: true,
+      cutoff: earlierVisit.cutoff, service_times: {} } },
+  ] } });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ImportedServiceHistory sourceId="source" manifest={pin} locationId="site" />
+  </QueryClientProvider>);
+  expect(await screen.findByText("Intact")).toBeVisible();
+  expect(screen.getByText("Visit 0")).toBeVisible();
+  expect(screen.getAllByText(/Some earlier details/)).toHaveLength(2);
+  expect(screen.queryByText(/Previous site|historic-1/)).toBeNull();
+  for (const value of ["Previous site", "historic-1"]) {
+    fireEvent.change(screen.getByLabelText("Find an imported service job"), { target: { value } });
+    expect(screen.getByText("No imported jobs match.")).toBeVisible();
+  }
+});
