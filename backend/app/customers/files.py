@@ -241,6 +241,49 @@ async def add_link(db, owner, file_id, location_id, user_id):
         await db.execute(insert(links).values(**key, author_user_id=user_id))
 
 
+async def require_file(db, owner, file_id) -> FileInfo:
+    row = (await db.execute(
+        select(*(files.c[key] for key in FileInfo.model_fields)).filter_by(**owner, id=file_id)
+    )).mappings().first()
+    if row is None:
+        raise HTTPException(404, "File unavailable.")
+    return FileInfo.model_validate(row)
+
+
+class FileMove(BaseModel, extra="forbid"):
+    destination_id: UUID
+
+
+@router.put(
+    "/{customer_id}/files/{file_id}/locations/{location_id}/move",
+    dependencies=[Depends(require_permission(CustomerPermission.MANAGE))],
+)
+async def move_location(
+    customer_id: UUID, branch_id: UUID, file_id: UUID, location_id: UUID,
+    change: FileMove, context: Reader, db: Database, response: Response,
+) -> LocatedFile:
+    owner = scope(context, customer_id, branch_id)
+    response.headers.update(PRIVATE)
+    destination = change.destination_id
+    if destination == location_id:
+        raise HTTPException(422, "Choose a different location.")
+    async with db.begin():
+        await require_customer(db, owner, lock=True)
+        file = await require_file(db, owner, file_id)
+        await require_site(db, owner, location_id)
+        await require_site(db, owner, destination, adding=True)
+        current = (await located_files(db, owner, [file]))[0]
+        if location_id not in current.location_ids:
+            if destination in current.location_ids:
+                return current
+            raise HTTPException(409, "File location changed. Refresh before moving it.")
+        await add_link(db, owner, file_id, destination, context.user.id)
+        await db.execute(
+            delete(links).filter_by(**owner, file_id=file_id, location_id=location_id)
+        )
+        return (await located_files(db, owner, [file]))[0]
+
+
 @router.put(
     "/{customer_id}/files/{file_id}/locations/{location_id}",
     dependencies=[Depends(require_permission(CustomerPermission.MANAGE))],
@@ -265,19 +308,7 @@ async def change_location(
         await require_customer(db, owner, lock=True)
         adding = request.method == "PUT"
         await require_site(db, owner, location_id, adding=adding)
-        row = (
-            (
-                await db.execute(
-                    select(*(files.c[key] for key in FileInfo.model_fields)).filter_by(
-                        **owner, id=file_id
-                    )
-                )
-            )
-            .mappings()
-            .first()
-        )
-        if row is None:
-            raise HTTPException(404, "File unavailable.")
+        file = await require_file(db, owner, file_id)
         if adding:
             await add_link(db, owner, file_id, location_id, context.user.id)
         else:
@@ -286,7 +317,7 @@ async def change_location(
                     **owner, file_id=file_id, location_id=location_id
                 )
             )
-        return (await located_files(db, owner, [FileInfo.model_validate(row)]))[0]
+        return (await located_files(db, owner, [file]))[0]
 
 
 @router.get("/{customer_id}/files")

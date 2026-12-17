@@ -433,3 +433,108 @@ it("opens a directory file independently of its page and rejects a different res
   expect(await screen.findByText("yard.jpg")).toBeVisible();
   expect(screen.getByText("Add photo or document")).toBeEnabled();
 });
+
+it("moves one retired link in a single request and preserves the file", async () => {
+  const moved = { ...file, location_ids: ["west"] };
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [linked], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [moved], has_more: false } });
+  vi.mocked(apiClient.put).mockResolvedValueOnce({ data: moved });
+  render(<CustomerFiles customerId="customer" canManage sites={[{ ...east, active: false }, west]} />);
+  fireEvent.click(await screen.findByText(/Linked locations/));
+  const destination = screen.getByLabelText(/Move yard.jpg from 12 Elm/);
+  expect(apiClient.put).not.toHaveBeenCalled();
+  fireEvent.change(destination, { target: { value: "west" } });
+  fireEvent.click(screen.getByRole("button", { name: /Move yard.jpg from 12 Elm.*to 90 Pine/ }));
+  expect(await screen.findByText(/Moved yard.jpg from 12 Elm.*to 90 Pine/)).toBeVisible();
+  expect(apiClient.put).toHaveBeenCalledWith("/api/v1/customers/customer/files/photo/locations/east/move",
+    { destination_id: "west" }, expect.objectContaining({ params: { branch_id: "branch" } }));
+  expect(apiClient.delete).not.toHaveBeenCalled();
+  expect(apiClient.post).not.toHaveBeenCalled();
+  expect(await screen.findByText("yard.jpg")).toBeVisible();
+});
+
+it.each(["stale", "disappeared", "old-link-retained"])("refreshes after an unconfirmed move (%s)", async reason => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [linked], has_more: false } })
+    .mockResolvedValueOnce(empty);
+  if (reason === "old-link-retained") {
+    vi.mocked(apiClient.put).mockResolvedValueOnce({ data: { ...file, location_ids: ["west", "east"] } });
+  } else {
+    vi.mocked(apiClient.put).mockRejectedValueOnce({ response: { status: reason === "stale" ? 409 : 404 } });
+  }
+  render(<CustomerFiles customerId="customer" canManage initialSite="east" sites={[east, west]} />);
+  fireEvent.click(await screen.findByText(/Linked locations/));
+  fireEvent.change(screen.getByLabelText(/Move yard.jpg from 12 Elm/), { target: { value: "west" } });
+  fireEvent.click(screen.getByRole("button", { name: /Move yard.jpg from 12 Elm.*to 90 Pine/ }));
+  expect(await screen.findByText(/The file location changed|Location change unconfirmed/)).toBeVisible();
+  expect(screen.getByLabelText("File location")).toHaveValue(reason === "disappeared" ? "" : "east");
+  expect(screen.queryByText(/Moved yard.jpg/)).toBeNull();
+  expect(apiClient.get).toHaveBeenCalledTimes(2);
+});
+
+it("lets staff retry one pending file at another location without changing the rest", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue(empty);
+  const post = vi.mocked(apiClient.post).mockRejectedValueOnce({ response: { status: 404 } })
+    .mockResolvedValueOnce({ data: { ...file, location_ids: ["west"] }, status: 201 })
+    .mockResolvedValueOnce({ data: { ...unlinked, filename: "first.jpg",
+      sha256: createHash("sha256").update("def").digest("hex") }, status: 201 });
+  const first = photo("def", "first.jpg");
+  const second = photo("abc");
+  render(<CustomerFiles customerId="customer" canManage sites={[east, west]} initialSite="east" />);
+  await screen.findByText("No files match these filters.");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [first, second] } });
+  fireEvent.change(await screen.findByLabelText("Retry destination for yard.jpg"), { target: { value: "west" } });
+  expect(screen.getByLabelText("Retry destination for first.jpg")).toHaveValue("east");
+  fireEvent.click(screen.getByLabelText("Retry only yard.jpg"));
+  expect(await screen.findByText(/Saved yard.jpg. Linked to 90 Pine/)).toBeVisible();
+  expect(post.mock.calls[1][1]).toBe(second);
+  expect(post.mock.calls[1][2]).toMatchObject({ params: { location_id: "west" } });
+  fireEvent.change(screen.getByLabelText("Retry destination for first.jpg"), { target: { value: "" } });
+  fireEvent.click(screen.getByText("Retry unverified files"));
+  expect(await screen.findByText("Saved first.jpg.")).toBeVisible();
+  expect(post.mock.calls[2][1]).toBe(first);
+  expect(post.mock.calls[2][2]).toMatchObject({ params: { location_id: undefined } });
+  expect(screen.getByText(/Saved yard.jpg. Linked to 90 Pine/)).toBeVisible();
+  expect(screen.queryByText("Retry unverified files")).toBeNull();
+});
+
+it.each([true, false])("rechecks access when refreshing a missing site with pending files (access=%s)", async allowed => {
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce(empty)
+    .mockRejectedValueOnce({ response: { status: 404 } });
+  if (allowed) get.mockResolvedValueOnce(empty);
+  else get.mockRejectedValueOnce({ response: { status: 403 } });
+  vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("offline"));
+  render(<CustomerFiles customerId="customer" canManage initialSite="east" sites={[east, west]} />);
+  await screen.findByText("No files match these filters.");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [photo("abc")] } });
+  await screen.findByText("Retry unverified files");
+  fireEvent.click(screen.getByText("Refresh files"));
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
+  expect(get.mock.calls[2][1]).toMatchObject({ params: { page: 1, location_id: undefined } });
+  if (allowed) {
+    expect(await screen.findByLabelText("Retry destination for yard.jpg")).toHaveValue("east");
+    expect(screen.getByLabelText("File location")).toHaveValue("");
+  } else {
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
+    get.mockResolvedValueOnce(empty);
+    fireEvent.click(screen.getByText("Refresh files"));
+    await screen.findByText("No files saved here yet.");
+    expect(screen.queryByText("Retry unverified files")).toBeNull();
+  }
+  expect(apiClient.post).toHaveBeenCalledTimes(1);
+});
+
+it("rechecks saved links when a move is stopped before confirmation", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [linked], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [{ ...file, location_ids: ["west"] }], has_more: false } });
+  const put = vi.mocked(apiClient.put).mockImplementationOnce(() => new Promise(() => {}));
+  render(<CustomerFiles customerId="customer" canManage sites={[east, west]} />);
+  fireEvent.click(await screen.findByText(/Linked locations/));
+  fireEvent.change(screen.getByLabelText(/Move yard.jpg from 12 Elm/), { target: { value: "west" } });
+  fireEvent.click(screen.getByRole("button", { name: /Move yard.jpg from 12 Elm.*to 90 Pine/ }));
+  fireEvent.click(screen.getByText("Stop transfer"));
+  expect(put.mock.calls[0][2]?.signal?.aborted).toBe(true);
+  expect(await screen.findByText(/Location change interrupted/)).toBeVisible();
+  fireEvent.click(await screen.findByText(/Linked locations/));
+  expect(screen.getByLabelText(/Unlink yard.jpg from 90 Pine/)).toBeEnabled();
+  expect(put).toHaveBeenCalledTimes(1);
+});

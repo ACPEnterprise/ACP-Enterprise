@@ -75,6 +75,27 @@ export function CustomerFiles(props: Props) {
     : <p>Select a branch to access customer files.</p>;
 }
 
+function MoveFileLink({ file, source, sites, busy, move }: {
+  file: CustomerFile; source: FileSite; sites: FileSite[]; busy: boolean;
+  move: (destination: FileSite) => void;
+}) {
+  const [id, setId] = useState("");
+  const targets = sites.filter(item => writable(item) && !file.location_ids?.includes(item.id));
+  const destination = targets.find(item => item.id === id);
+  if (!targets.length) return null;
+  const label = `${file.filename} from ${siteName(source)}`;
+  return <div className="flex w-full flex-wrap items-center gap-2">
+    <select aria-label={`Move ${label} to`} disabled={busy}
+      className="min-w-0 max-w-full rounded border border-stroke bg-surface p-2"
+      value={destination?.id ?? ""} onChange={event => setId(event.target.value)}>
+      <option value="">Move link to…</option>
+      {targets.map(item => <option key={item.id} value={item.id}>{siteName(item)}</option>)}
+    </select>
+    {destination && <Button type="button" variant="outline" disabled={busy}
+      aria-label={`Move ${label} to ${siteName(destination)}`} onClick={() => move(destination)}>Move link</Button>}
+  </div>;
+}
+
 function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, initialFile }: Props & { branch: string }) {
   const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
   const [site, setSite] = useState(initialSite ?? "");
@@ -94,6 +115,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [uploads, setUploads] = useState<UploadResult[]>([]);
+  const pending = uploads.flatMap(item => item.retry ? [item.retry] : []);
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState<{ url: string; file: CustomerFile }>();
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -134,6 +156,14 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
       setResult(data);
     }).catch(error => {
       if (signal.aborted) return;
+      if (site && error?.response?.status === 404) {
+        // Keep retry destinations private until the customer-level read succeeds.
+        setResult(undefined);
+        setSite("");
+        setPage(1);
+        setMessage("File location unavailable. Checking all customer files.");
+        return;
+      }
       if ([401, 403, 404].includes(error?.response?.status)) setUploads([]);
       setFailed(true);
     });
@@ -162,7 +192,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
     loadFiles(1, "");
   }
 
-  async function transfer(action: (signal: AbortSignal) => Promise<void>, options: { onStop?: () => void; downloadId?: string }) {
+  async function transfer(action: (signal: AbortSignal) => Promise<void>, options: { onStop?: () => void; downloadId?: string; locationChange?: boolean }) {
     if (operation.current) return;
     const controller = new AbortController();
     operation.current = {
@@ -183,6 +213,14 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
     } catch (error) {
       if (controller.signal.aborted) return;
       const status = (error as { response?: { status: number } })?.response?.status;
+      if (options.locationChange && status !== 401 && status !== 403) {
+        // A site can disappear independently of the customer's access.
+        if (status === 404) setSite("");
+        loadFiles(status === 404 ? 1 : page, filename, status === 409
+          ? "The file location changed. Check its current links before trying again."
+          : "Location change unconfirmed. Check the refreshed file list.");
+        return;
+      }
       if (status === 404 && options.downloadId) {
         // The customer may have been archived or the file may be gone. Recheck
         // access before showing any receipts or allowing another transfer.
@@ -282,22 +320,25 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
     } });
   }
 
-  function changeSite(file: CustomerFile, location: FileSite, add: boolean) {
+  function changeSite(file: CustomerFile, location: FileSite, add: boolean, from?: FileSite) {
     if (!canManage || busy || !result || (add && !writable(location))) return;
     void transfer(async signal => {
-      const path = `${url}/${encodeURIComponent(file.id)}/locations/${encodeURIComponent(location.id)}`;
+      const path = `${url}/${encodeURIComponent(file.id)}/locations/${encodeURIComponent(from?.id ?? location.id)}`;
       const config = { params: { branch_id: branch }, signal };
-      const { data } = add
-        ? await apiClient.put<CustomerFile>(path, null, config)
+      const { data } = from
+        ? await apiClient.put<CustomerFile>(path + "/move", { destination_id: location.id }, config)
+        : add ? await apiClient.put<CustomerFile>(path, null, config)
         : await apiClient.delete<CustomerFile>(path, config);
       if (signal.aborted) return;
       if (data?.customer_id !== customerId || data.branch_id !== branch || data.id !== file.id
-        || data.sha256 !== file.sha256 || !validFile(data) || data.location_ids?.includes(location.id) !== add) {
+        || data.sha256 !== file.sha256 || !validFile(data) || data.location_ids?.includes(location.id) !== add
+        || (from && data.location_ids?.includes(from.id))) {
         loadFiles(page, filename, "Location change unconfirmed. Check the refreshed file list.");
         return;
       }
-      loadFiles(page, filename, add ? "File linked to the location." : "Location link removed. The customer file is still saved.");
-    }, { onStop: () => loadFiles(page, filename, "Location change interrupted. Check the refreshed file list.") });
+      loadFiles(page, filename, from ? `Moved ${file.filename} from ${siteName(from)} to ${siteName(location)}.`
+        : add ? "File linked to the location." : "Location link removed. The customer file is still saved.");
+    }, { locationChange: true, onStop: () => loadFiles(page, filename, "Location change interrupted. Check the refreshed file list.") });
   }
 
   function view(file: CustomerFile) {
@@ -402,13 +443,34 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
             {saved && <Button type="button" variant="ghost" disabled={busy || !result}
               aria-label={`Open saved file ${saved.filename}`} onClick={() => view(saved)}>Open saved file</Button>}
             {retry?.site && <span> · Retry location {siteLabels.get(retry.site) ?? "unavailable"}</span>}
+            {retry && (retry.site || sites.some(writable)) && <label className="mt-1 block">
+              Retry destination
+              <select aria-label={`Retry destination for ${name}`} value={retry.site} disabled={busy}
+                className="ml-2 max-w-full rounded border border-stroke bg-surface p-2"
+                onChange={event => {
+                  const destination = event.target.value;
+                  setUploads(uploads.map((item, i) => i !== index ? item : {
+                    ...item, retry: { ...retry, site: destination },
+                    outcome: "Destination changed for the next attempt. Existing links will be kept.",
+                  }));
+                }}>
+                <option value="">Customer only</option>
+                {retry.site && !sites.some(item => item.id === retry.site && writable(item)) &&
+                  <option disabled value={retry.site}>Original location unavailable</option>}
+                {sites.filter(writable).map(item => <option key={item.id} value={item.id}>{siteName(item)}</option>)}
+              </select>
+            </label>}
+            {retry && pending.length > 1 &&
+              <Button type="button" variant="outline" disabled={busy}
+                aria-label={`Retry only ${name}`}
+                onClick={() => upload([retry], uploads.filter((_, i) => i !== index))}>Retry this file</Button>}
             {retry && <Button type="button" variant="ghost" disabled={busy}
               aria-label={`Remove ${name} from retries`} onClick={() => setUploads(uploads.filter((_, i) => i !== index))}>Remove from retries</Button>}
           </li>)}
         </ul>
         <div className="mt-2 flex flex-wrap gap-2">
-          {uploads.some(item => item.retry) && <Button type="button" variant="outline" disabled={busy || !result}
-            onClick={() => upload(uploads.flatMap(item => item.retry ? [item.retry] : []), uploads.filter(item => !item.retry))}>Retry unverified files</Button>}
+          {pending.length > 0 && <Button type="button" variant="outline" disabled={busy || !result}
+            onClick={() => upload(pending, uploads.filter(item => !item.retry))}>Retry unverified files</Button>}
           <Button type="button" variant="ghost" disabled={busy} onClick={() => setUploads([])}>Dismiss results</Button>
         </div>
       </section>}
@@ -440,6 +502,8 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
                     {canManage && <Button type="button" variant="outline" disabled={busy}
                       aria-label={`${linked ? "Unlink" : "Link"} ${file.filename} ${linked ? "from" : "to"} ${siteName(location)}`}
                       onClick={() => changeSite(file, location, !linked)}>{linked ? "Unlink location" : "Link location"}</Button>}
+                    {linked && canManage && <MoveFileLink file={file} source={location} sites={sites}
+                      busy={busy} move={destination => changeSite(file, destination, true, location)} />}
                   </div>;
                 })}
               </details>

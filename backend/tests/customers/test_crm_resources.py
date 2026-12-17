@@ -579,3 +579,54 @@ async def test_branch_file_search(fixture):
         assert not (await client.get(path, params=params)).json()["has_more"]
         f.permissions.clear()
         assert (await client.get(path, params=params)).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_site_file_move(fixture):
+    from sqlalchemy.exc import IntegrityError
+
+    f = fixture
+    old, new, retained, stale = (add_site(f, f.first) for _ in range(4))
+    foreign, inactive = add_site(f, f.second), add_site(f, f.first, False)
+    async with f.client as client:
+        saved = (await client.post(
+            f.url, params={**f.params, "location_id": old}, headers=headers(), content=PDF,
+        )).json()
+        path = f.url + "/" + saved["id"]
+        locations = path + "/locations/"
+        before = (await client.put(locations + retained, params=f.params)).json()
+        f.conn.exec_driver_sql("UPDATE service_locations SET active=0 WHERE id=?", (old.replace("-", ""),))
+        f.conn.commit()
+
+        async def move(source=old, destination=new, params=None):
+            return await client.put(
+                locations + source + "/move", params=params or f.params,
+                json={"destination_id": destination},
+            )
+
+        assert (await move(destination=old)).status_code == 422
+        assert (await move(destination=inactive)).status_code == 404
+        assert (await move(destination=foreign)).status_code == 404
+        assert (await move(source=foreign)).status_code == 404
+        assert (await move(source=stale)).status_code == 409
+        assert (await move(params={"branch_id": str(uuid4())})).status_code == 403
+        f.permissions.remove(CustomerPermission.MANAGE)
+        assert (await move()).status_code == 403
+        f.permissions.add(CustomerPermission.MANAGE)
+        f.conn.exec_driver_sql(
+            "CREATE TRIGGER reject_remove BEFORE DELETE ON customer_file_locations "
+            "BEGIN SELECT RAISE(ABORT, 'failed'); END"
+        )
+        f.conn.commit()
+        with pytest.raises(IntegrityError):
+            await move()
+        assert (await client.get(f.url, params=f.params)).json()["items"] == [before]
+        f.conn.exec_driver_sql("DROP TRIGGER reject_remove")
+        f.conn.commit()
+        for _ in range(2):
+            result = await move()
+            assert result.headers["cache-control"] == "private, no-store"
+            assert result.json() == {**saved, "location_ids": sorted([new, retained])}
+        assert (await move(destination=stale)).status_code == 409
+        assert (await move(source=new, destination=retained)).json()["location_ids"] == [retained]
+        assert (await client.get(path, params=f.params)).content == PDF
