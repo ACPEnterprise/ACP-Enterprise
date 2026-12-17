@@ -6,7 +6,7 @@ import hashlib
 import json
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Annotated, Any, cast
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import (
@@ -539,7 +539,13 @@ async def stage_customer_import(
                 branch_id=context.active_branch.id,
                 row_number=row.row_number,
                 source_record_id=row.source_record_id,
-                source_identity_key=row.source_identity_key,
+                # Only a ready row claims the canonical provider:namespace:id.
+                # Preserve repeated IDs on their own review rows without a key collision.
+                source_identity_key=(
+                    row.source_identity_key
+                    if row.disposition == "ready"
+                    else f"{row.disposition}:{row.row_number}"
+                ),
                 source_row_sha256=row.source_row_sha256,
                 disposition=row.disposition,
                 reason_code=row.reason_code,
@@ -654,24 +660,46 @@ async def admit_customer_import(
         run = await session.get(
             CustomerMigrationRun, batch.migration_run_id, with_for_update=True
         )
-    if batch.status == "completed" and run is not None:
-        receipt = await session.scalar(
-            select(CustomerImportAuditEvent).where(
+    totals: Counter[str] = Counter()
+    if batch.migration_run_id is not None and (
+        run is None
+        or run.company_id != context.company.id
+        or run.branch_id != context.active_branch.id
+        or run.source_sha256 != batch.source_sha256
+    ):
+        raise HTTPException(409, "Import run does not match the staged batch.")
+    if run is not None:
+        # The original first-page key remains valid for existing paused batches.
+        receipts = await session.scalars(
+            select(CustomerImportAuditEvent.details).where(
                 CustomerImportAuditEvent.batch_id == batch.id,
-                CustomerImportAuditEvent.event_key == f"admit:{run.id}",
+                CustomerImportAuditEvent.company_id == context.company.id,
+                CustomerImportAuditEvent.branch_id == context.active_branch.id,
+                CustomerImportAuditEvent.event_type == "customer_import_admitted",
+                (CustomerImportAuditEvent.event_key == f"admit:{run.id}")
+                | CustomerImportAuditEvent.event_key.startswith(f"admit:{run.id}:"),
             )
         )
-        details = cast(dict[str, Any], receipt.details) if receipt is not None else {}
+        for details in receipts:
+            for field in ("created", "matched", "replayed", "held", "rejected"):
+                totals[field] += int(details.get(field, 0))
+        if totals.total() != run.source_count:
+            raise HTTPException(409, "Import receipts do not reconcile with the run.")
+    if batch.status == "completed":
+        if run is None:
+            raise HTTPException(409, "Completed import is missing its receipt.")
         return ImportAdmissionResponse(
             batch_id=batch.id,
             status=batch.status,
-            created=int(details.get("created", 0)),
-            matched=int(details.get("matched", 0)),
-            replayed=int(details.get("replayed", 0)),
-            held=int(details.get("held", 0)),
-            rejected=int(details.get("rejected", 0)),
+            created=totals["created"],
+            matched=totals["matched"],
+            replayed=totals["replayed"],
+            held=totals["held"],
+            rejected=totals["rejected"],
             processed=run.source_count,
         )
+    if batch.status not in {"staged", "paused"}:
+        raise HTTPException(409, "Import is not available for admission.")
     if run is None:
         run = CustomerMigrationRun(
             company_id=context.company.id,
@@ -690,7 +718,7 @@ async def admit_customer_import(
         session.add(run)
         await session.flush()
         batch.migration_run_id = run.id
-    all_ready_rows = (
+    rows = (
         await session.scalars(
             select(CustomerImportRow)
             .where(
@@ -699,11 +727,15 @@ async def admit_customer_import(
                 CustomerImportRow.disposition == "ready",
             )
             .order_by(CustomerImportRow.row_number)
+            .limit(limit)
         )
     ).all()
-    rows = all_ready_rows[:limit]
-    source_payloads = [row.payload for row in all_ready_rows]
-    source_counts = _source_identity_counts(source_payloads)
+    # Processing changes disposition. Identity uniqueness must remain a property
+    # of the whole source batch, including evidence from earlier pages.
+    source_payloads = await session.scalars(
+        select(CustomerImportRow.payload).where(CustomerImportRow.batch_id == batch.id)
+    )
+    source_counts = _source_identity_counts(list(source_payloads))
     created = matched = replayed = held = rejected = 0
     customer_service = CustomerService()
     identity_system = _source_system(batch.source_provider, batch.source_namespace)
@@ -861,7 +893,7 @@ async def admit_customer_import(
             batch_id=batch.id,
             company_id=context.company.id,
             branch_id=context.active_branch.id,
-            event_key=f"admit:{run.id}",
+            event_key=f"admit:{run.id}:{run.source_count}",
             event_type="customer_import_admitted",
             actor_user_id=context.user.id,
             details={
@@ -869,6 +901,7 @@ async def admit_customer_import(
                 "matched": matched,
                 "replayed": replayed,
                 "held": held,
+                "rejected": rejected,
             },
         )
     )
@@ -876,10 +909,10 @@ async def admit_customer_import(
     return ImportAdmissionResponse(
         batch_id=batch.id,
         status=batch.status,
-        created=created,
-        matched=matched,
-        replayed=replayed,
-        held=held,
-        rejected=rejected,
-        processed=len(rows),
+        created=totals["created"] + created,
+        matched=totals["matched"] + matched,
+        replayed=totals["replayed"] + replayed,
+        held=totals["held"] + held,
+        rejected=totals["rejected"] + rejected,
+        processed=run.source_count,
     )
