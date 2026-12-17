@@ -116,12 +116,26 @@ def scope_authority(path: Path, pin: str) -> dict[str, Any]:
 
 def estimate_signature(row: dict[str, Any]) -> tuple:
     options = {}
-    for option in row.get("options") or []:
+    # Preserve malformed revisions as opaque evidence for the reader to isolate.
+    raw = row.get("options")
+    if raw is not None and not isinstance(raw, list):
+        return ("invalid_options", sha(encode(row)))
+    for option in raw or []:
+        if not isinstance(option, dict) or not isinstance(option.get("id"), str):
+            return ("invalid_option", sha(encode(row)))
         key = option["id"]
-        require(key and key not in options, "duplicate option")
+        if not key.strip() or key in options:
+            return ("invalid_option", sha(encode(row)))
         notes = {}
-        for note in option.get("notes") or []:
-            require(note["id"] and note["id"] not in notes, "duplicate option note")
+        values = option.get("notes")
+        if values is not None and not isinstance(values, list):
+            return ("invalid_notes", sha(encode(row)))
+        for note in values or []:
+            if (not isinstance(note, dict) or not isinstance(note.get("id"), str)
+                    or not isinstance(note.get("content"), str)):
+                return ("invalid_note", sha(encode(row)))
+            if not note["id"].strip() or note["id"] in notes:
+                return ("invalid_note", sha(encode(row)))
             notes[note["id"]] = note["content"]
         options[key] = (
             option.get("name"),

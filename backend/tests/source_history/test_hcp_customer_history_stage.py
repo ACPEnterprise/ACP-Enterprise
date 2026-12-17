@@ -27,7 +27,7 @@ def put(path: Path, value: object) -> str:
 
 
 @pytest.fixture
-def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, request):
     old, current = tmp_path / "earlier", tmp_path / "current"
     jobs = [
         {"id": name, "company_id": "provider", "customer": {"id": owner}}
@@ -79,7 +79,7 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
                         {
                             "id": "o",
                             "status": "pending",
-                            "notes": [{"id": "n", "content": "Original terms"}],
+                            "notes": getattr(request, "param", [{"id": "n", "content": "Original terms"}]),
                         }
                     ],
                 },
@@ -1283,3 +1283,31 @@ def test_estimate_comparison_retains_number_and_service_property_changes(change)
     assert stage.estimate_signature(row) == stage.estimate_signature({
         **row, "address": {**row["address"], "private_notes": "ignored"},
     })
+
+
+@pytest.mark.parametrize("inputs", [
+    42, {"content": "Private"}, ["Private"], [{"content": "Private"}],
+    [{"id": "n", "content": "Private"}, {"id": "n", "content": "Other"}],
+], indirect=True)
+def test_malformed_prior_option_notes_hold_only_the_revision(tmp_path, inputs):
+    from app.operational_migration.hcp_customer_source_history import (
+        directory_conflict_evidence,
+        project_estimate_history,
+    )
+
+    old, current, authority = inputs
+    root = tmp_path / "projection"
+    stage.stage(old, current, root, authority)
+    company = authority["company_id"]
+    view = project_estimate_history(
+        root, expected_company_id=company, expected_branch_id=authority["branch_id"],
+        source_customer_id="known",
+    )
+    assert view["withheld"] == 1
+    assert len(view["items"]) == 2 and all("earlier" not in item for item in view["items"])
+    assert search_customer_source_history(
+        root, query="Earlier Only", expected_company_id=company,
+    )["match_count"] == 1
+    (claims,) = directory_conflict_evidence(root, expected_company_id=company)[4].values()
+    assert claims[0]["reason"] == "INVALID_EARLIER_ESTIMATE_OPTION_NOTES"
+    assert "Private" not in json.dumps([claims, view])

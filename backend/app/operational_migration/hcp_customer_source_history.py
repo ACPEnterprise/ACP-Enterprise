@@ -1107,6 +1107,34 @@ def _row_digest(row: Mapping[str, Any]) -> str:
     ).hexdigest()
 
 
+def _estimate_shape_error(row: Mapping[str, Any]) -> str | None:
+    if row.get("address") is not None and not isinstance(row["address"], Mapping):
+        return "ADDRESS"
+    options = row.get("options")
+    if options is not None and not isinstance(options, list):
+        return "OPTIONS"
+    option_ids: set[str] = set()
+    for option in options or []:
+        if not isinstance(option, Mapping):
+            return "OPTIONS"
+        notes = option.get("notes")
+        if notes is not None and not isinstance(notes, list):
+            return "OPTION_NOTES"
+        note_ids: set[str] = set()
+        for note in notes or []:
+            if not isinstance(note, Mapping) or not isinstance(note.get("content"), str):
+                return "OPTION_NOTES"
+            identity = note.get("id")
+            if not isinstance(identity, str) or not identity.strip() or identity in note_ids:
+                return "OPTION_NOTES"
+            note_ids.add(identity)
+        key = option.get("id")
+        if not isinstance(key, str) or not key.strip() or key in option_ids:
+            return "OPTIONS"
+        option_ids.add(key)
+    return None
+
+
 def _estimate_records(root: Path, *, isolate: bool):
     """Retain one exact claim per ID. Never choose between conflicting parents."""
     rows = _rows(root, "estimates")
@@ -1124,7 +1152,6 @@ def _estimate_records(root: Path, *, isolate: bool):
     for key, claims in groups.items():
         first = claims[0]
         parent = first.get("customer")
-        address = first.get("address")
         if key.startswith("missing:"):
             reason = "MISSING_ESTIMATE_IDENTITY"
         elif any(row != first for row in claims[1:]):
@@ -1132,13 +1159,8 @@ def _estimate_records(root: Path, *, isolate: bool):
         elif (not isinstance(parent, Mapping) or not isinstance(parent.get("id"), str)
               or not parent["id"].strip()):
             reason = "MISSING_ESTIMATE_CUSTOMER_IDENTITY"
-        elif address is not None and not isinstance(address, Mapping):
-            reason = "INVALID_ESTIMATE_ADDRESS"
-        elif isinstance(first.get("options"), list) and any(
-            isinstance(option, Mapping) and option.get("notes") is not None
-            and not isinstance(option["notes"], list) for option in first["options"]
-        ):
-            reason = "INVALID_ESTIMATE_OPTION_NOTES"
+        elif issue := _estimate_shape_error(first):
+            reason = f"INVALID_ESTIMATE_{issue}"
         else:
             accepted.append(first)
             continue
@@ -1157,7 +1179,8 @@ def _earlier_estimate_versions(
     root: Path,
     active: Mapping[str, Any],
     estimates: list[dict[str, Any]],
-    held: Mapping[str, tuple[dict[str, str], ...]],
+    held: dict[str, tuple[dict[str, str], ...]],
+    affected: dict[str, set[str]] | None = None,
 ) -> dict[str, tuple[dict[str, Any], ...]]:
     pair = _earlier_index(root, active, "estimate")
     if pair is None:
@@ -1199,6 +1222,13 @@ def _earlier_estimate_versions(
             "disposition": "HELD_PARENT_CHANGED",
         }
         if owner == (current[key].get("customer") or {}).get("id"):
+            if issue := _estimate_shape_error(row):
+                if affected is None:
+                    raise HcpCustomerSourceHistoryError("invalid_earlier_estimate")
+                token = hashlib.sha256(f"earlier:{key}".encode()).hexdigest()
+                held[token] = ({"digest": _row_digest(row), "reason": f"INVALID_EARLIER_ESTIMATE_{issue}"},)
+                affected.setdefault(owner, set()).add(token)
+                continue
             version.update(
                 disposition="EARLIER_CHANGED_VERSION",
                 estimate=_project_estimates((row,))[0],
@@ -2788,7 +2818,10 @@ def _source_indexes(
         active_manifest_sha256=manifest_sha256,
         jobs_by_id=jobs_by_id,
     )
-    prior_estimates = _earlier_estimate_versions(root, active_manifest, estimate_rows, held_estimates)
+    prior_estimates = _earlier_estimate_versions(
+        root, active_manifest, estimate_rows, held_estimates,
+        estimate_owners if isolate_record_conflicts else None,
+    )
     held_attempts = _held_appointment_attempts(root, active_manifest)
     # A current acquisition can contain exact child rows whose Customer is not
     # present in its Customer collection.  Keep those identities accessible,
