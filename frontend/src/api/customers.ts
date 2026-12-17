@@ -281,6 +281,9 @@ function normalizeCustomerDetail(
   }
   return {
     ...summary,
+    // Legacy responses omit these fields. Explicit nulls belong to the customer.
+    primary_phone: customer.primary_phone === null ? "" : summary.primary_phone,
+    email: customer.email === null ? null : summary.email,
     properties: locations.map(normalizeProperty),
     contacts: recordArray(customer.contacts).map(normalizeContact),
     source_lineage: recordArray(customer.source_lineage).map((identity) => ({

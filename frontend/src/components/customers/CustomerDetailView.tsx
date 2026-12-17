@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, Edit3, MapPin, Plus, RotateCcw, Star, UserRound } from "lucide-react";
+import { customerDetailPath } from "../../routing/paths";
 import { Link } from "react-router";
 
 import { getApiErrorMessage, getOperatorApiError } from "../../api/errors";
@@ -98,10 +99,11 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
     return <Alert variant="danger">The returned record does not match the requested customer.</Alert>;
   }
   const archived = Boolean(customer.archived_at);
-  const workLocations = new Set(serviceLocationsForWork(customer, customerId));
+  const locations = serviceLocationsForWork(customer, customerId);
+  const workLocations = new Set(locations);
   const readiness = (channel: "sms" | "email", recipient: string | null) => {
     if (!recipient) return "Missing recipient";
-    if (consents.isLoading) return "Loading preference…";
+    if (consents.isLoading || consents.isRefetching) return "Loading preference…";
     if (consents.isError || mutations.recordConsent.isError) return "Preference unavailable";
     if (mutations.recordConsent.isPending) return "Updating preference…";
     const latest = (consents.latest ?? consents.data ?? []).find(row => row.channel === channel);
@@ -146,7 +148,12 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
               <h2 className="min-w-0 break-words text-2xl font-bold text-content">{displayName(customer)}</h2>
               {customer.is_vip && <Star size={19} className="fill-amber-400 text-amber-400" aria-label="VIP customer" />}
             </div>
-            <p className="mt-2 break-words text-sm text-content-muted">{customer.primary_phone}{customer.email ? ` · ${customer.email}` : ""}</p>
+            <div className="mt-2 break-words text-sm text-content-muted">
+              {customer.primary_phone && <p>Primary phone · {customer.primary_phone}</p>}
+              {customer.secondary_phone && <p>Secondary phone · {customer.secondary_phone}</p>}
+              {customer.email && <p className="break-words">{customer.email}</p>}
+              <p>Preferred contact · {customer.preferred_contact_method}</p>
+            </div>
             <div className="mt-3 flex flex-wrap gap-2 text-xs">
               <span className="rounded-full bg-slate-800 px-3 py-1 text-content-secondary">{customer.customer_type}</span>
               <span className={`rounded-full px-3 py-1 ${archived ? "bg-red-950 text-red-300" : "bg-emerald-950 text-emerald-300"}`}>{archived ? "archived" : customer.status.replaceAll("_", " ")}</span>
@@ -221,12 +228,14 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
           className="mt-4"
           disabled={mutations.duplicateCheck.isPending}
           onClick={() => {
-            const primaryProperty = customer.properties.find((item) => item.is_primary) ?? customer.properties[0];
+            const primaryProperty = locations.find((item) => item.is_primary) ?? locations[0];
+            setDuplicateMatches(null);
             mutations.duplicateCheck.mutate({
               first_name: customer.first_name,
               last_name: customer.last_name,
               business_name: customer.business_name,
-              phone: customer.primary_phone,
+              phone: customer.primary_phone || null,
+              secondary_phone: customer.secondary_phone,
               email: customer.email,
               address_line_1: primaryProperty?.address_line_1,
               address_line_2: primaryProperty?.address_line_2,
@@ -243,8 +252,13 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
         <div className="mt-4 space-y-3">
           {(duplicateMatches ?? []).map((match) => (
             <article key={match.id} className="rounded-xl border border-status-warning/40 bg-status-warning/5 p-4">
-              <p className="font-medium">{displayName(match)}</p>
-              <p className="mt-1 text-sm text-content-muted">{match.primary_phone}{match.email ? ` · ${match.email}` : ""}</p>
+              <p className="font-medium">
+                {match.id && !match.archived_at ? (
+                  <Link className="underline" target="_blank" rel="noopener noreferrer" to={customerDetailPath(match.id)}>
+                    {displayName(match)} · {match.customer_number || "Open customer"} (new tab)
+                  </Link>
+                ) : displayName(match)}
+              </p>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-content-muted">
                 {match.reasons.map((reason) => <li key={reason}>{reason.replaceAll("_", " ")}</li>)}
               </ul>

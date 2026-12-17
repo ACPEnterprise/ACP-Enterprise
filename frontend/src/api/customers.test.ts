@@ -10,6 +10,7 @@ import {
   getCustomer,
   getCustomerTimeline,
   listCustomerConsents,
+  recordCustomerConsent,
   listCustomers,
   refreshCustomerPopulation,
   searchCustomers,
@@ -347,6 +348,24 @@ describe("customer ownership", () => {
     await expect(getCustomerTimeline("customer-1")).rejects.toThrow(/ownership mismatch/);
     await expect(listCustomerConsents("customer-1")).rejects.toThrow(/ownership mismatch/);
     await expect(getCustomer("customer-1")).rejects.toThrow(/ownership mismatch/);
+  });
+
+  it("rejects a receipt for a different consent decision", async () => {
+    vi.spyOn(apiClient, "post").mockResolvedValue({
+      data: { customer_id: "customer-1", channel: "sms", decision: "granted" },
+    } as never);
+    await expect(recordCustomerConsent("customer-1", {
+      channel: "sms", decision: "withdrawn", source: "customer_request", reason: null,
+    })).rejects.toThrow(/confirmation mismatch/);
+  });
+
+  it("preserves empty customer recipients when a preferred contact has its own details", async () => {
+    vi.spyOn(apiClient, "get").mockResolvedValue({
+      data: { ...customerResponse, primary_phone: null, email: null, preferred_contact: {
+        customer_id: "customer-1", active: true, office_phone: "555-0199", email: "office@example.com",
+      } },
+    } as never);
+    expect(await getCustomer("customer-1")).toMatchObject({ primary_phone: "", email: null });
   });
 
   it("keeps inactive and alternate contacts out of the preferred recipient", async () => {

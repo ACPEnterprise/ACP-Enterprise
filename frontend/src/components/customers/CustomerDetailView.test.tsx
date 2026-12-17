@@ -444,8 +444,11 @@ describe("CustomerDetailView", () => {
   });
 
   it("reviews duplicate evidence without offering an unsafe merge", async () => {
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, secondary_phone: "555-0199" },
+    } as never);
     const duplicateCheck = vi.fn((_input, options) => options.onSuccess([{
-      ...customer, id: "candidate-2", reasons: ["matching_normalized_email"],
+      ...customer, id: "candidate-2", customer_number: "CUS-002", reasons: ["matching_normalized_email"],
     }]));
     vi.mocked(customerHooks.useCustomerMutations).mockReturnValue({
       archive: mutation(), restore: mutation(), update: mutation(), addNote: mutation(),
@@ -454,9 +457,14 @@ describe("CustomerDetailView", () => {
       updateContact: mutation(),
     } as never);
 
-    render(<CustomerDetailView customerId={customer.id} onBack={vi.fn()} />);
+    render(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText("Secondary phone · 555-0199")).toBeVisible();
+    expect(screen.getByText("Preferred contact · email")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Check for possible duplicates" }));
-    expect(duplicateCheck).toHaveBeenCalledOnce();
+    expect(duplicateCheck).toHaveBeenCalledWith(expect.objectContaining({ secondary_phone: "555-0199" }), expect.anything());
+    const link = screen.getByRole("link", { name: /CUS-002/ });
+    expect(link).toHaveAttribute("href", "/customers/candidate-2");
+    expect(link).toHaveAttribute("target", "_blank");
     expect(screen.getByText("matching normalized email")).toBeInTheDocument();
     expect(screen.getByText(/Customer consolidation authority is not available/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /merge/i })).not.toBeInTheDocument();
