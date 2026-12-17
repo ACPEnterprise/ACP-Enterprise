@@ -224,6 +224,7 @@ describe("CustomerManagement", () => {
     const user = userEvent.setup();
     const pin = "a".repeat(64);
     const job = { id: "j2", job_number: "J-2", customer_id: "cust", display_name: "Ada",
+      customer_evidence_disposition: "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE",
       matching_tags: ["Boiler"], matching_technicians: ["José Tran"],
       service_address: "Main St", completed_date: "2026-07-04", scheduled_date: "2026-01-05" };
     const post = vi.spyOn(apiClient, "post").mockImplementation(async url => ({ data: {
@@ -234,6 +235,7 @@ describe("CustomerManagement", () => {
     const get = vi.spyOn(apiClient, "get").mockImplementation(async () => ({ data: {
       contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: "branch",
       source_customer_id: "cust", source_manifest_sha256: manifest, locations: [],
+      customer_evidence_disposition: "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE",
       jobs: ["j1", "j2"].map(id => ({ source_id: id, description: "Details " + id, notes: [], attachments: [] })),
     } }) as never);
     try {
@@ -248,6 +250,7 @@ describe("CustomerManagement", () => {
         { term: "J-2", customer_query: "Ada", location_query: "Main", page: 1 }, expect.anything());
       expect(await screen.findByText("Main St · Completed 2026-07-04")).toBeVisible();
       expect(screen.getByText("Job tags · Boiler")).toBeVisible();
+      expect(screen.getByText("Current Housecall Pro customer profile unavailable.")).toBeVisible();
       expect(screen.queryByText(/José Tran/)).toBeNull();
       expect(screen.queryByText(/Scheduled 2026-01-05/)).toBeNull();
       await user.click(await screen.findByText(/Imported job J-2/));
@@ -255,6 +258,7 @@ describe("CustomerManagement", () => {
       manifest = pin;
       await user.click(screen.getByText("Retry service history"));
       expect(await screen.findByText("Details j2")).toBeVisible();
+      expect(screen.getByText("Current customer profile missing from the import")).toBeVisible();
       expect(screen.queryByText("Details j1")).toBeNull();
       await user.selectOptions(screen.getByLabelText("Search records"), "jobs");
       await user.click(screen.getByText("Find records"));
@@ -617,6 +621,7 @@ describe("CustomerManagement", () => {
       return { data: { branch_id: "branch", source_manifest_sha256: "f".repeat(64),
         has_more: page === 1, unavailable_only,
         items: [{ id: "id-" + page, filename: "permit-" + page + ".pdf", unavailable: true,
+          customer_evidence_disposition: "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE",
           customer_id: "source", display_name: "Sample", job_id: "job" }],
       } } as never;
     });
@@ -628,6 +633,7 @@ describe("CustomerManagement", () => {
       await user.click(screen.getByText("Find files"));
       await user.click(await screen.findByText("More imported files"));
       expect(await screen.findByText("permit-2.pdf")).toBeVisible();
+      expect(screen.getByText("Current Housecall Pro customer profile unavailable.")).toBeVisible();
       expect(screen.getByText("View parent job")).toBeVisible();
       expect(screen.queryByText("Verify imported file")).toBeNull();
       expect(get).toHaveBeenCalledTimes(2);

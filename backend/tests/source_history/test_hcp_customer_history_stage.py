@@ -684,6 +684,7 @@ async def test_history_http_journey_with_scoped_permissions(
             unlinked = await client.post(lookup, json={"term": "two"})
             other = next(row for row in unlinked.json()["items"] if row["id"] == "two")
             assert other["native_customer_id"] is None and other["native_link_status"] == "unlinked"
+            assert other["customer_evidence_disposition"] == "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"
             assert ("one", "known") in {
                 (row["id"], row["customer_id"]) for row in result.json()["items"]
             }
@@ -709,6 +710,8 @@ async def test_history_http_journey_with_scoped_permissions(
             other = await client.get(service, params={"source_customer_id": "absent"})
             assert other.status_code == 200
             assert "native_customer_id" not in other.json()
+            assert other.json()["customer_evidence_disposition"] == "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"
+            assert "Earlier Only" not in other.text
             (job,) = other.json()["jobs"]
             assert job["source_id"] == "two" and job["appointments"] == []
             assert (await client.get(linked)).status_code == 403
@@ -1025,3 +1028,55 @@ def test_contact_gap_cases_require_current_evidence_and_keep_channel_values_priv
         assert case["authority"] == "REVIEW_ONLY" and not case["blocks_ordinary_crm"]
         assert case["evidence"][0]["acquisition_sha256"] == export.source.CURRENT
     assert all(value not in json.dumps(cases) for value in ("private-", "(000)", "1111111", "name@example.org"))
+
+
+def test_missing_profile_work_positions(case_index_source):
+    index, old, current, path, pin = case_index_source
+    original = index.build(old, current, path, pin)
+    expanded = index.build(old, current, path, pin, include_current_work=True)
+    links = expanded.pop("current_work_by_case")
+    assert expanded == original
+    assert len(links) == 2
+    key = next(key for key in links if links[key])
+    (job,) = links[key]
+    assert job["customer_id_sha256"] == stage.sha(b"absent")
+    assert job["record_type"] == "jobs" and job["record_id"] == stage.sha(b"two")
+    assert job["manifest_entry"] == 0 and job["row"] == 1
+    assert "absent" not in json.dumps(links)
+    single = index.build(old, current, path, pin, selected_case=key, include_current_work=True)
+    assert single["current_work_by_case"] == {key: [job]}
+    assert [] in links.values()  # A changed parent cannot transfer current work.
+    (current / "raw/estimates/page-0001.json").write_bytes(b"{}")
+    with pytest.raises(ValueError, match="digest mismatch"):
+        index.build(old, current, path, pin, selected_case=key, include_current_work=True)
+    assert key in index.build(old, current, path, pin, selected_case=key)["cases"]
+
+
+@pytest.mark.parametrize("fault", ["provider", "duplicate", "listed", "unknown", "pagination"])
+def test_current_work_rejects_ambiguous_parent_or_inventory(case_index_source, fault):
+    index, _, current, path, _ = case_index_source
+    cases = json.loads(path.read_bytes())["cases"]
+    manifest = json.loads((current / "current-source-manifest.json").read_bytes())
+    family = "customers" if fault == "listed" else "jobs"
+    info = manifest["families"][family]
+    page = current / f"raw/{family}/page-0001.json"
+    rows = json.loads(page.read_bytes())[family]
+    if fault == "provider":
+        rows[1]["company_id"] = "foreign"
+    elif fault == "duplicate":
+        rows[1]["id"] = rows[0]["id"]
+    elif fault == "listed":
+        rows[0]["id"] = "absent"
+    elif fault == "unknown":
+        rows[1]["customer"]["id"] = "unknown"
+    else:
+        info["complete_pagination"] = False
+    info["pages"][0]["sha256"] = put(page, {family: rows})
+    with pytest.raises(ValueError, match={
+        "provider": "provider mismatch",
+        "duplicate": "ambiguous current work identity",
+        "listed": "missing customer is listed",
+        "unknown": "unlisted work parent missing",
+        "pagination": "incomplete current work inventory",
+    }[fault]):
+        index.current_work(current, manifest, cases, {"provider"}, single=fault == "listed")

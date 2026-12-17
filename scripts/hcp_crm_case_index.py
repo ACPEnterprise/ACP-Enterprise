@@ -78,7 +78,78 @@ def crm_cases(path, pin):
     return [case for case in cases if case["reason"] in REASONS], len(cases)
 
 
-def build(old, current, packet, pin, *, selected_case=None):
+def current_work(current, latest, cases, providers, *, single):
+    """Link only explicit current customer IDs to verified missing-profile cases."""
+    owners = {}
+    for case in cases:
+        if case["reason"] != "MISSING_CURRENT_CUSTOMER":
+            continue
+        (ref,) = case["evidence"]
+        key = ref["record_id"]
+        require(
+            ref["record_type"] in ("customers", "unlisted")
+            and ref["acquisition_sha256"] == source.EARLIER
+            and key not in owners,
+            "ambiguous missing customer",
+        )
+        owners[key] = case["case_id"]
+    links = {key: [] for key in owners.values()}
+    if single and not owners:
+        return links
+    listed = set()
+    resolver = export.Exceptions()
+    for family in ("customers", "jobs", "estimates"):
+        info = latest["families"][family]
+        require(
+            info["method"] == "GET" and info["complete_pagination"] is True
+            and info["page_count"] == len(info["pages"]),
+            "incomplete current work inventory",
+        )
+        seen = set()
+        for entry, page in enumerate(info["pages"]):
+            name = f"page-{entry + 1:04d}.json"
+            require(
+                Path(page["file"]).name == name and page["status"] == 200,
+                "unexpected current work page",
+            )
+            artifact = page["sha256"]
+            rows = pinned(current / "raw" / family / name, artifact)[family]
+            require(len(rows) == page["count"], "current work page count")
+            for index, row in enumerate(rows):
+                providers.add(row["company_id"])
+                key = row["id"]
+                require(
+                    isinstance(key, str) and key.strip() and key not in seen,
+                    "ambiguous current work identity",
+                )
+                seen.add(key)
+                if family == "customers":
+                    listed.add(source.sha(key.encode()))
+                    continue
+                parent = row["customer"]["id"]
+                require(isinstance(parent, str) and parent.strip(), "missing work parent")
+                owner = source.sha(parent.encode())
+                if owner in listed:
+                    continue
+                if single and owner not in owners:
+                    continue
+                require(owner in owners, "unlisted work parent missing from packet")
+                links[owners[owner]].append({
+                    **resolver.ref(source.CURRENT, family, key, artifact, row),
+                    "manifest_entry": entry,
+                    "row": index,
+                    "customer_id_sha256": owner,
+                })
+        require(
+            len(seen) == info["object_count"] == source.EXPECTED[family],
+            "current work inventory mismatch",
+        )
+    require(not listed.intersection(owners), "missing customer is listed")
+    require(len(providers) == 1 and all(providers), "provider mismatch")
+    return links
+
+
+def build(old, current, packet, pin, *, selected_case=None, include_current_work=False):
     cases, total = crm_cases(packet, pin)
     excluded = total - len(cases)
     if selected_case is not None:
@@ -121,6 +192,7 @@ def build(old, current, packet, pin, *, selected_case=None):
             )
             failures[ref["record_id"]] = case
 
+    providers = set()
     positions = {}
     lookups = {}
     resolver = export.Exceptions()
@@ -140,6 +212,8 @@ def build(old, current, packet, pin, *, selected_case=None):
             ref = resolver.ref(acquisition, family, row["id"], artifact, row)
             identity = export.digest(ref)
             if identity in selected:
+                if include_current_work and family in ("customers", "unlisted"):
+                    providers.add(row["company_id"])
                 require(identity not in positions, "ambiguous evidence")
                 positions[identity] = {
                     **ref,
@@ -223,7 +297,7 @@ def build(old, current, packet, pin, *, selected_case=None):
         }
     require(len(lookups) == len(failures), "missing lookup")
     require(len(positions) == sum(map(len, wanted.values())), "missing evidence")
-    return {
+    result = {
         "contract": "twelvehats.crm.source-case-index/v1",
         "packet_sha256": pin,
         "earlier_sha256": source.EARLIER,
@@ -245,6 +319,11 @@ def build(old, current, packet, pin, *, selected_case=None):
         "references": positions,
         "failed_lookups": lookups,
     }
+    if include_current_work:
+        result["current_work_by_case"] = current_work(
+            current, latest, cases, providers, single=selected_case is not None
+        )
+    return result
 
 
 def main():
@@ -253,6 +332,10 @@ def main():
         parser.add_argument("--" + key, required=True, type=Path)
     parser.add_argument("--packet-sha256", required=True)
     parser.add_argument("--case-id", help="Verify and locate a single CRM case")
+    parser.add_argument(
+        "--include-current-work", action="store_true",
+        help="Locate current jobs and estimates for missing customer cases",
+    )
     args = parser.parse_args()
     for root in (args.earlier, args.current, Path(__file__).resolve().parents[1]):
         require(
@@ -265,6 +348,7 @@ def main():
         args.packet,
         args.packet_sha256,
         selected_case=args.case_id,
+        include_current_work=args.include_current_work,
     )
     print(
         source.encode(

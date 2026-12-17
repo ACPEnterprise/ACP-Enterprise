@@ -43,6 +43,7 @@ type ServiceJob = {
 };
 type JobFile = ServiceJob["attachments"][number];
 type ServiceHistory = {
+  customer_evidence_disposition?: string;
   customer_tags?: string[];
   contract: "hcp-service-history/v1";
   mutation_authority: "none";
@@ -207,6 +208,10 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
     <h4 className="font-semibold">Imported service history · HCP ID {history.source_customer_id}</h4>
     <p className="text-sm text-content-muted">Read-only jobs and locations from Housecall Pro. Some historical records may be missing.</p>
     {!!historicalLabels(history.customer_tags).length && <p>Customer tags · {historicalLabels(history.customer_tags).join(", ")}</p>}
+    {history.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" &&
+      <Alert variant="warning" title="Current customer profile missing from the import">
+        These jobs reference this Housecall Pro customer ID. Confirm contact and location details before using them for new work.
+      </Alert>}
     <HeldJobNotice count={history.held_job_count} />
     <HeldLocationNotice count={history.held_location_count} />
     {locationId ? <div className="space-y-1">

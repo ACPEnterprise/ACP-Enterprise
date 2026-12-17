@@ -1,4 +1,5 @@
 export type NativeBinding = {
+  customer_evidence_disposition?: string;
   native_customer_id?: string | null;
   native_link_status?: "linked" | "unlinked" | "ambiguous" | "unavailable";
 };

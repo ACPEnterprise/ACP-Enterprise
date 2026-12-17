@@ -40,3 +40,13 @@ For `JOB_LOCATION_ID_MISSING`, check the address snapshot on each referenced job
 For a failed appointment lookup, `failed_lookups[case_id].manifest_entry` points to the earlier appointment manifest. Its original response digest and any retry digest were checked against the job identity and the recorded failure. The associated job reference is separate. A missing request timestamp stays null. A failed response cannot establish that a job had no appointments.
 
 If verification fails, preserve the source and the existing packet. Check the supplied pins and isolate the affected case using a single-case lookup. Keep the case open for the source owner. Keep the index and packet private because their hashes and positions can link records across acquisitions.
+
+## Locate work for an unlisted customer
+
+Add `--include-current-work` to the lookup command and choose a fresh output. The resulting `current_work_by_case` map uses the original `MISSING_CURRENT_CUSTOMER` case IDs. The packet and original case evidence stay unchanged. A single-case lookup supports the same option.
+
+For each case, compare `customer_id_sha256` on each work position with the earlier customer reference’s `record_id`. Read the indicated current job or estimate page using the position table above. Verify the page digest, row digest and hashed work ID, then hash the row’s exact `customer.id` as UTF-8. It must match the earlier customer reference. No name, address, phone number or previous job assignment establishes this relationship.
+
+An empty list means the pinned current job and estimate collections contain no matching work for that earlier ID. It says nothing about other acquisitions. A job linked by ID remains available for service history even when its current customer profile is absent. Leave the profile open for reconciliation. Do not copy earlier contact details into a current customer or infer a native customer binding.
+
+The expanded lookup verifies all three current collections, including pagination, page and row counts, unique IDs and provider scope. If a current work page fails verification, use the original lookup without the option to locate independent case evidence.

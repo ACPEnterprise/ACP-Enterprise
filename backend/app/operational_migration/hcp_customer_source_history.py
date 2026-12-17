@@ -3348,6 +3348,12 @@ def _held_service_notice(indexes, customer_id: str) -> dict[str, int]:
     }
 
 
+def _missing_profile_notice(customer: Mapping[str, Any]) -> dict[str, str]:
+    if customer.get("_history_disposition") == "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE":
+        return {"customer_evidence_disposition": "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"}
+    return {}
+
+
 def project_service_history(
     root: Path, *, source_customer_id: str, expected_company_id: str,
     expected_branch_id: str, attachment_root: Path | None, scheduling: bool,
@@ -3458,6 +3464,7 @@ def project_service_history(
     locations = customer.get("addresses")
     return {
         "contract": "hcp-service-history/v1", "mutation_authority": "none",
+        **_missing_profile_notice(customer),
         **_held_service_notice(indexes, source_customer_id),
         "branch_id": expected_branch_id, "source_customer_id": source_customer_id,
         "source_manifest_sha256": pin, "attachment_index_unavailable": unavailable,
@@ -3605,6 +3612,7 @@ def search_historical_jobs(
             **({"matching_technicians": matched_staff} if matched_staff else {}),
             "id": key, "job_number": number or None, "customer_id": customer_id,
             "display_name": _historical_contact(customers[0])["display_name"],
+            **_missing_profile_notice(customers[0]),
             "service_address": site or None,
             "completed_date": times.get("completed_at", "")[:10] or None,
             **({"scheduled_date": times.get("scheduled_start", "")[:10] or None} if scheduling else {}),
@@ -3728,6 +3736,7 @@ def search_historical_files(
                 **({"matching_locations": [site]} if site_term else {}),
                 "customer_id": customer_id,
                 "display_name": _historical_contact(customers[0])["display_name"],
+                **_missing_profile_notice(customers[0]),
                 **({"unavailable": True} if unavailable_only else {
                     "sha256": row["content_sha256"], "verification_key": row["verification_key"],
                 }),

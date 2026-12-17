@@ -5,7 +5,11 @@ import { type NativeBinding, nativeCustomerTarget, nativeLinkNotice } from "./na
 
 export function NativeCustomerLink({ match, rosterKey }: { match: NativeBinding; rosterKey: string }) {
   const target = nativeCustomerTarget(match);
-  return target
+  return <>
+    {match.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" &&
+      <span className="text-sm text-status-warning">Current Housecall Pro customer profile unavailable.</span>}
+    {target
     ? <Link className="underline" state={{ rosterKey }} to={customerDetailPath(target)}>Open linked customer</Link>
-    : <span className="text-sm text-content-muted">{nativeLinkNotice(match)}</span>;
+    : <span className="text-sm text-content-muted">{nativeLinkNotice(match)}</span>}
+  </>;
 }
