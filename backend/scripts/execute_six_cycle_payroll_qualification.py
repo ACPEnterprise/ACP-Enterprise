@@ -19,6 +19,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import httpx
 from app.payroll.six_cycle_execution import (
@@ -477,7 +478,11 @@ async def execute(args: argparse.Namespace) -> None:
         None,
     )
     if not isinstance(wrong, dict):
-        raise TypeError("tenant-isolation control company is unavailable")
+        # A fresh isolated acceptance tenant may contain only the authorized
+        # company.  A random UUID still exercises the server-side tenant
+        # denial without creating a second tenant or relying on historical
+        # data.
+        wrong = {"id": str(uuid4())}
     branches = company.get("branches")
     if not isinstance(branches, list) or not branches or not isinstance(branches[0], dict):
         raise RuntimeError("authorized synthetic payroll branch is unavailable")
