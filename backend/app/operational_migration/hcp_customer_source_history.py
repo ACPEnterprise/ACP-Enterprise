@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import unicodedata
 from collections.abc import Mapping
 from datetime import datetime
 from functools import lru_cache
@@ -216,7 +217,10 @@ def _valid_sha256(value: object) -> bool:
     )
 
 
-def _earlier_customer_snapshots(root: Path, customers: Mapping[str, Mapping[str, Any]]) -> dict[str, dict[str, Any]]:
+def _earlier_customer_snapshots(
+    root: Path, customers: Mapping[str, Mapping[str, Any]],
+    conflicts: Mapping[str, Mapping[str, dict[str, Any]]],
+) -> dict[str, dict[str, Any]]:
     """Load an explicitly sealed earlier snapshot without making it current.
 
     The current package must bind the index.  Each row then binds one immutable
@@ -363,7 +367,11 @@ def _earlier_customer_snapshots(root: Path, customers: Mapping[str, Mapping[str,
                 "earlier_customer_snapshot_branch_mismatch"
             )
         if customer_id in customers or "current_row_sha256" in entry:
+            # A pinned snapshot must bind to an exact row even when that identity
+            # is withheld. The order of conflicting rows cannot decide membership.
             current_customer = customers.get(customer_id)
+            if customer_id in conflicts:
+                current_customer = conflicts[customer_id].get(str(entry.get("current_row_sha256")))
             if (
                 current_customer is None
                 or current_customer.get("company_id") != index["provider_company_id"]
@@ -1493,7 +1501,7 @@ def _is_custody_verified(
 
 
 def _customers_with_job_snapshots(
-    root: Path, details: Mapping[str, dict[str, Any]]
+    root: Path, details: Mapping[str, dict[str, Any]], conflicts: dict[str, dict[str, dict[str, Any]]]
 ) -> list[dict[str, Any]]:
     """Include exact provider Customer snapshots embedded in Job details.
 
@@ -1510,18 +1518,21 @@ def _customers_with_job_snapshots(
             raise HcpCustomerSourceHistoryError("missing_customer_identity")
         value = dict(row)
         prior = by_id.get(identity)
-        if prior is not None and prior != value:
-            raise HcpCustomerSourceHistoryError("conflicting_customer_identity")
+        if prior is not None and _row_digest(prior) != _row_digest(value):
+            conflicts.setdefault(identity, {}).update({
+                _row_digest(prior): prior, _row_digest(value): value,
+            })
         by_id.setdefault(identity, value)
 
     for row in _rows(root, "customers"):
         add_customer(row)
+    listed = set(by_id)
     for detail in details.values():
         customer = detail.get("customer")
         if (
             isinstance(customer, Mapping)
             and isinstance(customer.get("id"), str)
-            and str(customer["id"]) not in by_id
+            and str(customer["id"]) not in listed
         ):
             add_customer(customer)
     closure_path = root / "reconciliation" / "referenced-customer-closure-safe.json"
@@ -2324,7 +2335,7 @@ def verified_source_attachment(
     jobs_by_id = {
         key: value[0]
         for key, value in indexes["jobs_by_id"].items()
-        if value
+        if value and (value[0].get("customer") or {}).get("id") in indexes["customers"]
     }
     _, by_id = _validated_attachment_index(
         root,
@@ -2367,10 +2378,11 @@ def _source_indexes(
     root = Path(root_text)
     _validate_source_page_integrity(root, require_seal=require_page_seal)
     details = _job_details(root)
+    conflicts: dict[str, dict[str, dict[str, Any]]] = {}
     customers_by_id = {
         str(row["id"]): row
         for row in _unique_source_rows(
-            _customers_with_job_snapshots(root, details), "customer"
+            _customers_with_job_snapshots(root, details, conflicts), "customer"
         )
     }
     jobs_by_customer: dict[str, list[dict[str, Any]]] = {}
@@ -2461,7 +2473,7 @@ def _source_indexes(
     for customer_id in set(held_attempts) | set(earlier_jobs_by_customer):
         if customer_id not in customers_by_id and customer_id not in referenced_customer_domains:
             referenced_customer_domains[customer_id] = {"earlier_job"}
-    earlier_snapshots = _earlier_customer_snapshots(root, customers_by_id)
+    earlier_snapshots = _earlier_customer_snapshots(root, customers_by_id, conflicts)
     for key in set(earlier_snapshots).intersection(customers_by_id):
         customers_by_id[key] = {**customers_by_id[key], "_earlier_snapshot": earlier_snapshots.pop(key)}
     if set(earlier_snapshots) - set(referenced_customer_domains):
@@ -2494,7 +2506,11 @@ def _source_indexes(
         "earlier_estimate_versions": prior_estimates,
         "earlier_invoice_versions": _earlier_invoice_versions(root, active_manifest, jobs_by_id, invoice_rows),
         "held_appointment_attempts": held_attempts,
-        "customers": {key: (value,) for key, value in customers_by_id.items()},
+        "customers": {key: (value,) for key, value in customers_by_id.items() if key not in conflicts},
+        "customer_conflicts": {
+            hashlib.sha256(key.encode()).hexdigest(): tuple({"digest": pin} for pin in sorted(pins))
+            for key, pins in conflicts.items()
+        },
         "jobs": {key: tuple(value) for key, value in jobs_by_customer.items()},
         "appointments": {
             key: tuple(value) for key, value in appointments_by_customer.items()
@@ -2551,7 +2567,20 @@ def _historical_contact(customer: Mapping[str, Any]) -> dict[str, str]:
 
 
 def _directory_text(value: str) -> str:
-    return " ".join(value.casefold().replace(",", " ").split())
+    folded = unicodedata.normalize("NFKD", value.casefold())
+    plain = "".join(ch for ch in folded if not unicodedata.combining(ch))
+    return " ".join(plain.replace(",", " ").split())
+
+
+def _directory_address(address: Mapping[str, Any]) -> str:
+    def part(key: str) -> str:
+        value = address.get(key)
+        return str(value).strip() if type(value) in (str, int) else ""
+
+    return ", ".join(filter(None, (
+        part("street") or part("address"), part("street_line_2"),
+        part("city"), part("state"), part("zip") or part("postal_code"),
+    )))
 
 
 def _phone_digits(value: str) -> str:
@@ -2827,10 +2856,46 @@ def project_customer_source_history(
     }
 
 
+def _directory_indexes(root: Path, expected_company_id: str | None) -> tuple[
+    str, dict[str, dict[str, tuple[dict[str, Any], ...]]]
+]:
+    manifest_bytes, manifest = read_history_manifest(root)
+    _validate_manifest_scope(manifest, expected_company_id)
+    if not (
+        manifest.get("request_methods") == ["GET"]
+        or manifest.get("policy") == "GET_ONLY"
+    ):
+        raise HcpCustomerSourceHistoryError("source_package_not_read_only")
+
+    if expected_company_id is not None:
+        _validate_source_page_integrity(root, require_seal=True)
+
+    indexes = _source_indexes(
+        str(root.resolve()),
+        hashlib.sha256(manifest_bytes).hexdigest(),
+        expected_company_id is not None,
+    )
+    return hashlib.sha256(manifest_bytes).hexdigest(), indexes
+
+
+def customer_conflict_evidence(root: Path, *, expected_company_id: str) -> tuple[
+    str, dict[str, tuple[dict[str, Any], ...]]
+]:
+    """Private offline reconciliation only. Never include row digests in search responses."""
+    if not expected_company_id:
+        raise HcpCustomerSourceHistoryError("source_package_company_mismatch")
+    pin, indexes = _directory_indexes(root, expected_company_id)
+    return pin, {
+        identity: tuple(dict(row) for row in rows)
+        for identity, rows in indexes["customer_conflicts"].items()
+    }
+
+
 def search_customer_source_history(
     root: Path,
     *,
     query: str = "",
+    include_job_addresses: bool = False,
     limit: int = 20,
     offset: int = 0,
     expected_company_id: str | None = None,
@@ -2848,22 +2913,7 @@ def search_customer_source_history(
     if offset < 0:
         raise HcpCustomerSourceHistoryError("search_offset_invalid")
 
-    manifest_bytes, manifest = read_history_manifest(root)
-    _validate_manifest_scope(manifest, expected_company_id)
-    if not (
-        manifest.get("request_methods") == ["GET"]
-        or manifest.get("policy") == "GET_ONLY"
-    ):
-        raise HcpCustomerSourceHistoryError("source_package_not_read_only")
-
-    if expected_company_id is not None:
-        _validate_source_page_integrity(root, require_seal=True)
-
-    indexes = _source_indexes(
-        str(root.resolve()),
-        hashlib.sha256(manifest_bytes).hexdigest(),
-        expected_company_id is not None,
-    )
+    manifest_pin, indexes = _directory_indexes(root, expected_company_id)
     matches: list[dict[str, object]] = []
     for customer_rows in indexes["customers"].values():
         if len(customer_rows) != 1:
@@ -2886,6 +2936,8 @@ def search_customer_source_history(
         ]
         contact = _historical_contact(customer)
         display_name = contact["display_name"]
+        primary = _directory_address(addresses[0]) if addresses else ""
+        locations = []
         if normalized:
             full_name = " ".join(contact.get(key, "") for key in ("first_name", "last_name"))
             labels = [str(customer["id"]), full_name, *contact.values()]
@@ -2900,31 +2952,30 @@ def search_customer_source_history(
                 phone_query in _phone_digits(record.get(key, ""))
                 for record in (contact, prior_contact) for key in _PHONE_FIELDS
             )
-            if not name_match and not phone_match:
-                job_addresses = (
-                    job.get("address") for job in indexes["jobs"].get(str(customer["id"]), ())
-                )
-                if not any(
-                    normalized in _directory_text(
-                        " ".join(str(address.get(key) or "") for key in _ADDRESS_FIELDS)
-                    )
-                    for address in (*addresses, *earlier_addresses, *job_addresses)
-                    if isinstance(address, Mapping)
-                ):
-                    continue
+            seen = {_directory_text(primary)}
+            address_match = normalized in _directory_text(primary)
+            job_addresses = (job.get("address") for job in indexes["jobs"].get(str(customer["id"]), ()))
+            for kind, candidates in (("customer", addresses[1:]), ("earlier_snapshot", earlier_addresses), ("job", job_addresses)):
+                for address in candidates:
+                    if not isinstance(address, Mapping):
+                        continue
+                    label = _directory_address(address)
+                    key = _directory_text(label)
+                    if normalized not in key or key in seen:
+                        continue
+                    address_match = True
+                    seen.add(key)
+                    if kind != "job" or include_job_addresses:
+                        locations.append({"kind": kind, "label": label})
+            if not (name_match or phone_match or address_match):
+                continue
         matches.append(
             {
                 "source_customer_id": str(customer["id"]),
                 "display_name": str(display_name),
-                "primary_location": (
-                    ", ".join(
-                        str(addresses[0].get(field)).strip()
-                        for field in _ADDRESS_FIELDS
-                        if addresses[0].get(field)
-                    )
-                    if addresses
-                    else None
-                ),
+                "primary_location": primary or None,
+                **({"customer_number": contact["customer_number"]} if "customer_number" in contact else {}),
+                **({"matching_locations": locations} if locations else {}),
                 "authority": "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER",
                 "accepted_as_native": False,
                 **(
@@ -2953,8 +3004,9 @@ def search_customer_source_history(
         "query": query,
         "items": ordered[offset : offset + limit],
         "match_count": len(ordered),
+        "held_customer_count": len(indexes["customer_conflicts"]),
         "offset": offset,
         "limit": limit,
         "limited": offset + limit < len(ordered),
-        "source_manifest_sha256": hashlib.sha256(manifest_bytes).hexdigest(),
+        "source_manifest_sha256": manifest_pin,
     }

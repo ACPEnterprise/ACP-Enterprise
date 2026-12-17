@@ -2419,3 +2419,102 @@ def test_attachment_manifest_generation_pin_after_cache(tmp_path, monkeypatch):
     path.write_bytes(path.read_bytes() + b"\n")
     with pytest.raises(HcpCustomerSourceHistoryError, match="attachment_generation_mismatch"):
         read()
+
+
+def test_directory_isolates_conflicts_and_exports_only_hashed_evidence(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from hcp_crm_exceptions import directory_conflicts
+
+    root = _source(tmp_path)
+    path = root / "raw/customers/page-0001.json"
+    data = json.loads(path.read_bytes())
+    data["customers"].extend([
+        data["customers"][0],
+        {"id": "ambiguous-id", "display_name": "Private One"},
+        {"id": "ambiguous-id", "display_name": "Private Two"},
+        {"id": "ambiguous-id", "display_name": "Private One"},
+    ])
+    path.write_text(json.dumps(data))
+    _seal_collection_pages(root)
+    _bind_company(root)
+    result = search_customer_source_history(root, expected_company_id="company-1")
+    assert result["held_customer_count"] == 1
+    assert "ambiguous-id" not in json.dumps(result)
+    assert project_customer_source_history(
+        root, source_customer_id="customer-1", expected_company_id="company-1"
+    )["counts"]["jobs"] == 1
+    with pytest.raises(HcpCustomerSourceHistoryError, match="exact_source_customer_unavailable"):
+        project_customer_source_history(root, source_customer_id="ambiguous-id", expected_company_id="company-1")
+    packet = directory_conflicts(root, "company-1")
+    assert packet["counts"] == {"CONFLICTING_CUSTOMER_PAYLOAD": 1}
+    case, = packet["cases"]
+    assert not case["blocks_ordinary_crm"] and case["authority"] == "REVIEW_ONLY"
+    assert len({item["digest"] for item in case["evidence"]}) == 2
+    assert "Private" not in json.dumps(packet) and "ambiguous-id" not in json.dumps(packet)
+    with pytest.raises(HcpCustomerSourceHistoryError, match="company_mismatch"):
+        directory_conflicts(root, "company-2")
+
+
+def test_directory_disambiguates_matching_locations_with_permission(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    path = root / "raw/customers/page-0001.json"
+    data = json.loads(path.read_bytes())
+    data["customers"][0].update(
+        display_name="José", customer_number=123, addresses=[
+            {"street": "Other"}, {"street": "Café Lane", "address": "Café Lane", "zip": 31002},
+        ],
+    )
+    path.write_text(json.dumps(data))
+    assert search_customer_source_history(root, query="Jose")["items"][0]["customer_number"] == "123"
+    assert search_customer_source_history(root, query="Cafe Lane")["items"][0]["matching_locations"] == [
+        {"kind": "customer", "label": "Café Lane, 31002"}
+    ]
+    assert "matching_locations" not in search_customer_source_history(root, query="123 Main")["items"][0]
+    item = search_customer_source_history(root, query="123 Main", include_job_addresses=True)["items"][0]
+    assert item["primary_location"] == "Other"
+    assert item["matching_locations"] == [
+        {"kind": "job", "label": "123 Main St, Suite 100, Clearwater, FL, 33755"}
+    ]
+
+
+def test_conflicted_customer_cannot_open_a_previously_known_attachment(tmp_path: Path) -> None:
+    root = _source(tmp_path / "source")
+    path = root / "raw/customers/page-0001.json"
+    data = json.loads(path.read_bytes())
+    data["customers"].append({"id": "customer-1", "display_name": "Conflicting name"})
+    path.write_text(json.dumps(data))
+    _seal_collection_pages(root)
+    _bind_company(root)
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    body = b"verified"
+    (custody / "body.bin").write_bytes(body)
+    manifest = _sealed_custody_manifest([{
+        "source_id": "attachment-1", "job_id": "job-1", "customer_id": "customer-1",
+        "artifact": "body.bin", "status": "RECOVERED", "size_bytes": len(body),
+        "content_sha256": hashlib.sha256(body).hexdigest(),
+    }], company_id="company-1")
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+    assert verified_source_attachment(
+        root, custody, attachment_id="attachment-1", expected_company_id="company-1"
+    ) is None
+
+
+def test_differing_embedded_snapshots_do_not_choose_a_customer_by_file_order(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    details = root / "raw/job-details"
+    details.mkdir()
+    manifest_path = root / "acquisition-package-manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    manifest["artifacts"] = []
+    for job, name in [("job-other", "First"), ("second-job", "Second")]:
+        path = details / f"{job}.json"
+        path.write_text(json.dumps({"id": job, "customer": {"id": "customer-other", "first_name": name}}))
+        manifest["artifacts"].append({
+            "artifact": path.relative_to(root).as_posix(), "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+        })
+    manifest_path.write_text(json.dumps(manifest))
+    result = search_customer_source_history(root)
+    assert result["held_customer_count"] == 1
+    assert "customer-other" not in json.dumps(result)
+    assert search_customer_source_history(root, query="Richard")["match_count"] == 1

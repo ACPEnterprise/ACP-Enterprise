@@ -24,6 +24,7 @@ from app.platform.permissions.codes import (
     CustomerPermission,
     EstimatePermission,
     InvoicePermission,
+    JobPermission,
     PaymentPermission,
 )
 from app.platform.permissions.dependencies import require_permission
@@ -333,6 +334,7 @@ async def hcp_historical_customer_search(
             search_customer_source_history,
             source_root,
             query=query,
+            include_job_addresses=context.has_permission(JobPermission.READ),
             limit=limit,
             offset=offset,
             expected_company_id=str(context.company.id),

@@ -59,6 +59,7 @@ describe("HistoricalCustomerSearch", () => {
       isLoading: false,
       isError: false,
       data: query ? {
+        source_manifest_sha256: "a".repeat(64),
         match_count: 1,
         limited: false,
         items: [{
@@ -84,6 +85,7 @@ describe("HistoricalCustomerSearch", () => {
       isLoading: false,
       isError: false,
       data: {
+        source_manifest_sha256: "a".repeat(64),
         match_count: 1,
         limited: false,
         items: [{
@@ -302,6 +304,7 @@ describe("HistoricalCustomerSearch", () => {
       isLoading: false,
       isError: false,
       data: {
+        source_manifest_sha256: "b".repeat(64),
         match_count: 1,
         limited: false,
         items: [{
@@ -360,5 +363,43 @@ describe("HistoricalCustomerSearch", () => {
     expect(screen.getByText("Next customer")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Previous" }));
     expect(searchHook).toHaveBeenLastCalledWith("", 0);
+  });
+
+  it("distinguishes shared names and closes a selected result", () => {
+    searchHook.mockReturnValue({ data: {
+      held_customer_count: 1, match_count: 2, source_manifest_sha256: "original",
+      items: [
+        { source_customer_id: "first", display_name: "Alex Lee", customer_number: "11" },
+        { source_customer_id: "second", display_name: "Alex Lee", customer_number: "12",
+          matching_locations: [{ kind: "job", label: "7 Side Street" }] },
+      ],
+    } });
+    render(<HistoricalCustomerSearch query="Side" />);
+    expect(screen.getByRole("status")).toHaveTextContent(/withheld for reconciliation · 1/);
+    const row = screen.getByRole("button", { name: /Customer #12 · HCP ID second.*Historical job address · 7 Side Street/ });
+    fireEvent.click(row);
+    expect(historyHook).toHaveBeenLastCalledWith("second");
+    fireEvent.click(row);
+    expect(historyHook).toHaveBeenLastCalledWith(null);
+  });
+
+  it("rejects stale details and requires selection again after a directory replacement", () => {
+    const refetch = vi.fn();
+    const data = { source_manifest_sha256: "new", match_count: 1, items: [{ source_customer_id: "one", display_name: "Alex" }] };
+    searchHook.mockReturnValue({ data, refetch });
+    historyHook.mockReturnValue({ data: { source_customer_id: "one", source_manifest_sha256: "old" }, refetch });
+    const view = render(<HistoricalCustomerSearch query="Alex" />);
+    fireEvent.click(screen.getByRole("button", { name: /Alex/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Refresh history" }));
+    expect(refetch).toHaveBeenCalledTimes(2);
+    searchHook.mockReturnValue({ data: { ...data, source_manifest_sha256: "replacement" } });
+    view.rerender(<HistoricalCustomerSearch query="Alex" />);
+    expect(historyHook).toHaveBeenLastCalledWith(null);
+    expect(screen.getByText(/directory changed/)).toBeVisible();
+  });
+
+  it("explains the one-character history search limit", () => {
+    render(<HistoricalCustomerSearch query="A" />);
+    expect(screen.getByRole("status")).toHaveTextContent(/at least two characters/);
   });
 });

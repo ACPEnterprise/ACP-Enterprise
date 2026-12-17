@@ -243,6 +243,37 @@ def build(earlier, current):
     }
 
 
+def directory_conflicts(root, company_id):
+    """Use PYTHONPATH=backend for this separate, sealed-directory export."""
+    from app.operational_migration.hcp_customer_source_history import (
+        customer_conflict_evidence,
+    )
+
+    pin, conflicts = customer_conflict_evidence(root, expected_company_id=company_id)
+    queue = Exceptions()
+    for identity, rows in conflicts.items():
+        queue.add("CONFLICTING_CUSTOMER_PAYLOAD", [
+            {
+                "source_domain": "housecall_pro",
+                "record_type": "customers",
+                "record_id": identity,
+                "digest": row["digest"],
+                "acquisition_sha256": pin,
+            }
+            for row in rows
+        ])
+    cases = sorted(queue.rows.values(), key=lambda row: row["case_id"])
+    return {
+        "contract": "twelvehats.crm.directory-conflicts/v1",
+        "source_manifest_sha256": pin,
+        "recipients": ["Beacon", "Luminary", "LIA"],
+        "scope": {"company_id": company_id},
+        "mutation_authority": "none",
+        "counts": {"CONFLICTING_CUSTOMER_PAYLOAD": len(cases)},
+        "cases": cases,
+    }
+
+
 def publish(packet, output):
     output = output.absolute()
     source.require(
@@ -263,15 +294,23 @@ def publish(packet, output):
 
 def main():
     parser = argparse.ArgumentParser()
-    for arg in ("earlier", "current", "output"):
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--earlier", type=Path)
+    mode.add_argument("--directory-company-id", help="Only export sealed directory identity conflicts")
+    for arg in ("current", "output"):
         parser.add_argument("--" + arg, type=Path, required=True)
     args = parser.parse_args()
     for folder in (args.current, args.earlier, Path(__file__).resolve().parents[1]):
+        if folder is None:
+            continue
         source.require(
             not args.output.resolve().is_relative_to(folder.resolve()),
             "output overlaps input",
         )
-    packet = build(args.earlier, args.current)
+    packet = (
+        build(args.earlier, args.current) if args.earlier is not None
+        else directory_conflicts(args.current, args.directory_company_id)
+    )
     print(
         source.encode(
             {"sha256": publish(packet, args.output), "counts": packet["counts"]}

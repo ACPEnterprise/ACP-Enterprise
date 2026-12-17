@@ -29,14 +29,14 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
   const [input, setInput] = useState("");
   const [localQuery, setLocalQuery] = useState("");
   const [localOffset, setLocalOffset] = useState(0);
-  const [selectedSourceId, setSelectedSourceId] = useState<string | null>(null);
+  const [selection, setSelection] = useState<{ id: string; manifest: string } | null>(null);
   const query = controlledQuery ?? localQuery;
   const offset = pagination?.offset ?? localOffset;
   const search = useHcpHistoricalCustomerSearch(query, offset);
-  const history = useHcpCustomerSourceHistoryBySource(selectedSourceId);
+
 
   const changePage = (nextOffset: number) => {
-    setSelectedSourceId(null);
+    setSelection(null);
     if (pagination) pagination.onChange(nextOffset);
     else setLocalOffset(nextOffset);
   };
@@ -50,10 +50,15 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
   const nativeIds = new Set(nativeItems.map((item) => item.id));
   const results = search.isError ? undefined : search.data;
   const sourceItems = (results?.items ?? []).filter(
-    (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id),
+    (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id) || Boolean(item.matching_locations?.length),
   );
+  const selectedSourceId = selection && selection.manifest === results?.source_manifest_sha256
+    && sourceItems.some(item => !item.native_customer_id && item.source_customer_id === selection.id)
+    ? selection.id : null;
+  const history = useHcpCustomerSourceHistoryBySource(selectedSourceId);
   const standalone = controlledQuery === undefined;
   const earlierLocation = (item: (typeof sourceItems)[number]) => {
+    if (item.matching_locations?.some(location => location.kind === "earlier_snapshot")) return;
     const labels = item.earlier_customer_snapshot?.addresses.map(address =>
       [address.street || address.address, address.street_line_2, address.city, address.state, address.zip || address.postal_code]
         .filter(Boolean).join(", "),
@@ -61,6 +66,23 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
     const normalize = (text: string) => text.toLowerCase().replace(/[,\s]+/g, " ").trim();
     return labels?.find(label => normalize(label).includes(normalize(query))) ?? labels?.[0];
   };
+
+  const resultLabel = (item: (typeof sourceItems)[number]) => (
+    <>
+      <span className="flex flex-wrap items-center gap-2"><strong>{item.display_name}</strong><Badge variant="information">Customer</Badge>{standalone && <span className="sr-only">OLDER HISTORY</span>}</span>
+      <span className="mt-1 block text-sm text-content-muted">{item.primary_location ?? "Location unavailable in source evidence"}</span>
+      <span className="block break-all text-xs text-content-muted">
+        {item.customer_number && `Customer #${item.customer_number} · `}HCP ID {item.source_customer_id}
+      </span>
+      {item.matching_locations?.map(({ kind, label }) => (
+        <span key={kind + label} className="block text-sm">
+          {{ customer: "Matching service location", earlier_snapshot: "Earlier address", job: "Historical job address" }[kind]} · {label}
+        </span>
+      ))}
+      {item.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" && <span className="mt-1 block text-xs text-status-warning">Current Customer payload unavailable; child history remains held and source-backed.</span>}
+      {item.earlier_customer_snapshot && <span className="mt-1 block text-xs text-content-muted">HCP source-backed earlier snapshot ({item.earlier_customer_snapshot.acquisition_cutoff}): {item.earlier_customer_snapshot.display_name}{earlierLocation(item) ? ` · ${earlierLocation(item)}` : ""}. Not current Customer truth.</span>}
+    </>
+  );
 
   return (
     <div className="mt-5 border-t border-stroke pt-5">
@@ -81,6 +103,10 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
         {query && <Button type="button" variant="ghost" onClick={() => { setInput(""); setLocalQuery(""); changePage(0); }}>Clear</Button>}
       </form>}
 
+      {query.trim().length === 1 && <p role="status">Enter at least two characters to search history.</p>}
+      {!!results?.held_customer_count && <p role="status" className="mt-3 text-sm text-status-warning">
+        Conflicting customer records withheld for reconciliation · {results.held_customer_count.toLocaleString()}
+      </p>}
       {search.isLoading && <div className="mt-4"><Spinner label="Loading customers and service history" /></div>}
       {search.isError && <div className="mt-4"><Alert variant="warning" title="Some customer history is unavailable" action={<Button onClick={() => void search.refetch()}>Retry history search</Button>}>The source-backed history could not be loaded. Available customer records remain visible above.</Alert></div>}
       {results && (sourceItems.length > 0 || results.limited || offset > 0) && (
@@ -90,17 +116,13 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
               <li className="p-3" key={item.source_customer_id}>
                 {item.native_customer_id ? (
                   <Link state={{ rosterKey }} className="block min-h-11 text-left" to={`/customers/${item.native_customer_id}`}>
-                    <span className="flex flex-wrap items-center gap-2"><strong>{item.display_name}</strong><Badge variant="information">Customer</Badge>{standalone && <span className="sr-only">OLDER HISTORY</span>}</span>
-                    <span className="mt-1 block text-sm text-content-muted">{item.primary_location ?? "Location unavailable in source evidence"}</span>
-                    {item.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" && <span className="mt-1 block text-xs text-status-warning">Current Customer payload unavailable; child history remains held and source-backed.</span>}
-                    {item.earlier_customer_snapshot && <span className="mt-1 block text-xs text-content-muted">HCP source-backed earlier snapshot ({item.earlier_customer_snapshot.acquisition_cutoff}): {item.earlier_customer_snapshot.display_name}{earlierLocation(item) ? ` · ${earlierLocation(item)}` : ""}. Not current Customer truth.</span>}
+                    {resultLabel(item)}
                   </Link>
                 ) : (
-                  <button className="block min-h-11 w-full text-left" type="button" onClick={() => setSelectedSourceId(item.source_customer_id)}>
-                    <span className="flex flex-wrap items-center gap-2"><strong>{item.display_name}</strong><Badge variant="information">Customer</Badge>{standalone && <span className="sr-only">OLDER HISTORY</span>}</span>
-                    <span className="mt-1 block text-sm text-content-muted">{item.primary_location ?? "Location unavailable in source evidence"}</span>
-                    {item.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE" && <span className="mt-1 block text-xs text-status-warning">Current Customer payload unavailable; child history remains held and source-backed.</span>}
-                    {item.earlier_customer_snapshot && <span className="mt-1 block text-xs text-content-muted">HCP source-backed earlier snapshot ({item.earlier_customer_snapshot.acquisition_cutoff}): {item.earlier_customer_snapshot.display_name}{earlierLocation(item) ? ` · ${earlierLocation(item)}` : ""}. Not current Customer truth.</span>}
+                  <button className="block min-h-11 w-full text-left" type="button" aria-pressed={selectedSourceId === item.source_customer_id}
+                    onClick={() => setSelection(selectedSourceId === item.source_customer_id
+                      ? null : { id: item.source_customer_id, manifest: results.source_manifest_sha256 })}>
+                    {resultLabel(item)}
                   </button>
                 )}
               </li>
@@ -116,13 +138,19 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
         </div>
       )}
       {results && sourceItems.length === 0 && results.match_count === 0 && <div className="mt-4"><EmptyState title="No additional customers match." description="Try a different name, contact value, address, or source ID." /></div>}
-      {history.isLoading && <div className="mt-4"><Spinner label="Loading customer service history" /></div>}
-      {history.isError && <div className="mt-4"><Alert variant="warning" action={<Button onClick={() => void history.refetch()}>Retry selected history</Button>}>The selected customer history is unavailable. No missing information was inferred.</Alert></div>}
+      {results && selection && !selectedSourceId && <Alert variant="warning" action={<Button onClick={() => setSelection(null)}>Dismiss</Button>}>
+        The directory changed. Select a customer again to open their history.
+      </Alert>}
+      {selectedSourceId && history.isLoading && <div className="mt-4"><Spinner label="Loading customer service history" /></div>}
+      {selectedSourceId && history.isError && <div className="mt-4"><Alert variant="warning" action={<Button onClick={() => void history.refetch()}>Retry selected history</Button>}>The selected customer history is unavailable. No missing information was inferred.</Alert></div>}
       {!history.isError && history.data && selectedSourceId && (
-        history.data.source_customer_id === selectedSourceId
+        history.data.source_customer_id === selectedSourceId && !!results?.source_manifest_sha256
+            && history.data.source_manifest_sha256 === results.source_manifest_sha256
           ? <HistoryBoundary key={selectedSourceId}><HcpHistoryDetails history={history.data} refreshing={history.isFetching}
               retryFiles={() => void history.refetch()} /></HistoryBoundary>
-          : <Alert variant="warning">The history response does not match the selected customer.</Alert>
+          : <Alert variant="warning" action={<Button onClick={() => { void search.refetch(); void history.refetch(); }}>Refresh history</Button>}>
+              The history response does not match the selected customer or directory version.
+            </Alert>
       )}
     </div>
   );

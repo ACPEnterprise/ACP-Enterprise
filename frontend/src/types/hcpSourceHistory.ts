@@ -320,6 +320,7 @@ export type HcpEarlierCustomerSnapshot = {
 
 export type HcpHistoricalCustomerSearch = {
   contract: "hcp-customer-source-search/v1";
+  held_customer_count?: number;
   authority: "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER";
   mutation_authority: "none";
   query: string;
@@ -328,6 +329,8 @@ export type HcpHistoricalCustomerSearch = {
     native_customer_id?: string | null;
     display_name: string;
     primary_location: string | null;
+    customer_number?: string;
+    matching_locations?: Array<{ kind: "customer" | "earlier_snapshot" | "job"; label: string }>;
     authority: "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER";
     accepted_as_native: false;
     customer_evidence_disposition?: "EXACT_SOURCE_CUSTOMER_PAYLOAD" | "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE";
