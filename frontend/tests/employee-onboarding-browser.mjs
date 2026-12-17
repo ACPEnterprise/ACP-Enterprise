@@ -172,7 +172,7 @@ try {
   const permissions = await api("GET", "/api/v1/company-admin/permissions", ownerToken, undefined, [200]);
   const permissionRows = Array.isArray(permissions.value) ? permissions.value : [];
   const permissionId = (code) => permissionRows.find((item) => item.code === code)?.id;
-  const payrollApprovalCodes = ["COMPANY_PAYROLL_POLICY_APPROVE", "COMPANY_PAYROLL_COMPENSATION_APPROVE", "COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE"];
+  const payrollApprovalCodes = ["COMPANY_PAYROLL_POLICY_APPROVE", "COMPANY_PAYROLL_COMPENSATION_APPROVE", "COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE", "COMPANY_PAYROLL_DEDUCTION_AUTHORITY_APPROVE"];
   const payrollApprovalIds = payrollApprovalCodes.map((code) => permissionId(code));
   if (payrollApprovalIds.some((id) => !id)) throw new Error("payroll approval permissions are unavailable");
   const payrollApproverEmail = `acceptance.payroll.approver.${unique}@example.invalid`;
