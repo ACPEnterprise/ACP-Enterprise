@@ -46,6 +46,8 @@
     "synthetic_browser_receipt_path": "/Users/michaelfouse/Development/ACP-Enterprise-Master/docs/quality/synthetic-intelligence-browser-qualification-20261217-7a4bba6a/qualification.json",
     "synthetic_all_county_acceptance": false,
     "synthetic_receipt_contract_passed": 3,
+    "protected_admission_qualifier": "PASS_CONTRACT_AND_FAIL_CLOSED",
+    "current_protected_runtime_admission": "BLOCKED_SOURCE_UNAVAILABLE_OLD_MOUNT",
     "assembled_application_acceptance": "PASS",
     "all_county_browser_acceptance": "NOT_CLAIMED",
     "financial_mutations": false,

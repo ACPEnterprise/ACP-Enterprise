@@ -252,6 +252,14 @@ operational acceptance.
 
 ## Accounting admission qualification
 
+The protected-runtime handoff now includes an executable, read-only admission
+qualifier at
+`backend/scripts/qualify_protected_intelligence_admission.py`. It composes the
+existing QBO register qualification and requires the exact latest manifest and
+exception-register digests, cutoff, and 77/73 payment controls. It returns
+`PASS_PROTECTED_QBO_INTELLIGENCE_ADMISSION` only when every control matches;
+the currently mounted historical runtime returns `BLOCKED_SOURCE_UNAVAILABLE`.
+
 The read-only register gate can be run without the application or database:
 
 ```sh

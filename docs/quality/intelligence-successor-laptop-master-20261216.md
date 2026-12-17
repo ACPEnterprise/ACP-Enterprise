@@ -109,6 +109,21 @@ merge or deployment is authorized.
    decisions remain an Accounting admission gate only; they are not required
    to enable Beacon, Luminary, or LIA.
 
+The executable protected-runtime gate is:
+
+```sh
+PYTHONPATH=.:backend python3 -m backend.scripts.qualify_protected_intelligence_admission \
+  --evidence-root /run/qbo-custody \
+  --expected-source-manifest-sha256 0f3c62dab4c70e0439ac263aab66000e4b6ceb1781c32cb98cc2707ab10ae18c \
+  --expected-register-sha256 be0c87eee33a9aa0f23263bce7704391c0bf04317034b58e62a4f374f6a3f5d7
+```
+
+Admission is valid only for `PASS_PROTECTED_QBO_INTELLIGENCE_ADMISSION`.
+The current preview mount was run through this gate and correctly returned
+`BLOCKED_SOURCE_UNAVAILABLE`; it contains the older archive but no complete
+bounded production packet. The qualifier never writes the evidence root or
+performs financial work.
+
 ## Reviewer stop conditions
 
 Reject admission if a manifest digest is changed, the evidence root is
