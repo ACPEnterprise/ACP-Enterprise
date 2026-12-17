@@ -1019,7 +1019,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "BOUNDED_DATABASE",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "BOUNDED_POSTED_REVERSAL_PASS_ROLLBACK_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER_AND_AUTHENTICATED_FORM",
       "candidate": "8c7d267e786e65598edcf90aee942c2f46730f74",
       "predecessor_candidate": "933fa3fea27ac526b8ea3a5eeffecad7ae278925",
       "expected_migration_head": "h6j8l0n2p4r6",
@@ -1048,6 +1048,16 @@
         "GL and job-cost balances return to zero, then outer rollback leaves no synthetic state",
         "exact-SHA qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/8c7d267e",
+        "manifest_sha256": "8a33931210359dfe2c4f9f3e385e4b51b828ee27c73d661ccd2e035641bd2299",
+        "manifest_verification": "all files listed by SHA256SUMS pass",
+        "source_restore": "PASS: candidate 8c7d267e786e65598edcf90aee942c2f46730f74, base 1a20e1284e4f5df348783b1f83a98ac159bfdb8b, checkpoint 5614f08097be8f1901abc64ca2ff69283cd3d34f, tree 77bf5597eb34ebc42fdb8311e8e2fbe914f7b640, 154 commits, verifier digest 9357a88c8ba13f56ea761ae9f24cb16eac207c91355ca09f4e29e1fd0a586ad9",
+        "result": "exact return timestamp and receipt, denial controls, replay and close gate pass; linked 320.00 posted inverse returns net inventory and expense GL to 0.0000 and job cost to 0.00 with three distinct actors",
+        "rollback": "zero journals, source receipts and inventory movements remain after outer-transaction rollback",
+        "cleanup": "campaign process stopped and database and /tmp/acreturn.DgBgwG removed; no TCP or Compose used",
+        "open_acceptance": "authenticated browser reproduction of the journal form and independent Laptop Reviewer runtime remain required; this run did not qualify an entire period close or historical reversal events lacking exact evidence"
+      },
       "return_procedure": [
         "rollback all synthetic fixture state and stop only the reserved Unix-socket PostgreSQL process",
         "remove only the fresh disposable database and campaign-owned socket artifacts",
