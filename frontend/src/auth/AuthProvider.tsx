@@ -27,12 +27,15 @@ export function AuthProvider({ children }: AuthProviderProps) {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [activeCompany, setActiveCompany] = useState<AccessibleCompany | null>(null);
   const [permissionCodes, setPermissionCodes] = useState<readonly string[]>([]);
+  const sessionIdRef = useRef<string | null>(null);
   const accessTokenRef = useRef<string | null>(null);
   const activeCompanyRef = useRef<AccessibleCompany | null>(null);
   const refreshPromiseRef = useRef<Promise<string | null> | null>(null);
 
   const clearAuthentication = useCallback(() => {
     queryClient.clear();
+    refreshPromiseRef.current = null;
+    sessionIdRef.current = null;
     accessTokenRef.current = null;
     clearRefreshToken();
     clearActiveCompanyId();
@@ -48,6 +51,8 @@ export function AuthProvider({ children }: AuthProviderProps) {
     accessTokenRef.current = result.access_token;
     writeRefreshToken(result.refresh_token);
     setUser(result.user);
+    if (sessionIdRef.current !== result.session_id) refreshPromiseRef.current = null;
+    sessionIdRef.current = result.session_id;
     setSessionId(result.session_id);
     return result.access_token;
   }, []);
@@ -89,13 +94,13 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
     const request = authenticationApi
       .refreshSession(refreshToken)
-      .then(applyAuthentication)
+      .then(result => readRefreshToken() === refreshToken ? applyAuthentication(result) : null)
       .catch(() => {
-        clearAuthentication();
+        if (readRefreshToken() === refreshToken) clearAuthentication();
         return null;
       })
       .finally(() => {
-        refreshPromiseRef.current = null;
+        if (refreshPromiseRef.current === request) refreshPromiseRef.current = null;
       });
     refreshPromiseRef.current = request;
     return request;
@@ -103,6 +108,7 @@ export function AuthProvider({ children }: AuthProviderProps) {
 
   useEffect(() => {
     configureAuthentication({
+      getSessionId: () => sessionIdRef.current,
       getAccessToken: () => accessTokenRef.current,
       getActiveCompanyId: () => activeCompanyRef.current?.id ?? null,
       getActiveBranchId: () => {

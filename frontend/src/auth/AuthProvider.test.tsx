@@ -1,8 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { refreshAuthentication } from "../api/client";
 import * as authenticationApi from "../api/auth";
 import * as authorizationApi from "../api/authorization";
 import { AuthProvider } from "./AuthProvider";
@@ -124,6 +125,26 @@ describe("AuthProvider", () => {
     await userEvent.click(screen.getByRole("button", { name: "Switch company" }));
     await waitFor(() => expect(window.sessionStorage.getItem("acp.auth.active-company")).toBe("company-2"));
     expect(queryClient.getQueryCache().findAll()).toHaveLength(0);
+  });
+
+  it("does not restore a signed-out session when a customer request refresh finishes late", async () => {
+    const user = userEvent.setup();
+    window.sessionStorage.setItem("acp.auth.refresh-token", "stored-refresh-token");
+    let finish!: (value: AuthenticationResult) => void;
+    vi.mocked(authenticationApi.refreshSession).mockResolvedValueOnce(result)
+      .mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    vi.mocked(authenticationApi.logout).mockResolvedValue();
+    renderAuth();
+    await screen.findByText("Preview Administrator");
+    const pending = refreshAuthentication();
+    await user.click(screen.getByRole("button", { name: "Sign out" }));
+    await screen.findByText("unauthenticated");
+    await act(async () => {
+      finish(result);
+      expect(await pending).toBe(false);
+    });
+    expect(window.sessionStorage.getItem("acp.auth.refresh-token")).toBeNull();
+    expect(screen.queryByText("Preview Administrator")).toBeNull();
   });
 
   it("clears authentication after logout", async () => {

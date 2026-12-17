@@ -12,10 +12,12 @@ export const apiClient = axios.create({
 
 interface RetriableRequestConfig extends InternalAxiosRequestConfig {
   authenticationRetry?: boolean;
+  authenticationScope?: string;
 }
 
 interface AuthenticationHandlers {
   getAccessToken: () => string | null;
+  getSessionId?: () => string | null;
   getActiveCompanyId: () => string | null;
   getActiveBranchId?: () => string | null;
   refresh: () => Promise<string | null>;
@@ -23,6 +25,14 @@ interface AuthenticationHandlers {
 }
 
 let authenticationHandlers: AuthenticationHandlers | null = null;
+
+function currentScope() {
+  return JSON.stringify([
+    authenticationHandlers?.getSessionId?.(),
+    authenticationHandlers?.getActiveCompanyId(),
+    authenticationHandlers?.getActiveBranchId?.(),
+  ]);
+}
 
 function trustedApiRequest(config: InternalAxiosRequestConfig): boolean {
   const configuredBase = new URL(config.baseURL ?? apiBaseUrl, window.location.origin);
@@ -59,6 +69,12 @@ export function configureAuthentication(handlers: AuthenticationHandlers | null)
 
 apiClient.interceptors.request.use((config) => {
   if (!trustedApiRequest(config)) return config;
+  const request = config as RetriableRequestConfig;
+  const scope = currentScope();
+  if (request.authenticationRetry && request.authenticationScope !== scope) {
+    throw new axios.CanceledError("Authorization changed before retry.");
+  }
+  request.authenticationScope = scope;
   const accessToken = authenticationHandlers?.getAccessToken();
   if (accessToken) config.headers.set("Authorization", `Bearer ${accessToken}`);
   const companyId = authenticationHandlers?.getActiveCompanyId();
@@ -82,8 +98,13 @@ apiClient.interceptors.response.use(
       return Promise.reject(error);
     }
 
+    if (request.authenticationScope !== currentScope()) return Promise.reject(error);
     request.authenticationRetry = true;
-    const accessToken = await authenticationHandlers.refresh();
+    const handlers = authenticationHandlers;
+    const accessToken = await handlers.refresh();
+    if (handlers !== authenticationHandlers || request.authenticationScope !== currentScope()) {
+      return Promise.reject(error);
+    }
     if (!accessToken) {
       authenticationHandlers.clear();
       return Promise.reject(error);

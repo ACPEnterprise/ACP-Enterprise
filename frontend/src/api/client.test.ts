@@ -95,3 +95,44 @@ describe("authenticated API client", () => {
     expect(refresh).not.toHaveBeenCalled();
   });
 });
+
+describe("customer writes during token rotation", () => {
+  it.each(["company", "branch", "session", "unchanged"] as const)("keeps the original scope when %s", async change => {
+    const scope = { company: "company-a", branch: "branch-a", session: "session-a" };
+    const calls: string[] = [];
+    let token = "expired";
+    const handlers = {
+      getActiveCompanyId: () => scope.company,
+      getActiveBranchId: () => scope.branch,
+      getSessionId: () => scope.session,
+      getAccessToken: () => token,
+      clear: vi.fn(),
+      refresh: async () => {
+        if (change !== "unchanged") scope[change] = "replacement";
+        token = "renewed";
+        return token;
+      },
+    };
+    configureAuthentication(handlers);
+    const request = apiClient.post("/api/v1/customers/intake", { first_name: "Test" }, {
+      headers: { "Idempotency-Key": "same-key" },
+      adapter: async config => {
+        calls.push(String(config.headers.get("Idempotency-Key")));
+        if (calls.length === 1) {
+          throw new AxiosError("Unauthorized", AxiosError.ERR_BAD_REQUEST, config, undefined, {
+            status: 401, statusText: "Unauthorized", data: {}, headers: new AxiosHeaders(), config,
+          });
+        }
+        return { data: {}, status: 201, statusText: "Created", headers: {}, config };
+      },
+    });
+    if (change === "unchanged") {
+      await expect(request).resolves.toMatchObject({ status: 201 });
+      expect(calls).toEqual(["same-key", "same-key"]);
+    } else {
+      await expect(request).rejects.toBeInstanceOf(AxiosError);
+      expect(calls).toEqual(["same-key"]);
+    }
+    expect(handlers.clear).not.toHaveBeenCalled();
+  });
+});
