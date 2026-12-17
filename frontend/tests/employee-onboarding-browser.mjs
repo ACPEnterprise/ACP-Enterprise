@@ -111,7 +111,8 @@ async function navigate(path, expected = [], name = path.replaceAll("/", "-") ||
     if (missing.length) throw new Error(`${name} missing rendered text: ${missing.join(", ")}`);
     return value;
   });
-  return { path, rendered_path: await evaluate("location.pathname + location.search"), text_length: text.length, screenshot: await screenshot(name) };
+  const receiptPath = path.replace(/([?&]token=)[^&]+/g, "$1[REDACTED]");
+  return { path: receiptPath, rendered_path: await evaluate("location.pathname"), text_length: text.length, screenshot: await screenshot(name) };
 }
 async function setInput(label, value) {
   await evaluate(`(() => {
