@@ -824,6 +824,10 @@ async def approve_payroll_accounting_accrual(
     )
     if consumption is None or consumption.journal_id is None:
         raise HTTPException(409, "Prepared payroll accrual is unavailable")
+    # The read above implicitly opens the request session transaction.  The
+    # Accounting service owns the approval transaction, so close the read
+    # transaction before handing the session to its explicit boundary.
+    await session.commit()
     journal = await AccountingService().approve_journal(
         session,
         context=context,
@@ -855,6 +859,9 @@ async def post_payroll_accounting_accrual(
     )
     if consumption is None or consumption.journal_id is None:
         raise HTTPException(409, "Approved payroll accrual is unavailable")
+    # See the approval route: the lookup must not leave an implicit
+    # transaction active when the Accounting service begins its own.
+    await session.commit()
     journal = await AccountingService().post_journal(
         session,
         context=context,
