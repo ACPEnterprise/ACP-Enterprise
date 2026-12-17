@@ -125,6 +125,7 @@ from app.qbo_source.runtime import (
     initialize_production_runtime_storage,
     initialize_sandbox_runtime_storage,
 )
+from app.qbo_source.sales_receipt_router import router as qbo_sales_receipt_router
 from app.scheduling.router import router as scheduling_router
 from app.service_agreements.router import router as service_agreements_router
 from app.timekeeping.router import router as timekeeping_router
@@ -276,6 +277,7 @@ app.include_router(qbo_billpayment_check_router)
 app.include_router(qbo_credit_refund_router)
 app.include_router(qbo_deposit_transfer_router)
 app.include_router(qbo_purchase_journal_router)
+app.include_router(qbo_sales_receipt_router)
 app.include_router(migration_product_router)
 app.include_router(migration_support_router)
 

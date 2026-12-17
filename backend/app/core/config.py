@@ -68,6 +68,9 @@ class Settings(BaseSettings):
     qbo_historical_billpayment_check_register_sha256: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{64}$"
     )
+    qbo_historical_sales_receipt_receipt_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$"
+    )
     qbo_manual_archive_root: str | None = None
     qbo_manual_archive_company_code: str | None = None
     qbo_production_acp_company_id: UUID | None = None
@@ -468,6 +471,13 @@ class Settings(BaseSettings):
         ):
             raise ValueError(
                 "QBO historical Purchase/Journal receipt requires the admission root"
+            )
+        if (
+            self.qbo_historical_sales_receipt_receipt_sha256
+            and not self.qbo_accounting_admission_root
+        ):
+            raise ValueError(
+                "QBO historical SalesReceipt receipt requires the admission root"
             )
         if (
             self.hcp_source4_evidence_root
