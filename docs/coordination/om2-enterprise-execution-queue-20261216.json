@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-17T01:16:10Z",
+  "generated_at": "2026-12-17T01:22:48Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "d7c90508fc897010c5460d4f2fab9949d772a0a539a2f03eb047d1fc64252677",
@@ -223,11 +223,11 @@
       "owner": "OM2_ENTERPRISE",
       "weight": "HEAVY",
       "status": "PUBLISHED_NATIVE_ACCOUNTING_SUCCESSOR_WAITING_PROTECTED_CUSTODY_AND_EXCLUSIVE_HEAVYWEIGHT_DATABASE_QUALIFICATION",
-      "candidate": "9b5ee3dd895c1bf83025e1e0e281052d248f70a8",
+      "candidate": "1a20e1284e4f5df348783b1f83a98ac159bfdb8b",
       "published_branch": "work/om2-native-accounting-completion-20261216",
       "handoff_owner": "LAPTOP_MASTER",
       "qualification_boundary": "synthetic isolated accounting runtime; protected QBO and owner acceptance not asserted",
-      "implementation_qualification": "Published successor 9b5ee3dd preserves exact 20,748-to-20,702 population custody with 46 bounded-only dispositions and expands the native replacement contract across chart, GL, AR, AP, bank evidence, reconciliation, reports, payroll accounting, close, audit and historical admission. The current successor normalizes every acquired QBO family, treats company_info as exact authority evidence, requires sealed non-admissible policy for estimate and attachable, canonicalizes Purchase PaymentType=Check without double counting, and validates BillPayment and Check admission roots. A disabled-by-default disposable executor now uses fail-closed governed adapters; completed operations require immutable service receipts and an ordered event-chain root. Native readback is paginated and verifies every provider identity, source/version digest, native target, disposition and application version rather than aggregate counts. The browser exposes read-only migration controls, governed close begin/reopen, exact journal resume, cursor-complete audit navigation and sealed multi-window export; it exposes no migration execute action. Local qualification: 558 QBO tests PASS and 11 custody/runtime skips; nine PostgreSQL-backed tests are blocked only by the unavailable postgres hostname; 36 source-posting backend and 41 focused frontend tests PASS; TypeScript, scoped ESLint, Ruff, compilation and diff checks PASS; Alembic has one head b0d2f4h6j8l0. This is synthetic/isolated technical qualification only. Protected package execution, actual accountant decisions, PostgreSQL/RLS regression, authenticated browser evidence, zero source-to-native variance and independent review remain mandatory.",
+      "implementation_qualification": "Published successor 1a20e128 preserves exact 20,748-to-20,702 population custody with 46 bounded-only dispositions and expands the native replacement contract across chart, GL, AR, AP, bank evidence, reconciliation, reports, payroll accounting, close, audit and historical admission. It normalizes every acquired QBO family, treats company_info as exact authority evidence, requires sealed non-admissible policy for estimate and attachable, canonicalizes Purchase PaymentType=Check without double counting, and validates BillPayment and Check admission roots. A disabled-by-default disposable executor uses fail-closed governed adapters; completed operations require immutable service receipts and an ordered event-chain root. Native readback verifies every provider identity, source/version digest, native target, disposition and application version. The browser exposes read-only migration controls, governed close begin/reopen/rejection with distinct actors, exact journal resume, cursor-complete audit navigation and sealed multi-window export; it exposes no migration execute action. The successor also ties AP reconciliation to effective payment dates, scoped obligations and aggregate application limits and rechecks scoped source holds on locked journal transitions. Local qualification: 558 QBO tests PASS and 11 custody/runtime skips; nine PostgreSQL-backed tests are blocked only by the unavailable postgres hostname; 36 source-posting backend, 13 close-rejection backend and 57 focused frontend tests PASS; TypeScript, scoped ESLint, Ruff, compilation and diff checks PASS; Alembic has one head c1e3g5i7k9m1. This is synthetic/isolated technical qualification only. Protected package execution, actual accountant decisions, PostgreSQL/RLS regression, authenticated browser evidence, zero source-to-native variance and independent review remain mandatory.",
       "dependencies": [
         "internal accounting decision-register corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "supported Node 24 qualification runtime; the current OM2 shell exposes Node 22.23.2 and the fail-closed candidate runner rejects it",
@@ -303,7 +303,7 @@
       "owner": "OM2_ENTERPRISE",
       "weight": "LIGHT",
       "status": "PUBLISHED_UNIFIED_DECISION_AND_ADMISSION_SUCCESSOR_WAITING_ACCOUNTANT_DECISIONS_AND_PROTECTED_REPRODUCTION",
-      "candidate": "9b5ee3dd895c1bf83025e1e0e281052d248f70a8",
+      "candidate": "1a20e1284e4f5df348783b1f83a98ac159bfdb8b",
       "published_branch": "work/om2-native-accounting-completion-20261216",
       "dependencies": [
         "internal accountant-register fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
@@ -322,7 +322,7 @@
       "owner": "OM2B",
       "weight": "LIGHT",
       "status": "PUBLISHED_IMMUTABLE_STATEMENT_PROVENANCE_SUCCESSOR_WAITING_AUTHENTICATED_REVIEW_AND_ACCOUNTING_BASELINE",
-      "candidate": "9b5ee3dd895c1bf83025e1e0e281052d248f70a8",
+      "candidate": "1a20e1284e4f5df348783b1f83a98ac159bfdb8b",
       "dependencies": [
         "internal bank currency and stable-identity corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "accounting reconciliation baseline and approved synthetic or sanitized statements"
