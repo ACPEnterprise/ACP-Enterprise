@@ -517,16 +517,176 @@ def test_intelligence_exception_export_is_stable_private_and_separate(
             {"id": owner, "addresses": [{"id": key} for key in ids]},
         )
     changes = {
-        row["reason"]: row for row in locations.finish()
+        row["reason"]: row
+        for row in locations.finish()
         if row["reason"].startswith("LOCATION_")
     }
     assert set(changes) == {"LOCATION_PARENT_CHANGED", "LOCATION_NOT_OBSERVED_LATER"}
     moved = changes["LOCATION_PARENT_CHANGED"]
     assert moved["facts"]["location_sha256"] == stage.sha(b"transferred")
     assert {ref["acquisition_sha256"] for ref in moved["evidence"]} == {
-        stage.CURRENT, stage.EARLIER,
+        stage.CURRENT,
+        stage.EARLIER,
     }
     missing = changes["LOCATION_NOT_OBSERVED_LATER"]
     assert missing["facts"]["compared_acquisition_sha256"] == stage.CURRENT
     assert "transferred" not in json.dumps(changes)
     assert all(not row["blocks_ordinary_crm"] for row in changes.values())
+
+
+@pytest.mark.asyncio
+async def test_history_http_journey_with_scoped_permissions(
+    inputs, tmp_path, monkeypatch
+):
+    """Run the source converter, binding SQL and CRM reads with synthetic identities."""
+    from types import SimpleNamespace
+    from uuid import UUID
+
+    import httpx
+    from app.core.config import settings
+    from app.customers.files import files
+    from app.customers.files import router as files_router
+    from app.database.session import get_database_session
+    from app.operational_migration.product_router import router
+    from app.platform.permissions.codes import (
+        CustomerPermission,
+        EstimatePermission,
+        InvoicePermission,
+        PaymentPermission,
+    )
+    from app.platform.permissions.dependencies import get_authorization_context
+    from fastapi import FastAPI
+    from sqlalchemy import create_engine
+
+    old, current, authority = inputs
+    root = tmp_path / "staged"
+    receipt = stage.stage(old, current, root, authority)
+    monkeypatch.setattr(settings, "hcp_source4_evidence_root", str(root))
+    monkeypatch.setattr(
+        settings, "hcp_source4_manifest_sha256", receipt["derived_sha256"]
+    )
+    monkeypatch.setattr(settings, "hcp_historical_attachment_root", None)
+    company = UUID(authority["company_id"])
+    branch = UUID(authority["branch_id"])
+    native = uuid4()
+    grants = {CustomerPermission.READ}
+    principal = SimpleNamespace(
+        company=SimpleNamespace(id=company),
+        user=SimpleNamespace(id=uuid4()),
+        active_branch=SimpleNamespace(id=branch, company_id=company),
+        authorized_branch_ids={branch},
+        has_permission=grants.__contains__,
+    )
+
+    async def context():
+        return principal
+
+    app = FastAPI()
+    app.include_router(router)
+    app.include_router(files_router, prefix="/api/v1/customers")
+    app.dependency_overrides[get_authorization_context] = context
+    base = "/api/v1/migration/source-history/customers"
+    with create_engine("sqlite://").connect() as conn:
+        conn.exec_driver_sql("CREATE TABLE customers (id,company_id,archived_at)")
+        files.create(conn)
+        conn.exec_driver_sql(
+            "CREATE TABLE customer_source_identities "
+            "(customer_id,company_id,branch_id,source_system,source_customer_id)"
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO customers VALUES (?,?,NULL)", (native.hex, company.hex)
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO customer_source_identities VALUES (?,?,?,?,?)",
+            (native.hex, company.hex, branch.hex, "housecall_pro_source4", "known"),
+        )
+
+        class OfflineSession:
+            async def execute(self, statement):
+                return conn.execute(statement)
+
+            async def scalar(self, statement):
+                return conn.scalar(statement)
+
+            async def scalars(self, statement):
+                return conn.scalars(statement)
+
+        async def database():
+            return OfflineSession()
+
+        app.dependency_overrides[get_database_session] = database
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://fixture"
+        ) as client:
+            directory = await client.get(base, params={"query": "(727) 555-0199"})
+            assert directory.status_code == 200
+            assert directory.headers["cache-control"] == "private, no-store"
+            (match,) = directory.json()["items"]
+            assert match["native_customer_id"] == str(native)
+            assert "7275550199" not in directory.text
+            linked = f"{base}/{native}"
+            prior = f"{base}/by-source/absent"
+            assert (await client.get(linked)).status_code == 403
+            grants.update(
+                {
+                    EstimatePermission.READ,
+                    InvoicePermission.READ,
+                    PaymentPermission.READ,
+                }
+            )
+            detail = await client.get(linked)
+            assert detail.status_code == 200
+            assert detail.json()["source_customer_id"] == "known"
+            assert detail.json()["earlier_contact"]["home_number"] == "7275550199"
+            earlier = await client.get(base, params={"query": "Earlier Only"})
+            assert earlier.json()["items"][0]["native_customer_id"] is None
+            historical = await client.get(prior)
+            assert historical.status_code == 200
+            assert historical.json()["historical_contact"] is None
+            assert (
+                historical.json()["held_appointment_attempts"][0]["request_timestamp"]
+                is None
+            )
+            assert (await client.get(f"{base}/{uuid4()}")).status_code == 409
+            grants.remove(PaymentPermission.READ)
+            assert (await client.get(prior)).status_code == 403
+            assert (await client.get(base)).status_code == 200
+            grants.add(PaymentPermission.READ)
+            principal.active_branch.id = uuid4()
+            for path in (base, linked, prior):
+                assert (await client.get(path)).status_code == 403
+            principal.active_branch.id = branch
+            principal.company.id = uuid4()
+            assert (await client.get(linked)).status_code == 403
+            principal.company.id = company
+            monkeypatch.setattr(settings, "hcp_source4_manifest_sha256", "f" * 64)
+            for path in (base, linked, prior):
+                failed = await client.get(path)
+                assert failed.status_code == 503
+                assert "7275550199" not in failed.text
+            # Bad source evidence must not interrupt the native attachment path.
+            document = b"%PDF-1.4\nfixture\n%%EOF"
+            file_id = uuid4()
+            conn.execute(
+                files.insert().values(
+                    id=file_id,
+                    customer_id=native,
+                    company_id=company,
+                    branch_id=branch,
+                    author_user_id=principal.user.id,
+                    filename="permit.pdf",
+                    media_type="application/pdf",
+                    sha256=stage.sha(document),
+                    content=document,
+                    size_bytes=len(document),
+                )
+            )
+            path = f"/api/v1/customers/{native}/files"
+            scope = {"branch_id": str(branch)}
+            listing = await client.get(path, params={**scope, "filename": "permit"})
+            assert listing.status_code == 200
+            assert listing.json()["items"][0]["id"] == str(file_id)
+            download = await client.get(f"{path}/{file_id}", params=scope)
+            assert download.status_code == 200
+            assert download.content == document
+            assert download.headers["x-content-sha256"] == stage.sha(document)
