@@ -12,9 +12,10 @@ import { humanizeCommercialState } from "../../presentation/commercialLabels";
 import type { CustomerProperty } from "../../types/customers";
 import type { CustomerTimelineEntry } from "../../types/customers";
 import type { JobListItem } from "../../types/jobs";
-import { Alert, Badge, Card, Spinner } from "../../ui";
+import { Alert, Badge, Button, Card, Spinner } from "../../ui";
 import { CustomerPaymentActivity } from "./CustomerPaymentActivity";
 import { CustomerHistoryWorkspace } from "./CustomerHistoryWorkspace";
+import { HistoryBoundary } from "./HistoryBoundary";
 import { HcpHistoryDetails } from "./HcpHistoryDetails";
 
 // Scheduling's overlap endpoint accepts at most 93 days. Anchor queries to
@@ -126,7 +127,9 @@ export function CustomerOperationsPanel({
   const listedPayments = canReadPayments ? payments.data?.slice(0, receiptPageSize) ?? [] : [];
   const canReadHistory = canReadEstimates && canReadInvoices && canReadPayments;
   const sourceHistory = useHcpCustomerSourceHistory(customerId, canReadHistory);
-  const visibleHistory = canReadHistory && !sourceHistory.isError ? sourceHistory.data : undefined;
+  const source = canReadHistory && !sourceHistory.isError ? sourceHistory.data : undefined;
+  const visibleHistory = source?.counts && Array.isArray(source.jobs) ? source : undefined;
+  const historyUnavailable = canReadHistory && (sourceHistory.isError || (source != null && !visibleHistory));
   // HCP history is optional source evidence.  It must not gate the native
   // Customer-to-cash workspace when that provider projection is unavailable.
   const queries = [currentJobs, historicalJobs, appointments, estimates, invoices, balance, payments];
@@ -142,7 +145,7 @@ export function CustomerOperationsPanel({
     + (payments.data?.length ?? 0);
   const historyNeedsReconciliation = !queries.some((query) => query.isLoading)
     && canReadHistory && canonicalHistoryCount === 0
-    && (sourceHistory.isError || (sourceHistory.data?.counts.estimates ?? 0) + (sourceHistory.data?.counts.invoices ?? 0) > 0);
+    && (historyUnavailable || (visibleHistory?.counts.estimates ?? 0) + (visibleHistory?.counts.invoices ?? 0) > 0);
   const unavailableDomains = [
     ...(!canReadJobs || currentJobs.isError || historicalJobs.isError ? ["Jobs"] : []),
     ...(!canReadScheduling || appointments.isError ? ["Appointments"] : []),
@@ -197,10 +200,14 @@ export function CustomerOperationsPanel({
         onNextTimelinePage={onNextTimelinePage}
       />
       {canReadHistory && sourceHistory.isLoading && <Spinner label="Loading historical records" />}
-      {canReadHistory && sourceHistory.isError && !historyNeedsReconciliation && (
-        <Alert variant="warning" title="Older customer records unavailable">The historical source could not be verified. Current customer records are still available.</Alert>
+      {historyUnavailable && (
+        <Alert variant="warning" title="Older customer records unavailable" action={<Button onClick={() => void sourceHistory.refetch()}>Retry customer history</Button>}>The historical source could not be verified. Current customer records are still available.</Alert>
       )}
-      {visibleHistory && <HcpHistoryDetails history={visibleHistory} />}
+      {visibleHistory && (
+        <HistoryBoundary key={JSON.stringify([customerId, visibleHistory.source_customer_id, sourceHistory.dataUpdatedAt])}>
+          <HcpHistoryDetails history={visibleHistory} />
+        </HistoryBoundary>
+      )}
       <div className="mt-5 grid gap-4 lg:grid-cols-2">
         {canReadJobs && <section className="rounded-xl border border-stroke p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Jobs</h4><Link to={`/jobs?customerId=${encodeURIComponent(customerId)}`} className="text-xs text-action-primary">View all related Jobs</Link></div>{currentJobs.data && historicalJobs.data && <p className="mt-1 text-xs text-content-muted">Showing {currentJobs.data.items.length + historicalJobs.data.items.length} of {currentJobs.data.total_count + historicalJobs.data.total_count} related Jobs.</p>}<div className="mt-3 space-y-2"><JobList customerId={customerId} jobs={[...(currentJobs.data?.items ?? []), ...(historicalJobs.data?.items ?? [])]} empty={pages.current > 1 || pages.historical > 1 ? "This page is empty." : "No Jobs are linked to this Customer."} /></div>
           <PageControls label="current jobs" page={pages.current} more={(currentJobs.data?.total_count ?? 0) > pages.current * 25} change={changePage("current")} />
@@ -246,7 +253,7 @@ export function CustomerOperationsPanel({
           <PageControls label="payments" page={pages.payments} more={(payments.data?.length ?? 0) > receiptPageSize} change={changePage("payments")} />
         </section>}
       {canReadInvoices && <section className="rounded-xl border border-stroke p-4 lg:col-span-2"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Accounts receivable</h4><Link to={`/invoices?customerId=${encodeURIComponent(customerId)}`} className="text-xs text-action-primary">Open Invoice / AR workspace</Link></div>{balance.data && <>{nativeAvailable ? <><div className="mt-3 flex flex-wrap gap-2"><Badge variant={nativeEvidence.classification === "CURRENT_AUTHORITATIVE" ? "success" : nativeEvidence.classification === "CONFLICTING" ? "danger" : "warning"}>{nativeEvidence.classification === "CURRENT_AUTHORITATIVE" ? "Current record" : "Review evidence"}</Badge></div><p className="mt-2 text-xs text-content-muted">Canonical invoice and receipt authority as of {balance.data.as_of}.</p><dl className="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-4"><div><dt className="text-content-muted">Open balance</dt><dd className="font-semibold">{balance.data.currency} {balance.data.open_balance}</dd></div><div><dt className="text-content-muted">Invoices</dt><dd className="font-semibold">{balance.data.native_invoice_count}</dd></div><div><dt className="text-content-muted">Applied payments</dt><dd>{balance.data.currency} {balance.data.applied_payment_total}</dd></div><div><dt className="text-content-muted">Unapplied receipts</dt><dd>{balance.data.currency} {balance.data.unapplied_receipt_total}</dd></div></dl><p className="mt-3 text-xs text-content-muted">Applied payments reduce specific Invoice obligations. Unapplied receipts remain separate Customer credit evidence and are not presented as Invoice payments.</p></> : <p className="mt-3 text-sm text-content-muted">No Customer balance evidence is available. No zero balance is inferred.</p>}</>}{balance.isError && <Alert className="mt-3" variant="warning" title="Balance evidence unavailable">The Customer balance could not be loaded. No zero balance is inferred.</Alert>}{balance.isSuccess && !balance.data && <p className="mt-3 text-sm text-content-muted">Balance evidence unavailable; no zero balance is inferred.</p>}</section>}
-      {canReadEstimates && canReadInvoices && canReadPayments && <details className="rounded-xl border border-stroke p-4 lg:col-span-2"><summary className="cursor-pointer font-semibold">Audit &amp; evidence</summary><p className="mt-2 text-sm text-content-muted">Source provenance and reconciliation evidence are secondary details; normal customer work uses the unified records above.</p><div className="mt-4 space-y-3" aria-label="Customer financial source evidence">{sourceEvidence.length ? sourceEvidence.map((item) => <div key={`${item.source_system}:${item.source_record_identity ?? "unavailable"}`} className="rounded-lg border border-stroke p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{item.source_system.replaceAll("_", " ").toUpperCase()}</span><Badge variant={item.classification === "HISTORICAL_SOURCE_EVIDENCE" ? "information" : item.classification === "CONFLICTING" ? "danger" : "warning"}>{evidenceLabel[item.classification]}</Badge></div><p className="mt-1 text-xs text-content-muted">{item.as_of ? `Source as of ${item.as_of}` : "Source as-of date unavailable"} · {item.acquired_at ? `acquired ${new Date(item.acquired_at).toLocaleDateString()}` : "acquisition time unavailable"} · {item.completeness}</p></div>) : <p className="text-sm text-content-muted">No classified source evidence is available.</p>}{sourceHistory.data ? <div className="rounded-lg border border-stroke p-3"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">Source record counts</span><Badge variant="information">Read-only</Badge></div><dl className="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-4"><div><dt className="text-content-muted">Estimates</dt><dd className="font-semibold">{sourceHistory.data.counts.estimates}</dd></div><div><dt className="text-content-muted">Invoices</dt><dd className="font-semibold">{sourceHistory.data.counts.invoices}</dd></div><div><dt className="text-content-muted">Payment assertions</dt><dd className="font-semibold">{sourceHistory.data.counts.payments}</dd></div><div><dt className="text-content-muted">Refund assertions</dt><dd className="font-semibold">{sourceHistory.data.counts.refunds}</dd></div></dl></div> : null}</div></details>}
+      {canReadEstimates && canReadInvoices && canReadPayments && <details className="rounded-xl border border-stroke p-4 lg:col-span-2"><summary className="cursor-pointer font-semibold">Audit &amp; evidence</summary><p className="mt-2 text-sm text-content-muted">Source provenance and reconciliation evidence are secondary details; normal customer work uses the unified records above.</p><div className="mt-4 space-y-3" aria-label="Customer financial source evidence">{sourceEvidence.length ? sourceEvidence.map((item) => <div key={`${item.source_system}:${item.source_record_identity ?? "unavailable"}`} className="rounded-lg border border-stroke p-3 text-sm"><div className="flex flex-wrap justify-between gap-2"><span className="font-medium">{item.source_system.replaceAll("_", " ").toUpperCase()}</span><Badge variant={item.classification === "HISTORICAL_SOURCE_EVIDENCE" ? "information" : item.classification === "CONFLICTING" ? "danger" : "warning"}>{evidenceLabel[item.classification]}</Badge></div><p className="mt-1 text-xs text-content-muted">{item.as_of ? `Source as of ${item.as_of}` : "Source as-of date unavailable"} · {item.acquired_at ? `acquired ${new Date(item.acquired_at).toLocaleDateString()}` : "acquisition time unavailable"} · {item.completeness}</p></div>) : <p className="text-sm text-content-muted">No classified source evidence is available.</p>}{visibleHistory ? <div className="rounded-lg border border-stroke p-3"><div className="flex flex-wrap items-center gap-2"><span className="font-medium">Source record counts</span><Badge variant="information">Read-only</Badge></div><dl className="mt-3 grid grid-cols-2 gap-3 text-sm md:grid-cols-4"><div><dt className="text-content-muted">Estimates</dt><dd className="font-semibold">{visibleHistory.counts.estimates}</dd></div><div><dt className="text-content-muted">Invoices</dt><dd className="font-semibold">{visibleHistory.counts.invoices}</dd></div><div><dt className="text-content-muted">Payment assertions</dt><dd className="font-semibold">{visibleHistory.counts.payments}</dd></div><div><dt className="text-content-muted">Refund assertions</dt><dd className="font-semibold">{visibleHistory.counts.refunds}</dd></div></dl></div> : null}</div></details>}
       </div>
     </Card>
   );

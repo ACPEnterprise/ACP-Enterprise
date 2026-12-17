@@ -1,13 +1,14 @@
 import { render as rtlRender, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as customerHooks from "../../hooks/useCustomers";
 import * as administrationHooks from "../../features/administration/hooks";
 import { CustomerMigrationControls } from "../../features/administration/CustomerMigrationControls";
+import { CustomerDetailRoute } from "../../routes/CustomerDetailRoute";
 import { CustomerManagement } from "./CustomerManagement";
 
 function render(ui: ReactElement) {
@@ -25,13 +26,18 @@ function render(ui: ReactElement) {
   );
 }
 
+vi.mock("./CustomerDetailView", () => ({
+  CustomerDetailView: ({ onBack }: {onBack: () => void}) => <button onClick={onBack}>Return to results</button>,
+}));
 vi.mock("../../hooks/useCustomers");
 vi.mock("../../features/administration/hooks");
 vi.mock("./CustomerImportPanel", () => ({
   CustomerImportPanel: () => null,
 }));
-vi.mock("./HistoricalCustomerSearch", () => ({
-  HistoricalCustomerSearch: () => null,
+const historySearch = vi.hoisted(() => vi.fn());
+vi.mock("../../hooks/useHcpSourceHistory", () => ({
+  useHcpHistoricalCustomerSearch: historySearch,
+  useHcpCustomerSourceHistoryBySource: () => ({}),
 }));
 const permissions = new Set<string>();
 vi.mock("../../auth", () => ({
@@ -62,6 +68,7 @@ const cleanMajorityAdmission = {
 describe("CustomerManagement", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    historySearch.mockReturnValue({});
     permissions.clear();
     permissions.add("COMPANY_CUSTOMER_MANAGE");
     permissions.add("COMPANY_ADMINISTER");
@@ -208,6 +215,90 @@ describe("CustomerManagement", () => {
     expect(screen.getByText("Richard Ratliff", { exact: true }).closest("a")).toHaveAttribute("href", "/customers/customer-migrated");
     expect(screen.getByRole("link", { name: /Richard Ratliff HVAC/ })).toHaveAttribute("href", "/customers/customer-native");
     expect(screen.queryByText(/Legacy|Historical HCP|Imported Customers/)).not.toBeInTheDocument();
+  });
+
+  it("restores submitted search, filters and page without putting a contact into route state", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    const user = userEvent.setup();
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({
+      isLoading: false,
+      data: {
+        items: [{ id: "customer-global", display_name: "Taylor Home", customer_type: "residential", status: "active", source: "unknown" }],
+        total_count: 60, page: 1, page_size: 20, total_pages: 3,
+      },
+    } as never);
+    function Location() {
+      const location = useLocation();
+      return <output data-testid="navigation">{JSON.stringify([location.pathname,location.search,location.state])}</output>;
+    }
+    render(<MemoryRouter initialEntries={["/customers"]}>
+      <Location />
+      <Routes>
+        <Route path="/customers" element={<CustomerManagement />} />
+        <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+      </Routes>
+    </MemoryRouter>);
+    await user.type(screen.getByLabelText("Search customers"), "7275551212");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await user.click(screen.getByText("More filters"));
+    await user.selectOptions(screen.getByLabelText("Customer status"), "active");
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    await user.click(screen.getByRole("link", { name: /Taylor Home/ }));
+    expect(screen.getByTestId("navigation")).not.toHaveTextContent("7275551212");
+    await user.click(screen.getByText("Return to results"));
+    expect(screen.getByLabelText("Search customers")).toHaveValue("7275551212");
+    expect(screen.getByTestId("navigation")).not.toHaveTextContent("7275551212");
+    expect(customerHooks.useCustomerSearch).toHaveBeenLastCalledWith(expect.objectContaining({ query: "7275551212", status: "active", page: 2 }));
+  });
+
+  it("returns to the linked history page and discards the search after a grant change", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    const user = userEvent.setup();
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    historySearch.mockImplementation((_query, offset) => ({
+      data: {
+        items: offset ? [{ source_customer_id: "source", native_customer_id: "native", display_name: "Linked customer" }] : [],
+        match_count: 21, limited: !offset,
+      },
+    }));
+    render(<MemoryRouter initialEntries={["/customers"]}>
+      <Routes>
+        <Route path="/customers" element={<CustomerManagement />} />
+        <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+      </Routes>
+    </MemoryRouter>);
+    await user.type(screen.getByLabelText("Search customers"), "Main Street{Enter}");
+    await user.click(screen.getByRole("button", { name: "More customers" }));
+    await user.click(screen.getByRole("link", { name: /Linked customer/ }));
+    await user.click(screen.getByText("Return to results"));
+    expect(historySearch).toHaveBeenLastCalledWith("Main Street", 20);
+    await user.click(screen.getByRole("link", { name: /Linked customer/ }));
+    permissions.delete("COMPANY_CUSTOMER_MANAGE");
+    await user.click(screen.getByText("Return to results"));
+    expect(historySearch).toHaveBeenLastCalledWith("", 0);
+    expect(screen.getByLabelText("Search customers")).toHaveValue("");
+  });
+
+  it("isolates malformed historical rows and retries without resetting the native search", async () => {
+    const user = userEvent.setup();
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    let malformed = true;
+    historySearch.mockImplementation((query) => query && malformed
+      ? { data: { items: [null] } }
+      : { data: { items: [], match_count: 0, limited: false } });
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.type(screen.getByLabelText("Search customers"), "Pine{Enter}");
+      expect(screen.getByText("Imported history could not be displayed")).toBeVisible();
+      expect(screen.getByRole("button", { name: "New Customer" })).toBeEnabled();
+      malformed = false;
+      await user.click(screen.getByRole("button", { name: "Retry imported history" }));
+      expect(screen.getByText("No additional customers match.")).toBeVisible();
+      expect(screen.getByLabelText("Search customers")).toHaveValue("Pine");
+    } finally {
+      errors.mockRestore();
+    }
   });
 
   it("accepts global-search results without requiring a legacy mode", () => {

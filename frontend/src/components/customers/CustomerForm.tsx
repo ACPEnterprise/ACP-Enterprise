@@ -53,6 +53,7 @@ function nullable(value: string | null): string | null {
 }
 
 interface CustomerFormProps {
+  rosterKey?: string;
   customer?: CustomerDetail;
   duplicateWarnings?: DuplicateMatch[];
   isSaving: boolean;
@@ -65,6 +66,7 @@ interface CustomerFormProps {
 }
 
 export function CustomerForm({
+  rosterKey,
   customer,
   duplicateWarnings = [],
   isSaving,
@@ -269,7 +271,7 @@ export function CustomerForm({
           <ul className="mt-3 space-y-2 text-sm text-amber-100">
             {duplicateWarnings.map((match) => (
               <li key={match.id}>
-                <Link className="underline" to={customerDetailPath(match.id)}>{match.display_name || match.business_name || `${match.first_name ?? ""} ${match.last_name ?? ""}`.trim()}</Link> · {match.customer_number} ({match.reasons.join(", ").replaceAll("_", " ")})
+                <Link state={rosterKey ? { rosterKey } : undefined} className="underline" to={customerDetailPath(match.id)}>{match.display_name || match.business_name || `${match.first_name ?? ""} ${match.last_name ?? ""}`.trim()}</Link> · {match.customer_number} ({match.reasons.join(", ").replaceAll("_", " ")})
               </li>
             ))}
           </ul>

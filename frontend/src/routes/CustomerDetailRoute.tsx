@@ -1,4 +1,4 @@
-import { Navigate, useNavigate, useParams, useSearchParams } from "react-router";
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { CustomerDetailView } from "../components/customers/CustomerDetailView";
 import { useHasPermission } from "../auth";
@@ -8,6 +8,7 @@ import { schedulingReturnPath } from "../routing/paths";
 export function CustomerDetailRoute() {
   const { customerId } = useParams();
   const navigate = useNavigate();
+  const rosterKey = useLocation().state?.rosterKey;
   const [searchParams] = useSearchParams();
   const returnTo = schedulingReturnPath(searchParams.get("returnTo"));
   const canRead = useHasPermission("COMPANY_CUSTOMER_READ");
@@ -41,7 +42,9 @@ export function CustomerDetailRoute() {
       ) : null}
       <CustomerDetailView
         customerId={customerId}
-        onBack={() => navigate(searchParams.has("returnTo") ? returnTo : "/customers")}
+        onBack={() => searchParams.has("returnTo")
+          ? navigate(returnTo)
+          : navigate("/customers", { state: typeof rosterKey === "string" ? { rosterKey } : null })}
       />
     </div>
   );

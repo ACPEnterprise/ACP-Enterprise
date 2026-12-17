@@ -50,8 +50,8 @@ function completeness(
 }
 
 export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
-  const references = props.sourceHistory?.jobs.flatMap(job => job.attachments ?? []) ?? [];
-  const available = references.filter(hasRecoveredMedia).length;
+  const references = props.sourceHistory?.jobs.flatMap(job => job?.attachments ?? []) ?? [];
+  const available = references.filter(file => file && hasRecoveredMedia(file)).length;
   const allJobs = [...props.currentJobs, ...props.historicalJobs];
   const history = buildCustomerHistoryItems(props);
   const latestJob = [...allJobs].sort((left, right) => right.updated_at.localeCompare(left.updated_at))[0];

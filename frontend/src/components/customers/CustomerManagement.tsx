@@ -1,6 +1,7 @@
-import { useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, Plus, Search, Star } from "lucide-react";
-import { Link, useNavigate, useSearchParams } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { getOperatorApiError } from "../../api/errors";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
@@ -18,34 +19,50 @@ import { HistoricalCustomerSearch } from "./HistoricalCustomerSearch";
 
 const PAGE_SIZE = 20;
 
+type Roster = {
+  search: string;
+  status: string;
+  customerType: string;
+  recordState: "current" | "archived" | "all";
+  page: number;
+  historyOffset: number;
+};
+
 export function CustomerManagement() {
   const scope = useCustomerScope();
-  return <CustomerDirectory key={scope} />;
+  const location = useLocation();
+  return <CustomerDirectory key={JSON.stringify([scope, location.key])} scope={scope} />;
 }
 
-function CustomerDirectory() {
+function CustomerDirectory({ scope }: { scope: string }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryFromUrl = searchParams.get("query") ?? "";
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
-  const [searchInput, setSearchInput] = useState(queryFromUrl);
-  const [search, setSearch] = useState(queryFromUrl);
-  const [status, setStatus] = useState("");
-  const [customerType, setCustomerType] = useState("");
-  const [recordState, setRecordState] = useState<"current" | "archived" | "all">("current");
-  const [page, setPage] = useState(1);
+  const client = useQueryClient();
+  const location = useLocation();
+  // Only an opaque navigation key crosses routes. Keep search terms in the
+  // in-memory query cache, isolated by user, organization, branch and grants.
+  const [saved] = useState(() => {
+    const read = (key: string) => client.getQueryData<Roster>(["customer-roster", scope, key]);
+    const previous = location.state?.rosterKey;
+    return read(location.key) ?? (!searchParams.has("query") && typeof previous === "string" ? read(previous) : undefined);
+  });
+  const [searchInput, setSearchInput] = useState(saved?.search ?? queryFromUrl);
+  const [search, setSearch] = useState(saved?.search ?? queryFromUrl);
+  const [status, setStatus] = useState(saved?.status ?? "");
+  const [customerType, setCustomerType] = useState(saved?.customerType ?? "");
+  const [recordState, setRecordState] = useState<Roster["recordState"]>(saved?.recordState ?? "current");
+  const [page, setPage] = useState(saved?.page ?? 1);
+  const [historyOffset, setHistoryOffset] = useState(saved?.historyOffset ?? 0);
+  useEffect(() => {
+    client.setQueryData<Roster>(["customer-roster", scope, location.key], {
+      search, status, customerType, recordState, page, historyOffset,
+    });
+  }, [client, scope, location.key, search, status, customerType, recordState, page, historyOffset]);
   const [isCreating, setIsCreating] = useState(false);
   const [duplicateWarnings, setDuplicateWarnings] = useState<DuplicateMatch[]>([]);
 
-  // Global search can navigate to this already-mounted route. Keep its query
-  // authoritative while preserving the existing submit-to-search behavior.
-  const [syncedQuery, setSyncedQuery] = useState(queryFromUrl);
-  if (queryFromUrl !== syncedQuery) {
-    setSyncedQuery(queryFromUrl);
-    setSearchInput(queryFromUrl);
-    setSearch(queryFromUrl);
-    setPage(1);
-  }
   const customers = useCustomerSearch({
     query: search || undefined,
     status: status ? status as "prospect" | "active" | "inactive" : undefined,
@@ -72,7 +89,7 @@ function CustomerDirectory() {
         mutations.create.mutate({ ...input, reviewed_duplicate_ids: matches.map((row) => row.id) }, {
           onSuccess: (result) => {
             setIsCreating(false);
-            navigate(customerDetailPath(result.customer.id));
+            navigate(customerDetailPath(result.customer.id), { state: { rosterKey: location.key } });
           },
         });
       },
@@ -82,9 +99,11 @@ function CustomerDirectory() {
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
     setPage(1);
+    setHistoryOffset(0);
     setSearch(searchInput.trim());
   };
   const clearFilters = () => {
+    setHistoryOffset(0);
     setSearchInput(""); setSearch(""); setStatus(""); setCustomerType(""); setRecordState("current"); setPage(1);
   };
 
@@ -94,7 +113,7 @@ function CustomerDirectory() {
       {canManage && <Button disabled={isCreating} type="button" onClick={() => { setDuplicateWarnings([]); setIsCreating(true); }} leadingIcon={<Plus size={18} />}>New Customer</Button>}
     </section>
 
-    {canManage && isCreating && <Card className="p-ui-4 sm:p-ui-6"><h3 className="text-xl font-semibold">Create customer</h3><p className="mt-1 text-sm text-content-muted">Create the Customer record first, then add Service Locations and Contacts.</p><div className="mt-6"><CustomerForm duplicateWarnings={duplicateWarnings} isSaving={mutations.create.isPending} isCheckingDuplicates={mutations.duplicateCheck.isPending} error={mutations.create.error ?? mutations.duplicateCheck.error} onCancel={() => setIsCreating(false)} onIdentityChange={() => setDuplicateWarnings([])}
+    {canManage && isCreating && <Card className="p-ui-4 sm:p-ui-6"><h3 className="text-xl font-semibold">Create customer</h3><p className="mt-1 text-sm text-content-muted">Create the Customer record first, then add Service Locations and Contacts.</p><div className="mt-6"><CustomerForm rosterKey={location.key} duplicateWarnings={duplicateWarnings} isSaving={mutations.create.isPending} isCheckingDuplicates={mutations.duplicateCheck.isPending} error={mutations.create.error ?? mutations.duplicateCheck.error} onCancel={() => setIsCreating(false)} onIdentityChange={() => setDuplicateWarnings([])}
       onCheckDuplicates={(input) => checkIntake(input, false)}
       onSubmit={(input) => checkIntake(input, true)} /></div></Card>}
 
@@ -123,13 +142,13 @@ function CustomerDirectory() {
       {customers.data && customers.data.items.length === 0 && customers.data.total_count > 0 && <EmptyState title="This roster page is no longer available." description="The authoritative result set changed. Return to the first page and refresh the current roster." primaryAction={<Button type="button" variant="outline" onClick={() => setPage(1)}>Return to first page</Button>} />}
       {customers.data && customers.data.items.length === 0 && customers.data.total_count === 0 && <EmptyState title={search || status || customerType || recordState !== "current" ? "No Customers match these filters." : "No Customer records are available."} description={search || status || customerType || recordState !== "current" ? "Change the search or filters." : "Customer history may still be importing or reconciling."} />}
       {customers.data && customers.data.items.length > 0 && <div className="divide-y divide-stroke"><div className="hidden grid-cols-[minmax(14rem,1.5fr)_minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(12rem,1.2fr)_auto] gap-3 bg-surface-subtle px-ui-4 py-ui-2 text-overline uppercase tracking-wide text-content-muted sm:grid"><span>Customer</span><span>Primary location</span><span>Phone</span><span>Email</span><span>Status</span></div>{customers.data.items.map((customer) => customer.archived_at
-        ? <ArchivedCustomerRow key={customer.id} customer={customer} />
-        : <Link key={customer.id} to={customerDetailPath(customer.id)} className="grid min-h-11 w-full min-w-0 gap-2 p-ui-3 text-left transition hover:bg-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus sm:grid-cols-[minmax(14rem,1.5fr)_minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(12rem,1.2fr)_auto] sm:items-center sm:gap-3">
+        ? <ArchivedCustomerRow rosterKey={location.key} key={customer.id} customer={customer} />
+        : <Link key={customer.id} state={{ rosterKey: location.key }} to={customerDetailPath(customer.id)} className="grid min-h-11 w-full min-w-0 gap-2 p-ui-3 text-left transition hover:bg-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus sm:grid-cols-[minmax(14rem,1.5fr)_minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(12rem,1.2fr)_auto] sm:items-center sm:gap-3">
       <div className="min-w-0"><div className="flex min-w-0 items-center gap-2"><p className="truncate font-semibold text-content">{customer.display_name || customer.business_name || `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim() || "Name unavailable"}</p>{customer.is_vip && <Star size={15} className="shrink-0 fill-amber-400 text-amber-400" />}</div><p className="mt-1 truncate text-xs text-content-muted">{customer.customer_number || "Number unavailable"} · {customer.customer_type}</p></div>
         <p className="truncate text-sm text-content-secondary">{customer.primary_location ? `${customer.primary_location.address_line_1}, ${customer.primary_location.city}, ${customer.primary_location.state} ${customer.primary_location.postal_code}` : "Location unavailable"}</p><p className="truncate text-sm text-content-secondary">{customer.primary_phone || "No phone"}</p><p className="truncate text-sm text-content-muted">{customer.email ?? "No email"}</p><span className={`w-fit rounded-full px-2.5 py-1 text-xs ${customer.archived_at || customer.status === "inactive" ? "bg-status-warning/15 text-status-warning" : "bg-status-success/15 text-status-success"}`}>{customer.archived_at ? "archived" : customer.status.replaceAll("_", " ")}</span>
       </Link>)}</div>}
       {customers.data && customers.data.total_count > 0 && <div className="flex flex-col gap-3 border-t border-stroke p-ui-4 text-sm text-content-muted sm:flex-row sm:items-center sm:justify-between"><span>Showing {(customers.data.page - 1) * customers.data.page_size + 1}–{Math.min(customers.data.page * customers.data.page_size, customers.data.total_count)} of {customers.data.total_count} Customers · page {customers.data.page} of {customers.data.total_pages}</span><div className="flex gap-2"><Button type="button" variant="outline" disabled={page === 1} onClick={() => setPage((value) => Math.max(1, value - 1))} leadingIcon={<ChevronLeft size={16} />}>Previous</Button><Button type="button" variant="outline" disabled={page >= customers.data.total_pages} onClick={() => setPage((value) => value + 1)} trailingIcon={<ChevronRight size={16} />}>Next</Button></div></div>}
-      <HistoricalCustomerSearch query={search} nativeItems={customers.data?.items ?? []} />
+      <HistoricalCustomerSearch rosterKey={location.key} pagination={{ offset: historyOffset, onChange: setHistoryOffset }} query={search} nativeItems={customers.data?.items ?? []} />
     </Card>
   </div>;
 }

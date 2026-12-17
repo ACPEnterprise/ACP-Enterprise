@@ -38,6 +38,20 @@ describe("CustomerOperationsPanel office workflow", () => {
     );
   });
 
+  it.each([true, false])("keeps native work usable with failed or incomplete history (failed=%s)", (failed) => {
+    const refetch = vi.fn();
+    vi.mocked(sourceHistoryHooks.useHcpCustomerSourceHistory).mockReturnValue({
+      data: { counts: { estimates: 859 }, historical_contact: { display_name: "Unverified contact" } },
+      isError: failed, isLoading: false, refetch,
+    } as never);
+    render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
+    expect(screen.queryByText("Source record counts")).toBeNull();
+    expect(screen.queryByText("Unverified contact")).toBeNull();
+    expect(screen.getByRole("link", { name: "Create Job" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Retry customer history" }));
+    expect(refetch).toHaveBeenCalledOnce();
+  });
+
   it("keeps source provenance secondary without promoting it into customer workflow", () => {
     vi.mocked(sourceHistoryHooks.useHcpCustomerSourceHistory).mockReturnValue(query({
       contract: "hcp-customer-source-history/v3",

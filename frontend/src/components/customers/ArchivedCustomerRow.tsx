@@ -30,7 +30,7 @@ function ArchivedActivity({ id }: { id: string }) {
   );
 }
 
-export function ArchivedCustomerRow({ customer }: { customer: CustomerSummary }) {
+export function ArchivedCustomerRow({ customer, rosterKey }: { customer: CustomerSummary; rosterKey: string }) {
   const navigate = useNavigate();
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
   const [open, setOpen] = useState(false);
@@ -54,7 +54,7 @@ export function ArchivedCustomerRow({ customer }: { customer: CustomerSummary })
         pending={restore.isPending}
         onCancel={() => setConfirm(false)}
         onConfirm={() => restore.mutate(undefined, {
-          onSuccess: () => navigate(customerDetailPath(customer.id)),
+          onSuccess: () => navigate(customerDetailPath(customer.id), { state: { rosterKey } }),
           onError: () => setConfirm(false),
         })}
       ><p>{name} · {customer.customer_number}</p></ConfirmationDialog>}
