@@ -70,15 +70,19 @@ function SavedResults({ archivedOnly, items, location, rosterKey, refresh, term 
 }) {
   const [selected, select] = useState<string>();
   return <ul>{items.map(row => {
-    const linkedSites = locationLinks(row);
+    const linkedSites = location ? locationLinks(row) : [];
+    const selectedSite = linkedSites.length === 1 ? linkedSites[0] : undefined;
     return <li className="border-t border-stroke py-3" key={row.id}>
     <Link className="break-all font-medium text-action-primary underline" state={{ rosterKey }}
-      to={customerFilePath(row.customer_id, row.id, archivedOnly)}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
+      to={customerFilePath(row.customer_id, row.id, archivedOnly, selectedSite)}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
     {row.matching_job_id && <p><Link className="text-sm text-action-primary underline" state={{ rosterKey }}
-      to={customerFileJobPath(row.matching_job_id, row.customer_id, row.id, archivedOnly)}>Open linked job {term.toUpperCase()}</Link></p>}
+      to={customerFileJobPath(row.matching_job_id, row.customer_id, row.id, archivedOnly, selectedSite)}>Open linked job {term.toUpperCase()}</Link></p>}
     {row.caption && <p className="break-words text-sm">{row.caption}</p>}
     {location && row.matching_locations?.map((label, index) => (
       <p key={index} className="break-words text-sm">Linked location · {label}
+        {linkedSites.length > 1 && <Link state={{ rosterKey }} className="ml-2 text-action-primary underline"
+          to={customerFilePath(row.customer_id, row.id, archivedOnly, linkedSites[index])}
+          aria-label={`Open ${row.filename} at ${label}`}>Open file here</Link>}
         {linkedSites[index] && <Link state={{ rosterKey }} className="ml-2 text-action-primary underline"
           to={customerLocationFilesPath(row.customer_id, linkedSites[index], archivedOnly)}
           aria-label={`View ${archivedOnly ? "archived " : ""}files at ${label}`}>View location files</Link>}
@@ -214,7 +218,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
           || typeof row.matching_job_id !== "string" || !/^[a-zA-Z0-9_-]+$/.test(row.matching_job_id)))
         || !/^[a-zA-Z0-9_-]+$/.test(row.id) || !/^[a-zA-Z0-9_-]+$/.test(row.customer_id)
         || (row.caption !== undefined && typeof row.caption !== "string")
-        || (location && row.has_location !== true)
+        || (location && (row.has_location !== true || !locationLinks(row).length))
         || (withoutLocation && row.has_location !== false)
         || (category === "documents" && row.media_type !== "application/pdf")
         || (category === "photos" && !["image/png", "image/jpeg", "image/webp"].includes(row.media_type ?? ""))

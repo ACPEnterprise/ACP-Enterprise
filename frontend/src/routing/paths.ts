@@ -8,10 +8,16 @@ export const customerLocationFilesPath = (customerId: string, locationId: string
     + encodeURIComponent(locationId);
 export const customerFileHash = (fileId: string, archived = false) =>
   (archived ? "#archived-file-" : "#file-") + encodeURIComponent(fileId);
-export const customerFilePath = (customerId: string, fileId: string, archived = false) =>
-  customerDetailPath(encodeURIComponent(customerId)) + customerFileHash(fileId, archived);
-export const customerFileJobPath = (jobId: string, customerId: string, fileId: string, archived = false) =>
-  jobDetailPath(encodeURIComponent(jobId)) + "?returnTo=" + encodeURIComponent(customerFilePath(customerId, fileId, archived));
+export function locationFilesTarget(hash: string) {
+  const match = hash.match(/^#(archived-)?location-files-([a-zA-Z0-9_-]+)(?:\/file-([a-zA-Z0-9_-]+))?$/);
+  if (!match || match[2] === "without-location") return null;
+  return { archived: !!match[1], siteId: match[2], fileId: match[3] };
+}
+export const customerFilePath = (customerId: string, fileId: string, archived = false, siteId?: string) =>
+  siteId ? customerLocationFilesPath(customerId, siteId, archived) + "/file-" + encodeURIComponent(fileId)
+    : customerDetailPath(encodeURIComponent(customerId)) + customerFileHash(fileId, archived);
+export const customerFileJobPath = (jobId: string, customerId: string, fileId: string, archived = false, siteId?: string) =>
+  jobDetailPath(encodeURIComponent(jobId)) + "?returnTo=" + encodeURIComponent(customerFilePath(customerId, fileId, archived, siteId));
 export const customerContactPath = (customerId: string, contactId: string) =>
   `${customerDetailPath(customerId)}#contact-${contactId}`;
 export const customerLocationPath = (customerId: string, locationId: string) =>
@@ -46,6 +52,9 @@ export function customerReturnPath(value: string | null, customerId?: string, si
     if (url.origin !== "https://acp.invalid" || !/^\/customers\/[a-zA-Z0-9_-]+$/.test(url.pathname)) return null;
     if (customerId && url.pathname !== customerDetailPath(customerId)) return null;
     if (!url.hash) return url.pathname;
+    // A document can be linked to several properties independently of the job's site.
+    // The customer file endpoint checks both IDs together before displaying it.
+    if (customerId && locationFilesTarget(url.hash)?.fileId) return url.pathname + url.hash;
     if (customerId && /^#(?:archived-)?file-[a-zA-Z0-9_-]+$/.test(url.hash)) return url.pathname + url.hash;
     if (!/^#service-location-[a-zA-Z0-9_-]+$/.test(url.hash)) return null;
     if (siteId !== undefined && (!siteId || url.hash !== `#service-location-${siteId}`)) return url.pathname;

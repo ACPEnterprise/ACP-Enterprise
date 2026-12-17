@@ -172,6 +172,11 @@ describe("JobDetailRoute", () => {
   });
   it.each([
     ["customer-1#service-location-location-1", "/customers/customer-1#service-location-location-1"],
+    ["customer-1#location-files-location-1/file-doc", "/customers/customer-1#location-files-location-1/file-doc"],
+    ["customer-1#archived-location-files-location-1/file-doc", "/customers/customer-1#archived-location-files-location-1/file-doc"],
+    ["customer-2#location-files-location-1/file-doc", "/jobs"],
+    ["customer-1#location-files-location-1/file-doc/extra", "/jobs"],
+    ["customer-1#location-files-without-location/file-doc", "/jobs"],
     ["customer-1#file-doc", "/customers/customer-1#file-doc"],
     ["customer-2#file-doc", "/jobs"],
     ["customer-1#archived-file-doc", "/customers/customer-1#archived-file-doc"],

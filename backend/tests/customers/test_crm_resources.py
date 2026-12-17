@@ -792,6 +792,12 @@ async def test_branch_file_location_search(fixture):
         (item,) = (await search("depot", customer_query="Sample"))["items"]
         assert item["id"] == newest and len(item["matching_locations"]) == 1
         assert item["matching_location_ids"] == [second]
+        for record, location, visible in [(first, primary, True), (first, second, False), (newest, second, True)]:
+            selection = await client.get(f.url, params={**f.params, "file_id": record, "location_id": location})
+            assert selection.status_code == 200 and selection.json()["location_id"] == location
+            assert selection.json()["location_active"] is (location == primary)
+            assert [row["id"] for row in selection.json()["items"]] == ([record] if visible else [])
+            assert not selection.json()["has_more"]
         assert (await search(second))["items"] == [item]
         assert not (await search(unrelated))["items"]
         assert "sha256" not in item and "content" not in item
@@ -959,6 +965,9 @@ async def test_archive_file(fixture):
         assert not (await client.get(directory, params={**params, "without_location": True})).json()["items"]
         assert (await client.get(directory, params={**params, "branch_id": str(uuid4())})).status_code == 403
         assert (await client.get(f.url, params={**params, "filename": "permit"})).json()["items"] == [saved.json()]
+        scoped = {**params, "file_id": original["id"], "location_id": site}
+        assert (await client.get(f.url, params=scoped)).json()["items"] == [saved.json()]
+        assert (await client.get(f.url, params={**scoped, "location_id": other_site})).json()["items"] == []
         assert (await client.put(path + "/caption", params=f.params, json=caption)).status_code == 404
         assert (await client.delete(path + "/locations/" + site, params=f.params)).status_code == 404
         duplicate = await client.post(
@@ -973,6 +982,9 @@ async def test_archive_file(fixture):
         f.permissions.add(CustomerPermission.MANAGE)
         assert (await change(False, 0)).status_code == 409
         restored = await change(False, 2)
+        assert (await client.get(f.url, params=scoped)).json()["items"] == []
+        active = {**scoped, "archived_only": False}
+        assert (await client.get(f.url, params=active)).json()["items"] == [restored.json()]
         assert restored.json() == {**original, "archive_version": 3, "caption": "Pool permit", "caption_version": 1}
         assert (await change(True, 1)).status_code == 409
         assert (await client.get(path, params=f.params)).content == PDF

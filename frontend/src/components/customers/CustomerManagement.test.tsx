@@ -29,7 +29,7 @@ function render(ui: ReactElement) {
 }
 
 vi.mock("./CustomerDetailView", () => ({
-  CustomerDetailView: ({ onBack, locationId, contactId, fileId, archivedFile, noteId }: {archivedFile?: boolean; noteId?: string; fileId?: string; onBack: () => void; locationId?: string; contactId?: string}) => <button data-note={noteId} data-archived={archivedFile} data-file={fileId} data-contact={contactId} data-site={locationId} onClick={onBack}>Return to results</button>,
+  CustomerDetailView: ({ onBack, locationId, contactId, fileId, filesLocationId, archivedFile, noteId }: {filesLocationId?: string; archivedFile?: boolean; noteId?: string; fileId?: string; onBack: () => void; locationId?: string; contactId?: string}) => <button data-file-site={filesLocationId} data-note={noteId} data-archived={archivedFile} data-file={fileId} data-contact={contactId} data-site={locationId} onClick={onBack}>Return to results</button>,
 }));
 vi.mock("../../hooks/useCustomers");
 vi.mock("../../features/administration/hooks");
@@ -512,6 +512,10 @@ describe("CustomerManagement", () => {
         .toHaveAttribute("href", "/customers/cust#location-files-pump");
       expect(screen.getByRole("link", { name: "View files at Depot, 19 Oak Road" }))
         .toHaveAttribute("href", "/customers/cust#location-files-depot");
+      const depotFile = screen.getByRole("link", { name: "Open plan.pdf at Depot, 19 Oak Road" });
+      expect(depotFile).toHaveAttribute("href", "/customers/cust#location-files-depot/file-plan");
+      expect(screen.getByRole("link", { name: "Open plan.pdf at Pump, 14 Oak Road" }))
+        .toHaveAttribute("href", "/customers/cust#location-files-pump/file-plan");
       expect(await screen.findByText("Job address · 22 Oak Road")).toBeVisible();
       await user.click(screen.getByText("Verify imported file"));
       expect(await screen.findByText("Imported file could not be verified")).toBeVisible();
@@ -519,7 +523,9 @@ describe("CustomerManagement", () => {
       expect(get.mock.calls.every(([url, config]) => url.endsWith("/files/search")
         && (config?.params as { customer_query: string }).customer_query === "Ada"
         && (config?.params as { location: string }).location === "Oak")).toBe(true);
-      await user.click(screen.getByRole("link", { name: /plan.pdf.*Ada/ }));
+      await user.click(depotFile);
+      expect(screen.getByText("Return to results")).toHaveAttribute("data-file-site", "depot");
+      expect(screen.getByText("Return to results")).toHaveAttribute("data-file", "plan");
       await user.click(screen.getByText("Return to results"));
       expect(screen.getByLabelText("File customer")).toHaveValue("Ada");
       expect(screen.getByLabelText("File service location")).toHaveValue("Oak");
@@ -687,15 +693,27 @@ describe("CustomerManagement", () => {
     } finally { get.mockRestore(); vi.unstubAllGlobals(); }
   });
 
-  it("finds archived files without previewing them and returns to the same archive search", async () => {
+  it.each(["without-location/file-plan", "pump/file-plan/extra"])("rejects malformed file scopes (%s)", async target => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    render(<MemoryRouter initialEntries={["/customers/customer#location-files-" + target]}><Routes>
+      <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+    </Routes></MemoryRouter>);
+    expect(screen.getByText("Invalid location file link")).toBeVisible();
+    expect(screen.queryByText("Return to results")).toBeNull();
+    await userEvent.setup().click(screen.getByText("Open customer"));
+    expect(screen.getByText("Return to results")).not.toHaveAttribute("data-file");
+  });
+
+  it.each([false, true])("opens archived files and returns to the archive search (site filter %s)", async scoped => {
     permissions.add("COMPANY_CUSTOMER_READ");
     permissions.add("COMPANY_JOB_READ");
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
     const user = userEvent.setup();
-    const row = { id: "record", matching_job_id: "job-2", branch_id: "branch", customer_id: "customer", customer_number: "CUS-123456",
+    const row = { ...(scoped && { matching_location_ids: ["pump"], matching_locations: ["14 Oak"], has_location: true }),
+      id: "record", matching_job_id: "job-2", branch_id: "branch", customer_id: "customer", customer_number: "CUS-123456",
       display_name: "Sample", filename: "permit.pdf", caption: "Front yard", size_bytes: 200, created_at: "2026-01-01" };
     const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data: { items: [row], has_more: false } } as never)
-      .mockResolvedValue({ data: { items: [row], archived_only: true, has_more: false } } as never);
+      .mockResolvedValue({ data: { items: scoped ? [row, { ...row, id: "bad", filename: "wrong.pdf", matching_location_ids: [] }] : [row], archived_only: true, has_more: false } } as never);
     try {
       render(<MemoryRouter initialEntries={["/customers"]}><Routes>
         <Route path="/customers" element={<CustomerManagement />} />
@@ -704,17 +722,24 @@ describe("CustomerManagement", () => {
       await user.click(screen.getByText("Find a customer file"));
       await user.click(screen.getByLabelText("Unavailable imported files only"));
       await user.click(screen.getByLabelText("Archived saved files only"));
+      if (scoped) await user.type(screen.getByLabelText("File service location"), "Oak");
       await user.type(screen.getByLabelText("Branch file name"), "JOB-000321");
       await user.click(screen.getByText("Find files"));
       await user.click(await screen.findByText("Retry saved file search"));
       const link = await screen.findByRole("link", { name: /permit.pdf.*Sample/ });
-      expect(link).toHaveAttribute("href", "/customers/customer#archived-file-record");
+      const filePath = "/customers/customer#archived-" + (scoped ? "location-files-pump/" : "") + "file-record";
+      expect(link).toHaveAttribute("href", filePath);
+      if (scoped) {
+        expect(screen.getByText("Saved file search incomplete")).toBeVisible();
+        expect(screen.queryByText(/wrong.pdf/)).toBeNull();
+      }
       expect(screen.queryByText("Open saved file")).toBeNull();
       expect(screen.getByText("Open linked job JOB-000321"))
-        .toHaveAttribute("href", "/jobs/job-2?returnTo=%2Fcustomers%2Fcustomer%23archived-file-record");
+        .toHaveAttribute("href", "/jobs/job-2?returnTo=" + encodeURIComponent(filePath));
       await user.click(link);
       const back = screen.getByText("Return to results");
       expect(back).toHaveAttribute("data-file", "record");
+      if (scoped) expect(back).toHaveAttribute("data-file-site", "pump");
       expect(back).toHaveAttribute("data-archived", "true");
       await user.click(back);
       expect(screen.getByLabelText("Archived saved files only")).toBeChecked();

@@ -16,7 +16,7 @@ type Page = {
   page: number; job_number: string; items: Job[]; has_more: boolean;
 };
 type Props = {
-  file: FileIdentity; confirming: boolean; canManage: boolean; busy: boolean;
+  siteId?: string; file: FileIdentity; confirming: boolean; canManage: boolean; busy: boolean;
   change: (jobId: string, adding: boolean) => void;
 };
 
@@ -59,7 +59,7 @@ function JobList(props: Props) {
   </section>;
 }
 
-function JobPage({ file, page, setPage, number, retry, confirming, canManage, busy, change }: Props & {
+function JobPage({ file, siteId, page, setPage, number, retry, confirming, canManage, busy, change }: Props & {
   page: number; number: string; setPage: (page: number) => void; retry: () => void;
 }) {
   const state = useCustomerRosterState();
@@ -95,7 +95,7 @@ function JobPage({ file, page, setPage, number, retry, confirming, canManage, bu
       : page > 1 ? "No more job links." : "No linked jobs."}</p>}
     <ul>{result.items.map(job => <li key={job.id} className="flex flex-wrap items-center gap-3">
       <Link className="text-action-primary underline" state={state}
-        to={customerFileJobPath(job.id, file.customer_id, file.id, file.archived)}>{job.job_number}</Link>
+        to={customerFileJobPath(job.id, file.customer_id, file.id, file.archived, siteId)}>{job.job_number}</Link>
       {number && <span>{job.linked ? "Already linked" : "Not linked"}</span>}
       {!confirming && canManage && !file.archived && <Button type="button" variant="outline" disabled={busy}
         aria-label={`${job.linked ? "Unlink" : "Link"} ${file.filename} ${job.linked ? "from" : "to"} ${job.job_number}`}

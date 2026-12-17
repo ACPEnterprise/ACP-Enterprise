@@ -1266,3 +1266,57 @@ it("retains a removed location after a 404 until the operator changes the scope"
   expect(await screen.findByText("No files saved here yet.")).toBeVisible();
   expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ location_id: undefined });
 });
+
+it.each([false, true])("preserves both file and location through a linked job (archived %s)", async archived => {
+  const item = { ...(archived ? archivedFile : fileWithLinks), location_ids: ["west", "east"] };
+  const get = vi.mocked(apiClient.get)
+    .mockResolvedValueOnce({ data: { items: [item], has_more: false, location_id: "east", location_active: true } })
+    .mockResolvedValueOnce({ data: { ...fileJobPage, archived, archive_version: item.archive_version } })
+    .mockResolvedValueOnce(empty);
+  render(<MemoryRouter><CustomerFiles customerId="customer" canManage canReadJobs initialFile="photo"
+    initialSite="east" sites={[east, west]} requireKnownSite siteRouteKey="link" initialArchived={archived} /></MemoryRouter>);
+  fireEvent.click(await screen.findByText("View linked jobs"));
+  const back = "/customers/customer#" + (archived ? "archived-" : "") + "location-files-east/file-photo";
+  expect(await screen.findByRole("link", { name: "JOB-000001" }))
+    .toHaveAttribute("href", "/jobs/j1?returnTo=" + encodeURIComponent(back));
+  expect(get.mock.calls[0][1]?.params).toMatchObject({ file_id: "photo", location_id: "east" });
+  fireEvent.click(screen.getByText(archived ? "Show archived files at this location" : "Show files at this location"));
+  expect(await screen.findByText("No files match these filters.")).toBeVisible();
+  expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ file_id: undefined, location_id: "east" });
+});
+
+it("requires an explicit customer lookup when a selected file was moved away from the site", async () => {
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce({ data: { items: [{ ...fileWithLinks, location_ids: ["west"] }], has_more: false } });
+  render(<CustomerFiles customerId="customer" canManage initialFile="photo"
+    initialSite="east" sites={[east, west]} requireKnownSite siteRouteKey="link" />);
+  expect(await screen.findByText("The selected file is unavailable at this location.")).toBeVisible();
+  expect(get).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByText("Check this file across customer locations"));
+  expect(await screen.findByText("yard.jpg")).toBeVisible();
+  expect(get.mock.calls[1][1]?.params).toMatchObject({ file_id: "photo", location_id: undefined });
+});
+
+it("keeps the selected file through a site-specific restore and a confirmed move", async () => {
+  const restored = { ...activeFile, archive_version: 2 };
+  const moved = { ...restored, location_ids: ["west"] };
+  const get = vi.mocked(apiClient.get)
+    .mockResolvedValueOnce({ data: { items: [archivedFile], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [restored], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [moved], has_more: false } });
+  vi.mocked(apiClient.put).mockResolvedValueOnce({ data: restored }).mockResolvedValueOnce({ data: moved });
+  render(<CustomerFiles customerId="customer" canManage initialArchived initialFile="photo"
+    initialSite="east" sites={[east, west]} requireKnownSite siteRouteKey="link" />);
+  fireEvent.click(await screen.findByLabelText("Restore yard.jpg"));
+  fireEvent.click(screen.getByText("Confirm restore"));
+  fireEvent.click(await screen.findByText(/Linked locations.*Manage links/));
+  fireEvent.change(screen.getByLabelText(/Move yard.jpg from 12 Elm/), { target: { value: "west" } });
+  fireEvent.click(screen.getByRole("button", { name: /Move yard.jpg from 12 Elm.*to 90 Pine/ }));
+  expect(await screen.findByText(/File location · 90 Pine/)).toBeVisible();
+  expect(await screen.findByText("yard.jpg")).toBeVisible();
+  expect(get.mock.calls.map(([, config]) => config?.params)).toMatchObject([
+    { location_id: "east", file_id: "photo", archived_only: true },
+    { location_id: "east", file_id: "photo" },
+    { location_id: "west", file_id: "photo" },
+  ]);
+});

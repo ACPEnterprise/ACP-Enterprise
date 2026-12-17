@@ -653,6 +653,10 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
         loadFiles(page, filename, "Location change unconfirmed. Check the refreshed file list.");
         return;
       }
+      if (exactFile === file.id && site) {
+        if (from?.id === site) setLocationFilter(location.id);
+        else if (!add && location.id === site) setLocationFilter("");
+      }
       loadFiles(page, filename, from ? `Moved ${file.filename} from ${siteName(from)} to ${siteName(location)}.`
         : add ? "File linked to the location." : "Location link removed. The customer file is still saved.");
     }, { locationChange: true, onStop: () => loadFiles(page, filename, "Location change interrupted. Check the refreshed file list.") });
@@ -739,6 +743,11 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
       </details>}
       {exactFile ? <div className="mt-3">
         <p>{archived ? "Selected archived file" : "Selected customer file"} · {exactFile.slice(0, 8)}</p>
+        {selected && <p className="break-words">File location · {siteName(selected)}</p>}
+        {site && <Button type="button" variant="outline" disabled={busy || !!editor}
+          onClick={() => { setLocationFilter(""); loadFiles(1, ""); }}>
+          Check this file across customer locations
+        </Button>}
         {canManage && result?.items.length === 0 && <Button type="button" variant="outline" disabled={busy}
           onClick={() => { setArchived(!archived); loadFiles(1, ""); }}>
           {archived ? "Check active files for this file" : "Check archived files for this file"}
@@ -746,7 +755,8 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
         <Button type="button" disabled={busy} variant="outline" onClick={() => {
           setExactFile(undefined);
           loadFiles(1, "");
-        }}>{archived ? "Show all archived files" : "Show all customer files"}</Button>
+        }}>{site ? (archived ? "Show archived files at this location" : "Show files at this location")
+          : archived ? "Show all archived files" : "Show all customer files"}</Button>
       </div> : <>
       {jobId && <div className="mt-3 space-y-1 text-sm">
         <label>Job file view
@@ -922,7 +932,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
         : withheldOnly && listing ?
         <p role="alert">Could not load customer files on this page. {listing.withheld} withheld. Refresh files to try again.</p> : failed ? <p role="alert">Could not load customer files. Refresh files to try again.</p> : !result ? <p>Loading files…</p> :
         <>
-          {!result.items.length && <p className="mt-3">{exactFile ? "The selected file is unavailable for this customer." : page > 1 ? "No more files." : category || locationFilter ? "No files match these filters." : filename ? "No files match this name." : jobOnly ? "No matching files linked to this job." : archived ? "No archived files." : "No files saved here yet."}</p>}
+          {!result.items.length && <p className="mt-3">{exactFile ? (site ? "The selected file is unavailable at this location." : "The selected file is unavailable for this customer.") : page > 1 ? "No more files." : category || locationFilter ? "No files match these filters." : filename ? "No files match this name." : jobOnly ? "No matching files linked to this job." : archived ? "No archived files." : "No files saved here yet."}</p>}
           {!!result.withheld && <p role="alert">Some file details could not be verified. {result.withheld} withheld. Refresh files to try again.</p>}
           {result.items.map(file => <div key={file.id} className="mt-3 border-t border-stroke pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -946,7 +956,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
               {file.caption ? "Edit caption" : "Add caption"}
             </Button>}
             {canReadJobs && file.archived === archived && Number.isSafeInteger(file.archive_version) &&
-              <FileJobLinks file={file} confirming={confirmFile === file.id} canManage={canManage} busy={busy || !!editor}
+              <FileJobLinks siteId={site || undefined} file={file} confirming={confirmFile === file.id} canManage={canManage} busy={busy || !!editor}
                 change={(target, adding) => changeJobLink(file, target, adding)} />}
             {archived && uploads.some(item => item.archivedId === file.id && item.retry && item.archivedDigest === file.sha256) &&
               <p className="text-sm">Restoring keeps existing links. Retry the upload after restoring to confirm the requested job or location.</p>}
