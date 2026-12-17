@@ -411,7 +411,14 @@ class SalesDemoService:
             timezone="America/New_York",
             is_primary=True,
         )
-        session.add_all([environment, company, branch])
+        # Flush in dependency order.  ``DemoEnvironment.active_company_id``
+        # intentionally binds the row at insert time for RLS, so relying on
+        # SQLAlchemy's unit-of-work ordering here would race the FK.
+        session.add(company)
+        await session.flush()
+        session.add(branch)
+        await session.flush()
+        session.add(environment)
         await session.flush()
         await self._seed_access(session, context, company.id, branch.id, environment, 1)
         counts = await self._seed_business(
