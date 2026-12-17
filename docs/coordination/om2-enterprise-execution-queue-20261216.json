@@ -686,10 +686,15 @@
       },
       "frontend_successor_procedure": {
         "state": "PERMITTED_WITHIN_EXISTING_EXCLUSIVE_RESERVATION_AFTER_SERIAL_HANDOFF",
+        "authorized_successor": "31f093d9ec6c5deb0b04d977348fdb467b7736b0",
+        "admission_timing": "only after the current close campaign and immutable original receipt are sealed and the original API, UI and browser worker are stopped",
+        "receipt_classification": "scoped successor readback attestation; does not replace or rewrite the original candidate qualification",
         "requirements": [
           "stop the original API, UI and browser worker before starting the successor",
           "record original and successor SHAs and prove the successor contains only authorized corrections",
           "reuse the same synthetic database and immutable V1/V2 ledger and close-report controls without mutation",
+          "issue an exact serving-SHA application receipt for 31f093d9ec6c5deb0b04d977348fdb467b7736b0 before browser credit",
+          "perform full API readback of the unchanged synthetic fixture and bind its scope and evidence digests to the successor attestation",
           "use the same loopback ports, one browser worker and existing tenant and scope boundaries",
           "rerun affected workflows plus regression, logout and restart-persistence checks",
           "seal separate exact-SHA receipts and perform one final cleanup for the reservation"
