@@ -415,3 +415,21 @@ it("rechecks customer access after a site disappears and never silently retries 
   expect(post).toHaveBeenCalledTimes(1);
   expect(screen.getByText("Add photo or document")).toBeEnabled();
 });
+
+it("opens a directory file independently of its page and rejects a different result", async () => {
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce(page)
+    .mockResolvedValueOnce(page).mockResolvedValueOnce(empty).mockResolvedValueOnce(page);
+  const view = (id: string) => <CustomerFiles customerId="customer" canManage initialFile={id} />;
+  const mounted = render(view("photo"));
+  expect(await screen.findByText("yard.jpg")).toBeVisible();
+  expect(get.mock.calls[0][1]).toMatchObject({ params: { file_id: "photo", page: 1 } });
+  expect(screen.queryByText("Add photo or document")).toBeNull();
+  mounted.rerender(view("other"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
+  expect(screen.queryByText("yard.jpg")).toBeNull();
+  fireEvent.click(screen.getByText("Refresh files"));
+  expect(await screen.findByText("The selected file is unavailable for this customer.")).toBeVisible();
+  fireEvent.click(screen.getByText("Show all customer files"));
+  expect(await screen.findByText("yard.jpg")).toBeVisible();
+  expect(screen.getByText("Add photo or document")).toBeEnabled();
+});

@@ -23,7 +23,7 @@ from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import CustomerPermission
 from app.platform.permissions.dependencies import require_permission
 
-router = APIRouter(prefix="/{customer_id}/files")
+router = APIRouter()
 Database = Annotated[AsyncSession, Depends(get_database_session)]
 Reader = Annotated[
     AuthorizationContext, Depends(require_permission(CustomerPermission.READ))
@@ -61,7 +61,7 @@ class FilePage(BaseModel):
     has_more: bool
 
 
-def scope(context: AuthorizationContext, customer_id: UUID, branch_id: UUID):
+def require_branch(context: AuthorizationContext, branch_id: UUID):
     branch = context.active_branch
     if branch is None and len(context.authorized_branches) == 1:
         branch = context.authorized_branches[0]
@@ -72,11 +72,79 @@ def scope(context: AuthorizationContext, customer_id: UUID, branch_id: UUID):
         or branch.company_id != context.company.id
     ):
         raise HTTPException(403, "Select an authorized branch.")
+
+
+def scope(context: AuthorizationContext, customer_id: UUID, branch_id: UUID):
+    require_branch(context, branch_id)
     return {
         "company_id": context.company.id,
         "branch_id": branch_id,
         "customer_id": customer_id,
     }
+
+
+class FileMatch(BaseModel):
+    id: UUID
+    customer_id: UUID
+    branch_id: UUID
+    customer_number: str
+    display_name: str
+    filename: str
+    created_at: datetime
+    size_bytes: int
+
+
+class FileMatches(BaseModel):
+    items: list[FileMatch]
+    has_more: bool
+
+
+@router.get("/files/search")
+async def search_files(
+    branch_id: UUID,
+    filename: Annotated[str, Query(min_length=1, max_length=180)],
+    context: Reader,
+    db: Database,
+    response: Response,
+    page: Annotated[int, Query(ge=1, le=100000)] = 1,
+) -> FileMatches:
+    require_branch(context, branch_id)
+    term = filename.strip()
+    if not term:
+        raise HTTPException(422, "Enter a filename.")
+    # Select only directory metadata. Even one page of bodies can exceed 200 MiB.
+    query = (
+        select(
+            files.c.id,
+            files.c.customer_id,
+            files.c.branch_id,
+            customers.c.customer_number,
+            customers.c.display_name,
+            files.c.filename,
+            files.c.created_at,
+            files.c.size_bytes,
+        )
+        .join(
+            customers,
+            (customers.c.id == files.c.customer_id)
+            & (customers.c.company_id == files.c.company_id),
+        )
+        .where(
+            files.c.company_id == context.company.id,
+            files.c.branch_id == branch_id,
+            customers.c.archived_at.is_(None),
+            files.c.filename.icontains(term, autoescape=True),
+        )
+        .order_by(files.c.created_at.desc(), files.c.id.desc())
+        .limit(PAGE + 1)
+        .offset((page - 1) * PAGE)
+    )
+    rows = (await db.execute(query)).mappings().all()
+    response.headers.update(PRIVATE)
+    return FileMatches(
+        items=[FileMatch.model_validate(row) for row in rows[:PAGE]],
+        has_more=len(rows) > PAGE,
+    )
 
 
 def kind(name: str, data: bytes):
@@ -174,11 +242,11 @@ async def add_link(db, owner, file_id, location_id, user_id):
 
 
 @router.put(
-    "/{file_id}/locations/{location_id}",
+    "/{customer_id}/files/{file_id}/locations/{location_id}",
     dependencies=[Depends(require_permission(CustomerPermission.MANAGE))],
 )
 @router.delete(
-    "/{file_id}/locations/{location_id}",
+    "/{customer_id}/files/{file_id}/locations/{location_id}",
     dependencies=[Depends(require_permission(CustomerPermission.MANAGE))],
 )
 async def change_location(
@@ -221,7 +289,7 @@ async def change_location(
         return (await located_files(db, owner, [FileInfo.model_validate(row)]))[0]
 
 
-@router.get("")
+@router.get("/{customer_id}/files")
 async def list_files(
     customer_id: UUID,
     branch_id: UUID,
@@ -232,6 +300,7 @@ async def list_files(
     filename: Annotated[str, Query(max_length=180)] = "",
     category: Literal["photos", "documents"] | None = None,
     location_id: UUID | None = None,
+    file_id: UUID | None = None,
 ) -> FilePage:
     owner = scope(context, customer_id, branch_id)
     await require_customer(db, owner)
@@ -242,6 +311,8 @@ async def list_files(
         .limit(PAGE + 1)
         .offset((page - 1) * PAGE)
     )
+    if file_id is not None:
+        query = query.where(files.c.id == file_id)
     if location_id is not None:
         await require_site(db, owner, location_id)
         query = query.where(
@@ -265,7 +336,10 @@ async def list_files(
     return FilePage(items=items, has_more=len(rows) > PAGE)
 
 
-@router.post("", dependencies=[Depends(require_permission(CustomerPermission.MANAGE))])
+@router.post(
+    "/{customer_id}/files",
+    dependencies=[Depends(require_permission(CustomerPermission.MANAGE))],
+)
 async def upload_file(
     customer_id: UUID,
     branch_id: UUID,
@@ -330,7 +404,7 @@ async def upload_file(
         return (await located_files(db, owner, [item]))[0]
 
 
-@router.get("/{file_id}", response_class=Response)
+@router.get("/{customer_id}/files/{file_id}", response_class=Response)
 async def download_file(
     customer_id: UUID, branch_id: UUID, file_id: UUID, context: Reader, db: Database
 ) -> Response:

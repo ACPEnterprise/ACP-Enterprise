@@ -552,6 +552,7 @@ async def test_history_http_journey_with_scoped_permissions(
         CustomerPermission,
         EstimatePermission,
         InvoicePermission,
+        JobPermission,
         PaymentPermission,
     )
     from app.platform.permissions.dependencies import get_authorization_context
@@ -706,16 +707,27 @@ async def test_history_http_journey_with_scoped_permissions(
             grants.remove(PaymentPermission.READ)
             assert (await client.get(prior)).status_code == 403
             assert (await client.get(base)).status_code == 200
+            file_search = "/api/v1/migration/source-history/files/search?filename=fixture"
+            assert (await client.get(file_search)).status_code == 403
+            grants.add(JobPermission.READ)
+            result = await client.get(file_search)
+            assert result.status_code == 200
+            assert result.headers["cache-control"] == "private, no-store"
+            (candidate,) = result.json()["items"]
+            assert candidate["id"] == "permit" and candidate["customer_id"] == "known"
+            assert "view_url" not in result.text and "body.bin" not in result.text
+            verified = await client.get(file_search + "&verify_id=permit")
+            assert verified.json()["items"][0]["attachment"]["view_url"] == download_path
             grants.add(PaymentPermission.READ)
             principal.active_branch.id = uuid4()
-            for path in (base, linked, prior):
+            for path in (base, linked, prior, file_search):
                 assert (await client.get(path)).status_code == 403
             principal.active_branch.id = branch
             principal.company.id = uuid4()
             assert (await client.get(linked)).status_code == 403
             principal.company.id = company
             monkeypatch.setattr(settings, "hcp_source4_manifest_sha256", "f" * 64)
-            for path in (base, linked, prior):
+            for path in (base, linked, prior, file_search):
                 failed = await client.get(path)
                 assert failed.status_code == 503
                 assert "7275550199" not in failed.text

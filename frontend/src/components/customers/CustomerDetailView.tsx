@@ -37,6 +37,7 @@ interface CustomerDetailViewProps {
   locationId?: string;
   contactId?: string;
   noteId?: string;
+  fileId?: string;
   routeKey?: string;
   rosterKey?: string;
   onBack: () => void;
@@ -71,7 +72,7 @@ function focusRecord(element: HTMLElement | null) {
   element.scrollIntoView?.({ block: "center" });
 }
 
-function CustomerRecord({ customerId, locationId, contactId, noteId, routeKey = "", rosterKey, onBack }: CustomerDetailViewProps) {
+function CustomerRecord({ customerId, locationId, contactId, noteId, fileId, routeKey = "", rosterKey, onBack }: CustomerDetailViewProps) {
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const canManageJobs = useHasPermission("COMPANY_JOB_MANAGE");
@@ -241,7 +242,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, routeKey = 
 
       {!archived && <CustomerFiles customerId={customerId} canManage={canManage}
         sites={customer.properties.filter(site => site.customer_id === customerId)}
-        initialSite={target ? target.id : undefined} />}
+        initialFile={fileId} initialSite={target ? target.id : undefined} />}
       <CustomerOperationsPanel
         customerId={customerId}
         locations={customer.properties}

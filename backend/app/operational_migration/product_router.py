@@ -8,7 +8,7 @@ from typing import Annotated, cast
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Query, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import exists, or_, select
@@ -39,6 +39,7 @@ from .hcp_customer_source_history import (
     project_customer_source_history,
     read_history_manifest,
     search_customer_source_history,
+    search_historical_files,
     verified_source_attachment,
 )
 from .product_projection import build_migration_product_projection
@@ -456,6 +457,32 @@ async def hcp_customer_history_by_source(
             ),
         )
     except (OSError, ValueError, HcpCustomerSourceHistoryError):
+        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/source-history/files/search")
+async def hcp_file_search(
+    context: CustomerRead,
+    job_context: Annotated[AuthorizationContext, Depends(require_permission(JobPermission.READ))],
+    filename: Annotated[str, Query(min_length=1, max_length=180)],
+    page: Annotated[int, Query(ge=1, le=100000)] = 1,
+    verify_id: Annotated[str | None, Query(min_length=1)] = None,
+) -> JSONResponse:
+    if not settings.hcp_source4_evidence_root or not settings.hcp_historical_attachment_root:
+        return _history_unavailable()
+    root = Path(settings.hcp_source4_evidence_root)
+    try:
+        branch = _history_source_branch(root, context, job_context)
+    except (OSError, ValueError, TypeError, PermissionError) as error:
+        return _history_scope_response(error)
+    try:
+        result = await run_in_threadpool(
+            search_historical_files, root, Path(settings.hcp_historical_attachment_root),
+            filename=filename, page=page, verify_id=verify_id,
+            expected_company_id=str(context.company.id), expected_branch_id=str(branch),
+        )
+    except (HcpCustomerSourceHistoryError, OSError, ValueError, TypeError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 

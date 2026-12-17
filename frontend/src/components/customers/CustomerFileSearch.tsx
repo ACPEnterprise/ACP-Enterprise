@@ -1,0 +1,167 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { Link } from "react-router";
+
+import { apiClient } from "../../api/client";
+import { useAuth, useHasPermission } from "../../auth";
+import { customerDetailPath } from "../../routing/paths";
+import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
+import { Alert, Button, Card, Input, Spinner } from "../../ui";
+import { RecoveredAttachment } from "./HcpHistoryDetails";
+import { hasRecoveredMedia } from "./recoveredMedia";
+
+type Attachment = HcpCustomerSourceHistory["jobs"][number]["attachments"][number];
+type Match = { id: string; customer_id: string; display_name: string; filename: string };
+type Saved = Match & { branch_id: string; customer_number: string; created_at: string; size_bytes: number };
+type Imported = Match & { job_id: string; sha256: string; attachment?: Attachment };
+type Page<T> = { items: T[]; has_more: boolean };
+type Archive = Page<Imported> & { source_manifest_sha256: string; branch_id: string };
+export type FileSearchState = { term: string; saved: number; imported: number };
+type Props = {
+  state: FileSearchState | null;
+  change: (next: FileSearchState | null) => void;
+  rosterKey: string;
+  scope: string;
+};
+
+const archiveUrl = "/api/v1/migration/source-history/files/search";
+const empty = { term: "", saved: 1, imported: 1 };
+
+function valid(page: Page<Match>) {
+  return Array.isArray(page?.items) && page.items.length <= 20 && typeof page.has_more === "boolean"
+    && page.items.every(item => item && [item.id, item.customer_id, item.display_name, item.filename]
+      .every(value => typeof value === "string" && value.trim()));
+}
+
+function ImportedFile({ match, pin, branch, term, scope }: {
+  match: Imported; pin: string; branch: string; term: string; scope: string;
+}) {
+  const [requested, setRequested] = useState(false);
+  const identity = JSON.stringify([scope, pin, match.customer_id, match.job_id, match.id, match.sha256, match.filename]);
+  const verify = useQuery({
+    queryKey: ["verify-imported-file", identity, term],
+    enabled: requested,
+    retry: false,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<Archive>(archiveUrl, { params: { filename: term, verify_id: match.id }, signal, timeout: 90000 });
+      const row = data?.items?.[0];
+      const file = row?.attachment;
+      if (data?.branch_id !== branch || data.source_manifest_sha256 !== pin || data.items.length !== 1
+        || row.id !== match.id || row.job_id !== match.job_id || row.customer_id !== match.customer_id
+        || row.filename !== match.filename || !file || file.source_id !== match.id
+        || file.file_name !== match.filename || file.content_sha256 !== match.sha256 || !hasRecoveredMedia(file)) {
+        throw new Error("File evidence changed");
+      }
+      return file;
+    },
+  });
+  return <li className="space-y-2 border-t border-stroke py-3">
+    <p className="break-all font-medium">{match.filename}</p>
+    <p className="break-words text-sm">{match.display_name} · Source customer {match.customer_id} · Job {match.job_id}</p>
+    {!requested ? <Button type="button" variant="outline" onClick={() => setRequested(true)}>Verify imported file</Button>
+      : verify.isFetching ? <Spinner label="Verifying imported file" />
+      : verify.isError || !verify.data ? <Alert variant="warning" title="Imported file could not be verified">
+        Check the search results for changes.
+        <Button type="button" onClick={() => void verify.refetch()}>Retry verification</Button>
+      </Alert> : <RecoveredAttachment attachment={verify.data} scopeIdentity={identity} />}
+  </li>;
+}
+
+function Paging({ page, more, change, label }: {
+  page: number; more: boolean; change: (page: number) => void; label: string;
+}) {
+  if (page === 1 && !more) return null;
+  return <div className="flex flex-wrap items-center gap-2">
+    {page > 1 && <Button type="button" variant="outline" onClick={() => change(page - 1)}>Previous {label}</Button>}
+    <span>Page {page}</span>
+    {more && <Button type="button" variant="outline" onClick={() => change(page + 1)}>More {label}</Button>}
+  </div>;
+}
+
+export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
+  const { activeCompany } = useAuth();
+  const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
+  const canReadJobs = useHasPermission("COMPANY_JOB_READ");
+  const canRead = useHasPermission("COMPANY_CUSTOMER_READ");
+  const [input, setInput] = useState(state?.term ?? "");
+  const { term, saved, imported } = state ?? empty;
+  const enabled = Boolean(canRead && branch && term);
+  const native = useQuery({
+    queryKey: ["customer-file-directory", scope, branch, term, saved],
+    enabled,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<Page<Saved>>("/api/v1/customers/files/search", {
+        params: { filename: term, branch_id: branch, page: saved }, signal,
+      });
+      if (!valid(data) || data.items.some(row => row.branch_id !== branch
+        || !/^[a-zA-Z0-9_-]+$/.test(row.id) || !/^[a-zA-Z0-9_-]+$/.test(row.customer_id)
+        || typeof row.customer_number !== "string" || !Number.isSafeInteger(row.size_bytes))) {
+        throw new Error("Invalid branch file list");
+      }
+      return data;
+    },
+  });
+  const archive = useQuery({
+    queryKey: ["imported-file-directory", scope, branch, term, imported],
+    enabled: enabled && canReadJobs,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<Archive>(archiveUrl, {
+        params: { filename: term, page: imported }, signal,
+      });
+      if (!valid(data) || data.branch_id !== branch || !/^[a-f0-9]{64}$/.test(data.source_manifest_sha256)
+        || data.items.some(row => typeof row.job_id !== "string" || !/^[a-f0-9]{64}$/.test(row.sha256))) {
+        throw new Error("Invalid imported file list");
+      }
+      return data;
+    },
+  });
+  if (!canRead || !branch) return null;
+  if (!state) return <Button type="button" variant="outline" onClick={() => change(empty)}>Find a customer file</Button>;
+  return <Card className="space-y-3 p-ui-4">
+    <h3 className="font-semibold">Find a customer file</h3>
+    <p className="text-sm">Search filenames across this branch, independent of the customer filters below.</p>
+    <form className="flex flex-wrap gap-2" onSubmit={event => {
+      event.preventDefault();
+      if (!input.trim()) return;
+      if (input.trim() === term) {
+        if (saved === 1) void native.refetch();
+        if (canReadJobs && imported === 1) void archive.refetch();
+      }
+      change({ ...empty, term: input.trim() });
+    }}>
+      <Input aria-label="Branch file name" value={input} maxLength={180} onChange={event => setInput(event.target.value)} />
+      <Button type="submit" disabled={!input.trim()}>Find files</Button>
+      <Button type="button" variant="ghost" onClick={() => { setInput(""); change(null); }}>Close file search</Button>
+    </form>
+    {term && <>
+      <h4 className="break-all font-medium">Saved customer files matching “{term}”</h4>
+      {native.isFetching ? <Spinner label="Finding saved files" /> : native.isError || !native.data ?
+        <Alert variant="warning" title="Saved file search unavailable">
+          <Button type="button" onClick={() => void native.refetch()}>Retry saved file search</Button>
+        </Alert> : <>
+        {!native.data.items.length && <p>No matching saved files on this page.</p>}
+        <ul>{native.data.items.map(row => <li className="border-t border-stroke py-3" key={row.id}>
+          <Link className="break-all font-medium text-action-primary underline" state={{ rosterKey }}
+            to={customerDetailPath(row.customer_id) + "#file-" + row.id}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
+          <p className="text-sm text-content-muted">{new Date(row.created_at).toLocaleString()} · {Math.ceil(row.size_bytes / 1024)} KiB · File {row.id.slice(0, 8)}</p>
+        </li>)}</ul>
+        <Paging page={saved} label="saved files" more={native.data.has_more} change={next => change({ ...state, saved: next })} />
+      </>}
+      {canReadJobs && <>
+        <h4 className="font-medium">Imported job files</h4>
+        {archive.isFetching ? <Spinner label="Finding imported files" /> : archive.isError || !archive.data ?
+          <Alert variant="warning" title="Imported file search unavailable">
+            <Button type="button" onClick={() => void archive.refetch()}>Retry imported file search</Button>
+          </Alert> : <>
+          {!archive.data.items.length && <p>No matching imported declarations on this page.</p>}
+          <ul>{archive.data.items.map(match => <ImportedFile key={JSON.stringify([term, match, archive.data.source_manifest_sha256])}
+            match={match} pin={archive.data.source_manifest_sha256} branch={branch} term={term} scope={scope} />)}</ul>
+          <Paging page={imported} label="imported files" more={archive.data.has_more} change={next => change({ ...state, imported: next })} />
+        </>}
+      </>}
+    </>}
+  </Card>;
+}

@@ -61,10 +61,13 @@ def fixture():
     app.dependency_overrides[get_database_session] = db
     app.dependency_overrides[get_authorization_context] = auth
     with engine.begin() as conn:
-        conn.exec_driver_sql("CREATE TABLE customers (id,company_id,archived_at)")
+        conn.exec_driver_sql(
+            "CREATE TABLE customers (id,company_id,archived_at,customer_number,display_name)"
+        )
         for key in (first, second):
             conn.exec_driver_sql(
-                "INSERT INTO customers VALUES (?,?,NULL)", (key.hex, company.hex)
+                "INSERT INTO customers VALUES (?,?,NULL,?,?)",
+                (key.hex, company.hex, "CUS-" + key.hex[:8], "Sample"),
             )
         conn.exec_driver_sql(
             "CREATE TABLE service_locations (id, customer_id, active, archived_at)"
@@ -529,3 +532,50 @@ async def test_site_file_rollback(fixture):
                 content=PDF,
             )
         assert (await client.get(f.url, params=f.params)).json()["items"] == []
+
+
+@pytest.mark.asyncio
+async def test_branch_file_search(fixture):
+    f = fixture
+    async with f.client as client:
+        for i in range(21):
+            data = PDF.replace(b"fixture", str(i).encode())
+            saved = await client.post(
+                f.url if i else f.other,
+                params=f.params,
+                headers=headers(data),
+                content=data,
+            )
+            assert saved.status_code == 201
+            if i == 0:
+                oldest = saved.json()
+        path = "/files/search"
+        params = {**f.params, "filename": " PROPOSAL "}
+        first = await client.get(path, params=params)
+        assert first.headers["cache-control"] == "private, no-store"
+        assert len(first.json()["items"]) == 20 and first.json()["has_more"]
+        assert "sha256" not in first.text and "content" not in first.text
+        second = (await client.get(path, params={**params, "page": 2})).json()
+        assert not second["has_more"] and len(second["items"]) == 1
+        item = second["items"][0]
+        assert item["id"] == oldest["id"] and item["customer_id"] == str(f.second)
+        assert item["customer_number"] == "CUS-" + f.second.hex[:8]
+        exact = {**f.params, "file_id": item["id"]}
+        assert (await client.get(f.url, params=exact)).json()["items"] == []
+        assert (await client.get(f.other, params=exact)).json()["items"] == [oldest]
+        assert (await client.get(path, params={**f.params, "filename": "%"})).json()[
+            "items"
+        ] == []
+        assert (
+            await client.get(path, params={**f.params, "filename": " "})
+        ).status_code == 422
+        assert (
+            await client.get(path, params={**params, "branch_id": str(uuid4())})
+        ).status_code == 403
+        f.conn.exec_driver_sql(
+            "UPDATE customers SET archived_at = 1 WHERE id = ?", (f.second.hex,)
+        )
+        f.conn.commit()
+        assert not (await client.get(path, params=params)).json()["has_more"]
+        f.permissions.clear()
+        assert (await client.get(path, params=params)).status_code == 403

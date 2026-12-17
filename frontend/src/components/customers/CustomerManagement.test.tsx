@@ -1,3 +1,4 @@
+import { createHash, webcrypto } from "node:crypto";
 import { render as rtlRender, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -5,6 +6,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import type { ReactElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { apiClient } from "../../api/client";
 import * as customerHooks from "../../hooks/useCustomers";
 import * as administrationHooks from "../../features/administration/hooks";
 import { CustomerMigrationControls } from "../../features/administration/CustomerMigrationControls";
@@ -27,7 +29,7 @@ function render(ui: ReactElement) {
 }
 
 vi.mock("./CustomerDetailView", () => ({
-  CustomerDetailView: ({ onBack, locationId, contactId }: {onBack: () => void; locationId?: string; contactId?: string}) => <button data-contact={contactId} data-site={locationId} onClick={onBack}>Return to results</button>,
+  CustomerDetailView: ({ onBack, locationId, contactId, fileId }: {fileId?: string; onBack: () => void; locationId?: string; contactId?: string}) => <button data-file={fileId} data-contact={contactId} data-site={locationId} onClick={onBack}>Return to results</button>,
 }));
 vi.mock("../../hooks/useCustomers");
 vi.mock("../../features/administration/hooks");
@@ -41,7 +43,7 @@ vi.mock("../../hooks/useHcpSourceHistory", () => ({
 }));
 const permissions = new Set<string>();
 vi.mock("../../auth", () => ({
-  useAuth: () => ({ sessionId: "session", permissionCodes: [...permissions] }),
+  useAuth: () => ({ activeCompany: { default_branch_id: "branch" }, sessionId: "session", permissionCodes: [...permissions] }),
   useHasPermission: (code: string) => permissions.has(code),
 }));
 
@@ -83,6 +85,87 @@ describe("CustomerManagement", () => {
     vi.mocked(customerHooks.useCustomerCleanMajorityAdmission).mockReturnValue(
       cleanMajorityAdmission as never,
     );
+  });
+
+  it("opens the exact saved file and restores its directory page without exposing filename in the route", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { branch_id: "branch", customer_id: "customer", customer_number: "CUS-123456", display_name: "Sample",
+      filename: "permit.pdf", size_bytes: 200, created_at: "2026-01-01T12:00:00Z" };
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async (_url, config) => ({
+      data: { items: [{ ...row, id: (config?.params as { page: number }).page === 2 ? "older" : "recent" }], has_more: (config?.params as { page: number }).page === 1 },
+    }) as never);
+    try {
+      render(<MemoryRouter initialEntries={["/customers"]}><Routes>
+        <Route path="/customers" element={<CustomerManagement />} />
+        <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+      </Routes></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.type(screen.getByLabelText("Branch file name"), "permit");
+      await user.click(screen.getByText("Find files"));
+      await user.click(await screen.findByText("More saved files"));
+      const link = await screen.findByRole("link", { name: /permit.pdf.*Sample/ });
+      expect(link).toHaveAttribute("href", "/customers/customer#file-older");
+      await user.click(link);
+      const back = screen.getByText("Return to results");
+      expect(back).toHaveAttribute("data-file", "older");
+      await user.click(back);
+      expect(screen.getByLabelText("Branch file name")).toHaveValue("permit");
+      expect(await screen.findByRole("link", { name: /permit.pdf.*Sample/ })).toHaveAttribute("href", "/customers/customer#file-older");
+      expect(get.mock.calls.every(([url]) => url === "/api/v1/customers/files/search")).toBe(true);
+    } finally { get.mockRestore(); }
+  });
+
+  it("keeps saved results available during archive recovery and rejects changed historical parent evidence", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { id: "doc", customer_id: "customer", filename: "permit.pdf", display_name: "Sample", job_id: "job",
+      branch_id: "branch", customer_number: "CUS-000001", size_bytes: 3, created_at: "2026-01-01T12:00:00Z", sha256: createHash("sha256").update("abc").digest("hex") };
+    const page = { items: [row], branch_id: "branch", has_more: false, source_manifest_sha256: "a".repeat(64) };
+    const attachment = { source_id: "doc", file_name: row.filename, file_type: "application/pdf", status: "RECOVERED",
+      body_available: true, content_sha256: row.sha256, size_bytes: 3, view_url: "/api/v1/migration/source-history/attachments/doc" };
+    let offline = true;
+    let changed = true;
+    const body = new Blob(["abc"], { type: "application/pdf" });
+    Object.defineProperty(body, "arrayBuffer", { value: async () => new TextEncoder().encode("abc").buffer });
+    vi.stubGlobal("crypto", webcrypto);
+    vi.stubGlobal("IntersectionObserver", undefined);
+    const create = vi.fn(() => "blob:verified");
+    const revoke = vi.fn();
+    const OriginalURL = URL;
+    vi.stubGlobal("URL", class extends OriginalURL {
+      static createObjectURL = create;
+      static revokeObjectURL = revoke;
+    });
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async (url, config) => {
+      if (url === attachment.view_url) return { data: body } as never;
+      if (url.startsWith("/api/v1/migration/") && offline) throw new Error("private path");
+      if ((config?.params as { verify_id?: string })?.verify_id) return { data: { ...page, items: [{ ...row, job_id: changed ? "changed" : row.job_id, attachment }] } } as never;
+      return { data: page } as never;
+    });
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.type(screen.getByLabelText("Branch file name"), "permit");
+      await user.click(screen.getByText("Find files"));
+      expect(await screen.findByRole("link", { name: /permit.pdf.*Sample/ })).toBeVisible();
+      expect(screen.queryByText(/private path/)).toBeNull();
+      offline = false;
+      await user.click(await screen.findByText("Retry imported file search"));
+      await user.click(await screen.findByText("Verify imported file"));
+      expect(await screen.findByText("Imported file could not be verified")).toBeVisible();
+      expect(get.mock.calls.some(([url]) => url === attachment.view_url)).toBe(false);
+      changed = false;
+      await user.click(screen.getByText("Retry verification"));
+      expect(await screen.findByText("Open permit.pdf")).toBeVisible();
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("link", { name: /permit.pdf.*Sample/ })).toBeVisible();
+      await user.click(screen.getByText("Close file search"));
+      expect(revoke).toHaveBeenCalledWith("blob:verified");
+    } finally { get.mockRestore(); vi.unstubAllGlobals(); }
   });
 
   it("requires fresh duplicate review before creating a separate customer", async () => {

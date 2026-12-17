@@ -2063,6 +2063,7 @@ def _validated_attachment_index(
     jobs_by_id: Mapping[str, Mapping[str, Any]],
     *,
     source_manifest: Mapping[str, Any],
+    metadata_only: bool = False,
     requested_jobs: set[str] | None = None,
     requested_id: str | None = None,
     allow_unreadable_files: bool = False,
@@ -2255,7 +2256,9 @@ def _validated_attachment_index(
         custody_candidates = custody_rows.get(source_id, [])
         custody_item = custody_candidates[0] if len(custody_candidates) == 1 else None
         body = None
-        if attachment_root is not None and conflict is None and custody_item is not None:
+        if metadata_only and (conflict is not None or custody_item is None):
+            continue
+        if not metadata_only and attachment_root is not None and conflict is None and custody_item is not None:
             try:
                 body = verified_attachment_path(attachment_root, custody_item)
             except OSError:
@@ -2301,6 +2304,9 @@ def _validated_attachment_index(
             by_job.setdefault(job_id, []).append(row)
         if body is not None:
             by_id[source_id] = (row, body)
+    if metadata_only:
+        # Directory results are candidates only. No body access or download URLs.
+        return {key: tuple(value) for key, value in by_job.items()}, {}
     for conflict in conflicts.values():
         source_id = str(conflict["attachment_id"])
         if review is not None:
@@ -2919,6 +2925,59 @@ def _directory_indexes(root: Path, expected_company_id: str | None) -> tuple[
         expected_company_id is not None,
     )
     return hashlib.sha256(manifest_bytes).hexdigest(), indexes
+
+
+def search_historical_files(
+    root: Path, custody: Path, *, filename: str, expected_company_id: str,
+    expected_branch_id: str, page: int = 1, verify_id: str | None = None,
+) -> dict[str, Any]:
+    """Find sealed declarations first, then verify just the operator's selection."""
+    term = _directory_text(filename)
+    if not term or len(filename) > 180 or not 1 <= page <= 100000:
+        raise HcpCustomerSourceHistoryError("invalid_file_search")
+    if not expected_company_id or not expected_branch_id or not (
+        custody / "attachment-custody-manifest.json"
+    ).is_file():
+        raise HcpCustomerSourceHistoryError("attachment_review_scope_missing")
+    pin, indexes = _directory_indexes(root, expected_company_id)
+    manifest_bytes, manifest = read_history_manifest(root)
+    if hashlib.sha256(manifest_bytes).hexdigest() != pin or manifest.get("branch_id") != expected_branch_id:
+        raise HcpCustomerSourceHistoryError("attachment_generation_mismatch")
+    jobs = {
+        key: value[0] for key, value in indexes["jobs_by_id"].items()
+        if len(value) == 1 and (value[0].get("customer") or {}).get("id") in indexes["customers"]
+    }
+    by_job, _ = _validated_attachment_index(
+        root, custody, jobs, source_manifest=manifest, expected_company_id=expected_company_id,
+        requested_id=verify_id, metadata_only=verify_id is None, allow_unreadable_files=True,
+    )
+    matches = []
+    for job_id, rows in by_job.items():
+        if job_id not in jobs:
+            continue
+        customer_id = jobs[job_id]["customer"]["id"]
+        customers = indexes["customers"][customer_id]
+        if len(customers) != 1:
+            continue
+        for row in rows:
+            name = (row["file_name"] or row["source_id"]).replace(chr(92), "/").split("/")[-1]
+            if term not in _directory_text(name) or row["conflict_reason"]:
+                continue
+            if verify_id is not None and (row["source_id"] != verify_id or not row["body_available"]):
+                continue
+            matches.append({
+                "id": row["source_id"], "filename": name, "job_id": job_id,
+                "customer_id": customer_id,
+                "display_name": _historical_contact(customers[0])["display_name"],
+                "sha256": row["content_sha256"],
+                **({"attachment": {**row, "file_name": name}} if verify_id is not None else {}),
+            })
+    matches.sort(key=lambda row: (_directory_text(row["filename"]), row["id"]))
+    offset = (page - 1) * 20
+    return {
+        "source_manifest_sha256": pin, "branch_id": expected_branch_id,
+        "items": matches[offset:offset + 20], "has_more": len(matches) > offset + 20,
+    }
 
 
 def customer_conflict_evidence(root: Path, *, expected_company_id: str) -> tuple[

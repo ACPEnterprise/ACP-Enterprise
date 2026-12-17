@@ -2606,3 +2606,56 @@ def test_private_attachment_conflicts_verify_pins_and_omit_identifiers(tmp_path:
     path.unlink()
     with pytest.raises(HcpCustomerSourceHistoryError, match="attachment_custody_manifest_missing"):
         attachment_conflicts(root, "company-1", custody, pin)
+
+
+def test_file_directory_checks_only_selected_body(tmp_path: Path, monkeypatch) -> None:
+    from app.operational_migration import hcp_customer_source_history as source
+
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    _bind_company(root)
+    path = root / "acquisition-package-manifest.json"
+    if not path.exists():
+        path = root / "current-source-manifest.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "branch_id":"branch-1"}))
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    body = b"permit"
+    (custody / "body.bin").write_bytes(body)
+    record = {
+        "job_id": "job-1", "artifact": "body.bin", "customer_id": "customer-1",
+        "status": "RECOVERED", "size_bytes": len(body), "file_name":"folder/Pérmit.pdf",
+        "content_sha256": hashlib.sha256(body).hexdigest(),
+    }
+    manifest = _sealed_custody_manifest([
+        {**record, "source_id": "wrong", "customer_id": "customer-2"},
+        *[{**record, "source_id": f"doc-{i:02d}"} for i in range(21)],
+    ], company_id="company-1")
+    manifest["branch_id"] = "branch-1"
+    del manifest["digest"]
+    manifest["digest"] = hashlib.sha256(
+        json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+    reads = []
+    original = source.verified_attachment_path
+
+    def counted(folder, item):
+        reads.append(item["source_id"])
+        return original(folder, item)
+
+    monkeypatch.setattr(source, "verified_attachment_path", counted)
+    def search(**kwargs):
+        return source.search_historical_files(root, custody, filename="permit", expected_company_id="company-1",
+                                              expected_branch_id="branch-1", **kwargs)
+    first = search()
+    assert first["has_more"] and len(first["items"]) == 20
+    assert "body.bin" not in str(first) and "folder/" not in str(first) and "view_url" not in str(first)
+    assert [item["id"] for item in search(page=2)["items"]] == ["doc-20"]
+    assert reads == []
+    match = search(verify_id="doc-20")["items"][0]
+    assert match["attachment"]["body_available"] and match["customer_id"] == "customer-1"
+    assert reads == ["doc-20"]
+    (custody / "body.bin").write_bytes(b"tamper")
+    assert not search(verify_id="doc-20")["items"]
+    assert not search(verify_id="wrong")["items"]

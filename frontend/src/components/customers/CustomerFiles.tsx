@@ -35,7 +35,7 @@ export type FileSite = {
   active?: boolean;
   archived_at?: string | null;
 };
-type Props = { customerId: string; canManage: boolean; sites?: FileSite[]; initialSite?: string };
+type Props = { customerId: string; canManage: boolean; sites?: FileSite[]; initialSite?: string; initialFile?: string };
 
 function siteName(site: FileSite) {
   return [site.nickname, site.address_line_1, site.address_line_2, site.city, site.state, site.postal_code]
@@ -75,9 +75,12 @@ export function CustomerFiles(props: Props) {
     : <p>Select a branch to access customer files.</p>;
 }
 
-function BranchFiles({ customerId, canManage, branch, sites = [], initialSite }: Props & { branch: string }) {
+function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, initialFile }: Props & { branch: string }) {
   const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
   const [site, setSite] = useState(initialSite ?? "");
+  const [exactFile, setExactFile] = useState(initialFile);
+  const [routeFile, setRouteFile] = useState(initialFile);
+  const target = useRef<HTMLHeadingElement>(null);
   const [routeSite, setRouteSite] = useState(initialSite);
   const selected = sites.find(item => item.id === site);
   const siteLabels = new Map(sites.map(item => [item.id, siteName(item)]));
@@ -98,6 +101,11 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite }:
   const operation = useRef<{ controller: AbortController; stop: () => void } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
 
+  useEffect(() => {
+    if (!exactFile) return;
+    target.current?.focus();
+    target.current?.scrollIntoView?.({ block: "center" });
+  }, [exactFile]);
   useEffect(() => () => { operation.current?.controller.abort(); }, []);
   useEffect(() => {
     if (!open) return;
@@ -107,11 +115,14 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite }:
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void apiClient.get<Page>(url, { params: { branch_id: branch, page, location_id: site || undefined, filename: filename || undefined, category: category || undefined }, signal }).then(({ data }) => {
+    void apiClient.get<Page>(url, { params: { branch_id: branch, page, file_id: exactFile, location_id: site || undefined, filename: filename || undefined, category: category || undefined }, signal }).then(({ data }) => {
       if (signal.aborted) return;
       if (!Array.isArray(data?.items) || typeof data.has_more !== "boolean" || !data.items.every(file => file?.customer_id === customerId && file.branch_id === branch)) {
         setUploads([]);
         throw new Error();
+      }
+      if (exactFile && (data.has_more || data.items.length > 1 || data.items.some(item => item.id !== exactFile))) {
+        throw new Error("File identity unavailable");
       }
       if (site && data.items.some(file => !Array.isArray(file.location_ids) || !file.location_ids.includes(site))) {
         throw new Error("File location unavailable");
@@ -127,7 +138,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite }:
       setFailed(true);
     });
     return () => controller.abort();
-  }, [url, customerId, branch, page, filename, category, site, revision]);
+  }, [url, customerId, branch, page, filename, category, site, exactFile, revision]);
 
   function loadFiles(nextPage = page, nextFilename = filename, notice = "") {
     setPage(nextPage);
@@ -141,10 +152,14 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite }:
 
   // A new location deep link can reuse the same mounted customer. Keep pending
   // uploads bound to their original sites and reset only the visible list.
-  if (routeSite !== initialSite && !busy) {
+  if ((routeSite !== initialSite || routeFile !== initialFile) && !busy) {
+    setRouteFile(initialFile);
+    setExactFile(initialFile);
+    setCategory("");
+    setInput("");
     setRouteSite(initialSite);
     setSite(initialSite ?? "");
-    loadFiles(1);
+    loadFiles(1, "");
   }
 
   async function transfer(action: (signal: AbortSignal) => Promise<void>, options: { onStop?: () => void; downloadId?: string }) {
@@ -306,10 +321,10 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite }:
   return <Card className="p-ui-4 sm:p-ui-6">
     <section aria-label="Customer files">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xl font-semibold">Photos &amp; attachments</h3>
+        <h3 tabIndex={-1} ref={target} className="text-xl font-semibold">Photos &amp; attachments</h3>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" disabled={busy} onClick={() => loadFiles()}>Refresh files</Button>
-          {canManage && canUpload && <>
+          {!exactFile && canManage && canUpload && <>
             <input ref={picker} type="file" multiple hidden disabled={busy || !result} aria-label="Choose customer file" accept="image/jpeg,image/png,image/webp,application/pdf"
               onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ""; upload(files.map(file => ({ file, site }))); }} />
             <Button type="button" disabled={busy || !result} onClick={() => picker.current?.click()}>Add photo or document</Button>
@@ -317,6 +332,13 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite }:
         </div>
       </div>
       <p className="mt-2 text-sm text-content-muted">Files saved for this customer at this branch. {canManage && "Select one or more JPEG, PNG, WebP or PDF files up to 10 MiB each."}</p>
+      {exactFile ? <div className="mt-3">
+        <p>Showing the file selected in the directory.</p>
+        <Button type="button" disabled={busy} variant="outline" onClick={() => {
+          setExactFile(undefined);
+          loadFiles(1, "");
+        }}>Show all customer files</Button>
+      </div> : <>
       {(sites.length > 0 || site) && <label className="mt-3 block text-sm">
         File location
         <select className="mt-1 block w-full rounded-lg border border-stroke bg-surface p-2"
@@ -356,7 +378,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite }:
           setCategory("");
           loadFiles(1, "");
         }}>Clear file search</Button>}
-      </form>
+      </form></>}
       <p role="status" className="break-words">{message || (busy ? "Checking file…" : "")}</p>
       {busy && <Button type="button" variant="outline" onClick={() => operation.current?.stop()}>Stop transfer</Button>}
       {open && <section aria-label="Verified file" className="mt-3 rounded-lg border border-stroke p-3">
@@ -392,7 +414,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite }:
       </section>}
       {failed ? <p role="alert">Could not load customer files. Refresh files to try again.</p> : !result ? <p>Loading files…</p> :
         <>
-          {!result.items.length && <p className="mt-3">{page > 1 ? "No more files." : category || site ? "No files match these filters." : filename ? "No files match this name." : "No files saved here yet."}</p>}
+          {!result.items.length && <p className="mt-3">{exactFile ? "The selected file is unavailable for this customer." : page > 1 ? "No more files." : category || site ? "No files match these filters." : filename ? "No files match this name." : "No files saved here yet."}</p>}
           {result.items.some(file => !validFile(file)) && <p role="alert">Some file details could not be verified. Refresh files to try again.</p>}
           {result.items.filter(validFile).map(file => <div key={file.id} className="mt-3 border-t border-stroke pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
