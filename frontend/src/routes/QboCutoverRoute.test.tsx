@@ -100,6 +100,13 @@ describe("QboCutoverRoute", () => {
       isLoading: false,
       isError: false,
     } as ReturnType<typeof evidenceHooks.useQboSourceBackedArSummary>);
+    vi.mocked(evidenceHooks.useHcpQboFinancialReconciliation).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<
+      typeof evidenceHooks.useHcpQboFinancialReconciliation
+    >);
     vi.mocked(applicationHooks.useQboApplicationLedger).mockReturnValue({
       data: {
         source_evidence: {

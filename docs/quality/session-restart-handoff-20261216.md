@@ -37,8 +37,9 @@ versions, custody digests, and explicit classifications. It exposes evidence
 in Financial Reports and QuickBooks Cutover, while retaining mutation authority
 `none`.
 
-Local continuation evidence: backend reconciliation/qualification tests `5
-passed`; complete configured frontend suite `177 files / 832 tests passed`;
+Local continuation evidence: backend reconciliation/qualification tests `11
+passed`; product-router/cross-source tests `5 passed`; complete configured
+frontend suite `177 files / 833 tests passed`;
 TypeScript/Vite production build passed; full frontend ESLint passed; Python
 compilation and `git diff --check` passed.
 The standalone read-only register qualification command and its missing-source
