@@ -9,6 +9,8 @@ from uuid import uuid4
 
 from app.platform.secrets import ProtectedSecretProvider
 
+REPOSITORY = Path(__file__).resolve().parents[3]
+
 
 def _secret(path: Path, value: str) -> Path:
     path.write_text(value, encoding="utf-8")
@@ -18,10 +20,10 @@ def _secret(path: Path, value: str) -> Path:
 
 def _run(script: str, *arguments: str) -> subprocess.CompletedProcess[str]:
     environment = dict(os.environ)
-    environment["PYTHONPATH"] = str(Path.cwd() / "backend")
+    environment["PYTHONPATH"] = str(REPOSITORY / "backend")
     return subprocess.run(
         [sys.executable, script, *arguments],
-        cwd=Path.cwd(),
+        cwd=REPOSITORY,
         env=environment,
         capture_output=True,
         text=True,
@@ -32,7 +34,7 @@ def _run(script: str, *arguments: str) -> subprocess.CompletedProcess[str]:
 def test_sandbox_credential_provision_rotation_overlap_and_revocation(
     tmp_path: Path,
 ) -> None:
-    repository = Path.cwd()
+    repository = REPOSITORY
     runtime = tmp_path / "runtime"
     company_id = uuid4()
     access = _secret(tmp_path / "access", "synthetic-access-v1")
@@ -111,7 +113,7 @@ def test_sandbox_credential_provision_rotation_overlap_and_revocation(
 
 
 def test_secret_source_symlink_is_rejected(tmp_path: Path) -> None:
-    repository = Path.cwd()
+    repository = REPOSITORY
     actual = _secret(tmp_path / "actual", "synthetic-secret")
     link = tmp_path / "link"
     link.symlink_to(actual)

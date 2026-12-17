@@ -6,9 +6,6 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
-from sqlalchemy import func, select, update
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
-
 from app.core.config import settings
 from app.customer_migration.models import CustomerMigrationRun, CustomerSourceIdentity
 from app.customers.models import Customer
@@ -46,6 +43,8 @@ from app.operational_migration import (
 from app.payments.money_authority import MoneyAuthorityService
 from app.platform.branch.models import Branch
 from app.platform.company.models import Company
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from tests.estimates.test_estimate_conversion import (
     approved_estimate,
     conversion_spec,
@@ -357,11 +356,19 @@ async def test_accepted_work_creates_and_issues_one_exact_receivable(invoice_fix
         invoice_lines = tuple(
             (
                 await session.scalars(
-                    select(InvoiceLine).order_by(InvoiceLine.position)
+                    select(InvoiceLine)
+                    .where(InvoiceLine.company_id == invoice.company_id)
+                    .order_by(InvoiceLine.position)
                 )
             ).all()
         )
-        entries = tuple((await session.scalars(select(ARLedgerEntry))).all())
+        entries = tuple(
+            await session.scalars(
+                select(ARLedgerEntry).where(
+                    ARLedgerEntry.company_id == invoice.company_id
+                )
+            )
+        )
     assert len(invoice_lines) == len(estimate.current_revision.lines)
     assert [line.snapshot_id for line in invoice_lines] == [
         line.snapshot_id for line in estimate.current_revision.lines
@@ -370,6 +377,7 @@ async def test_accepted_work_creates_and_issues_one_exact_receivable(invoice_fix
         line.snapshot_digest for line in estimate.current_revision.lines
     ]
     assert len(entries) == 1
+    assert entries[0].invoice_id == issued.id
     assert entries[0].entry_type == "obligation"
     assert entries[0].amount == issued.total_amount
 
