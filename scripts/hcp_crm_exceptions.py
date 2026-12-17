@@ -249,9 +249,13 @@ def directory_conflicts(root, company_id):
         directory_conflict_evidence,
     )
 
-    pin, conflicts, jobs, visits = directory_conflict_evidence(root, expected_company_id=company_id)
+    pin, conflicts, jobs, visits, estimates = directory_conflict_evidence(
+        root, expected_company_id=company_id
+    )
     queue = Exceptions()
-    for family, records in (("customers", conflicts), ("jobs", jobs), ("appointments", visits)):
+    for family, records in (
+        ("customers", conflicts), ("jobs", jobs), ("appointments", visits), ("estimates", estimates),
+    ):
         for identity, rows in records.items():
             queue.add(rows[0].get("reason", "CONFLICTING_CUSTOMER_PAYLOAD"), [
                 {
@@ -328,7 +332,7 @@ def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--earlier", type=Path)
-    mode.add_argument("--directory-company-id", help="Export sealed customer, job and appointment conflicts")
+    mode.add_argument("--directory-company-id", help="Export sealed customer, job, appointment and estimate conflicts")
     mode.add_argument("--attachment-company-id", help="Verify custody and export held file references")
     parser.add_argument("--custody", type=Path)
     parser.add_argument("--custody-sha256")

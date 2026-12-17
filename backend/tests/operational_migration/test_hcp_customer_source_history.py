@@ -2863,3 +2863,69 @@ def test_conflicting_appointments_hold_only_uncertain_visits(tmp_path: Path, mon
     jobs.write_bytes(jobs.read_bytes() + b" ")
     with pytest.raises(HcpCustomerSourceHistoryError, match="source_page_digest_mismatch"):
         directory_conflicts(root, "company")
+
+
+def test_estimate_conflicts_do_not_block_service_or_job_search(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+        search_historical_jobs,
+    )
+    from hcp_crm_exceptions import directory_conflicts
+
+    root = _source(tmp_path)
+    path = root / "raw/estimates/page-0001.json"
+    page = json.loads(path.read_bytes())
+    original = page["estimates"][0]
+    page["estimates"].extend([
+        original, {**original, "id": "disputed", "estimate_number": "Private"},
+        {"id": "disputed", "customer": {"id": "customer-other"}},
+        {"customer": original["customer"]},
+        {"id": "missing-parent", "customer": "Private"},
+        {"id": "bad-site", "customer": original["customer"], "address": "Private"},
+        {"id": "bad-note", "customer": original["customer"], "options": [{"notes": 42}]},
+    ])
+    path.write_text(json.dumps(page))
+    _seal_collection_pages(root)
+    path = root / "acquisition-package-manifest.json"
+    path.write_text(json.dumps({
+        **json.loads(path.read_bytes()), "company_id": "company", "branch_id": "branch",
+    }))
+    owner = {"source_customer_id": "customer-1", "expected_company_id": "company"}
+    with pytest.raises(HcpCustomerSourceHistoryError, match="conflicting_estimate_identity"):
+        project_customer_source_history(root, **owner)
+    view = project_customer_source_history(root, **owner, isolate_record_conflicts=True)
+    assert view["held_estimate_count"] == 4
+    assert [row["source_id"] for row in view["estimates"]] == ["estimate-1"]
+    assert "Private" not in json.dumps(view)
+    service = project_service_history(
+        root, **owner, expected_branch_id="branch", scheduling=False, attachment_root=None,
+    )
+    assert "held_estimate_count" not in service
+    assert [row["source_id"] for row in service["jobs"]] == ["job-1"]
+    assert search_historical_jobs(
+        root, expected_company_id="company", expected_branch_id="branch", term="job-1", page=1,
+    )["items"][0]["customer_id"] == "customer-1"
+    packet = directory_conflicts(root, "company")
+    assert packet["counts"] == {
+        "CONFLICTING_ESTIMATE_IDENTITY": 1, "MISSING_ESTIMATE_IDENTITY": 1,
+        "MISSING_ESTIMATE_CUSTOMER_IDENTITY": 1, "INVALID_ESTIMATE_ADDRESS": 1,
+        "INVALID_ESTIMATE_OPTION_NOTES": 1,
+    }
+    assert all(token not in json.dumps(packet) for token in ("Private", "disputed", "customer-1"))
+
+
+def test_disputed_estimate_never_revives_prior_claim(tmp_path, monkeypatch):
+    from app.operational_migration import hcp_customer_source_history as history
+
+    row = {"id": "disputed", "customer": {"id": "owner"}, "company_id": "provider"}
+    active = {"provider_company_id": "provider"}
+    pin = history._row_digest(row)
+    key = hashlib.sha256(b"id:disputed").hexdigest()
+    held = {key: ({"digest": pin},)}
+    entry = {"row": row, "current_sha256": pin}
+    monkeypatch.setattr(history, "_earlier_index", lambda *_: ({"entries": [entry]}, {}))
+    assert history._earlier_estimate_versions(tmp_path, active, [], held) == {}
+    entry["current_sha256"] = "0" * 64
+    with pytest.raises(HcpCustomerSourceHistoryError, match="earlier_estimate_membership_mismatch"):
+        history._earlier_estimate_versions(tmp_path, active, [], held)

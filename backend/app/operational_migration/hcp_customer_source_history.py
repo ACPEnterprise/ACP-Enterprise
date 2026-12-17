@@ -1039,10 +1039,57 @@ def _row_digest(row: Mapping[str, Any]) -> str:
     ).hexdigest()
 
 
+def _estimate_records(root: Path, *, isolate: bool):
+    """Retain one exact claim per ID. Never choose between conflicting parents."""
+    rows = _rows(root, "estimates")
+    if not isolate:
+        return _unique_source_rows(rows, "estimate"), {}, {}
+    groups: dict[str, list[dict[str, Any]]] = {}
+    affected: dict[str, set[str]] = {}
+    held = {}
+    accepted = []
+    for row in rows:
+        identity = row.get("id")
+        key = (f"id:{identity}" if isinstance(identity, str) and identity.strip()
+               else f"missing:{_row_digest(row)}")
+        groups.setdefault(key, []).append(row)
+    for key, claims in groups.items():
+        first = claims[0]
+        parent = first.get("customer")
+        address = first.get("address")
+        if key.startswith("missing:"):
+            reason = "MISSING_ESTIMATE_IDENTITY"
+        elif any(row != first for row in claims[1:]):
+            reason = "CONFLICTING_ESTIMATE_IDENTITY"
+        elif (not isinstance(parent, Mapping) or not isinstance(parent.get("id"), str)
+              or not parent["id"].strip()):
+            reason = "MISSING_ESTIMATE_CUSTOMER_IDENTITY"
+        elif address is not None and not isinstance(address, Mapping):
+            reason = "INVALID_ESTIMATE_ADDRESS"
+        elif isinstance(first.get("options"), list) and any(
+            isinstance(option, Mapping) and option.get("notes") is not None
+            and not isinstance(option["notes"], list) for option in first["options"]
+        ):
+            reason = "INVALID_ESTIMATE_OPTION_NOTES"
+        else:
+            accepted.append(first)
+            continue
+        token = hashlib.sha256(key.encode()).hexdigest()
+        held[token] = tuple(
+            {"digest": digest, "reason": reason} for digest in sorted({_row_digest(row) for row in claims})
+        )
+        for row in claims:
+            owner = row.get("customer")
+            if isinstance(owner, Mapping) and isinstance(owner.get("id"), str):
+                affected.setdefault(owner["id"], set()).add(token)
+    return accepted, held, affected
+
+
 def _earlier_estimate_versions(
     root: Path,
     active: Mapping[str, Any],
     estimates: list[dict[str, Any]],
+    held: Mapping[str, tuple[dict[str, str], ...]],
 ) -> dict[str, tuple[dict[str, Any], ...]]:
     pair = _earlier_index(root, active, "estimate")
     if pair is None:
@@ -1059,6 +1106,11 @@ def _earlier_estimate_versions(
         ):
             raise HcpCustomerSourceHistoryError("earlier_estimate_scope_mismatch")
         key = row.get("id")
+        if isinstance(key, str) and key not in seen:
+            claims = held.get(hashlib.sha256(f"id:{key}".encode()).hexdigest(), ())
+            if any(item["digest"] == entry.get("current_sha256") for item in claims):
+                seen.add(key)
+                continue
         owner = (row.get("customer") or {}).get("id")
         if (
             not isinstance(key, str)
@@ -2565,7 +2617,9 @@ def _source_indexes(
         if isinstance(customer_id, str):
             jobs_by_customer.setdefault(customer_id, []).append(job)
     estimates_by_customer: dict[str, list[dict[str, Any]]] = {}
-    estimate_rows = _unique_source_rows(_rows(root, "estimates"), "estimate")
+    estimate_rows, held_estimates, estimate_owners = _estimate_records(
+        root, isolate=isolate_record_conflicts,
+    )
     for estimate in estimate_rows:
         customer_id = (estimate.get("customer") or {}).get("id")
         if isinstance(customer_id, str):
@@ -2609,7 +2663,7 @@ def _source_indexes(
         active_manifest_sha256=manifest_sha256,
         jobs_by_id=jobs_by_id,
     )
-    prior_estimates = _earlier_estimate_versions(root, active_manifest, estimate_rows)
+    prior_estimates = _earlier_estimate_versions(root, active_manifest, estimate_rows, held_estimates)
     held_attempts = _held_appointment_attempts(root, active_manifest)
     # A current acquisition can contain exact child rows whose Customer is not
     # present in its Customer collection.  Keep those identities accessible,
@@ -2674,6 +2728,8 @@ def _source_indexes(
         "earlier_invoice_versions": _earlier_invoice_versions(root, active_manifest, jobs_by_id, invoice_rows),
         "held_appointment_attempts": held_attempts,
         "customers": {key: (value,) for key, value in customers_by_id.items() if key not in conflicts},
+        "estimate_conflicts": held_estimates,
+        "held_estimate_counts": {key: ({"count": len(ids)},) for key, ids in estimate_owners.items()},
         "visit_conflicts": visit_conflicts,
         "job_conflicts": {
             **invalid_jobs,
@@ -2976,12 +3032,14 @@ def project_customer_source_history(
         for item in sorted(appointments, key=lambda row: str(row.get("id")))
     ]
 
+    held_estimates = indexes["held_estimate_counts"].get(source_customer_id)
     estimate_items = _project_estimates(estimates)
     invoice_items, payment_count, refund_count = _project_invoices(invoices)
 
     return {
         "contract": CONTRACT,
         **_held_job_notice(indexes, source_customer_id),
+        **({"held_estimate_count": held_estimates[0]["count"]} if held_estimates else {}),
         **({"attachment_index_unavailable": True} if media_unavailable else {}),
         "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
         "accepted_as_acp_accounting": False,
@@ -3294,13 +3352,16 @@ def directory_conflict_evidence(root: Path, *, expected_company_id: str):
             for identity, rows in indexes[key].items()
         }
 
-    return pin, evidence("customer_conflicts"), evidence("job_conflicts"), evidence("visit_conflicts")
+    return (
+        pin, evidence("customer_conflicts"), evidence("job_conflicts"),
+        evidence("visit_conflicts"), evidence("estimate_conflicts"),
+    )
 
 
 def customer_conflict_evidence(root: Path, *, expected_company_id: str) -> tuple[
     str, dict[str, tuple[dict[str, Any], ...]]
 ]:
-    pin, customers, _, _ = directory_conflict_evidence(root, expected_company_id=expected_company_id)
+    pin, customers, *_ = directory_conflict_evidence(root, expected_company_id=expected_company_id)
     return pin, customers
 
 

@@ -23,6 +23,7 @@ export type HcpCustomerSourceHistory = {
   source_customer_id: string;
   attachment_index_unavailable?: boolean;
   held_job_count?: number;
+  held_estimate_count?: number;
   earlier_contact?: HcpCustomerSourceHistory["historical_contact"];
   historical_contact?: {
     display_name: string;

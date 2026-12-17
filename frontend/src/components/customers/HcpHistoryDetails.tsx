@@ -726,6 +726,9 @@ export function HcpHistoryDetails({
       </div>
 
       <HeldJobNotice count={history.held_job_count} />
+      {Boolean(history.held_estimate_count) && <p role="status" className="text-sm">
+        {history.held_estimate_count === 1 ? "One historical estimate is" : `${history.held_estimate_count} historical estimates are`} withheld for reconciliation. Other records remain available.
+      </p>}
       {hasFiles && <Button type="button" variant="outline" aria-expanded={browseFiles}
         onClick={() => setBrowseFiles(!browseFiles)}>
         {browseFiles ? "Show files with each job" : "Browse files across jobs"}
