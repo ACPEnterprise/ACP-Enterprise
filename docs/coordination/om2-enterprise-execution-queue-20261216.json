@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-17T14:52:46Z",
+  "generated_at": "2026-12-17T14:56:50Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "d7c90508fc897010c5460d4f2fab9949d772a0a539a2f03eb047d1fc64252677",
@@ -622,6 +622,27 @@
       "registration_authority": "OWNER_DIRECTIVE_RELAYED_2026-12-17_SYNTHETIC_ACCOUNTING_AUTHENTICATION",
       "integration_owner": "LAPTOP_MASTER",
       "qualification_boundary": "consolidated synthetic authenticated GL, AR, AP, banking, reconciliation, inventory, financial reports, journals, close, logout and restart persistence including all remaining AR workflows; no protected data, live money, actual financial execution, external action, deployment or integration authority",
+      "ledger_control_pin_release": {
+        "state": "APPROVED_FOR_THIS_LOCAL_SYNTHETIC_CAMPAIGN_ONLY",
+        "reviewer": "OM2_ENTERPRISE_COORDINATION",
+        "helper_path": "/tmp/acc-independent-0335224b/ledger.py",
+        "helper_sha256": "76b7a33d2cf47536c9505d0a5d7b0f4275c3d814ce8b413df1bbbf5e06a640c3",
+        "population_key": "c71b17da-97ee-4c3f-984d-c15f20fc1dbe/9a123fd5-53dc-401c-ab87-556990588856/2026-12-17",
+        "version": 1,
+        "raw_sha256": "a0dc112ce0b2976ba2bc113bef1ddb1b22249eb8a159db29ef2c771c52b5e814",
+        "manifest_sha256": "c9b2a463c631d1a9bd8c0f16d651d886ec1893f23c288d53ff7ff24d4b512a63",
+        "registration_sha256": "7500a65cd5716ca840dbce85a9641d2929deb60a95f673326c1b9905eb4f055f",
+        "record_count": 4,
+        "balanced_debits": "167.4000",
+        "balanced_credits": "167.4000",
+        "reproduction": "helper output, raw bytes and registration reproduced byte-for-byte in a fresh directory; canonical bill and disbursement source digests independently recomputed",
+        "configuration": {
+          "method": "ACCOUNTING_LEDGER_CONTROL_VERSION_PINS",
+          "value": {"c71b17da-97ee-4c3f-984d-c15f20fc1dbe/9a123fd5-53dc-401c-ab87-556990588856/2026-12-17": {"1": "c9b2a463c631d1a9bd8c0f16d651d886ec1893f23c288d53ff7ff24d4b512a63"}},
+          "single_pin_for_same_population": "PROHIBITED"
+        },
+        "limits": "synthetic fixture only; grants no v2 pin, protected-source completeness, All County acceptance, posting authority or close authority"
+      },
       "runtime_contract": {
         "postgres_database": "accounting_qualification_auth103",
         "postgres_version": "16",
