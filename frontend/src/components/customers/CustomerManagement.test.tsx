@@ -106,11 +106,12 @@ describe("CustomerManagement", () => {
       </Routes></MemoryRouter>);
       await user.click(screen.getByText("Find a customer by appointment or note"));
       expect(screen.queryByText("Saved jobs")).toBeNull();
+      await user.type(screen.getByLabelText("Service customer"), "Ada");
       await user.type(screen.getByLabelText("Appointment search"), "APT-000002");
       await user.click(screen.getByText("Find records"));
       expect(await screen.findByText("APT-000002")).toHaveAttribute("href", "/appointments/v2?returnTo=%2Fcustomers%2Fcustomer%23service-location-s2");
       expect(post).toHaveBeenCalledWith("/api/v1/customers/appointments/search",
-        { branch_id: "branch", term: "APT-000002", page: 1 }, expect.anything());
+        { branch_id: "branch", customer_query: "Ada", term: "APT-000002", page: 1 }, expect.anything());
       await user.click(screen.getByText(/Ada.*CUS-2.*12 Oak/));
       const back = screen.getByText("Return to results");
       expect(back).toHaveAttribute("data-site", "s2");
@@ -138,10 +139,11 @@ describe("CustomerManagement", () => {
       await user.click(screen.getByText("Find a customer by note"));
       expect(screen.queryByText("Imported jobs")).toBeNull();
       expect(screen.queryByText("Imported customer notes")).toBeNull();
+      await user.type(screen.getByLabelText("Service customer"), "7275550101");
       await user.type(screen.getByLabelText("Job or note text"), "valve");
       await user.click(screen.getByText("Find records"));
       const link = await screen.findByRole("link", { name: /Ada.*CUS-2.*Note ·/ });
-      expect(post).toHaveBeenCalledWith("/api/v1/customers/notes/search", { term: "valve", page: 1 }, expect.anything());
+      expect(post).toHaveBeenCalledWith("/api/v1/customers/notes/search", { customer_query: "7275550101", term: "valve", page: 1 }, expect.anything());
       expect(link).toHaveAttribute("href", "/customers/customer#note-n2");
       for (const [label, hash] of [["Contact notes", "contact-n2"], ["Property notes", "service-location-n2"], ["Internal context", "internal-context"]]) {
         expect(screen.getByRole("link", { name: new RegExp(label) })).toHaveAttribute("href", "/customers/customer#" + hash);
@@ -150,6 +152,7 @@ describe("CustomerManagement", () => {
       const back = screen.getByText("Return to results");
       expect(back).toHaveAttribute("data-note", "n2");
       await user.click(back);
+      expect(screen.getByLabelText("Service customer")).toHaveValue("7275550101");
       expect(screen.getByLabelText("Job or note text")).toHaveValue("valve");
       expect(await screen.findByRole("link", { name: /Ada.*CUS-2.*Note ·/ })).toBeVisible();
     } finally { post.mockRestore(); }
@@ -172,7 +175,7 @@ describe("CustomerManagement", () => {
       render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
       await user.click(screen.getByText("Find a customer by note"));
       await user.selectOptions(screen.getByLabelText("Search records"), "archiveNotes");
-      await user.type(screen.getByLabelText("Job or note text"), "garden");
+      await user.type(screen.getByLabelText("Service customer"), "Ada");
       await user.click(screen.getByText("Find records"));
       expect(await screen.findByText("Open linked customer")).toHaveAttribute("href", "/customers/cust");
       await user.click(screen.getByText(/Ada · Imported note/));
@@ -184,7 +187,7 @@ describe("CustomerManagement", () => {
       await user.click(screen.getByText("Retry imported note"));
       expect(await screen.findByText("Garden entry")).toBeVisible();
       expect(post).toHaveBeenLastCalledWith("/api/v1/migration/source-history/notes/search",
-        { selected: "hcp1", term: "garden", page: 1, expected_pin: pin }, expect.anything());
+        { selected: "hcp1", customer_query: "Ada", term: "", page: 1, expected_pin: pin }, expect.anything());
     } finally { post.mockRestore(); }
   });
 
@@ -197,14 +200,12 @@ describe("CustomerManagement", () => {
     const job = { id: "j2", job_number: "J-2", customer_id: "cust", display_name: "Ada",
       matching_tags: ["Boiler"], matching_technicians: ["José Tran"],
       service_address: "Main St", completed_date: "2026-07-04", scheduled_date: "2026-01-05" };
-    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {
-      items: [job], branch_id: "branch", source_manifest_sha256: pin, has_more: false,
-    } } as never);
+    const post = vi.spyOn(apiClient, "post").mockImplementation(async url => ({ data: {
+      items: url === "/api/v1/customers/jobs/search" ? [{ ...job, site: "site", address: "12 Main" }] : [job],
+      branch_id: "branch", source_manifest_sha256: pin, has_more: false,
+    } }) as never);
     let manifest = "b".repeat(64);
-    const get = vi.spyOn(apiClient, "get").mockImplementation(async url => ({ data: url === "/api/v1/jobs" ? {
-      items: [{ ...job, branch_id: "branch", customer_display_name: "Ada", service_location_id: "site", service_location_label: "12 Main" }],
-      page: 1, page_size: 20, total_pages: 1,
-    } : {
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async () => ({ data: {
       contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: "branch",
       source_customer_id: "cust", source_manifest_sha256: manifest, locations: [],
       jobs: ["j1", "j2"].map(id => ({ source_id: id, description: "Details " + id, notes: [], attachments: [] })),
@@ -212,9 +213,12 @@ describe("CustomerManagement", () => {
     try {
       render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
       await user.click(screen.getByText("Find a customer by job or note"));
+      await user.type(screen.getByLabelText("Service customer"), "Ada");
       await user.type(screen.getByLabelText("Job or note text"), "J-2");
       await user.selectOptions(screen.getByLabelText("Search records"), "imported");
       await user.click(screen.getByText("Find records"));
+      expect(post).toHaveBeenCalledWith("/api/v1/migration/source-history/service/search",
+        { term: "J-2", customer_query: "Ada", page: 1 }, expect.anything());
       expect(await screen.findByText("Main St · Completed 2026-07-04")).toBeVisible();
       expect(screen.getByText("Job tags · Boiler")).toBeVisible();
       expect(screen.queryByText(/José Tran/)).toBeNull();
@@ -227,6 +231,8 @@ describe("CustomerManagement", () => {
       expect(screen.queryByText("Details j1")).toBeNull();
       await user.selectOptions(screen.getByLabelText("Search records"), "jobs");
       await user.click(screen.getByText("Find records"));
+      expect(post).toHaveBeenCalledWith("/api/v1/customers/jobs/search",
+        { branch_id: "branch", term: "J-2", customer_query: "Ada", page: 1 }, expect.anything());
       expect(await screen.findByText("Ada · 12 Main")).toHaveAttribute("href", "/customers/cust#service-location-site");
       expect(screen.getByRole("link", { name: "J-2" })).toHaveAttribute("href", "/jobs/j2?returnTo=%2Fcustomers%2Fcust%23service-location-site");
     } finally { post.mockRestore(); get.mockRestore(); }

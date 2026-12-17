@@ -7,7 +7,6 @@ import { useState } from "react";
 import { Link } from "react-router";
 
 import { apiClient } from "../../api/client";
-import { listJobs } from "../../api/jobs";
 import { useAuth, useHasPermission } from "../../auth";
 import { customerDetailPath, customerLocationPath, jobDetailPath } from "../../routing/paths";
 import { Alert, Button, Card, Input, Spinner } from "../../ui";
@@ -23,7 +22,7 @@ const sources = {
   archiveNotes: "Imported customer notes",
 };
 type Source = keyof typeof sources;
-export type ServiceSearchState = { source: Source; term: string; page: number };
+export type ServiceSearchState = { source: Source; term: string; customer: string; page: number };
 type Props = {
   state: ServiceSearchState | null;
   change: (state: ServiceSearchState | null) => void;
@@ -68,7 +67,7 @@ function ImportedNote({ row, state, pin, branch, scope }: {
     gcTime: 0,
     queryFn: async ({ signal }) => {
       const { data } = await apiClient.post<Results>(importedNotesUrl, {
-        term: state.term, page: state.page, selected: row.id, expected_pin: pin,
+        ...criteria(state), selected: row.id, expected_pin: pin,
       }, { signal, timeout: 90000 });
       const selected = data.items?.[0];
       if (data.branch_id !== branch || data.source_manifest_sha256 !== pin || data.items.length !== 1
@@ -89,28 +88,26 @@ function ImportedNote({ row, state, pin, branch, scope }: {
   </div>;
 }
 
-async function search({ source, term, page }: ServiceSearchState, branch: string | undefined, signal: AbortSignal) {
+function criteria({ term, page, customer }: ServiceSearchState) {
+  return { term, page, ...(customer && { customer_query: customer }) };
+}
+
+async function search(state: ServiceSearchState, branch: string | undefined, signal: AbortSignal) {
+  const { source } = state;
+  const body = criteria(state);
   let results: Results;
   if (source === "appointments") {
-    const data = await searchAppointments({ term, page, branch_id: branch }, signal);
+    const data = await searchAppointments({ ...body, branch_id: branch }, signal);
     results = { items: data.items.map(visit => ({ ...visit, visit })), has_more: data.has_more };
   } else if (source === "jobs") {
-    const data = await listJobs({ searchText: term, page, pageSize: 20, branchId: branch });
-    if (data.page !== page || data.page_size !== 20 || !Number.isInteger(data.total_pages)
-      || data.items.some(row => row.branch_id !== branch || !nativeId(row.service_location_id)
-        || !nonempty(row.job_number) || typeof row.service_location_label !== "string")) {
+    results = (await apiClient.post<Results>("/api/v1/customers/jobs/search", { ...body, branch_id: branch }, { signal })).data;
+    if (results.branch_id !== branch || results.items.some(row => !nativeId(row.site)
+      || !nonempty(row.job_number) || typeof row.address !== "string")) {
       throw new Error("Unexpected job page");
     }
-    results = {
-      items: data.items.map(row => ({
-        id: row.id, customer_id: row.customer_id, display_name: row.customer_display_name,
-        job_number: row.job_number, site: row.service_location_id, address: row.service_location_label,
-      })),
-      has_more: page < data.total_pages,
-    };
   } else {
     const url = source === "archiveNotes" ? importedNotesUrl : source === "notes" ? "/api/v1/customers/notes/search" : "/api/v1/migration/source-history/service/search";
-    results = (await apiClient.post<Results>(url, { term, page }, { signal, timeout: 90000 })).data;
+    results = (await apiClient.post<Results>(url, body, { signal, timeout: 90000 })).data;
     if (source !== "notes" && (results.branch_id !== branch || !/^[a-f0-9]{64}$/.test(results.source_manifest_sha256 ?? ""))) {
       throw new Error("Unexpected source");
     }
@@ -138,15 +135,21 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
   const payments = useHasPermission("COMPANY_PAYMENT_READ");
   const history = estimates && invoices && payments;
   const [draft, setDraft] = useState(state?.term ?? "");
+  const [customerInput, setCustomerInput] = useState(state?.customer ?? "");
   const [selected, setSelected] = useState("");
   const source = state?.source ?? "notes";
   const readable = { notes: true, archiveNotes: history, jobs, imported: jobs, appointments: scheduling };
   const allowed = customers && readable[source] && (source === "notes" || Boolean(branch));
+  const customer = customerInput.trim();
+  const term = draft.trim();
+  const searchable = allowed && Boolean(customer || term)
+    && [customer, term].every(value => !value || !!value.replaceAll(",", "").trim());
+  const submitted = Boolean(state?.term || state?.customer);
   const results = useQuery({
     queryKey: source === "appointments"
       ? [...appointmentKeys.lists(), "customer-service-search", scope, state]
       : ["customer-service-search", scope, state],
-    enabled: allowed && Boolean(state?.term),
+    enabled: allowed && submitted,
     queryFn: ({ signal }) => search(state!, branch, signal),
     retry: false,
     gcTime: 0,
@@ -155,11 +158,12 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
   const reset = (next: ServiceSearchState | null) => {
     setSelected("");
     setDraft(next?.term ?? "");
+    setCustomerInput(next?.customer ?? "");
     change(next);
   };
   return <Card className="space-y-3 p-ui-4">
     <Button variant="outline" aria-expanded={Boolean(state)}
-      onClick={() => reset(state ? null : { source: jobs && branch ? "jobs" : scheduling && branch ? "appointments" : "notes", term: "", page: 1 })}>
+      onClick={() => reset(state ? null : { source: jobs && branch ? "jobs" : scheduling && branch ? "appointments" : "notes", term: "", customer: "", page: 1 })}>
       {state ? "Close service search" : scheduling && branch
         ? jobs ? "Find a customer by job, appointment or note" : "Find a customer by appointment or note"
         : jobs ? "Find a customer by job or note" : "Find a customer by note"}
@@ -167,26 +171,28 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
     {state && <>
       <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
         event.preventDefault();
-        if (draft.trim() && allowed) {
-          if (state.page === 1 && state.term === draft.trim()) void results.refetch();
-          reset({ source, term: draft.trim(), page: 1 });
+        if (searchable) {
+          if (state.page === 1 && state.term === term && state.customer === customer) void results.refetch();
+          reset({ source, term, customer, page: 1 });
         }
       }}>
         <select aria-label="Search records" value={source} className="rounded border border-stroke bg-surface p-2"
           onChange={event => {
             setSelected("");
-            change({ source: event.target.value as Source, term: "", page: 1 });
+            change({ source: event.target.value as Source, term: "", customer: "", page: 1 });
           }}>
           {Object.entries(sources).map(([value, label]) => readable[value as Source]
             && <option key={value} value={value}>{label}</option>)}
         </select>
+        <Input type="search" aria-label="Service customer" value={customerInput} maxLength={300}
+          placeholder="Customer name, phone, email or ID" onChange={event => setCustomerInput(event.target.value)} />
         <Input type="search" aria-label={source === "appointments" ? "Appointment search" : "Job or note text"} value={draft} maxLength={200}
           placeholder={source === "appointments" ? "Appointment number, customer or address" : source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, address, date, note, tag or technician" : "Job, address, date, note or tag"}
           onChange={event => setDraft(event.target.value)} />
-        <Button type="submit" disabled={!allowed || !draft.trim()}>Find records</Button>
+        <Button type="submit" disabled={!searchable}>Find records</Button>
       </form>
-      {!allowed ? <p>Select a branch to search these records.</p> : state.term && <>
-        <p className="break-words text-sm">{sources[source]} matching “{state.term}” · Page {state.page}</p>
+      {!allowed ? <p>Select a branch to search these records.</p> : submitted && <>
+        <p className="break-words text-sm">{sources[source]}{state.customer && ` for “${state.customer}”`}{state.term && ` matching “${state.term}”`} · Page {state.page}</p>
         {results.isFetching ? <Spinner label="Finding service records" />
           : results.isError || !results.data ? <Alert variant="warning" title="Service search unavailable"
             action={<Button onClick={() => void results.refetch()}>Retry service search</Button>}>Other searches remain available.</Alert>

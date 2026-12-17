@@ -868,5 +868,18 @@ class CustomerConsentResponse(StrictSchema):
 
 class CustomerServiceLookup(StrictSchema):
     model_config = ConfigDict(str_strip_whitespace=True)
-    term: str = Field(min_length=1, max_length=200, pattern=r"^[^\x00]+$")
+    term: str = Field(default="", max_length=200, pattern=r"^[^\x00]*$")
+    customer_query: str = Field(default="", max_length=300, pattern=r"^[^\x00]*$")
     page: int = Field(default=1, ge=1, le=100000)
+
+    @model_validator(mode="after")
+    def require_search(self) -> "CustomerServiceLookup":
+        if not (self.term or self.customer_query) or any(
+            value and not value.replace(",", "").strip() for value in (self.customer_query, self.term)
+        ):
+            raise ValueError("Enter a customer or service search.")
+        return self
+
+
+class CustomerJobLookup(CustomerServiceLookup):
+    branch_id: UUID

@@ -123,6 +123,7 @@ async def test_find_customer_by_note():
     app.include_router(router)
     app.dependency_overrides[get_authorization_context] = lambda: context
     with Session(create_engine("sqlite://")) as db:
+        db.connection().connection.create_function("concat_ws", -1, lambda sep, *xs: sep.join(x for x in xs if x))
         for model in (Customer, CustomerNote, CustomerContact, ServiceLocation):
             columns = ", ".join(f'"{col.name}"' for col in model.__table__.columns)
             db.connection().exec_driver_sql(f'CREATE TABLE "{model.__tablename__}" ({columns})')
@@ -136,7 +137,7 @@ async def test_find_customer_by_note():
             ))
             for removed in (False, True):
                 parent = {"customer_id": customer, "archived_at": datetime.now(UTC) if removed else None}
-                db.add(CustomerContact(**parent, notes="Context private"))
+                db.add(CustomerContact(**parent, notes="Context private", mobile_phone="(727) 555-0101"))
                 db.add(ServiceLocation(**parent, property_notes="Context private"))
             for _ in range(count):
                 key = uuid4()
@@ -159,7 +160,11 @@ async def test_find_customer_by_note():
                 for row in response.json()["items"]:
                     expected.remove(row["id"])
             assert not expected
-            matches = await client.post(path, json={"term": "context"})
+            for customer_query in ("Test", "CUS-1", "7275550101"):
+                result = await client.post(path, json={"customer_query": customer_query})
+                assert result.json()["has_more"] and "private" not in result.text
+            assert not (await client.post(path, json={"customer_query": "Other", "term": "context"})).json()["items"]
+            matches = await client.post(path, json={"term": "context", "customer_query": "7275550101"})
             assert "private" not in matches.text
             results = matches.json()["items"]
             assert sorted(row["kind"] for row in results) == ["contact", "context", "location"]

@@ -179,7 +179,7 @@ def customer_identity_match(query: str, *, include_locations: bool = False):
     identity_match = or_(
         *customer,
         exists(
-            select(1).where(
+            select(1).correlate(Customer).where(
                 CustomerContact.customer_id == Customer.id, _contact_match(raw)
             )
         ),

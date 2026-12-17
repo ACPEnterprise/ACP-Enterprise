@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from app.customers.models import Customer, ServiceLocation
+from app.customers.models import Customer, CustomerContact, ServiceLocation
 from app.estimates.repository import EstimateRepository
 from app.jobs.commands import CreateJob
 from app.jobs.errors import JobReferenceNotFoundError
@@ -231,7 +231,7 @@ async def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
     from sqlalchemy.dialects import postgresql
 
     db, customer, site = sites
-    for model in (Job, Appointment, JobAppointmentLink):
+    for model in (Job, Appointment, JobAppointmentLink, CustomerContact):
         columns = ", ".join(f'"{col.name}"' for col in model.__table__.columns)
         db.connection().exec_driver_sql(f'CREATE TABLE "{model.__tablename__}" ({columns})')
     company, branch, job = customer.company_id, uuid4(), uuid4()
@@ -300,3 +300,39 @@ async def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
     assert not (await find(has_appointment=True)).items
     (item,) = (await find(has_appointment=False)).items
     assert item.appointment_count == 0 and item.earliest_appointment_start_at is None
+
+    import httpx
+    from app.customers.router import router
+    from app.database.session import get_database_session
+    from app.platform.permissions.codes import CustomerPermission, JobPermission
+    from app.platform.permissions.dependencies import get_authorization_context
+    from fastapi import FastAPI
+
+    db.add(CustomerContact(customer_id=customer.id, mobile_phone="7275550101"))
+    db.flush()
+    permissions = {JobPermission.READ, CustomerPermission.READ}
+    context.has_permission = permissions.__contains__
+    context.user = SimpleNamespace(id=uuid4())
+    context.active_branch = SimpleNamespace(id=branch, company_id=company)
+    context.can_access_branch = lambda key: key == branch
+    app = FastAPI()
+    app.include_router(router)
+    app.dependency_overrides[get_authorization_context] = lambda: context
+    app.dependency_overrides[get_database_session] = lambda: session
+    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+        url = "/api/v1/customers/jobs/search"
+        params = {"branch_id": str(branch), "customer_query": "(727) 555-0101"}
+        for term in ("", "valve_%"):
+            response = await client.post(url, json={**params, "term": term})
+            assert response.status_code == 200, response.text
+            assert "7275550101" not in response.text and "Valve" not in response.text
+            assert response.json()["items"][0]["display_name"] == "Test"
+            assert response.json()["items"][0]["id"] == str(job)
+            assert response.headers["cache-control"] == "private, no-store"
+        assert not (await client.post(url, json={**params, "term": "other"})).json()["items"]
+        assert not (await client.post(url, json={**params, "customer_query": "Other"})).json()["items"]
+        assert (await client.post(url, json={**params, "branch_id": str(uuid4())})).status_code == 403
+        for grant in (CustomerPermission.READ, JobPermission.READ):
+            permissions.remove(grant)
+            assert (await client.post(url, json=params)).status_code == 403
+            permissions.add(grant)

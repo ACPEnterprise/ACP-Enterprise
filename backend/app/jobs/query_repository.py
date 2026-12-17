@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
 
 from app.customers.models import Customer, ServiceLocation
+from app.customers.repository import customer_identity_match
 from app.jobs.models import Job, JobAppointmentLink
 from app.jobs.query import JobQueryScope, JobSearchQuery, JobSortField, SortDirection
 from app.jobs.query_types import (
@@ -261,6 +262,8 @@ class JobQueryRepository:
         ):
             if value:
                 filters.extend((field >= value.start_at, field < value.end_at))
+        if query.customer_query:
+            filters.append(customer_identity_match(query.customer_query))
         if query.search_text:
             appointment_match = cls._visits().where(
                 Appointment.appointment_number.icontains(query.search_text, autoescape=True),

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.files import require_branch
 from app.customers.models import Customer, ServiceLocation
-from app.customers.repository import location_match
+from app.customers.repository import customer_identity_match, location_match
 from app.database.session import get_database_session
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import CustomerPermission, SchedulingPermission
@@ -28,6 +28,7 @@ class AppointmentSearch(BaseModel):
     branch_id: UUID | None = None
     customer_id: UUID | None = None
     service_location_id: UUID | None = None
+    customer_query: str = Field(default="", max_length=300, pattern=r"^[^\x00]*$")
     term: str = Field(default="", max_length=200, pattern=r"^[^\x00]*$")
     status: AppointmentStatus | Literal["unscheduled"] | None = None
     page: int = Field(default=1, ge=1, le=100000)
@@ -56,7 +57,7 @@ async def search_appointments(
     if query.customer_id:
         filters.append(Appointment.customer_id == query.customer_id)
     else:
-        if not query.branch_id or not query.term or query.service_location_id:
+        if not query.branch_id or not (query.term or query.customer_query) or query.service_location_id:
             raise HTTPException(422, "Select a customer or search within a branch.")
         filters.append(Customer.archived_at.is_(None))
     if query.service_location_id:
@@ -70,6 +71,8 @@ async def search_appointments(
         )
     elif query.status:
         filters.append(Appointment.status == query.status)
+    if query.customer_query:
+        filters.append(customer_identity_match(query.customer_query))
     if term := query.term:
         filters.append(
             or_(

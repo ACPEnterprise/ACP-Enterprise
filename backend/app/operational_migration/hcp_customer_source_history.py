@@ -2970,6 +2970,12 @@ def _identity_matches(customer, contact, normalized, phone_query):
     return name_match, channels, earlier_channels
 
 
+def _matches_customer_identity(customer, query: str) -> bool:
+    normalized = _directory_text(query)
+    phone = _phone_digits(query) if all(c.isdecimal() or c in " +().-" for c in query) else ""
+    return bool(normalized) and any(_identity_matches(customer, _historical_contact(customer), normalized, phone))
+
+
 def _customer_media(
     root: Path, attachment_root: Path | None, indexes, jobs,
     manifest: Mapping[str, Any], expected_company_id: str | None, *, allow_unavailable_media: bool, defer_files: bool,
@@ -3431,11 +3437,14 @@ def project_service_history(
 
 def search_historical_customer_notes(
     root: Path, *, term: str, page: int, expected_company_id: str, expected_branch_id: str,
-    selected: str | None = None, expected_pin: str | None = None,
+    selected: str | None = None, expected_pin: str | None = None, customer_query: str = "",
 ) -> dict[str, Any]:
     """Only reveal a selected note from the same sealed search result."""
     needle = _directory_text(term)
-    if not needle or len(term) > 200 or not 1 <= page <= 100000:
+    if (
+        (not needle and (term.strip() or not _directory_text(customer_query)))
+        or len(customer_query) > 300 or len(term) > 200 or not 1 <= page <= 100000
+    ):
         raise HcpCustomerSourceHistoryError("invalid_note_search")
     pin, indexes = _directory_indexes(root, expected_company_id)
     raw, manifest = read_history_manifest(root)
@@ -3454,7 +3463,9 @@ def search_historical_customer_notes(
         if customer.get("_history_disposition") == "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE":
             continue
         note = customer.get("notes")
-        if not isinstance(note, str) or needle not in _directory_text(note):
+        if not isinstance(note, str) or not note.strip() or needle not in _directory_text(note):
+            continue
+        if customer_query and not _matches_customer_identity(customer, customer_query):
             continue
         if skip:
             skip -= 1
@@ -3479,10 +3490,14 @@ def search_historical_customer_notes(
 
 def search_historical_jobs(
     root: Path, *, scheduling: bool = False, term: str, page: int, expected_company_id: str, expected_branch_id: str,
+    customer_query: str = "",
 ) -> dict[str, Any]:
     """Locate a service record without reading attachments or disclosing note bodies."""
     needle = _directory_text(term)
-    if not needle or len(term) > 200 or not 1 <= page <= 100000:
+    if (
+        (not needle and (term.strip() or not _directory_text(customer_query)))
+        or len(customer_query) > 300 or len(term) > 200 or not 1 <= page <= 100000
+    ):
         raise HcpCustomerSourceHistoryError("invalid_service_search")
     pin, indexes = _directory_indexes(root, expected_company_id)
     raw, manifest = read_history_manifest(root)
@@ -3498,6 +3513,7 @@ def search_historical_jobs(
                 if isinstance(parent_id, str):
                     visits.setdefault((owner, parent_id), []).append(visit)
     terms = needle.split()
+    customer_matches: dict[str, bool] = {}
     items = []
     skip = (page - 1) * 20
     for key in sorted(indexes["jobs_by_id"]):
@@ -3512,6 +3528,11 @@ def search_historical_jobs(
         customers = indexes["customers"].get(customer_id, ())
         if len(customers) != 1:
             continue
+        if customer_query:
+            if customer_id not in customer_matches:
+                customer_matches[customer_id] = _matches_customer_identity(customers[0], customer_query)
+            if not customer_matches[customer_id]:
+                continue
         number = _job_number(job)
         address = job.get("address")
         site = _directory_address(address) if isinstance(address, Mapping) else ""
@@ -3583,7 +3604,6 @@ def search_historical_files(
     """Find sealed declarations first, then verify just the operator's selection."""
     customer_query = customer_query.strip()
     customer_term = _directory_text(customer_query)
-    phone = _phone_digits(customer_query) if all(c.isdecimal() or c in " +().-" for c in customer_query) else ""
     term = _directory_text(filename)
     site_term = _directory_text(location)
     site_terms = set(address_search_terms(location))
@@ -3625,9 +3645,7 @@ def search_historical_files(
             customer_id = job["customer"]["id"]
             if customer_id not in customer_matches:
                 rows = indexes["customers"][customer_id]
-                customer_matches[customer_id] = len(rows) == 1 and any(
-                    _identity_matches(rows[0], _historical_contact(rows[0]), customer_term, phone)
-                )
+                customer_matches[customer_id] = len(rows) == 1 and _matches_customer_identity(rows[0], customer_query)
             if not customer_matches[customer_id]:
                 continue
         selected_sites[job_id] = (identity, site)

@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from pydantic import ValidationError
-from sqlalchemy import literal, select, union_all
+from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.appointment_history import router as appointment_history_router
@@ -14,6 +14,7 @@ from app.customers.errors import (
     CustomerNoteConflict,
     CustomerStatusTransitionError,
 )
+from app.customers.files import require_branch
 from app.customers.files import router as files_router
 from app.customers.launch import customer_launch_service
 from app.customers.lifecycle import customer_lifecycle_service
@@ -24,7 +25,7 @@ from app.customers.models import (
     ServiceLocation,
 )
 from app.customers.payment_activity import router as activity_router
-from app.customers.repository import matching_channels
+from app.customers.repository import customer_identity_match, matching_channels
 from app.customers.schemas import (
     ConsentChannel,
     ContactCreate,
@@ -37,6 +38,7 @@ from app.customers.schemas import (
     CustomerDetailResponse,
     CustomerIntakeCreate,
     CustomerIntakeResponse,
+    CustomerJobLookup,
     CustomerLifecycleResponse,
     CustomerListResponse,
     CustomerNoteCreate,
@@ -62,10 +64,12 @@ from app.customers.service import customer_service
 from app.customers.timeline import TimelineKind, customer_timeline_service
 from app.customers.update import customer_update_service
 from app.database.session import get_database_session
+from app.jobs.query import JobSearchQuery
+from app.jobs.query_service import jobs_query_service
 from app.platform.idempotency.errors import reliability_http_error
 from app.platform.idempotency.reliability import MutationReliabilityError
 from app.platform.permissions.authorization import AuthorizationContext
-from app.platform.permissions.codes import CustomerPermission
+from app.platform.permissions.codes import CustomerPermission, JobPermission
 from app.platform.permissions.dependencies import require_permission
 from app.platform.reliability.correlation import current_correlation_id
 from app.platform.reliability.failures import ClientRecovery, FailureCode, SafeFailure
@@ -302,6 +306,33 @@ async def search_customers(
     )
 
 
+@router.post("/jobs/search", dependencies=[Depends(require_permission(JobPermission.READ))])
+async def find_customer_jobs(
+    query: CustomerJobLookup,
+    context: CustomerReadContext,
+    session: DatabaseSession,
+    response: Response,
+):
+    require_branch(context, query.branch_id)
+    response.headers["Cache-Control"] = "private, no-store"
+    page = await jobs_query_service.search_jobs(
+        session, context=context,
+        query=JobSearchQuery(
+            branch_id=query.branch_id, page=query.page, page_size=20,
+            search_text=query.term or None, customer_query=query.customer_query,
+        ),
+    )
+    return {
+        "branch_id": query.branch_id,
+        "items": [{
+            "id": row.id, "job_number": row.job_number, "customer_id": row.customer_id,
+            "display_name": row.customer_display_name, "site": row.service_location_id,
+            "address": row.service_location_label,
+        } for row in page.items],
+        "has_more": query.page < page.total_pages,
+    }
+
+
 @router.post("/notes/search")
 async def find_customer_notes(
     query: CustomerServiceLookup,
@@ -312,31 +343,37 @@ async def find_customer_notes(
     response.headers["Cache-Control"] = "private, no-store"
     # Only return pointers. The detail view reads the current text on selection.
     scope = (Customer.company_id == context.company.id, Customer.archived_at.is_(None))
+    if query.customer_query:
+        scope = (*scope, customer_identity_match(query.customer_query))
+
+    def matches(column):
+        return column.icontains(query.term, autoescape=True) if query.term else func.trim(column) != ""
+
     fields = (Customer.customer_number, Customer.display_name)
     entries = union_all(
         select(
             CustomerNote.id, CustomerNote.customer_id, CustomerNote.created_at,
             *fields, literal("note").label("kind"),
         ).join(Customer, Customer.id == CustomerNote.customer_id).where(
-            *scope, CustomerNote.body.icontains(query.term, autoescape=True),
+            *scope, matches(CustomerNote.body),
         ),
         select(
             Customer.id, Customer.id.label("customer_id"), Customer.updated_at,
             *fields, literal("context"),
-        ).where(*scope, Customer.notes.icontains(query.term, autoescape=True)),
+        ).where(*scope, matches(Customer.notes)),
         select(
             CustomerContact.id, CustomerContact.customer_id, CustomerContact.updated_at,
             *fields, literal("contact"),
         ).join(Customer, Customer.id == CustomerContact.customer_id).where(
             *scope, CustomerContact.archived_at.is_(None),
-            CustomerContact.notes.icontains(query.term, autoescape=True),
+            matches(CustomerContact.notes),
         ),
         select(
             ServiceLocation.id, ServiceLocation.customer_id, ServiceLocation.updated_at,
             *fields, literal("location"),
         ).join(Customer, Customer.id == ServiceLocation.customer_id).where(
             *scope, ServiceLocation.archived_at.is_(None),
-            ServiceLocation.property_notes.icontains(query.term, autoescape=True),
+            matches(ServiceLocation.property_notes),
         ),
     ).subquery()
     rows = (await session.execute(

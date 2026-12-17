@@ -60,6 +60,7 @@ class JobSearchQuery:
     page_size: int = 50
     sort_field: JobSortField = JobSortField.UPDATED_AT
     sort_direction: SortDirection = SortDirection.DESC
+    customer_query: str = ""
 
 
 @dataclass(frozen=True)

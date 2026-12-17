@@ -4,7 +4,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from app.customers.appointment_history import router
-from app.customers.models import Customer, ServiceLocation
+from app.customers.models import Customer, CustomerContact, ServiceLocation
 from app.database.session import get_database_session
 from app.platform.permissions.codes import CustomerPermission, SchedulingPermission
 from app.platform.permissions.dependencies import get_authorization_context
@@ -32,7 +32,7 @@ def history():
         conn.connection.create_function(
             "concat_ws", -1, lambda sep, *args: sep.join(filter(None, args))
         )
-        for model in (Customer, ServiceLocation, Appointment):
+        for model in (Customer, CustomerContact, ServiceLocation, Appointment):
             columns = ",".join(f'"{col.name}"' for col in model.__table__.columns)
             conn.exec_driver_sql(f"CREATE TABLE {model.__tablename__} ({columns})")
         conn.exec_driver_sql(
@@ -45,6 +45,9 @@ def history():
                 (site.hex, customer.hex, "12 Oak", "Boston"),
                 (wrong.hex, uuid4().hex, "Private", "Elsewhere"),
             ],
+        )
+        conn.exec_driver_sql(
+            "INSERT INTO customer_contacts(customer_id, phone) VALUES(?,?)", (customer.hex, "7275550101")
         )
         for index in range(24):
             conn.exec_driver_sql(
@@ -124,6 +127,12 @@ async def test_missing_site_ownership(history):
 
 @pytest.mark.asyncio
 async def test_directory(history):
+    for term in ("Ada", "(727) 555-0101"):
+        result = await history.search(branch_id=history.branch, customer_query=term)
+        assert result.json()["has_more"]
+        result = await history.search(branch_id=history.branch, customer_query=term, term="APT-000001")
+        assert len(result.json()["items"]) == 1
+    assert not (await history.search(branch_id=history.branch, customer_query="Other", term="Oak")).json()["items"]
     for term in ["apt-000001", "12 Oak, Boston", "Ada", "cus-100001"]:
         result = (await history.search(branch_id=history.branch, term=term)).json()
         assert any(r["address"] == "12 Oak, Boston" for r in result["items"])

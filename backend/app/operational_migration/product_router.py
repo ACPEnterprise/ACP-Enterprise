@@ -526,7 +526,7 @@ async def hcp_customer_note_search(
         return _history_scope_response(error)
     try:
         result = await run_in_threadpool(
-            search_historical_customer_notes, root, term=query.term, page=query.page,
+            search_historical_customer_notes, root, term=query.term, page=query.page, customer_query=query.customer_query,
             selected=query.selected, expected_pin=query.expected_pin,
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),
         )
@@ -608,7 +608,7 @@ async def hcp_job_search(
         return _history_scope_response(error)
     try:
         result = await run_in_threadpool(
-            search_historical_jobs, root, term=query.term, page=query.page,
+            search_historical_jobs, root, term=query.term, page=query.page, customer_query=query.customer_query,
             scheduling=context.has_permission(SchedulingPermission.READ),
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),
         )

@@ -673,7 +673,11 @@ async def test_history_http_journey_with_scoped_permissions(
             lookup = f"{service}/search"
             assert (await client.post(lookup, json={"term": "one"})).status_code == 403
             grants.add(JobPermission.READ)
-            result = await client.post(lookup, json={"term": "one"})
+            by_phone = {"customer_query": "(727) 555-0199"}
+            filtered = await client.post(lookup, json=by_phone)
+            assert {row["id"] for row in filtered.json()["items"]} == {"one", "three"}
+            assert not (await client.post(lookup, json={**by_phone, "term": "two"})).json()["items"]
+            result = await client.post(lookup, json={"term": "one", **by_phone})
             assert result.headers["cache-control"] == "private, no-store"
             assert next(row for row in result.json()["items"] if row["id"] == "one")["native_customer_id"] == str(native)
             unlinked = await client.post(lookup, json={"term": "two"})
@@ -715,14 +719,14 @@ async def test_history_http_journey_with_scoped_permissions(
                     PaymentPermission.READ,
                 }
             )
-            result = await client.post(notes, json={"term": "cafe"})
+            result = await client.post(notes, json=by_phone)
             assert result.headers["cache-control"] == "private, no-store"
             assert "stairwell" not in result.text
             (hit,) = result.json()["items"]
             assert hit["id"] == "known" and hit["native_customer_id"] == str(native)
-            pick = {"selected": "known", "expected_pin": result.json()["source_manifest_sha256"],
+            pick = {**by_phone, "selected": "known", "expected_pin": result.json()["source_manifest_sha256"],
                     "term": "cafe"}
-            for override in ({"expected_pin": "f" * 64}, {"page": 2}, {"selected": "absent"}):
+            for override in ({"customer_query": "absent"}, {"expected_pin": "f" * 64}, {"page": 2}, {"selected": "absent"}):
                 denied = await client.post(notes, json={**pick, **override})
                 assert denied.status_code == 503 and "stairwell" not in denied.text
             note = await client.post(notes, json=pick)
