@@ -308,3 +308,100 @@ def test_branch_projection_rejects_unallocated_credit_evidence() -> None:
     )
     assert result.state == "INCOMPLETE_EVIDENCE"
     assert result.evidence_exceptions == ("BRANCH_SCOPE_EVIDENCE_CONFLICT",)
+
+
+def test_matching_gl_cannot_hide_split_payment_exceeding_source_by_one_cent():
+    branch_id, payment_id = uuid4(), uuid4()
+    bills = (bill(uuid4(), branch_id), bill(uuid4(), branch_id))
+    applications = tuple(
+        ApApplicationFact(
+            application_id=uuid4(),
+            bill_id=row.bill_id,
+            source_id=payment_id,
+            kind="disbursement",
+            status="applied",
+            amount=Decimal(30),
+        )
+        for row in bills
+    )
+    entries = tuple(
+        entry("bill", row.bill_id, "100", branch_id) for row in bills
+    ) + tuple(
+        entry("disbursement", row.application_id, "-30", branch_id)
+        for row in applications
+    )
+    source = ApSourceFact(
+        source_id=payment_id, kind="disbursement", currency="USD", amount=Decimal(60)
+    )
+
+    def report(row):
+        return project(
+            branch_id=branch_id,
+            bills=bills,
+            entries=entries,
+            applications=applications,
+            sources=(row,),
+            controls=(control(branch_id, "140"),),
+        )
+
+    assert report(source).state == "RECONCILED"
+    short = report(source.model_copy(update={"amount": Decimal("59.99")}))
+    assert short.variance is None
+    assert short.evidence_exceptions == ("AP_APPLICATION_EXCEEDS_SOURCE",)
+    for mismatch in (
+        {"branch_id": uuid4()},
+        {"vendor_id": uuid4()},
+        {"effective_date": date(2026, 12, 1)},
+    ):
+        held = report(source.model_copy(update=mismatch))
+        assert held.evidence_exceptions == ("AP_APPLICATION_SCOPE_OR_DATE_CONFLICT",)
+
+
+def test_unapplication_requires_a_matching_credit_application_at_cutoff():
+    branch_id, bill_id, credit_id, application_id = uuid4(), uuid4(), uuid4(), uuid4()
+    source = ApSourceFact(
+        source_id=credit_id, kind="credit", currency="USD", amount=Decimal(30)
+    )
+    application = ApApplicationFact(
+        application_id=application_id,
+        bill_id=bill_id,
+        source_id=credit_id,
+        kind="credit",
+        status="unapplied",
+        amount=Decimal(30),
+    )
+    result = project(
+        branch_id=branch_id,
+        bills=(bill(bill_id, branch_id),),
+        entries=(
+            entry("bill", bill_id, "100", branch_id),
+            entry("credit", credit_id, "-30", branch_id),
+            entry("credit_unapplication", application_id, "0", branch_id),
+        ),
+        applications=(application,),
+        sources=(source,),
+        controls=(control(branch_id, "70"),),
+    )
+    assert result.evidence_exceptions == ("AP_CREDIT_APPLICATION_SEQUENCE_CONFLICT",)
+
+
+def test_bill_and_reversal_must_match_vendor_and_issue_chronology():
+    branch_id, bill_id, vendor_id = uuid4(), uuid4(), uuid4()
+    issued = date(2026, 12, 10)
+    obligation = bill(bill_id, branch_id).model_copy(
+        update={"vendor_id": vendor_id, "bill_date": issued}
+    )
+    original = entry("bill", bill_id, "100", branch_id).model_copy(
+        update={"vendor_id": vendor_id, "effective_date": issued}
+    )
+    reversal = entry("bill_reversal", bill_id, "-100", branch_id).model_copy(
+        update={"vendor_id": vendor_id, "effective_date": date(2026, 12, 11)}
+    )
+    for changes in ({"vendor_id": uuid4()}, {"effective_date": date(2026, 12, 9)}):
+        result = project(
+            branch_id=branch_id,
+            bills=(obligation,),
+            entries=(original, reversal.model_copy(update=changes)),
+        )
+        assert result.evidence_exceptions == ("AP_OBLIGATION_SCOPE_OR_DATE_CONFLICT",)
+        assert result.variance is None

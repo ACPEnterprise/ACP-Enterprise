@@ -6,6 +6,7 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from app.accounting.ap_reconciliation import ApReconciliationService
 from app.accounting.errors import AccountingConflict
 from app.accounting.models import AccountingPeriod
 from app.accounting.posting.source_facts import derive_disbursement_application_fact
@@ -394,6 +395,21 @@ async def test_aging_uses_payment_business_date_and_flags_duplicate_evidence(
     result = await report()
     assert result["completeness"] == "complete"
     assert result["items"][0]["open_amount"] == Decimal(40)
+
+    async with factory() as session:
+        reconciliation = await ApReconciliationService().project(
+            session,
+            company_id=company,
+            authorized_branch_ids=scope,
+            as_of=date(2026, 8, 31),
+            chart_currency="USD",
+            company_timezone="America/New_York",
+            branch_id=branch,
+        )
+        # This fixture deliberately has no GL assignment. The backdated
+        # application still has to tie to its source and balance evidence.
+        assert reconciliation.application_count == 1
+        assert reconciliation.evidence_exceptions == ("AP_CONTROL_ASSIGNMENT_MISSING",)
 
     async def posting_fact():
         async with factory() as session:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime, time, timezone
 from decimal import Decimal
 from typing import Literal
@@ -31,11 +31,15 @@ class ApBillFact(BaseModel):
     branch_id: UUID
     currency: str
     total_amount: Decimal
+    vendor_id: UUID | None = None
+    bill_date: date | None = None
 
 
 class ApEntryFact(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    vendor_id: UUID | None = None
+    effective_date: date | None = None
     entry_id: UUID
     branch_id: UUID | None
     entry_type: str
@@ -58,6 +62,9 @@ class ApApplicationFact(BaseModel):
 class ApSourceFact(BaseModel):
     model_config = ConfigDict(frozen=True)
 
+    vendor_id: UUID | None = None
+    branch_id: UUID | None = None
+    effective_date: date | None = None
     source_id: UUID
     kind: Literal["credit", "disbursement"]
     currency: str
@@ -102,6 +109,37 @@ class ApReconciliationProjection(BaseModel):
     operational_restriction: Literal["NONE", "AFFECTED_AP_OPERATIONS_HELD"]
     external_payment_action: Literal[False] = False
     source_archive: ApSourceArchiveBoundary = ApSourceArchiveBoundary()
+
+
+def _valid_entry_date(entry: ApEntryFact, issued: date | None) -> bool:
+    if issued is None or entry.effective_date is None:
+        return entry.effective_date == issued
+    if entry.entry_type in {"bill_reversal", "disbursement_reversal"}:
+        return entry.effective_date >= issued
+    return entry.effective_date == issued
+
+
+def _application_matches(
+    bill: ApBillFact, source: ApSourceFact, entries: list[ApEntryFact]
+) -> bool:
+    if bill.vendor_id != source.vendor_id:
+        return False
+    if source.branch_id is not None and source.branch_id != bill.branch_id:
+        return False
+    for entry in entries:
+        if entry.branch_id != bill.branch_id or entry.vendor_id != bill.vendor_id:
+            return False
+        if (
+            source.kind == "disbursement"
+            and entry.effective_date != source.effective_date
+        ):
+            return False
+        for earliest in (bill.bill_date, source.effective_date):
+            if earliest is not None and (
+                entry.effective_date is None or entry.effective_date < earliest
+            ):
+                return False
+    return True
 
 
 def reconcile_native_ap(
@@ -205,18 +243,63 @@ def reconcile_native_ap(
     if credit_source_ids - credited_entry_ids:
         exceptions.append("CREDIT_ENTRY_EVIDENCE_MISSING")
 
-    entries_by_application = {
-        application.application_id: tuple(
-            row
-            for row in entries
-            if row.source_id == application.application_id
-            and row.entry_type
-            in {"credit_application", "credit_unapplication", "disbursement"}
-        )
-        for application in applications
-    }
+    entries_by_application: dict[UUID, list[ApEntryFact]] = defaultdict(list)
+    for entry in entries:
+        if entry.entry_type in {
+            "credit_application",
+            "credit_unapplication",
+            "disbursement",
+        }:
+            entries_by_application[entry.source_id].append(entry)
+    bills_by_id = {row.bill_id: row for row in bills}
+    sources_by_id = {(row.kind, row.source_id): row for row in sources}
+    for entry in entries:
+        if entry.entry_type in {"bill", "bill_reversal"}:
+            obligation = bills_by_id.get(entry.source_id)
+            if obligation is None:
+                continue  # Already identified as an orphan.
+            if (
+                entry.vendor_id != obligation.vendor_id
+                or entry.branch_id != obligation.branch_id
+                or not _valid_entry_date(entry, obligation.bill_date)
+            ):
+                exceptions.append("AP_OBLIGATION_SCOPE_OR_DATE_CONFLICT")
+        elif entry.entry_type in {"credit", "disbursement_reversal"}:
+            kind = "credit" if entry.entry_type == "credit" else "disbursement"
+            origin = sources_by_id.get((kind, entry.source_id))
+            if origin and (
+                entry.vendor_id != origin.vendor_id
+                or (
+                    origin.branch_id is not None and entry.branch_id != origin.branch_id
+                )
+                or not _valid_entry_date(entry, origin.effective_date)
+            ):
+                exceptions.append("AP_SOURCE_SCOPE_OR_DATE_CONFLICT")
+    applied: dict[tuple[str, UUID], Decimal] = defaultdict(Decimal)
     for application in applications:
         application_entries = entries_by_application[application.application_id]
+        bill = bills_by_id.get(application.bill_id)
+        key = (application.kind, application.source_id)
+        source = sources_by_id.get(key)
+        if (
+            bill
+            and source
+            and not _application_matches(bill, source, application_entries)
+        ):
+            exceptions.append("AP_APPLICATION_SCOPE_OR_DATE_CONFLICT")
+        # Use markers effective by the cutoff, independent of later status changes.
+        markers = {row.entry_type: row for row in application_entries}
+        if application.kind == "credit" and "credit_unapplication" in markers:
+            original = markers.get("credit_application")
+            removed = markers["credit_unapplication"]
+            if original is None or (
+                original.effective_date is not None
+                and removed.effective_date is not None
+                and removed.effective_date < original.effective_date
+            ):
+                exceptions.append("AP_CREDIT_APPLICATION_SEQUENCE_CONFLICT")
+        else:
+            applied[key] += application.amount
         if application.kind == "disbursement":
             if any(
                 row.entry_type != "disbursement" or row.amount != -application.amount
@@ -237,22 +320,14 @@ def reconcile_native_ap(
         for row in entries
     ):
         exceptions.append("AP_SOURCE_AMOUNT_CONFLICT")
-    disbursement_reversal_amounts = {
-        source_id: sum(
-            (
-                row.amount
-                for row in applications
-                if row.kind == "disbursement" and row.source_id == source_id
-            ),
-            Decimal("0.00"),
-        )
-        for kind, source_id in known_sources
-        if kind == "disbursement"
-    }
+    if any(
+        key in source_amounts and amount > source_amounts[key]
+        for key, amount in applied.items()
+    ):
+        exceptions.append("AP_APPLICATION_EXCEEDS_SOURCE")
     if any(
         row.entry_type == "disbursement_reversal"
-        and row.amount
-        != disbursement_reversal_amounts.get(row.source_id, Decimal("NaN"))
+        and row.amount != applied[("disbursement", row.source_id)]
         for row in entries
     ):
         exceptions.append("AP_SOURCE_AMOUNT_CONFLICT")
@@ -409,9 +484,21 @@ class ApReconciliationService:
         disbursement_apps = tuple(
             (
                 await session.scalars(
-                    select(DisbursementApplication).where(
+                    select(DisbursementApplication)
+                    .outerjoin(
+                        Disbursement,
+                        and_(
+                            Disbursement.company_id
+                            == DisbursementApplication.company_id,
+                            Disbursement.id == DisbursementApplication.disbursement_id,
+                        ),
+                    )
+                    .where(
                         DisbursementApplication.company_id == company_id,
-                        DisbursementApplication.occurred_at <= cutoff,
+                        or_(
+                            Disbursement.effective_date <= as_of,
+                            Disbursement.id.is_(None),
+                        ),
                         DisbursementApplication.bill_id.in_({row.id for row in bills}),
                     )
                 )
@@ -474,12 +561,16 @@ class ApReconciliationService:
                     branch_id=row.branch_id,
                     currency=row.currency,
                     total_amount=row.total_amount,
+                    vendor_id=row.vendor_id,
+                    bill_date=row.bill_date,
                 )
                 for row in bills
             ),
             entries=tuple(
                 ApEntryFact(
                     entry_id=row.id,
+                    vendor_id=row.vendor_id,
+                    effective_date=row.effective_date,
                     branch_id=row.branch_id,
                     entry_type=row.entry_type,
                     amount=row.amount,
@@ -517,6 +608,8 @@ class ApReconciliationService:
                     ApSourceFact(
                         source_id=row.id,
                         kind="credit",
+                        vendor_id=row.vendor_id,
+                        effective_date=row.credit_date,
                         currency=row.currency,
                         amount=row.amount,
                     )
@@ -526,6 +619,9 @@ class ApReconciliationService:
                     ApSourceFact(
                         source_id=row.id,
                         kind="disbursement",
+                        vendor_id=row.vendor_id,
+                        branch_id=row.branch_id,
+                        effective_date=row.effective_date,
                         currency=row.currency,
                         amount=row.amount,
                     )
