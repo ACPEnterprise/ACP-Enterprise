@@ -18,6 +18,7 @@ import {
   Spinner,
   Input,
 } from "../../ui";
+import { QboHistoricalArchive } from "./QboHistoricalArchive";
 
 const money = (value: QboAmount) => {
   if (value.amount === null || value.state === "unavailable")
@@ -33,10 +34,17 @@ const money = (value: QboAmount) => {
 const when = (value: string | null) =>
   value === null ? "Unavailable" : new Date(value).toLocaleString();
 
+const limitationLabel = (value: string) =>
+  value === "response_family_limit_reached_2000"
+    ? "Technical audit index shows up to 2,000 records per source family; the sealed acquisition remains complete."
+    : value.replaceAll("_", " ");
+
 function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
   const [invoiceFilter, setInvoiceFilter] = useState<"open" | "closed" | "all">(
     "open",
   );
+  const [selectedReportKey, setSelectedReportKey] = useState<string | null>(null);
+  const selectedReport = value.reports.find((row) => row.report_key === selectedReportKey);
   const arSummary = useQboSourceBackedArSummary(value.as_of ?? "", Boolean(value.as_of));
   const filteredInvoices = value.invoices.filter((invoice) => {
     const amount = Number(invoice.open_balance.amount ?? 0);
@@ -53,7 +61,18 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
     : ({ amount: null, currency: null, state: "unavailable" as const } satisfies QboAmount);
   const grossAmount = Number(value.ar.total_open.amount);
   const netAmount = Number(arSummary.data?.net_open_ar);
+  const arSummaryLabel = !arSummary.data
+    ? "Net open A/R unavailable"
+    : arSummary.data.includes_customer_credits_and_unapplied_payments
+      ? "Real total open A/R"
+      : "Archive open invoice balance";
+  const arSummaryDescription = !arSummary.data
+    ? "No source-backed A/R summary was available; no value was inferred"
+    : arSummary.data.includes_customer_credits_and_unapplied_payments
+      ? "QBO A/R Aging Summary · net of customer credits and unapplied payments"
+      : "Sealed invoice Balance fields · credits and unapplied payments require the disclosed A/R bridge";
   const creditOffset =
+    arSummary.data?.includes_customer_credits_and_unapplied_payments &&
     Number.isFinite(grossAmount) && Number.isFinite(netAmount)
       ? ({
           amount: (grossAmount - netAmount).toFixed(2),
@@ -111,10 +130,143 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
         <Alert variant="warning" title="Evidence limitations">
           <ul className="list-disc space-y-1 pl-5">
             {value.limitations.map((item) => (
-              <li key={item}>{item}</li>
+              <li key={item}>{limitationLabel(item)}</li>
             ))}
           </ul>
         </Alert>
+      ) : null}
+      {value.historical_reconciliation ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Historical accounting reconciliation</CardTitle>
+            <CardDescription>
+              Sealed, read-only source evidence reconciled with disclosed
+              exceptions. No records were posted to TwelveHats or QuickBooks.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <dl className="grid gap-3 text-sm sm:grid-cols-3 lg:grid-cols-6">
+              <div>
+                <dt className="text-content-muted">Source records</dt>
+                <dd>{value.historical_reconciliation.source_record_count.toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt className="text-content-muted">Relationships</dt>
+                <dd>{value.historical_reconciliation.relationship_id_count.toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt className="text-content-muted">Customers</dt>
+                <dd>{value.historical_reconciliation.customer_count.toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt className="text-content-muted">Invoices / lines</dt>
+                <dd>{value.historical_reconciliation.invoice_count.toLocaleString()} / {value.historical_reconciliation.invoice_line_count.toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt className="text-content-muted">Payment→invoice links</dt>
+                <dd>{value.historical_reconciliation.payment_invoice_links.toLocaleString()} · {value.historical_reconciliation.missing_payment_invoice_links} missing</dd>
+              </div>
+              <div>
+                <dt className="text-content-muted">Disclosed conflicts</dt>
+                <dd>{value.historical_reconciliation.conflict_count}</dd>
+              </div>
+            </dl>
+          </CardContent>
+        </Card>
+      ) : null}
+      {value.reconciliation ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>Current population reconciliation</CardTitle>
+            <CardDescription>
+              Digest-bound All County source evidence. Recommendations are
+              review guidance only; no payment, A/R, or Accounting record is
+              changed here.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+              <div><dt className="text-content-muted">Fresh population</dt><dd>{value.reconciliation.fresh_record_count.toLocaleString()}</dd></div>
+              <div><dt className="text-content-muted">Historical bounded</dt><dd>{value.reconciliation.historical_bounded_record_count.toLocaleString()}</dd></div>
+              <div><dt className="text-content-muted">Unlinked payments</dt><dd>{value.reconciliation.unlinked_payments.count} · {money(value.reconciliation.unlinked_payments.total)}</dd></div>
+              <div><dt className="text-content-muted">Historical control</dt><dd>{value.reconciliation.historical_unlinked_payments.count} · {money(value.reconciliation.historical_unlinked_payments.total)}</dd></div>
+            </div>
+            <Alert variant="warning" title="Human judgment required">
+              The current source population differs from the historical control.
+              {value.reconciliation.payment_crosswalk?.state === "ADMITTED"
+                ? " The exact payment crosswalk is visible as evidence only; accountant disposition remains required and no payment is applied here."
+                : " Individual payment IDs are not admitted to this workspace, so no automatic crosswalk or resolution is proposed."}
+            </Alert>
+            <div>
+              <h3 className="font-semibold">Population differences</h3>
+              <ul className="mt-2 grid gap-2 text-sm sm:grid-cols-3">
+                {Object.entries(value.reconciliation.population_delta).map(([family, count]) => (
+                  <li className="rounded border border-stroke p-2" key={family}>{family}: <strong>{count > 0 ? "+" : ""}{count}</strong></li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h3 className="font-semibold">Recommended resolutions</h3>
+              <ul className="mt-2 divide-y divide-stroke text-sm">
+                {value.reconciliation.exceptions.map((item) => (
+                  <li className="space-y-1 py-3" key={item.id}>
+                    <p><strong>{item.id}</strong> · {item.classification} · {item.state}</p>
+                    <p>{item.description}</p>
+                    <p className="text-content-muted"><strong>Recommended:</strong> {item.recommended_resolution}</p>
+                    <p className="text-content-muted">{item.requires_human_judgment ? "Accountant disposition required" : "Deterministic review permitted"} · evidence: {item.evidence.join(", ") || "Unavailable"}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+            {value.reconciliation.payment_crosswalk?.state === "ADMITTED" ? (
+              <div>
+                <h3 className="font-semibold">Admitted payment crosswalk evidence</h3>
+                <p className="mt-1 text-sm text-content-muted">
+                  {value.reconciliation.payment_crosswalk.record_count} exact
+                  provider records totaling {money(value.reconciliation.payment_crosswalk.total)}.
+                  Classifications are evidence supplied for accountant review,
+                  not application instructions.
+                </p>
+                <div className="mt-2 overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead>
+                      <tr className="text-left">
+                        <th className="py-2 pr-3">Provider payment ID</th>
+                        <th className="py-2 pr-3">Date</th>
+                        <th className="py-2 pr-3">Amount</th>
+                        <th className="py-2 pr-3">Customer reference</th>
+                        <th className="py-2 pr-3">Invoice evidence</th>
+                        <th className="py-2">Classification</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {value.reconciliation.payment_crosswalk.records.map((record) => (
+                        <tr className="border-b border-stroke" key={record.provider_payment_id}>
+                          <td className="py-2 pr-3 font-mono">{record.provider_payment_id}</td>
+                          <td className="py-2 pr-3">{record.transaction_date}</td>
+                          <td className="py-2 pr-3">{money(record.amount)}</td>
+                          <td className="py-2 pr-3">{record.customer_reference ?? "Unavailable"}</td>
+                          <td className="py-2 pr-3">
+                            {record.invoice_candidate_evidence.length
+                              ? record.invoice_candidate_evidence.map((candidate) => `${candidate.provider_invoice_id}: ${candidate.reason}`).join("; ")
+                              : "None supplied"}
+                          </td>
+                          <td className="py-2">{record.classification}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="mt-2 break-all text-xs text-content-muted">
+                  Crosswalk digest {value.reconciliation.payment_crosswalk.crosswalk_sha256} · source manifest {value.reconciliation.payment_crosswalk.source_manifest_sha256}
+                </p>
+              </div>
+            ) : null}
+            <p className="break-all text-xs text-content-muted">
+              Cutoff {value.reconciliation.source_cutoff} · source manifest {value.reconciliation.source_manifest_sha256} · individual payment evidence {value.reconciliation.individual_payment_evidence} · mutation authority {value.reconciliation.mutation_authority}
+            </p>
+          </CardContent>
+        </Card>
       ) : null}
       <Card>
         <CardHeader>
@@ -134,6 +286,7 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
                     <th>Type</th>
                     <th>Source balance</th>
                     <th>Evidence state</th>
+                    <th>Source ID</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -146,6 +299,7 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
                       </td>
                       <td>{money(row.balance)}</td>
                       <td className="capitalize">{row.balance.state}</td>
+                      <td className="font-mono text-xs">{row.source_id}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -178,6 +332,7 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
                     <th>Provider workflow</th>
                     <th>Total</th>
                     <th>Open</th>
+                    <th>Source ID</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -194,6 +349,7 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
                       <td>{row.source_status ?? "Unavailable"}</td>
                       <td>{money(row.total)}</td>
                       <td>{money(row.open_balance)}</td>
+                      <td className="font-mono text-xs">{row.source_id}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -222,10 +378,26 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
           </CardContent>
         </Card>
         <Card>
-          <CardHeader><CardTitle>Real total open A/R</CardTitle></CardHeader>
+          <CardHeader><CardTitle>{arSummaryLabel}</CardTitle></CardHeader>
           <CardContent>
             <p className="text-2xl font-bold">{arSummary.isLoading ? "Loading…" : money(netOpenAr)}</p>
-            <p className="text-sm text-content-muted">QBO A/R Aging Summary · net of customer credits and unapplied payments</p>
+            <p className="text-sm text-content-muted">{arSummaryDescription}</p>
+            {arSummary.isError ? (
+              <div className="mt-3 space-y-2">
+                <p className="text-sm text-status-warning">
+                  The read-only source A/R projection is unavailable. No balance
+                  was inferred and no native Accounting record was changed.
+                </p>
+                <Button
+                  onClick={() => void arSummary.refetch()}
+                  size="small"
+                  type="button"
+                  variant="secondary"
+                >
+                  Retry read-only A/R
+                </Button>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
         <Card>
@@ -270,6 +442,7 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
                     <th>Provider workflow</th>
                     <th>Total</th>
                     <th>Open</th>
+                    <th>Source ID</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -286,6 +459,7 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
                       <td>{row.source_status ?? "Unavailable"}</td>
                       <td>{money(row.total)}</td>
                       <td>{money(row.open_balance)}</td>
+                      <td className="font-mono text-xs">{row.source_id}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -329,6 +503,16 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
                   <p className="text-sm text-content-muted">
                     {conflict.limitation}
                   </p>
+                  {conflict.evidence?.length ? (
+                    <p className="text-sm text-content-muted">
+                      Evidence: {conflict.evidence.map((item) => `${item.name}=${item.value}`).join(" · ")}
+                    </p>
+                  ) : null}
+                  {conflict.next_action ? (
+                    <p className="text-sm">
+                      <strong>Next action:</strong> {conflict.next_action}
+                    </p>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -359,6 +543,7 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
                     <th>Amount</th>
                     <th>Status</th>
                     <th>Application</th>
+                    <th>Source ID</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -376,6 +561,7 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
                           ? ` · ${row.applied_document_ids.length} document(s)`
                           : ""}
                       </td>
+                      <td className="font-mono text-xs">{row.source_id}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -401,7 +587,7 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
             <ul className="divide-y divide-stroke">
               {value.reports.map((row) => (
                 <li className="py-3" key={row.report_key}>
-                  <p className="font-medium">{row.label}</p>
+                  <button className="min-h-11 text-left font-medium text-action-primary" type="button" onClick={() => setSelectedReportKey(row.report_key)}>Open {row.label}</button>
                   <p className="text-sm text-content-muted">
                     {row.basis ?? "Basis unavailable"} · as of {when(row.as_of)}{" "}
                     · {row.state}
@@ -415,6 +601,7 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
               No QBO source reports are available in this snapshot.
             </p>
           )}
+          {selectedReport && <section aria-label="QBO historical report detail" className="mt-4 rounded-lg border border-stroke bg-surface-subtle p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">{selectedReport.label}</h4><span className="rounded-full bg-status-info/15 px-2 py-1 text-xs text-status-info">QBO SOURCE BACKED</span></div><dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2"><div><dt className="text-content-muted">Report source key</dt><dd className="font-mono">{selectedReport.report_key}</dd></div><div><dt className="text-content-muted">Basis</dt><dd>{selectedReport.basis ?? "Unavailable"}</dd></div><div><dt className="text-content-muted">As of</dt><dd>{when(selectedReport.as_of)}</dd></div><div><dt className="text-content-muted">Evidence state</dt><dd>{selectedReport.state}</dd></div></dl><p className="mt-3 text-sm text-content-muted">{selectedReport.limitation ?? "No report-specific limitation was supplied; snapshot-level limitations still apply."}</p><p className="mt-2 text-xs text-content-muted">Read-only · accepted as ACP Accounting: no · no posting authority</p></section>}
         </CardContent>
       </Card>
       <p className="break-all text-xs text-content-muted">
@@ -427,7 +614,13 @@ function Workspace({ value }: { value: QboAccountingEvidenceWorkspace }) {
   );
 }
 
-export function QboSourceEvidence({ enabled }: { enabled: boolean }) {
+export function QboSourceEvidence({
+  enabled,
+  includeHistoricalArchive = true,
+}: {
+  enabled: boolean;
+  includeHistoricalArchive?: boolean;
+}) {
   const [basis, setBasis] = useState<"cash" | "accrual">("cash");
   const [startDate, setStartDate] = useState("2026-05-01");
   const [endDate, setEndDate] = useState("2026-05-31");
@@ -485,6 +678,7 @@ export function QboSourceEvidence({ enabled }: { enabled: boolean }) {
       ) : (
         <Workspace value={evidence.data} />
       )}
+      {includeHistoricalArchive ? <QboHistoricalArchive enabled={enabled} /> : null}
       <Card>
         <CardHeader>
           <CardTitle>Real-company Profit &amp; Loss</CardTitle>

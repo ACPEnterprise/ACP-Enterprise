@@ -35,11 +35,15 @@ x-backend-environment: &backend-environment
   QBO_SANDBOX_CALLBACK_URI: https://preview.allcountyhomeservices.com/api/v1/integrations/qbo/oauth/callback
   QBO_SANDBOX_RUNTIME_ROOT: /var/lib/acp-qbo-sandbox
   QBO_REPOSITORY_ROOT: /app
+  HCP_SOURCE4_EVIDENCE_ROOT: ${HCP_SOURCE4_EVIDENCE_ROOT:-}
+  HCP_SOURCE4_PROVIDER_COMPANY_ID: ${HCP_SOURCE4_PROVIDER_COMPANY_ID:-}
+  HCP_HISTORICAL_ATTACHMENT_ROOT: ${HCP_HISTORICAL_ATTACHMENT_ROOT:-}
   QBO_PRODUCTION_ENABLED: ${QBO_PRODUCTION_ENABLED:-false}
   QBO_PRODUCTION_ACP_COMPANY_ID: ${QBO_PRODUCTION_ACP_COMPANY_ID:-a56fc415-563b-459c-913f-2e6183109119}
   QBO_PRODUCTION_CALLBACK_URI: https://preview.allcountyhomeservices.com/api/v1/integrations/qbo/production/oauth/callback
   QBO_PRODUCTION_RUNTIME_ROOT: /var/lib/acp-qbo-production
   QBO_PRODUCTION_EVIDENCE_ROOT: /var/lib/acp-qbo-production-evidence
+  QBO_MANUAL_ARCHIVE_ROOT: ${QBO_MANUAL_ARCHIVE_ROOT:-/var/lib/acp-qbo-production-evidence/manual-archive}
 
 x-default-logging: &default-logging
   driver: json-file
@@ -275,7 +279,7 @@ services:
       [
         "sh",
         "-c",
-        "install -d -o acp -g acp -m 700 /var/lib/acp-qbo-production /var/lib/acp-qbo-production-evidence"
+        "install -d /var/lib/acp-qbo-production /var/lib/acp-qbo-production-evidence && chown acp:acp /var/lib/acp-qbo-production /var/lib/acp-qbo-production-evidence && chmod 700 /var/lib/acp-qbo-production /var/lib/acp-qbo-production-evidence"
       ]
     volumes:
       - preview_qbo_production_state:/var/lib/acp-qbo-production

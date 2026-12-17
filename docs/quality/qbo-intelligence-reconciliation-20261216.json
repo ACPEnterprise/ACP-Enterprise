@@ -1,0 +1,27 @@
+{
+  "schema": "twelvehats.qbo.intelligence-reconciliation.v1",
+  "status": "INTELLIGENCE_OPERATIONAL_GOVERNED_EXCEPTIONS_ACCOUNTING_ADMISSION_PENDING",
+  "company": "All County Plumbing and Leak",
+  "realm": "9130357972400696",
+  "cutoff": "2026-11-19",
+  "run": "qbo-production-allcounty-20261216T200709Z",
+  "fresh_manifest_sha256": "0f3c62dab4c70e0439ac263aab66000e4b6ceb1781c32cb98cc2707ab10ae18c",
+  "bounded_manifest_sha256": "739b33d14795f0097cc88d4f5a510b37bdc8b36138a4ce936bf8fb38869d4d2b",
+  "state_manifest_sha256": "0d8cae4e87d64d1397cf73b1aad9906e8f65262010caae4eba602c378ce4b888",
+  "relationship_count": 5338,
+  "relationship_digest": "ba535af59fd99cb235c608084783f6723e4e5d8ec773772018b46f731ec6a343",
+  "record_reconciliation_sha256": "5b16285bab221077ce35b904c368da35f91516a200e889cffb321565cbd2894c",
+  "accountant_exception_register_sha256": "be0c87eee33a9aa0f23263bce7704391c0bf04317034b58e62a4f374f6a3f5d7",
+  "fresh_record_count": 20864,
+  "historical_bounded_record_count": 20748,
+  "historical_archive_record_count": 20702,
+  "population_delta": {"customers": 5, "deposits": 14, "invoices": 15, "items": 4, "payments": 8},
+  "unlinked_payments": {"count": 77, "total": "108114.91", "currency": "USD"},
+  "historical_unlinked_payments": {"count": 73, "total": "85414.91", "currency": "USD"},
+  "intelligence_disposition": {
+    "beacon": "EXCEPTION_INCOMPLETE_NO_CAUSAL_OR_FINANCIAL_LOSS_INFERENCE",
+    "luminary": "MEASURED_SOURCE_READINESS_FINDING_WITH_GOVERNED_EXCEPTIONS",
+    "lia": "PERMISSION_SCOPED_QBO_EVIDENCE_REFERENCE_WITH_NO_MUTATION_LIMITS"
+  },
+  "mutations": {"accounting": false, "qbo_write": false, "money_movement": false, "deployment": false}
+}

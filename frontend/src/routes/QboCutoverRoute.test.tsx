@@ -100,6 +100,13 @@ describe("QboCutoverRoute", () => {
       isLoading: false,
       isError: false,
     } as ReturnType<typeof evidenceHooks.useQboSourceBackedArSummary>);
+    vi.mocked(evidenceHooks.useHcpQboFinancialReconciliation).mockReturnValue({
+      data: undefined,
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<
+      typeof evidenceHooks.useHcpQboFinancialReconciliation
+    >);
     vi.mocked(applicationHooks.useQboApplicationLedger).mockReturnValue({
       data: {
         source_evidence: {
@@ -203,6 +210,67 @@ describe("QboCutoverRoute", () => {
     expect(
       screen.getByRole("link", { name: /Open governed exception decisions/i }),
     ).toHaveAttribute("href", "/accounting/quickbooks-migration");
+  });
+
+  it("renders the read-only HCP/QBO cross-source exception seam", () => {
+    vi.mocked(evidenceHooks.useHcpQboFinancialReconciliation).mockReturnValue({
+      data: {
+        contract: "all-county-hcp-qbo-financial-reconciliation/v1",
+        state: "PASS_WITH_DISCLOSED_EXCEPTIONS",
+        hcp_qualification: { state: "PASS_CURRENT_PROVIDER_PACKAGE" },
+        hcp_counts: {
+          invoice_count: 5987,
+          invoice_statuses: { open: 62 },
+          amount_total: "3726050.04",
+          due_amount_total: "871216.96",
+          imported_qbo_payment_count: 1448,
+          refund_count: 31,
+          refunds_missing_provider_identity: 19,
+        },
+        qbo_counts: {
+          invoice_count: 1341,
+          payment_count: 1237,
+          payment_total: "1523656.97",
+          unapplied_amount: "87544.91",
+          unlinked_payment_count: 73,
+          unlinked_payment_total: "85414.91",
+          invoice_open_balance: "500584.34",
+        },
+        comparability: {
+          same_cutoff_proven: false,
+          hcp_snapshot_cutoff: null,
+          qbo_cutoff: "2026-11-19",
+          reason: "Same-cutoff evidence is required.",
+        },
+        exceptions: [
+          {
+            id: "HCP-QBO-001",
+            classification: "EXACT_ID_CROSSWALK_REQUIRED",
+            count_difference: 211,
+            resolution: "Obtain exact provider IDs.",
+          },
+        ],
+        accepted_as_acp_accounting: false,
+        mutation_authority: "none",
+        external_mutations: 0,
+        digest: "r".repeat(64),
+      },
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<
+      typeof evidenceHooks.useHcpQboFinancialReconciliation
+    >);
+    renderRoute();
+    fireEvent.click(screen.getByRole("button", { name: "Exceptions" }));
+    expect(
+      screen.getByRole("heading", {
+        name: "HCP and QBO cross-source reconciliation",
+      }),
+    ).toBeVisible();
+    expect(screen.getByText("1448")).toBeVisible();
+    expect(screen.getByText("1237")).toBeVisible();
+    expect(screen.getByText(/Same-cutoff evidence is required/i)).toBeVisible();
+    expect(screen.getByText(/Obtain exact provider IDs/i)).toBeVisible();
   });
 
   it("enforces report and reconciliation permissions", () => {

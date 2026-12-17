@@ -5,6 +5,8 @@ import { useHasPermission } from "../auth";
 import type {
   QboAccountingEvidenceWorkspace,
   QboAmount,
+  HcpQboFinancialReconciliation,
+  QboPaymentCrosswalk,
 } from "../api/qboAccountingEvidence";
 import type {
   QboReviewItem,
@@ -12,6 +14,7 @@ import type {
 } from "../api/qboNativeApplication";
 import {
   useQboAccountingEvidence,
+  useHcpQboFinancialReconciliation,
   useQboSourceBackedArSummary,
 } from "../hooks/useQboAccountingEvidence";
 import {
@@ -71,6 +74,7 @@ export function QboCutoverRoute() {
   const evidence = useQboAccountingEvidence("accrual", canRead);
   const ledger = useQboApplicationLedger(canRead);
   const review = useQboReviewQueue(canReconcile);
+  const crossSource = useHcpQboFinancialReconciliation(canReconcile);
   const reportDate = evidence.data?.as_of?.slice(0, 10) ?? "";
   const arSummary = useQboSourceBackedArSummary(
     reportDate,
@@ -186,14 +190,119 @@ export function QboCutoverRoute() {
         />
       )}
       {section === "exceptions" && (
-        <ExceptionReview
-          canReconcile={canReconcile}
-          loading={review.isLoading}
-          failed={review.isError}
-          items={review.data ?? []}
-        />
+        <div className="space-y-4">
+          <ReconciliationRegisterReview source={source} />
+          <CrossSourceReconciliationReview
+            data={crossSource.data}
+            loading={crossSource.isLoading}
+            failed={crossSource.isError}
+          />
+          <ExceptionReview
+            canReconcile={canReconcile}
+            loading={review.isLoading}
+            failed={review.isError}
+            items={review.data ?? []}
+          />
+        </div>
       )}
     </div>
+  );
+}
+
+function CrossSourceReconciliationReview({
+  data,
+  loading,
+  failed,
+}: {
+  data: HcpQboFinancialReconciliation | undefined;
+  loading: boolean;
+  failed: boolean;
+}) {
+  if (loading) return <Spinner label="Loading HCP and QBO reconciliation" />;
+  if (failed || !data) {
+    return (
+      <Alert variant="warning" title="HCP/QBO cross-source evidence unavailable">
+        The authorized cross-source receipt is unavailable. No HCP/QBO row
+        match, payment application, or Accounting conclusion is inferred.
+      </Alert>
+    );
+  }
+  if (!data.state.startsWith("PASS_")) {
+    return (
+      <Alert variant="warning" title="HCP/QBO reconciliation is blocked">
+        Qualification state: {label(data.state)}. Resolve the source evidence
+        gate before comparing provider populations.
+      </Alert>
+    );
+  }
+  const hcp = data.hcp_counts;
+  const qbo = data.qbo_counts;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>HCP and QBO cross-source reconciliation</CardTitle>
+        <CardDescription>
+          Read-only evidence seam. Aggregate populations are not treated as
+          row matches without a shared cutoff or exact provider IDs.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <Fact
+            name="HCP imported QBO payments"
+            value={String(hcp?.imported_qbo_payment_count ?? "Unavailable")}
+          />
+          <Fact
+            name="QBO payment records"
+            value={String(qbo?.payment_count ?? "Unavailable")}
+          />
+          <Fact
+            name="HCP refunds missing identity"
+            value={String(hcp?.refunds_missing_provider_identity ?? "Unavailable")}
+          />
+          <Fact
+            name="QBO unlinked payments"
+            value={String(qbo?.unlinked_payment_count ?? "Unavailable")}
+          />
+        </div>
+        <Alert variant="warning" title="Accountant review remains required">
+          {data.comparability?.reason ?? "Cutoff comparability is unavailable."}
+          {" "}
+          Mutation authority: {data.mutation_authority}. Accepted as ACP
+          Accounting: no.
+        </Alert>
+        <ul className="divide-y divide-stroke">
+          {(data.exceptions ?? []).map((item) => (
+            <li className="space-y-1 py-3" key={item.id}>
+              <p className="font-semibold">
+                {item.id} · {label(item.classification)}
+              </p>
+              {item.count_difference !== undefined ? (
+                <p className="text-sm text-content-muted">
+                  Count difference: {item.count_difference}
+                </p>
+              ) : null}
+              {item.difference ? (
+                <p className="text-sm text-content-muted">
+                  Amount difference: {item.difference}
+                </p>
+              ) : null}
+              {item.provider_unapplied_minus_unlinked ? (
+                <p className="text-sm text-content-muted">
+                  Provider-unapplied minus unlinked: {item.provider_unapplied_minus_unlinked}
+                </p>
+              ) : null}
+              <p className="text-sm">{item.resolution}</p>
+            </li>
+          ))}
+        </ul>
+        {data.digest ? (
+          <p className="break-all text-xs text-content-muted">
+            Receipt digest {data.digest}
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
@@ -598,6 +707,107 @@ function ExceptionReview({
         </Link>
       </CardContent>
     </Card>
+  );
+}
+
+function ReconciliationRegisterReview({
+  source,
+}: {
+  source: QboAccountingEvidenceWorkspace;
+}) {
+  const register = source.reconciliation;
+  if (!register) {
+    return (
+      <Alert variant="warning" title="Current population register unavailable">
+        The authorized source snapshot does not include a digest-bound current
+        reconciliation register. Historical evidence remains separate; no
+        payment resolution or A/R conclusion is inferred.
+      </Alert>
+    );
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Current All County population reconciliation</CardTitle>
+        <CardDescription>
+          {register.unlinked_payments.count} unlinked payments totaling {money(register.unlinked_payments.total)} versus the historical control of {register.historical_unlinked_payments.count} totaling {money(register.historical_unlinked_payments.total)}. Review guidance only; no mutation authority.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="grid gap-3 text-sm sm:grid-cols-3">
+          <Fact name="Fresh records" value={register.fresh_record_count.toLocaleString()} />
+          <Fact name="Historical bounded records" value={register.historical_bounded_record_count.toLocaleString()} />
+          <Fact name="Cutoff" value={register.source_cutoff} />
+        </div>
+        <Alert variant="warning" title="Human judgment required">
+          Individual payment evidence is {register.individual_payment_evidence.toLowerCase().replaceAll("_", " ")}. Do not apply, write off, or bind a payment until an accountant verifies the provider payment ID, customer/invoice relationship, amount, date, and source evidence.
+        </Alert>
+        {register.payment_crosswalk?.state === "ADMITTED" ? (
+          <PaymentCrosswalkEvidence crosswalk={register.payment_crosswalk} />
+        ) : null}
+        <ul className="divide-y divide-stroke">
+          {register.exceptions.map((item) => (
+            <li className="space-y-1 py-3" key={item.id}>
+              <p className="font-semibold">{item.id} · {label(item.classification)} · {label(item.state)}</p>
+              <p className="text-sm">{item.description}</p>
+              <p className="text-sm text-content-muted"><strong>Recommended resolution:</strong> {item.recommended_resolution}</p>
+              <p className="text-xs text-content-muted">Evidence: {item.evidence.join(", ") || "Unavailable"}</p>
+            </li>
+          ))}
+        </ul>
+        <p className="break-all text-xs text-content-muted">Source manifest {register.source_manifest_sha256} · mutation authority {register.mutation_authority}</p>
+      </CardContent>
+    </Card>
+  );
+}
+
+function PaymentCrosswalkEvidence({
+  crosswalk,
+}: {
+  crosswalk: QboPaymentCrosswalk;
+}) {
+  return (
+    <section aria-label="Admitted payment crosswalk evidence" className="space-y-2">
+      <h3 className="font-semibold">Admitted payment crosswalk evidence</h3>
+      <p className="text-sm text-content-muted">
+        {crosswalk.record_count} exact provider records totaling {money(crosswalk.total)}.
+        Classifications are evidence for accountant review only; no payment
+        application or Accounting posting is available here.
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[56rem] text-left text-sm">
+          <thead>
+            <tr>
+              <th className="py-2 pr-3">Provider payment ID</th>
+              <th className="py-2 pr-3">Date</th>
+              <th className="py-2 pr-3">Amount</th>
+              <th className="py-2 pr-3">Customer reference</th>
+              <th className="py-2 pr-3">Invoice evidence</th>
+              <th className="py-2">Classification</th>
+            </tr>
+          </thead>
+          <tbody>
+            {crosswalk.records.map((record) => (
+              <tr className="border-t border-stroke" key={record.provider_payment_id}>
+                <td className="py-2 pr-3 font-mono">{record.provider_payment_id}</td>
+                <td className="py-2 pr-3">{record.transaction_date}</td>
+                <td className="py-2 pr-3">{money(record.amount)}</td>
+                <td className="py-2 pr-3">{record.customer_reference ?? "Unavailable"}</td>
+                <td className="py-2 pr-3">
+                  {record.invoice_candidate_evidence.length
+                    ? record.invoice_candidate_evidence.map((candidate) => `${candidate.provider_invoice_id}: ${candidate.reason}`).join("; ")
+                    : "None supplied"}
+                </td>
+                <td className="py-2">{record.classification}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="break-all text-xs text-content-muted">
+        Crosswalk digest {crosswalk.crosswalk_sha256} · source manifest {crosswalk.source_manifest_sha256}
+      </p>
+    </section>
   );
 }
 

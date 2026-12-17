@@ -75,6 +75,7 @@ from app.timekeeping.models import PayPeriod, WorkdayTimeEntryRevision
 from app.timekeeping.permissions import TimekeepingPermission
 from app.workforce.lia_context import workforce_lia_context_service
 from app.workforce.service import workforce_operations_service
+from app.qbo_source.intelligence import latest_qbo_reconciliation_fact
 
 from .contracts import EvidenceReference, LiaTemporalContext
 
@@ -521,6 +522,12 @@ class GovernedRetrievalService:
                     requested_accounting_basis,
                 )
             )
+        if (
+            temporal is None
+            and (domains is None or "accounting" in domains)
+            and context.has_permission(AccountingPermission.REPORT_READ)
+        ):
+            evidence.extend(self._qbo_reconciliation(context, observed_at))
         if (
             context.has_permission(LaunchPlatformPermission.AUDIT_READ)
             and temporal is None
@@ -1259,6 +1266,43 @@ class GovernedRetrievalService:
             period_label=temporal.period_label,
             timezone=temporal.timezone,
             accounting_basis=basis,
+        )
+
+    @staticmethod
+    def _qbo_reconciliation(
+        context: AuthorizationContext, observed_at: datetime
+    ) -> tuple[EvidenceReference, ...]:
+        fact = latest_qbo_reconciliation_fact(context=context)
+        if fact is None:
+            return ()
+        return (
+            EvidenceReference(
+                domain="qbo",
+                label="QBO source reconciliation register",
+                authority="QBO_SOURCE_BACKED_RECONCILIATION",
+                observed_at=observed_at,
+                freshness="CURRENT_PROTECTED_SOURCE",
+                evidence_digest=fact.evidence_digest,
+                count=fact.unlinked_count,
+                state=(
+                    f"cutoff={fact.cutoff}; unlinked_payments={fact.unlinked_count}; "
+                    f"unlinked_total={fact.unlinked_total}; "
+                    f"historical_unlinked_payments={fact.historical_unlinked_count}; "
+                    f"historical_unlinked_total={fact.historical_unlinked_total}; "
+                    f"governed_exceptions={fact.exception_count}"
+                ),
+                source_contract_version="qbo-reconciliation-register/v1",
+                company_id=context.company.id,
+                branch_ids=(context.active_branch.id,)
+                if context.active_branch is not None
+                else tuple(sorted(context.authorized_branch_ids, key=str)),
+                authorization_version=context.authorization_version,
+                limitations=(
+                    "QBO source evidence is not ACP posted-ledger authority.",
+                    "Historical source discrepancies remain governed exceptions.",
+                    "LIA cannot apply payments, post journals, or resolve accountant decisions.",
+                ),
+            ),
         )
 
 

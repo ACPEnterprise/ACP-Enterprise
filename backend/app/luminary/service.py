@@ -14,12 +14,14 @@ from app.events.service import BusinessEventService
 from app.events.types import EventType
 from app.platform.audit.service import AuditEntry, AuditService, audit_service
 from app.platform.permissions.authorization import AuthorizationContext
+from app.qbo_source.intelligence import latest_qbo_reconciliation_fact
 
 from .contracts import (
     LUMINARY_BRIEFING_VERSION,
     BeaconConditionReference,
     EvidenceReference,
     LuminaryEvidencePackage,
+    QboReconciliationReference,
 )
 from .engine import LUMINARY_ENGINE_VERSION, LuminaryEngine, canonical_digest
 from .models import LuminaryBriefingRecord, LuminaryFindingRecord
@@ -292,6 +294,26 @@ class LuminaryService:
             for item in self._sequence(economics.get("beacon_conditions"))
             if isinstance(item, dict) and item.get("condition_key")
         )
+        qbo_fact = latest_qbo_reconciliation_fact(context=context)
+        qbo_reconciliation = (
+            (
+                QboReconciliationReference(
+                    source_manifest_digest=qbo_fact.source_manifest_digest,
+                    cutoff=qbo_fact.cutoff,
+                    fresh_record_count=qbo_fact.fresh_record_count,
+                    historical_bounded_record_count=qbo_fact.historical_bounded_record_count,
+                    unlinked_count=qbo_fact.unlinked_count,
+                    unlinked_total=qbo_fact.unlinked_total,
+                    historical_unlinked_count=qbo_fact.historical_unlinked_count,
+                    historical_unlinked_total=qbo_fact.historical_unlinked_total,
+                    exception_count=qbo_fact.exception_count,
+                    exception_classifications=qbo_fact.exception_classifications,
+                    evidence_digest=qbo_fact.evidence_digest,
+                ),
+            )
+            if qbo_fact is not None
+            else ()
+        )
         payload = {
             "company_id": str(context.company.id),
             "branch_id": str(context.active_branch.id)
@@ -302,6 +324,10 @@ class LuminaryService:
             "economics_results": [asdict(item) for item in references],
             "beacon_conditions": [asdict(item) for item in conditions],
         }
+        if qbo_reconciliation:
+            payload["qbo_reconciliation"] = [
+                asdict(item) for item in qbo_reconciliation
+            ]
         return LuminaryEvidencePackage(
             company_id=context.company.id,
             branch_id=context.active_branch.id if context.active_branch else None,
@@ -312,6 +338,7 @@ class LuminaryService:
             beacon_conditions=conditions,
             package_digest=canonical_digest(payload),
             generated_at=generated_at,
+            qbo_reconciliation=qbo_reconciliation,
         )
 
     @staticmethod

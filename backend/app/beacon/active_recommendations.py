@@ -23,6 +23,7 @@ from app.scheduling.models import (
     BranchSchedulingCalendar,
     BranchSchedulingWeeklyInterval,
 )
+from app.qbo_source.intelligence import latest_qbo_reconciliation_fact
 
 PriorityWindow = Literal["NOW", "TODAY", "THIS_WEEK", "WATCH"]
 RecommendationKind = Literal["EVIDENCE_GAP", "MEASURED_FINDING"]
@@ -151,6 +152,20 @@ class LuminaryFindingFact:
     generated_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class QboReconciliationFact:
+    source_manifest_digest: str
+    cutoff: str
+    fresh_record_count: int
+    historical_bounded_record_count: int
+    unlinked_count: int
+    unlinked_total: str
+    historical_unlinked_count: int
+    historical_unlinked_total: str
+    exception_count: int
+    observed_at: datetime
+
+
 class ActiveRecommendationReasoner:
     """Maps accepted facts to explanation; it performs no source-domain inference."""
 
@@ -161,6 +176,7 @@ class ActiveRecommendationReasoner:
         customers: tuple[CustomerAdmissionGapFact, ...] = (),
         payroll: tuple[PayrollReadinessGapFact, ...] = (),
         luminary: tuple[LuminaryFindingFact, ...] = (),
+        qbo: tuple[QboReconciliationFact, ...] = (),
         evaluated_at: datetime,
     ) -> tuple[ActiveOwnerRecommendation, ...]:
         values = [
@@ -168,6 +184,7 @@ class ActiveRecommendationReasoner:
             *(self._customers(item, evaluated_at) for item in customers),
             *(self._payroll(item, evaluated_at) for item in payroll),
             *(self._luminary(item, evaluated_at) for item in luminary),
+            *(self._qbo(item, evaluated_at) for item in qbo),
         ]
         grouped = self._group(values)
         return tuple(
@@ -605,6 +622,71 @@ class ActiveRecommendationReasoner:
             evaluated_at=evaluated_at,
         )
 
+    def _qbo(
+        self, fact: QboReconciliationFact, evaluated_at: datetime
+    ) -> ActiveOwnerRecommendation:
+        blocked = ("A/R control reconciliation", "Payment application", "Accounting admission")
+        score, window, factors = self._priority(
+            operational_blocker=False,
+            economic_materiality=False,
+            decisions_blocked=blocked,
+            owner_action_required=True,
+            explicit_urgency="TODAY" if fact.unlinked_count != fact.historical_unlinked_count else None,
+            evidence_quality="digest-bound QBO source reconciliation register",
+        )
+        subject = uuid5(NAMESPACE_URL, f"qbo-reconciliation:{fact.source_manifest_digest}")
+        return self._build(
+            definition_id="evidence_gap.qbo_payment_ar_reconciliation",
+            root_issue_key=f"qbo-reconciliation:{fact.source_manifest_digest}",
+            kind="EVIDENCE_GAP",
+            subject=subject,
+            title="QBO payment and A/R reconciliation requires accountant review",
+            measured_fact=(
+                f"The {fact.cutoff} source register contains {fact.unlinked_count} unlinked "
+                f"payments totaling ${fact.unlinked_total}; the historical control was "
+                f"{fact.historical_unlinked_count} totaling ${fact.historical_unlinked_total}. "
+                f"The fresh population has {fact.fresh_record_count} records versus "
+                f"{fact.historical_bounded_record_count} historically bounded records."
+            ),
+            interpretation=(
+                "The changed payment population prevents a safe A/R crosswalk and financial "
+                "conclusion until provider IDs, customer/invoice relationships, and cutoff "
+                "evidence are reviewed."
+            ),
+            action="Review the exact QBO payment crosswalk and A/R bridge in QuickBooks migration.",
+            responsibility="ACCOUNTANT",
+            source="Digest-bound QBO reconciliation register",
+            as_of=fact.observed_at,
+            coverage=f"QBO source cutoff {fact.cutoff} · {fact.exception_count} exception records",
+            confidence="HIGH for measured discrepancy; no cause inferred",
+            limitations=(
+                "Beacon does not apply, write off, or bind payments.",
+                "Unlinked payment evidence is not ACP Accounting truth.",
+                "No financial loss, recovered revenue, or cash impact is inferred.",
+            ),
+            affected_capabilities=("A/R", "Payment application", "Accounting admission"),
+            decisions_blocked=blocked,
+            window=window,
+            score=score,
+            priority_factors=factors,
+            reason=(
+                "Fresh digest-bound source evidence differs from the historical control and "
+                "requires an accountant crosswalk; record age is not used as urgency."
+            ),
+            improves="The accountant can establish a supported A/R bridge and disposition the payment queue.",
+            path="/accounting/quickbooks-migration",
+            destination="Accounting → QuickBooks migration and reconciliation",
+            evidence=(
+                RecommendationEvidence(
+                    "qbo_reconciliation_register",
+                    subject,
+                    fact.source_manifest_digest,
+                    fact.observed_at,
+                ),
+            ),
+            evaluated_at=evaluated_at,
+        )
+
     @staticmethod
     def _build(
         *,
@@ -698,11 +780,13 @@ class ActiveRecommendationService:
         customers = await self._customers(session, context.company.id, branch_ids)
         payroll = await self._payroll(session, context.company.id)
         luminary = await self._luminary(session, context.company.id, branch_ids)
+        qbo = self._qbo_reconciliation(context=context, evaluated_at=now)
         return self.reasoner.reason(
             scheduling=scheduling,
             customers=customers,
             payroll=payroll,
             luminary=luminary,
+            qbo=qbo,
             evaluated_at=now,
         )
 
@@ -733,6 +817,8 @@ class ActiveRecommendationService:
         marketing = await marketing_provider_service.readiness_projection(
             session, context=context, evaluated_at=evaluated_at
         )
+        qbo = self._qbo_reconciliation(context=context, evaluated_at=evaluated_at)
+        qbo_fact_count = qbo[0].exception_count if qbo else 0
         return (
             ReadinessAdapterEvaluation(
                 "CUSTOMERS",
@@ -754,11 +840,13 @@ class ActiveRecommendationService:
             ),
             ReadinessAdapterEvaluation(
                 "QBO_ACCOUNTING",
-                "ADAPTER_GATED",
+                "EVALUATED" if qbo else "ADAPTER_GATED",
                 "Sealed QBO and Accounting admission authority",
-                0,
+                qbo_fact_count,
                 evaluated_at,
-                "Current authority has safe source-evidence and connection projections but no Company-scoped canonical admission-count read model for Beacon.",
+                None
+                if qbo
+                else "No digest-bound current-population reconciliation register is available for Beacon.",
             ),
             ReadinessAdapterEvaluation(
                 "SCHEDULING_DISPATCH",
@@ -778,6 +866,28 @@ class ActiveRecommendationService:
                 if marketing.owner_state == "INGESTING"
                 else "; ".join(marketing.missing_components)
                 or "Marketing provider evidence is not yet ingesting.",
+            ),
+        )
+
+    @staticmethod
+    def _qbo_reconciliation(
+        *, context: AuthorizationContext, evaluated_at: datetime
+    ) -> tuple[QboReconciliationFact, ...]:
+        fact = latest_qbo_reconciliation_fact(context=context)
+        if fact is None:
+            return ()
+        return (
+            QboReconciliationFact(
+                source_manifest_digest=fact.source_manifest_digest,
+                cutoff=fact.cutoff,
+                fresh_record_count=fact.fresh_record_count,
+                historical_bounded_record_count=fact.historical_bounded_record_count,
+                unlinked_count=fact.unlinked_count,
+                unlinked_total=fact.unlinked_total,
+                historical_unlinked_count=fact.historical_unlinked_count,
+                historical_unlinked_total=fact.historical_unlinked_total,
+                exception_count=fact.exception_count,
+                observed_at=evaluated_at,
             ),
         )
 

@@ -11,6 +11,7 @@ from app.luminary.contracts import (
     FindingClass,
     FindingType,
     LuminaryEvidencePackage,
+    QboReconciliationReference,
 )
 from app.luminary.engine import LuminaryEngine, LuminaryIntegrityError, canonical_digest
 
@@ -192,3 +193,75 @@ def test_beacon_composition_is_reference_only() -> None:
     )
     assert any(item.source_domain == "beacon" for item in finding.evidence)
     assert "retains lifecycle authority" in finding.explanation
+
+
+def test_qbo_reconciliation_is_an_explicit_governed_exception_finding() -> None:
+    qbo = QboReconciliationReference(
+        source_manifest_digest="c" * 64,
+        cutoff="2026-11-19",
+        fresh_record_count=20_864,
+        historical_bounded_record_count=20_748,
+        unlinked_count=77,
+        unlinked_total="108114.91",
+        historical_unlinked_count=73,
+        historical_unlinked_total="85414.91",
+        exception_count=4,
+        exception_classifications=("UNRESOLVED",),
+        evidence_digest="d" * 64,
+    )
+    original = package()
+    payload = {
+        "company_id": str(original.company_id),
+        "branch_id": None,
+        "period": ["2026-08-01", "2026-08-31"],
+        "economics": original.economics,
+        "economics_results": [
+            {
+                "source_domain": "business_economics",
+                "record_type": "profitability_result",
+                "record_id": "job-a",
+                "digest": "a" * 64,
+            }
+        ],
+        "beacon_conditions": [
+            {
+                "signal_id": "signal-a",
+                "condition_key": "margin-attention",
+                "definition_id": "economics.margin",
+                "severity": "warning",
+                "lifecycle": "open",
+                "evidence_digest": "b" * 64,
+                "title": "Measured margin needs attention",
+            }
+        ],
+        "qbo_reconciliation": [
+            {
+                "source_manifest_digest": "c" * 64,
+                "cutoff": "2026-11-19",
+                "fresh_record_count": 20_864,
+                "historical_bounded_record_count": 20_748,
+                "unlinked_count": 77,
+                "unlinked_total": "108114.91",
+                "historical_unlinked_count": 73,
+                "historical_unlinked_total": "85414.91",
+                "exception_count": 4,
+                "exception_classifications": ("UNRESOLVED",),
+                "evidence_digest": "d" * 64,
+            }
+        ],
+    }
+    governed = replace(
+        original,
+        qbo_reconciliation=(qbo,),
+        package_digest=canonical_digest(payload),
+    )
+    finding = next(
+        item
+        for item in LuminaryEngine().analyze(governed)
+        if item.title.startswith("QBO payment")
+    )
+    assert finding.finding_type is FindingType.SOURCE_READINESS
+    assert finding.finding_class is FindingClass.INSUFFICIENT_EVIDENCE
+    assert "$108,114.91" in finding.summary
+    assert "Historical discrepancy decisions remain governed exceptions." in finding.limitations
+    assert any(item.source_domain == "qbo" for item in finding.evidence)

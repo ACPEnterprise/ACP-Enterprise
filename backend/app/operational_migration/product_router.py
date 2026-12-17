@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -14,6 +15,7 @@ from app.customer_migration.models import CustomerSourceIdentity
 from app.database.session import get_database_session
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import (
+    AccountingPermission,
     AdministrationPermission,
     CustomerPermission,
     EstimatePermission,
@@ -31,6 +33,7 @@ from .hcp_customer_source_history import (
     HcpCustomerSourceHistoryError,
     project_customer_source_history,
 )
+from .hcp_qbo_financial_reconciliation import build_reconciliation
 from .product_projection import build_migration_product_projection
 
 router = APIRouter(prefix="/api/v1/migration", tags=["Migration Administration"])
@@ -50,7 +53,19 @@ InvoiceRead = Annotated[
 PaymentRead = Annotated[
     AuthorizationContext, Depends(require_permission(PaymentPermission.READ))
 ]
+ReconciliationRead = Annotated[
+    AuthorizationContext,
+    Depends(require_permission(AccountingPermission.RECONCILE)),
+]
 DatabaseSession = Annotated[AsyncSession, Depends(get_database_session)]
+
+
+def _history_unavailable(status_code: int = status.HTTP_404_NOT_FOUND) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={"detail": "Historical source evidence is not available."},
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.get("/readiness", name="migration-readiness-review")
@@ -85,6 +100,37 @@ async def migration_readiness_review(context: Review) -> JSONResponse:
     return JSONResponse(
         content=projection, headers={"Cache-Control": "private, no-store"}
     )
+
+
+@router.get(
+    "/source-history/financial-reconciliation",
+    name="hcp-qbo-financial-reconciliation",
+)
+async def hcp_qbo_financial_reconciliation(
+    context: ReconciliationRead,
+) -> JSONResponse:
+    """Read the exact HCP/QBO exception seam without admitting Accounting facts."""
+    if (
+        not settings.hcp_source4_evidence_root
+        or not settings.qbo_manual_archive_root
+        or settings.hcp_source4_provider_company_id is None
+        or (
+            settings.qbo_production_acp_company_id is not None
+            and settings.qbo_production_acp_company_id != context.company.id
+        )
+    ):
+        return _history_unavailable()
+    try:
+        result = build_reconciliation(
+            hcp_package_root=Path(settings.hcp_source4_evidence_root),
+            qbo_register_path=(
+                Path(settings.qbo_manual_archive_root) / "reconciliation-register.json"
+            ),
+            expected_company_id=str(settings.hcp_source4_provider_company_id),
+        )
+    except (OSError, TypeError, ValueError, json.JSONDecodeError):
+        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
 
 @router.get(
