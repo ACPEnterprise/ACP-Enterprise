@@ -301,6 +301,7 @@ function normalizeCustomerDetail(
   }
   return {
     ...summary,
+    ...(typeof customer.company_id === "string" && { company_id: customer.company_id }),
     // Legacy responses omit these fields. Explicit nulls belong to the customer.
     primary_phone: customer.primary_phone === null ? "" : summary.primary_phone,
     email: customer.email === null ? null : summary.email,

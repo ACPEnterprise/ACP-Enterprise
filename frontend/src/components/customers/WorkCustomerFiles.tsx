@@ -9,35 +9,39 @@ type CustomerWork = {
   company_id: string;
   branch_id: string;
   customer_id: string;
-  service_location_id: string;
+  service_location_id: string | null;
 };
 
 export function WorkCustomerFiles({ work, location }: { work: CustomerWork; location?: FileSite }) {
   const { activeCompany } = useAuth();
   const scope = useCustomerScope();
+  const canRead = useHasPermission("COMPANY_CUSTOMER_READ");
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
-  if (!work.customer_id || !activeCompany?.id || work.company_id !== activeCompany.id) return null;
+  if (!canRead || !work.customer_id || !activeCompany?.id || work.company_id !== activeCompany.id) return null;
   const branch = activeCompany.default_branch_id ?? activeCompany.branches[0]?.id;
   if (!branch || branch !== work.branch_id) {
-    return <p className="text-sm text-content-muted">Customer files are available in the branch assigned to this work.</p>;
+    return <p className="text-sm text-content-muted print:hidden">Customer files are available in the branch assigned to this work.</p>;
   }
   return <FileDisclosure key={JSON.stringify([scope, work.id, work.customer_id, canManage])}
+    siteId={work.service_location_id ?? undefined}
     site={location && location.id === work.service_location_id ? location : undefined}
     customerId={work.customer_id} canManage={canManage} />;
 }
 
-function FileDisclosure({ customerId, canManage, site }: { customerId: string; canManage: boolean; site?: FileSite }) {
+function FileDisclosure({ customerId, canManage, siteId, site }: { customerId: string; siteId?: string; canManage: boolean; site?: FileSite }) {
   // Keep transfers and retry selections alive if the operator collapses the panel.
   const [started, setStarted] = useState(false);
   return (
-    <details className="rounded-xl border border-stroke p-ui-4"
+    <details className="rounded-xl border border-stroke p-ui-4 print:hidden"
       onToggle={event => { if (event.currentTarget.open) setStarted(true); }}>
       <summary className="cursor-pointer font-semibold">Customer photos and documents</summary>
       <p className="my-3 text-sm text-content-muted">
-        These files belong to the customer and are shared across their service locations in this branch.
-        {canManage && " New uploads are saved to the customer record."}
+        {siteId
+          ? "Files open at the service location for this work. Choose All customer files to see other locations and unlinked files."
+          : "This work has no service location. Files belong to the customer in this branch."}
+        {canManage && (siteId ? " Check File location before uploading." : " Uploads are saved to the customer only.")}
       </p>
-      {started && <CustomerFiles customerId={customerId} canManage={canManage} sites={site ? [site] : []} />}
+      {started && <CustomerFiles customerId={customerId} canManage={canManage} initialSite={siteId} sites={site ? [site] : []} />}
     </details>
   );
 }

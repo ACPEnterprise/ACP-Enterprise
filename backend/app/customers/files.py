@@ -58,6 +58,8 @@ class LocatedFile(FileInfo):
 
 
 class FilePage(BaseModel):
+    location_id: UUID | None = None
+    location_active: bool | None = None
     items: list[LocatedFile]
     has_more: bool
 
@@ -280,16 +282,17 @@ async def require_customer(db, owner, *, lock=False):
 
 
 async def require_site(db, owner, location_id, *, adding=False):
-    query = select(sites.c.id).where(
+    active = sites.c.active.is_(True) & sites.c.archived_at.is_(None)
+    query = select(active).where(
         sites.c.id == location_id,
         sites.c.customer_id == owner["customer_id"],
     )
     if adding:
-        query = query.where(
-            sites.c.active.is_(True), sites.c.archived_at.is_(None)
-        ).with_for_update()
-    if await db.scalar(query) is None:
+        query = query.where(active).with_for_update()
+    available = await db.scalar(query)
+    if available is None:
         raise HTTPException(404, "Service location unavailable.")
+    return available
 
 
 async def located_files(db, owner, items: list[FileInfo]) -> list[LocatedFile]:
@@ -396,7 +399,7 @@ async def change_location(
         return (await located_files(db, owner, [file]))[0]
 
 
-@router.get("/{customer_id}/files")
+@router.get("/{customer_id}/files", response_model_exclude_none=True)
 async def list_files(
     customer_id: UUID,
     branch_id: UUID,
@@ -421,8 +424,9 @@ async def list_files(
     )
     if file_id is not None:
         query = query.where(files.c.id == file_id)
+    location_active = None
     if location_id is not None:
-        await require_site(db, owner, location_id)
+        location_active = await require_site(db, owner, location_id)
         query = query.where(
             files.c.id.in_(
                 select(links.c.file_id).filter_by(**owner, location_id=location_id)
@@ -439,7 +443,10 @@ async def list_files(
         [LocatedFile(**item.model_dump(), location_ids=()) for item in metadata]
         if without_location else await located_files(db, owner, metadata)
     )
-    return FilePage(items=items, has_more=len(rows) > PAGE)
+    return FilePage(
+        items=items, has_more=len(rows) > PAGE,
+        location_id=location_id, location_active=location_active,
+    )
 
 
 @router.post(

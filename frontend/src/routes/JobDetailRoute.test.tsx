@@ -1,3 +1,4 @@
+import { createHash, webcrypto } from "node:crypto";
 import { apiClient } from "../api/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -28,18 +29,36 @@ describe("JobDetailRoute", () => {
     permissions.add("COMPANY_CUSTOMER_MANAGE");
     vi.mocked(useJob).mockReturnValue({ data: job } as never);
     const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: { items: [], has_more: false } });
+    const file = new File(["abc"], "inspection.pdf", { type: "application/pdf" });
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new TextEncoder().encode("abc").buffer });
+    vi.stubGlobal("crypto", webcrypto);
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ status: 201, data: {
+      id: "doc", customer_id: job.customer_id, branch_id: job.branch_id, location_ids: ["location-1"],
+      filename: file.name, media_type: file.type, size_bytes: file.size, created_at: "2026-12-16T08:00:00Z",
+      sha256: createHash("sha256").update("abc").digest("hex"),
+    } });
     try {
       renderRoute();
       expect(get).not.toHaveBeenCalled();
       fireEvent.click(screen.getByText("Customer photos and documents"));
-      expect(await screen.findByText("No files saved here yet.")).toBeVisible();
+      expect(await screen.findByText("No files match these filters.")).toBeVisible();
       expect(get).toHaveBeenCalledWith("/api/v1/customers/customer-1/files",
-        expect.objectContaining({ params: { branch_id: "branch-1", page: 1 } }));
-      expect(screen.getByText("Add photo or document")).toBeEnabled();
-      expect(screen.getByText(/shared across their service locations/)).toBeVisible();
+        expect.objectContaining({ params: expect.objectContaining({ branch_id: "branch-1", page: 1, location_id: "location-1" }) }));
+      expect(screen.getByRole("button", { name: "Add photo or document" })).toBeEnabled();
+      expect(screen.getByLabelText("File location")).toHaveValue("location-1");
+      expect(screen.getByText("New uploads will be linked to this location.")).toBeVisible();
+      fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [file] } });
+      expect(await screen.findByText(/Saved inspection.pdf. Linked to Home, 10 Main/)).toBeVisible();
+      expect(post).toHaveBeenCalledWith("/api/v1/customers/customer-1/files", file,
+        expect.objectContaining({ params: { branch_id: "branch-1", location_id: "location-1" } }));
+      fireEvent.change(screen.getByLabelText("File location"), { target: { value: "" } });
+      expect(await screen.findByText("No files saved here yet.")).toBeVisible();
+      expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ location_id: undefined });
       expect(screen.getByRole("option", { name: /Home, 10 Main/ })).toHaveValue("location-1");
     } finally {
       get.mockRestore();
+      post.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
   it.each([{ company_id: "other" }, { branch_id: "other" }, { customer_id: "other" }, { id: "other" }])(

@@ -413,7 +413,7 @@ it("rechecks customer access after a site disappears and never silently retries 
   expect(screen.getByText("Not sent.")).toBeVisible();
   expect(screen.getByLabelText("File location")).toHaveValue("");
   expect(post).toHaveBeenCalledTimes(1);
-  expect(screen.getByText("Add photo or document")).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Add photo or document" })).toBeEnabled();
 });
 
 it("opens a directory file independently of its page and rejects a different result", async () => {
@@ -431,7 +431,7 @@ it("opens a directory file independently of its page and rejects a different res
   expect(await screen.findByText("The selected file is unavailable for this customer.")).toBeVisible();
   fireEvent.click(screen.getByText("Show all customer files"));
   expect(await screen.findByText("yard.jpg")).toBeVisible();
-  expect(screen.getByText("Add photo or document")).toBeEnabled();
+  expect(screen.getByRole("button", { name: "Add photo or document" })).toBeEnabled();
 });
 
 it("moves one retired link in a single request and preserves the file", async () => {
@@ -569,4 +569,50 @@ it("never treats a file filter as an upload destination or accepts linked files 
   expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
   expect(vi.mocked(apiClient.post).mock.calls[0][2]?.params).toMatchObject({ location_id: undefined });
   expect(screen.queryByText("View photo")).toBeNull();
+});
+
+it("uses the latest location status even when the work summary still shows an active site", async () => {
+  const listing = { items: [linked], has_more: false, location_id: "east", location_active: false };
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: listing })
+    .mockResolvedValueOnce({ data: { ...listing, location_active: true } });
+  render(<CustomerFiles customerId="customer" canManage sites={[east]} initialSite="east" />);
+  expect(await screen.findByText("yard.jpg")).toBeVisible();
+  expect(screen.getByText(/This location is inactive/)).toBeVisible();
+  expect(screen.queryByText("Add photo or document")).toBeNull();
+  fireEvent.click(screen.getByText("Refresh files"));
+  await screen.findByText("yard.jpg");
+  expect(screen.getByRole("button", { name: "Add photo or document" })).toBeEnabled();
+});
+
+it("rejects an empty page confirmed for another location before enabling uploads", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue({ data: {
+    items: [], has_more: false, location_id: "west", location_active: true,
+  } });
+  render(<CustomerFiles customerId="customer" canManage sites={[east, west]} initialSite="east" />);
+  expect(await screen.findByText(/Could not load customer files/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Add photo or document" })).toBeDisabled();
+});
+
+it("keeps a retired site's retry pending while sending unrelated files to the selected location", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce({ data: { ...empty.data, location_id: "east", location_active: false } })
+    .mockResolvedValue(empty);
+  const post = vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("offline"))
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ status: 201, data: { ...file, location_ids: ["west"] } });
+  render(<CustomerFiles customerId="customer" canManage sites={[east, west]} initialSite="east" />);
+  await screen.findByText("No files match these filters.");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: {
+    files: [photo("def", "old.jpg"), photo("abc")],
+  } });
+  await screen.findByLabelText("Retry destination for yard.jpg");
+  fireEvent.click(screen.getByText("Refresh files"));
+  await screen.findByText(/This location is inactive/);
+  fireEvent.change(screen.getByLabelText("Retry destination for yard.jpg"), { target: { value: "west" } });
+  fireEvent.click(screen.getByText("Retry unverified files"));
+  expect(await screen.findByText(/Saved yard.jpg. Linked to 90 Pine/)).toBeVisible();
+  expect(screen.getByText(/Choose a different destination/)).toBeVisible();
+  expect(screen.getByLabelText("Retry destination for old.jpg")).toHaveValue("east");
+  expect(post).toHaveBeenCalledTimes(3);
+  expect(post.mock.calls[2][2]).toMatchObject({ params: { location_id: "west" } });
 });

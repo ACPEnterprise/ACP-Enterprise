@@ -10,7 +10,7 @@ import { LocationWorkHistory } from "./LocationWorkHistory";
 
 const access = vi.fn();
 const get = vi.mocked(apiClient.get);
-vi.mock("../../auth", () => ({ useHasPermission: (code: string) => access(code) }));
+vi.mock("../../auth", () => ({ useAuth: () => ({ sessionId: "session" }), useHasPermission: (code: string) => access(code) }));
 vi.mock("../../api/client", () => ({ apiClient: { get: vi.fn() } }));
 
 const row = { customer_id: "customer", service_location_id: "site", id: "item", status: "draft" };

@@ -413,10 +413,11 @@ describe("customer ownership", () => {
   it("uses the selected primary contact when older preference flags disagree", async () => {
     const primary = { id: "primary", customer_id: "customer-1", is_preferred: false };
     vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data: {
-      ...customerResponse, preferred_contact: primary,
+      ...customerResponse, company_id: "company", preferred_contact: primary,
       contacts: [primary, { ...primary, id: "other", is_preferred: true }],
     } } as never);
     const customer = await getCustomer("customer-1");
+    expect(customer.company_id).toBe("company");
     expect(customer.contacts.map((contact) => contact.is_preferred)).toEqual([true, false]);
   });
 

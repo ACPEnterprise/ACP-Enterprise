@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCustomerScope } from "./useCustomerScope";
 import * as api from "../api/estimates";
 
 export const estimateKeys = {
@@ -16,8 +17,9 @@ export function useEstimates(
   offset = 0,
   serviceLocationId?: string,
 ) {
+  const scope = useCustomerScope();
   return useQuery({
-    queryKey: estimateKeys.list(status, customerId, limit, offset, serviceLocationId),
+    queryKey: [...estimateKeys.list(status, customerId, limit, offset, serviceLocationId), scope],
     queryFn: () => serviceLocationId
       ? api.listEstimates(status, customerId, limit, offset, serviceLocationId)
       : api.listEstimates(status, customerId, limit, offset),
@@ -26,8 +28,9 @@ export function useEstimates(
 }
 
 export function useEstimate(id: string, enabled = true) {
+  const scope = useCustomerScope();
   return useQuery({
-    queryKey: estimateKeys.detail(id),
+    queryKey: [...estimateKeys.detail(id), scope],
     queryFn: () => api.getEstimate(id),
     enabled,
   });
@@ -35,8 +38,9 @@ export function useEstimate(id: string, enabled = true) {
 
 export function useEstimateMutations() {
   const client = useQueryClient();
+  const scope = useCustomerScope();
   const update = (estimate: Awaited<ReturnType<typeof api.getEstimate>>) => {
-    client.setQueryData(estimateKeys.detail(estimate.id), estimate);
+    client.setQueryData([...estimateKeys.detail(estimate.id), scope], estimate);
     void client.invalidateQueries({ queryKey: estimateKeys.all });
   };
   return {

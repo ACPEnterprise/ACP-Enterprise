@@ -2,14 +2,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { apiClient } from "../api/client";
 import * as estimatesApi from "../api/estimates";
 import * as priceBookApi from "../api/priceBook";
 import { EstimatesRoute } from "./EstimatesRoute";
 
+let sessionId = "session";
 let permissions = new Set<string>();
 vi.mock("../auth", () => ({
   useAuth: () => ({
+    sessionId,
     activeCompany: {
+      id: "company",
       default_branch_id: "11111111-1111-4111-8111-111111111111",
       branches: [
         {
@@ -39,6 +43,7 @@ vi.mock("../hooks/useCustomers", () => ({
     data: customerId
       ? {
           id: customerId,
+          company_id: "company",
           display_name: "Michael Customer",
           properties: [
             {
@@ -75,7 +80,8 @@ vi.mock("../api/estimates", () => ({
   }),
   getEstimate: vi.fn().mockResolvedValue({
     id: "estimate-1",
-    branch_id: "branch-1",
+    company_id: "company",
+    branch_id: "11111111-1111-4111-8111-111111111111",
     customer_id: "customer-1",
     service_location_id: "location-1",
     estimate_number: "EST-000001",
@@ -199,6 +205,7 @@ function renderRoute(path = "/estimates") {
 
 describe("EstimatesRoute", () => {
   beforeEach(() => {
+    sessionId = "session";
     permissions = new Set();
     vi.mocked(estimatesApi.createEstimate).mockReset();
     vi.mocked(estimatesApi.listEstimates).mockClear();
@@ -376,6 +383,78 @@ describe("EstimatesRoute", () => {
         }),
       ),
     );
+  });
+
+  it("opens customer files for the estimate service location without including them in print", async () => {
+    permissions = new Set(["COMPANY_ESTIMATE_READ", "COMPANY_CUSTOMER_READ", "COMPANY_CUSTOMER_MANAGE"]);
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: {
+      items: [], has_more: false, location_id: "location-1", location_active: true,
+    } });
+    try {
+      renderRoute("/estimates?id=estimate-1&customerId=other&locationId=other");
+      const summary = await screen.findByText("Customer photos and documents");
+      expect(summary.closest("details")).toHaveClass("print:hidden");
+      expect(get).not.toHaveBeenCalled();
+      fireEvent.click(summary);
+      expect(await screen.findByText("No files match these filters.")).toBeVisible();
+      expect(get).toHaveBeenCalledWith("/api/v1/customers/customer-1/files",
+        expect.objectContaining({ params: expect.objectContaining({
+          branch_id: "11111111-1111-4111-8111-111111111111", location_id: "location-1",
+        }) }));
+      expect(screen.getByLabelText("File location")).toHaveValue("location-1");
+      expect(screen.getByRole("button", { name: "Add photo or document" })).toBeEnabled();
+    } finally { get.mockRestore(); }
+  });
+  it("opens customer files for the estimate without inventing a missing site from the route", async () => {
+    permissions = new Set(["COMPANY_ESTIMATE_READ", "COMPANY_CUSTOMER_READ"]);
+    const base = await estimatesApi.getEstimate("estimate-1");
+    vi.mocked(estimatesApi.getEstimate).mockResolvedValueOnce({ ...base, service_location_id: null });
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: { items: [], has_more: false } });
+    try {
+      renderRoute("/estimates?id=estimate-1&locationId=other");
+      fireEvent.click(await screen.findByText("Customer photos and documents"));
+      expect(await screen.findByText("No files saved here yet.")).toBeVisible();
+      expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ location_id: undefined });
+      expect(screen.queryByLabelText("Choose customer file")).toBeNull();
+    } finally { get.mockRestore(); }
+  });
+  it.each([{ company_id: "foreign" }, { branch_id: "foreign" }, { id: "other" }])(
+    "withholds customer files for an estimate outside the active context %j", async override => {
+      permissions = new Set(["COMPANY_ESTIMATE_READ", "COMPANY_CUSTOMER_READ", "COMPANY_CUSTOMER_MANAGE"]);
+      const base = await estimatesApi.getEstimate("estimate-1");
+      vi.mocked(estimatesApi.getEstimate).mockResolvedValueOnce({ ...base, ...override });
+      renderRoute("/estimates?id=estimate-1");
+      if ("branch_id" in override) {
+        await screen.findByText("Customer files are available in the branch assigned to this work.");
+      } else {
+        await screen.findByText("Estimate could not be loaded.");
+        expect(screen.queryByText("Print / save Estimate")).toBeNull();
+      }
+      expect(screen.queryByText("Customer photos and documents")).toBeNull();
+    },
+  );
+  it("withholds customer files for an estimate while a new session loads the same ID", async () => {
+    permissions = new Set(["COMPANY_ESTIMATE_READ", "COMPANY_CUSTOMER_READ"]);
+    const client = new QueryClient();
+    const page = () => <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/estimates?id=estimate-1"]}><EstimatesRoute /></MemoryRouter>
+    </QueryClientProvider>;
+    const mounted = render(page());
+    await screen.findByText("Customer photos and documents");
+    const base = await estimatesApi.getEstimate("estimate-1");
+    vi.mocked(estimatesApi.getEstimate).mockResolvedValueOnce({ ...base, company_id: "other" });
+    sessionId = "next-session";
+    mounted.rerender(page());
+    expect(screen.queryByText("Customer photos and documents")).toBeNull();
+    expect(screen.queryByText("Print / save Estimate")).toBeNull();
+    expect(await screen.findByText("Estimate could not be loaded.")).toBeVisible();
+  });
+  it("withholds customer files for an estimate without customer read access", async () => {
+    permissions = new Set(["COMPANY_ESTIMATE_READ", "COMPANY_CUSTOMER_MANAGE"]);
+    renderRoute("/estimates?id=estimate-1");
+    await screen.findByText("Print / save Estimate");
+    expect(screen.queryByText("Customer photos and documents")).toBeNull();
+    expect(screen.queryByText("Open Customer")).toBeNull();
   });
 
   it("returns an estimate to the linked customer service location", async () => {

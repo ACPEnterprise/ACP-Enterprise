@@ -1,3 +1,4 @@
+import { WorkCustomerFiles } from "../components/customers/WorkCustomerFiles";
 import { useCustomerRosterState } from "../hooks/useCustomerRosterState";
 import { serviceLocationLabel, serviceLocationsForWork } from "../types/customers";
 import { useState, type FormEvent } from "react";
@@ -65,10 +66,18 @@ export function EstimatesRoute() {
   const targetJobId = params.get("jobId") ?? undefined;
   const rosterState = useCustomerRosterState();
   const estimate = useEstimate(id, canRead && Boolean(id));
+  const matchesEstimate = Boolean(activeCompany?.id && estimate.data?.id === id
+    && estimate.data.company_id === activeCompany.id);
+  const customerWork = canRead && canReadCustomers && matchesEstimate && !estimate.isError
+    ? estimate.data : undefined;
   const estimateCustomer = useCustomerDetail(
-    estimate.data?.customer_id ?? null,
-    canRead && Boolean(estimate.data?.customer_id),
+    customerWork?.customer_id ?? null,
+    Boolean(customerWork?.customer_id),
   );
+  const owner = customerWork && estimateCustomer.data?.id === customerWork.customer_id
+    && estimateCustomer.data.company_id === customerWork.company_id ? estimateCustomer.data : undefined;
+  const workSite = owner?.properties.find(site =>
+    site.customer_id === owner.id && site.id === customerWork?.service_location_id);
   const returnTo = customerReturnPath(params.get("returnTo"),
     estimate.data?.customer_id ?? initialCustomerId,
     estimate.data ? estimate.data.service_location_id : initialLocationId);
@@ -417,7 +426,7 @@ export function EstimatesRoute() {
       {id &&
         (estimate.isPending ? (
           <Spinner label="Loading Estimate" />
-        ) : estimate.isError ? (
+        ) : estimate.isError || !matchesEstimate ? (
           <Alert variant="danger">Estimate could not be loaded.</Alert>
         ) : (
           estimate.data &&
@@ -425,7 +434,7 @@ export function EstimatesRoute() {
             <Card>
               <CardHeader>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-sm">
-                  {returnTo ? (
+                  {customerWork && (returnTo ? (
                     <Link
                       className="text-action-primary hover:underline"
                       to={returnTo} state={rosterState}
@@ -439,7 +448,7 @@ export function EstimatesRoute() {
                     >
                       Open Customer
                     </Link>
-                  )}
+                  ))}
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <CardTitle>
@@ -535,13 +544,16 @@ export function EstimatesRoute() {
                     )}
                   </div>
                 )}
+                {customerWork && (!estimateCustomer.data || owner) && (
+                  <WorkCustomerFiles work={customerWork} location={workSite} />
+                )}
                 {canManage && (
                   <EstimateDecisionControls
-                    key={`${estimate.data.id}-${estimateCustomer.data?.display_name ?? ""}`}
+                    key={`${estimate.data.id}-${owner?.display_name ?? ""}`}
                     estimate={estimate.data}
                     defaultCustomerName={
-                      estimateCustomer.data?.display_name ??
-                      estimateCustomer.data?.business_name ??
+                      owner?.display_name ??
+                      owner?.business_name ??
                       ""
                     }
                     targetJobId={targetJobId}

@@ -188,6 +188,7 @@ export interface CustomerTimelineResponse {
 }
 
 export interface CustomerDetail extends CustomerSummary {
+  company_id?: string;
   properties: CustomerProperty[];
   contacts: CustomerContact[];
   notes: CustomerNote[];

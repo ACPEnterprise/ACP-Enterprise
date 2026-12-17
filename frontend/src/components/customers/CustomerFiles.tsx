@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { apiClient } from "../../api/client";
 import { useAuth } from "../../auth";
@@ -22,7 +22,7 @@ type UploadResult = {
   retry?: PendingFile;
   saved?: CustomerFile;
 };
-type Page = { items: CustomerFile[]; has_more: boolean };
+type Page = { items: CustomerFile[]; has_more: boolean; location_id?: string; location_active?: boolean };
 type PendingFile = { file: File; site: string };
 export type FileSite = {
   id: string;
@@ -96,7 +96,7 @@ function MoveFileLink({ file, source, sites, busy, move }: {
   </div>;
 }
 
-function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, initialFile }: Props & { branch: string }) {
+function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], initialSite, initialFile }: Props & { branch: string }) {
   const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
   const [locationFilter, setLocationFilter] = useState(initialSite ?? "");
   const withoutLocation = locationFilter === "without-location";
@@ -105,6 +105,9 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
   const [routeFile, setRouteFile] = useState(initialFile);
   const target = useRef<HTMLHeadingElement>(null);
   const [routeSite, setRouteSite] = useState(initialSite);
+  // A work summary can outlive the service location's active status.
+  const [inactive, setInactive] = useState<string[]>([]);
+  const sites = knownSites.map(item => inactive.includes(item.id) ? { ...item, active: false } : item);
   const selected = sites.find(item => item.id === site);
   const siteLabels = new Map(sites.map(item => [item.id, siteName(item)]));
   const canUpload = !site || (selected && writable(selected));
@@ -131,7 +134,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
     target.current?.scrollIntoView?.({ block: "center" });
   }, [exactFile]);
   useEffect(() => () => { operation.current?.controller.abort(); }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     download.current?.focus();
     return () => URL.revokeObjectURL(open.url);
@@ -151,6 +154,10 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
       if (withoutLocation && data.items.some(file => !Array.isArray(file.location_ids) || file.location_ids.length !== 0)) {
         throw new Error("Unexpected file location");
       }
+      if ((data.location_id !== undefined || data.location_active !== undefined) &&
+        (!site || data.location_id !== site || typeof data.location_active !== "boolean")) {
+        throw new Error("Unexpected service location");
+      }
       if (site && data.items.some(file => !Array.isArray(file.location_ids) || !file.location_ids.includes(site))) {
         throw new Error("File location unavailable");
       }
@@ -158,11 +165,15 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
         (category === "documents") !== (file.media_type === "application/pdf"))) {
         throw new Error("File category unavailable");
       }
+      if (site && typeof data.location_active === "boolean") {
+        setInactive(ids => data.location_active ? ids.filter(id => id !== site) : [...new Set([...ids, site])]);
+      }
       setResult(data);
     }).catch(error => {
       if (signal.aborted) return;
       if (site && error?.response?.status === 404) {
         // Keep retry destinations private until the customer-level read succeeds.
+        setInactive(ids => [...new Set([...ids, site])]);
         setResult(undefined);
         setLocationFilter("");
         setPage(1);
@@ -252,7 +263,12 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
   function upload(selection: PendingFile[], previous = uploads.filter(item => item.retry)) {
     if (!canManage || !result || !selection.length || operation.current) return;
     const outcomes = [...previous];
-    const files = selection.filter(({ file: { name, size } }) => {
+    const files = selection.filter(pending => {
+      const { file: { name, size } } = pending;
+      if (pending.site && !sites.some(item => item.id === pending.site && writable(item))) {
+        outcomes.push({ name, retry: pending, outcome: "Choose a different destination or refresh the original location." });
+        return false;
+      }
       if (size && size <= limit && /\.(png|jpe?g|webp|pdf)$/i.test(name)) return true;
       outcomes.push({ name, outcome: "Choose a non-empty JPEG, PNG, WebP or PDF up to 10 MiB." });
       return false;
@@ -294,6 +310,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
           if (signal.aborted) return;
           const status = (error as { response?: { status: number } })?.response?.status;
           if (status === 404 && destination) {
+            setInactive(ids => [...new Set([...ids, destination])]);
             // A retired site can reject a link. Recheck customer access before
             // showing receipts and keep unrelated pending selections intact.
             setUploads([...outcomes, ...files.slice(index).map((retry, offset) => ({
@@ -400,6 +417,9 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
           </option>)}
         </select>
       </label>}
+      {canManage && site && !selected && <p className="mt-2 text-sm">
+        Location details unavailable. Choose All customer files to upload without a location link.
+      </p>}
       {canManage && withoutLocation && <p className="mt-2 text-sm">
         Uploads here are saved to the customer. Use Manage links to assign a service location.
       </p>}

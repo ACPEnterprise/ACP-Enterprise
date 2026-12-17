@@ -37,6 +37,7 @@ export interface EstimateRevision {
 
 export interface Estimate {
   id: string;
+  company_id: string;
   branch_id: string;
   customer_id: string;
   service_location_id: string | null;

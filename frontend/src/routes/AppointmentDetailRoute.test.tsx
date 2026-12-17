@@ -135,9 +135,9 @@ describe("AppointmentDetailRoute", () => {
       expect(await screen.findByText(/Could not load customer files/)).toBeVisible();
       expect(screen.getByRole("button", { name: "Cancel appointment" })).toBeVisible();
       await userEvent.click(screen.getByText("Refresh files"));
-      expect(await screen.findByText("No files saved here yet.")).toBeVisible();
+      expect(await screen.findByText("No files match these filters.")).toBeVisible();
       expect(get).toHaveBeenLastCalledWith("/api/v1/customers/customer-1/files",
-        expect.objectContaining({ params: { branch_id: "branch-1", page: 1 } }));
+        expect.objectContaining({ params: expect.objectContaining({ branch_id: "branch-1", page: 1, location_id: "location-1" }) }));
       expect(screen.queryByText("Add photo or document")).toBeNull();
       expect(screen.getByRole("option", { name: /10 Main Street/ })).toHaveValue("location-1");
     } finally {

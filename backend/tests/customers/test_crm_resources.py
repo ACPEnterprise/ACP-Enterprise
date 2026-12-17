@@ -476,6 +476,11 @@ async def test_site_file_scope(fixture):
     wrong = add_site(f, f.second)
     inactive = add_site(f, f.first, False)
     async with f.client as client:
+        for location, active in ((site, True), (inactive, False)):
+            listing = await client.get(f.url, params={**f.params, "location_id": location})
+            assert listing.json() == {
+                "items": [], "has_more": False, "location_id": location, "location_active": active,
+            }
         for invalid in (wrong, inactive):
             response = await client.post(
                 f.url,
