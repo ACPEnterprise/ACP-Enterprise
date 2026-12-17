@@ -1790,7 +1790,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY_BOUNDED_BROWSER",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "AUTHENTICATED_STATEMENT_CLOSE_AND_CASH_FLOW_COMPLETE_TIED_PASS_AWAITING_LAPTOP_REVIEWER_PROTECTED_PARITY_AND_INTEGRATION",
       "candidate": "7eb467f5f14095a0583f11d0aa1f357d63511660",
       "expected_migration_head": "i7k9m1o3q5s7",
       "registration_authority": "OM2_ENTERPRISE_DISTINCT_SYNTHETIC_GAP_AFTER_POSITIVE_BANK_MATCH_AND_WEIGHTED_LOSS_SLOT_RETURN",
@@ -1834,6 +1834,17 @@
         "rendered statements, account balances, company cash flow, GL and audit persist across restart and logout denies access",
         "exact serving-SHA application, browser, qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/7eb467f5-cash-flow",
+        "manifest_sha256": "1d04c8e02122444d7f7502b4ec11a3b58b07787f29d5d39e726c37d6b097a83d",
+        "manifest_verification": "all files listed by SHA256SUMS pass and sealed Python 3.12 verifier confirms three independently closed statements, exact outstanding item, neutral transfer and COMPLETE/TIED company cash flow before and after restart",
+        "candidate": "7eb467f5f14095a0583f11d0aa1f357d63511660",
+        "result": "three USD accounts each have one August statement and separate Finance close at zero difference; account 1000 statement -35 plus E-1 outstanding -25 equals book -60; accounts 1020 and 1030 carry matched -75.25 and 75.25 transfer legs; total statement cash -35, outstanding -25 and reconciled cash -60",
+        "cash_flow": "COMPLETE and TIED with difference 0.0000; transfer has zero company revenue and expense effect; ledger and trial balance total 250.25 each side",
+        "controls": "preparer self-close is denied for all three statements; exact statement identities, digests, actors, history, journal links and audit persist; logout revokes every session",
+        "cleanup": "PostgreSQL, Redis, FastAPI/SPA and browser stopped; loopback ports 57635 and 57742 absent; /tmp/acflow.X85euF, private CSV and credentials removed",
+        "claim_boundary": "synthetic authenticated qualification only; independent Laptop Reviewer execution, protected banking/accounting parity, integration, provider activity, deployment and real financial action remain open"
+      },
       "return_procedure": [
         "stop the campaign browser, FastAPI/SPA, Redis and PostgreSQL process",
         "remove only the fresh disposable database, socket directory and campaign-owned artifacts",
