@@ -119,6 +119,18 @@ reconciliation.
 
 ## Qualification status
 
+The read-only register gate can be run without the application or database:
+
+```sh
+PYTHONPATH=backend python backend/scripts/qualify_qbo_reconciliation_register.py \
+  --evidence-root /var/lib/acp-qbo-production-evidence
+```
+
+It exits nonzero and reports the exact closed state when the bounded packet,
+register, or crosswalk is unavailable or invalid. It exits zero only after the
+register and admitted crosswalk pass their digest, cutoff, population, and
+amount controls. The receipt always reports mutation authority `none`.
+
 Passed locally:
 
 - Python compilation for the changed QBO/Beacon modules and tests.
