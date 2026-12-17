@@ -424,6 +424,55 @@ describe("CustomerManagement", () => {
     } finally { get.mockRestore(); }
   });
 
+  it.each(["exact", "missing"])("keeps imported location scope through verification (%s)", async mode => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const id = mode === "exact" ? "Site-42" : null;
+    const scope = id ? { location_id: id } : { missing_location_id: true };
+    const row = { customer_id: "source", display_name: "Sample", job_id: "job", category: "documents",
+      job_address: "18 Elm", source_location_id: id, matching_locations: ["18 Elm"],
+      filename: "permit.pdf", id: "doc", sha256: "a".repeat(64) };
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async (_url, config) => {
+      const { page, verify_id } = config?.params as { page?: number; verify_id?: string };
+      return { data: {
+        branch_id: "branch", source_manifest_sha256: "b".repeat(64), has_more: page === 1,
+        items: [{ ...row, ...(page === 1 ? { filename: "first.pdf" } : {}),
+          ...(verify_id ? { ...(id ? { job_address: "19 Elm" } : { source_location_id: "unexpected" }),
+            attachment: { source_id: row.id, file_name: row.filename, status: "RECOVERED",
+              file_type: "application/pdf", size_bytes: 10, body_available: true, content_sha256: row.sha256,
+              view_url: "/api/v1/migration/source-history/attachments/doc" } } : {}) }],
+      } } as never;
+    });
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.selectOptions(screen.getByLabelText("Imported file location"), mode);
+      expect(screen.getByLabelText("No linked location")).toBeDisabled();
+      if (id) {
+        expect(screen.getByRole("button", { name: "Find files" })).toBeDisabled();
+        await user.type(screen.getByLabelText("Exact HCP location ID"), id);
+      }
+      expect(screen.getByRole("button", { name: "Find files" })).toBeEnabled();
+      await user.type(screen.getByLabelText("File service location"), "Elm");
+      await user.selectOptions(screen.getByLabelText("Branch file type"), "documents");
+      await user.click(screen.getByText("Find files"));
+      await user.click(await screen.findByText("More imported files"));
+      expect(await screen.findByText("permit.pdf")).toBeVisible();
+      expect(screen.getByText("Job address · 18 Elm")).toBeVisible();
+      expect(screen.getByText(id ? "HCP location ID · Site-42" : "No location ID in source")).toBeVisible();
+      await user.click(screen.getByText("Verify imported file"));
+      expect(await screen.findByText("Imported file could not be verified")).toBeVisible();
+      expect(get).toHaveBeenCalledTimes(3);
+      for (const [url, config] of get.mock.calls) {
+        expect(url).toBe("/api/v1/migration/source-history/files/search");
+        expect(config?.params).toMatchObject({ ...scope, location: "Elm", category: "documents" });
+      }
+      expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ verify_id: "doc" });
+    } finally { get.mockRestore(); }
+  });
+
   it("keeps saved results available during archive recovery and rejects changed historical parent evidence", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     permissions.add("COMPANY_JOB_READ");

@@ -2984,12 +2984,14 @@ def test_imported_notes_hold_disputed_customers_and_require_exact_selection(tmp_
         lookup(2, branch="other", **selected)
 
 
-def test_imported_file_discovery_without_names(tmp_path, monkeypatch):
+@pytest.mark.parametrize("location_id", ["location-1", None, " malformed "])
+def test_imported_file_discovery_without_names(tmp_path, monkeypatch, location_id):
     from app.operational_migration import hcp_customer_source_history as source
 
     root = _source(tmp_path / "source")
     path = root / "raw/jobs/page-0001.json"
     jobs = json.loads(path.read_bytes())
+    jobs["jobs"][0]["address"]["id"] = location_id
     jobs["jobs"][0].update(job_number=91827, invoice_number="private-number")
     path.write_text(json.dumps(jobs))
     _seal_collection_pages(root)
@@ -3031,9 +3033,9 @@ def test_imported_file_discovery_without_names(tmp_path, monkeypatch):
 
     monkeypatch.setattr(source, "verified_attachment_path", verify)
 
-    def search(term="", category=None, verify_id=None, location=""):
+    def search(term="", category=None, verify_id=None, location="", **scope):
         return source.search_historical_files(
-            root, custody, filename=term, category=category, verify_id=verify_id, location=location,
+            root, custody, filename=term, category=category, verify_id=verify_id, location=location, **scope,
             expected_company_id="company", expected_branch_id="branch",
         )["items"]
 
@@ -3044,6 +3046,19 @@ def test_imported_file_discovery_without_names(tmp_path, monkeypatch):
     assert len(search(location="123 Main Clearwater")) == 6
     (plan,) = search("plan", category="documents", location="Suite 100")
     assert plan["matching_locations"] == ["123 Main St, Suite 100, Clearwater, FL, 33755"]
+    assert plan["job_address"] == plan["matching_locations"][0]
+    present = location_id == "location-1"
+    assert plan["source_location_id"] == ("location-1" if present else None)
+    selected = {"location_id": "location-1"} if present else {"missing_location_id": True}
+    excluded = {"missing_location_id": True} if present else {"location_id": "location-1"}
+    assert len(search(**selected)) == 6
+    assert search("plan", category="documents", location="Suite 100", **selected) == [plan]
+    assert not search(**excluded)
+    assert not search(location_id="location")
+    assert not search(location_id="LOCATION-1")
+    for bad in ({"location_id": " "}, {"location_id": "location-1", "missing_location_id": True}):
+        with pytest.raises(HcpCustomerSourceHistoryError, match="invalid_file_search"):
+            search(**bad)
     assert not search(category="photos", location="Unknown Road")
     with pytest.raises(HcpCustomerSourceHistoryError, match="invalid_file_search"):
         search(location=",,,")
@@ -3054,6 +3069,10 @@ def test_imported_file_discovery_without_names(tmp_path, monkeypatch):
     assert reads == []
     assert search(category="photos", verify_id="photo")[0]["attachment"]["file_name"] == "photo"
     assert reads == ["photo"]
+    assert not search(verify_id="photo", **excluded)
+    assert not search(verify_id="photo", location="Unknown Road")
+    assert reads == ["photo"]
+    assert search(verify_id="photo", **selected)[0]["source_location_id"] == plan["source_location_id"]
     assert not search(category="documents", verify_id="photo")
     assert not search(location="Unknown Road", verify_id="photo")
     assert search(location="123 Main", verify_id="photo")[0]["matching_locations"] == plan["matching_locations"]
@@ -3243,3 +3262,78 @@ def test_directory_withholds_only_disputed_location_claims(tmp_path, monkeypatch
     }
     assert all(not case["blocks_ordinary_crm"] for case in packet["cases"])
     assert all(token not in json.dumps(packet) for token in ("shared", "Street", "customer-1", "private"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("site", ["site-A", None])
+async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
+    from types import SimpleNamespace
+    from uuid import UUID
+
+    from app.operational_migration import product_router
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    company = UUID(int=1)
+    branch = UUID(int=2)
+    root = _source(tmp_path / "source")
+    page = root / "raw/jobs/page-0001.json"
+    jobs = json.loads(page.read_bytes())
+    jobs["jobs"][0]["address"]["id"] = site
+    page.write_text(json.dumps(jobs))
+    _seal_collection_pages(root)
+    path = root / "acquisition-package-manifest.json"
+    path.write_text(json.dumps({
+        **json.loads(path.read_bytes()), "company_id": str(company), "branch_id": str(branch),
+    }))
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    body = b"%PDF-1.4\n%synthetic\n%%EOF\n"
+    (custody / "test.bin").write_bytes(body)
+    manifest = _sealed_custody_manifest([{
+        "source_id": "doc", "job_id": "job-1", "customer_id": "customer-1",
+        "content_sha256": hashlib.sha256(body).hexdigest(), "artifact": "test.bin",
+        "status": "RECOVERED", "size_bytes": len(body), "file_name": "plan.pdf", "file_type": "application/pdf",
+    }], company_id=str(company))
+    manifest["branch_id"] = str(branch)
+    del manifest["digest"]
+    manifest["digest"] = hashlib.sha256(
+        json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+    monkeypatch.setattr(product_router.settings, "hcp_source4_evidence_root", str(root))
+    monkeypatch.setattr(product_router.settings, "hcp_historical_attachment_root", str(custody))
+    context = SimpleNamespace(company=SimpleNamespace(id=company), active_branch=SimpleNamespace(id=branch),
+                              authorized_branch_ids={branch})
+    app = FastAPI()
+    app.include_router(product_router.router)
+    for route in product_router.router.routes:
+        if route.endpoint in (product_router.hcp_file_search, product_router.hcp_source_history_attachment):
+            for dep in route.dependant.dependencies:
+                app.dependency_overrides[dep.call] = lambda: context
+
+    async def no_native_links(result, field, session, auth, source_branch):
+        assert auth is context and source_branch == branch and field == "customer_id"
+
+    monkeypatch.setattr(product_router, "_attach_native_links", no_native_links)
+    url = "/api/v1/migration/source-history/files/search"
+    params = {"location_id": site} if site else {"missing_location_id": "true"}
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        listing = await client.get(url, params=params)
+        assert listing.status_code == 200 and "no-store" in listing.headers["cache-control"]
+        (item,) = listing.json()["items"]
+        assert item["source_location_id"] == site and "attachment" not in item
+        assert (await client.get(url, params={"location_id": "site-B"})).json()["items"] == []
+        assert (await client.get(url, params={"location_id": "site-A", "missing_location_id": "true"})).status_code == 422
+        verified = await client.get(url, params={**params, "verify_id": item["id"]})
+        (match,) = verified.json()["items"]
+        assert match["source_location_id"] == site and match["job_address"] == item["job_address"]
+        download = match["attachment"]["view_url"]
+        assert (await client.get(download)).content == body
+        context.active_branch.id = UUID(int=3)
+        assert (await client.get(url, params=params)).status_code == 403
+        assert (await client.get(download)).status_code == 403
+        context.active_branch.id = branch
+        (custody / "test.bin").write_bytes(b"changed")
+        assert (await client.get(download)).status_code != 200
+        assert (await client.get(url, params={**params, "verify_id": item["id"]})).json()["items"] == []

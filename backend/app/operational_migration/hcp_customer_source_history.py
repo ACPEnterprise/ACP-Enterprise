@@ -3552,13 +3552,17 @@ def search_historical_files(
     root: Path, custody: Path, *, filename: str, expected_company_id: str,
     expected_branch_id: str, page: int = 1, verify_id: str | None = None,
     category: str | None = None, location: str = "",
+    location_id: str | None = None, missing_location_id: bool = False,
 ) -> dict[str, Any]:
     """Find sealed declarations first, then verify just the operator's selection."""
     term = _directory_text(filename)
     site_term = _directory_text(location)
     site_terms = set(address_search_terms(location))
     if (
-        (not term and (filename.strip() or not (category or site_term)))
+        (not term and (filename.strip() or not (category or site_term or location_id or missing_location_id)))
+        or (location_id is not None and (
+            missing_location_id or not location_id or location_id != location_id.strip() or len(location_id) > 300
+        ))
         or (location.strip() and not site_term) or len(location) > 300
         or category not in (None, "photos", "documents", "other")
         or len(filename) > 180 or not 1 <= page <= 100000
@@ -3576,25 +3580,30 @@ def search_historical_files(
         key: value[0] for key, value in indexes["jobs_by_id"].items()
         if len(value) == 1 and (value[0].get("customer") or {}).get("id") in indexes["customers"]
     }
+    # Restrict body verification while keeping all jobs in conflict detection.
+    selected_sites = {}
+    for job_id, job in jobs.items():
+        address = job.get("address")
+        identity = _site_id(address)
+        if (missing_location_id and identity is not None) or (location_id and identity != location_id):
+            continue
+        site = _directory_address(address) if isinstance(address, Mapping) else ""
+        if site_term and (not site or not _matches_directory_site(site_term, site_terms, _directory_text(site), address)):
+            continue
+        selected_sites[job_id] = (identity, site)
     by_job, _ = _validated_attachment_index(
         root, custody, jobs, source_manifest=manifest, expected_company_id=expected_company_id,
-        requested_id=verify_id, metadata_only=verify_id is None, allow_unreadable_files=True,
+        requested_jobs=set(selected_sites), requested_id=verify_id, metadata_only=verify_id is None, allow_unreadable_files=True,
     )
     matches = []
     for job_id, rows in by_job.items():
-        if job_id not in jobs:
+        if job_id not in selected_sites:
             continue
         customer_id = jobs[job_id]["customer"]["id"]
         customers = indexes["customers"][customer_id]
         if len(customers) != 1:
             continue
-        if site_term:
-            address = jobs[job_id].get("address")
-            if not isinstance(address, Mapping):
-                continue
-            site = _directory_address(address)
-            if not _matches_directory_site(site_term, site_terms, _directory_text(site), address):
-                continue
+        identity, site = selected_sites[job_id]
         number = _job_number(jobs[job_id])
         job_match = term in _directory_text(job_id) or term in _directory_text(number or "")
         for row in rows:
@@ -3613,6 +3622,7 @@ def search_historical_files(
             matches.append({
                 "id": row["source_id"], "filename": name, "job_id": job_id,
                 "job_number": number or None, "category": kind,
+                "source_location_id": identity, "job_address": site,
                 **({"matching_locations": [site]} if site_term else {}),
                 "customer_id": customer_id,
                 "display_name": _historical_contact(customers[0])["display_name"],
