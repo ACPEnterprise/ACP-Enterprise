@@ -2955,6 +2955,21 @@ def _matched_channels(record, phone_query, normalized):
     return channels
 
 
+def _identity_matches(customer, contact, normalized, phone_query):
+    earlier_snapshot = customer.get("_earlier_snapshot")
+    labels = [str(customer["id"]), *_directory_names(contact), *contact.values()]
+    prior_contact = {}
+    if isinstance(earlier_snapshot, Mapping):
+        prior_contact = earlier_snapshot["_contact"]
+        labels.append(str(earlier_snapshot.get("display_name") or ""))
+        labels.extend(prior_contact.values())
+        labels.extend(_directory_names(prior_contact))
+    name_match = any(normalized in _directory_text(label) for label in labels)
+    channels = _matched_channels(contact, phone_query, normalized)
+    earlier_channels = _matched_channels(prior_contact, phone_query, normalized)
+    return name_match, channels, earlier_channels
+
+
 def _customer_media(
     root: Path, attachment_root: Path | None, indexes, jobs,
     manifest: Mapping[str, Any], expected_company_id: str | None, *, allow_unavailable_media: bool, defer_files: bool,
@@ -3562,15 +3577,19 @@ def _attachment_category(name: str, media_type: str | None) -> str:
 def search_historical_files(
     root: Path, custody: Path, *, filename: str, expected_company_id: str,
     expected_branch_id: str, page: int = 1, verify_id: str | None = None,
-    category: str | None = None, location: str = "",
+    category: str | None = None, location: str = "", customer_query: str = "",
     location_id: str | None = None, missing_location_id: bool = False,
 ) -> dict[str, Any]:
     """Find sealed declarations first, then verify just the operator's selection."""
+    customer_query = customer_query.strip()
+    customer_term = _directory_text(customer_query)
+    phone = _phone_digits(customer_query) if all(c.isdecimal() or c in " +().-" for c in customer_query) else ""
     term = _directory_text(filename)
     site_term = _directory_text(location)
     site_terms = set(address_search_terms(location))
     if (
-        (not term and (filename.strip() or not (category or site_term or location_id or missing_location_id)))
+        (not term and (filename.strip() or not (customer_term or category or site_term or location_id or missing_location_id)))
+        or (customer_query and not customer_term) or len(customer_query) > 300
         or (location_id is not None and (
             missing_location_id or not location_id or location_id != location_id.strip() or len(location_id) > 300
         ))
@@ -3592,6 +3611,7 @@ def search_historical_files(
         if len(value) == 1 and (value[0].get("customer") or {}).get("id") in indexes["customers"]
     }
     # Restrict body verification while keeping all jobs in conflict detection.
+    customer_matches: dict[str, bool] = {}
     selected_sites = {}
     for job_id, job in jobs.items():
         address = job.get("address")
@@ -3601,6 +3621,15 @@ def search_historical_files(
         site = _directory_address(address) if isinstance(address, Mapping) else ""
         if site_term and (not site or not _matches_directory_site(site_term, site_terms, _directory_text(site), address)):
             continue
+        if customer_term:
+            customer_id = job["customer"]["id"]
+            if customer_id not in customer_matches:
+                rows = indexes["customers"][customer_id]
+                customer_matches[customer_id] = len(rows) == 1 and any(
+                    _identity_matches(rows[0], _historical_contact(rows[0]), customer_term, phone)
+                )
+            if not customer_matches[customer_id]:
+                continue
         selected_sites[job_id] = (identity, site)
     by_job, _ = _validated_attachment_index(
         root, custody, jobs, source_manifest=manifest, expected_company_id=expected_company_id,
@@ -3643,6 +3672,7 @@ def search_historical_files(
     matches.sort(key=lambda row: (_directory_text(row["filename"]), row["id"]))
     offset = (page - 1) * 20
     return {
+        **({"customer_query": customer_query} if customer_term else {}),
         "source_manifest_sha256": pin, "branch_id": expected_branch_id,
         "items": matches[offset:offset + 20], "has_more": len(matches) > offset + 20,
     }
@@ -3754,16 +3784,9 @@ def search_customer_source_history(
         main_match = not normalized
         if normalized:
             matched_tags = [tag for tag in _source_tags(customer) if normalized in _directory_text(tag)]
-            labels = [str(customer["id"]), *_directory_names(contact), *contact.values()]
-            prior_contact = {}
-            if isinstance(earlier_snapshot, Mapping):
-                prior_contact = earlier_snapshot["_contact"]
-                labels.append(str(earlier_snapshot.get("display_name") or ""))
-                labels.extend(prior_contact.values())
-                labels.extend(_directory_names(prior_contact))
-            name_match = any(normalized in _directory_text(label) for label in labels)
-            channels = _matched_channels(contact, phone_query, normalized)
-            earlier_channels = _matched_channels(prior_contact, phone_query, normalized)
+            name_match, channels, earlier_channels = _identity_matches(
+                customer, contact, normalized, phone_query,
+            )
             main_match = bool(name_match or channels or earlier_channels or matched_tags)
         if normalized or site:
             # Match the two inputs independently on the same customer. Each

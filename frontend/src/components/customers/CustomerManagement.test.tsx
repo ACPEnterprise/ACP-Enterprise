@@ -279,7 +279,7 @@ describe("CustomerManagement", () => {
       const { verify_id } = config?.params as { verify_id?: string };
       const imported = url.startsWith("/api/v1/migration/");
       const labels = imported ? [verify_id ? "19 Elm Road" : "22 Oak Road"] : ["Pump, 14 Oak Road", "Depot, 19 Oak Road"];
-      return { data: { branch_id: "branch", has_more: false, source_manifest_sha256: "b".repeat(64),
+      return { data: { customer_query: "Ada", branch_id: "branch", has_more: false, source_manifest_sha256: "b".repeat(64),
         items: [{ ...row, matching_locations: labels, ...(verify_id && { attachment: {
           source_id: row.id, file_name: row.filename, status: "RECOVERED", file_type: "application/pdf",
           size_bytes: 123, body_available: true, content_sha256: row.sha256,
@@ -293,6 +293,7 @@ describe("CustomerManagement", () => {
         <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
       </Routes></MemoryRouter>);
       await user.click(screen.getByText("Find a customer file"));
+      await user.type(screen.getByLabelText("File customer"), "Ada");
       await user.type(screen.getByLabelText("File service location"), "Oak");
       expect(screen.getByLabelText("No linked location")).toBeDisabled();
       await user.click(screen.getByText("Find files"));
@@ -303,14 +304,41 @@ describe("CustomerManagement", () => {
       expect(await screen.findByText("Imported file could not be verified")).toBeVisible();
       expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ verify_id: "plan", location: "Oak" });
       expect(get.mock.calls.every(([url, config]) => url.endsWith("/files/search")
+        && (config?.params as { customer_query: string }).customer_query === "Ada"
         && (config?.params as { location: string }).location === "Oak")).toBe(true);
       await user.click(screen.getByRole("link", { name: /plan.pdf.*Ada/ }));
       await user.click(screen.getByText("Return to results"));
+      expect(screen.getByLabelText("File customer")).toHaveValue("Ada");
       expect(screen.getByLabelText("File service location")).toHaveValue("Oak");
       expect(await screen.findByText("Job address · 22 Oak Road")).toBeVisible();
       await user.click(screen.getByText("Close file search"));
       await user.click(screen.getByText("Find a customer file"));
+      expect(screen.getByLabelText("File customer")).toHaveValue("");
       expect(screen.getByLabelText("File service location")).toHaveValue("");
+    } finally { get.mockRestore(); }
+  });
+
+  it("keeps saved files usable when imported results ignore the customer filter", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { id: "file", customer_id: "customer", branch_id: "branch", display_name: "Ada", customer_number: "123",
+      filename: "permit.pdf", created_at: "2026-01-01", size_bytes: 123 };
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async url => ({
+      data: url.startsWith("/api/v1/migration/")
+        ? { branch_id: "branch", source_manifest_sha256: "a".repeat(64), has_more: false,
+          items: [{ ...row, job_id: "job", sha256: "b".repeat(64), filename: "unfiltered.pdf" }] }
+        : { customer_query: "Ada", items: [row], has_more: false },
+    }) as never);
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.type(screen.getByLabelText("File customer"), "Ada");
+      await user.click(screen.getByText("Find files"));
+      expect(await screen.findByText("Imported file search unavailable")).toBeVisible();
+      expect(screen.queryByText("unfiltered.pdf")).toBeNull();
+      expect(screen.getByRole("link", { name: /permit.pdf.*Ada/ })).toHaveAttribute("href", "/customers/customer#file-file");
     } finally { get.mockRestore(); }
   });
 

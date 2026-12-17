@@ -3048,6 +3048,10 @@ def test_imported_file_discovery_without_names(tmp_path, monkeypatch, location_i
     assert {item["id"] for item in search(category="other")} == {"unknown", "other"}
     assert search("letter")[0]["filename"] == "plan.PDF"
     assert len(search(location="123 Main Clearwater")) == 6
+    for customer in ("Richard", "customer-1", "richard@example.test"):
+        assert len(search(customer_query=customer)) == 6
+    assert not search("plan", customer_query="123 Main", verify_id="letter")
+    assert not reads
     (plan,) = search("plan", category="documents", location="Suite 100")
     assert plan["matching_locations"] == ["123 Main St, Suite 100, Clearwater, FL, 33755"]
     assert plan["job_address"] == plan["matching_locations"][0]
@@ -3367,7 +3371,11 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
         assert reads == []
         assert (await client.get(path_to_file, params={"verification_key": key})).content == body
         assert reads == ["doc"]
+        params["customer_query"] = "Richard"
+        rejected = await client.get(url, params={**params, "customer_query": "Other", "verify_id": "doc"})
+        assert rejected.json()["items"] == [] and reads == ["doc"]
         listing = await client.get(url, params=params)
+        assert listing.json()["customer_query"] == "Richard"
         assert listing.status_code == 200 and "no-store" in listing.headers["cache-control"]
         (item,) = listing.json()["items"]
         assert item["source_location_id"] == site and "attachment" not in item

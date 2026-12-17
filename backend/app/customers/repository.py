@@ -130,7 +130,7 @@ def _contact_match(query: str):
     return or_(*matches)
 
 
-def _directory_match(query: str):
+def customer_identity_match(query: str, *, include_locations: bool = False):
     """Match native and migrated identities without interpreting address digits as phones."""
     raw = query.strip()
     # Canonical customer IDs from duplicate review must not match unrelated
@@ -176,19 +176,28 @@ def _directory_match(query: str):
                 _phone_match(Customer.normalized_secondary_phone, Customer.secondary_phone, digits),
             )
         )
-    return or_(
+    identity_match = or_(
         *customer,
         exists(
             select(1).where(
                 CustomerContact.customer_id == Customer.id, _contact_match(raw)
             )
         ),
+    )
+    if not include_locations:
+        return identity_match
+    return or_(
+        identity_match,
         exists(
             select(1).where(
                 ServiceLocation.customer_id == Customer.id, location_match(raw)
             )
         ),
     )
+
+
+def _directory_match(query: str):
+    return customer_identity_match(query, include_locations=True)
 
 
 class CustomerRepository:

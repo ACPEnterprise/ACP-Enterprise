@@ -630,6 +630,7 @@ async def hcp_file_search(
     location: Annotated[str, Query(max_length=300)] = "",
     location_id: Annotated[str | None, Query(min_length=1, max_length=300)] = None,
     missing_location_id: bool = False,
+    customer_query: Annotated[str, Query(max_length=300)] = "",
 ) -> JSONResponse:
     if not settings.hcp_source4_evidence_root or not settings.hcp_historical_attachment_root:
         return _history_unavailable()
@@ -641,6 +642,7 @@ async def hcp_file_search(
     try:
         result = await run_in_threadpool(
             search_historical_files, root, Path(settings.hcp_historical_attachment_root),
+            customer_query=customer_query,
             filename=filename, category=category, page=page, verify_id=verify_id, location=location,
             location_id=location_id, missing_location_id=missing_location_id,
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),

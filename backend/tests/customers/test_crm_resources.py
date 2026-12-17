@@ -6,6 +6,7 @@ from uuid import uuid4
 import httpx
 import pytest
 from app.customers.files import LIMIT, archives, captions, files, links, router
+from app.customers.models import Customer, CustomerContact
 from app.database.session import get_database_session
 from app.platform.permissions.codes import CustomerPermission
 from app.platform.permissions.dependencies import get_authorization_context
@@ -61,12 +62,13 @@ def fixture():
     app.dependency_overrides[get_database_session] = db
     app.dependency_overrides[get_authorization_context] = auth
     with engine.begin() as conn:
-        conn.exec_driver_sql(
-            "CREATE TABLE customers (id,company_id,archived_at,customer_number,display_name)"
-        )
+        for model in (Customer, CustomerContact):
+            columns = ", ".join(f'"{col.name}"' for col in model.__table__.columns)
+            conn.exec_driver_sql(f'CREATE TABLE "{model.__tablename__}" ({columns})')
+        conn.connection.create_function("concat_ws", -1, lambda sep, *xs: sep.join(x for x in xs if x))
         for key in (first, second):
             conn.exec_driver_sql(
-                "INSERT INTO customers VALUES (?,?,NULL,?,?)",
+                "INSERT INTO customers (id, company_id, archived_at, customer_number, display_name) VALUES (?,?,NULL,?,?)",
                 (key.hex, company.hex, "CUS-" + key.hex[:8], "Sample"),
             )
         conn.exec_driver_sql(
@@ -584,6 +586,16 @@ async def test_branch_file_search(fixture):
         item = second["items"][0]
         assert item["id"] == oldest["id"] and item["customer_id"] == str(f.second)
         assert item["customer_number"] == "CUS-" + f.second.hex[:8]
+        f.conn.exec_driver_sql(
+            "INSERT INTO customer_contacts (customer_id, first_name, last_name, phone) VALUES (?,?,?,?)",
+            (f.second.hex, "Taylor", "Wells", "727-555-0157"),
+        )
+        f.conn.commit()
+        for term in (str(f.second), item["customer_number"], "Wells, Taylor", "(727) 555-0157"):
+            scoped = await client.get(path, params={**f.params, "customer_query": term})
+            assert scoped.status_code == 200, scoped.text
+            assert scoped.json()["items"] == [item] and not scoped.json()["has_more"]
+            assert scoped.json()["customer_query"] == term
         exact = {**f.params, "file_id": item["id"]}
         assert (await client.get(f.url, params=exact)).json()["items"] == []
         assert (await client.get(f.other, params=exact)).json()["items"] == [oldest]
@@ -752,7 +764,9 @@ async def test_branch_file_location_search(fixture):
         ]
         last = await search("14 Oak Largo", page=2)
         assert not last["has_more"] and [item["id"] for item in last["items"]] == [first]
-        (item,) = (await search("depot"))["items"]
+        assert not (await search("depot", customer_query="Office"))["items"]
+        assert not (await search("depot", customer_query=str(f.second)))["items"]
+        (item,) = (await search("depot", customer_query="Sample"))["items"]
         assert item["id"] == newest and len(item["matching_locations"]) == 1
         assert not (await search("office"))["items"]
         assert not (await search("Oak", category="photos"))["items"]

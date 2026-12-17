@@ -21,7 +21,7 @@ from app.customers.models import (
     ServiceLocation,
     utc_now,
 )
-from app.customers.repository import location_match
+from app.customers.repository import customer_identity_match, location_match
 from app.database.session import get_database_session
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import CustomerPermission
@@ -126,6 +126,7 @@ class FileMatch(BaseModel):
 
 
 class FileMatches(BaseModel):
+    customer_query: str = ""
     items: list[FileMatch]
     has_more: bool
 
@@ -172,12 +173,16 @@ async def search_files(
     category: Literal["photos", "documents"] | None = None,
     without_location: bool = False,
     location: Annotated[str, Query(max_length=300)] = "",
+    customer_query: Annotated[str, Query(max_length=300)] = "",
 ) -> FileMatches:
     require_branch(context, branch_id)
     location = location.strip()
     if location and (without_location or not location.replace(",", "").strip()):
         raise HTTPException(422, "Choose a service location or files without a link.")
-    if not location and not filename.strip() and not category and not without_location:
+    customer_query = customer_query.strip()
+    if customer_query and not customer_query.replace(",", "").strip():
+        raise HTTPException(422, "Enter a customer name, number, or contact.")
+    if not customer_query and not location and not filename.strip() and not category and not without_location:
         raise HTTPException(422, "Enter a filename or select a file filter.")
     # Select only directory metadata. Even one page of bodies can exceed 200 MiB.
     query = (
@@ -211,6 +216,8 @@ async def search_files(
         .offset((page - 1) * PAGE)
     )
     query = apply_file_filters(query, filename, category, without_location)
+    if customer_query:
+        query = query.where(customer_identity_match(customer_query))
     if location:
         # Apply the site predicate before pagination. Join the labels afterwards
         # so a file linked at two matching sites still occupies one page slot.
@@ -258,7 +265,7 @@ async def search_files(
             )
             found[row["id"]].matching_locations.append(label)
     response.headers.update(PRIVATE)
-    return FileMatches(items=list(found.values())[:PAGE], has_more=len(found) > PAGE)
+    return FileMatches(customer_query=customer_query, items=list(found.values())[:PAGE], has_more=len(found) > PAGE)
 
 
 def kind(name: str, data: bytes):
