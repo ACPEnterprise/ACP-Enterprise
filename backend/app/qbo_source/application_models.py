@@ -503,7 +503,7 @@ class QboAdmissionRunPhase(Base):
             name="ck_qbo_admission_phase_state",
         ),
         CheckConstraint(
-            "phase_order BETWEEN 1 AND 7 AND attempt >= 1",
+            "phase_order BETWEEN 1 AND 21 AND attempt >= 1",
             name="ck_qbo_admission_phase_order_attempt",
         ),
         CheckConstraint(
