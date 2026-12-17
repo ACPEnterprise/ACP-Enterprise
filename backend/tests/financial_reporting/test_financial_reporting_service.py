@@ -679,3 +679,47 @@ async def test_invalid_posting_and_contradictory_evidence_fail_closed() -> None:
         await service.trial_balance(
             cast(Any, object()), context=context, as_of=date(2026, 12, 31)
         )
+
+
+@pytest.mark.asyncio
+async def test_manifest_distinguishes_scope_from_unchanged_ledger_economics() -> None:
+    service, repository, context, _, accounts = _runtime()
+    # The same posting population can be visible in a single-account branch.
+    selected = accounts["receivable"]
+    repository.lines = tuple(
+        replace(
+            row,
+            account_id=selected,
+            account_code="1100",
+            account_name="Receivables",
+            classification="asset",
+            normal_balance="debit",
+        )
+        for row in repository.lines
+    )
+
+    async def report(account_id: UUID | None = None):
+        return await service.general_ledger(
+            cast(Any, object()),
+            context=context,
+            start_date=date(2026, 1, 1),
+            end_date=date(2026, 12, 31),
+            period_id=PERIOD_ID,
+            account_id=account_id,
+        )
+
+    original = await report()
+    filtered = await report(selected)
+    repository.report_context = replace(
+        repository.report_context, company_timezone="UTC"
+    )
+    utc = await report(selected)
+    repository.period_fact = replace(repository.period_fact, status="closed", version=2)
+    closed = await report(selected)
+    repository.lines = tuple(
+        replace(row, period_name="Updated") for row in repository.lines
+    )
+    relabeled = await report(selected)
+    reports = (original, filtered, utc, closed, relabeled)
+    assert len({row.manifest.ledger_cutoff for row in reports}) == 1
+    assert len({row.manifest.checksum for row in reports}) == len(reports)

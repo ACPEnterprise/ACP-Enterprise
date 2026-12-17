@@ -37,7 +37,7 @@ from app.financial_reporting.repository import (
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import AccountingPermission
 
-DEFINITION_VERSION = "acc-rpt-1.1"
+DEFINITION_VERSION = "acc-rpt-1.2"
 ZERO = Decimal(0)
 
 
@@ -272,6 +272,7 @@ class FinancialReportingService:
                 end_date,
                 branch_id,
                 period,
+                account_id=account_id,
             ),
             quality=quality,
             account_id=account_id,
@@ -680,6 +681,8 @@ class FinancialReportingService:
         as_of: date,
         branch_id: UUID | None,
         period: PeriodFact | None,
+        *,
+        account_id: UUID | None = None,
     ) -> ReportManifest:
         ordered = tuple(lines)
         cutoff_document = [cls._line_evidence(line) for line in ordered]
@@ -700,6 +703,13 @@ class FinancialReportingService:
             "ledger_cutoff": ledger_cutoff,
             "contributing_lines": cutoff_document,
             "period_id": str(period.id) if period else None,
+            "period_status": period.status if period else None,
+            "period_version": period.version if period else None,
+            "timezone": report_context.company_timezone,
+            "account_id": str(account_id) if account_id else None,
+            "period_names": sorted(
+                {(str(line.period_id), line.period_name) for line in ordered}
+            ),
             "quality": quality.model_dump(mode="json"),
             "report_name": report_name,
             "start_date": start_date.isoformat() if start_date else None,
