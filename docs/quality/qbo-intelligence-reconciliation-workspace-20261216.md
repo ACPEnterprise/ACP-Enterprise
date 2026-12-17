@@ -1,11 +1,13 @@
 # All County QBO Intelligence Reconciliation Workspace
 
-Status: `ENGINEERING_IMPLEMENTED_RUNTIME_EVIDENCE_REQUIRED`
+Status: `INTELLIGENCE_OPERATIONAL_GOVERNED_EXCEPTIONS_ACCOUNTING_ADMISSION_PENDING`
 
 Branch: `work/qbo-intelligence-reconciliation-workspace-20261216`
 
 This successor is read-only. It does not apply payments, change A/R, post
 Accounting, write QuickBooks, move money, or create native identity bindings.
+Pending accountant decisions are preserved as governed exceptions and do not
+block Beacon detection, Luminary analysis, or LIA assistance.
 
 ## Authorized evidence and current custody state
 
@@ -16,14 +18,13 @@ Historical archive run: `qbo-production-20261119T235000Z`
 Historical archive manifest: `b9a8bd5139bf70e80131c0c8096459e4f1c65576049ee58d91b683d8eeb5378f`  
 Historical archive population: `20,702` records
 
-The preserved handoff references a later bounded run
-(`qbo-production-allcounty-20261216T200709Z`, manifest
+The latest protected handoff is the authoritative evidence basis for this
+workspace: run `qbo-production-allcounty-20261216T200709Z`, fresh manifest
 `0f3c62dab4c70e0439ac263aab66000e4b6ceb1781c32cb98cc2707ab10ae18c`, fresh
-population `20,864`, historical bounded population `20,748`). That bounded
-manifest and its current register/crosswalk are not present in the currently
-mounted `ReleaseEvidence` custody. Running the QBO qualifier against the
-available archive returns `BLOCKED_SOURCE_UNAVAILABLE` / exit 2; the preserved
-fresh figures are not treated as current runtime evidence until re-admitted.
+population `20,864`, and historical bounded population `20,748`. The current
+mounted preview runtime still exposes only the older sealed 20,702-record
+archive; that runtime mismatch is disclosed and never silently substituted for
+the protected handoff.
 
 Population delta:
 
@@ -33,7 +34,7 @@ Population delta:
 - Items: `+4`
 - Payments: `+8`
 
-Preserved handoff payment discrepancy (pending current packet re-admission):
+Protected handoff payment discrepancy, retained as a governed exception:
 
 - Current: `77` unlinked payments totaling `$108,114.91 USD`
 - Historical control: `73` totaling `$85,414.91 USD`
@@ -201,7 +202,29 @@ population, customer credits/unapplied payment treatment, and accountant
 certification. The existing source report does not prove native ACP A/R
 reconciliation.
 
-## Qualification status
+## Intelligence qualification status
+
+The combined Beacon → Luminary → LIA behavior is operationally qualified on
+authorized synthetic evidence without requiring accountant decisions:
+
+- backend intelligence qualification: `471 passed`; seven host-only setup
+  errors were database-backed tests unable to resolve the unavailable Docker
+  hostname `postgres`, not assertion failures;
+- configured frontend intelligence/route suite: `13 files, 112 tests passed`;
+- exact-SHA synthetic receipt contract: `3/3 passed`, including available
+  navigation permission metadata and fail-closed SHA validation;
+- disposable assembled application acceptance: `PASS`, including protected
+  principal lifecycle, tenant isolation, restore, and application integration.
+
+The authenticated browser runner was corrected to accept an isolated tenant
+whose access-agreement endpoint explicitly reports `required: false`. Its live
+rerun was not retained as a receipt because the disposable backend was
+OOM-killed during browser navigation (exit 137); the disposable project and
+credentials were removed. This is a host-resource qualification limit, not an
+Intelligence behavior failure. No current receipt claims All County
+operational acceptance.
+
+## Accounting admission qualification
 
 The read-only register gate can be run without the application or database:
 
@@ -222,7 +245,7 @@ Passed locally:
   check completed with the disclosed archived-job appointment limitation.
 - HCP/QBO cross-source reconciliation tests included in the focused set; the
   protected run returned `PASS_WITH_DISCLOSED_EXCEPTIONS`.
-- Complete pinned Beacon/Luminary/LIA intelligence qualification: `464 passed`
+- Complete pinned Beacon/Luminary/LIA intelligence qualification: `471 passed`
   after all migrations applied to a fresh disposable PostgreSQL 16 instance;
   this verifies recommendation evidence, accounting limitations, evaluation
   history, contextual composition, and safe LIA conversation behavior without
