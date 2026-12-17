@@ -13,6 +13,7 @@ import {
   useGovernedPeriodClose,
   usePeriodCloseReadiness,
   useReportComparisons,
+  useRejectPeriodReopen,
   useRequestPeriodReopen,
 } from "../../hooks/useAccountingClose";
 import {
@@ -93,6 +94,7 @@ export function CanonicalAccountantClose({
   const beginClose = useBeginPeriodClose();
   const requestReopen = useRequestPeriodReopen();
   const approveReopen = useApprovePeriodReopen();
+  const rejectReopen = useRejectPeriodReopen();
 
   if (!selected) {
     return (
@@ -258,20 +260,40 @@ export function CanonicalAccountantClose({
               >
                 Approve pending reopen
               </Button>
+              <Button
+                variant="secondary"
+                disabled={
+                  !canApprove ||
+                  !transitionReason.trim() ||
+                  !/^[0-9a-f]{64}$/.test(reopenEvidenceDigest) ||
+                  rejectReopen.isPending
+                }
+                onClick={() =>
+                  void rejectReopen
+                    .mutateAsync({
+                      periodId: selected.id,
+                      expectedVersion: selected.version,
+                      reason: transitionReason.trim(),
+                      evidenceDigest: reopenEvidenceDigest,
+                    })
+                    .catch(() => undefined)
+                }
+              >
+                Reject pending reopen
+              </Button>
               <p className="text-xs text-content-muted">
-                The server rejects self-approval and stale versions. Rejection
-                is not exposed because the current Accounting API has no
-                immutable reopen-rejection operation; no approval is inferred.
+                Approval and rejection both require an independent Finance
+                actor, exact evidence, and the current period version.
               </p>
             </div>
           ) : null}
-          {beginClose.isError || requestReopen.isError || approveReopen.isError ? (
+          {beginClose.isError || requestReopen.isError || approveReopen.isError || rejectReopen.isError ? (
             <Alert variant="danger">
               The lifecycle request was rejected or changed. Current period
               state was refreshed; no transition was retried.
             </Alert>
           ) : null}
-          {beginClose.isSuccess || requestReopen.isSuccess || approveReopen.isSuccess ? (
+          {beginClose.isSuccess || requestReopen.isSuccess || approveReopen.isSuccess || rejectReopen.isSuccess ? (
             <Alert variant="success">
               The server accepted the governed lifecycle action and refreshed
               period state.

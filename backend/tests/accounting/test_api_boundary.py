@@ -14,6 +14,7 @@ from app.accounting.router import (
     approve_reopen,
     close_period,
     finalize_source_posting,
+    reject_reopen,
     router,
     translate,
 )
@@ -88,6 +89,7 @@ def test_accounting_api_is_company_authenticated_and_bounded() -> None:
         "/api/v1/accounting/periods/{period_id}/close",
         "/api/v1/accounting/periods/{period_id}/reopen-request",
         "/api/v1/accounting/periods/{period_id}/reopen-approval",
+        "/api/v1/accounting/periods/{period_id}/reopen-rejection",
         "/api/v1/accounting/journals",
         "/api/v1/accounting/source-posting-rules",
         "/api/v1/accounting/source-posting-rules/{rule_id}/approve",
@@ -195,6 +197,21 @@ async def test_period_close_requires_independent_manage_and_approval_permissions
 async def test_period_reopen_approval_requires_finance_approval_permission() -> None:
     with pytest.raises(HTTPException) as raised:
         await approve_reopen(
+            uuid4(),
+            SimpleNamespace(),  # type: ignore[arg-type]
+            PermissionContext(AccountingPermission.PERIOD_MANAGE),  # type: ignore[arg-type]
+            object(),  # type: ignore[arg-type]
+        )
+
+    assert raised.value.status_code == 403
+    assert raised.value.detail["code"] == "forbidden"
+    assert raised.value.detail["recovery"] == "OWNER_ADMIN_ACTION_REQUIRED"
+
+
+@pytest.mark.asyncio
+async def test_period_reopen_rejection_requires_finance_approval_permission() -> None:
+    with pytest.raises(HTTPException) as raised:
+        await reject_reopen(
             uuid4(),
             SimpleNamespace(),  # type: ignore[arg-type]
             PermissionContext(AccountingPermission.PERIOD_MANAGE),  # type: ignore[arg-type]

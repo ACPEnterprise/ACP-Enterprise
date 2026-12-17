@@ -1157,6 +1157,7 @@ class AccountingService:
                     PeriodTransition.from_status == "closed",
                     PeriodTransition.to_status == "reopened",
                     PeriodTransition.approved_by_user_id.is_(None),
+                    PeriodTransition.rejected_by_user_id.is_(None),
                 )
                 .with_for_update()
             )
@@ -1185,6 +1186,74 @@ class AccountingService:
                 "accounting_period",
                 period.id,
                 {"reason": pending.reason},
+            )
+        return period
+
+    async def reject_reopen(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        period_id: UUID,
+        data: PeriodTransitionRequest,
+    ) -> AccountingPeriod:
+        if data.evidence_digest is None:
+            raise AccountingValidation("Finance rejection evidence is required")
+        async with session.begin():
+            period = await self._locked_period(
+                session, context.company.id, period_id, data.expected_version
+            )
+            pending = await session.scalar(
+                select(PeriodTransition)
+                .where(
+                    PeriodTransition.company_id == context.company.id,
+                    PeriodTransition.period_id == period.id,
+                    PeriodTransition.from_version == period.version,
+                    PeriodTransition.from_status == "closed",
+                    PeriodTransition.to_status == "reopened",
+                    PeriodTransition.approved_by_user_id.is_(None),
+                    PeriodTransition.rejected_by_user_id.is_(None),
+                )
+                .with_for_update()
+            )
+            if pending is None:
+                raise AccountingNotFound("Pending reopen request was not found")
+            if pending.requested_by_user_id == context.user.id:
+                raise AccountingConflict(
+                    "Reopen requester and Finance rejector must be distinct"
+                )
+            rejected_at = datetime.now(timezone.utc)
+            pending.rejected_by_user_id = context.user.id
+            pending.rejection_reason = data.reason.strip()
+            pending.rejection_evidence_digest = data.evidence_digest
+            pending.rejected_at = rejected_at
+            # A rejected request is terminal. Advancing the closed period version
+            # permits a new, separately evidenced request without mutating history.
+            period.version += 1
+            period.updated_at = rejected_at
+            self._audit(
+                session,
+                context,
+                "accounting.period.reopen_rejected",
+                "accounting_period",
+                period.id,
+                {
+                    "transition_id": str(pending.id),
+                    "reason": pending.rejection_reason,
+                    "evidence_digest": pending.rejection_evidence_digest,
+                },
+            )
+            self._event(
+                session,
+                context,
+                EventType.ACCOUNTING_PERIOD_REOPEN_REJECTED,
+                "accounting_period",
+                period.id,
+                {
+                    "transition_id": str(pending.id),
+                    "reason": pending.rejection_reason,
+                    "evidence_digest": pending.rejection_evidence_digest,
+                },
             )
         return period
 

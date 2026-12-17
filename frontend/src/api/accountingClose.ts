@@ -211,6 +211,24 @@ export async function approveAccountingPeriodReopen(input: {
   ).data;
 }
 
+export async function rejectAccountingPeriodReopen(input: {
+  periodId: string;
+  expectedVersion: number;
+  reason: string;
+  evidenceDigest: string;
+}): Promise<AccountingPeriod> {
+  return (
+    await apiClient.post<AccountingPeriod>(
+      `/api/v1/accounting/periods/${input.periodId}/reopen-rejection`,
+      {
+        expected_version: input.expectedVersion,
+        reason: input.reason,
+        evidence_digest: input.evidenceDigest,
+      },
+    )
+  ).data;
+}
+
 export interface OpeningControlDetail {
   package: {
     id: string;

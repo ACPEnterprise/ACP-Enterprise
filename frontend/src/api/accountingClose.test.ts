@@ -10,6 +10,7 @@ import {
   getPeriodCloseReadiness,
   getReportComparisons,
   requestAccountingPeriodReopen,
+  rejectAccountingPeriodReopen,
 } from "./accountingClose";
 
 vi.mock("./client", () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }));
@@ -82,6 +83,12 @@ describe("accounting close API", () => {
       reason: "Independent review complete",
       evidenceDigest: "a".repeat(64),
     });
+    await rejectAccountingPeriodReopen({
+      periodId: "period-1",
+      expectedVersion: 3,
+      reason: "Evidence does not support reopening",
+      evidenceDigest: "b".repeat(64),
+    });
     expect(apiClient.post).toHaveBeenNthCalledWith(
       1,
       "/api/v1/accounting/periods/period-1/begin-close",
@@ -99,6 +106,15 @@ describe("accounting close API", () => {
         expected_version: 3,
         reason: "Independent review complete",
         evidence_digest: "a".repeat(64),
+      },
+    );
+    expect(apiClient.post).toHaveBeenNthCalledWith(
+      4,
+      "/api/v1/accounting/periods/period-1/reopen-rejection",
+      {
+        expected_version: 3,
+        reason: "Evidence does not support reopening",
+        evidence_digest: "b".repeat(64),
       },
     );
   });

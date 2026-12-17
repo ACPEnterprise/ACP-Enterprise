@@ -161,6 +161,7 @@ describe("AccountingCloseWorkspaceRoute", () => {
       closeHooks.useBeginPeriodClose,
       closeHooks.useRequestPeriodReopen,
       closeHooks.useApprovePeriodReopen,
+      closeHooks.useRejectPeriodReopen,
     ]) {
       vi.mocked(hook).mockReturnValue({
         mutateAsync: vi.fn(),
@@ -462,7 +463,50 @@ describe("AccountingCloseWorkspaceRoute", () => {
       reason: "Correct source-backed error",
       evidenceDigest: "a".repeat(64),
     });
-    expect(screen.getByText(/server rejects self-approval/i)).toBeVisible();
+    expect(screen.getByText(/independent Finance actor/i)).toBeVisible();
+  });
+
+  it("rejects a pending reopen only with independent finance evidence", () => {
+    const reject = vi.fn().mockResolvedValue({ status: "closed", version: 4 });
+    vi.mocked(closeHooks.useRejectPeriodReopen).mockReturnValue({
+      mutateAsync: reject,
+      isPending: false,
+      isError: false,
+      isSuccess: false,
+    } as unknown as ReturnType<typeof closeHooks.useRejectPeriodReopen>);
+    vi.mocked(closeHooks.useAccountingPeriods).mockReturnValue({
+      data: [
+        {
+          id: "period-1",
+          company_id: "company-1",
+          name: "September 2026",
+          start_date: "2026-09-01",
+          end_date: "2026-09-30",
+          status: "closed",
+          version: 3,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof closeHooks.useAccountingPeriods>);
+    renderRoute();
+    const rejection = screen.getByRole("button", {
+      name: "Reject pending reopen",
+    });
+    expect(rejection).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Reopen reason"), {
+      target: { value: "Evidence does not support reopening" },
+    });
+    fireEvent.change(screen.getByLabelText("Independent finance evidence digest"), {
+      target: { value: "b".repeat(64) },
+    });
+    fireEvent.click(rejection);
+    expect(reject).toHaveBeenCalledWith({
+      periodId: "period-1",
+      expectedVersion: 3,
+      reason: "Evidence does not support reopening",
+      evidenceDigest: "b".repeat(64),
+    });
   });
 
   it("renders an empty canonical review queue without implying approval", () => {

@@ -975,6 +975,12 @@ class PeriodTransition(Base):
         PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
     )
     evidence_digest: Mapped[str | None] = mapped_column(String(64))
+    rejected_by_user_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), ForeignKey("users.id", ondelete="RESTRICT")
+    )
+    rejection_reason: Mapped[str | None] = mapped_column(Text)
+    rejection_evidence_digest: Mapped[str | None] = mapped_column(String(64))
+    rejected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     occurred_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now
     )

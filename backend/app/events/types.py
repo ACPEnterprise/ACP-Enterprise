@@ -162,6 +162,7 @@ class EventType(str, Enum):
     ACCOUNTING_JOURNAL_REVERSED = "accounting.journal_reversed"
     ACCOUNTING_PERIOD_CLOSED = "accounting.period_closed"
     ACCOUNTING_PERIOD_REOPENED = "accounting.period_reopened"
+    ACCOUNTING_PERIOD_REOPEN_REJECTED = "accounting.period_reopen_rejected"
     ACCOUNTING_POSTING_FAILED = "accounting.posting_failed"
     ACCOUNTING_SOURCE_POPULATION_SEALED = "accounting.source_population.sealed"
     ACCOUNTING_OPERATIONAL_EXCEPTION_OPENED = (

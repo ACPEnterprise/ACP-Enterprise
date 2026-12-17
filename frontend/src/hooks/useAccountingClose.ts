@@ -12,6 +12,7 @@ import {
   getPeriodCloseReadiness,
   getReportComparisons,
   requestAccountingPeriodReopen,
+  rejectAccountingPeriodReopen,
   sealOpening,
 } from "../api/accountingClose";
 
@@ -102,6 +103,9 @@ export const useRequestPeriodReopen = () =>
 
 export const useApprovePeriodReopen = () =>
   usePeriodTransitionMutation(approveAccountingPeriodReopen);
+
+export const useRejectPeriodReopen = () =>
+  usePeriodTransitionMutation(rejectAccountingPeriodReopen);
 
 export const useOpeningControlDetail = (
   packageId: string | null,

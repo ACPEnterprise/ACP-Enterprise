@@ -835,6 +835,29 @@ async def approve_reopen(
         raise translate(error) from error
 
 
+@router.post("/periods/{period_id}/reopen-rejection", response_model=PeriodResponse)
+async def reject_reopen(
+    period_id: UUID,
+    data: PeriodTransitionRequest,
+    context: ReadContext,
+    session: DatabaseSession,
+) -> PeriodResponse:
+    if not context.has_permission(AccountingPermission.FINANCE_APPROVE):
+        raise translate(
+            AccountingPermissionDenied(
+                "Period reopen rejection requires Finance approval."
+            )
+        )
+    try:
+        return PeriodResponse.model_validate(
+            await accounting_service.reject_reopen(
+                session, context=context, period_id=period_id, data=data
+            )
+        )
+    except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
+        raise translate(error) from error
+
+
 @router.post(
     "/journals", response_model=JournalResponse, status_code=status.HTTP_201_CREATED
 )
