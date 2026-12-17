@@ -991,32 +991,63 @@ it("checks all job links again before archival and opens a job with an exact fil
   expect(get).toHaveBeenCalledTimes(4);
 });
 
-it("finds a job by exact number on the customer file and links and unlinks it", async () => {
-  const candidate = { id: "j2", job_number: "JOB-000002", linked: false };
+const exactJob = "12345678-abcd-4321-9876-123456789abc";
+
+it.each([
+  ["job-000002", "j2", { job_number: "JOB-000002" }],
+  [exactJob.toUpperCase(), exactJob, { job_id: exactJob }],
+  [exactJob.replaceAll("-", ""), exactJob, { job_id: exactJob }],
+] as const)("looks up %s on a customer file and links and unlinks it", async (term, id, params) => {
+  const candidate = { id, job_number: "JOB-000002", linked: false };
   const get = vi.mocked(apiClient.get).mockResolvedValueOnce(loadedFiles)
     .mockResolvedValueOnce({ data: { ...fileJobPage, items: [] } })
-    .mockResolvedValueOnce({ data: { ...fileJobPage, items: [candidate], job_number: candidate.job_number } })
+    .mockResolvedValueOnce({ data: { ...fileJobPage, items: [candidate], ...params } })
     .mockResolvedValueOnce(loadedFiles)
     .mockResolvedValueOnce({ data: { ...fileJobPage, items: [{ ...candidate, linked: true }] } })
     .mockResolvedValueOnce(loadedFiles);
-  vi.mocked(apiClient.put).mockResolvedValueOnce({ data: { ...fileWithLinks, linked_job_id: "j2" } });
+  vi.mocked(apiClient.put).mockResolvedValueOnce({ data: { ...fileWithLinks, linked_job_id: id } });
   vi.mocked(apiClient.delete).mockResolvedValueOnce({ data: fileWithLinks });
   render(<MemoryRouter><CustomerFiles customerId="customer" canManage canReadJobs /></MemoryRouter>);
   fireEvent.click(await screen.findByText("View linked jobs"));
   expect(await screen.findByText("No linked jobs.")).toBeVisible();
-  const input = screen.getByLabelText("Job number for yard.jpg");
+  const input = screen.getByLabelText("Job number or ID for yard.jpg");
   fireEvent.change(input, { target: { value: "JOB-00" } });
   expect(screen.getByRole("button", { name: "Find job to link" })).toBeDisabled();
-  fireEvent.change(input, { target: { value: "job-000002" } });
+  fireEvent.change(input, { target: { value: term } });
   fireEvent.click(screen.getByText("Find job to link"));
   fireEvent.click(await screen.findByLabelText("Link yard.jpg to JOB-000002"));
-  expect(get.mock.calls[2][1]?.params).toMatchObject({ job_number: candidate.job_number });
-  const path = "/api/v1/customers/customer/files/photo/jobs/j2";
+  expect(get.mock.calls[2][1]?.params).toEqual({ branch_id: "branch", page: 1, ...params });
+  const path = `/api/v1/customers/customer/files/photo/jobs/${id}`;
   expect(apiClient.put).toHaveBeenCalledWith(path, undefined, expect.objectContaining({ params: { branch_id: "branch" } }));
   fireEvent.click(await screen.findByText("View linked jobs"));
   fireEvent.click(await screen.findByLabelText("Unlink yard.jpg from JOB-000002"));
   expect(await screen.findByText(/Job link removed/)).toBeVisible();
   expect(apiClient.delete).toHaveBeenCalledWith(path, expect.objectContaining({ params: { branch_id: "branch" } }));
+});
+
+it("hides the old file link action during edits and rejects a different job or missing ID echo", async () => {
+  const candidate = { id: exactJob, job_number: "JOB-000002", linked: false };
+  const hit = { ...fileJobPage, job_id: exactJob, items: [candidate] };
+  vi.mocked(apiClient.get).mockResolvedValueOnce(loadedFiles)
+    .mockResolvedValueOnce({ data: fileJobPage })
+    .mockResolvedValueOnce({ data: hit })
+    .mockResolvedValueOnce({ data: { ...hit, items: [{ ...candidate, id: "other" }] } })
+    .mockResolvedValueOnce({ data: { ...hit, job_id: undefined } });
+  render(<MemoryRouter><CustomerFiles customerId="customer" canManage canReadJobs /></MemoryRouter>);
+  fireEvent.click(await screen.findByText("View linked jobs"));
+  await screen.findByText("JOB-000001");
+  const input = screen.getByLabelText("Job number or ID for yard.jpg");
+  fireEvent.change(input, { target: { value: exactJob } });
+  expect(screen.queryByText("Remove job link")).toBeNull();
+  fireEvent.click(screen.getByText("Find job to link"));
+  await screen.findByText("Link file to job");
+  fireEvent.change(input, { target: { value: "JOB-00" } });
+  expect(screen.queryByText("Link file to job")).toBeNull();
+  fireEvent.change(input, { target: { value: exactJob } });
+  fireEvent.click(await screen.findByText("Retry job links"));
+  expect(await screen.findByText(/Job links unavailable/)).toBeVisible();
+  expect(screen.queryByText("Link file to job")).toBeNull();
+  expect(screen.getByText("View photo")).toBeEnabled();
 });
 
 it.each([{ file_id: "other" }, { customer_id: "other" }, { branch_id: "other" }, { archive_version: 1 },

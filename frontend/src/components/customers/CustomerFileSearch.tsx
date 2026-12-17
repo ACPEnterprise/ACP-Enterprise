@@ -1,3 +1,4 @@
+import { fileJobLookup } from "./fileJobLookup";
 import { SearchWarning } from "./SearchWarning";
 import { searchRows, validFileCounts } from "../../api/searchRows";
 import { useQuery } from "@tanstack/react-query";
@@ -58,10 +59,8 @@ function validFileMatch(item: Match, location: string) {
 }
 
 function matchesJob(term: string, id: string) {
-  if (typeof id !== "string") return false;
-  if (/^JOB-[0-9]{6,}$/i.test(term)) return /^[a-zA-Z0-9_-]+$/.test(id);
-  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
-    && [id, id.replaceAll("-", "")].includes(term.toLowerCase());
+  const lookup = fileJobLookup(term);
+  return typeof id === "string" && (lookup?.job_number ? /^[a-zA-Z0-9_-]+$/.test(id) : lookup?.job_id === id);
 }
 
 function locationLinks(row: Saved) {

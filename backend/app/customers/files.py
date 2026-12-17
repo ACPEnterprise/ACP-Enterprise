@@ -709,6 +709,7 @@ class FileJobPage(BaseModel):
     archive_version: int
     page: int
     job_number: str
+    job_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     items: list[FileJob]
     has_more: bool
 
@@ -718,12 +719,15 @@ async def file_jobs(
     customer_id: UUID, branch_id: UUID, file_id: UUID, context: Reader, db: Database,
     response: Response, page: Annotated[int, Query(ge=1, le=100000)] = 1,
     job_number: Annotated[str, Query(max_length=24)] = "",
+    job_id: UUID | None = None,
 ) -> FileJobPage:
-    """List explicit links or check one job number before linking a saved file."""
+    """List explicit links or check one exact job number or ID before linking a saved file."""
     owner = scope(context, customer_id, branch_id)
     if not context.has_permission(JobPermission.READ):
         raise HTTPException(403, "Job access required.")
     number = job_number.strip().upper()
+    if job_id is not None and (page != 1 or job_number):
+        raise HTTPException(422, "Use a job ID alone on the first page.")
     if job_number and (page != 1 or not re.fullmatch(r"JOB-[0-9]{6,}", number)):
         raise HTTPException(422, "Enter an exact job number.")
     await require_customer(db, owner)
@@ -736,9 +740,12 @@ async def file_jobs(
     ).exists()
     query = select(jobs.c.id, jobs.c.job_number, linked.label("linked")).where(
         *(jobs.c[key] == value for key, value in owner.items()),
-        jobs.c.job_number == number if number else linked,
     )
-    if file.archived and number:
+    if job_id is not None:
+        query = query.where(jobs.c.id == job_id)
+    elif number:
+        query = query.where(jobs.c.job_number == number)
+    if file.archived or (not number and job_id is None):
         query = query.where(linked)
     rows = (await db.execute(
         query.order_by(jobs.c.job_number.desc()).limit(PAGE + 1).offset((page - 1) * PAGE)
@@ -747,7 +754,7 @@ async def file_jobs(
     return FileJobPage(
         customer_id=customer_id, branch_id=branch_id, file_id=file_id,
         archived=file.archived, archive_version=file.archive_version, page=page,
-        job_number=number, items=[FileJob.model_validate(row) for row in rows[:PAGE]],
+        job_number=number, job_id=job_id, items=[FileJob.model_validate(row) for row in rows[:PAGE]],
         has_more=len(rows) > PAGE,
     )
 

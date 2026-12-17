@@ -1129,6 +1129,10 @@ async def test_file_job_directory(fixture):
     async with f.client as client:
         saved = (await client.post(f.url, params=f.params, headers=headers(), content=PDF)).json()
         path = f.url + "/" + saved["id"] + "/jobs"
+        async def by_id(key, **extra):
+            return await client.get(path, params={**f.params, "job_id": str(key), **extra})
+
+        assert (await by_id(ids[0])).status_code == 403
         assert (await client.get(path, params=f.params)).status_code == 403
         f.permissions.add(JobPermission.READ)
         assert (await client.get(path, params={"branch_id": str(uuid4())})).status_code == 403
@@ -1151,6 +1155,15 @@ async def test_file_job_directory(fixture):
         async def find(number):
             return await client.get(path, params={**f.params, "job_number": number})
 
+        exact = (await by_id(str(ids[0]).upper())).json()
+        assert exact["items"] == second["items"] and exact["job_id"] == str(ids[0])
+        assert not exact["job_number"] and not exact["has_more"]
+        assert (await by_id(ids[21].hex)).json()["items"] == (await find("JOB-000022")).json()["items"]
+        for other_id in ids[22:]:
+            assert (await by_id(other_id)).json()["items"] == []
+        assert (await by_id(ids[0], page=2)).status_code == 422
+        assert (await by_id(ids[0], job_number="JOB-000002")).status_code == 422
+        assert (await by_id("partial")).status_code == 422
         assert (await find("job-000001")).json()["items"] == second["items"]
         assert (await find("JOB-000022")).json()["items"] == [
             {"id": str(ids[21]), "job_number": "JOB-000022", "linked": False}
@@ -1168,6 +1181,8 @@ async def test_file_job_directory(fixture):
         archived = (await client.get(path, params=f.params)).json()
         assert archived["archived"] and archived["archive_version"] == 22 and archived["items"] == first["items"]
         assert (await find("JOB-000022")).json()["items"] == []
+        assert (await by_id(ids[21])).json()["items"] == []
+        assert (await by_id(ids[0])).json()["items"] == second["items"]
         f.permissions.remove(CustomerPermission.MANAGE)
         assert (await client.get(path, params=f.params)).status_code == 404
 
