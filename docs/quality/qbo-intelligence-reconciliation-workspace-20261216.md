@@ -198,6 +198,9 @@ Passed locally:
   this verifies recommendation evidence, accounting limitations, evaluation
   history, contextual composition, and safe LIA conversation behavior without
   provider or financial mutations.
+- Complete pinned backend suite: `4,263 passed, 19 skipped` with all migrations
+  applied to disposable PostgreSQL 16 and authenticated Redis 7 services; the
+  run was launched from the repository root with both application import roots.
 - Read-only digest-bound register projection smoke logic was statically checked.
 - Focused backend QBO reconciliation/qualification tests: `5 passed` in a
   temporary pytest environment.
@@ -207,7 +210,6 @@ Passed locally:
 
 Not executable in this checkout:
 
-- Full all-domain backend pytest beyond the Beacon/Luminary/LIA qualification.
 - Authenticated All County browser acceptance: not launched.
 
 The prior qualification environment remains separate and was not interrupted.
@@ -216,7 +218,7 @@ The prior qualification environment remains separate and was not interrupted.
 
 Operations/Reviewer must admit the fresh reconciliation register and its
 per-payment evidence into the authorized QBO evidence root, with the manifest
-digest binding above. Then run the repository-pinned backend/frontend suites
-and the authenticated accountant workflow. Until that happens, the workspace
-is operationally prepared but cannot claim that the 77 items are individually
-resolved or that Accounting is reconciled.
+digest binding above. The repository-pinned backend/frontend qualification is
+complete locally; after admission, run the authenticated accountant workflow.
+Until that happens, the workspace is operationally prepared but cannot claim
+that the 77 items are individually resolved or that Accounting is reconciled.
