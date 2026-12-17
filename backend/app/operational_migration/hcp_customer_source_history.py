@@ -1520,6 +1520,8 @@ def _earlier_job_versions(
             {
                 **evidence,
                 **earlier_content,
+                **({"address_changed": True} if current and row.get("address") != current.get("address") else {}),
+                **({"number_changed": True} if current and _job_number(row) != _job_number(current) else {}),
                 "version_disposition": (
                     "EARLIER_CHANGED_VERSION"
                     if current is not None
@@ -3307,7 +3309,10 @@ def project_customer_source_history(
         "held_earlier_appointment_versions": list(
             held_earlier_appointment_versions
         ),
-        "earlier_job_versions": list(earlier_job_versions),
+        "earlier_job_versions": [
+            {k: v for k, v in version.items() if k not in ("address_changed", "number_changed")}
+            for version in earlier_job_versions
+        ],
         "held_earlier_job_versions": list(held_earlier_job_versions),
         "estimates": estimate_items,
         "invoices": invoice_items,
@@ -3352,6 +3357,35 @@ def _missing_profile_notice(customer: Mapping[str, Any]) -> dict[str, str]:
     if customer.get("_history_disposition") == "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE":
         return {"customer_evidence_disposition": "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"}
     return {}
+
+
+def _service_revisions(indexes, owner: str, pin: str, scheduling: bool) -> dict[str, dict[str, Any]]:
+    """Only pair a revision with an unambiguous current job under the same customer."""
+    revisions = {}
+    for prior in indexes.get("earlier_job_versions", {}).get(owner, ()):
+        key = prior.get("source_id")
+        cutoff = _service_time(prior.get("source_cutoff"), None)
+        if (
+            not key or not cutoff or prior.get("source_customer_id") != owner
+            or prior.get("active_source_manifest_sha256") != pin
+            or prior.get("version_disposition") != "EARLIER_CHANGED_VERSION"
+            or len(indexes["jobs_by_id"].get(key, ())) != 1
+        ):
+            continue
+        notes = prior.get("notes")
+        revisions[key] = {
+            "cutoff": cutoff,
+            "description": prior.get("description") if isinstance(prior.get("description"), str) else None,
+            "status": prior.get("status") if isinstance(prior.get("status"), str) else None,
+            "notes": [
+                note["content"] for note in (notes if isinstance(notes, list) else [])
+                if isinstance(note, Mapping) and isinstance(note.get("content"), str) and note["content"].strip()
+            ],
+            "service_times": _service_times(prior, scheduling=scheduling),
+            "address_changed": bool(prior.get("address_changed")),
+            "number_changed": bool(prior.get("number_changed")),
+        }
+    return revisions
 
 
 def project_service_history(
@@ -3424,12 +3458,14 @@ def project_service_history(
             result.update(status="VERIFICATION_PENDING", verification_key=item["verification_key"], conflict_reason=None)
         return result
 
+    revisions = _service_revisions(indexes, source_customer_id, pin, scheduling)
     rows = []
     for job in jobs:
         key = job["id"]
         notes = job.get("notes")
         row = {
             "source_id": key,
+            **({"earlier": revisions[key]} if key in revisions else {}),
             "number": _job_number(job),
             "service_times": _service_times(job, scheduling=scheduling),
             "tags": _source_tags(job),
@@ -3762,6 +3798,7 @@ def search_historical_jobs(
                 if isinstance(parent_id, str):
                     visits.setdefault((owner, parent_id), []).append(visit)
     terms = needle.split()
+    revisions: dict[str, dict[str, dict[str, Any]]] = {}
     customer_matches: dict[str, bool] = {}
     items = []
     skip = (page - 1) * 20
@@ -3804,8 +3841,28 @@ def search_historical_jobs(
                 if local:
                     values.append(local[:10])
         searchable = _directory_text(" ".join(value for value in values if isinstance(value, str)))
+        earlier_cutoff = None
         if not all(word in searchable for word in terms):
-            continue
+            if customer_id not in revisions:
+                revisions[customer_id] = _service_revisions(indexes, customer_id, pin, scheduling)
+            prior = revisions[customer_id].get(key)
+            if not prior or (site_term and prior["address_changed"]):
+                continue
+            fields = [
+                key, None if prior["number_changed"] else number, None if prior["address_changed"] else site,
+                prior["description"], prior["status"], *prior["notes"],
+                *(stamp[:10] for stamp in prior["service_times"].values()),
+            ]
+            earlier_text = _directory_text(" ".join(value for value in fields if isinstance(value, str)))
+            if not all(word in earlier_text for word in terms):
+                continue
+            earlier_cutoff = prior["cutoff"]
+            times = prior["service_times"]
+            tags, technicians = [], []
+            if prior["address_changed"]:
+                site = ""
+            if prior["number_changed"]:
+                number = None
         if skip:
             skip -= 1
             continue
@@ -3814,6 +3871,7 @@ def search_historical_jobs(
 
         matched_tags, matched_staff = matched(tags), matched(technicians)
         items.append({
+            **({"earlier_cutoff": earlier_cutoff} if earlier_cutoff else {}),
             **({"matching_tags": matched_tags} if matched_tags else {}),
             **({"matching_technicians": matched_staff} if matched_staff else {}),
             "id": key, "job_number": number or None, "customer_id": customer_id,

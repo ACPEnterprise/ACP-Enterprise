@@ -1953,6 +1953,30 @@ def test_exposes_changed_earlier_job_version_without_overwriting_current(
     assert result["held_earlier_job_versions"] == []
 
 
+def test_service_revision_search_and_scoped_notes(tmp_path: Path) -> None:
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+        search_historical_jobs,
+    )
+
+    root = _source(tmp_path)
+    _earlier_job_index(root)
+    scope = {"expected_company_id": "company-1", "expected_branch_id": "branch-1"}
+    result = search_historical_jobs(root, term="leak field note", page=1, **scope)
+    (hit,) = result["items"]
+    assert hit["earlier_cutoff"] == "2026-08-03T00:00:00Z" and hit["id"] == "job-1"
+    assert "Earlier field note" not in str(hit) and "scheduled_date" not in hit
+    assert not search_historical_jobs(root, term="leak employee-1", page=1, **scope)["items"]
+    for scheduling in (False, True):
+        service = project_service_history(
+            root, source_customer_id="customer-1", attachment_root=None, scheduling=scheduling, **scope,
+        )
+        earlier = service["jobs"][0]["earlier"]
+        assert earlier["notes"] == ["Earlier field note"] and earlier["cutoff"] == hit["earlier_cutoff"]
+        assert ("scheduled_start" in earlier["service_times"]) is scheduling
+        assert "employee-1" not in str(earlier)
+
+
 def test_holds_moved_earlier_job_without_narrative_or_activity(tmp_path: Path) -> None:
     root = _source(tmp_path)
     _earlier_job_index(root)

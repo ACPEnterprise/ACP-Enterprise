@@ -175,6 +175,8 @@ async function search(state: ServiceSearchState, branch: string | undefined, sig
       || (source === "notes" && ((row.kind !== undefined && (typeof row.kind !== "string" || !Object.hasOwn(noteLabels, row.kind)))
         || (row.kind === "location" && row.address != null && typeof row.address !== "string")
         || !nonempty(row.customer_number) || typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at))))
+      || (source === "imported" && row.earlier_cutoff !== undefined
+        && (!nonempty(row.earlier_cutoff) || !Number.isFinite(Date.parse(row.earlier_cutoff))))
       || (source === "imported" && row.job_number != null && !nonempty(row.job_number))),
     row => source === "notes" ? JSON.stringify([row.kind ?? "note", row.id]) : row.id);
   return { ...results, items: checked.items, withheld: checked.withheld + withheld };
@@ -309,6 +311,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                     </Button>
                     <NativeCustomerLink match={row} rosterKey={rosterKey} />
                   </div>
+                  {row.earlier_cutoff && <p className="text-sm text-status-warning">Matched earlier job version · {row.earlier_cutoff}</p>}
                   <p className="text-sm text-content-muted">{[
                     typeof row.service_address === "string" && row.service_address,
                     scheduling && typeof row.scheduled_date === "string" && `Scheduled ${row.scheduled_date}`,
@@ -316,7 +319,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                   ].filter(Boolean).join(" · ")}</p>
                   {!!historicalLabels(row.matching_tags).length && <p>Job tags · {historicalLabels(row.matching_tags).join(", ")}</p>}
                   {scheduling && !!historicalLabels(row.matching_technicians).length && <p>Technicians · {historicalLabels(row.matching_technicians).join(", ")}</p>}
-                  {selected === row.id && <ImportedServiceHistory sourceId={row.customer_id} jobId={row.id} manifest={results.data.source_manifest_sha256!} />}
+                  {selected === row.id && <ImportedServiceHistory sourceId={row.customer_id} jobId={row.id} earlierCutoff={row.earlier_cutoff} manifest={results.data.source_manifest_sha256!} />}
                 </>}
               </li>;
             })}</ul>

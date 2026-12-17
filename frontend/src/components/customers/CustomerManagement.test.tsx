@@ -293,7 +293,7 @@ describe("CustomerManagement", () => {
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
     const user = userEvent.setup();
     const pin = "a".repeat(64);
-    const job = { id: "j2", job_number: "J-2", customer_id: "cust", display_name: "Ada",
+    const job = { id: "j2", earlier_cutoff: "2026-01-02T00:00:00Z", job_number: "J-2", customer_id: "cust", display_name: "Ada",
       customer_evidence_disposition: "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE",
       matching_tags: ["Boiler"], matching_technicians: ["José Tran"],
       service_address: "Main St", completed_date: "2026-07-04", scheduled_date: "2026-01-05" };
@@ -306,7 +306,8 @@ describe("CustomerManagement", () => {
       contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: "branch",
       source_customer_id: "cust", source_manifest_sha256: manifest, locations: [],
       customer_evidence_disposition: "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE",
-      jobs: ["j1", "j2"].map(id => ({ source_id: id, description: "Details " + id, notes: [], attachments: [] })),
+      jobs: ["j1", "j2"].map(id => ({ source_id: id, description: "Details " + id, notes: [], attachments: [],
+        earlier: { cutoff: job.earlier_cutoff, notes: ["Older " + id], service_times: { scheduled_start: "2026-01-03" } } })),
     } }) as never);
     try {
       render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
@@ -330,6 +331,14 @@ describe("CustomerManagement", () => {
       expect(await screen.findByText("Details j2")).toBeVisible();
       expect(screen.getByText("Current customer profile missing from the import")).toBeVisible();
       expect(screen.queryByText("Details j1")).toBeNull();
+      expect(screen.getByText(/Matched earlier job version/)).toBeVisible();
+      expect(screen.getByText("Earlier job note · Older j2")).toBeVisible();
+      expect(screen.queryByText(/Scheduled start/)).toBeNull();
+      const filter = screen.getByLabelText("Find an imported service job");
+      await user.type(filter, "Older");
+      expect(screen.getByText("Details j2")).toBeVisible();
+      await user.type(filter, " Details");
+      expect(screen.getByText("No imported jobs match.")).toBeVisible();
       await user.selectOptions(screen.getByLabelText("Search records"), "jobs");
       await user.click(screen.getByText("Find records"));
       expect(post).toHaveBeenCalledWith("/api/v1/customers/jobs/search",
