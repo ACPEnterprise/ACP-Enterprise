@@ -1279,6 +1279,29 @@ def test_estimate_search_separates_versions_and_locations(tmp_path, monkeypatch)
     assert hit["source_location_id"] == "old" and hit["earlier_cutoff"] == "2025-12-01"
     assert hit["service_address"] == "10 Bay, Unit 3, Tampa"
     assert "options" not in hit
+
+    def at_property(location):
+        return history.project_estimate_history(
+            tmp_path, source_customer_id="owner", expected_company_id="company",
+            expected_branch_id="branch", location_id=location, saved_location=True,
+        )["items"]
+
+    indexes["held_estimate_counts"] = {}
+    previous, = at_property("old")
+    assert previous["earlier_cutoff"] == "2025-12-01" and previous["number"] == "301"
+    assert "Café gate" in str(previous) and "Valve" not in str(previous)
+    latest, = at_property("site")
+    assert latest["number"] == "302" and "earlier" not in latest
+    assert "Valve" in str(latest) and "Café gate" not in str(latest)
+    indexes["customers"]["owner"][0]["addresses"] = [{"id": "empty"}]
+    assert not at_property("empty")
+    indexes["customers"]["other"] = ({"id": "other", "addresses": [{"id": "old"}]},)
+    with pytest.raises(history.HcpCustomerSourceHistoryError, match="saved_location_owner_mismatch"):
+        at_property("old")
+    indexes["location_conflicts"] = {stage.sha(b"site"): ({"reason": "CONFLICTING_LOCATION_ADDRESS"},)}
+    with pytest.raises(history.HcpCustomerSourceHistoryError, match="saved_location_source_mismatch"):
+        at_property("site")
+    assert not at_property("empty")
     earlier["source_customer_id"] = "other"
     assert not find("cafe")
     assert find("replacement")[0]["estimate_number"] == "302"

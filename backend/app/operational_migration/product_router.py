@@ -747,12 +747,15 @@ async def hcp_customer_history_by_source(
 async def hcp_estimate_history(
     context: CustomerRead, estimate_context: EstimateRead, session: DatabaseSession,
     customer_id: UUID | None = None,
+    native_location_id: UUID | None = None,
     source_customer_id: Annotated[str | None, Query(min_length=1)] = None,
     location_id: Annotated[str | None, Query(min_length=1, max_length=300)] = None,
     expected_pin: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
 ) -> JSONResponse:
     if (customer_id is None) == (source_customer_id is None) or (
         source_customer_id is not None and expected_pin is None
+    ) or (
+        native_location_id is not None and (customer_id is None or location_id is not None)
     ):
         return _history_unavailable(status.HTTP_422_UNPROCESSABLE_CONTENT)
     if not settings.hcp_source4_evidence_root:
@@ -762,7 +765,20 @@ async def hcp_estimate_history(
         branch = _history_source_branch(root, context, estimate_context)
     except (OSError, ValueError, TypeError, PermissionError) as error:
         return _history_scope_response(error)
-    if customer_id is not None:
+    if customer_id is not None and native_location_id is not None:
+        try:
+            pairs = (await session.execute(_saved_location_binding(
+                context.company.id, branch, customer_id, native_location_id,
+            ).limit(2))).all()
+        except SQLAlchemyError:
+            return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+        if len(pairs) != 1:
+            return _history_unavailable()
+        source_customer_id, _, location_id = pairs[0]
+        if not all(isinstance(key, str) and key.strip() and key == key.strip()
+                   for key in (source_customer_id, location_id)):
+            return _history_unavailable()
+    elif customer_id is not None:
         identity = await _native_history_identity(customer_id, context, branch, session)
         if isinstance(identity, JSONResponse):
             return identity
@@ -773,12 +789,14 @@ async def hcp_estimate_history(
         result = await run_in_threadpool(
             project_estimate_history, root, source_customer_id=source_customer_id,
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),
-            expected_pin=expected_pin, location_id=location_id,
+            expected_pin=expected_pin, location_id=location_id, saved_location=native_location_id is not None,
         )
     except (OSError, ValueError, TypeError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
     if customer_id is not None:
         result["native_customer_id"] = str(customer_id)
+    if native_location_id is not None:
+        result["native_location_id"] = str(native_location_id)
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
 

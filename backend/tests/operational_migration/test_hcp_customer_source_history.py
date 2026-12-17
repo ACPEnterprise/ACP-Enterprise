@@ -4236,6 +4236,7 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
     from app.operational_migration import product_router
     from app.platform.permissions.codes import (
         CustomerPermission,
+        EstimatePermission,
         JobPermission,
         SchedulingPermission,
     )
@@ -4252,6 +4253,15 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
     jobs["jobs"].append({**jobs["jobs"][0], "id": "job-sibling", "description": "Private sibling",
                          "address": {**jobs["jobs"][0]["address"], "id": "location-2"}})
     page.write_text(json.dumps(jobs))
+    page = root / "raw/estimates/page-0001.json"
+    estimates = json.loads(page.read_bytes())
+    first = estimates["estimates"][0]
+    for key in ("location-2", None):
+        estimates["estimates"].append({
+            **first, "id": f"excluded-{key}", "address": {**first["address"], "id": key},
+            "options": [{"id": f"option-{key}", "name": "Sibling option", "notes": []}],
+        })
+    page.write_text(json.dumps(estimates))
     _seal_collection_pages(root)
     package = root / "acquisition-package-manifest.json"
     package.write_text(json.dumps({
@@ -4320,6 +4330,23 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
             site_url = f"/api/v1/migration/source-history/service/locations/{site}"
             site_query = {"customer_id": str(owner)}
             assert (await client.get(site_url, params=site_query)).status_code == 403
+            estimate_url = "/api/v1/migration/source-history/estimates"
+            query = {**site_query, "native_location_id": str(site)}
+            assert (await client.get(estimate_url, params=query)).status_code == 403
+            grants.add(EstimatePermission.READ)
+            estimate_view = await client.get(estimate_url, params=query)
+            assert estimate_view.status_code == 200 and estimate_view.headers["cache-control"] == "private, no-store"
+            assert estimate_view.json()["native_location_id"] == str(site)
+            assert estimate_view.json()["location_id"] == "location-1"
+            assert estimate_view.json()["native_customer_id"] == str(owner)
+            assert [item["id"] for item in estimate_view.json()["items"]] == ["estimate-1"]
+            assert "Repair access note" in estimate_view.text
+            assert "Sibling option" not in estimate_view.text and "total_amount" not in estimate_view.text
+            assert (await client.get(site_url, params=site_query)).status_code == 403
+            for change in ({"native_location_id": str(other)}, {"customer_id": str(other)}):
+                assert (await client.get(estimate_url, params={**query, **change})).status_code == 404
+            for change in ({"location_id": "location-2"}, {"source_customer_id": "customer-1"}):
+                assert (await client.get(estimate_url, params={**query, **change})).status_code == 422
             grants.add(JobPermission.READ)
             exact = await client.get(site_url, params=site_query)
             assert exact.status_code == 200 and exact.headers["cache-control"] == "private, no-store"
@@ -4339,6 +4366,8 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
             ):
                 with db.begin_nested() as transaction:
                     db.exec_driver_sql(sql)
+                    restricted = await client.get(estimate_url, params=query)
+                    assert restricted.status_code in (404, 503) and "Repair access note" not in restricted.text
                     denied = await client.get(site_url, params=site_query)
                     assert denied.status_code in (404, 503) and "Original repair" not in denied.text
                     transaction.rollback()
@@ -4379,6 +4408,7 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
             for change in ({"job_number": "JOB-001235"}, {"customer_id": str(other)}, {"location_id": str(other)}):
                 assert (await client.get(url, params={**params, **change})).status_code == 404
             principal.active_branch.id = other
+            assert (await client.get(estimate_url, params=query)).status_code == 403
             assert (await client.get(site_url, params=site_query)).status_code == 403
             assert (await client.get(url, params=params)).status_code == 403
             principal.active_branch.id = branch

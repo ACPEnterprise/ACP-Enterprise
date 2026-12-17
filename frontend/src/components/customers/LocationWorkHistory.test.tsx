@@ -214,3 +214,49 @@ it("opens imported history for one saved property, rechecks on reopen and leaves
   expect(screen.queryByText(/Kitchen repair/)).toBeNull();
   expect(screen.getByRole("link", { name: /SAVED/ })).toBeInTheDocument();
 });
+
+it("keeps imported property estimates independent of jobs and rechecks the property on retry", async () => {
+  access.mockImplementation(code => ["COMPANY_CUSTOMER_READ", "COMPANY_ESTIMATE_READ"].includes(code));
+  const option = { name: "Restore", notes: ["Use side gate"] };
+  const estimate = { id: "est1", customer_id: "owner", location_id: "source-site", address: "12 Main",
+    number: "310", options: [option] };
+  const sibling = { ...estimate, location_id: "elsewhere", options: [{ notes: ["Private access"] }] };
+  const data = {
+    contract: "hcp-customer-estimates/v1", mutation_authority: "none", branch_id: "branch",
+    source_customer_id: "owner", source_manifest_sha256: "b".repeat(64), withheld: 0,
+    native_customer_id: "customer", native_location_id: "site", location_id: "source-site",
+    items: [{ ...estimate, earlier: { ...sibling, cutoff: "2026-01-01" } },
+      { ...sibling, id: "other" }, { ...sibling, id: "unknown", location_id: null },
+      { ...estimate, id: "moved", number: "210", earlier_cutoff: "2026-01-01", options: [] }],
+  };
+  get.mockResolvedValueOnce({ data: { items: [{ ...row, estimate_number: "SAVED" }], total: 1 } })
+    .mockResolvedValueOnce({ data: { ...data, native_location_id: "elsewhere" } })
+    .mockResolvedValueOnce({ data })
+    .mockResolvedValueOnce({ data: { ...data, location_id: undefined } })
+    .mockResolvedValueOnce({ data: { ...data, items: [] } });
+  mount();
+  fireEvent.click(screen.getByText("Show location history"));
+  await screen.findByRole("link", { name: /SAVED/ });
+  expect(screen.queryByText(/View imported history for this location/)).toBeNull();
+  expect(get).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("View imported estimates for this location"));
+  await screen.findByText(/imported estimate link for this location/);
+  expect(get.mock.calls[1]).toMatchObject(["/api/v1/migration/source-history/estimates",
+    { params: { customer_id: "customer", native_location_id: "site" } }]);
+  expect(screen.queryByText(/Use side gate/)).toBeNull();
+  fireEvent.click(screen.getByText("Retry estimate history"));
+  fireEvent.click(await screen.findByText(/Estimate 310/));
+  expect(screen.getByText(/Use side gate/)).toBeVisible();
+  expect(screen.getByText(/Earlier estimate 210/)).toBeVisible();
+  expect(screen.queryByText(/Private access/)).toBeNull();
+  expect(screen.getByText(/Estimate history is incomplete/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Filter imported estimates"), { target: { value: "side gate" } });
+  expect(screen.queryByText(/Earlier estimate 210/)).toBeNull();
+  fireEvent.click(screen.getByText("Refresh estimates"));
+  await screen.findByText(/imported estimate link for this location/);
+  expect(screen.queryByText(/Use side gate/)).toBeNull();
+  fireEvent.click(screen.getByText("Hide imported estimates for this location"));
+  fireEvent.click(screen.getByText("View imported estimates for this location"));
+  expect(await screen.findByText("No imported estimates at this location.")).toBeVisible();
+  expect(screen.getByRole("link", { name: /SAVED/ })).toBeVisible();
+});

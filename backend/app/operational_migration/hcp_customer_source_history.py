@@ -3657,6 +3657,21 @@ def _service_revisions(indexes, owner: str, pin: str, scheduling: bool) -> dict[
     return revisions
 
 
+def _listed_saved_site(indexes, customer, source_customer_id: str, selected_site: str) -> bool:
+    """Reject disputed IDs. An unlisted site still needs an exact service snapshot."""
+    if (not selected_site or selected_site.strip() != selected_site
+            or hashlib.sha256(selected_site.encode()).hexdigest() in indexes.get("location_conflicts", {})):
+        raise HcpCustomerSourceHistoryError("saved_location_source_mismatch")
+    listed = any(_site_id(item) == selected_site for item in _address_rows(customer))
+    if not listed and any(
+        _site_id(item) == selected_site
+        for owner, profiles in indexes["customers"].items() if owner != source_customer_id
+        for profile in profiles for item in _address_rows(profile)
+    ):
+        raise HcpCustomerSourceHistoryError("saved_location_owner_mismatch")
+    return listed
+
+
 def project_service_history(
     root: Path, *, source_customer_id: str, expected_company_id: str,
     expected_branch_id: str, attachment_root: Path | None, scheduling: bool,
@@ -3689,16 +3704,9 @@ def project_service_history(
     rows = []
     scoped = selected_job is not None or selected_site is not None
     if selected_site is not None:
-        if (selected_job is not None or not selected_site or selected_site.strip() != selected_site
-                or hashlib.sha256(selected_site.encode()).hexdigest() in indexes.get("location_conflicts", {})):
+        if selected_job is not None:
             raise HcpCustomerSourceHistoryError("saved_location_source_mismatch")
-        listed = any(_site_id(item) == selected_site for item in _address_rows(customer))
-        if not listed and any(
-            _site_id(item) == selected_site
-            for owner, profiles in indexes["customers"].items() if owner != source_customer_id
-            for profile in profiles for item in _address_rows(profile)
-        ):
-            raise HcpCustomerSourceHistoryError("saved_location_owner_mismatch")
+        listed = _listed_saved_site(indexes, customer, source_customer_id, selected_site)
         current = []
         for job in jobs:
             key = job["id"]
@@ -3959,6 +3967,7 @@ def _earlier_estimates_for_owner(indexes, owner: str, current_ids: set[str]):
 def project_estimate_history(
     root: Path, *, source_customer_id: str, expected_company_id: str,
     expected_branch_id: str, expected_pin: str | None = None, location_id: str | None = None,
+    saved_location: bool = False,
 ) -> dict[str, Any]:
     pin, indexes = _directory_indexes(root, expected_company_id)
     raw, manifest = read_history_manifest(root)
@@ -3970,6 +3979,10 @@ def project_estimate_history(
     customers = indexes["customers"].get(source_customer_id, ())
     if len(customers) != 1 or customers[0]["id"] != source_customer_id:
         raise HcpCustomerSourceHistoryError("exact_source_customer_unavailable")
+    if saved_location:
+        if not location_id:
+            raise HcpCustomerSourceHistoryError("saved_location_source_mismatch")
+        listed = _listed_saved_site(indexes, customers[0], source_customer_id, location_id)
     held = indexes["held_estimate_counts"].get(source_customer_id)
     withheld = held[0]["count"] if held else 0
     items = {}
@@ -3995,6 +4008,8 @@ def project_estimate_history(
             elif previous and previous["location_id"] == location_id:
                 previous["earlier_cutoff"] = previous.pop("cutoff")
                 selected[key] = previous
+        if saved_location and not listed and not selected:
+            raise HcpCustomerSourceHistoryError("saved_location_source_mismatch")
         items = selected
     return {
         "contract": "hcp-customer-estimates/v1", "mutation_authority": "none",

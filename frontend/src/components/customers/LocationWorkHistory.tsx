@@ -1,3 +1,4 @@
+import { ImportedEstimateHistory } from "./ImportedEstimateHistory";
 import { ImportedServiceHistory } from "./ImportedServiceHistory";
 import { AppointmentHistory } from "./AppointmentHistory";
 import { useState } from "react";
@@ -61,6 +62,8 @@ function LocationSession({ customerId, locationId, domains }: PanelProps) {
       view={view} change={change} roster={navigation} />}
     {view && domains.includes("Jobs") &&
       <ImportedServiceHistory customerId={customerId} savedLocationId={locationId} />}
+    {view && domains.includes("Estimates") &&
+      <ImportedEstimateHistory customerId={customerId} savedLocationId={locationId} />}
   </div>;
 }
 

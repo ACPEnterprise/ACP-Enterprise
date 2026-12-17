@@ -11,8 +11,8 @@ import { HistoricalSiteFilter } from "./HistoricalSiteFilter";
 import { historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
 import { type EstimateOption, validEstimateOptions } from "./validateEstimateOptions";
 
-type Selection = { locationId?: never; customerId: string; sourceId?: never; manifest?: never }
-  | { locationId?: string; customerId?: never; sourceId: string; manifest: string };
+type Selection = { savedLocationId?: string; locationId?: never; customerId: string; sourceId?: never; manifest?: never }
+  | { savedLocationId?: never; locationId?: string; customerId?: never; sourceId: string; manifest: string };
 type Version = {
   id: string; customer_id: string; number: string | null; status: string | null;
   created_at: string | null; updated_at: string | null; address: string | null;
@@ -20,7 +20,7 @@ type Version = {
 };
 type Estimate = Version & { earlier_cutoff?: string; earlier?: Version & { cutoff: string } };
 type History = {
-  location_id?: string; contract: string; mutation_authority: string; native_customer_id?: string;
+  native_location_id?: string; location_id?: string; contract: string; mutation_authority: string; native_customer_id?: string;
   source_customer_id: string; source_manifest_sha256: string; branch_id: string;
   customer_evidence_disposition?: string; withheld: number; items: Estimate[];
 };
@@ -68,7 +68,8 @@ function EstimateDisclosure({ initiallyOpen, propertySearch, ...props }: Props &
   return <section aria-label="Imported customer estimates" className="my-4 space-y-3 rounded-xl border border-stroke p-4">
     {props.selection.locationId ? <p className="break-all">Estimates at HCP location {props.selection.locationId}</p> :
     <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {open ? "Hide" : "View"} {propertySearch ? "estimates by property" : "imported estimates"}
+      {open ? "Hide" : "View"} {props.selection.savedLocationId ? "imported estimates for this location"
+        : propertySearch ? "estimates by property" : "imported estimates"}
     </Button>}
     {(props.selection.locationId || open) && <EstimateList {...props} />}
   </section>;
@@ -79,11 +80,12 @@ function EstimateList({ selection, branch, scope }: Props) {
   const [page, setPage] = useState(0);
   const [site, setSite] = useState("");
   const history = useQuery({
-    queryKey: ["imported-customer-estimates", scope, selection],
-    retry: false, gcTime: 0,
+    queryKey: ["imported-customer-estimates", scope, branch, selection],
+    retry: false, gcTime: 0, refetchOnMount: "always",
     queryFn: async ({ signal }) => {
       const { data } = await apiClient.get<History>("/api/v1/migration/source-history/estimates", {
-        params: selection.customerId ? { customer_id: selection.customerId }
+        params: selection.customerId ? { customer_id: selection.customerId,
+          ...(selection.savedLocationId && { native_location_id: selection.savedLocationId }) }
           : { source_customer_id: selection.sourceId, expected_pin: selection.manifest,
             ...(selection.locationId && { location_id: selection.locationId }) },
         signal, timeout: 90000,
@@ -91,8 +93,13 @@ function EstimateList({ selection, branch, scope }: Props) {
       if (data?.mutation_authority !== "none" || data.native_customer_id !== selection.customerId) {
         throw new Error("Unexpected estimate owner");
       }
-      if (data.contract === "hcp-customer-history-unlinked/v1" && selection.customerId) return null;
-      if (data.contract !== "hcp-customer-estimates/v1" || data.branch_id !== branch || data.location_id !== selection.locationId
+      if (data.contract === "hcp-customer-history-unlinked/v1" && selection.customerId && !selection.savedLocationId) return null;
+      const location = selection.savedLocationId ? data.location_id : selection.locationId;
+      if (data.native_location_id !== selection.savedLocationId || (selection.savedLocationId &&
+          (typeof location !== "string" || !location || location.trim() !== location))) {
+        throw new Error("Unexpected estimate location");
+      }
+      if (data.contract !== "hcp-customer-estimates/v1" || data.branch_id !== branch || data.location_id !== location
         || typeof data.source_customer_id !== "string" || !data.source_customer_id.trim()
         || !/^[a-f0-9]{64}$/.test(data.source_manifest_sha256)
         || (selection.sourceId && (data.source_customer_id !== selection.sourceId || data.source_manifest_sha256 !== selection.manifest))
@@ -100,10 +107,10 @@ function EstimateList({ selection, branch, scope }: Props) {
         throw new Error("Unexpected estimate scope");
       }
       const valid = (row: Version) => validVersion(row, data.source_customer_id)
-        && (!selection.locationId || row.location_id === selection.locationId);
+        && (!location || row.location_id === location);
       const validCutoff = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
       const checked = searchRows(data.items, row => valid(row)
-        && (row.earlier_cutoff === undefined || (!!selection.locationId && !row.earlier && validCutoff(row.earlier_cutoff))));
+        && (row.earlier_cutoff === undefined || (!!location && !row.earlier && validCutoff(row.earlier_cutoff))));
       let withheld = checked.withheld + data.withheld;
       const items = checked.items.map(({ earlier, ...row }): Estimate => {
         if (!earlier) return row;
@@ -119,7 +126,8 @@ function EstimateList({ selection, branch, scope }: Props) {
   if (history.isFetching) return <Spinner label="Loading imported estimates" />;
   if (history.isError || history.data === undefined) return <Alert variant="warning" title="Imported estimate history unavailable"
     action={<Button onClick={() => void history.refetch()}>Retry estimate history</Button>}>
-    Check the selected customer and refresh the directory if the source changed.
+    {selection.savedLocationId ? "The imported estimate link for this location could not be verified. Saved records remain available."
+      : "Check the selected customer and refresh the directory if the source changed."}
   </Alert>;
   if (!history.data) return <p>No Housecall Pro estimates are linked to this customer in this branch.</p>;
   const { items, withheld, source_customer_id: owner } = history.data;
@@ -140,13 +148,14 @@ function EstimateList({ selection, branch, scope }: Props) {
     {withheld > 0 && <Alert variant="warning" title="Estimate history is incomplete">
       Records or earlier versions withheld for reconciliation · {withheld}
     </Alert>}
-    {!selection.locationId && <HistoricalSiteFilter estimates sites={sites} selection={site}
+    {selection.savedLocationId && <p>Housecall Pro location · {history.data.location_id}</p>}
+    {!history.data.location_id && <HistoricalSiteFilter estimates sites={sites} selection={site}
       select={value => { setSite(value); setPage(0); }} />}
     {items.length > 0 && <Input type="search" aria-label="Filter imported estimates" value={query}
       placeholder="Number, date, address, option or note" onChange={event => { setQuery(event.target.value); setPage(0); }} />}
     <div className="flex flex-wrap items-center gap-2">
       <span role="status">{matches.length ? `${start + 1}–${Math.min(matches.length, start + 10)} of ${matches.length} imported estimates`
-        : terms.length || site ? "No matches in available estimates." : withheld ? "No verified estimates to display." : "No estimates in this source record."}</span>
+        : terms.length || site ? "No matches in available estimates." : withheld ? "No verified estimates to display." : selection.savedLocationId ? "No imported estimates at this location." : "No estimates in this source record."}</span>
       {start > 0 && <Button onClick={() => setPage(start / 10 - 1)}>Previous imported estimates</Button>}
       {start + 10 < matches.length && <Button onClick={() => setPage(start / 10 + 1)}>More imported estimates</Button>}
       <Button variant="ghost" onClick={() => void history.refetch()}>Refresh estimates</Button>
