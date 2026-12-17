@@ -172,6 +172,10 @@ function normalizeCustomerSummary(
 ): CustomerSummary {
   const contact = preferredContact(customer);
   const name = customerDisplayName(customer);
+  const primary = recordValue(customer.primary_location);
+  const matching = recordArray(customer.matching_locations)
+    .filter(site => site.customer_id === customer.id && typeof site.id === "string" && /^[a-zA-Z0-9_-]+$/.test(site.id))
+    .map(normalizeProperty);
   return {
     id: stringValue(customer.id),
     customer_number: stringValue(customer.customer_number),
@@ -201,9 +205,10 @@ function normalizeCustomerSummary(
     created_at: stringValue(customer.created_at),
     updated_at: stringValue(customer.updated_at),
     archived_at: optionalString(customer.archived_at),
-    primary_location: recordValue(customer.primary_location)
-      ? normalizeProperty(recordValue(customer.primary_location) as CustomerResponseRecord)
+    primary_location: primary && (primary.customer_id === undefined || primary.customer_id === customer.id)
+      ? normalizeProperty(primary)
       : undefined,
+    matching_locations: matching,
   };
 }
 

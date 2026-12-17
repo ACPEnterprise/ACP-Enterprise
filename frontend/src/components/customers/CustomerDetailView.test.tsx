@@ -126,6 +126,24 @@ describe("CustomerDetailView", () => {
     expect(update).toHaveBeenCalledWith({ internal_notes: "Authoritative customer context updated" }, expect.anything());
   });
 
+  it("focuses the requested site after loading and reports a missing target without hiding the record", () => {
+    const view = (locationId: string) => <CustomerDetailView customerId={customer.id} locationId={locationId} onBack={vi.fn()} />;
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({ isLoading: true } as never);
+    const { rerender } = render(view("shop"));
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, properties: ["home", "shop"].map(id => ({
+        customer_id: customer.id, id, nickname: id, property_type: "single_family", active: id === "home",
+      })) },
+    } as never);
+    rerender(view("shop"));
+    expect(screen.getByRole("article", { name: "shop" })).toHaveFocus();
+    rerender(view("home"));
+    expect(screen.getByRole("article", { name: "home" })).toHaveFocus();
+    rerender(view("removed"));
+    expect(screen.getByText("Service location unavailable")).toBeVisible();
+    expect(screen.getByText("Authoritative customer context")).toBeVisible();
+  });
+
   it("offers permission-gated Job creation with Customer and Location context", () => {
     permissions.add("COMPANY_JOB_READ");
     permissions.add("COMPANY_JOB_MANAGE");

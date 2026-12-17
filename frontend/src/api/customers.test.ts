@@ -136,6 +136,21 @@ describe("customer response normalization", () => {
     );
   });
 
+  it("keeps matching addresses scoped and distinct from the primary site", async () => {
+    const site = { customer_id: customerResponse.id, address_line_1: "1 Lake", id: "site" };
+    vi.spyOn(apiClient, "get").mockResolvedValue({
+      data: { items: [{ ...customerResponse, primary_location: site, matching_locations: [
+        { ...site, id: "other", customer_id: "wrong" },
+        { ...site, id: "inactive", nickname: "Annex", address_line_2: "Unit 2", active: false },
+      ] }] },
+    } as never);
+    const { items } = await searchCustomers({ query: "Annex", page: 1, page_size: 20 });
+    expect(items[0]?.primary_location?.id).toBe("site");
+    expect(items[0]?.matching_locations).toEqual([
+      expect.objectContaining({ id: "inactive", nickname: "Annex", address_line_2: "Unit 2", active: false }),
+    ]);
+  });
+
   it("projects preferred Contact details into roster phone and email", async () => {
     vi.spyOn(apiClient, "get").mockResolvedValue({
       data: {

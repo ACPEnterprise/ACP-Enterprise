@@ -18,7 +18,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import UUID as PGUUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, query_expression, relationship
 
 from app.core.database import Base
 
@@ -333,6 +333,8 @@ class ServiceLocation(Base):
         ),
         nullable=False,
     )
+    # Populated only when the directory projects its search predicate.
+    matches_directory_query: Mapped[bool | None] = query_expression()
     nickname: Mapped[str | None] = mapped_column(String(150))
     address: Mapped[str] = mapped_column("address_line_1", String(200), nullable=False)
     address_line_2: Mapped[str | None] = mapped_column(String(200))

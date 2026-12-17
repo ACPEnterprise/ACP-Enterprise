@@ -60,6 +60,7 @@ export interface CustomerSummary extends CustomerInput {
   updated_at: string;
   archived_at: string | null;
   primary_location?: CustomerProperty;
+  matching_locations?: CustomerProperty[];
 }
 
 export interface CustomerSearchCriteria {

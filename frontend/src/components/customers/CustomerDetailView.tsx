@@ -31,6 +31,7 @@ import { PropertyForm } from "./PropertyForm";
 
 interface CustomerDetailViewProps {
   customerId: string;
+  locationId?: string;
   onBack: () => void;
 }
 
@@ -57,7 +58,13 @@ export function CustomerDetailView(props: CustomerDetailViewProps) {
   return <CustomerRecord key={JSON.stringify([scope, props.customerId, canManage])} {...props} />;
 }
 
-function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
+function focusLocation(element: HTMLElement | null) {
+  if (!element) return;
+  element.focus({ preventScroll: true });
+  element.scrollIntoView?.({ block: "center" });
+}
+
+function CustomerRecord({ customerId, locationId, onBack }: CustomerDetailViewProps) {
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const canManageJobs = useHasPermission("COMPANY_JOB_MANAGE");
@@ -101,6 +108,8 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
   if (customer.id !== customerId) {
     return <Alert variant="danger">The returned record does not match the requested customer.</Alert>;
   }
+  const target = locationId && customer.properties.find(site =>
+    site.id === locationId && site.customer_id === customer.id);
   const archived = Boolean(customer.archived_at);
   const duplicateMatches = comparison?.record === customer ? comparison.matches : null;
   const locations = serviceLocationsForWork(customer, customerId);
@@ -202,6 +211,11 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
         )}
       </Card>
 
+      {locationId && !target && (
+        <Alert variant="warning" title="Service location unavailable">
+          This location is missing from the current record. Check the address before choosing another site.
+        </Alert>
+      )}
       <Alert variant="information" title="History completeness">
         This workspace combines migrated and TwelveHats records in one customer view. Missing or unavailable history is never treated as none or zero.
       </Alert>
@@ -324,7 +338,10 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
         {customer.properties.length === 0 && editingProperty === null && <p className="mt-5 rounded-xl border border-dashed border-stroke p-5 text-sm text-content-muted">Add the address where service will take place before creating an estimate or job.</p>}
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {customer.properties.map((property) => (
-            <article id={`service-location-${property.id}`} key={property.id} className="min-w-0 scroll-mt-24 rounded-xl border border-stroke bg-surface-subtle p-4">
+            <article id={`service-location-${property.id}`} key={property.id}
+              ref={target === property ? focusLocation : undefined}
+              tabIndex={-1} aria-label={property.nickname || property.address_line_1}
+              className="min-w-0 scroll-mt-24 rounded-xl border border-stroke bg-surface-subtle p-4 focus:outline focus:outline-2 focus:outline-focus">
               {property.nickname && <p className="mb-2 break-words font-semibold">{property.nickname}</p>}
               <div className="flex min-w-0 flex-wrap justify-between gap-3"><div className="flex min-w-0 gap-3"><MapPin size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{property.address_line_1}</p>{property.address_line_2 && <p className="text-sm text-content-muted">{property.address_line_2}</p>}<p className="text-sm text-content-muted">{property.city}, {property.state} {property.postal_code}</p></div></div>{property.active !== false && !property.archived_at && property.is_primary && <span className="h-fit rounded-full bg-status-information/15 px-2 py-1 text-xs text-status-information">Primary</span>}</div>
               <p className="mt-3 text-xs text-content-muted">{property.property_type.replaceAll("_", " ")} · {property.sewer_septic ?? "waste system unknown"}</p>

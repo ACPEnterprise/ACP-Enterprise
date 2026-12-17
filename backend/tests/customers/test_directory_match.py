@@ -2,12 +2,18 @@
 
 import sqlite3
 from contextlib import closing
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
-from app.customers.models import Customer
+from app.customers.models import Customer, CustomerContact, ServiceLocation
 from app.customers.repository import _directory_match
-from sqlalchemy import select
+from app.customers.router import search_customers
+from app.customers.schemas import CustomerSearchQuery
+from sqlalchemy import create_engine, select
 from sqlalchemy.dialects import sqlite
+from sqlalchemy.orm import Session
 
 
 @pytest.mark.parametrize(
@@ -51,3 +57,74 @@ def test_matches(query, ids):
             str(compiled), tuple(compiled.params[name] for name in compiled.positiontup)
         )
         assert [row[0] for row in result] == ids
+
+
+@pytest.mark.asyncio
+async def test_directory_returns_only_matching_sites_without_changing_primary():
+    company = uuid4()
+    context = SimpleNamespace(company=SimpleNamespace(id=company))
+    with Session(create_engine("sqlite://"), expire_on_commit=False) as db:
+        conn = db.connection()
+        conn.connection.create_function(
+            "concat_ws", -1, lambda sep, *parts: sep.join(p for p in parts if p)
+        )
+        for model in (Customer, CustomerContact, ServiceLocation):
+            columns = ", ".join(f'"{col.name}"' for col in model.__table__.columns)
+            conn.exec_driver_sql(f'CREATE TABLE "{model.__tablename__}" ({columns})')
+
+        for owner in (uuid4(), company):
+            customer = Customer(
+                id=uuid4(),
+                company_id=owner,
+                customer_number="CUS-1",
+                customer_type="residential",
+                display_name="West",
+                normalized_name="west",
+                primary_phone="7275550123",
+                email="office@example.com",
+                is_vip=True,
+            )
+            db.add(customer)
+            for index, nickname in enumerate(("Home", "Pump house", "Old pump house")):
+                db.add(
+                    ServiceLocation(
+                        customer_id=customer.id,
+                        nickname=nickname,
+                        address=f"{index} Lake Rd",
+                        address_line_2=f"Unit {index}",
+                        city="Largo",
+                        state="FL",
+                        postal_code="33770",
+                        active=index != 2,
+                        is_primary=index == 0,
+                        normalized_address=f"{index} lake rd unit {index} largo fl 33770",
+                        gate_code="do not project",
+                    )
+                )
+        db.commit()
+        session = SimpleNamespace(
+            scalar=AsyncMock(side_effect=db.scalar),
+            scalars=AsyncMock(side_effect=db.scalars),
+        )
+
+        async def lookup(query):
+            result = await search_customers(
+                CustomerSearchQuery(query=query), context, session
+            )
+            assert result.total_count == 1
+            item = result.items[0]
+            assert item.id == customer.id
+            assert item.primary_location.nickname == "Home"
+            assert item.primary_phone == "7275550123" and item.is_vip
+            assert item.email == "office@example.com"
+            assert "do not project" not in result.model_dump_json()
+            return [(site.nickname, site.active) for site in item.matching_locations]
+
+        assert await lookup("pump HOUSE") == [
+            ("Pump house", True),
+            ("Old pump house", False),
+        ]
+        assert await lookup("Unit 2") == [("Old pump house", False)]
+        assert await lookup("0 Lake Rd, Unit 0") == [("Home", True)]
+        assert await lookup("West") == []
+        assert await lookup(None) == []

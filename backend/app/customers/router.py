@@ -204,6 +204,38 @@ async def search_customers(
             record.primary_contact, record.contacts, customer_id=record.id
         )
         customer = CustomerResponse.model_validate(record)
+        primary = None
+        matches = []
+        for location in sorted(
+            record.locations,
+            key=lambda site: (
+                not site.active or site.archived_at is not None,
+                not site.is_primary,
+                site.address,
+                site.id,
+            ),
+        ):
+            if location.customer_id != record.id:
+                continue
+            active = location.active and location.archived_at is None
+            matched = bool(criteria.query and location.matches_directory_query)
+            if not matched and (primary is not None or not active):
+                continue
+            summary = CustomerSearchLocationResponse(
+                id=location.id,
+                customer_id=record.id,
+                nickname=location.nickname,
+                address_line_1=location.address,
+                address_line_2=location.address_line_2,
+                city=location.city,
+                state=location.state,
+                postal_code=location.postal_code,
+                active=active,
+            )
+            if primary is None and active:
+                primary = summary
+            if matched:
+                matches.append(summary)
         items.append(
             CustomerSearchItem(
                 **customer.model_dump(),
@@ -212,28 +244,12 @@ async def search_customers(
                     if preferred_contact is not None
                     else None
                 ),
-                primary_location=next(
-                    (
-                        CustomerSearchLocationResponse(
-                            id=location.id,
-                            address_line_1=location.address,
-                            city=location.city,
-                            state=location.state,
-                            postal_code=location.postal_code,
-                        )
-                        for location in sorted(
-                            record.locations,
-                            key=lambda location: (
-                                not location.is_primary,
-                                location.archived_at is not None,
-                                location.address,
-                                location.id,
-                            ),
-                        )
-                        if location.active and location.archived_at is None
-                    ),
-                    None,
-                ),
+                primary_phone=record.primary_phone,
+                secondary_phone=record.secondary_phone,
+                email=record.email,
+                is_vip=record.is_vip,
+                primary_location=primary,
+                matching_locations=matches,
             )
         )
     return CustomerSearchResponse.build(

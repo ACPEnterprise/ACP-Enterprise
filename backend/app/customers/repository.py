@@ -21,6 +21,26 @@ from app.customers.schemas import (
 )
 
 
+def _location_match(query: str):
+    raw = query.strip()
+    locations = [
+        column.icontains(raw, autoescape=True)
+        for column in (
+            ServiceLocation.nickname,
+            ServiceLocation.address,
+            ServiceLocation.address_line_2,
+            ServiceLocation.city,
+            ServiceLocation.postal_code,
+        )
+    ]
+    normalized = normalize_search_text(raw)
+    if normalized and not any(char in raw for char in "%_@"):
+        locations.append(
+            ServiceLocation.normalized_address.contains(normalized, autoescape=True)
+        )
+    return or_(*locations)
+
+
 def _directory_match(query: str):
     """Match native and migrated identities without interpreting address digits as phones."""
     raw = query.strip()
@@ -47,22 +67,9 @@ def _directory_match(query: str):
         contains(CustomerContact.normalized_email),
         contains(CustomerContact.email),
     ]
-    locations = [
-        contains(column)
-        for column in (
-            ServiceLocation.nickname,
-            ServiceLocation.address,
-            ServiceLocation.address_line_2,
-            ServiceLocation.city,
-            ServiceLocation.postal_code,
-        )
-    ]
     normalized = normalize_search_text(raw)
     if normalized and not any(char in raw for char in "%_@"):
         customer.append(Customer.normalized_name.contains(normalized, autoescape=True))
-        locations.append(
-            ServiceLocation.normalized_address.contains(normalized, autoescape=True)
-        )
     if all(char.isdecimal() or char in " +().-" for char in raw):
         digits = "".join(char for char in raw if char.isdecimal())
         if len(digits) == 11 and digits.startswith("1"):
@@ -88,7 +95,9 @@ def _directory_match(query: str):
             select(1).where(CustomerContact.customer_id == Customer.id, or_(*contacts))
         ),
         exists(
-            select(1).where(ServiceLocation.customer_id == Customer.id, or_(*locations))
+            select(1).where(
+                ServiceLocation.customer_id == Customer.id, _location_match(raw)
+            )
         ),
     )
 
@@ -298,8 +307,12 @@ class CustomerRepository:
             )
         )
 
+        locations = selectinload(Customer.locations)
         if criteria.query and criteria.query.strip():
             filters.append(_directory_match(criteria.query))
+            locations = locations.with_expression(
+                ServiceLocation.matches_directory_query, _location_match(criteria.query)
+            )
         if criteria.status is not None:
             filters.append(Customer.status == criteria.status.value)
         if criteria.customer_type is not None:
@@ -343,8 +356,9 @@ class CustomerRepository:
                     .options(
                         joinedload(Customer.primary_contact),
                         selectinload(Customer.contacts),
-                        selectinload(Customer.locations),
+                        locations,
                     )
+                    .execution_options(populate_existing=True)
                     .where(*filters)
                     .order_by(
                         direction(sort_columns[criteria.sort_by]),

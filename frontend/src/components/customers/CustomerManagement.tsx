@@ -10,7 +10,7 @@ import {
   useCustomerMutations,
   useCustomerSearch,
 } from "../../hooks/useCustomers";
-import { customerDetailPath } from "../../routing/paths";
+import { customerDetailPath, customerLocationPath } from "../../routing/paths";
 import { type CustomerInput, type DuplicateMatch } from "../../types/customers";
 import { Alert, Button, Card, EmptyState, Input, Spinner } from "../../ui";
 import { ArchivedCustomerRow } from "./ArchivedCustomerRow";
@@ -143,10 +143,24 @@ function CustomerDirectory({ scope }: { scope: string }) {
       {customers.data && customers.data.items.length === 0 && customers.data.total_count === 0 && <EmptyState title={search || status || customerType || recordState !== "current" ? "No Customers match these filters." : "No Customer records are available."} description={search || status || customerType || recordState !== "current" ? "Change the search or filters." : "Customer history may still be importing or reconciling."} />}
       {customers.data && customers.data.items.length > 0 && <div className="divide-y divide-stroke"><div className="hidden grid-cols-[minmax(14rem,1.5fr)_minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(12rem,1.2fr)_auto] gap-3 bg-surface-subtle px-ui-4 py-ui-2 text-overline uppercase tracking-wide text-content-muted sm:grid"><span>Customer</span><span>Primary location</span><span>Phone</span><span>Email</span><span>Status</span></div>{customers.data.items.map((customer) => customer.archived_at
         ? <ArchivedCustomerRow rosterKey={location.key} key={customer.id} customer={customer} />
-        : <Link key={customer.id} state={{ rosterKey: location.key }} to={customerDetailPath(customer.id)} className="grid min-h-11 w-full min-w-0 gap-2 p-ui-3 text-left transition hover:bg-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus sm:grid-cols-[minmax(14rem,1.5fr)_minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(12rem,1.2fr)_auto] sm:items-center sm:gap-3">
+        : <div key={customer.id}><Link state={{ rosterKey: location.key }} to={customerDetailPath(customer.id)} className="grid min-h-11 w-full min-w-0 gap-2 p-ui-3 text-left transition hover:bg-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus sm:grid-cols-[minmax(14rem,1.5fr)_minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(12rem,1.2fr)_auto] sm:items-center sm:gap-3">
       <div className="min-w-0"><div className="flex min-w-0 items-center gap-2"><p className="truncate font-semibold text-content">{customer.display_name || customer.business_name || `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim() || "Name unavailable"}</p>{customer.is_vip && <Star size={15} className="shrink-0 fill-amber-400 text-amber-400" />}</div><p className="mt-1 truncate text-xs text-content-muted">{customer.customer_number || "Number unavailable"} · {customer.customer_type}</p></div>
-        <p className="truncate text-sm text-content-secondary">{customer.primary_location ? `${customer.primary_location.address_line_1}, ${customer.primary_location.city}, ${customer.primary_location.state} ${customer.primary_location.postal_code}` : "Location unavailable"}</p><p className="truncate text-sm text-content-secondary">{customer.primary_phone || "No phone"}</p><p className="truncate text-sm text-content-muted">{customer.email ?? "No email"}</p><span className={`w-fit rounded-full px-2.5 py-1 text-xs ${customer.archived_at || customer.status === "inactive" ? "bg-status-warning/15 text-status-warning" : "bg-status-success/15 text-status-success"}`}>{customer.archived_at ? "archived" : customer.status.replaceAll("_", " ")}</span>
-      </Link>)}</div>}
+        <p className="truncate text-sm text-content-secondary">{customer.primary_location ? `${[customer.primary_location.address_line_1, customer.primary_location.address_line_2].filter(Boolean).join(", ")}, ${customer.primary_location.city}, ${customer.primary_location.state} ${customer.primary_location.postal_code}` : "Location unavailable"}</p><p className="truncate text-sm text-content-secondary">{customer.primary_phone || "No phone"}</p><p className="truncate text-sm text-content-muted">{customer.email ?? "No email"}</p><span className={`w-fit rounded-full px-2.5 py-1 text-xs ${customer.archived_at || customer.status === "inactive" ? "bg-status-warning/15 text-status-warning" : "bg-status-success/15 text-status-success"}`}>{customer.archived_at ? "archived" : customer.status.replaceAll("_", " ")}</span>
+      </Link>
+      {!!customer.matching_locations?.length && (
+        <ul aria-label="Matching service locations" className="mx-3 mb-3 divide-y divide-stroke rounded-lg bg-surface-subtle">
+          {customer.matching_locations.map(site => (
+            <li key={site.id}>
+              <Link to={customerLocationPath(customer.id, site.id)} state={{ rosterKey: location.key }}
+                className="block min-h-11 break-words px-3 py-3 text-sm text-action-primary underline">
+                {site.active === false ? "Inactive location" : "Matching location"} · {[site.nickname, site.address_line_1,
+                  site.address_line_2, site.city, [site.state, site.postal_code].filter(Boolean).join(" ")].filter(Boolean).join(", ")}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+      </div>)}</div>}
       {customers.data && customers.data.total_count > 0 && <div className="flex flex-col gap-3 border-t border-stroke p-ui-4 text-sm text-content-muted sm:flex-row sm:items-center sm:justify-between"><span>Showing {(customers.data.page - 1) * customers.data.page_size + 1}–{Math.min(customers.data.page * customers.data.page_size, customers.data.total_count)} of {customers.data.total_count} Customers · page {customers.data.page} of {customers.data.total_pages}</span><div className="flex gap-2"><Button type="button" variant="outline" disabled={page === 1} onClick={() => setPage((value) => Math.max(1, value - 1))} leadingIcon={<ChevronLeft size={16} />}>Previous</Button><Button type="button" variant="outline" disabled={page >= customers.data.total_pages} onClick={() => setPage((value) => value + 1)} trailingIcon={<ChevronRight size={16} />}>Next</Button></div></div>}
       <HistoricalCustomerSearch rosterKey={location.key} pagination={{ offset: historyOffset, onChange: setHistoryOffset }} query={search} nativeItems={customers.data?.items ?? []} />
     </Card>

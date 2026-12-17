@@ -8,7 +8,9 @@ import { schedulingReturnPath } from "../routing/paths";
 export function CustomerDetailRoute() {
   const { customerId } = useParams();
   const navigate = useNavigate();
-  const rosterKey = useLocation().state?.rosterKey;
+  const { state, hash } = useLocation();
+  const rosterKey = state?.rosterKey;
+  const locationId = hash.match(/^#service-location-([a-zA-Z0-9_-]+)$/)?.[1];
   const [searchParams] = useSearchParams();
   const returnTo = schedulingReturnPath(searchParams.get("returnTo"));
   const canRead = useHasPermission("COMPANY_CUSTOMER_READ");
@@ -42,6 +44,7 @@ export function CustomerDetailRoute() {
       ) : null}
       <CustomerDetailView
         customerId={customerId}
+        locationId={locationId}
         onBack={() => searchParams.has("returnTo")
           ? navigate(returnTo)
           : navigate("/customers", { state: typeof rosterKey === "string" ? { rosterKey } : null })}

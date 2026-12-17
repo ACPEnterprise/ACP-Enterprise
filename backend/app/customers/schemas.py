@@ -497,6 +497,10 @@ class CustomerSearchQuery(StrictSchema):
 class CustomerSearchLocationResponse(StrictSchema):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
+    customer_id: UUID
+    nickname: str | None
+    address_line_2: str | None
+    active: bool
     id: UUID
     address_line_1: str
     city: str
@@ -508,7 +512,14 @@ class CustomerSearchItem(CustomerResponse):
     """Roster projection with authoritative effective-contact context."""
 
     preferred_contact: ContactResponse | None
+    primary_phone: str | None
+    secondary_phone: str | None
+    email: str | None
+    is_vip: bool
     primary_location: CustomerSearchLocationResponse | None = None
+    matching_locations: list[CustomerSearchLocationResponse] = Field(
+        default_factory=list
+    )
 
 
 class CustomerSearchResponse(StrictSchema):

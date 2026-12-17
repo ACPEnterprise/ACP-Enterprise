@@ -27,7 +27,7 @@ function render(ui: ReactElement) {
 }
 
 vi.mock("./CustomerDetailView", () => ({
-  CustomerDetailView: ({ onBack }: {onBack: () => void}) => <button onClick={onBack}>Return to results</button>,
+  CustomerDetailView: ({ onBack, locationId }: {onBack: () => void; locationId?: string}) => <button data-site={locationId} onClick={onBack}>Return to results</button>,
 }));
 vi.mock("../../hooks/useCustomers");
 vi.mock("../../features/administration/hooks");
@@ -215,6 +215,34 @@ describe("CustomerManagement", () => {
     expect(screen.getByText("Richard Ratliff", { exact: true }).closest("a")).toHaveAttribute("href", "/customers/customer-migrated");
     expect(screen.getByRole("link", { name: /Richard Ratliff HVAC/ })).toHaveAttribute("href", "/customers/customer-native");
     expect(screen.queryByText(/Legacy|Historical HCP|Imported Customers/)).not.toBeInTheDocument();
+  });
+
+  it("links each matching site to its own card and returns to the submitted address", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    const user = userEvent.setup();
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({
+      data: {
+        items: [{ id: "cust", display_name: "West", status: "active", matching_locations: [
+          { id: "new", address_line_1: "2 Lake", address_line_2: "Unit 2", nickname: "Shop" },
+          { id: "old", active: false, address_line_1: "1 Lake" },
+        ] }],
+        total_count: 1, page: 1, page_size: 20, total_pages: 1,
+      },
+    } as never);
+    render(<MemoryRouter initialEntries={["/customers"]}>
+      <Routes>
+        <Route path="/customers" element={<CustomerManagement />} />
+        <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+      </Routes>
+    </MemoryRouter>);
+    await user.type(screen.getByLabelText("Search customers"), "Lake");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByRole("link", { name: /Inactive location.*1 Lake/ }))
+      .toHaveAttribute("href", "/customers/cust#service-location-old");
+    await user.click(screen.getByRole("link", { name: /Shop, 2 Lake, Unit 2/ }));
+    expect(screen.getByText("Return to results")).toHaveAttribute("data-site", "new");
+    await user.click(screen.getByText("Return to results"));
+    expect(screen.getByLabelText("Search customers")).toHaveValue("Lake");
   });
 
   it("restores submitted search, filters and page without putting a contact into route state", async () => {
