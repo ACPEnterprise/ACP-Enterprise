@@ -280,6 +280,17 @@ try {
   await api("POST", "/api/v1/timekeeping/me/punches", employeeToken, { action: "clock_in", device_reference: "employee-onboarding-qualification" }, [200], { "Idempotency-Key": `employee-onboarding-in-${punchSuffix}` });
   await api("POST", "/api/v1/timekeeping/me/punches", employeeToken, { action: "clock_out", device_reference: "employee-onboarding-qualification" }, [200], { "Idempotency-Key": `employee-onboarding-out-${punchSuffix}` });
   record("employee_timeclock_punch_persistence", "PASS");
+  const manualTime = await api("POST", "/api/v1/timekeeping/entries/manual", ownerToken, {
+    employee_id: employeeId, work_date: String(payPeriod.period_start), timezone: "America/New_York", approved_duration_minutes: 480,
+    reason: "Employee onboarding operational acceptance payroll time evidence",
+  }, [200, 201], { "Idempotency-Key": `employee-onboarding-payroll-time-${randomUUID()}` });
+  let revisionId = manualTime.value.revision_id;
+  if (!revisionId) throw new Error("manual payroll time entry omitted revision identity");
+  for (const action of ["submit", "approve"]) {
+    revisionId = (await api("POST", `/api/v1/timekeeping/entries/${revisionId}/${action}`, ownerToken, undefined, [200])).value.revision_id;
+  }
+  await api("POST", `/api/v1/timekeeping/pay-periods/${payPeriod.id}/employees/${employeeId}/payroll-time-input`, ownerToken, undefined, [200]);
+  record("approved_payroll_time_evidence", "PASS", { pay_period_id: payPeriod.id });
 
   await evaluate("sessionStorage.clear(); location.href='/login'");
   await eventually(async () => { if ((await evaluate("location.pathname")) !== "/login") throw new Error("employee session reset did not reach login"); });
@@ -313,6 +324,21 @@ try {
     }, [201]);
     await api("POST", `/api/v1/payroll/setup/inputs/${input.value.id}/approve`, payrollApproverToken, undefined, [200]);
   }
+  const setupAuthorities = [
+    ["w4_filing_status", "tax", "single_or_married_filing_separately", true], ["w4_step_2", "tax", false, true], ["w4_step_3", "tax", "0", true], ["w4_step_4a", "tax", "0", true], ["w4_step_4b", "tax", "0", true], ["w4_step_4c", "tax", "0", true],
+    ["work_jurisdiction", "tax", "US-FL", false], ["residence_jurisdiction", "tax", "US-FL", false], ["state_local_withholding_configuration", "tax", null, false, true], ["unemployment_workforce_jurisdiction", "tax", "US-FL", false],
+    ["deduction_configuration", "deduction", null, false, true], ["deduction_tax_treatment", "deduction", null, false, true], ["deduction_effective_date", "deduction", null, false, true], ["deduction_limits", "deduction", null, false, true],
+    ["social_security_wages_ytd", "tax", "0", true], ["social_security_tax_ytd", "tax", "0", true], ["social_security_applicability", "tax", "applicable", false], ["medicare_wages_ytd", "tax", "0", true], ["medicare_tax_ytd", "tax", "0", true], ["medicare_applicability", "tax", "applicable", false], ["additional_medicare_prerequisites", "tax", null, false, true], ["federal_withholding_ytd", "tax", "0", true], ["prior_payroll_coverage", "tax", "none", false],
+  ];
+  for (const [authorityKey, domain, value, protectedValue, notApplicable] of setupAuthorities) {
+    const input = await api("POST", `/api/v1/payroll/setup/employees/${employeeId}/inputs`, ownerToken, {
+      domain, authority_key: authorityKey, applicability: notApplicable ? "not_applicable" : "required", effective_start: effectiveStart,
+      jurisdiction_reference: "US-FL", calculation_basis: "employee-onboarding-qualification", public_parameters: protectedValue || notApplicable ? {} : { [authorityKey]: value },
+      protected_values: protectedValue ? { value } : undefined, audit_reason: "Employee onboarding operational acceptance setup authority",
+    }, [201]);
+    await api("POST", `/api/v1/payroll/setup/inputs/${input.value.id}/approve`, payrollApproverToken, undefined, [200]);
+  }
+  record("payroll_setup_authority_persistence", "PASS", { authority_count: setupAuthorities.length + 3 });
   const readinessPath = `/api/v1/payroll/setup/employees/${employeeId}/readiness?pay_period_id=${payPeriod.id}`;
   const readiness = await api("GET", readinessPath, ownerToken, undefined, [200]);
   if (readiness.value.status !== "READY_FOR_PAYROLL") throw new Error(`employee payroll readiness is ${readiness.value.status}: ${(readiness.value.exact_blockers || []).join(",")}`);

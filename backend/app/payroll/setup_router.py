@@ -179,6 +179,7 @@ _SUPPORTED_INPUT_KEYS = {
     "tax_table_effective_date",
 }
 _SUPPORTED_PROTECTED_FIELDS = {
+    "value",
     "filing_status",
     "step_2_checked",
     "step_3_credits",
@@ -572,6 +573,8 @@ async def _readiness_setup_values(
                 expected_digest=envelope.content_digest,
             )
             resolved = payload.get("value")
+        elif value.authority_key in value.public_parameters:
+            resolved = value.public_parameters[value.authority_key]
         elif value.applicability == "not_applicable":
             resolved = "not_applicable"
         else:
