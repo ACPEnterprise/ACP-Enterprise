@@ -1,7 +1,8 @@
+import { DuplicateComparison } from "./DuplicateComparison";
 import { LocationWorkHistory } from "./LocationWorkHistory";
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, Edit3, MapPin, Plus, RotateCcw, Star, UserRound } from "lucide-react";
-import { customerDetailPath, customerLocationPath } from "../../routing/paths";
+import { customerReviewPath, customerLocationPath } from "../../routing/paths";
 import { Link } from "react-router";
 
 import { getApiErrorMessage, getOperatorApiError } from "../../api/errors";
@@ -268,6 +269,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, routeKey = 
             const primaryProperty = locations.find((item) => item.is_primary) ?? locations[0];
             setComparison(null);
             mutations.duplicateCheck.mutate({
+              include_archived: true,
               first_name: customer.first_name,
               last_name: customer.last_name,
               business_name: customer.business_name,
@@ -294,15 +296,16 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, routeKey = 
           {(duplicateMatches ?? []).map((match) => (
             <article key={match.id} className="rounded-xl border border-status-warning/40 bg-status-warning/5 p-4">
               <p className="font-medium">
-                {match.id && !match.archived_at ? (
-                  <Link className="underline" target="_blank" rel="noopener noreferrer" to={customerDetailPath(match.id)}>
-                    {displayName(match)} · {match.customer_number || "Open customer"} (new tab)
+                {match.id ? (
+                  <Link className="underline" to={customerReviewPath(match)}>
+                    {displayName(match)} · {match.customer_number || "Open customer"}{match.archived_at ? " · Archived" : ""}
                   </Link>
                 ) : displayName(match)}
               </p>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-content-muted">
                 {match.reasons.map((reason) => <li key={reason}>{reason.replaceAll("_", " ")}</li>)}
               </ul>
+              <DuplicateComparison match={match} />
               <p className="mt-3 text-xs font-medium text-status-warning">Customer consolidation authority is not available; review only.</p>
             </article>
           ))}

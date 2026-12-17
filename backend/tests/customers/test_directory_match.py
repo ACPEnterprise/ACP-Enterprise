@@ -79,6 +79,7 @@ async def test_directory_returns_only_matching_sites_without_changing_primary():
                 customer_number="CUS-1",
                 customer_type="residential",
                 display_name="West",
+                notes="do not project" * 1000,
                 normalized_name="west",
                 primary_phone="7275550123",
                 email="office@example.com",
@@ -150,6 +151,7 @@ async def test_directory_returns_only_matching_sites_without_changing_primary():
         assert await lookup("Unit 2") == [("Old pump house", False)]
         assert await lookup("0 Lake Rd, Unit 0") == [("Home", True)]
         assert await lookup("West") == []
+        assert await lookup(str(customer.id)) == []
         assert await lookup(None) == []
         for term, names in (
             ("Smith", ["Jess", "Lee"]),

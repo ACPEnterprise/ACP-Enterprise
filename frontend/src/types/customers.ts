@@ -231,6 +231,7 @@ export interface CustomerIntakeInput extends CustomerInput {
 }
 
 export interface DuplicateCheckInput {
+  include_archived?: boolean;
   secondary_phone?: string | null;
   first_name?: string | null;
   last_name?: string | null;

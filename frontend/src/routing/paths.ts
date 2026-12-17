@@ -1,4 +1,6 @@
 export const customersPath = () => "/customers";
+export const customerReviewPath = (customer: { id: string; archived_at: string | null }) =>
+  customer.archived_at ? `/customers?reviewCustomer=${encodeURIComponent(customer.id)}` : customerDetailPath(encodeURIComponent(customer.id));
 export const customerDetailPath = (customerId: string) =>
   `/customers/${customerId}`;
 export const customerContactPath = (customerId: string, contactId: string) =>

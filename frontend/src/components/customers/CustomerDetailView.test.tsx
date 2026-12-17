@@ -561,7 +561,7 @@ describe("CustomerDetailView", () => {
     expect(duplicateCheck).toHaveBeenCalledWith(expect.objectContaining({ secondary_phone: "555-0199" }), expect.anything());
     const link = screen.getByRole("link", { name: /CUS-002/ });
     expect(link).toHaveAttribute("href", "/customers/candidate-2");
-    expect(link).toHaveAttribute("target", "_blank");
+    expect(link).not.toHaveAttribute("target");
     expect(screen.getByText("matching normalized email")).toBeInTheDocument();
     expect(screen.getByText(/Customer consolidation authority is not available/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /merge/i })).not.toBeInTheDocument();

@@ -7,7 +7,7 @@ import { customerDetailPath } from "../../routing/paths";
 import type { CustomerSummary } from "../../types/customers";
 import { Alert, Button, ConfirmationDialog } from "../../ui";
 
-function ArchivedActivity({ id }: { id: string }) {
+export function ArchivedActivity({ id }: { id: string }) {
   const [page, setPage] = useState(1);
   const activity = useCustomerTimeline(id, page, 25);
   if (activity.isError) {

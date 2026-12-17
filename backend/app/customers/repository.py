@@ -75,6 +75,16 @@ def _contact_match(query: str):
 def _directory_match(query: str):
     """Match native and migrated identities without interpreting address digits as phones."""
     raw = query.strip()
+    # Canonical customer IDs from duplicate review must not match unrelated
+    # names or contact values that happen to contain the same text.
+    if len(raw) == 36:
+        try:
+            identity = UUID(raw)
+        except ValueError:
+            pass
+        else:
+            if str(identity) == raw.lower():
+                return Customer.id == identity
 
     def contains(column):
         return column.icontains(raw, autoescape=True)

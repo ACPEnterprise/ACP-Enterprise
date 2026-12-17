@@ -91,3 +91,22 @@ def test_location_patch_rejects_cleared_required_fields(change):
 def test_location_patch_allows_omissions_and_clears_optional_access_code():
     patch = ServiceLocationUpdate(gate_code=None, city=" Tampa ")
     assert patch.model_dump(exclude_unset=True) == {"city": "Tampa", "gate_code": None}
+
+
+def test_long_stored_note_does_not_relax_customer_write_limits():
+    from datetime import datetime, timezone
+    from uuid import uuid4
+
+    from app.customers.schemas import CustomerResponse, CustomerUpdateRequest
+
+    note = "n" * 10001
+    data = {"display_name": "Historical", "customer_type": "residential", "notes": note}
+    for schema in (CustomerCreate, CustomerUpdateRequest):
+        with pytest.raises(ValidationError):
+            schema.model_validate(data)
+    now = datetime.now(timezone.utc)
+    response = CustomerResponse.model_validate({
+        **data, "id": uuid4(), "company_id": uuid4(), "primary_contact_id": None,
+        "customer_number": "CUS-000001", "created_at": now, "updated_at": now, "archived_at": None,
+    })
+    assert response.notes == note

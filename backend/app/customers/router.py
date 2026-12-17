@@ -253,7 +253,7 @@ async def search_customers(
                 matches.append(summary)
         items.append(
             CustomerSearchItem(
-                **customer.model_dump(),
+                **customer.model_dump(exclude={"notes"}),
                 preferred_contact=preferred_contact,
                 matching_contacts=[
                     CustomerSearchContactResponse(

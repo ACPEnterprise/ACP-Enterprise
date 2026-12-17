@@ -142,6 +142,29 @@ describe("BookCustomerWorkPanel", () => {
     expect(addCustomerProperty).not.toHaveBeenCalled();
   });
 
+  it("keeps an archived match out of booking until restore and permits a confirmed separate intake", async () => {
+    const id = "5e758d1c-0ab7-466a-b611-9f81c97a8c13";
+    vi.mocked(checkCustomerDuplicates).mockResolvedValue([
+      { id, display_name: "Prior", status: "active", reasons: ["phone"], archived_at: "2026-01-01" },
+    ] as never);
+    vi.mocked(createCustomer).mockRejectedValueOnce(new Error("offline"));
+    const user = userEvent.setup();
+    render(<MemoryRouter><BookCustomerWorkPanel onClose={vi.fn()} /></MemoryRouter>);
+    await user.click(screen.getByRole("button", { name: "New Customer intake" }));
+    for (const [name, value] of [
+      ["Customer name", "Jamie New"], ["Phone", "5551234567"], ["Service address", "20 Main St"],
+      ["City", "Albany"], ["State", "NY"], ["Postal code", "12207"],
+    ]) await user.type(fieldInput(name), value);
+    await user.click(screen.getByRole("button", { name: "Confirm Customer and Location" }));
+    expect(checkCustomerDuplicates).toHaveBeenCalledWith(expect.objectContaining({ include_archived: true }));
+    expect(screen.getByRole("link", { name: "Prior" })).toHaveAttribute("href", "/customers?reviewCustomer=" + id);
+    expect(screen.queryByText("Use existing customer")).toBeNull();
+    expect(createCustomer).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Create separate Customer and Location" }));
+    expect(createCustomer).toHaveBeenCalledWith(expect.objectContaining({ reviewed_duplicate_ids: [] }));
+    expect(mutate).not.toHaveBeenCalled();
+  });
+
   it("requires explicit confirmation before creating a new Customer and Location", async () => {
     vi.mocked(createCustomer).mockResolvedValue({
       customer: { id: "customer-new", display_name: "Jamie New", status: "active", properties: [{

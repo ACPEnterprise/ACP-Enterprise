@@ -115,19 +115,35 @@ class CustomerLaunchService:
         )
         # Only materialize customer details for matches. Avoid loading the
         # entire contact and location history while the intake lock is held.
-        scope = (
-            Customer.company_id == context.company.id,
-            Customer.archived_at.is_(None),
-        )
+        scope = [Customer.company_id == context.company.id]
+        # Archived candidates are advisory during interactive review. An archived
+        # match alone must never prevent intake of a different customer.
+        if not data.include_archived:
+            scope.append(Customer.archived_at.is_(None))
         reasons: dict[UUID, list[str]] = {}
         if requested_name:
             names = {requested_name}
-            if data.business_name:
-                names.add(normalize_search_text(data.business_name))
+            business = normalize_search_text(data.business_name) if data.business_name else ""
+            if business:
+                names.add(business)
             rows = await session.execute(
-                select(Customer.id, Customer.normalized_name).where(*scope)
+                select(
+                    Customer.id, Customer.normalized_name, Customer.archived_at,
+                    Customer.business_name, Customer.display_name,
+                ).where(*scope)
             )
-            for identity, name in rows:
+            for identity, name, archived_at, company_name, display_name in rows:
+                # The normalized name can include the office contact. A change of
+                # contact should not conceal an exact business identity match.
+                if (
+                    name in names
+                    or (business and company_name and normalize_search_text(company_name) == business)
+                    or (display_name and normalize_search_text(display_name) in names)
+                ):
+                    reasons[identity] = ["name"]
+                    continue
+                if archived_at is not None:
+                    continue
                 if name and any(
                     SequenceMatcher(None, candidate, name).ratio() >= 0.8
                     for candidate in names
@@ -190,7 +206,7 @@ class CustomerLaunchService:
         )
         matches = [
             DuplicateMatchResponse(
-                **CustomerResponse.model_validate(customer).model_dump(),
+                **CustomerResponse.model_validate(customer).model_dump(exclude={"notes"}),
                 reasons=reasons[customer.id],
             )
             for customer in records

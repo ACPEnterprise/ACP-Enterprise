@@ -77,6 +77,7 @@ async def test_duplicate_search_includes_secondary_and_contact_fields_only_in_co
     engine = create_engine("sqlite://")
     company = uuid4()
     owner = uuid4()
+    archived_owner = uuid4()
     with Session(engine) as db:
         # Only the columns and values used by this read path are required.
         for model in (Customer, CustomerContact, ServiceLocation):
@@ -87,7 +88,7 @@ async def test_duplicate_search_includes_secondary_and_contact_fields_only_in_co
         for key, tenant, archived in [
             (owner, company, None),
             (uuid4(), uuid4(), None),
-            (uuid4(), company, now),
+            (archived_owner, company, now),
         ]:
             db.execute(
                 Customer.__table__.insert().values(
@@ -97,9 +98,11 @@ async def test_duplicate_search_includes_secondary_and_contact_fields_only_in_co
                     customer_number="CUS-1",
                     display_name="Sample Customer",
                     normalized_name="sample customer",
+                    business_name="Lakeside & Sons",
                     status="active",
                     normalized_secondary_phone="+17275550987",
                     normalized_email="local@example.org",
+                    internal_notes="private" * 2000,
                     archived_at=archived,
                     preferred_contact_method="phone",
                 )
@@ -145,6 +148,35 @@ async def test_duplicate_search_includes_secondary_and_contact_fields_only_in_co
             "email",
             "address",
         ]
+        assert "private" not in result.model_dump_json()
+        reviewed = await CustomerLaunchService().duplicate_check(
+            Offline(),
+            context=SimpleNamespace(active_branch=None, company=SimpleNamespace(id=company)),
+            data=DuplicateCheckRequest(
+                include_archived=True, phone="7275550987", first_name="Sample",
+                last_name="Customer", email="local@example.org",
+            ),
+        )
+        assert {row.id for row in reviewed.matches} == {owner, archived_owner}
+        archived_match, = [row for row in reviewed.matches if row.archived_at]
+        assert archived_match.id == archived_owner
+        assert archived_match.reasons == ["name", "phone", "email"]
+        assert "private" not in reviewed.model_dump_json()
+        business = await CustomerLaunchService().duplicate_check(
+            Offline(),
+            context=SimpleNamespace(active_branch=None, company=SimpleNamespace(id=company)),
+            data=DuplicateCheckRequest(
+                include_archived=True, first_name="New", last_name="Contact",
+                business_name="Lakeside Sons",
+            ),
+        )
+        assert {row.id for row in business.matches} == {owner, archived_owner}
+        similar = await CustomerLaunchService().duplicate_check(
+            Offline(),
+            context=SimpleNamespace(active_branch=None, company=SimpleNamespace(id=company)),
+            data=DuplicateCheckRequest(include_archived=True, first_name="Sample", last_name="Custome"),
+        )
+        assert [row.id for row in similar.matches] == [owner]
         other = await CustomerLaunchService().duplicate_check(
             Offline(),
             context=SimpleNamespace(

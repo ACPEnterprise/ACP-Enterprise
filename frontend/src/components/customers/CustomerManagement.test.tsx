@@ -111,6 +111,77 @@ describe("CustomerManagement", () => {
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ last_name: "Names", reviewed_duplicate_ids: ["match"] }), expect.anything());
   });
 
+  it("rechecks the same candidate after restoration and after a change in matching evidence", async () => {
+    const user = userEvent.setup();
+    const id = "5e758d1c-0ab7-466a-b611-9f81c97a8c13";
+    const create = vi.fn();
+    const candidate = { id, display_name: "Old record", customer_number: "CUS-000001", reasons: ["phone"] };
+    const check = vi.fn((_input, callbacks) => callbacks.onSuccess([candidate]));
+    check.mockImplementationOnce((_input, callbacks) => callbacks.onSuccess([{ ...candidate, archived_at: "2026-01-01" }]));
+    check.mockImplementationOnce((_input, callbacks) => callbacks.onSuccess([{ ...candidate, reasons: ["phone", "address"] }]));
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    vi.mocked(customerHooks.useCustomerMutations).mockReturnValue({
+      create: { ...mutation, mutate: create }, duplicateCheck: { ...mutation, mutate: check },
+    } as never);
+    render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+    await user.click(screen.getByRole("button", { name: "New Customer" }));
+    await user.type(screen.getByLabelText("First name"), "New");
+    await user.type(screen.getByLabelText("Last name"), "Name");
+    await user.type(screen.getByLabelText("Primary phone"), "7275551234");
+    await user.click(screen.getByRole("button", { name: "Create customer" }));
+    expect(check).toHaveBeenCalledWith(expect.objectContaining({ include_archived: true }), expect.anything());
+    const archived = screen.getByRole("link", { name: "Old record" });
+    expect(archived).toHaveAttribute("href", "/customers?reviewCustomer=" + id);
+    expect(archived).not.toHaveAttribute("target");
+    vi.mocked(customerHooks.useCustomerTimeline).mockReturnValue({ data: {
+      items: [{ id: "evt", timestamp: "2026-01-01", summary: "Record archived" }], total_count: 1, total_pages: 1,
+    } } as never);
+    await user.click(screen.getByRole("button", { name: "Review archived activity" }));
+    expect(screen.getByText(/Record archived/)).toBeVisible();
+    expect(customerHooks.useCustomerTimeline).toHaveBeenCalledWith(id, 1, 25);
+    expect(screen.getByLabelText("First name")).toHaveValue("New");
+    expect(create).not.toHaveBeenCalled();
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({ data: {
+      id, display_name: "Current customer", customer_number: "CUS-000001", status: "active",
+      properties: [{ id: "site", customer_id: id, address_line_1: "22 River Road", city: "Albany" },
+        { id: "foreign", customer_id: "foreign", address_line_1: "Other property" }],
+      contacts: [{ id: "contact", customer_id: id, first_name: "Primary", last_name: "Contact", phone: "7275551234" }],
+    } } as never);
+    const separate = () => user.click(screen.getByRole("button", { name: "Create separate customer" }));
+    await separate();
+    expect(screen.getByRole("link", { name: "Old record" })).toHaveAttribute("href", "/customers/" + id);
+    expect(screen.queryByText(/Record archived/)).toBeNull();
+    expect(screen.getByText(/22 River Road/)).toBeVisible();
+    expect(screen.getByText(/Primary Contact/)).toBeVisible();
+    expect(screen.queryByText(/Other property/)).toBeNull();
+    expect(screen.getByLabelText("Last name")).toHaveValue("Name");
+    await separate();
+    expect(create).not.toHaveBeenCalled();
+    await separate();
+    expect(create).toHaveBeenCalledOnce();
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ reviewed_duplicate_ids: [id] }), expect.anything());
+  });
+
+  it("opens the exact archived review in the directory and requires explicit restoration", async () => {
+    const id = "5e758d1c-0ab7-466a-b611-9f81c97a8c13";
+    const restore = vi.fn();
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ data: {
+      items: [{ id, display_name: "Prior", customer_number: "CUS-000001", archived_at: "2026-01-01" }],
+      total_count: 1, total_pages: 1, page: 1, page_size: 20,
+    } } as never);
+    vi.mocked(customerHooks.useCustomerMutations).mockReturnValue({ create: mutation, duplicateCheck: mutation,
+      restore: { ...mutation, mutate: restore },
+    } as never);
+    render(<MemoryRouter initialEntries={["/customers?reviewCustomer=" + id]}><CustomerManagement /></MemoryRouter>);
+    expect(customerHooks.useCustomerSearch).toHaveBeenCalledWith(expect.objectContaining({ record_state: "all", query: id }));
+    expect(screen.queryByText("Customers and service history")).toBeNull();
+    expect(screen.getByRole("button", { name: "View activity" })).toBeVisible();
+    await userEvent.click(screen.getByRole("button", { name: "Restore customer" }));
+    expect(restore).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Confirm restore" }));
+    expect(restore).toHaveBeenCalledOnce();
+  });
+
   it("checks the initial site and replays the same unconfirmed customer and location", async () => {
     const user = userEvent.setup();
     const create = vi.fn();

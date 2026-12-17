@@ -1,6 +1,7 @@
+import { DuplicateComparison } from "./DuplicateComparison";
 import { useState, type FormEvent } from "react";
 import { Link } from "react-router";
-import { customerDetailPath } from "../../routing/paths";
+import { customerReviewPath } from "../../routing/paths";
 import { AlertTriangle, Search } from "lucide-react";
 
 import { getOperatorApiError } from "../../api/errors";
@@ -305,12 +306,13 @@ export function CustomerForm({
           <ul className="mt-3 space-y-2 text-sm text-amber-100">
             {duplicateWarnings.map((match) => (
               <li key={match.id}>
-                <Link state={rosterKey ? { rosterKey } : undefined} className="underline" to={customerDetailPath(match.id)}>{match.display_name || match.business_name || `${match.first_name ?? ""} ${match.last_name ?? ""}`.trim()}</Link> · {match.customer_number} ({match.reasons.join(", ").replaceAll("_", " ")})
+                <Link state={rosterKey ? { rosterKey } : undefined} className="underline" to={customerReviewPath(match)}>{match.display_name || match.business_name || `${match.first_name ?? ""} ${match.last_name ?? ""}`.trim()}</Link> · {match.customer_number}{match.archived_at ? " · Archived" : ""} ({match.reasons.join(", ").replaceAll("_", " ")})
+                <DuplicateComparison match={match} />
               </li>
             ))}
           </ul>
           <p className="mt-3 text-xs text-amber-300">
-            Review these records before continuing. Records are never merged automatically.
+            Compare records here to keep your draft. Opening a customer link leaves this form. Restore archived customers from the directory.
           </p>
         </div>
       )}

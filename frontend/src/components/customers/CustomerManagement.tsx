@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Plus, Search, Star } from "lucide-react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { getOperatorApiError } from "../../api/errors";
-import { useIntakeAttempt, intakeMatch } from "../../hooks/useIntakeAttempt";
+import { useIntakeAttempt, intakeMatch, needsDuplicateReview } from "../../hooks/useIntakeAttempt";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { useHasPermission } from "../../auth";
 import {
@@ -38,7 +38,9 @@ export function CustomerManagement() {
 function CustomerDirectory({ scope }: { scope: string }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const queryFromUrl = searchParams.get("query") ?? "";
+  const reviewId = searchParams.get("reviewCustomer") ?? "";
+  const reviewCustomer = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(reviewId);
+  const queryFromUrl = reviewCustomer ? reviewId : searchParams.get("query") ?? "";
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
   const client = useQueryClient();
   const location = useLocation();
@@ -47,13 +49,13 @@ function CustomerDirectory({ scope }: { scope: string }) {
   const [saved] = useState(() => {
     const read = (key: string) => client.getQueryData<Roster>(["customer-roster", scope, key]);
     const previous = location.state?.rosterKey;
-    return read(location.key) ?? (!searchParams.has("query") && typeof previous === "string" ? read(previous) : undefined);
+    return read(location.key) ?? (!reviewCustomer && !searchParams.has("query") && typeof previous === "string" ? read(previous) : undefined);
   });
   const [searchInput, setSearchInput] = useState(saved?.search ?? queryFromUrl);
   const [search, setSearch] = useState(saved?.search ?? queryFromUrl);
   const [status, setStatus] = useState(saved?.status ?? "");
   const [customerType, setCustomerType] = useState(saved?.customerType ?? "");
-  const [recordState, setRecordState] = useState<Roster["recordState"]>(saved?.recordState ?? "current");
+  const [recordState, setRecordState] = useState<Roster["recordState"]>(saved?.recordState ?? (reviewCustomer ? "all" : "current"));
   const [page, setPage] = useState(saved?.page ?? 1);
   const [historyOffset, setHistoryOffset] = useState(saved?.historyOffset ?? 0);
   useEffect(() => {
@@ -90,11 +92,10 @@ function CustomerDirectory({ scope }: { scope: string }) {
     if (mutations.create.isPending || mutations.duplicateCheck.isPending) return;
     const retry = attempt.retry(input);
     if (submit && retry) return saveIntake(retry);
-    const reviewed = duplicateWarnings.map(row => row.id);
     mutations.duplicateCheck.mutate(intakeMatch(input), {
       onSuccess: matches => {
         setDuplicateWarnings(matches);
-        if (!submit || matches.some(row => !reviewed.includes(row.id))) return;
+        if (!submit || needsDuplicateReview(matches, duplicateWarnings)) return;
         saveIntake(attempt.prepare(input, matches));
       },
     });
@@ -179,7 +180,7 @@ function CustomerDirectory({ scope }: { scope: string }) {
       )}
       </div>)}</div>}
       {customers.data && customers.data.total_count > 0 && <div className="flex flex-col gap-3 border-t border-stroke p-ui-4 text-sm text-content-muted sm:flex-row sm:items-center sm:justify-between"><span>Showing {(customers.data.page - 1) * customers.data.page_size + 1}–{Math.min(customers.data.page * customers.data.page_size, customers.data.total_count)} of {customers.data.total_count} Customers · page {customers.data.page} of {customers.data.total_pages}</span><div className="flex gap-2"><Button type="button" variant="outline" disabled={page === 1} onClick={() => setPage((value) => Math.max(1, value - 1))} leadingIcon={<ChevronLeft size={16} />}>Previous</Button><Button type="button" variant="outline" disabled={page >= customers.data.total_pages} onClick={() => setPage((value) => value + 1)} trailingIcon={<ChevronRight size={16} />}>Next</Button></div></div>}
-      <HistoricalCustomerSearch rosterKey={location.key} pagination={{ offset: historyOffset, onChange: setHistoryOffset }} query={search} nativeItems={customers.data?.items ?? []} />
+      {!(reviewCustomer && search === reviewId) && <HistoricalCustomerSearch rosterKey={location.key} pagination={{ offset: historyOffset, onChange: setHistoryOffset }} query={search} nativeItems={customers.data?.items ?? []} />}
     </Card>
   </div>;
 }

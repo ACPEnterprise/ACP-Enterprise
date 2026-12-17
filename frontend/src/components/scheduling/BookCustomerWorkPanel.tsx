@@ -1,3 +1,4 @@
+import { DuplicateComparison } from "../customers/DuplicateComparison";
 import { serviceLocationLabel, serviceLocationsForWork, type CustomerSummary, type CustomerIntakeInput, type DuplicateMatch } from "../../types/customers";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
@@ -6,9 +7,9 @@ import { useAuth } from "../../auth";
 import { useCustomerDetail, useCustomerSearch } from "../../hooks/useCustomers";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { useCreateServiceRequest } from "../../hooks/useOperations";
-import { useIntakeAttempt, intakeMatch } from "../../hooks/useIntakeAttempt";
+import { useIntakeAttempt, intakeMatch, needsDuplicateReview } from "../../hooks/useIntakeAttempt";
 import { checkCustomerDuplicates, createCustomer } from "../../api/customers";
-import { appointmentDetailPath, jobDetailPath, schedulingReturnPath, withSchedulingReturn } from "../../routing/paths";
+import { customerReviewPath, appointmentDetailPath, jobDetailPath, schedulingReturnPath, withSchedulingReturn } from "../../routing/paths";
 import type { JobPriority } from "../../types/jobs";
 import type { ServiceRequestCreateInput } from "../../types/operations";
 import { schedulingMutationRecovery } from "./schedulingRecovery";
@@ -106,7 +107,7 @@ function ScopedBooking({ onClose, returnTo }: BookingProps) {
         const matches = await checkCustomerDuplicates(intakeMatch(input));
         if (!mounted.current) return;
         setReviewed(matches);
-        if (matches.some(match => !reviewed.some(row => row.id === match.id))) return;
+        if (needsDuplicateReview(matches, reviewed)) return;
         command = intakeAttempt.prepare(input, matches);
       }
       const { customer: saved } = await createCustomer(command);
@@ -238,8 +239,8 @@ function ScopedBooking({ onClose, returnTo }: BookingProps) {
             <div className="flex items-end"><Button type="button" disabled={intakePending || !newCustomer.name.trim() || !newCustomer.phone.trim() || !newCustomer.address.trim() || !newCustomer.city.trim() || !newCustomer.state.trim() || !newCustomer.postalCode.trim()} onClick={() => void confirmIntake()}>{reviewed.length ? "Create separate Customer and Location" : "Confirm Customer and Location"}</Button></div>
             {intakeError && <Alert className="md:col-span-2" variant="danger" title="Customer intake unconfirmed">{intakeError}</Alert>}
             {reviewed.length > 0 && <Alert className="md:col-span-2" variant="warning" title="Possible duplicate customers">
-              {reviewed.map((match) => <p key={match.id}>
-                <Link className="underline" to={`/customers/${encodeURIComponent(match.id)}`}>{match.display_name || match.customer_number}</Link> · {match.reasons.join(", ")}
+              {reviewed.map((match) => <div key={match.id}>
+                <Link className="underline" to={customerReviewPath(match)}>{match.display_name || match.customer_number}</Link>{match.archived_at ? " · Archived" : ""} · {match.reasons.join(", ")}
                 {match.status === "active" && !match.archived_at && <Button type="button" variant="outline" disabled={intakePending}
                   onClick={() => {
                     setPage(1);
@@ -248,8 +249,9 @@ function ScopedBooking({ onClose, returnTo }: BookingProps) {
                     setLocationId("");
                     setCustomerMode("existing");
                   }}>Use existing customer</Button>}
-              </p>)}
-              Review these matches before creating a separate customer.
+                <DuplicateComparison match={match} />
+              </div>)}
+              Compare matches here to keep your draft. Opening a customer link leaves booking.
             </Alert>}
           </section>
         )}

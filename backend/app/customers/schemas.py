@@ -438,6 +438,9 @@ class ServiceLocationResponse(StoredCustomerChild):
 
 
 class CustomerResponse(CustomerCreate):
+    # Imported notes are stored as unrestricted text. Keep the write limit on
+    # create and update requests without rejecting a historical read.
+    notes: str | None = None
     model_config = ConfigDict(from_attributes=True, extra="forbid")
     id: UUID
     customer_number: str
@@ -762,6 +765,7 @@ class CustomerIntakeCreate(StrictSchema):
 
 
 class DuplicateCheckRequest(StrictSchema):
+    include_archived: bool = False
     first_name: str | None = Field(default=None, max_length=100)
     last_name: str | None = Field(default=None, max_length=100)
     business_name: str | None = Field(default=None, max_length=200)
