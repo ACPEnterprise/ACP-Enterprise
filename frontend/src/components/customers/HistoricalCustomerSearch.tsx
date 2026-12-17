@@ -8,6 +8,7 @@ import { useHasPermission } from "../../auth";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
 import type { CustomerSummary } from "../../types/customers";
 import { Alert, Badge, Button, EmptyState, Input, Spinner } from "../../ui";
+import { nativeCustomerTarget, nativeLinkNotice } from "./nativeCustomerTarget";
 import { HistoryBoundary } from "./HistoryBoundary";
 import { HcpHistoryDetails } from "./HcpHistoryDetails";
 
@@ -57,7 +58,9 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
 
   const nativeIds = new Set(nativeItems.map((item) => item.id));
   const results = search.isError ? undefined : search.data;
-  const sourceItems = (results?.items ?? []).filter(
+  const sourceItems = (results?.items ?? []).map(item => ({
+    ...item, native_customer_id: nativeCustomerTarget(item),
+  })).filter(
     (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id) || Boolean(item.matching_locations?.length),
   );
   const selectedSourceId = canOpenHistory && selection && selection.full === full && selection.manifest === results?.source_manifest_sha256
@@ -128,6 +131,8 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
                     {resultLabel(item)}
                   </Link>
                 ) : !canOpenHistory && resultLabel(item)}
+                {!item.native_customer_id && item.native_link_status && item.native_link_status !== "unlinked" &&
+                  <p className="text-sm text-content-muted">{nativeLinkNotice(item)}</p>}
                 {canOpenHistory && (
                   <button className={item.native_customer_id ? "block min-h-11 text-sm text-action-primary" : "block min-h-11 w-full text-left"} type="button" aria-pressed={selectedSourceId === item.source_customer_id}
                     onClick={() => setSelection(selectedSourceId === item.source_customer_id

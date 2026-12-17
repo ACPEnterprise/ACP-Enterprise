@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, Query, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from sqlalchemy import exists, or_, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -241,6 +242,18 @@ def _history_bindings(company_id: UUID, branch_id: UUID):
     )
 
 
+def _binding_conflict(company_id: UUID, branch_id: UUID):
+    """Check both directions against eligible pairs, including those off this page."""
+    current = CustomerSourceIdentity.__table__.c
+    other = _history_bindings(company_id, branch_id).subquery("other_binding")
+    return exists(select(1).select_from(other).where(or_(
+        (other.c.customer_id == current.customer_id)
+        & (other.c.source_customer_id != current.source_customer_id),
+        (other.c.source_customer_id == current.source_customer_id)
+        & (other.c.customer_id != current.customer_id),
+    )))
+
+
 async def _native_history_identity(
     customer_id: UUID, context: AuthorizationContext, source_branch_id: UUID, session: AsyncSession,
 ) -> str | JSONResponse:
@@ -249,6 +262,7 @@ async def _native_history_identity(
             await session.scalars(
                 _history_bindings(context.company.id, source_branch_id).where(
                     CustomerSourceIdentity.__table__.c.customer_id == customer_id,
+                    ~_binding_conflict(context.company.id, source_branch_id),
                 )
             )
         ).all()
@@ -445,27 +459,43 @@ async def hcp_historical_customer_search(
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
 
-async def _attach_native_links(result, field, session, context, source_branch_id):
+async def _attach_native_links(
+    result: dict, field: str, session: AsyncSession, context: AuthorizationContext,
+    source_branch_id: UUID,
+) -> None:
+    """Enrich a sealed page without making the source reader depend on native links."""
     items = cast(list[dict[str, object]], result["items"])
-    if items:
-        source_ids = [str(item[field]) for item in items]
-        identities = (
-            await session.execute(
-                _history_bindings(context.company.id, source_branch_id).where(
-                    CustomerSourceIdentity.__table__.c.source_customer_id.in_(
-                        source_ids
-                    ),
-                )
+    if not items:
+        return
+    source_ids = {str(item[field]) for item in items}
+    try:
+        identities = (await session.execute(
+            _history_bindings(context.company.id, source_branch_id).add_columns(
+                _binding_conflict(context.company.id, source_branch_id),
+            ).where(
+                CustomerSourceIdentity.__table__.c.source_customer_id.in_(source_ids),
             )
-        ).all()
-        native_by_source: dict[str, set[str]] = {}
-        for source_id, customer_id in identities:
-            native_by_source.setdefault(source_id, set()).add(str(customer_id))
+        )).all()
+    except SQLAlchemyError:
+        # Read-only request session is closed by the dependency on return.
         for item in items:
-            targets = native_by_source.get(str(item[field]), set())
-            item["native_customer_id"] = (
-                next(iter(targets)) if len(targets) == 1 else None
-            )
+            item.update(native_customer_id=None, native_link_status="unavailable")
+        return
+    native_by_source: dict[str, set[str]] = {}
+    disputed = set()
+    for source_id, customer_id, conflict in identities:
+        if conflict:
+            disputed.add(source_id)
+        native_by_source.setdefault(source_id, set()).add(str(customer_id))
+    for item in items:
+        if str(item[field]) in disputed:
+            item.update(native_customer_id=None, native_link_status="ambiguous")
+            continue
+        targets = native_by_source.get(str(item[field]), set())
+        item["native_customer_id"] = next(iter(targets)) if len(targets) == 1 else None
+        item["native_link_status"] = (
+            "linked" if len(targets) == 1 else "ambiguous" if targets else "unlinked"
+        )
 
 
 class ImportedNoteLookup(CustomerServiceLookup):
@@ -559,6 +589,7 @@ async def hcp_customer_history_by_source(
 @router.post("/source-history/service/search")
 async def hcp_job_search(
     context: CustomerRead, job_context: JobRead, query: CustomerServiceLookup,
+    session: DatabaseSession,
 ) -> JSONResponse:
     if not settings.hcp_source4_evidence_root:
         return _history_unavailable()
@@ -574,6 +605,7 @@ async def hcp_job_search(
         )
     except (HcpCustomerSourceHistoryError, OSError, ValueError, TypeError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    await _attach_native_links(result, "customer_id", session, context, branch)
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
 
@@ -582,6 +614,7 @@ async def hcp_file_search(
     context: CustomerRead,
     job_context: JobRead,
     filename: Annotated[str, Query(min_length=1, max_length=180)],
+    session: DatabaseSession,
     page: Annotated[int, Query(ge=1, le=100000)] = 1,
     verify_id: Annotated[str | None, Query(min_length=1)] = None,
 ) -> JSONResponse:
@@ -600,6 +633,8 @@ async def hcp_file_search(
         )
     except (HcpCustomerSourceHistoryError, OSError, ValueError, TypeError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    if verify_id is None:
+        await _attach_native_links(result, "customer_id", session, context, branch)
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
 

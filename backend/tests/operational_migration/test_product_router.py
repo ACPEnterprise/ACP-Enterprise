@@ -130,7 +130,7 @@ async def test_all_historical_source_endpoints_deny_wrong_active_branch(
 
     responses = (
         await product_router.hcp_service_history(denied, denied, SimpleNamespace(), customer_id=customer_id),
-        await product_router.hcp_file_search(denied, denied, "permit"),
+        await product_router.hcp_file_search(denied, denied, "permit", SimpleNamespace()),
         await product_router.hcp_customer_source_history(
             customer_id,
             denied,  # type: ignore[arg-type]
@@ -257,6 +257,26 @@ async def test_native_history_binding_outcomes(tmp_path: Path, monkeypatch: pyte
             "customer-1", context, context, context, context,
         )
         assert json.loads(direct.body) == linked
+        assert item["native_link_status"] == "linked"
+        db.exec_driver_sql(
+            "INSERT INTO customer_source_identities VALUES (?, ?, ?, ?, ?)",
+            (fresh.hex, COMPANY_ID.hex, SOURCE_BRANCH_ID.hex, "housecall_pro_source4", "customer-1"),
+        )
+        search = await product_router.hcp_historical_customer_search(context, Session(), query="123 Main")
+        (conflict,) = json.loads(search.body)["items"]
+        assert conflict["native_customer_id"] is None and conflict["native_link_status"] == "ambiguous"
+        assert (await read(active)).status_code == 409
+        assert (await read(fresh)).status_code == 409
+        db.exec_driver_sql("DELETE FROM customer_source_identities WHERE customer_id=?", (fresh.hex,))
+        db.exec_driver_sql(
+            "INSERT INTO customer_source_identities VALUES (?, ?, ?, ?, ?)",
+            (active.hex, COMPANY_ID.hex, SOURCE_BRANCH_ID.hex, "housecall_pro_source4", "off-page"),
+        )
+        result = await product_router.hcp_historical_customer_search(context, Session(), query="123 Main")
+        (conflict,) = json.loads(result.body)["items"]
+        assert conflict["native_customer_id"] is None and conflict["native_link_status"] == "ambiguous"
+        assert (await read(active)).status_code == 409
+        db.exec_driver_sql("DELETE FROM customer_source_identities WHERE source_customer_id='off-page'")
         monkeypatch.setattr(
             product_router, "project_customer_source_history",
             lambda root, **kwargs: {"source_customer_id": "wrong"},

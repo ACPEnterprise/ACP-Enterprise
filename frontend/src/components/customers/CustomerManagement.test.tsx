@@ -193,6 +193,41 @@ describe("CustomerManagement", () => {
     } finally { post.mockRestore(); get.mockRestore(); }
   });
 
+  it("returns from linked imported jobs and keeps ambiguous results independent", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {
+      items: ["linked", "ambiguous", "unavailable", "unlinked"].map((status, i) => ({
+        native_link_status: status, native_customer_id: i === 0 ? "active" : "wrong",
+        id: "job" + i, customer_id: "source" + i, display_name: "Sample",
+      })),
+      branch_id: "branch", source_manifest_sha256: "a".repeat(64), has_more: false,
+    } } as never);
+    try {
+      render(<MemoryRouter initialEntries={["/customers"]}><Routes>
+        <Route path="/customers" element={<CustomerManagement />} />
+        <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+      </Routes></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer by job or note"));
+      await user.selectOptions(screen.getByLabelText("Search records"), "imported");
+      await user.type(screen.getByLabelText("Job or note text"), "pump");
+      await user.click(screen.getByText("Find records"));
+      const link = await screen.findByText("Open linked customer");
+      expect(link).toHaveAttribute("href", "/customers/active");
+      expect(screen.getByText(/Customer link withheld/)).toBeVisible();
+      expect(screen.getByText(/Customer link unavailable/)).toBeVisible();
+      expect(screen.getByText(/No linked customer/)).toBeVisible();
+      expect(screen.getAllByRole("button", { name: /Sample · Imported job/ })).toHaveLength(4);
+      await user.click(link);
+      await user.click(screen.getByText("Return to results"));
+      expect(screen.getByLabelText("Job or note text")).toHaveValue("pump");
+      expect(screen.getByLabelText("Search records")).toHaveValue("imported");
+      expect(await screen.findByText("Open linked customer")).toHaveAttribute("href", "/customers/active");
+    } finally { post.mockRestore(); }
+  });
+
   it("opens the exact saved file and restores its directory page without exposing filename in the route", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
@@ -228,7 +263,7 @@ describe("CustomerManagement", () => {
     permissions.add("COMPANY_JOB_READ");
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
     const user = userEvent.setup();
-    const row = { id: "doc", customer_id: "customer", filename: "permit.pdf", display_name: "Sample", job_id: "job",
+    const row = { id: "doc", native_customer_id: "mapped", native_link_status: "linked", customer_id: "customer", filename: "permit.pdf", display_name: "Sample", job_id: "job",
       branch_id: "branch", customer_number: "CUS-000001", size_bytes: 3, created_at: "2026-01-01T12:00:00Z", sha256: createHash("sha256").update("abc").digest("hex") };
     const page = { items: [row], branch_id: "branch", has_more: false, source_manifest_sha256: "a".repeat(64) };
     const attachment = { source_id: "doc", file_name: row.filename, file_type: "application/pdf", status: "RECOVERED",
@@ -247,6 +282,11 @@ describe("CustomerManagement", () => {
       static revokeObjectURL = revoke;
     });
     const get = vi.spyOn(apiClient, "get").mockImplementation(async (url, config) => {
+      if (url === "/api/v1/migration/source-history/service") return { data: {
+        contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: "branch",
+        source_customer_id: "customer", source_manifest_sha256: page.source_manifest_sha256, locations: [],
+        jobs: ["job", "sibling"].map(id => ({ source_id: id, description: "Details " + id, notes: [], attachments: [] })),
+      } } as never;
       if (url === attachment.view_url) return { data: body } as never;
       if (url.startsWith("/api/v1/migration/") && offline) throw new Error("private path");
       if ((config?.params as { verify_id?: string })?.verify_id) return { data: { ...page, items: [{ ...row, job_id: changed ? "changed" : row.job_id, attachment }] } } as never;
@@ -261,6 +301,11 @@ describe("CustomerManagement", () => {
       expect(screen.queryByText(/private path/)).toBeNull();
       offline = false;
       await user.click(await screen.findByText("Retry imported file search"));
+      expect(await screen.findByText("Open linked customer")).toHaveAttribute("href", "/customers/mapped");
+      await user.click(screen.getByText("View parent job"));
+      expect(await screen.findByText("Details job")).toBeVisible();
+      expect(screen.queryByText("Details sibling")).toBeNull();
+      await user.click(screen.getByText("Close parent job"));
       await user.click(await screen.findByText("Verify imported file"));
       expect(await screen.findByText("Imported file could not be verified")).toBeVisible();
       expect(get.mock.calls.some(([url]) => url === attachment.view_url)).toBe(false);

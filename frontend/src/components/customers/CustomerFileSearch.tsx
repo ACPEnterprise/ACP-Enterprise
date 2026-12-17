@@ -7,13 +7,16 @@ import { useAuth, useHasPermission } from "../../auth";
 import { customerDetailPath } from "../../routing/paths";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
 import { Alert, Button, Card, Input, Spinner } from "../../ui";
+import { NativeCustomerLink } from "./NativeCustomerLink";
+import type { NativeBinding } from "./nativeCustomerTarget";
+import { ImportedServiceHistory } from "./ImportedServiceHistory";
 import { RecoveredAttachment } from "./HcpHistoryDetails";
 import { hasRecoveredMedia } from "./recoveredMedia";
 
 type Attachment = HcpCustomerSourceHistory["jobs"][number]["attachments"][number];
 type Match = { id: string; customer_id: string; display_name: string; filename: string };
 type Saved = Match & { branch_id: string; customer_number: string; created_at: string; size_bytes: number };
-type Imported = Match & { job_id: string; sha256: string; attachment?: Attachment };
+type Imported = Match & NativeBinding & { job_id: string; sha256: string; attachment?: Attachment };
 type Page<T> = { items: T[]; has_more: boolean };
 type Archive = Page<Imported> & { source_manifest_sha256: string; branch_id: string };
 export type FileSearchState = { term: string; saved: number; imported: number };
@@ -33,9 +36,11 @@ function valid(page: Page<Match>) {
       .every(value => typeof value === "string" && value.trim()));
 }
 
-function ImportedFile({ match, pin, branch, term, scope }: {
+function ImportedFile({ match, pin, branch, term, scope, rosterKey }: {
+  rosterKey: string;
   match: Imported; pin: string; branch: string; term: string; scope: string;
 }) {
+  const [showJob, setShowJob] = useState(false);
   const [requested, setRequested] = useState(false);
   const identity = JSON.stringify([scope, pin, match.customer_id, match.job_id, match.id, match.sha256, match.filename]);
   const verify = useQuery({
@@ -59,6 +64,13 @@ function ImportedFile({ match, pin, branch, term, scope }: {
   return <li className="space-y-2 border-t border-stroke py-3">
     <p className="break-all font-medium">{match.filename}</p>
     <p className="break-words text-sm">{match.display_name} · Source customer {match.customer_id} · Job {match.job_id}</p>
+    <div className="flex flex-wrap items-center gap-3">
+      <NativeCustomerLink match={match} rosterKey={rosterKey} />
+      <Button type="button" variant="outline" aria-expanded={showJob} onClick={() => setShowJob(!showJob)}>
+        {showJob ? "Close" : "View"} parent job
+      </Button>
+    </div>
+    {showJob && <ImportedServiceHistory sourceId={match.customer_id} jobId={match.job_id} manifest={pin} />}
     {!requested ? <Button type="button" variant="outline" onClick={() => setRequested(true)}>Verify imported file</Button>
       : verify.isFetching ? <Spinner label="Verifying imported file" />
       : verify.isError || !verify.data ? <Alert variant="warning" title="Imported file could not be verified">
@@ -112,7 +124,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
         params: { filename: term, page: imported }, signal,
       });
       if (!valid(data) || data.branch_id !== branch || !/^[a-f0-9]{64}$/.test(data.source_manifest_sha256)
-        || data.items.some(row => typeof row.job_id !== "string" || !/^[a-f0-9]{64}$/.test(row.sha256))) {
+        || data.items.some(row => typeof row.job_id !== "string" || !row.job_id.trim() || !/^[a-f0-9]{64}$/.test(row.sha256))) {
         throw new Error("Invalid imported file list");
       }
       return data;
@@ -158,7 +170,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
           </Alert> : <>
           {!archive.data.items.length && <p>No matching imported declarations on this page.</p>}
           <ul>{archive.data.items.map(match => <ImportedFile key={JSON.stringify([term, match, archive.data.source_manifest_sha256])}
-            match={match} pin={archive.data.source_manifest_sha256} branch={branch} term={term} scope={scope} />)}</ul>
+            match={match} rosterKey={rosterKey} pin={archive.data.source_manifest_sha256} branch={branch} term={term} scope={scope} />)}</ul>
           <Paging page={imported} label="imported files" more={archive.data.has_more} change={next => change({ ...state, imported: next })} />
         </>}
       </>}

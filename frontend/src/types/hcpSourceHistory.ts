@@ -329,6 +329,7 @@ export type HcpHistoricalCustomerSearch = {
   items: Array<{
     source_customer_id: string;
     native_customer_id?: string | null;
+    native_link_status?: "linked" | "unlinked" | "ambiguous" | "unavailable";
     display_name: string;
     primary_location: string | null;
     customer_number?: string;

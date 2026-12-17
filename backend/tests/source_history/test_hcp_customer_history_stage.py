@@ -640,6 +640,10 @@ async def test_history_http_journey_with_scoped_permissions(
             grants.add(JobPermission.READ)
             result = await client.post(lookup, json={"term": "one"})
             assert result.headers["cache-control"] == "private, no-store"
+            assert next(row for row in result.json()["items"] if row["id"] == "one")["native_customer_id"] == str(native)
+            unlinked = await client.post(lookup, json={"term": "two"})
+            other = next(row for row in unlinked.json()["items"] if row["id"] == "two")
+            assert other["native_customer_id"] is None and other["native_link_status"] == "unlinked"
             assert ("one", "known") in {
                 (row["id"], row["customer_id"]) for row in result.json()["items"]
             }
@@ -763,8 +767,24 @@ async def test_history_http_journey_with_scoped_permissions(
             assert result.status_code == 200
             assert result.headers["cache-control"] == "private, no-store"
             (candidate,) = result.json()["items"]
+            assert candidate["native_customer_id"] == str(native)
             assert candidate["id"] == "permit" and candidate["customer_id"] == "known"
             assert "view_url" not in result.text and "body.bin" not in result.text
+            with monkeypatch.context() as local:
+                from sqlalchemy.exc import OperationalError
+
+                async def unavailable(self, statement):
+                    raise OperationalError("private statement", {}, RuntimeError("internal error"))
+
+                local.setattr(OfflineSession, "execute", unavailable)
+                for fallback in (
+                    await client.get(file_search), await client.post(lookup, json={"term": "one"}),
+                ):
+                    assert fallback.status_code == 200 and "private statement" not in fallback.text
+                    first = fallback.json()["items"][0]
+                    assert first["native_customer_id"] is None and first["native_link_status"] == "unavailable"
+                independent = await client.get(file_search + "&verify_id=permit")
+                assert independent.json()["items"][0]["attachment"]["view_url"] == download_path
             verified = await client.get(file_search + "&verify_id=permit")
             assert verified.json()["items"][0]["attachment"]["view_url"] == download_path
             grants.add(PaymentPermission.READ)

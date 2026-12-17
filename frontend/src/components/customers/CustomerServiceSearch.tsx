@@ -7,6 +7,8 @@ import { listJobs } from "../../api/jobs";
 import { useAuth, useHasPermission } from "../../auth";
 import { customerDetailPath, customerLocationPath, jobDetailPath } from "../../routing/paths";
 import { Alert, Button, Card, Input, Spinner } from "../../ui";
+import { NativeCustomerLink } from "./NativeCustomerLink";
+import type { NativeBinding } from "./nativeCustomerTarget";
 import { ImportedServiceHistory } from "./ImportedServiceHistory";
 
 const sources = {
@@ -28,8 +30,8 @@ const noteLabels = {
 };
 const importedNotesUrl = "/api/v1/migration/source-history/notes/search";
 
-type Match = {
-  kind?: keyof typeof noteLabels; content?: string; native_customer_id?: string | null;
+type Match = NativeBinding & {
+  kind?: keyof typeof noteLabels; content?: string;
   id: string; customer_id: string; display_name: string;
   customer_number?: string; created_at?: string; job_number?: string | null;
   site?: string; address?: string;
@@ -105,8 +107,7 @@ async function search({ source, term, page }: ServiceSearchState, branch: string
   const validId = source === "imported" || source === "archiveNotes" ? nonempty : nativeId;
   if (!Array.isArray(results.items) || results.items.length > 20 || typeof results.has_more !== "boolean"
     || results.items.some(row => !validId(row.id) || !validId(row.customer_id) || !nonempty(row.display_name)
-      || (source === "archiveNotes" && (row.customer_id !== row.id || row.content !== undefined
-        || (row.native_customer_id != null && !nativeId(row.native_customer_id))))
+      || (source === "archiveNotes" && (row.customer_id !== row.id || row.content !== undefined))
       || (source === "notes" && ((row.kind !== undefined && !Object.hasOwn(noteLabels, row.kind))
         || !nonempty(row.customer_number) || !Number.isFinite(Date.parse(row.created_at ?? ""))))
       || (source === "imported" && row.job_number != null && !nonempty(row.job_number)))) {
@@ -185,8 +186,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                       onClick={() => setSelected(selected === row.id ? "" : row.id)}>
                       {row.display_name} · Imported note · {row.id}
                     </Button>
-                    {row.native_customer_id && <Link className="underline" state={{ rosterKey }}
-                      to={customerDetailPath(row.native_customer_id)}>Open linked customer</Link>}
+                    <NativeCustomerLink match={row} rosterKey={rosterKey} />
                   </div>
                   {selected === row.id && <ImportedNote row={row} state={state} pin={results.data.source_manifest_sha256!}
                     branch={branch!} scope={scope} />}
@@ -194,9 +194,12 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                   <Link className="underline" state={{ rosterKey }} to={site}>{row.display_name} · {row.address}</Link>
                   <Link className="underline" state={{ rosterKey }} to={jobDetailPath(row.id) + "?returnTo=" + encodeURIComponent(site)}>{row.job_number}</Link>
                 </div> : <>
-                  <Button variant="outline" aria-expanded={selected === row.id} onClick={() => setSelected(selected === row.id ? "" : row.id)}>
-                    {row.display_name} · Imported job {row.job_number || row.id}
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button variant="outline" aria-expanded={selected === row.id} onClick={() => setSelected(selected === row.id ? "" : row.id)}>
+                      {row.display_name} · Imported job {row.job_number || row.id}
+                    </Button>
+                    <NativeCustomerLink match={row} rosterKey={rosterKey} />
+                  </div>
                   {selected === row.id && <ImportedServiceHistory sourceId={row.customer_id} jobId={row.id} manifest={results.data.source_manifest_sha256!} />}
                 </>}
               </li>;
