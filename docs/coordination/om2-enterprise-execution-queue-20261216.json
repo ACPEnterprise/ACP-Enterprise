@@ -685,10 +685,21 @@
         "limits": "synthetic close fixture only; permits authenticated close, reopen and reclose qualification by dedicated synthetic users; grants no protected-source completeness, All County close, external posting or deployment authority"
       },
       "frontend_successor_procedure": {
-        "state": "PERMITTED_WITHIN_EXISTING_EXCLUSIVE_RESERVATION_AFTER_SERIAL_HANDOFF",
+        "state": "SCOPED_SUCCESSOR_API_BROWSER_AND_RESTART_READBACK_VERIFIED_AWAITING_FINAL_RECEIPT_AND_CLEANUP",
         "authorized_successor": "31f093d9ec6c5deb0b04d977348fdb467b7736b0",
         "admission_timing": "only after the current close campaign and immutable original receipt are sealed and the original API, UI and browser worker are stopped",
         "receipt_classification": "scoped successor readback attestation; does not replace or rewrite the original candidate qualification",
+        "predecessor_receipt": {
+          "directory": "/Users/michaelfouse/Development/om2-acct-qualification-receipts-20261217/0335224b",
+          "manifest_sha256": "7ae5ad12046c98e2146c0eecc562b01f22f640a5d680c373ba4e1535e3e4ce08",
+          "verification": "all files listed by SHA256SUMS pass"
+        },
+        "successor_verification": {
+          "reported_api_and_browser": "17/17 canonical browser checks plus scoped API readback",
+          "pre_restart_readback_sha256": "cfd82b14e1958c096f66a16ccf387174ed3b0c54dee37846a9dbc2062578423a",
+          "post_restart_readback_sha256": "cfd82b14e1958c096f66a16ccf387174ed3b0c54dee37846a9dbc2062578423a",
+          "independent_comparison": "pre- and post-restart readback files are byte-for-byte and JSON-identical; restart log shows the isolated PostgreSQL service became healthy again with 16MB shared buffers on reserved loopback port"
+        },
         "requirements": [
           "stop the original API, UI and browser worker before starting the successor",
           "record original and successor SHAs and prove the successor contains only authorized corrections",
