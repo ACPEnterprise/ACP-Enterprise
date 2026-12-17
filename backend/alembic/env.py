@@ -103,6 +103,9 @@ from app.qbo_source import (  # noqa: F401
     credit_refund_admission_models as qbo_credit_refund_admission_models,
 )
 from app.qbo_source import (  # noqa: F401
+    deposit_transfer_admission_models as qbo_deposit_transfer_admission_models,
+)
+from app.qbo_source import (  # noqa: F401
     invoice_admission_models as qbo_invoice_admission_models,
 )
 from app.qbo_source import (  # noqa: F401
