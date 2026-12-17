@@ -471,6 +471,10 @@ def _runtime_identity(
         raise NativeApplicationExecutionError("runtime_environment_mismatch")
     return {
         **expected,
+        "currency": _text(scope.get("currency"), "currency"),
+        "accounting_date_cutoff": _text(
+            scope.get("accounting_date_cutoff"), "accounting_date_cutoff"
+        ),
         "migration_head": runtime.migration_head,
         "package_receipt_sha256": scope.get("package_receipt_sha256"),
         "admission_run_id": scope.get("admission_run_id"),
@@ -634,6 +638,10 @@ async def execute_native_application_plan(
             "record_key": phase["record_key"],
             "idempotency_key": phase["idempotency_key"],
             "operation_digest": phase["operation_digest"],
+            "source_version": phase.get("source_version"),
+            "source_digest": phase.get("source_digest"),
+            "evidence_receipt_digest": phase.get("evidence_receipt_digest"),
+            "evidence_record_digest": phase.get("evidence_record_digest"),
             "actors": plan["actors"],
             "journal_posting_authority": "none",
             "provider_write_authority": "none",
