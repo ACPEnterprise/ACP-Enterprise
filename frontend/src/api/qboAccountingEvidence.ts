@@ -161,6 +161,7 @@ export interface HcpQboFinancialReconciliation {
     hcp_refunds_missing_provider_identity?: number;
     qbo_unlinked_payment_count?: number;
     qbo_unlinked_payment_total?: string;
+    provider_unapplied_minus_unlinked?: string;
     resolution: string;
   }>;
   accepted_as_acp_accounting?: false;

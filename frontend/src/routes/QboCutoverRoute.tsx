@@ -277,6 +277,21 @@ function CrossSourceReconciliationReview({
               <p className="font-semibold">
                 {item.id} · {label(item.classification)}
               </p>
+              {item.count_difference !== undefined ? (
+                <p className="text-sm text-content-muted">
+                  Count difference: {item.count_difference}
+                </p>
+              ) : null}
+              {item.difference ? (
+                <p className="text-sm text-content-muted">
+                  Amount difference: {item.difference}
+                </p>
+              ) : null}
+              {item.provider_unapplied_minus_unlinked ? (
+                <p className="text-sm text-content-muted">
+                  Provider-unapplied minus unlinked: {item.provider_unapplied_minus_unlinked}
+                </p>
+              ) : null}
               <p className="text-sm">{item.resolution}</p>
             </li>
           ))}
