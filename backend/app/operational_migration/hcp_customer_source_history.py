@@ -3709,8 +3709,14 @@ def project_estimate_history(
     }
 
 
+def _matches_source_location(address: Any, location_id: str | None, missing: bool) -> bool:
+    actual = _site_id(address)
+    return (location_id is None or actual == location_id) and (not missing or actual is None)
+
+
 def search_historical_estimates(
     root: Path, *, term: str, page: int, expected_company_id: str, expected_branch_id: str,
+    location_id: str | None = None, missing_location_id: bool = False,
     customer_query: str = "", location_query: str = "", selected: str | None = None,
     selected_customer: str | None = None, expected_pin: str | None = None,
     earlier_only: bool = False, expected_cutoff: str | None = None,
@@ -3719,7 +3725,7 @@ def search_historical_estimates(
     needle = _directory_text(term).removeprefix("#").strip()
     site = _directory_text(location_query)
     if (
-        not (needle or site or _directory_text(customer_query))
+        not (needle or site or _directory_text(customer_query) or location_id or missing_location_id)
         or not 1 <= page <= 100000 or len(term) > 200
         or len(location_query) > 300 or len(customer_query) > 300
         or (selected is None and (selected_customer is not None or expected_pin is not None or expected_cutoff is not None))
@@ -3770,6 +3776,8 @@ def search_historical_estimates(
                     number = version.get("number")
                     status = version.get("status")
                     options = _operational_estimate(version)["options"]
+                if not _matches_source_location(address, location_id, missing_location_id):
+                    continue
                 label = _directory_address(address)
                 if site and (not label or not _matches_directory_site(site, site_terms, _directory_text(label), address)):
                     continue
@@ -3822,14 +3830,16 @@ def search_historical_estimates(
 
 def search_historical_jobs(
     root: Path, *, scheduling: bool = False, term: str, page: int, expected_company_id: str, expected_branch_id: str,
+    location_id: str | None = None, missing_location_id: bool = False,
     customer_query: str = "", location_query: str = "",
 ) -> dict[str, Any]:
     """Locate a service record without reading attachments or disclosing note bodies."""
     needle = _directory_text(term)
     site_term = _directory_text(location_query)
     site_terms = set(address_search_terms(location_query))
+    scoped = bool(location_id or missing_location_id)
     if (
-        (not needle and (term.strip() or not (_directory_text(customer_query) or site_term)))
+        (not needle and (term.strip() or not (_directory_text(customer_query) or site_term or scoped)))
         or (location_query.strip() and not site_term) or len(location_query) > 300
         or len(customer_query) > 300 or len(term) > 200 or not 1 <= page <= 100000
     ):
@@ -3872,6 +3882,9 @@ def search_historical_jobs(
                 continue
         number = _job_number(job)
         address = job.get("address")
+        if not _matches_source_location(address, location_id, missing_location_id):
+            continue
+        site_id = _site_id(address)
         site = _directory_address(address) if isinstance(address, Mapping) else ""
         if site_term and (not site or not _matches_directory_site(site_term, site_terms, _directory_text(site), address)):
             continue
@@ -3907,8 +3920,9 @@ def search_historical_jobs(
                     prior_visits[customer_id] = _earlier_service_visits(indexes, customer_id, pin)
             prior = revisions[customer_id].get(key)
             if prior and prior["address_changed"]:
-                if site_term:
+                if site_term or scoped:
                     continue
+                site_id = None
                 site = ""
             if prior and prior["number_changed"]:
                 number = None
@@ -3950,6 +3964,7 @@ def search_historical_jobs(
             "display_name": _historical_contact(customers[0])["display_name"],
             **_missing_profile_notice(customers[0]),
             "service_address": site or None,
+            **({"source_location_id": site_id} if site_id or scoped else {}),
             "completed_date": times.get("completed_at", "")[:10] or None,
             **({"scheduled_date": times.get("scheduled_start", "")[:10] or None} if scheduling else {}),
         })

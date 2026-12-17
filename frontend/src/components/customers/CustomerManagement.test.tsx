@@ -184,6 +184,37 @@ describe("CustomerManagement", () => {
     } finally { post.mockRestore(); }
   });
 
+  it("separates imported jobs by exact or absent HCP site even at the same street address", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { customer_id: "hcp", display_name: "Ada", service_address: "10 Oak" };
+    const page = { source_manifest_sha256: "a".repeat(64), branch_id: "branch", has_more: false, items: [
+      { ...row, id: "right", source_location_id: "Site" },
+      { ...row, id: "wrong", source_location_id: "site" },
+      { ...row, id: "missing", source_location_id: null },
+    ] };
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: page } as never);
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer by job or note"));
+      await user.selectOptions(screen.getByLabelText("Search records"), "imported");
+      await user.type(screen.getByLabelText("Exact HCP location ID"), "Site");
+      await user.click(screen.getByText("Find records"));
+      expect(await screen.findByText("Ada · Imported job right")).toBeVisible();
+      expect(screen.queryByText(/Imported job wrong|Imported job missing/)).toBeNull();
+      expect(post).toHaveBeenLastCalledWith("/api/v1/migration/source-history/service/search",
+        { term: "", page: 1, location_id: "Site" }, expect.anything());
+      await user.click(screen.getByLabelText("No HCP location ID"));
+      await user.click(screen.getByText("Find records"));
+      expect(await screen.findByText("Ada · Imported job missing")).toBeVisible();
+      expect(screen.queryByText(/Imported job right|Imported job wrong/)).toBeNull();
+      expect(post).toHaveBeenLastCalledWith("/api/v1/migration/source-history/service/search",
+        { term: "", page: 1, missing_location_id: true }, expect.anything());
+    } finally { post.mockRestore(); }
+  });
+
   it("finds imported estimates with customer and estimate access and rechecks the exact selection", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     permissions.add("COMPANY_ESTIMATE_READ");
@@ -200,6 +231,7 @@ describe("CustomerManagement", () => {
       render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
       await user.click(screen.getByText("Find a customer by estimate or note"));
       await user.selectOptions(screen.getByLabelText("Search records"), "estimates");
+      await user.type(screen.getByLabelText("Exact HCP location ID"), "site");
       await user.type(screen.getByLabelText("Estimate search"), "#221");
       await user.type(screen.getByLabelText("Service record location"), "Oak");
       await user.click(screen.getByText("Find records"));
@@ -211,7 +243,7 @@ describe("CustomerManagement", () => {
       expect(screen.getByText("Source location · site")).toBeVisible();
       expect(screen.getByText("Open linked customer")).toHaveAttribute("href", "/customers/cust");
       expect(post).toHaveBeenLastCalledWith("/api/v1/migration/source-history/estimates/search",
-        { term: "#221", location_query: "Oak", page: 1, selected: "est", selected_customer: "hcp",
+        { term: "#221", location_id: "site", location_query: "Oak", page: 1, selected: "est", selected_customer: "hcp",
           expected_pin: page.source_manifest_sha256 }, expect.anything());
     } finally { post.mockRestore(); }
   });

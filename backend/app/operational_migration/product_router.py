@@ -11,6 +11,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import Field, model_validator
 from sqlalchemy import exists, or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -635,7 +636,20 @@ async def hcp_estimate_history(
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
 
-class ImportedEstimateLookup(CustomerServiceLookup):
+class ImportedServiceLookup(CustomerServiceLookup):
+    location_id: str | None = Field(default=None, min_length=1, max_length=300, pattern=r"^[^\x00]*$")
+    missing_location_id: bool = False
+
+    @model_validator(mode="after")
+    def require_search(self) -> ImportedServiceLookup:
+        if self.location_id and self.missing_location_id:
+            raise ValueError("Choose an exact location or records without an ID.")
+        if self.term or self.customer_query or self.location_query or not (self.location_id or self.missing_location_id):
+            super().require_search()
+        return self
+
+
+class ImportedEstimateLookup(ImportedServiceLookup):
     earlier_only: bool = False
     expected_cutoff: str | None = None
     selected: str | None = None
@@ -669,7 +683,7 @@ async def hcp_estimate_search(
 
 @router.post("/source-history/service/search")
 async def hcp_job_search(
-    context: CustomerRead, job_context: JobRead, query: CustomerServiceLookup,
+    context: CustomerRead, job_context: JobRead, query: ImportedServiceLookup,
     session: DatabaseSession,
 ) -> JSONResponse:
     if not settings.hcp_source4_evidence_root:
@@ -681,8 +695,7 @@ async def hcp_job_search(
         return _history_scope_response(error)
     try:
         result = await run_in_threadpool(
-            search_historical_jobs, root, term=query.term, page=query.page, customer_query=query.customer_query,
-            location_query=query.location_query,
+            search_historical_jobs, root, **query.model_dump(),
             scheduling=context.has_permission(SchedulingPermission.READ),
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),
         )

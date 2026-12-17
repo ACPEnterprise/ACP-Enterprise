@@ -2750,6 +2750,7 @@ def test_service_projection_is_scoped_to_job_fields_and_optional_scheduling(tmp_
     root = _source(tmp_path / "source")
     path = root / "raw/jobs/page-0001.json"
     jobs = json.loads(path.read_bytes())
+    jobs["jobs"][0]["address"]["id"] = "ExactSite"
     jobs["jobs"][0].update(
         job_number="J-17", invoice_number="private-number", total_amount=12345,
         description="Replace valve", notes=[{"content":"Shut off water", "extra":"private"},
@@ -2774,6 +2775,11 @@ def test_service_projection_is_scoped_to_job_fields_and_optional_scheduling(tmp_
             term=term, page=page,
         )
 
+    criteria = {"expected_company_id": "company", "expected_branch_id": "branch", "term": "", "page": 1}
+    (exact,) = search_historical_jobs(root, location_id="ExactSite", **criteria)["items"]
+    assert exact["id"] == "job-1" and exact["source_location_id"] == "ExactSite"
+    for different in ({"location_id": "exactsite"}, {"location_id": "Exact"}, {"missing_location_id": True}):
+        assert "job-1" not in {row["id"] for row in search_historical_jobs(root, **different, **criteria)["items"]}
     for address in ("123 Main Clearwater", "Suite 100", "Main 33755"):
         match = search_historical_jobs(
             root, expected_company_id="company", expected_branch_id="branch", term="valve",
@@ -2791,7 +2797,7 @@ def test_service_projection_is_scoped_to_job_fields_and_optional_scheduling(tmp_
         assert hits["items"][0]["customer_id"] == "customer-1"
         assert "Shut off water" not in json.dumps(hits)
         assert set(hits["items"][0]) == {
-            "id", "job_number", "customer_id", "display_name", "service_address", "completed_date",
+            "id", "job_number", "customer_id", "display_name", "service_address", "source_location_id", "completed_date",
         }
         assert not lookup(term, page=2)["items"]
     assert not lookup("private")["items"]

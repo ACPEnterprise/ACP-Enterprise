@@ -1,3 +1,4 @@
+import { JobLocationIdentity } from "./HistoricalSiteFilter";
 import { EstimateOptions } from "./EstimateOptions";
 import { type EstimateOption, validEstimateOptions } from "./validateEstimateOptions";
 import { SearchWarning } from "./SearchWarning";
@@ -28,7 +29,7 @@ const sources = {
   archiveNotes: "Imported customer notes",
 };
 type Source = keyof typeof sources;
-export type ServiceSearchState = { source: Source; term: string; customer: string; location: string; page: number };
+export type ServiceSearchState = { source: Source; term: string; customer: string; location: string; siteId?: string; missingSite?: boolean; page: number };
 type Props = {
   state: ServiceSearchState | null;
   change: (state: ServiceSearchState | null) => void;
@@ -134,8 +135,9 @@ function ImportedEstimate({ row, state, pin, branch, scope }: {
   </section>;
 }
 
-function criteria({ term, page, customer, location, source }: ServiceSearchState) {
-  return { term, page, ...(source === "earlierEstimates" && { earlier_only: true }), ...(customer && { customer_query: customer }), ...(location && { location_query: location }) };
+function criteria({ term, page, customer, location, source, siteId, missingSite }: ServiceSearchState) {
+  return { term, page, ...(siteId && { location_id: siteId }), ...(missingSite && { missing_location_id: true }),
+    ...(source === "earlierEstimates" && { earlier_only: true }), ...(customer && { customer_query: customer }), ...(location && { location_query: location }) };
 }
 
 async function search(state: ServiceSearchState, branch: string | undefined, signal: AbortSignal, scheduling: boolean) {
@@ -165,6 +167,9 @@ async function search(state: ServiceSearchState, branch: string | undefined, sig
   const checked = searchRows(results.items, row => !(
       !validId(row.id) || !validId(row.customer_id) || !nonempty(row.display_name)
       || (source === "jobs" && (!nativeId(row.site) || !nonempty(row.job_number) || typeof row.address !== "string"))
+      || (state.siteId && row.source_location_id !== state.siteId)
+      || (state.missingSite && row.source_location_id !== null)
+      || (source === "imported" && row.source_location_id != null && !nonempty(row.source_location_id))
       || (state.location && (source === "notes" && row.kind !== "location"
         || !nonempty(source === "imported" || estimateSearch ? row.service_address : row.address)))
       || (estimateSearch && (row.options !== undefined
@@ -196,6 +201,8 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
   const payments = useHasPermission("COMPANY_PAYMENT_READ");
   const history = estimates && invoices && payments;
   const [draft, setDraft] = useState(state?.term ?? "");
+  const [siteInput, setSiteInput] = useState(state?.siteId ?? "");
+  const [missingInput, setMissingInput] = useState(state?.missingSite ?? false);
   const [locationInput, setLocationInput] = useState(state?.location ?? "");
   const [customerInput, setCustomerInput] = useState(state?.customer ?? "");
   const [selected, setSelected] = useState("");
@@ -206,9 +213,12 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
   const location = source === "archiveNotes" ? "" : locationInput.trim();
   const customer = customerInput.trim();
   const term = draft.trim();
-  const searchable = allowed && Boolean(customer || term || location)
+  const importedSite = source === "imported" || estimateSearch;
+  const missingSite = importedSite && missingInput;
+  const siteId = importedSite && !missingSite ? siteInput.trim() : "";
+  const searchable = allowed && Boolean(customer || term || location || siteId || missingSite)
     && [customer, term, location].every(value => !value || !!value.replaceAll(",", "").trim());
-  const submitted = Boolean(state?.term || state?.customer || state?.location);
+  const submitted = Boolean(state?.term || state?.customer || state?.location || state?.siteId || state?.missingSite);
   const results = useQuery({
     queryKey: source === "appointments"
       ? [...appointmentKeys.lists(), "customer-service-search", scope, state]
@@ -223,6 +233,8 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
     setSelected("");
     setDraft(next?.term ?? "");
     setCustomerInput(next?.customer ?? "");
+    setSiteInput(next?.siteId ?? "");
+    setMissingInput(next?.missingSite ?? false);
     setLocationInput(next?.location ?? "");
     change(next);
   };
@@ -237,13 +249,16 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
       <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
         event.preventDefault();
         if (searchable) {
-          if (state.page === 1 && state.term === term && state.customer === customer && state.location === location) void results.refetch();
-          reset({ source, term, customer, location, page: 1 });
+          if (state.page === 1 && state.term === term && state.customer === customer && state.location === location
+            && (state.siteId ?? "") === siteId && Boolean(state.missingSite) === missingSite) void results.refetch();
+          reset({ source, term, customer, location, siteId, missingSite, page: 1 });
         }
       }}>
         <select aria-label="Search records" value={source} className="rounded border border-stroke bg-surface p-2"
           onChange={event => {
             setSelected("");
+            setSiteInput("");
+            setMissingInput(false);
             change({ source: event.target.value as Source, term: "", customer: "", location: "", page: 1 });
           }}>
           {Object.entries(sources).map(([value, label]) => readable[value as Source]
@@ -254,6 +269,11 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
         {source !== "archiveNotes" && <Input type="search" aria-label="Service record location" value={locationInput}
           maxLength={300} placeholder={estimateSearch ? "Original estimate address" : source === "imported" ? "Original job address" : "Service address, nickname or location ID"}
           onChange={event => setLocationInput(event.target.value)} />}
+        {importedSite && <>
+          <Input type="search" aria-label="Exact HCP location ID" placeholder="Exact HCP location ID"
+            value={siteInput} maxLength={300} disabled={missingInput} onChange={event => setSiteInput(event.target.value)} />
+          <label><input type="checkbox" checked={missingInput} onChange={event => setMissingInput(event.target.checked)} /> No HCP location ID</label>
+        </>}
         <Input type="search" aria-label={estimateSearch ? "Estimate search" : source === "appointments" ? "Appointment search" : "Job or note text"} value={draft} maxLength={200}
           placeholder={estimateSearch ? "Estimate number, option, note, date or ID" : source === "appointments" ? "Appointment number, customer or address" : source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, appointment ID, address, date, note, tag or technician" : "Job, address, date, note or tag"}
           onChange={event => setDraft(event.target.value)} />
@@ -265,7 +285,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
       {source === "notes" && location && <p className="text-xs text-content-muted">An address limits results to property notes.</p>}
       {source === "archiveNotes" && <p className="text-xs text-content-muted">Imported customer notes apply to the whole customer. Search imported jobs for notes at a specific address.</p>}
       {!allowed ? <p>Select a branch to search these records.</p> : submitted && <>
-        <p className="break-words text-sm">{sources[source]}{state.customer && ` for “${state.customer}”`}{state.location && ` at “${state.location}”`}{state.term && ` matching “${state.term}”`} · Page {state.page}</p>
+        <p className="break-words text-sm">{sources[source]}{state.customer && ` for “${state.customer}”`}{state.location && ` at “${state.location}”`}{state.siteId && ` · HCP location ${state.siteId}`}{state.missingSite && " · No HCP location ID"}{state.term && ` matching “${state.term}”`} · Page {state.page}</p>
         {results.isFetching ? <Spinner label="Finding service records" />
           : results.isError || !results.data ? <Alert variant="warning" title="Service search unavailable"
             action={<Button onClick={() => void results.refetch()}>Retry service search</Button>}>Other searches remain available.</Alert>
@@ -297,6 +317,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                     </Button>
                     <NativeCustomerLink match={row} rosterKey={rosterKey} />
                   </div>
+                  {row.source_location_id !== undefined && <JobLocationIdentity id={row.source_location_id} />}
                   {row.earlier_cutoff && <p className="text-sm text-status-warning">
                     Earlier estimate version · Source cutoff {row.earlier_cutoff}
                   </p>}
@@ -314,6 +335,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                     </Button>
                     <NativeCustomerLink match={row} rosterKey={rosterKey} />
                   </div>
+                  {row.source_location_id !== undefined && <JobLocationIdentity id={row.source_location_id} />}
                   {row.earlier_cutoff && <p className="text-sm text-status-warning">{row.earlier_visit_id ? "Matched earlier appointment " + row.earlier_visit_id : "Matched earlier job version"} · {row.earlier_cutoff}</p>}
                   <p className="text-sm text-content-muted">{[
                     typeof row.service_address === "string" && row.service_address,

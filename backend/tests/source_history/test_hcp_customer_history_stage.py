@@ -726,6 +726,16 @@ async def test_history_http_journey_with_scoped_permissions(
             assert by_id.json()["items"] == detail.json()["items"]
             disputed = await client.post(estimates, json={"term": "Previous private scope"})
             assert disputed.json()["items"] == []
+
+            async def check_site_lookup(endpoint):
+                invalid = {"location_id": "site", "missing_location_id": True}
+                assert (await client.post(endpoint, json=invalid)).status_code == 422
+                assert (await client.post(endpoint, json={"location_id": "absent"})).json()["items"] == []
+                missing = await client.post(endpoint, json={"missing_location_id": True})
+                rows = missing.json()["items"]
+                assert rows and all(row["source_location_id"] is None for row in rows)
+
+            await check_site_lookup(estimates)
             grants.remove(EstimatePermission.READ)
             assert (await client.post(estimates, json=pick)).status_code == 403
             grants.add(JobPermission.READ)
@@ -734,6 +744,7 @@ async def test_history_http_journey_with_scoped_permissions(
             filtered = await client.post(lookup, json=by_phone)
             assert {row["id"] for row in filtered.json()["items"]} == {"one", "three"}
             assert not (await client.post(lookup, json={**by_phone, "term": "two"})).json()["items"]
+            await check_site_lookup(lookup)
             result = await client.post(lookup, json={"term": "one", **by_phone})
             assert result.headers["cache-control"] == "private, no-store"
             assert next(row for row in result.json()["items"] if row["id"] == "one")["native_customer_id"] == str(native)
@@ -1217,6 +1228,10 @@ def test_estimate_search_separates_versions_and_locations(tmp_path, monkeypatch)
             expected_branch_id="branch", **kwargs,
         )["items"]
 
+    assert find("", location_id="old")[0]["estimate_number"] == "301"
+    assert not find("repair", location_id="site")
+    assert not find("", location_id="old", location_query="Oak")
+    assert not find("", missing_location_id=True)
     assert not find("repair replacement")
     assert not find("cafe", location_query="12 Oak")
     assert not find("valve", location_query="Bay")
