@@ -1,10 +1,16 @@
 # QBO Evidence → Beacon / Luminary / LIA Intelligence Handoff
 
-Status: `ADMISSION_BLOCKED_PENDING_ACCOUNTANT_AND_POPULATION_RECONCILIATION`
+Status: `INTELLIGENCE_OPERATIONAL_GOVERNED_EXCEPTIONS_ACCOUNTING_ADMISSION_PENDING`
 
 Scope: read-only Intelligence interpretation of protected QBO evidence. No
 acquisition, provider write, accounting post, payment, banking activation,
 native financial mutation, deployment, or OM2B assignment was performed.
+
+Beacon, Luminary, and LIA are not blocked by pending accountant decisions.
+They operate on the measured source exception with governed limitations. The
+separate Accounting admission lane remains pending because the fresh
+population is not yet reconciled to the historical contract and the 77
+payments remain unresolved.
 
 ## Custody and source identity
 
@@ -47,7 +53,8 @@ Fresh control discrepancy:
 
 The admission packager correctly failed closed because its legacy contract
 requires 20,748 records and the historical A/R controls. No replacement
-admission package was fabricated.
+admission package was fabricated. This fail-closed Accounting result does not
+disable read-only Intelligence detection, analysis, or assistance.
 
 ## Intelligence disposition
 
@@ -69,7 +76,7 @@ cutoff, evidence digests, uncertainty, and blocked admission state. It must not
 claim that QBO is reconciled or that the 77 payments are errors until provider
 IDs and accountant disposition establish that fact.
 
-## Required human decisions
+## Accounting-lane decisions still required
 
 1. Accountant reconciles the 46-record historical difference using provider IDs
    and custody records.
@@ -79,6 +86,10 @@ IDs and accountant disposition establish that fact.
    A/R bridge.
 4. Authorized release/Operations owner approves updating the admission
    contract and regenerating a candidate-bound admission package.
+
+These decisions govern Accounting admission and economic completeness only;
+they are not prerequisites for Beacon detection, Luminary limitation-aware
+analysis, or LIA evidence-preserving composition.
 
 ## Isolated diagnostic note
 
@@ -100,8 +111,9 @@ QBO_EVIDENCE_CUSTODY_VERIFIED = YES (delegated protected custody)
 FRESH_POPULATION_RECONCILED = NO
 ACCOUNTANT_EXCEPTION_REVIEW_COMPLETE = NO
 QBO_ADMISSION_PACKAGE_READY = NO
-BEACON_INTERPRETATION_SAFE = YES (exception/incomplete only)
-LUMINARY_INTERPRETATION_SAFE = YES (partial/unavailable only)
+INTELLIGENCE_OPERATIONAL = YES (Beacon + Luminary + LIA)
+BEACON_INTERPRETATION_SAFE = YES (measured exception only)
+LUMINARY_INTERPRETATION_SAFE = YES (partial/unavailable where dependent)
 LIA_COMPOSITION_SAFE = YES (evidence and limitation preserving)
 ACCOUNTING_MUTATION_OCCURRED = NO
 QBO_WRITE_OCCURRED = NO

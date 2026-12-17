@@ -1,0 +1,94 @@
+# Intelligence Successor — Laptop Master Admission
+
+Status: `READY_FOR_MASTER_REVIEWER_ADMISSION`
+
+This is the exact read-only successor handoff for Laptop Master. It completes
+the Intelligence lane without waiting for historical accountant decisions and
+without deploying, mutating QBO, posting Accounting, moving money, or
+restarting Master's heavyweight runtime.
+
+## Candidate identity
+
+| Field | Value |
+|---|---|
+| Worktree | `/Users/michaelfouse/Development/ACP-Enterprise-QBO-Intelligence-Reconciliation-20261216` |
+| Branch | `work/qbo-intelligence-reconciliation-workspace-20261216` |
+| Candidate implementation baseline | `f169d2f1103bb0a9f0398bb94fb77b203a4c88a6` |
+| Checkpoint recovered | `8352db84997f6d0ed732e8b32c0e5402259bd411` |
+| Commits after checkpoint at baseline | `19` |
+| Laptop Master ref | `3d415c07f4438bbb0cdd93bbf7c6a78f3798457c` |
+| Protected customer-management ref | `48f3911f20f8945f0fc183844363999e6d6c9d00` |
+| Reviewer ref | `28a1abe7c5b715812d19d71538155fe6e7d237bf` |
+
+The final successor commit is the commit that records this handoff and the
+browser-harness compatibility correction on the candidate branch. Master must
+verify the final branch tip and its tree against this document before
+admission; no implicit merge or deployment is authorized.
+
+## Delivered implementation
+
+- Beacon detects the latest digest-bound QBO population/payment exception and
+  reports the measured 77 payments / `$108,114.91` against the historical
+  73 / `$85,414.91` control without inferring loss, recovered revenue, or cash
+  impact.
+- Luminary preserves partial/unavailable economic conclusions where the
+  unresolved A/R bridge or payment population is required, while continuing
+  evidence-based analysis elsewhere.
+- LIA composes Beacon/Luminary evidence, cutoff, custody digests, uncertainty,
+  and the safe accountant review destination; unavailable destinations expose
+  no usable path and available destinations carry server permission metadata.
+- The QBO workspace and HCP/QBO financial-reconciliation route remain
+  read-only, provider-identity-bound, digest-bound, and exception-preserving.
+- Historical population differences and unresolved accountant classifications
+  remain governed exceptions. They do not classify the Intelligence
+  department as blocked.
+
+## Qualification evidence
+
+- Backend Intelligence/QBO focused run: `471 passed`; seven errors were
+  database setup failures caused by the host-only shell being unable to resolve
+  Docker hostname `postgres`, not failed assertions.
+- Configured frontend Intelligence/route suite: `13 files, 112 tests passed`.
+- Synthetic receipt contract: `3/3 passed` (exact SHA, navigation permission
+  metadata, and fail-closed rejection cases).
+- Disposable assembled application acceptance: `PASS` for authentication,
+  tenant isolation, protected-principal lifecycle, least privilege, restore,
+  and application integration.
+- The live browser runner was corrected for an explicitly unrequired access
+  agreement. Its current disposable rerun was not promoted because the
+  disposable backend was OOM-killed during navigation; the exact disposable
+  project, volumes, credentials, and artifacts were removed. No All County
+  browser acceptance is claimed.
+
+## Master admission procedure
+
+1. Verify the branch tip, clean tree, checkpoint ancestry, and the exact
+   implementation diff from the candidate baseline. Confirm no protected or
+   Master container is owned by this worktree.
+2. Run the repository-pinned Intelligence/frontend qualification in Master's
+   approved disposable environment. Treat unavailable `postgres` host setup
+   as an environment limitation; do not weaken tests or modify protected
+   runtime resources to bypass it.
+3. Admit the protected QBO handoff read-only, including fresh manifest
+   `0f3c62dab4c70e0439ac263aab66000e4b6ceb1781c32cb98cc2707ab10ae18c`,
+   bounded manifest
+   `739b33d14795f0097cc88d4f5a510b37bdc8b36138a4ce936bf8fb38869d4d2b`,
+   state manifest
+   `0d8cae4e87d64d1397cf73b1aad9906e8f65262010caae4eba602c378ce4b888`,
+   and the recorded reconciliation/exception-register digests.
+4. Bind HCP provider company
+   `f8b460b4-e08c-4437-abc0-f8fd17ad8966` explicitly; never substitute the
+   ACP Company UUID. Verify the cross-source route returns disclosed
+   exceptions and mutation authority `none`.
+5. Reviewer records protected-runtime admission separately. Accountant
+   decisions remain an Accounting admission gate only; they are not required
+   to enable Beacon, Luminary, or LIA.
+
+## Reviewer stop conditions
+
+Reject admission if a manifest digest is changed, the evidence root is
+mounted writable, a provider identity is inferred, a historical exception is
+discarded, a destination lacks permission metadata, an unavailable
+destination exposes a path, or any code path gains payment/A/R/Accounting/QBO
+write authority. Do not promote the current synthetic evidence as All County
+acceptance.

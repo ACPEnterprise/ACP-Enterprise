@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.qbo.intelligence-reconciliation.v1",
-  "status": "ADMISSION_BLOCKED_PENDING_ACCOUNTANT_AND_POPULATION_RECONCILIATION",
+  "status": "INTELLIGENCE_OPERATIONAL_GOVERNED_EXCEPTIONS_ACCOUNTING_ADMISSION_PENDING",
   "company": "All County Plumbing and Leak",
   "realm": "9130357972400696",
   "cutoff": "2026-11-19",

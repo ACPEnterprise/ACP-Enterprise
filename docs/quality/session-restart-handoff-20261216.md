@@ -1,6 +1,6 @@
 # Session Restart Handoff — QBO Intelligence Reconciliation
 
-Status: CONTINUED — QBO CROSSWALK AND HCP SOURCE QUALIFICATION IMPLEMENTED; RUNTIME EVIDENCE STILL REQUIRED
+Status: CONTINUED — INTELLIGENCE OPERATIONAL; QBO ACCOUNTING ADMISSION REMAINS A GOVERNED EXCEPTION
 
 ## Working state
 
@@ -17,7 +17,13 @@ Published the read-only QBO reconciliation workspace and Beacon evidence-gap
 integration in the QBO successor lineage. It is digest-bound, preserves the current 77 versus
 historical 73 unlinked-payment discrepancy, exposes recommended resolutions and
 human-judgment requirements, and cannot mutate payments, A/R, Accounting, or
-QuickBooks.
+QuickBooks. The latest protected acquisition is 20,864 records with 77
+unlinked payments totaling $108,114.91; its historical bounded control is
+20,748 records with 73 unlinked payments totaling $85,414.91. The unresolved
+population and accountant decisions are preserved as governed exceptions.
+
+Beacon detection, Luminary limitation-aware analysis, and LIA evidence-bound
+assistance are operational and are not blocked by those accounting decisions.
 
 Qualification completed for the backend and intelligence surfaces: the exact
 pinned Python 3.12 dependencies installed successfully, all migrations applied
@@ -76,20 +82,37 @@ identity, the QBO `$100,801.91` A/R bridge difference, and the 73 unlinked QBO
 payments totaling `$85,414.91`. It explicitly refuses to compare aggregate HCP
 and QBO rows without a shared cutoff and does not admit Accounting facts.
 The complete pinned Beacon/Luminary/LIA qualification passes within the full
-backend result above. The rendered synthetic receipt used the approved Demo
-agreement source and was verified against the exact serving SHA; its
-disposable database, Redis, frontend, and backend were removed after the run.
-No shared Docker project or application database was used.
+backend result above. The earlier rendered synthetic receipt used the approved
+Demo agreement source and was verified against its exact serving SHA; it is
+historical evidence, not a receipt for the current candidate. The current
+candidate's receipt contract, route tests, and assembled application
+acceptance pass; a fresh browser receipt was not promoted after the
+disposable backend was OOM-killed during navigation. Its disposable database,
+Redis, frontend, backend, credentials, and project were removed. No shared
+Docker project or application database was used.
 
-Exact runtime dependency:
+Exact Accounting-lane dependency:
 
 1. Operations/Reviewer must admit `reconciliation-register.json` and the
    per-payment crosswalk into the authorized QBO evidence root.
 2. Its `source_manifest_sha256` must match the selected bounded manifest.
 3. An accountant must classify the 77 items and certify the same-cutoff A/R
    bridge.
-4. Run the authenticated accountant workflow; the repository-pinned
-   backend/frontend qualification is complete locally.
+4. Run the authenticated accountant workflow after Reviewer admits the
+   protected evidence. This does not gate Intelligence operation.
+
+## Master and Reviewer admission coordination
+
+Laptop Master should consume the exact successor identified in
+`docs/quality/intelligence-successor-laptop-master-20261216.md` only after
+verifying its candidate parent, branch tip, and clean read-only scope.
+Reviewer should admit the protected runtime separately: mount the latest QBO
+handoff read-only, bind the fresh and bounded manifest digests, bind the HCP
+provider namespace explicitly, and verify the financial-reconciliation route
+returns disclosed exceptions with mutation authority `none`. Do not restart or
+replace Master's heavyweight runtime from this worktree. Protected admission
+is an external coordination gate; it is not a reason to mark Intelligence
+blocked.
 
 ## Protected runtime state observed on 2026-12-16
 

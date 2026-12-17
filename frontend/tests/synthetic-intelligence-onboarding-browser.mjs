@@ -108,6 +108,10 @@ async function acceptRequiredAgreementIfShown() {
     const path = await evaluate("location.pathname");
     if (path !== "/access-agreement") return path;
     const text = await bodyText();
+    // The isolated application-acceptance tenant may have no Demo agreement
+    // configured. That is a valid synthetic qualification state; only an
+    // explicitly required agreement must be accepted before continuing.
+    if (text.includes("Agreement not required")) return "no-agreement-required";
     if (!text.includes("Required before Demo access")) throw new Error(`agreement view is still loading at ${path}: ${text.slice(0, 400)}`);
     return path;
   }, 20_000);

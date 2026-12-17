@@ -1,0 +1,46 @@
+{
+  "schema": "twelvehats.intelligence.successor.laptop-master.v1",
+  "status": "READY_FOR_MASTER_REVIEWER_ADMISSION",
+  "branch": "work/qbo-intelligence-reconciliation-workspace-20261216",
+  "candidate_implementation_baseline": "f169d2f1103bb0a9f0398bb94fb77b203a4c88a6",
+  "checkpoint": "8352db84997f6d0ed732e8b32c0e5402259bd411",
+  "commits_after_checkpoint_at_baseline": 19,
+  "master_ref": "3d415c07f4438bbb0cdd93bbf7c6a78f3798457c",
+  "protected_customer_management_ref": "48f3911f20f8945f0fc183844363999e6d6c9d00",
+  "reviewer_ref": "28a1abe7c5b715812d19d71538155fe6e7d237bf",
+  "intelligence": {
+    "beacon": "MEASURED_QBO_EXCEPTION_NO_LOSS_INFERENCE",
+    "luminary": "LIMITATION_AWARE_PARTIAL_OR_AVAILABLE_ANALYSIS",
+    "lia": "EVIDENCE_BOUND_ASSISTANCE_WITH_PERMISSION_SAFE_NAVIGATION"
+  },
+  "latest_qbo_exception": {
+    "fresh_records": 20864,
+    "historical_bounded_records": 20748,
+    "unlinked_payment_count": 77,
+    "unlinked_payment_total_usd": "108114.91",
+    "historical_unlinked_payment_count": 73,
+    "historical_unlinked_payment_total_usd": "85414.91",
+    "fresh_manifest_sha256": "0f3c62dab4c70e0439ac263aab66000e4b6ceb1781c32cb98cc2707ab10ae18c",
+    "bounded_manifest_sha256": "739b33d14795f0097cc88d4f5a510b37bdc8b36138a4ce936bf8fb38869d4d2b",
+    "state_manifest_sha256": "0d8cae4e87d64d1397cf73b1aad9906e8f65262010caae4eba602c378ce4b888"
+  },
+  "qualification": {
+    "backend_intelligence_passed": 471,
+    "backend_host_setup_errors": 7,
+    "frontend_files_passed": 13,
+    "frontend_tests_passed": 112,
+    "synthetic_receipt_contract_passed": 3,
+    "assembled_application_acceptance": "PASS",
+    "all_county_browser_acceptance": "NOT_CLAIMED",
+    "financial_mutations": false,
+    "production_deployment": false
+  },
+  "admission": {
+    "master_action": "VERIFY_FINAL_BRANCH_TIP_AND_ADMIT_READ_ONLY_SUCCESSOR",
+    "reviewer_action": "ADMIT_PROTECTED_RUNTIME_SEPARATELY_AFTER_DIGEST_AND_MUTATION_CHECKS",
+    "accountant_decisions_required_for_intelligence": false,
+    "accountant_decisions_required_for_accounting_admission": true,
+    "hcp_provider_company_id": "f8b460b4-e08c-4437-abc0-f8fd17ad8966",
+    "mutation_authority": "none"
+  }
+}
