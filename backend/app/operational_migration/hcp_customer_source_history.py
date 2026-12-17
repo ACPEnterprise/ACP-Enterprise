@@ -2439,6 +2439,40 @@ def _attachment_label(value: object) -> str | None:
     return None
 
 
+def _attachment_filename(value: object) -> str | None:
+    label = _attachment_label(value)
+    if not label:
+        return None
+    name = label.replace(chr(92), "/").split("/")[-1].strip()
+    return name if name not in ("", ".", "..") else None
+
+
+def _attachment_version(value: object) -> datetime | str | None:
+    label = _attachment_label(value)
+    if not label:
+        return None
+    try:
+        instant = datetime.fromisoformat(label)
+    except ValueError:
+        return label
+    # Compare explicit offsets as instants. Never guess a missing time zone.
+    return instant if instant.tzinfo is not None else label
+
+
+def _attachment_declaration_conflict(rows: list[Mapping[str, Any]]) -> str | None:
+    versions = {
+        _attachment_version(row["source_updated_at"])
+        for row in rows if row.get("source_updated_at") is not None
+    }
+    if None in versions or len(versions) > 1:
+        return "attachment_version_mismatch"
+    names = {name for row in rows if (name := _attachment_filename(row.get("file_name")))}
+    types = {kind.strip().lower() for row in rows if (kind := _attachment_label(row.get("file_type")))}
+    if len(names) > 1 or len(types) > 1:
+        return "attachment_metadata_mismatch"
+    return None
+
+
 def _valid_attachment_artifact(value: object) -> bool:
     name = _attachment_label(value)
     return bool(name and name not in (".", "..") and "/" not in name and chr(92) not in name)
@@ -2495,6 +2529,13 @@ def _validated_attachment_index(
             attachment_root is not None
             and path.parent.resolve() == attachment_root.resolve()
         )
+        if not is_custody_manifest:
+            for key in ("branch_id", "provider_company_id", "application_sha"):
+                if key in value and (
+                    not isinstance(value[key], str) or not value[key].strip()
+                    or value[key] != source_manifest.get(key)
+                ):
+                    raise HcpCustomerSourceHistoryError(f"attachment_{key}_mismatch")
         if is_custody_manifest:
             from app.core.config import settings
 
@@ -2561,6 +2602,12 @@ def _validated_attachment_index(
                     hold_unidentified(item)
                 continue
             source_id = str(item["source_id"])
+            # A scoped manifest cannot override a conflicting scope on a row.
+            if any(
+                item.get(key) is not None and item[key] != source_manifest.get(key)
+                for key in ("branch_id", "provider_company_id", "application_sha")
+            ):
+                disputed[source_id] = "attachment_scope_mismatch"
             row_company_id = item.get("company_id")
             if (
                 expected_company_id is not None
@@ -2622,6 +2669,9 @@ def _validated_attachment_index(
     ) else None
     for source_id, rows in declarations.items():
         item = dict(rows[0])
+        declaration_conflict = _attachment_declaration_conflict(rows)
+        if declaration_conflict:
+            disputed.setdefault(source_id, declaration_conflict)
         relationship_fields = ("job_id", "customer_id", "content_sha256", "size_bytes")
         for other in rows[1:]:
             for field in relationship_fields:
@@ -2711,7 +2761,8 @@ def _validated_attachment_index(
                     "attachment_customer_mismatch", "duplicate_attachment_identity",
                     "attachment_company_mismatch", "conflicting_attachment_declaration",
                     "attachment_digest_invalid", "attachment_custody_unavailable",
-                    "attachment_custody_metadata_invalid",
+                    "attachment_custody_metadata_invalid", "attachment_scope_mismatch",
+                    "attachment_version_mismatch", "attachment_metadata_mismatch",
                 ):
                     code = str(reason).upper()
             review[hashlib.sha256(source_id.encode("utf-8", "surrogatepass")).hexdigest()] = code
@@ -2719,7 +2770,7 @@ def _validated_attachment_index(
             continue
         row = {
             "source_id": source_id,
-            "file_name": _attachment_label(item.get("file_name")),
+            "file_name": _attachment_filename(item.get("file_name")),
             "file_type": _attachment_label(item.get("file_type")),
             "size_bytes": item.get("size_bytes") if type(item.get("size_bytes")) is int else None,
             "content_sha256": item.get("content_sha256") if _valid_attachment_digest(item.get("content_sha256")) else None,
@@ -4287,9 +4338,7 @@ def search_historical_files(
         for row in rows:
             if not unavailable_only and (row["conflict_reason"] or not row.get("verification_key")):
                 continue
-            name = (row["file_name"] or "").replace(chr(92), "/").split("/")[-1].strip()
-            if name in ("", ".", ".."):
-                name = row["source_id"]
+            name = row["file_name"] or row["source_id"]
             kind = _attachment_category(name, row["file_type"])
             if category and kind != category:
                 continue

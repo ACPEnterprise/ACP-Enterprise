@@ -3593,6 +3593,7 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
             response = await client.get("/api/v1/migration/source-history/" + endpoint + "defer_files=true")
             assert response.status_code == 200
             file, missing = response.json()["jobs"][0]["attachments"]
+            assert missing["file_name"] == "permit.pdf" and "private/" not in response.text
             assert missing["status"] == "UNRESOLVED" and "verification_key" not in missing
             assert file["status"] == "VERIFICATION_PENDING"
             assert not file["body_available"] and file["view_url"] is None
@@ -4064,3 +4065,88 @@ def test_current_visit_positions_preserve_counts_and_hide_bad_assignments(tmp_pa
     assert "private-id" not in json.dumps([packet, job, view])
     assert packet["counts"]["MISSING_APPOINTMENT_IDENTITY"] == 2
     assert packet["counts"]["INVALID_APPOINTMENT_FIELDS"] == 1
+
+
+def test_document_declaration_scope_and_version_isolation(tmp_path, monkeypatch):
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+        search_historical_files,
+    )
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from hcp_crm_exceptions import attachment_conflicts
+
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    package = root / "acquisition-package-manifest.json"
+    scope = {"company_id": "company", "branch_id": "branch", "provider_company_id": "provider",
+             "application_sha": "a" * 40}
+    package.write_text(json.dumps({**json.loads(package.read_bytes()), **scope}))
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    body = b"test plan"
+    (custody / "body.bin").write_bytes(body)
+    base = {
+        "source_id": "good", "job_id": "job-1", "customer_id": "customer-1",
+        "content_sha256": hashlib.sha256(body).hexdigest(), "artifact": "body.bin",
+        "status": "RECOVERED", "size_bytes": len(body), "file_name": "plan.pdf",
+        "file_type": "application/pdf", "source_updated_at": "2026-05-01T14:00:00Z",
+    }
+    changes = [
+        {"branch_id": "private-branch"}, {"provider_company_id": "private-provider"},
+        {"application_sha": "b" * 40}, {"source_updated_at": "2026-05-02T14:00:00Z"},
+        {"source_updated_at": ["private-version"]}, {"file_name": "private-name.pdf"},
+        {"file_type": "image/png"},
+    ]
+    rows = [base] + [{**base, "source_id": f"private-{i}"} for i in range(len(changes))]
+    source_rows = [{**rows[0], "file_name": "private-folder\\plan.pdf", "file_type": "Application/PDF",
+                    "source_updated_at": "2026-05-01T10:00:00-04:00"}, *rows[1:]]
+    custody_rows = [base] + [{**row, **change} for row, change in zip(rows[1:], changes, strict=True)]
+    for folder, items in ((root, source_rows), (custody, custody_rows)):
+        manifest = _sealed_custody_manifest(items)
+        manifest.update(scope)
+        del manifest["digest"]
+        manifest["digest"] = hashlib.sha256(
+            json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+        ).hexdigest()
+        path = folder / "attachment-custody-manifest.json"
+        path.write_text(json.dumps(manifest))
+    auth = {"expected_company_id": "company", "expected_branch_id": "branch"}
+    view = project_service_history(root, source_customer_id="customer-1", scheduling=False,
+                                   attachment_root=custody, defer_files=True, **auth)
+    files = view["jobs"][0]["attachments"]
+    assert len(files) == len(rows) and "private" not in json.dumps(files)
+    assert sum(item["source_id"] is None for item in files) == len(changes)
+    results = search_historical_files(root, custody, filename=".pdf", **auth)
+    (match,) = results["items"]
+    assert match["id"] == "good" and match["filename"] == "plan.pdf"
+    assert not search_historical_files(root, custody, filename="", unavailable_only=True, **auth)["items"]
+    assert verified_source_attachment(root, custody, attachment_id="good",
+                                      verification_key=match["verification_key"], **auth)[1].read_bytes() == body
+    for row in rows[1:]:
+        assert verified_source_attachment(root, custody, attachment_id=row["source_id"], **auth) is None
+    packet = attachment_conflicts(root, "company", custody, hashlib.sha256(path.read_bytes()).hexdigest())
+    assert "private" not in json.dumps(packet)
+    assert packet["counts"] == {
+        "ATTACHMENT_SCOPE_MISMATCH": 3, "ATTACHMENT_VERSION_MISMATCH": 2,
+        "ATTACHMENT_METADATA_MISMATCH": 2,
+    }
+
+    # A different branch's manifest cannot supply labels or authority, even
+    # when the selected custody row and bytes still match the previous listing.
+    source_path = root / "attachment-custody-manifest.json"
+    foreign = json.loads(source_path.read_bytes())
+    foreign["branch_id"] = "other"
+    del foreign["digest"]
+    foreign["digest"] = hashlib.sha256(
+        json.dumps(foreign, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    source_path.write_text(json.dumps(foreign))
+    with pytest.raises(HcpCustomerSourceHistoryError, match="attachment_branch_id_mismatch"):
+        verified_source_attachment(root, custody, attachment_id="good", **auth)
+    with pytest.raises(HcpCustomerSourceHistoryError, match="attachment_branch_id_mismatch"):
+        search_historical_files(root, custody, filename=".pdf", **auth)
+    view = project_service_history(root, source_customer_id="customer-1", scheduling=False,
+                                   attachment_root=custody, defer_files=True, **auth)
+    assert view["attachment_index_unavailable"] and view["jobs"][0]["source_id"] == "job-1"
+    assert not view["jobs"][0]["attachments"]
