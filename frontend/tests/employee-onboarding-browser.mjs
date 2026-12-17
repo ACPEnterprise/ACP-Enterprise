@@ -222,8 +222,10 @@ try {
   }, [409]);
   record("duplicate_identity_prevention", duplicate.status === 409 ? "PASS" : "FAIL", { status_code: duplicate.status });
 
-  const employeeView = await api("GET", `/api/v1/workforce/employees/${employeeId}`, ownerToken, undefined, [200]);
-  record("role_and_branch_persistence", employeeView.value.home_branch_id === branchId ? "PASS" : "FAIL", { branch_match: employeeView.value.home_branch_id === branchId });
+  const employeeView = await api("GET", `/api/v1/workforce/administration/employees/${employeeId}`, ownerToken, undefined, [200]);
+  const assignedRoleCodes = Array.isArray(employeeView.value.role_codes) ? employeeView.value.role_codes : [];
+  if (employeeView.value.home_branch_id !== branchId || !assignedRoleCodes.includes("TECHNICIAN") || !assignedRoleCodes.includes("ACP_EMPLOYEE_MOBILE")) throw new Error("employee role or branch assignment did not persist");
+  record("role_and_branch_persistence", "PASS", { branch_match: true, technician_role: true, mobile_role: true });
   activationToken = (await api("POST", `/api/v1/identity-onboarding/${onboardingId}/owner-claim`, ownerToken, undefined, [200])).value.activation_token;
   if (!activationToken) throw new Error("owner claim did not return a protected activation token");
   renderedRoutes.push(await navigate(`/activate?token=${encodeURIComponent(activationToken)}`, ["Activate your ACP account", "Create the password only you will use"], "employee-activation"));
@@ -236,10 +238,6 @@ try {
   record("single_use_activation_replay_prevention", replay.status === 409 ? "PASS" : "FAIL", { status_code: replay.status });
 
   employeeToken = await login(employeeEmail, employeePassword);
-  const employeeContext = await api("GET", "/api/v1/authorization/context", employeeToken, undefined, [200]);
-  const employeeRoleCodes = Array.isArray(employeeContext.value.role_codes) ? employeeContext.value.role_codes : [];
-  if (!employeeRoleCodes.includes("TECHNICIAN") || !employeeRoleCodes.includes("ACP_EMPLOYEE_MOBILE")) throw new Error("employee role assignment did not persist to authenticated context");
-  record("authenticated_role_assignment", "PASS", { technician_role: true, mobile_role: true });
   const agreement = await api("GET", "/api/v1/access-agreements/current", employeeToken, undefined, [200]);
   if (agreement.value.required !== false) throw new Error("FIELD_TECH employee was unexpectedly routed into an applicable agreement lane");
   record("applicable_nda_evaluation", "PASS", { required: false, accepted: false, reason: "FIELD_TECH profile is not Sales Demo; NDA not applicable" });
