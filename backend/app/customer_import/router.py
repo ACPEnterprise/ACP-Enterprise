@@ -169,7 +169,14 @@ def _mapping(value: str, *, body: bytes, filename: str) -> CustomerImportMapping
                 (normalized[name] for name in names if name in normalized), None
             )
 
-        source_header = find("id", "customer id", "source id", "source customer id")
+        source_header = find(
+            "customer id",
+            "source customer id",
+            "source id",
+            "source record id",
+            "id",
+            "customer number",
+        )
         if source_header is None:
             raise HTTPException(
                 status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -736,12 +743,29 @@ async def admit_customer_import(
         select(CustomerImportRow.payload).where(CustomerImportRow.batch_id == batch.id)
     )
     source_counts = _source_identity_counts(list(source_payloads))
+    repeated_ids = set(
+        await session.scalars(
+            select(CustomerImportRow.source_record_id)
+            .where(CustomerImportRow.batch_id == batch.id)
+            .group_by(CustomerImportRow.source_record_id)
+            .having(func.count() > 1)
+        )
+    )
     created = matched = replayed = held = rejected = 0
     customer_service = CustomerService()
     identity_system = _source_system(batch.source_provider, batch.source_namespace)
     identity_systems = _identity_systems(batch.source_provider, batch.source_namespace)
     for row in rows:
         row.attempt_count += 1
+        if row.source_record_id in repeated_ids:
+            row.disposition = "held"
+            row.reason_code = "duplicate_source_identity_in_file"
+            row.processed = True
+            row.processed_at = datetime.now(timezone.utc)
+            held += 1
+            run.source_count += 1
+            run.unresolved_count += 1
+            continue
         await session.execute(
             select(
                 func.pg_advisory_xact_lock(

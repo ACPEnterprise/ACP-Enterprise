@@ -99,7 +99,10 @@ def test_provider_namespace_is_part_of_identity_and_never_collides() -> None:
     assert legacy.rows[0].source_identity_key.endswith(":same-native-id")
 
 
-def test_xlsx_staging_uses_first_worksheet_and_same_validation_contract() -> None:
+@pytest.mark.parametrize(
+    "target", ["worksheets/sheet1.xml", "/xl/worksheets/sheet1.xml"]
+)
+def test_xlsx_staging_uses_first_worksheet_and_same_validation_contract(target) -> None:
     content = io.BytesIO()
     with zipfile.ZipFile(content, "w") as workbook:
         workbook.writestr(
@@ -111,7 +114,7 @@ def test_xlsx_staging_uses_first_worksheet_and_same_validation_contract() -> Non
         workbook.writestr(
             "xl/_rels/workbook.xml.rels",
             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
-            '<Relationship Id="rId1" Target="worksheets/sheet1.xml" '
+            f'<Relationship Id="rId1" Target="{target}" '
             'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet"/>'
             "</Relationships>",
         )
@@ -119,19 +122,21 @@ def test_xlsx_staging_uses_first_worksheet_and_same_validation_contract() -> Non
             "xl/worksheets/sheet1.xml",
             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
             '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>ID</t></is></c>'
-            '<c r="B1" t="inlineStr"><is><t>Name</t></is></c></row>'
+            '<c r="B1" t="inlineStr"><is><t>Email</t></is></c>'
+            '<c r="C1" t="inlineStr"><is><t>Name</t></is></c></row>'
             '<row r="2"><c r="A2" t="inlineStr"><is><t>x-1</t></is></c>'
-            '<c r="B2" t="inlineStr"><is><t>Xavier</t></is></c></row></sheetData>'
+            '<c r="C2" t="inlineStr"><is><t>Xavier</t></is></c></row></sheetData>'
             "</worksheet>",
         )
+    from app.customer_import.router import _mapping
+
+    data = content.getvalue()
+    inferred = _mapping("{}", body=data, filename="customers.xlsx")
     result = CustomerImportEngine().stage(
-        content.getvalue(),
-        filename="customers.xlsx",
-        scope=scope(),
-        mapping=CustomerImportMapping(
-            source_record_id="ID", fields={"display_name": "Name"}
-        ),
+        data, filename="customers.xlsx", scope=scope(), mapping=inferred
     )
+    assert result.rows[0].payload["email"] == ""
+    assert result.rows[0].payload["display_name"] == "Xavier"
     assert result.file_format == "xlsx"
     assert result.counts.ready == 1
 

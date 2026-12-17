@@ -34,6 +34,7 @@ const aliases: Record<string, string> = {
   "customer number": "customer_id",
   "source customer id": "customer_id",
   "source id": "customer_id",
+  "source record id": "customer_id",
   id: "customer_id",
   "display name": "display_name",
   "customer name": "display_name",
@@ -48,6 +49,9 @@ const aliases: Record<string, string> = {
   "mobile number": "phone",
   "mobile phone": "phone",
   "home number": "phone",
+  "work number": "phone",
+  "street address": "service_address",
+  "zip code": "service_postal_code",
   "service address": "service_address",
   address: "service_address",
   city: "service_city",
@@ -193,7 +197,8 @@ export function validateCustomerFile(file: File, tenantId: string): Promise<Cust
       duplicateSourceIds: 0,
       missingSourceIds: 0,
       missingNames: 0,
-      sourceMapping: { source_record_id: "customer_id", display_name: "display_name", first_name: "first_name", last_name: "last_name", company_name: "company_name", email: "email", phone: "phone", address: "address", city: "city", state: "state", postal_code: "postal_code" },
+      // Let the service infer the mapping from the workbook's actual headers.
+      sourceMapping: {},
       rows: [],
       message: "Excel file received. The connected import service will validate its sheets and fields before anything is saved.",
     });

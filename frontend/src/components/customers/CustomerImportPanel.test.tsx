@@ -1,16 +1,17 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { activeCompanyId } from "../../api/client";
-import { stageCustomerImport } from "../../api/customerImports";
+import { admitCustomerImport, stageCustomerImport } from "../../api/customerImports";
 import { useCustomerCleanMajorityAdmission, useCustomerPopulationRefresh } from "../../hooks/useCustomers";
 import { CustomerImportPanel } from "./CustomerImportPanel";
 
 vi.mock("../../api/client", () => ({ activeCompanyId: vi.fn() }));
+const company = { id: "company-1", default_branch_id: "branch-1", branches: [] };
 vi.mock("../../auth", () => ({
   useAuth: () => ({
-    activeCompany: { default_branch_id: "branch-1", branches: [] },
+    activeCompany: company,
   }),
 }));
 vi.mock("../../api/customerImports", () => ({
@@ -51,7 +52,9 @@ function renderPanel() {
 }
 
 describe("CustomerImportPanel", () => {
-  it("does not let an older validation response replace a newer file", async () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+    company.default_branch_id = "branch-1";
     vi.mocked(activeCompanyId).mockReturnValue("company-1");
     vi.mocked(useCustomerPopulationRefresh).mockReturnValue({
       mutate: vi.fn(), isPending: false, isError: false, error: null, data: undefined,
@@ -60,6 +63,54 @@ describe("CustomerImportPanel", () => {
       mutate: vi.fn(), isPending: false, isError: false, error: null, data: undefined,
     } as never);
 
+  });
+
+  it("lets the server infer Excel headers and resumes a paused batch to completion", async () => {
+    vi.mocked(stageCustomerImport).mockResolvedValue({ ...staged("batch"), status: "paused", reused: true });
+    vi.mocked(admitCustomerImport).mockResolvedValue({
+      batch_id: "batch", status: "completed", created: 1, matched: 0,
+      held: 0, replayed: 0, rejected: 0, processed: 1,
+    });
+    renderPanel();
+    fireEvent.change(screen.getByLabelText("Choose file"), {
+      target: { files: [new File(["test"], "customers.xlsx")] },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Continue import" }));
+    expect(stageCustomerImport).toHaveBeenCalledWith(expect.any(File), expect.any(String),
+      expect.objectContaining({ mapping: {}, branchId: "branch-1" }));
+    expect(await screen.findByText("Import complete")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Continue import" })).toBeNull();
+    expect(admitCustomerImport).toHaveBeenCalledWith("batch", "company-1", "branch-1");
+  });
+
+  it("never offers another admission for a completed file", async () => {
+    vi.mocked(stageCustomerImport).mockResolvedValue({ ...staged("batch"), status: "completed", reused: true });
+    renderPanel();
+    fireEvent.change(screen.getByLabelText("Choose file"), {
+      target: { files: [new File(["ID,Name\n1,Name"], "customers.csv")] },
+    });
+    expect(await screen.findByText("Import complete")).toBeVisible();
+    expect(screen.queryByText("Admit ready customers")).toBeNull();
+  });
+
+  it("clears the file and cancels validation when the branch changes", async () => {
+    vi.mocked(stageCustomerImport).mockImplementation(() => new Promise(() => {}));
+    const client = new QueryClient();
+    const panel = () => <QueryClientProvider client={client}><CustomerImportPanel /></QueryClientProvider>;
+    const view = render(panel());
+    fireEvent.change(screen.getByLabelText("Choose file"), {
+      target: { files: [new File(["ID,Name\n1,Name"], "one.csv")] },
+    });
+    await screen.findByText("one.csv");
+    const signal = vi.mocked(stageCustomerImport).mock.calls[0]?.[2].signal;
+    company.default_branch_id = "branch-2";
+    view.rerender(panel());
+    expect(signal?.aborted).toBe(true);
+    expect(screen.queryByText("one.csv")).toBeNull();
+    expect(screen.queryByText("Admit ready customers")).toBeNull();
+  });
+
+  it("does not let an older validation response replace a newer file", async () => {
     let resolveFirst: ((value: ReturnType<typeof staged>) => void) | undefined;
     vi.mocked(stageCustomerImport)
       .mockImplementationOnce(() => new Promise((resolve) => { resolveFirst = resolve; }))

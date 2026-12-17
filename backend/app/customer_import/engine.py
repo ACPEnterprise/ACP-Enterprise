@@ -265,18 +265,33 @@ def _xlsx_rows(content: bytes) -> tuple[str, list[dict[str, str]]]:
             )
             if not target:
                 raise ImportSchemaError("xlsx worksheet relationship is missing")
-            worksheet_path = (
-                "xl/" + target.lstrip("/") if not target.startswith("xl/") else target
-            )
+            worksheet_path = target.lstrip("/")
+            if not worksheet_path.startswith("xl/"):
+                worksheet_path = "xl/" + worksheet_path
             root = ElementTree.fromstring(archive.read(worksheet_path))
     except (KeyError, zipfile.BadZipFile, ElementTree.ParseError) as exc:
         raise ImportSchemaError("file is not a valid xlsx workbook") from exc
 
     ns = {"x": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
-    matrix: list[list[str]] = []
+    matrix: list[dict[int, str]] = []
     for row in root.findall(".//x:sheetData/x:row", ns):
-        values: list[str] = []
+        values: dict[int, str] = {}
+        column = 0
         for cell in row.findall("x:c", ns):
+            # XLSX omits blank cells. Sequential assignment would shift a
+            # phone or address into a different customer's identity fields.
+            reference = cell.get("r")
+            if reference is not None:
+                match = re.fullmatch(r"([A-Z]{1,3})[1-9][0-9]*", reference)
+                if not match:
+                    raise ImportSchemaError("invalid xlsx cell reference")
+                column = 0
+                for char in match[1]:
+                    column = column * 26 + ord(char) - ord("A") + 1
+            else:
+                column += 1
+            if column > 16384 or column in values:
+                raise ImportSchemaError("invalid or repeated xlsx column")
             value = cell.find("x:v", ns)
             if cell.attrib.get("t") == "inlineStr":
                 raw = "".join(
@@ -287,15 +302,19 @@ def _xlsx_rows(content: bytes) -> tuple[str, list[dict[str, str]]]:
             else:
                 raw = (value.text or "") if value is not None else ""
             if cell.attrib.get("t") == "s" and raw:
+                if not re.fullmatch("[0-9]{1,10}", raw) or int(raw) >= len(shared):
+                    raise ImportSchemaError("invalid xlsx shared string")
                 raw = shared[int(raw)]
-            values.append(_clean(raw))
+            values[column] = _clean(raw)
         matrix.append(values)
     if not matrix or not matrix[0]:
         raise ImportSchemaError("xlsx has no header row")
-    headers = matrix[0]
-    if len(headers) != len(set(headers)):
+    headers = {key: name for key, name in matrix[0].items() if name}
+    if len(headers) != len(set(headers.values())):
         raise ImportSchemaError("file contains duplicate column headers")
-    return "xlsx", [dict(zip(headers, row, strict=False)) for row in matrix[1:]]
+    return "xlsx", [
+        {name: row.get(key, "") for key, name in headers.items()} for row in matrix[1:]
+    ]
 
 
 class CustomerImportEngine:

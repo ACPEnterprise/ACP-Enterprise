@@ -79,6 +79,21 @@ describe("customer import API", () => {
     );
   });
 
+  it("does not post file bytes after the active company changes during a read", async () => {
+    vi.mocked(client.activeCompanyId).mockReturnValueOnce("company-1").mockReturnValue("company-2");
+    await expect(stageCustomerImport(new File(["ID,Name"], "customers.csv"), "key", {
+      provider: "file", namespace: "file", mapping: {}, expectedTenantId: "company-1",
+    })).rejects.toThrow("scope changed");
+    expect(client.apiClient.post).not.toHaveBeenCalled();
+  });
+
+  it.each([["other", 1], ["batch-1", 2]])("rejects a mismatched batch or total %s %i", async (batch, processed) => {
+    vi.mocked(client.apiClient.post).mockResolvedValueOnce({ data: {
+      batch_id: batch, processed, status: "completed", created: 1, held: 0, matched: 0, rejected: 0, replayed: 0,
+    } } as never);
+    await expect(admitCustomerImport("batch-1", "company-1")).rejects.toThrow("receipt");
+  });
+
   it("fails closed when the active company changes before admission", async () => {
     vi.mocked(client.activeCompanyId).mockReturnValue("company-2");
 

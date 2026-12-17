@@ -1,8 +1,9 @@
 import { FileCheck2, FileUp, RefreshCw, ShieldCheck } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
 import { activeCompanyId } from "../../api/client";
+import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { useAuth } from "../../auth";
 import { getOperatorApiError } from "../../api/errors";
 import { admitCustomerImport, stageCustomerImport, type CustomerImportAdmissionResponse, type CustomerImportBatchResponse } from "../../api/customerImports";
@@ -11,6 +12,11 @@ import { Alert, Badge, Button, Card, CardContent, CardDescription, CardHeader, C
 import { type CustomerImportPreview, validateCustomerFile } from "./customerImport";
 
 export function CustomerImportPanel() {
+  const scope = useCustomerScope();
+  return <ScopedImportPanel key={scope} />;
+}
+
+function ScopedImportPanel() {
   const { activeCompany } = useAuth();
   const queryClient = useQueryClient();
   const [preview, setPreview] = useState<CustomerImportPreview | null>(null);
@@ -25,6 +31,10 @@ export function CustomerImportPanel() {
   const [importTenantId, setImportTenantId] = useState<string | null>(null);
   const operationGeneration = useRef(0);
   const validationRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    operationGeneration.current += 1;
+    validationRequest.current?.abort();
+  }, []);
   const [sourceProvider, setSourceProvider] = useState<"file" | "housecall_pro">("file");
   const populationRefresh = useCustomerPopulationRefresh();
   const admission = useCustomerCleanMajorityAdmission();
@@ -85,6 +95,9 @@ export function CustomerImportPanel() {
       !serverPreview
       || !importTenantId
       || serverPreview.ready === 0
+      || serverAdmissionPending
+      || !branchId
+      || serverPreview.status === "completed"
       || serverPreview.status === "failed"
       || admitted?.status === "completed"
     ) return;
@@ -110,7 +123,7 @@ export function CustomerImportPanel() {
   };
 
   const selectFile = async (file: File | undefined) => {
-    if (!file || !tenantId) return;
+    if (!file || !tenantId || !branchId || serverAdmissionPending) return;
     const generation = operationGeneration.current + 1;
     operationGeneration.current = generation;
     validationRequest.current?.abort();
@@ -123,6 +136,8 @@ export function CustomerImportPanel() {
     setError(null);
     setServerValidationError(null);
     setServerAdmissionError(null);
+    setServerValidationPending(false);
+    setServerAdmissionPending(false);
     setImportTenantId(tenantId);
     setValidating(true);
     try {
@@ -144,7 +159,17 @@ export function CustomerImportPanel() {
   const serverError = serverValidationError ? getOperatorApiError(serverValidationError, "file validation service") : null;
   const serverAdmissionFailure = serverAdmissionError ? getOperatorApiError(serverAdmissionError, "customer import") : null;
   const isExcelPreview = preview?.fileKind === "excel";
+  const status = admitted?.status ?? serverPreview?.status;
+  const completed = status === "completed";
+  const paused = status === "paused";
   const serverCounts = serverPreview;
+  const badge = completed ? "Import complete" : paused ? "More rows remain"
+    : status === "failed" ? "Validation failed" : serverPreview ? "Staged by TwelveHats"
+    : isExcelPreview ? "Waiting for service validation" : "Browser check only";
+  const description = completed ? "This batch has already been processed."
+    : paused ? "The next step processes the remaining ready rows."
+    : status === "failed" ? "TwelveHats could not validate this file."
+    : serverPreview ? "Review the staged file before admitting customers." : preview?.message;
 
   return (
     <Card aria-labelledby="customer-import-title" className="primary-work-panel">
@@ -166,16 +191,21 @@ export function CustomerImportPanel() {
           <section className="rounded-lg border border-stroke p-ui-4" aria-labelledby="customer-file-upload-title">
             <h3 id="customer-file-upload-title" className="font-semibold">Upload a CSV or Excel file</h3>
             <p className="mt-1 text-body-s text-content-muted">We need a source customer ID and a customer or company name. The source ID lets us safely retry without making duplicates.</p>
-            <label className="mt-ui-3 block text-body-s font-medium">Where did this file come from?<select className="mt-1 min-h-11 w-full rounded-lg border border-stroke-strong bg-surface px-3" value={sourceProvider} onChange={(event) => { invalidateImport(); setSourceProvider(event.target.value as "file" | "housecall_pro"); }}><option value="file">Another system</option><option value="housecall_pro">Housecall Pro</option></select></label>
+            <label className="mt-ui-3 block text-body-s font-medium">Where did this file come from?<select className="mt-1 min-h-11 w-full rounded-lg border border-stroke-strong bg-surface px-3" value={sourceProvider} disabled={serverAdmissionPending} onChange={(event) => { invalidateImport(); setSourceProvider(event.target.value as "file" | "housecall_pro"); }}><option value="file">Another system</option><option value="housecall_pro">Housecall Pro</option></select></label>
             {!tenantId && <Alert className="mt-ui-3" variant="warning" title="Choose a company first">Customer imports are always saved to the active company. Select a company before choosing a file.</Alert>}
-            <label className="mt-ui-3 block text-body-s font-medium">Choose file<Input key={sourceProvider} disabled={!tenantId} className="mt-1" type="file" accept=".csv,.xlsx,text/csv" onChange={(event) => void selectFile(event.target.files?.[0])} /></label>
+            {tenantId && !branchId && <Alert variant="warning" title="Choose a branch first">A branch is required to import customer files.</Alert>}
+            <label className="mt-ui-3 block text-body-s font-medium">Choose file<Input key={sourceProvider} disabled={!tenantId || !branchId || serverAdmissionPending} className="mt-1" type="file" accept=".csv,.xlsx,text/csv" onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              void selectFile(file);
+            }} /></label>
             {(validating || serverValidationPending) && <div className="mt-ui-3"><Spinner label={serverValidationPending ? "Sending file for source validation" : "Checking file"} /></div>}
             {error && <Alert className="mt-ui-3" variant="danger" title="File needs attention">{error}</Alert>}
-            {preview && <div className="mt-ui-3 space-y-ui-3" aria-live="polite"><div className="flex flex-wrap items-center gap-2"><FileCheck2 size={18} className="text-status-success" /><strong>{preview.fileName}</strong><Badge variant={serverPreview?.status === "failed" ? "danger" : serverPreview ? (serverPreview.held || serverPreview.rejected ? "warning" : "success") : "information"}>{serverPreview?.status === "failed" ? "Validation failed" : serverPreview ? (serverPreview.status === "paused" ? "Staged — more rows remain" : "Staged by TwelveHats") : isExcelPreview ? "Waiting for service validation" : "Browser check only"}</Badge></div><div className="grid gap-2 text-body-s sm:grid-cols-3"><div><span className="text-content-muted">Source rows</span><strong className="block">{serverCounts?.source_rows.toLocaleString() ?? (isExcelPreview ? "Pending" : preview.sourceRows.toLocaleString())}</strong></div><div><span className="text-content-muted">Ready</span><strong className="block">{serverCounts?.ready.toLocaleString() ?? (isExcelPreview ? "Pending" : preview.readyRows.toLocaleString())}</strong></div><div><span className="text-content-muted">Needs review</span><strong className="block">{serverCounts ? (serverCounts.held + serverCounts.rejected).toLocaleString() : (isExcelPreview ? "Pending" : preview.heldRows.toLocaleString())}</strong></div></div><p className="text-body-s text-content-muted">{serverPreview?.status === "failed" ? "TwelveHats could not validate this file. Nothing was admitted." : serverPreview ? "TwelveHats staged this file without admitting any customers." : preview.message}</p>{!serverPreview && preview.heldRows > 0 && <ul className="space-y-1 text-body-s text-status-warning"><li>{preview.missingSourceIds} row(s) missing a source ID</li><li>{preview.missingNames} row(s) missing a name</li><li>{preview.duplicateSourceIds} duplicate source-ID row(s)</li></ul>}{preview.rows.length > 0 && !serverPreview && <div className="overflow-x-auto"><table className="min-w-full text-left text-body-s"><thead><tr><th className="p-2">Row</th><th className="p-2">Customer</th><th className="p-2">Source ID</th><th className="p-2">Status</th></tr></thead><tbody>{preview.rows.map((row) => <tr className="border-t border-stroke" key={`${row.rowNumber}-${row.sourceId}`}><td className="p-2">{row.rowNumber}</td><td className="p-2">{row.displayName || "Name missing"}</td><td className="p-2 font-mono text-xs">{row.sourceId || "Missing"}</td><td className="p-2"><Badge variant={row.status === "ready" ? "success" : "warning"}>{row.status === "ready" ? "Ready" : "Needs review"}</Badge></td></tr>)}</tbody></table></div>}</div>}
-            {serverError && <Alert className="mt-ui-3" variant="warning" title="Connected file validation is not available">The browser check is only a preview. Nothing was saved. Connect the customer import service before admitting this file.</Alert>}
-            {serverPreview && <div className="mt-ui-3 flex flex-wrap items-center gap-2"><Button type="button" disabled={serverAdmissionPending || serverPreview.ready === 0 || serverPreview.status === "failed" || admitted?.status === "completed"} loading={serverAdmissionPending} onClick={() => void admitOnServer()}>{admitted?.status === "paused" ? "Continue import" : "Admit ready customers"}</Button><span className="text-body-xs text-content-muted">Rows needing review stay held. Completed imports cannot be submitted again.</span></div>}
-            {serverAdmissionFailure && <Alert className="mt-ui-3" variant="danger" title="Nothing was admitted">{serverAdmissionFailure.message}</Alert>}
-            {admitted && <Alert className="mt-ui-3" variant={admitted.status === "completed" ? "success" : "warning"} title="Import result">{admitted.created.toLocaleString()} added · {admitted.matched.toLocaleString()} matched · {admitted.replayed.toLocaleString()} already present · {admitted.held.toLocaleString()} held for review.</Alert>}
+            {preview && <div className="mt-ui-3 space-y-ui-3" aria-live="polite"><div className="flex flex-wrap items-center gap-2"><FileCheck2 size={18} className="text-status-success" /><strong>{preview.fileName}</strong><Badge variant={serverPreview?.status === "failed" ? "danger" : serverPreview ? (serverPreview.held || serverPreview.rejected || serverPreview.duplicates ? "warning" : "success") : "information"}>{badge}</Badge></div><div className="grid gap-2 text-body-s sm:grid-cols-3"><div><span className="text-content-muted">Source rows</span><strong className="block">{serverCounts?.source_rows.toLocaleString() ?? (isExcelPreview ? "Pending" : preview.sourceRows.toLocaleString())}</strong></div><div><span className="text-content-muted">{admitted ? "Processed" : "Ready"}</span><strong className="block">{admitted?.processed.toLocaleString() ?? serverCounts?.ready.toLocaleString() ?? (isExcelPreview ? "Pending" : preview.readyRows.toLocaleString())}</strong></div><div><span className="text-content-muted">Needs review</span><strong className="block">{serverCounts ? (serverCounts.held + serverCounts.rejected + serverCounts.duplicates).toLocaleString() : (isExcelPreview ? "Pending" : preview.heldRows.toLocaleString())}</strong></div></div><p className="text-body-s text-content-muted">{description}</p>{!serverPreview && preview.heldRows > 0 && <ul className="space-y-1 text-body-s text-status-warning"><li>{preview.missingSourceIds} row(s) missing a source ID</li><li>{preview.missingNames} row(s) missing a name</li><li>{preview.duplicateSourceIds} duplicate source-ID row(s)</li></ul>}{preview.rows.length > 0 && !serverPreview && <div className="overflow-x-auto"><table className="min-w-full text-left text-body-s"><thead><tr><th className="p-2">Row</th><th className="p-2">Customer</th><th className="p-2">Source ID</th><th className="p-2">Status</th></tr></thead><tbody>{preview.rows.map((row) => <tr className="border-t border-stroke" key={`${row.rowNumber}-${row.sourceId}`}><td className="p-2">{row.rowNumber}</td><td className="p-2">{row.displayName || "Name missing"}</td><td className="p-2 font-mono text-xs">{row.sourceId || "Missing"}</td><td className="p-2"><Badge variant={row.status === "ready" ? "success" : "warning"}>{row.status === "ready" ? "Ready" : "Needs review"}</Badge></td></tr>)}</tbody></table></div>}</div>}
+            {serverError && <Alert className="mt-ui-3" variant="warning" title="Connected file validation is not available">The server did not confirm validation. Choose the same file again to check its status.</Alert>}
+            {serverPreview && !completed && <div className="mt-ui-3 flex flex-wrap items-center gap-2"><Button type="button" disabled={serverAdmissionPending || serverPreview.ready === 0 || serverPreview.status === "failed"} loading={serverAdmissionPending} onClick={() => void admitOnServer()}>{paused ? "Continue import" : "Admit ready customers"}</Button><span className="text-body-xs text-content-muted">Rows needing review stay held. Completed imports cannot be submitted again.</span></div>}
+            {serverAdmissionFailure && <Alert className="mt-ui-3" variant="danger" title="Import result unconfirmed">{serverAdmissionFailure.message} Choose the same file again to check its status before continuing.</Alert>}
+            {admitted && <Alert className="mt-ui-3" variant={completed && !admitted.held && !admitted.rejected ? "success" : "warning"} title="Import result">{admitted.created.toLocaleString()} added · {admitted.matched.toLocaleString()} matched · {admitted.replayed.toLocaleString()} already present · {admitted.held.toLocaleString()} held for review · {admitted.rejected.toLocaleString()} rejected.</Alert>}
           </section>
           <section className="rounded-lg border border-stroke p-ui-4" aria-labelledby="connected-source-title">
             <div className="flex items-start gap-2"><ShieldCheck aria-hidden="true" className="text-action-primary" /><div><h3 id="connected-source-title" className="font-semibold">Use a connected source</h3><p className="mt-1 text-body-s text-content-muted">For Housecall Pro, TwelveHats uses the existing tenant-scoped source reconciliation contract. It matches exact source identities, keeps ambiguous rows held, and can be safely retried.</p></div></div>

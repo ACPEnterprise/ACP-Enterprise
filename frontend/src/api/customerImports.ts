@@ -43,9 +43,13 @@ export async function stageCustomerImport(
   if (options.expectedTenantId && options.expectedTenantId !== tenantId) {
     throw new Error("The active company changed. Choose the file again for the current company.");
   }
+  const bytes = await file.arrayBuffer();
+  if (activeCompanyId() !== tenantId || options.signal?.aborted) {
+    throw new Error("The import scope changed. Choose the file again.");
+  }
   const response = await apiClient.post<CustomerImportBatchResponse>(
     "/api/v1/customer-import/batches",
-    await file.arrayBuffer(),
+    bytes,
     {
       timeout: 300_000,
       headers: {
@@ -84,5 +88,12 @@ export async function admitCustomerImport(
       },
     },
   );
-  return response.data;
+  const receipt = response.data;
+  const counts = [receipt.created, receipt.matched, receipt.replayed, receipt.held, receipt.rejected];
+  if (receipt.batch_id !== batchId || !["paused", "completed"].includes(receipt.status)
+      || !counts.every(value => Number.isSafeInteger(value) && value >= 0)
+      || receipt.processed !== counts.reduce((sum, count) => sum + count, 0)) {
+    throw new Error("Import receipt does not match the selected batch.");
+  }
+  return receipt;
 }

@@ -191,3 +191,18 @@ async def test_staging_keeps_repeated_source_rows_and_unrelated_customers(
     assert rows[-1].source_identity_key == "file:file:other"
     replay = await stage_customer_import(context, session, Response(), body)
     assert replay.reused and replay.batch_id == result.batch_id
+    db.add(
+        CustomerSourceIdentity(
+            company_id=context.company.id,
+            branch_id=context.active_branch.id,
+            customer_id=uuid4(),
+            source_system="file:file",
+            source_customer_id="other",
+            first_run_id=uuid4(),
+        )
+    )
+    db.commit()
+    final = await admit_customer_import(result.batch_id, context, session)
+    assert (final.status, final.replayed, final.held) == ("completed", 1, 1)
+    assert rows[0].reason_code == "duplicate_source_identity_in_file"
+    assert rows[-1].processed
