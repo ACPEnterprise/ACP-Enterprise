@@ -9,6 +9,7 @@ from sqlalchemy.orm import joinedload, selectinload
 from app.customers.models import (
     Customer,
     CustomerContact,
+    CustomerNote,
     CustomerNumberSequence,
     ServiceLocation,
 )
@@ -23,6 +24,8 @@ from app.customers.schemas import (
     CustomerSortField,
     SortDirection,
 )
+from app.platform.company.membership_models import Membership
+from app.platform.users.models import User
 
 
 def location_match(query: str):
@@ -201,6 +204,24 @@ def _directory_match(query: str):
 
 
 class CustomerRepository:
+    @staticmethod
+    async def note_authors(
+        session: AsyncSession, *, company_id: UUID, customer_id: UUID
+    ) -> dict[UUID, str]:
+        rows = await session.execute(
+            select(User.id, User.display_name)
+            .join(Membership, Membership.user_id == User.id)
+            .where(
+                Membership.company_id == company_id,
+                User.id.in_(
+                    select(CustomerNote.author_user_id)
+                    .join(Customer, Customer.id == CustomerNote.customer_id)
+                    .where(Customer.company_id == company_id, Customer.id == customer_id)
+                ),
+            )
+        )
+        return dict(rows.all())
+
     @staticmethod
     def apply_updates(customer: Customer, changes: dict[str, object]) -> list[str]:
         """Apply an allowlisted Customer mutation to a locked ORM record."""

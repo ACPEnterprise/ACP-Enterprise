@@ -83,6 +83,7 @@ async def test_malformed_child_does_not_hide_the_record_or_relax_writes(monkeypa
             "sewer_septic": "sewer",
         }
     )
+    author = uuid4()
     customer = SimpleNamespace(
         id=customer_id,
         company_id=company_id,
@@ -105,7 +106,11 @@ async def test_malformed_child_does_not_hide_the_record_or_relax_writes(monkeypa
         archived_at=None,
         created_at=now,
         updated_at=now,
-        notes_history=[],
+        notes_history=[
+            SimpleNamespace(id=uuid4(), customer_id=customer_id, author_user_id=user_id,
+                            body="Rear entry", created_at=now)
+            for user_id in (author, uuid4(), None)
+        ],
     )
     monkeypatch.setattr(
         CustomerRepository, "get_detail", AsyncMock(return_value=customer)
@@ -114,6 +119,7 @@ async def test_malformed_child_does_not_hide_the_record_or_relax_writes(monkeypa
         company=SimpleNamespace(id=company_id), has_permission=lambda _: True
     )
     database = SimpleNamespace(
+        execute=AsyncMock(return_value=SimpleNamespace(all=lambda: [(author, "José")])),
         scalars=AsyncMock(return_value=SimpleNamespace(all=list))
     )
     app = FastAPI()
@@ -127,6 +133,11 @@ async def test_malformed_child_does_not_hide_the_record_or_relax_writes(monkeypa
         response = await client.get(path)
         assert response.status_code == 200, response.text
         detail = response.json()
+        assert len(detail["note_history"]) == 3
+        for note in detail["note_history"]:
+            expected = "José" if note["author_user_id"] == str(author) else None
+            assert note["author_display_name"] == expected
+        database.execute.assert_awaited_once()
         assert detail["primary_phone"] == customer.primary_phone
         assert detail["preferred_contact"] is None
         assert detail["contacts"][0]["review_fields"] == ["email", "mobile_phone"]
@@ -309,3 +320,22 @@ async def test_contact_patch_preserves_flagged_fields_until_individually_correct
         assert db.get(Customer, owner).primary_contact_id == second
         assert not db.get(CustomerContact, primary).is_preferred
     engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_note_author_scope():
+    company, customer, author, outside, unrelated = (uuid4() for _ in range(5))
+    with create_engine("sqlite://").begin() as conn, Session(conn) as session:
+        for table in ("users(id,display_name)", "memberships(user_id,company_id)",
+                      "customers(id,company_id)", "customer_notes(author_user_id,customer_id)"):
+            conn.exec_driver_sql(f"CREATE TABLE {table}")
+        conn.exec_driver_sql("INSERT INTO customers VALUES (?,?)", (customer.hex, company.hex))
+        for user in (author, outside, unrelated):
+            conn.exec_driver_sql("INSERT INTO users VALUES (?,?)", (user.hex, "Staff"))
+            conn.exec_driver_sql("INSERT INTO memberships VALUES (?,?)",
+                                 (user.hex, company.hex if user != outside else uuid4().hex))
+            conn.exec_driver_sql("INSERT INTO customer_notes VALUES (?,?)",
+                                 (user.hex, customer.hex if user != unrelated else uuid4().hex))
+        db = SimpleNamespace(execute=AsyncMock(side_effect=session.execute))
+        names = await CustomerRepository.note_authors(db, company_id=company, customer_id=customer)
+        assert names == {author: "Staff"}

@@ -5,6 +5,16 @@ import { historyTime } from "./customerHistory";
 
 const pageSize = 10;
 
+function searchable(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
+function localDate(value: string) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return [date.getFullYear(), date.getMonth() + 1, date.getDate()].map(n => String(n).padStart(2, "0")).join("-");
+}
+
 function focusNote(node: HTMLElement | null) {
   if (!node) return;
   node.focus({ preventScroll: true });
@@ -23,9 +33,9 @@ export function CustomerNoteHistory({ customerId, notes, selectedId, focusSelect
   const ordered = useMemo(() => notes.filter(note => note.customer_id === customerId).sort((left, right) =>
     historyTime(right.created_at) - historyTime(left.created_at) || right.id.localeCompare(left.id)), [notes, customerId]);
   const target = selectedId ? ordered.findIndex(note => note.id === selectedId) : -1;
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = searchable(query.trim()).split(/\s+/).filter(Boolean);
   const matches = words.length ? ordered.filter(note => {
-    const text = [note.body, note.created_at.slice(0, 10)].join(" ").toLowerCase();
+    const text = searchable([note.body, note.author_display_name, localDate(note.created_at), note.created_at.slice(0, 10)].join(" "));
     return words.every(word => text.includes(word));
   }) : ordered;
   const last = Math.max(0, Math.ceil(matches.length / pageSize) - 1);
@@ -39,7 +49,7 @@ export function CustomerNoteHistory({ customerId, notes, selectedId, focusSelect
   return <section aria-label="Internal note history" className="mt-5 space-y-3">
     {selectedId && target < 0 && <p role="status">The selected note is unavailable in this record.</p>}
     {ordered.length === 0 ? <p>No internal notes have been added.</p> : <>
-      <Input type="search" aria-label="Search customer notes" placeholder="Search notes or date (YYYY-MM-DD)"
+      <Input type="search" aria-label="Search customer notes" placeholder="Search notes, author or date (YYYY-MM-DD)"
         value={query} onChange={event => search(event.target.value)} />
       <div className="flex flex-wrap items-center gap-3 text-sm">
         <span role="status">{matches.length ? `${offset + 1}–${Math.min(offset + pageSize, matches.length)} of ${matches.length} notes` : "No matching notes."}</span>
@@ -56,7 +66,7 @@ export function CustomerNoteHistory({ customerId, notes, selectedId, focusSelect
           <p className="whitespace-pre-wrap break-words text-sm">{note.body}</p>
           <p className="mt-2 text-xs text-content-muted">
             {Number.isFinite(historyTime(note.created_at)) ? new Date(note.created_at).toLocaleString() : "Date unavailable"}
-            {" · "}{note.author_user_id ? "Authenticated user" : "Author unavailable"}
+            {" · "}{note.author_display_name?.trim() || "Author unavailable"}
           </p>
           {onActivity && <Button type="button" variant="ghost" onClick={() => onActivity(note.id)}>View note activity</Button>}
         </article>;

@@ -325,6 +325,7 @@ function normalizeCustomerDetail(
       id: stringValue(note.id),
       customer_id: stringValue(note.customer_id, summary.id),
       author_user_id: optionalString(note.author_user_id),
+      author_display_name: optionalString(note.author_display_name),
       body: stringValue(note.body),
       created_at: stringValue(note.created_at),
     })),

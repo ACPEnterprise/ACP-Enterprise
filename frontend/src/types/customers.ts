@@ -157,6 +157,7 @@ export interface CustomerNote {
   id: string;
   customer_id: string;
   author_user_id: string | null;
+  author_display_name?: string | null;
   body: string;
   created_at: string;
 }

@@ -69,6 +69,11 @@ class CustomerDetailService:
                 )
             ).all()
         )
+        authors = {}
+        if any(note.author_user_id for note in customer.notes_history):
+            authors = await CustomerRepository.note_authors(
+                session, company_id=context.company.id, customer_id=customer.id
+            )
         return CustomerDetailResponse(
             **customer_response.model_dump(),
             first_name=customer.first_name,
@@ -96,7 +101,9 @@ class CustomerDetailService:
                 if not location.active or location.archived_at is not None
             ],
             note_history=[
-                CustomerNoteResponse.model_validate(note)
+                CustomerNoteResponse.model_validate(note).model_copy(
+                    update={"author_display_name": authors.get(note.author_user_id)}
+                )
                 for note in sorted(
                     customer.notes_history,
                     key=lambda note: (note.created_at, note.id),

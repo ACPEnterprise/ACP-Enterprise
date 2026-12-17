@@ -132,6 +132,7 @@ describe("CustomerDetailView", () => {
     const user = userEvent.setup();
     const notes = Array.from({ length: 21 }, (_, i) => ({
       id: `n-${i}`, customer_id: customer.id, author_user_id: "user",
+      author_display_name: i === 0 ? "José" : "",
       body: i === 0 ? "Rear entrance" : `Visit ${i}`,
       created_at: `2026-11-${String(i + 1).padStart(2, "0")}T13:00:00Z`,
     }));
@@ -149,7 +150,8 @@ describe("CustomerDetailView", () => {
     await user.click(history.getByText("Previous notes"));
     expect(history.getByText("11–20 of 21 notes")).toBeVisible();
     const search = history.getByLabelText("Search customer notes");
-    await user.type(search, "ENTRANCE 2026-11-01");
+    await user.type(search, "jose ENTRANCE 2026-11-01");
+    expect(history.getByText(/José/)).toBeVisible();
     expect(history.getByText("Rear entrance")).toBeVisible();
     expect(search).toHaveFocus();
     await user.clear(search);

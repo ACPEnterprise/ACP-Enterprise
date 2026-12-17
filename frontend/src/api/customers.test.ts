@@ -446,6 +446,13 @@ describe("customer ownership", () => {
     expect(items[0]?.matching_contacts).toEqual([expect.objectContaining({ ...siteLead, matching_channels: ["office_phone"] })]);
   });
 
+  it("retains staff attribution on customer notes", async () => {
+    vi.spyOn(apiClient, "get").mockResolvedValue({ data: { ...customerResponse, note_history: [{
+      customer_id: "customer-1", id: "n", author_user_id: "user", author_display_name: "José",
+    }] } } as never);
+    expect((await getCustomer("customer-1")).notes[0].author_display_name).toBe("José");
+  });
+
   it.each(["contacts", "locations", "note_history"])("holds conflicting %s", async (field) => {
     vi.spyOn(apiClient, "get").mockResolvedValue({
       data: { ...customerResponse, [field]: [{ customer_id: "other" }] },

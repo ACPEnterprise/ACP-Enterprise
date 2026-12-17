@@ -841,6 +841,7 @@ class CustomerNoteResponse(StrictSchema):
     id: UUID
     customer_id: UUID
     author_user_id: UUID | None
+    author_display_name: str | None = None
     body: str
     created_at: datetime
 
