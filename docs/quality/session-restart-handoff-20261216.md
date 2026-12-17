@@ -57,6 +57,10 @@ Clean successor continuation evidence: backend QBO/HCP/Beacon tests `39 passed,
 7 skipped`; direct Beacon/Luminary/LIA sweep `440 passed` with seven host-only
 database setup errors; complete frontend suite `169 files / 784 tests passed`; the
 TypeScript/Vite build, Python compilation, and `git diff --check` also passed.
+The successor receipt verifier also accepted the current Master-side synthetic
+browser receipt at serving SHA `7a4bba6aed635e68115fefbef80e04f5bf73f4e6`:
+authenticated synthetic-only scope, tenant isolation, and the Beacon → Luminary
+→ LIA chain passed. The receipt still explicitly excludes All County acceptance.
 
 Earlier continuation evidence: backend reconciliation/qualification tests `11
 passed`; product-router/cross-source tests `5 passed`; complete configured

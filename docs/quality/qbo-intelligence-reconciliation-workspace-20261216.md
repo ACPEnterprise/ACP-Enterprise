@@ -219,6 +219,14 @@ A direct Beacon/Luminary/LIA sweep passed `440` tests. Seven additional cases
 were unable to set up because the host shell cannot resolve the Docker service
 hostname `postgres`; they are environment setup errors, not assertion failures.
 
+The current Master-side synthetic browser receipt was verified using this
+successor's `verify-synthetic-intelligence-receipt.mjs`: authenticated synthetic
+tenant, foreign-tenant denial, Beacon evidence/drill-down, Luminary evidence,
+and LIA explanation/navigation all passed. Its serving SHA is
+`7a4bba6aed635e68115fefbef80e04f5bf73f4e6`; the receipt explicitly reports
+`all_county_operational_acceptance: false`. It is qualification evidence only,
+not protected All County acceptance.
+
 - backend intelligence qualification: `471 passed`; seven host-only setup
   errors were database-backed tests unable to resolve the unavailable Docker
   hostname `postgres`, not assertion failures;
