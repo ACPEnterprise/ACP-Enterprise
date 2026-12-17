@@ -97,3 +97,38 @@ export async function admitCustomerImport(
   }
   return receipt;
 }
+
+interface ReviewRow {
+  row_number: number;
+  source_record_id: string;
+  disposition: "held" | "rejected" | "duplicate";
+  reason_code: string | null;
+  processed: boolean;
+}
+
+interface ReviewPage {
+  batch_id: string;
+  rows: ReviewRow[];
+  has_more: boolean;
+}
+
+export const importReviewPageSize = 20;
+
+export async function getImportReview(batchId: string, page: number, signal: AbortSignal) {
+  const { data } = await apiClient.get<ReviewPage>(
+    `/api/v1/customer-import/batches/${encodeURIComponent(batchId)}`,
+    {
+      signal,
+      params: { review_only: true, offset: (page - 1) * importReviewPageSize, limit: importReviewPageSize },
+    },
+  );
+  if (data.batch_id !== batchId || typeof data.has_more !== "boolean"
+    || !Array.isArray(data.rows) || data.rows.length > importReviewPageSize
+    || !data.rows.every(row => Number.isSafeInteger(row.row_number) && row.row_number > 0
+      && typeof row.source_record_id === "string"
+      && (row.disposition === "held" || row.disposition === "rejected"
+        || (row.disposition === "duplicate" && row.processed === false)))) {
+    throw new Error("Import review does not match the selected batch.");
+  }
+  return data;
+}

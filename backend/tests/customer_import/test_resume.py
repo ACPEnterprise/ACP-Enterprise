@@ -13,6 +13,7 @@ from app.customer_import.models import (
 from app.customer_import.router import (
     admit_customer_import,
     audit_service,
+    get_customer_import_batch,
     stage_customer_import,
 )
 from app.customer_migration.models import CustomerMigrationRun, CustomerSourceIdentity
@@ -206,3 +207,29 @@ async def test_staging_keeps_repeated_source_rows_and_unrelated_customers(
     assert (final.status, final.replayed, final.held) == ("completed", 1, 1)
     assert rows[0].reason_code == "duplicate_source_identity_in_file"
     assert rows[-1].processed
+    response = Response()
+    first = await get_customer_import_batch(
+        result.batch_id,
+        context,
+        session,
+        response,
+        review_only=True,
+        limit=2,
+    )
+    assert response.headers["Cache-Control"] == "private, no-store"
+    assert first.has_more and [row.row_number for row in first.rows] == [2, 3]
+    last = await get_customer_import_batch(
+        result.batch_id,
+        context,
+        session,
+        response,
+        review_only=True,
+        offset=2,
+        limit=2,
+    )
+    assert not last.has_more and [row.row_number for row in last.rows] == [4]
+    assert all(row.source_record_id == "same" for row in first.rows + last.rows)
+    context.active_branch.id = uuid4()
+    with pytest.raises(HTTPException) as denied:
+        await get_customer_import_batch(result.batch_id, context, session, response)
+    assert denied.value.status_code == 404

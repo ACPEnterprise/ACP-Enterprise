@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { activeCompanyId } from "../../api/client";
-import { admitCustomerImport, stageCustomerImport } from "../../api/customerImports";
+import { admitCustomerImport, getImportReview, stageCustomerImport } from "../../api/customerImports";
 import { useCustomerCleanMajorityAdmission, useCustomerPopulationRefresh } from "../../hooks/useCustomers";
 import { CustomerImportPanel } from "./CustomerImportPanel";
 
@@ -16,6 +16,7 @@ vi.mock("../../auth", () => ({
 }));
 vi.mock("../../api/customerImports", () => ({
   admitCustomerImport: vi.fn(),
+  getImportReview: vi.fn(),
   stageCustomerImport: vi.fn(),
 }));
 vi.mock("../../api/errors", () => ({
@@ -81,6 +82,31 @@ describe("CustomerImportPanel", () => {
     expect(await screen.findByText("Import complete")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Continue import" })).toBeNull();
     expect(admitCustomerImport).toHaveBeenCalledWith("batch", "company-1", "branch-1");
+  });
+
+  it("pages through held rows and recovers a failed read without losing admission", async () => {
+    vi.mocked(stageCustomerImport).mockResolvedValue({ ...staged("batch"), held: 21, source_rows: 22 });
+    const row = { row_number: 2, source_record_id: "first", disposition: "held" as const,
+      reason_code: "incomplete_service_address", processed: true };
+    vi.mocked(getImportReview)
+      .mockResolvedValueOnce({ batch_id: "batch", has_more: true, rows: [row] })
+      .mockRejectedValueOnce(new Error("private canary"))
+      .mockResolvedValueOnce({ batch_id: "batch", has_more: false, rows: [
+        { ...row, row_number: 23, source_record_id: "last", reason_code: "private canary" },
+      ] });
+    renderPanel();
+    fireEvent.change(screen.getByLabelText("Choose file"), {
+      target: { files: [new File(["ID,Name\n1,Name"], "customers.csv")] },
+    });
+    fireEvent.click(await screen.findByText("Show review rows"));
+    expect(await screen.findByText("Incomplete service address")).toBeVisible();
+    fireEvent.click(screen.getByText("More review rows"));
+    fireEvent.click(await screen.findByText("Retry review"));
+    expect(await screen.findByText("last")).toBeVisible();
+    expect(screen.queryByText("first")).toBeNull();
+    expect(screen.queryByText(/private canary/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Admit ready customers" })).toBeEnabled();
+    expect(getImportReview).toHaveBeenLastCalledWith("batch", 2, expect.any(AbortSignal));
   });
 
   it("never offers another admission for a completed file", async () => {

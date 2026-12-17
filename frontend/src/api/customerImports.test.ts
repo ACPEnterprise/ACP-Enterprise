@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as client from "./client";
-import { admitCustomerImport, stageCustomerImport } from "./customerImports";
+import { admitCustomerImport, getImportReview, stageCustomerImport } from "./customerImports";
 
 vi.mock("./client", () => ({
   activeCompanyId: vi.fn(),
-  apiClient: { post: vi.fn() },
+  apiClient: { post: vi.fn(), get: vi.fn() },
 }));
 
 describe("customer import API", () => {
@@ -92,6 +92,23 @@ describe("customer import API", () => {
       batch_id: batch, processed, status: "completed", created: 1, held: 0, matched: 0, rejected: 0, replayed: 0,
     } } as never);
     await expect(admitCustomerImport("batch-1", "company-1")).rejects.toThrow("receipt");
+  });
+
+  it("requests only review rows and rejects unrelated batches and successful replays", async () => {
+    const signal = new AbortController().signal;
+    const page = { batch_id: "batch", rows: [], has_more: false };
+    vi.mocked(client.apiClient.get)
+      .mockResolvedValueOnce({ data: page } as never)
+      .mockResolvedValueOnce({ data: { ...page, batch_id: "other" } } as never)
+      .mockResolvedValueOnce({ data: { ...page, rows: [
+        { row_number: 2, source_record_id: "id", disposition: "duplicate", processed: true },
+      ] } } as never);
+    await expect(getImportReview("batch", 2, signal)).resolves.toEqual(page);
+    expect(client.apiClient.get).toHaveBeenCalledWith("/api/v1/customer-import/batches/batch", {
+      signal, params: { review_only: true, offset: 20, limit: 20 },
+    });
+    await expect(getImportReview("batch", 1, signal)).rejects.toThrow("review");
+    await expect(getImportReview("batch", 1, signal)).rejects.toThrow("review");
   });
 
   it("fails closed when the active company changes before admission", async () => {

@@ -105,6 +105,7 @@ class ImportRowResponse(StrictSchema):
 
 class ImportBatchDetailResponse(ImportBatchResponse):
     rows: list[ImportRowResponse]
+    has_more: bool = False
 
 
 def _source_system(provider: str, namespace: str) -> str:
@@ -596,7 +597,13 @@ async def stage_customer_import(
 
 @router.get("/batches/{batch_id}", response_model=ImportBatchDetailResponse)
 async def get_customer_import_batch(
-    batch_id: UUID, context: CustomerManager, session: DatabaseSession
+    batch_id: UUID,
+    context: CustomerManager,
+    session: DatabaseSession,
+    response: Response,
+    review_only: bool = False,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
 ) -> ImportBatchDetailResponse:
     if context.active_branch is None:
         raise HTTPException(
@@ -612,15 +619,34 @@ async def get_customer_import_batch(
     )
     if batch is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Import batch was not found.")
-    rows = (
-        await session.scalars(
-            select(CustomerImportRow)
-            .where(CustomerImportRow.batch_id == batch.id)
-            .order_by(CustomerImportRow.row_number)
+    query = select(
+        CustomerImportRow.row_number,
+        CustomerImportRow.source_record_id,
+        CustomerImportRow.disposition,
+        CustomerImportRow.reason_code,
+        CustomerImportRow.processed,
+    ).where(
+        CustomerImportRow.batch_id == batch.id,
+        CustomerImportRow.company_id == context.company.id,
+        CustomerImportRow.branch_id == context.active_branch.id,
+    )
+    if review_only:
+        # A successful replay also has duplicate disposition. It needs no review.
+        query = query.where(
+            CustomerImportRow.disposition.in_(("held", "rejected"))
+            | (
+                (CustomerImportRow.disposition == "duplicate")
+                & CustomerImportRow.processed.is_(False)
+            )
         )
-    ).all()
+    query = query.order_by(CustomerImportRow.row_number).offset(offset)
+    if limit is not None:
+        query = query.limit(limit + 1)
+    rows = (await session.execute(query)).all()
+    response.headers["Cache-Control"] = "private, no-store"
     return ImportBatchDetailResponse(
         **_batch_response(batch).model_dump(),
+        has_more=limit is not None and len(rows) > limit,
         rows=[
             ImportRowResponse(
                 row_number=row.row_number,
@@ -629,7 +655,7 @@ async def get_customer_import_batch(
                 reason_code=row.reason_code,
                 processed=row.processed,
             )
-            for row in rows
+            for row in rows[:limit]
         ],
     )
 
@@ -884,7 +910,11 @@ async def admit_customer_import(
             run.accepted_count += 1
         except (ValueError, TypeError) as error:
             row.disposition = "held"
-            row.reason_code = str(error)[:80]
+            row.reason_code = (
+                str(error)
+                if str(error) in {"missing_customer_name", "incomplete_service_address"}
+                else "invalid_customer_fields"
+            )
             row.processed = True
             row.processed_at = datetime.now(timezone.utc)
             held += 1
