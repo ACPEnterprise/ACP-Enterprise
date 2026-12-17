@@ -86,12 +86,23 @@ export async function listOperationalMessageCatalog(): Promise<
   return response.data;
 }
 
+export type CommunicationCursor = { created_at: string; id: string };
+export interface CommunicationPage {
+  items: CommunicationHistoryItem[];
+  next_cursor?: CommunicationCursor | null;
+  withheld_count?: number;
+}
+
 export async function listCustomerCommunicationHistory(
   customerId: string,
-): Promise<CommunicationHistoryItem[]> {
-  const response = await apiClient.get<{ items: CommunicationHistoryItem[] }>(
+  cursor: CommunicationCursor | null = null,
+): Promise<CommunicationPage> {
+  const response = await apiClient.get<CommunicationPage>(
     "/api/v1/communications/history",
-    { params: { customer_id: customerId, limit: 50 } },
+    { params: {
+      customer_id: customerId, limit: 50,
+      ...(cursor && { before_created_at: cursor.created_at, before_id: cursor.id }),
+    } },
   );
-  return response.data.items;
+  return response.data;
 }

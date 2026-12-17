@@ -309,16 +309,56 @@ class CommunicationService:
         customer_id: UUID | None,
         limit: int,
     ) -> tuple[CommunicationEvidence, ...]:
+        items, _, _ = await self.history_page(
+            session,
+            context=context,
+            branch_id=branch_id,
+            customer_id=customer_id,
+            limit=limit,
+        )
+        return items
+
+    async def history_page(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        branch_id: UUID | None,
+        customer_id: UUID | None,
+        limit: int,
+        before: tuple[datetime, UUID] | None = None,
+    ) -> tuple[tuple[CommunicationEvidence, ...], tuple[datetime, UUID] | None, int]:
         if branch_id is not None:
             self._validate_branch(context, branch_id)
         records = await self.repository.list_scoped(
             session,
             company_id=context.company.id,
             branch_id=branch_id,
+            authorized_branch_ids=(
+                tuple(context.authorized_branch_ids) if branch_id is None else ()
+            ),
             customer_id=customer_id,
-            limit=limit,
+            limit=limit + 1,
+            before=before,
         )
-        return tuple(self._evidence(record) for record in records)
+        # Advance over raw rows even when every entry on a page is malformed.
+        page = records[:limit]
+        cursor = (page[-1].created_at, page[-1].id) if len(records) > limit else None
+        items = []
+        for record in page:
+            try:
+                item = self._evidence(record)
+            except CommunicationConflictError:
+                continue
+            if (
+                item.company_id == context.company.id == record.company_id
+                and item.branch_id == record.branch_id
+                and context.can_access_branch(item.branch_id)
+                and (branch_id is None or item.branch_id == branch_id)
+                and (customer_id is None or item.customer_id == customer_id)
+            ):
+                items.append(item)
+        return tuple(items), cursor, len(page) - len(items)
 
     async def operations_summary(
         self,

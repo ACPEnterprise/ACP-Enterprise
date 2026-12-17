@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, patch
 from uuid import UUID, uuid4
 
 import httpx
@@ -16,7 +16,6 @@ from app.communications.errors import (
 from app.communications.repository import CommunicationRepository
 from app.communications.service import POLICIES, CommunicationService
 from app.communications.types import CommunicationChannel, CommunicationType
-from app.main import app
 from app.platform.notifications.repository import NotificationOutboxRepository
 from app.platform.permissions.authorization import (
     PermissionDeniedError,
@@ -355,7 +354,9 @@ async def test_history_preserves_company_branch_and_customer_scope() -> None:
         "company_id": ctx.company.id,
         "branch_id": spec.branch_id,
         "customer_id": spec.customer_id,
-        "limit": 25,
+        "limit": 26,
+        "authorized_branch_ids": (),
+        "before": None,
     }
 
 
@@ -424,6 +425,8 @@ def test_communications_read_and_manage_authority_are_independent(
 
 @pytest.mark.asyncio
 async def test_communications_api_fails_closed_without_authentication() -> None:
+    from app.main import app
+
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app), base_url="http://test"
     ) as client:
@@ -446,8 +449,104 @@ async def test_communications_api_fails_closed_without_authentication() -> None:
 
 
 def test_openapi_exposes_only_bounded_request_and_history_contracts() -> None:
+    from app.main import app
+
     paths = app.openapi()["paths"]
     assert "/api/v1/communications/requests" in paths
     assert "/api/v1/communications/history" in paths
     assert set(paths["/api/v1/communications/requests"]) == {"post"}
     assert set(paths["/api/v1/communications/history"]) == {"get"}
+
+
+@pytest.mark.asyncio
+async def test_history_pages_past_unreadable_rows() -> None:
+    from app.communications.router import history
+
+    ctx = context()
+    spec = request()
+    ctx.authorized_branch_ids = (spec.branch_id,)
+
+    def row():
+        record = outbox_record(
+            {
+                "recipient": "+15555550123",
+                "company_id": ctx.company.id,
+                "branch_id": spec.branch_id,
+                "customer_id": spec.customer_id,
+                "contact_id": spec.contact_id,
+                "source_event_id": spec.source_event_id,
+                "source_event_type": "appointment.booked",
+                "source_entity_type": "appointment",
+                "communication_type": spec.communication_type,
+                "channel": spec.channel,
+            },
+            "opaque",
+        )
+        record.company_id = ctx.company.id
+        record.branch_id = spec.branch_id
+        return record
+
+    bad, mismatch, other, valid = row(), row(), row(), row()
+    del bad.payload["channel"]
+    mismatch.payload["branch_id"] = uuid4()
+    other.payload["customer_id"] = uuid4()
+    session = AsyncMock()
+    kwargs = {
+        "context": ctx,
+        "session": session,
+        "customer_id": spec.customer_id,
+        "limit": 3,
+    }
+
+    with patch.object(
+        CommunicationRepository, "list_scoped", new_callable=AsyncMock
+    ) as read:
+        read.side_effect = [[bad, mismatch, other, valid], [valid]]
+        first = await history(**kwargs)
+        assert not first.items and first.withheld_count == 3
+        assert first.next_cursor.id == other.id
+        assert read.await_args.kwargs["authorized_branch_ids"] == (spec.branch_id,)
+        last = await history(
+            **kwargs, before_id=other.id, before_created_at=other.created_at
+        )
+        assert read.await_args.kwargs["before"] == (other.created_at, other.id)
+        assert [item.id for item in last.items] == [valid.id]
+        assert last.next_cursor is None and last.withheld_count == 0
+        assert "+15555550123" not in last.model_dump_json()
+
+
+@pytest.mark.asyncio
+async def test_history_query_uses_authorized_branches_and_cursor() -> None:
+    from sqlalchemy.dialects import postgresql
+
+    session = AsyncMock()
+    session.scalars.return_value = SimpleNamespace(all=list)
+    branch = uuid4()
+    before = (datetime.now(timezone.utc), uuid4())
+    await CommunicationRepository.list_scoped(
+        session,
+        company_id=uuid4(),
+        branch_id=None,
+        customer_id=uuid4(),
+        authorized_branch_ids=(branch,),
+        before=before,
+        limit=51,
+    )
+    query = session.scalars.await_args.args[0].compile(
+        dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+    )
+    sql = str(query)
+    assert f"branch_id IN ('{branch}')" in sql
+    assert "notification_outbox.created_at, notification_outbox.id) < (" in sql
+    assert str(before[1]) in sql
+    assert "created_at DESC, notification_outbox.id DESC" in sql
+
+
+@pytest.mark.asyncio
+async def test_history_requires_complete_cursor() -> None:
+    from app.communications.router import history
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as error:
+        await history(SimpleNamespace(), AsyncMock(), before_id=uuid4())
+    assert error.value.status_code == 422

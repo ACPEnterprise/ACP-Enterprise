@@ -1,6 +1,7 @@
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import Select, func, select
+from sqlalchemy import Select, func, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.models import Customer, CustomerContact
@@ -204,6 +205,8 @@ class CommunicationRepository:
         branch_id: UUID | None,
         customer_id: UUID | None,
         limit: int,
+        authorized_branch_ids: tuple[UUID, ...],
+        before: tuple[datetime, UUID] | None,
     ) -> list[NotificationOutbox]:
         statement: Select[tuple[NotificationOutbox]] = select(NotificationOutbox).where(
             NotificationOutbox.notification_type.like("communications.%"),
@@ -211,6 +214,14 @@ class CommunicationRepository:
         )
         if branch_id is not None:
             statement = statement.where(NotificationOutbox.branch_id == branch_id)
+        else:
+            statement = statement.where(
+                NotificationOutbox.branch_id.in_(authorized_branch_ids)
+            )
+        if before is not None:
+            statement = statement.where(
+                tuple_(NotificationOutbox.created_at, NotificationOutbox.id) < before
+            )
         if customer_id is not None:
             statement = statement.where(
                 NotificationOutbox.payload["customer_id"].astext == str(customer_id)

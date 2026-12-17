@@ -1,9 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Mail, MessageSquareText } from "lucide-react";
 
-import { listCustomerCommunicationHistory } from "../../api/communications";
+import { useCustomerScope } from "../../hooks/useCustomerScope";
+import { listCustomerCommunicationHistory, type CommunicationCursor } from "../../api/communications";
 import { getApiErrorMessage } from "../../api/errors";
-import { Alert, Badge, Card, Spinner } from "../../ui";
+import { Alert, Badge, Button, Card, Spinner } from "../../ui";
 
 type Presentation = {
   label: string;
@@ -73,10 +75,28 @@ function deliveryPresentation(item: {
 }
 
 export function CustomerCommunicationHistory({ customerId }: { customerId: string }) {
-  const history = useQuery({
-    queryKey: ["customer-communication-history", customerId],
-    queryFn: () => listCustomerCommunicationHistory(customerId),
+  const scope = useCustomerScope();
+  return <DeliveryHistory key={JSON.stringify([scope, customerId])} customerId={customerId} scope={scope} />;
+}
+
+function DeliveryHistory({ customerId, scope }: { customerId: string; scope: string }) {
+  const [search, setSearch] = useState("");
+  const history = useInfiniteQuery({
+    queryKey: ["customer-communication-history", customerId, scope],
+    initialPageParam: null as CommunicationCursor | null,
+    queryFn: ({ pageParam }) => listCustomerCommunicationHistory(customerId, pageParam),
+    getNextPageParam: (page) => page.next_cursor,
   });
+  const pages = history.isError ? [] : history.data?.pages ?? [];
+  const rows = pages.flatMap((page) => page.items);
+  const items = rows.filter((item) => item.customer_id === customerId);
+  const withheld = pages.reduce((count, page) => count + (page.withheld_count ?? 0), rows.length - items.length);
+  const query = search.trim().toLowerCase();
+  const matches = items.filter((item) => [
+    item.communication_type.replaceAll("_", " "), item.channel, item.recipient_display,
+    item.state, deliveryPresentation(item).label, item.source_id, item.source_provider,
+    item.created_at.slice(0, 10),
+  ].some((field) => field?.toLowerCase().includes(query)));
 
   return (
     <Card className="p-ui-4 sm:p-ui-6">
@@ -85,10 +105,24 @@ export function CustomerCommunicationHistory({ customerId }: { customerId: strin
       <p className="mt-2 text-sm text-content-muted">Provider-neutral delivery evidence only. This view cannot send or retry a message.</p>
       <div aria-live="polite" aria-atomic="false">
         {history.isLoading && <div className="mt-4"><Spinner label="Loading communication history" /></div>}
-        {history.isError && <Alert variant="danger" title="Communication history unavailable">{getApiErrorMessage(history.error)}</Alert>}
+        {history.isError && <Alert variant="danger" title="Communication history unavailable">{getApiErrorMessage(history.error)}
+          <Button disabled={history.isFetching} onClick={() => void (history.isFetchNextPageError ? history.fetchNextPage() : history.refetch())}>
+            Reload communication history
+          </Button>
+        </Alert>}
       </div>
+      {withheld > 0 && <Alert variant="warning" title="Some communication records need reconciliation">
+        {withheld} withheld from the loaded history. Other records remain available.
+      </Alert>}
+      {items.length > 0 && <label className="mt-4 block text-sm">
+        Search loaded communications ({matches.length} of {items.length})
+        <input type="search" className="mt-1 block w-full rounded-lg border border-stroke bg-surface p-2"
+          placeholder="Type, channel, delivery status, recipient or source ID"
+          value={search} onChange={(event) => setSearch(event.target.value)} />
+      </label>}
+      {items.length > 0 && matches.length === 0 && <p>No matches in loaded communications.</p>}
       <div className="mt-5 space-y-3" aria-label="Communication delivery history">
-        {(history.data ?? []).map((item) => {
+        {matches.map((item) => {
           const presentation = deliveryPresentation(item);
           return <article key={item.id} className="flex min-w-0 gap-3 rounded-xl border border-stroke bg-surface-subtle p-4">
             {item.channel === "email" ? <Mail className="mt-0.5 shrink-0 text-action-primary" size={17} aria-hidden="true" /> : <MessageSquareText className="mt-0.5 shrink-0 text-action-primary" size={17} aria-hidden="true" />}
@@ -105,8 +139,11 @@ export function CustomerCommunicationHistory({ customerId }: { customerId: strin
           </article>;
         })}
       </div>
-      {history.isSuccess && history.data.length === 0 && <p className="mt-4 text-sm text-content-muted">No communication requests have been recorded for this Customer.</p>}
-      {history.isSuccess && history.data.some((item) => item.authority === "source_backed_history" && item.evidence_state === "unavailable") && <Alert variant="warning" title="Historical communication evidence unavailable">At least one historical timeline entry retains its source identity, but its sealed message evidence is unavailable. No message content was fabricated.</Alert>}
+      {history.isSuccess && !items.length && !withheld && !history.hasNextPage && <p className="mt-4 text-sm text-content-muted">No communication requests have been recorded for this Customer.</p>}
+      {history.isSuccess && items.some((item) => item.authority === "source_backed_history" && (item.evidence_state === "unavailable" || item.evidence_state === "conflicting")) && <Alert variant="warning" title="Historical communication evidence unavailable">At least one historical timeline entry retains its source identity, but its sealed message evidence is missing or conflicting. No message content was fabricated.</Alert>}
+      {history.isSuccess && history.hasNextPage && <Button disabled={history.isFetching} onClick={() => void history.fetchNextPage()}>
+        {history.isFetchingNextPage ? "Loading older communications" : "Load older communications"}
+      </Button>}
     </Card>
   );
 }

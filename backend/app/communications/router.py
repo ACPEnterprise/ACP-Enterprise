@@ -2,6 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from pydantic import AwareDatetime
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
@@ -24,6 +25,7 @@ from .errors import (
 from .readiness import configuration_from_settings, project_readiness
 from .schemas import (
     CommunicationCreate,
+    CommunicationCursor,
     CommunicationItem,
     CommunicationOperationsSummary,
     CommunicationPage,
@@ -108,17 +110,28 @@ async def history(
     branch_id: UUID | None = None,
     customer_id: UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    before_created_at: AwareDatetime | None = None,
+    before_id: UUID | None = None,
 ) -> CommunicationPage:
+    if (before_created_at is None) != (before_id is None):
+        raise HTTPException(status_code=422, detail="Incomplete history cursor.")
     try:
-        items = await communication_service.list(
+        items, cursor, withheld = await communication_service.history_page(
             session,
             context=context,
             branch_id=branch_id,
             customer_id=customer_id,
             limit=limit,
+            before=(before_created_at, before_id)
+            if before_created_at is not None and before_id is not None
+            else None,
         )
         return CommunicationPage(
-            items=tuple(CommunicationItem.model_validate(item) for item in items)
+            next_cursor=CommunicationCursor(created_at=cursor[0], id=cursor[1])
+            if cursor
+            else None,
+            withheld_count=withheld,
+            items=tuple(CommunicationItem.model_validate(item) for item in items),
         )
     except CommunicationError as error:
         raise communication_http(error) from error

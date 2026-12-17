@@ -50,7 +50,14 @@ class CommunicationItem(BaseModel):
     created_at: datetime
 
 
+class CommunicationCursor(BaseModel):
+    created_at: AwareDatetime
+    id: UUID
+
+
 class CommunicationPage(BaseModel):
+    next_cursor: CommunicationCursor | None = None
+    withheld_count: int = 0
     items: tuple[CommunicationItem, ...]
 
 
