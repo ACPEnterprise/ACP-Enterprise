@@ -262,6 +262,22 @@ fi
   --session-bundle-file "$OWNER_SESSION_BUNDLE_FILE" \
   --technician-credential-file "$TECHNICIAN_CREDENTIAL_FILE"
 
+# Optional complete Employee onboarding qualification. This deliberately runs
+# after the ordinary application acceptance in the same disposable tenant so
+# employee acceptance cannot be inferred from commercial company onboarding.
+if [[ "${EMPLOYEE_ONBOARDING_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
+  employee_onboarding_output="${EMPLOYEE_ONBOARDING_OUTPUT:-$WORK_DIR/employee-onboarding-browser-acceptance.json}"
+  secure_browser_output_parent "$(dirname "$employee_onboarding_output")"
+  OM2B_SERVING_SHA="$QUALIFICATION_CANDIDATE" \
+    node "$ROOT_DIR/frontend/tests/employee-onboarding-browser.mjs" \
+      "http://127.0.0.1:${published_frontend_port}" \
+      "$CREDENTIAL_FILE" \
+      "$RECEIPT_FILE" \
+      "$employee_onboarding_output"
+  chmod 600 "$employee_onboarding_output"
+  echo "Employee onboarding authenticated browser acceptance: PASS ($employee_onboarding_output)"
+fi
+
 if [[ -n "${QBO_HISTORICAL_ARCHIVE_HOST:-}" ]]; then
   browser_output="${ACCEPTANCE_BROWSER_OUTPUT:-$WORK_DIR/qbo-historical-browser-acceptance.json}"
   secure_browser_output_parent "$(dirname "$browser_output")"

@@ -37,6 +37,23 @@ describe("IdentityOnboardingRoute", () => {
     expect(await screen.findByText("Lianne Hernandez is visible in Team.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View Team" })).toHaveAttribute("href", "/employees");
   });
+  it("supports a governed standard Employee invitation and password activation handoff", async () => {
+    const user = userEvent.setup(); renderPage();
+    await user.type(await screen.findByLabelText("First name"), "Invited");
+    await user.type(screen.getByLabelText("Last name"), "Technician");
+    await user.type(screen.getByLabelText("Email"), "invited@example.com");
+    await user.click(screen.getByRole("checkbox", { name: /Send an activation invitation/i }));
+    await user.click(screen.getByRole("button", { name: "Create Employee & Send Invite" }));
+    expect(api.initiateEmployeeBetaOnboarding).toHaveBeenCalledWith(expect.objectContaining({
+      branch_id: "main",
+      login_email: "invited@example.com",
+      role_ids: ["technician", "mobile"],
+      employee_type: "employee",
+    }));
+    expect(api.onboardSimpleEmployee).not.toHaveBeenCalled();
+    expect(await screen.findByText("Employee created and invited. The employee must use the single-use activation link to create a password.")).toBeInTheDocument();
+    expect(await screen.findByText("Invitation status")).toBeInTheDocument();
+  });
   it("shows the approved owner-facing operating profiles", async () => {
     renderPage(); const select = (await screen.findAllByRole("combobox"))[0];
     for (const label of ["Company Administrator", "OFFICE MANAGER", "OFFICE STAFF", "Technician", "Field Manager", "Helper"]) expect(select).toHaveTextContent(label);
@@ -58,7 +75,7 @@ describe("IdentityOnboardingRoute", () => {
     expect(screen.getByText(/HCP pro_23be6c33b14a4127bd737529180a56a1/)).toBeVisible();
     await user.clear(screen.getByLabelText("Email"));
     await user.type(screen.getByLabelText("Email"), "owner-confirmed@example.com");
-    await fillTemporaryPassword(user); await user.click(screen.getAllByRole("checkbox")[1]);
+    await user.click(screen.getAllByRole("checkbox")[0]);
     await user.click(screen.getByRole("button", { name: "Confirm Source & Send Invite" }));
     expect(workforceApi.onboardRealRosterEmployee).toHaveBeenCalledTimes(1);
     expect(workforceApi.onboardRealRosterEmployee).toHaveBeenCalledWith("melvin-santiago", {
