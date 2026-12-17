@@ -476,3 +476,43 @@ it.each(["Bay-B", null])("rechecks a file's parent job and isolates earlier reco
   expect(screen.getByText("Visit 0")).toBeVisible();
   expect(screen.queryByText(/Earlier private repair|Bay-A/)).toBeNull();
 });
+
+it("keeps unassigned customer files separate from saved property jobs and recovers from stale evidence", async () => {
+  const selected = { ...response.jobs[0], address: { source_id: "site", street: "Maple" }, description: "Site repair" };
+  const site = { ...response, native_customer_id: "native", native_location_id: "property",
+    source_location_id: "site", jobs: [selected], unlinked_job_count: 2, missing_location_id: false };
+  const missing = { ...site, missing_location_id: true, jobs: [
+    { ...response.jobs[1], attachments: [{ source_id: "doc", file_name: "job-sheet.pdf", status: "UNRESOLVED", body_available: false }] },
+    { ...selected, source_id: "sibling", description: "Sibling repair" },
+    { ...response.jobs[2], earlier_only: true, address: null, description: "Private current work",
+      earlier: { address_changed: true, address: { street: "Old address" }, cutoff: "2026-01-02",
+        description: "Old repair", notes: [], service_times: {} } },
+  ] };
+  get.mockResolvedValueOnce({ data: site })
+    .mockResolvedValueOnce({ data: { ...missing, source_manifest_sha256: "b".repeat(64) } })
+    .mockResolvedValueOnce({ data: missing }).mockResolvedValueOnce({ data: site });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ImportedServiceHistory customerId="native" savedLocationId="property" />
+  </QueryClientProvider>);
+  fireEvent.click(screen.getByText("View imported history for this location"));
+  await screen.findByText("Site repair");
+  expect(get).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("View customer jobs without location IDs (2)"));
+  await screen.findByText(/Saved records remain available/);
+  expect(get.mock.calls[1]).toMatchObject(["/api/v1/migration/source-history/service/locations/property",
+    { params: { customer_id: "native", missing_location_id: true } }]);
+  expect(screen.queryByText(/job-sheet|Old repair|Site repair/)).toBeNull();
+  fireEvent.click(screen.getByText("Retry service history"));
+  await screen.findByText("Visit 1");
+  expect(screen.getByText(/Old repair/)).toBeInTheDocument();
+  expect(screen.queryByText(/Sibling repair|Private current work|Housecall Pro location · site/)).toBeNull();
+  expect(screen.getByText(/does not establish which property/)).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Find an imported service job"), { target: { value: "job-sheet.pdf" } });
+  expect(screen.getByText("1–1 of 1 imported jobs")).toBeVisible();
+  fireEvent.click(screen.getByText("Browse files across jobs"));
+  expect(screen.getByText(/job-sheet.pdf/)).toBeVisible();
+  fireEvent.click(screen.getByText("Return to saved location history"));
+  expect(await screen.findByText("Site repair")).toBeVisible();
+  expect(screen.queryByText(/Visit 1|Old repair|job-sheet/)).toBeNull();
+  expect(get).toHaveBeenCalledTimes(4);
+});

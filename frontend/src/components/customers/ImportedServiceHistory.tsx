@@ -46,6 +46,7 @@ type ServiceJob = {
   incompleteEarlier?: boolean;
   invalidRevision?: boolean;
   earlierOnly?: boolean;
+  earlier_only?: boolean;
   earlier?: EarlierService;
   tags?: string[];
   assigned_employee_names?: string[];
@@ -87,6 +88,8 @@ type ServiceHistory = {
   jobs: ServiceJob[];
   attachment_index_unavailable: boolean;
   unlinked_earlier_lookup_count?: number;
+  unlinked_job_count?: number;
+  missing_location_id?: boolean;
   held_job_count?: number;
   incomplete_job_count?: number;
   held_location_count?: number;
@@ -248,9 +251,10 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
   const [filter, setFilter] = useState({ query: "", page: 0, site: "", manifest: "" });
   const saved = selection.customerId ? selection.savedJob : undefined;
   const savedSite = selection.customerId ? selection.savedLocationId : undefined;
+  const [unlinked, setUnlinked] = useState<{ owner: string; location: string; manifest: string }>();
   const [open, setOpen] = useState(Boolean(selection.sourceId || saved || savedSite));
   const history = useQuery({
-    queryKey: ["hcp-service-history", scope, selection, scheduling, branch],
+    queryKey: ["hcp-service-history", scope, selection, scheduling, branch, unlinked],
     enabled: open && Boolean(branch),
     ...((saved || savedSite) && { refetchOnMount: "always" as const, gcTime: 0 }),
     retry: false,
@@ -260,7 +264,7 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
         : savedSite ? service + "/locations/" + encodeURIComponent(savedSite) : service, {
         params: saved ? { customer_id: selection.customerId, location_id: saved.site, job_number: saved.number,
           ...(saved.appointmentId && { appointment_id: saved.appointmentId }) }
-          : savedSite ? { customer_id: selection.customerId } : { defer_files: true, ...(selection.customerId
+          : savedSite ? { customer_id: selection.customerId, ...(unlinked && { missing_location_id: true }) } : { defer_files: true, ...(selection.customerId
           ? { customer_id: selection.customerId } : { source_customer_id: selection.sourceId }) },
         timeout: 90000, signal,
       });
@@ -281,7 +285,17 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
         if (data.native_location_id !== savedSite || typeof source !== "string" || !source || source !== source.trim()) {
           throw new Error("Imported location unavailable");
         }
-        const jobs = records.flatMap(job => scopedJob(job, "id:" + source));
+        if ((data.missing_location_id ?? false) !== !!unlinked || (unlinked && (
+          source !== unlinked.location || data.source_customer_id !== unlinked.owner
+          || data.source_manifest_sha256 !== unlinked.manifest))) {
+          throw new Error("Imported property context changed");
+        }
+        const jobs = records.flatMap(job => {
+          if (!unlinked) return scopedJob(job, "id:" + source);
+          if (job.earlier_only && (!job.earlier?.address_changed || job.earlier.address === undefined
+            || job.earlier.address?.source_id != null)) return [];
+          return scopedJob(job, "missing", job.earlier_only ? "earlier" : undefined);
+        });
         return { ...history, locations: [], jobs, partialRecords: history.partialRecords || jobs.length !== records.length };
       }
       if (saved) {
@@ -325,7 +339,21 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
     },
   });
   if (!branch) return <p>Select a branch to view imported service history.</p>;
+  const property = savedSite && !history.isFetching && !history.isError && history.data;
+  const count = property ? property.unlinked_job_count : undefined;
+  const location = property && property.source_location_id;
+  function switchView(target?: typeof unlinked) {
+    setFilter({ query: "", page: 0, site: "", manifest: "" });
+    setUnlinked(target);
+  }
   return <section className="my-4 space-y-3 rounded-xl border border-stroke p-4" aria-label="Imported service history">
+    {unlinked ? <>
+      <p role="status">Customer jobs without location IDs. The source does not establish which property these jobs belong to.</p>
+      <Button type="button" variant="outline" onClick={() => switchView()}>Return to saved location history</Button>
+    </> : property && location && Number.isSafeInteger(count) && (count ?? 0) > 0 &&
+      <Button type="button" variant="outline" onClick={() => switchView({
+        owner: property.source_customer_id, location, manifest: property.source_manifest_sha256,
+      })}>View customer jobs without location IDs ({count})</Button>}
     {selection.customerId && !saved && !savedSite && <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
       {open ? "Hide" : "View"} imported service history
     </Button>}
@@ -428,7 +456,7 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
       </Alert>}
     <HeldJobNotice count={history.held_job_count} incomplete={history.incomplete_job_count} />
     <HeldLocationNotice count={history.held_location_count} />
-    {history.native_location_id && !singleJob ? <p>Housecall Pro location · {history.source_location_id}</p>
+    {history.missing_location_id ? null : history.native_location_id && !singleJob ? <p>Housecall Pro location · {history.source_location_id}</p>
     : locationId ? <div className="space-y-1">
       {reviewingUnlinked
         ? <p role="status">Customer jobs without location IDs. The source does not establish which property these jobs belong to.</p>
@@ -470,7 +498,10 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
       value={query} onChange={event => setFilter({ query: event.target.value, page: 0, site, manifest })} />
     <div className="flex flex-wrap items-center gap-2">
       <span role="status">{matches.length ? `${start + 1}–${Math.min(start + 10, matches.length)} of ${matches.length} imported jobs`
-        : terms.length || site ? "No imported jobs match." : locationId ? "No verified imported jobs reference this location ID." : history.held_job_count || history.partialRecords ? "No verified jobs to display." : "No jobs in this source record."}</span>
+        : terms.length || site ? "No imported jobs match."
+        : history.missing_location_id ? "No verified jobs without location IDs."
+        : locationId || (history.native_location_id && !singleJob) ? "No verified imported jobs reference this location ID."
+        : history.held_job_count || history.partialRecords ? "No verified jobs to display." : "No jobs in this source record."}</span>
       {(query || (site && !locationId)) && <Button type="button" variant="ghost"
         onClick={() => setFilter({ query: "", site: reviewingUnlinked ? "missing" : "", page: 0, manifest })}>Clear imported job filters</Button>}
       {page > 0 && <Button onClick={() => setFilter({ query, site, manifest, page: page - 1 })}>Previous imported jobs</Button>}

@@ -388,8 +388,11 @@ def _saved_job_binding(
 async def hcp_saved_location_history(
     location_id: UUID, customer_id: UUID,
     context: CustomerRead, job_context: JobRead, session: DatabaseSession,
+    missing_location_id: bool = False,
 ) -> JSONResponse:
-    return await _saved_service_history(context, job_context, session, customer_id, location_id)
+    return await _saved_service_history(
+        context, job_context, session, customer_id, location_id, missing_location_id=missing_location_id,
+    )
 
 
 @router.get("/source-history/service/jobs/{job_id}")
@@ -409,7 +412,7 @@ async def hcp_saved_job_history(
 async def _saved_service_history(
     context: CustomerRead, job_context: JobRead, session: DatabaseSession,
     customer_id: UUID, location_id: UUID, job_id: UUID | None = None, job_number: str = "",
-    appointment_id: UUID | None = None,
+    appointment_id: UUID | None = None, *, missing_location_id: bool = False,
 ) -> JSONResponse:
     if not settings.hcp_source4_evidence_root:
         return _history_unavailable()
@@ -437,7 +440,7 @@ async def _saved_service_history(
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),
             scheduling=context.has_permission(SchedulingPermission.READ),
             selected_job=(jobs[0], source_location) if jobs else None,
-            selected_site=None if jobs else source_location, defer_files=True,
+            selected_site=None if jobs else source_location, defer_files=True, missing_location_id=missing_location_id,
             attachment_root=Path(settings.hcp_historical_attachment_root)
             if settings.hcp_historical_attachment_root else None,
         )

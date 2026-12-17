@@ -3676,7 +3676,7 @@ def project_service_history(
     root: Path, *, source_customer_id: str, expected_company_id: str,
     expected_branch_id: str, attachment_root: Path | None, scheduling: bool,
     defer_files: bool = False, selected_job: tuple[str, str] | None = None,
-    selected_site: str | None = None,
+    selected_site: str | None = None, missing_location_id: bool = False,
 ) -> dict[str, Any]:
     """Allowlist operational fields from sealed jobs without projecting other domains."""
     pin, indexes = _directory_indexes(root, expected_company_id)
@@ -3703,6 +3703,10 @@ def project_service_history(
     revisions = _service_revisions(indexes, source_customer_id, pin, scheduling)
     rows = []
     scoped = selected_job is not None or selected_site is not None
+    if missing_location_id and selected_site is None:
+        raise HcpCustomerSourceHistoryError("saved_location_source_mismatch")
+    site_filter = None if missing_location_id else selected_site
+    unlinked_count = 0
     if selected_site is not None:
         if selected_job is not None:
             raise HcpCustomerSourceHistoryError("saved_location_source_mismatch")
@@ -3711,18 +3715,26 @@ def project_service_history(
         for job in jobs:
             key = job["id"]
             prior = revisions.get(key)
-            if _site_id(job.get("address")) == selected_site:
+            site_id = _site_id(job.get("address"))
+            # An absent revision address field cannot prove a past property.
+            moved = prior and prior["address_changed"] and "address" in prior
+            previous_id = (prior["address"] or {}).get("source_id") if moved else site_id
+            if selected_site in (site_id, previous_id):
+                listed = True
+            if site_id is None or previous_id is None:
+                unlinked_count += 1
+            if site_id == site_filter:
                 current.append(job)
-            elif prior and prior["address_changed"] and (prior.get("address") or {}).get("source_id") == selected_site:
+            elif moved and previous_id == site_filter:
                 # The current job belongs elsewhere. Only its previous snapshot
                 # and visits proven at the same cutoff belong to this property.
                 rows.append({
-                    "source_id": key, "earlier": prior, "address": None,
+                    "source_id": key, "earlier": prior, "address": None, "earlier_only": True,
                     "number": prior.get("number") if prior.get("number_changed") else _job_number(job),
                     "notes": [], "attachments": [],
                 })
         jobs = current
-        if not rows and not jobs and not listed:
+        if not listed:
             raise HcpCustomerSourceHistoryError("saved_location_source_mismatch")
     media, unavailable = _customer_media(
         root, attachment_root, indexes, jobs, manifest, expected_company_id,
@@ -3831,7 +3843,9 @@ def project_service_history(
             )
         if scoped and key in revisions and revisions[key]["address_changed"]:
             previous = revisions[key].get("address") or {}
-            if previous.get("source_id") != (selected_job[1] if selected_job else selected_site):
+            if "address" not in revisions[key] or previous.get("source_id") != (
+                selected_job[1] if selected_job else site_filter
+            ):
                 for field in ("earlier", "earlier_lookup_failure", "earlier_appointments", "incomplete_earlier_visits"):
                     row.pop(field, None)
         rows.append(row)
@@ -3839,6 +3853,8 @@ def project_service_history(
     return {
         "contract": "hcp-service-history/v1", "mutation_authority": "none",
         **_missing_profile_notice(customer),
+        **({"missing_location_id": missing_location_id, "unlinked_job_count": unlinked_count}
+           if selected_site is not None else {}),
         **({} if scoped else _held_service_notice(indexes, source_customer_id)),
         **({"unlinked_earlier_lookup_count": len(failed_lookups)} if failed_lookups and not scoped else {}),
         "branch_id": expected_branch_id, "source_customer_id": source_customer_id,

@@ -1957,6 +1957,31 @@ def test_exposes_changed_earlier_job_version_without_overwriting_current(
     assert result["held_earlier_job_versions"] == []
 
 
+def test_saved_site_missing_prior_address_never_exposes_current_work(tmp_path):
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+    )
+
+    root = _source(tmp_path)
+    old = json.loads((root / "raw/jobs/page-0001.json").read_bytes())["jobs"][0]
+    old["address"] = {"street": "Previous address"}
+    old["description"] = "Earlier work"
+    _earlier_job_index(root, snapshot=old)
+    scope = {
+        "source_customer_id": "customer-1", "attachment_root": None, "scheduling": True,
+        "expected_company_id": "company-1", "expected_branch_id": "branch-1", "selected_site": "location-1",
+    }
+    current = project_service_history(root, **scope)
+    assert current["unlinked_job_count"] == 1 and "Earlier work" not in str(current)
+    earlier = project_service_history(root, missing_location_id=True, **scope)
+    prior, = earlier["jobs"]
+    assert prior["earlier_only"] and prior["earlier"]["description"] == "Earlier work"
+    assert not prior["attachments"] and not prior["notes"] and "appointments" not in prior
+    assert "123 Main" not in str(earlier)
+    with pytest.raises(HcpCustomerSourceHistoryError, match="saved_location_source_mismatch"):
+        project_service_history(root, missing_location_id=True, **{**scope, "selected_site": "unknown"})
+
+
 @pytest.mark.parametrize("changed", ["address", "number", "both"])
 def test_service_identity_only_revision_preserves_original_site_and_number(tmp_path, changed):
     from app.operational_migration.hcp_customer_source_history import (
@@ -4252,6 +4277,8 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
     jobs["jobs"][0]["description"] = "Original repair"
     jobs["jobs"].append({**jobs["jobs"][0], "id": "job-sibling", "description": "Private sibling",
                          "address": {**jobs["jobs"][0]["address"], "id": "location-2"}})
+    jobs["jobs"].append({**jobs["jobs"][0], "id": "job-no-site", "description": "Unassigned repair",
+                         "address": {**jobs["jobs"][0]["address"], "id": None}})
     page.write_text(json.dumps(jobs))
     page = root / "raw/estimates/page-0001.json"
     estimates = json.loads(page.read_bytes())
@@ -4347,12 +4374,23 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
                 assert (await client.get(estimate_url, params={**query, **change})).status_code == 404
             for change in ({"location_id": "location-2"}, {"source_customer_id": "customer-1"}):
                 assert (await client.get(estimate_url, params={**query, **change})).status_code == 422
+            unlinked_query = {**site_query, "missing_location_id": "true"}
+            assert (await client.get(site_url, params=unlinked_query)).status_code == 403
             grants.add(JobPermission.READ)
             exact = await client.get(site_url, params=site_query)
             assert exact.status_code == 200 and exact.headers["cache-control"] == "private, no-store"
             assert exact.json()["native_location_id"] == str(site)
             assert exact.json()["source_location_id"] == "location-1"
             assert not exact.json()["locations"] and "Private sibling" not in exact.text
+            assert exact.json()["unlinked_job_count"] == 1 and not exact.json()["missing_location_id"]
+            assert "Unassigned repair" not in exact.text
+            separate = await client.get(site_url, params=unlinked_query)
+            assert separate.status_code == 200 and separate.json()["missing_location_id"]
+            assert separate.json()["native_location_id"] == str(site)
+            assert separate.json()["source_location_id"] == "location-1"
+            assert "Original repair" not in separate.text and "Private sibling" not in separate.text
+            unlinked, = separate.json()["jobs"]
+            assert unlinked["description"] == "Unassigned repair" and unlinked["address"]["source_id"] is None
             record, = exact.json()["jobs"]
             assert record["description"] == "Original repair" and "appointments" not in record
             assert (await client.get(site_url, params={"customer_id": str(other)})).status_code == 404
@@ -4366,6 +4404,8 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
             ):
                 with db.begin_nested() as transaction:
                     db.exec_driver_sql(sql)
+                    missing = await client.get(site_url, params=unlinked_query)
+                    assert missing.status_code in (404, 503) and "Unassigned repair" not in missing.text
                     restricted = await client.get(estimate_url, params=query)
                     assert restricted.status_code in (404, 503) and "Repair access note" not in restricted.text
                     denied = await client.get(site_url, params=site_query)
