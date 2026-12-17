@@ -1,3 +1,4 @@
+import axios from "axios";
 import { CustomerLifecycleDialog } from "./CustomerLifecycleDialog";
 import { DuplicateComparison } from "./DuplicateComparison";
 import { LocationWorkHistory } from "./LocationWorkHistory";
@@ -16,6 +17,7 @@ import {
   validCustomerEmail,
   validCustomerPhone,
   serviceLocationsForWork,
+  type CustomerDetail,
   type CustomerInput,
   type CustomerContactInput,
   type CustomerPropertyInput,
@@ -79,12 +81,60 @@ function focusRecord(element: HTMLElement | null) {
   element.scrollIntoView?.({ block: "center" });
 }
 
-function CustomerRecord({ customerId, locationId, contactId, noteId, focusContext, fileId, routeKey = "", rosterKey, onBack }: CustomerDetailViewProps) {
+function CustomerRecord(props: CustomerDetailViewProps) {
+  const { customerId, onBack } = props;
+  const detail = useCustomerDetail(customerId);
+  // Only retain the exact response already shown in this mounted authorization scope.
+  // A fresh mount, terminal error or ownership failure must never revive cached data.
+  const [verified, setVerified] = useState<CustomerDetail>();
+  const status = axios.isAxiosError(detail.error) ? detail.error.response?.status : undefined;
+  const transient = axios.isAxiosError(detail.error) && (
+    !detail.error.response || status === 408 || status === 429 || (status !== undefined && status >= 500 && status < 600)
+  );
+  const stale = detail.isRefetchError && transient && !!verified && verified === detail.data;
+  const visible = !detail.isLoading && (!detail.isError || stale) && detail.data?.id === customerId
+    ? detail.data : undefined;
+  if (visible !== verified) setVerified(visible);
+
+  if (detail.isLoading) {
+    return <Card className="p-ui-5 text-content-muted">Loading customer…</Card>;
+  }
+  if ((detail.isError && !stale) || !detail.data) {
+    const error = getOperatorApiError(detail.error, "customer");
+    return (
+      <Alert
+        variant="danger"
+        title={error.title}
+        action={error.retryable ? <Button type="button" variant="outline" onClick={() => void detail.refetch()}>Retry</Button> : undefined}
+      >
+        {error.message}
+        {(detail.error as { response?: { status?: number } })?.response?.status === 404 &&
+          /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(customerId) &&
+          <Link className="mt-3 block underline" to={`/customers?reviewCustomer=${encodeURIComponent(customerId)}`}>
+            Check current and archived customers for this ID
+          </Link>}
+        <Button type="button" variant="ghost" onClick={onBack} className="mt-ui-4">Return to customer list</Button>
+      </Alert>
+    );
+  }
+
+  const customer = detail.data;
+  if (customer.id !== customerId) {
+    return <Alert variant="danger">The returned record does not match the requested customer.</Alert>;
+  }
+  return <CustomerWorkspace {...props} customer={customer} stale={stale} detail={detail} />;
+}
+
+function CustomerWorkspace({ customerId, locationId, contactId, noteId, focusContext, fileId, routeKey = "", rosterKey, onBack,
+  customer, stale, detail }: CustomerDetailViewProps & {
+    customer: CustomerDetail;
+    stale: boolean;
+    detail: ReturnType<typeof useCustomerDetail>;
+  }) {
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const canManageJobs = useHasPermission("COMPANY_JOB_MANAGE");
   const canManageEstimates = useHasPermission("COMPANY_ESTIMATE_MANAGE");
-  const detail = useCustomerDetail(customerId);
   const mutations = useCustomerMutations(customerId);
   const consents = useCustomerConsents(customerId);
   const [timelinePage, setTimelinePage] = useState(1);
@@ -116,32 +166,9 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
     matches: DuplicateMatch[];
   } | null>(null);
 
-  if (detail.isLoading) {
-    return <Card className="p-ui-5 text-content-muted">Loading customer…</Card>;
-  }
-  if (detail.isError || !detail.data) {
-    const error = getOperatorApiError(detail.error, "customer");
-    return (
-      <Alert
-        variant="danger"
-        title={error.title}
-        action={error.retryable ? <Button type="button" variant="outline" onClick={() => void detail.refetch()}>Retry</Button> : undefined}
-      >
-        {error.message}
-        {(detail.error as { response?: { status?: number } })?.response?.status === 404 &&
-          /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(customerId) &&
-          <Link className="mt-3 block underline" to={`/customers?reviewCustomer=${encodeURIComponent(customerId)}`}>
-            Check current and archived customers for this ID
-          </Link>}
-        <Button type="button" variant="ghost" onClick={onBack} className="mt-ui-4">Return to customer list</Button>
-      </Alert>
-    );
-  }
+  if (stale && review) setReview(undefined);
+  if (stale && visibilityAction) setVisibilityAction(undefined);
 
-  const customer = detail.data;
-  if (customer.id !== customerId) {
-    return <Alert variant="danger">The returned record does not match the requested customer.</Alert>;
-  }
   const contactTarget = contactId && customer.contacts.find(row =>
     row.id === contactId && row.customer_id === customer.id);
   const target = locationId && customer.properties.find(site =>
@@ -157,6 +184,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
     invalidPrimary && "primary phone", invalidSecondary && "secondary phone", invalidEmail && "email",
   ].filter(Boolean);
   const readiness = (channel: "sms" | "email", recipient: string | null) => {
+    if (stale) return "Refresh customer to verify the recipient";
     if (consents.isLoading || consents.isRefetching) return "Loading preference…";
     if (consents.isError || mutations.recordConsent.isError) return "Preference unavailable";
     if (mutations.recordConsent.isPending) return "Updating preference…";
@@ -246,7 +274,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
 
   const addNote = (event: FormEvent) => {
     event.preventDefault();
-    if (!canManage || archived || mutations.addNote.isPending || !noteBody.trim()) return;
+    if (stale || !canManage || archived || mutations.addNote.isPending || !noteBody.trim()) return;
     setActionError(null);
     mutations.addNote.mutate(noteBody.trim(), {
       onSuccess: note => {
@@ -259,6 +287,11 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
 
   return (
     <div ref={record} className="space-y-6">
+      {stale && <Alert variant="warning" title="Customer refresh failed"
+        action={<Button type="button" variant="outline" disabled={detail.isFetching}
+          onClick={() => void detail.refetch()}>{detail.isFetching ? "Refreshing…" : "Retry refresh"}</Button>}>
+        You’re viewing the last loaded record. You can keep editing drafts. Refresh before saving customer changes.
+      </Alert>}
       <Button type="button" variant="ghost" onClick={onBack} leadingIcon={<ArrowLeft size={17} />}>Back to customers</Button>
 
       <Card className="p-ui-4 sm:p-ui-6">
@@ -289,7 +322,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
               <Button
                 type="button"
                 variant="destructive"
-                disabled={mutations.archive.isPending}
+                disabled={stale || mutations.archive.isPending}
                 onClick={() => { setActionError(null); setVisibilityAction("archive"); }}
               >Archive</Button>
             </div>
@@ -297,7 +330,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
             <Button
               type="button"
               variant="outline"
-              disabled={mutations.restore.isPending}
+              disabled={stale || mutations.restore.isPending}
               onClick={() => { setActionError(null); setVisibilityAction("restore"); }}
               leadingIcon={<RotateCcw size={16} />}
             >Restore customer</Button>
@@ -311,6 +344,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
               key={editingCustomer.updated_at}
               customer={editingCustomer}
               isSaving={mutations.update.isPending}
+              saveDisabled={stale}
               error={mutations.update.error}
               onCancel={() => setEditingCustomer(undefined)}
               onSubmit={saveCustomer}
@@ -374,7 +408,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
           type="button"
           variant="outline"
           className="mt-4"
-          disabled={mutations.duplicateCheck.isPending}
+          disabled={stale || mutations.duplicateCheck.isPending}
           onClick={() => {
             const primaryProperty = locations.find((item) => item.is_primary) ?? locations[0];
             setComparison(null);
@@ -442,8 +476,8 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
             <select className="min-h-11 rounded-lg border border-stroke-strong bg-surface px-3" value={consentChannel} onChange={(event) => setConsentChannel(event.target.value as "sms" | "email")} aria-label="Consent channel">
               <option value="sms">SMS</option><option value="email">Email</option>
             </select>
-            <Button type="button" disabled={mutations.recordConsent.isPending} onClick={() => mutations.recordConsent.mutate({ channel: consentChannel, decision: "granted", source: "staff_confirmed", reason: null })}>Record consent</Button>
-            <Button type="button" variant="outline" disabled={mutations.recordConsent.isPending} onClick={() => mutations.recordConsent.mutate({ channel: consentChannel, decision: "withdrawn", source: "customer_request", reason: null })}>Record withdrawal</Button>
+            <Button type="button" disabled={stale || mutations.recordConsent.isPending} onClick={() => mutations.recordConsent.mutate({ channel: consentChannel, decision: "granted", source: "staff_confirmed", reason: null })}>Record consent</Button>
+            <Button type="button" variant="outline" disabled={stale || mutations.recordConsent.isPending} onClick={() => mutations.recordConsent.mutate({ channel: consentChannel, decision: "withdrawn", source: "customer_request", reason: null })}>Record withdrawal</Button>
           </div>
         )}
         {mutations.recordConsent.isError && <Alert variant="danger" title="Consent update could not be confirmed">
@@ -498,15 +532,15 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
               {(property.active === false || property.archived_at) && <p>Inactive service location</p>}
               {canManage && !archived && !property.archived_at && <button type="button" disabled={!!editingProperty} onClick={() => setEditingProperty(property)} className="mt-3 text-sm text-action-primary">Edit property</button>}
               {canReadJobs && <Link className="mt-3 ml-4 inline-block text-sm font-semibold text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/jobs?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>View Jobs for this Location</Link>}
-              {canManageEstimates && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/estimates?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}&returnTo=${encodeURIComponent(customerLocationPath(customer.id, property.id))}`}>Create Estimate for this Location</Link>}
-              {canManageJobs && customer.status === "active" && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/jobs?create=1&customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>Create Job for this Location</Link>}
+              {!stale && canManageEstimates && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/estimates?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}&returnTo=${encodeURIComponent(customerLocationPath(customer.id, property.id))}`}>Create Estimate for this Location</Link>}
+              {!stale && canManageJobs && customer.status === "active" && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/jobs?create=1&customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>Create Job for this Location</Link>}
               {property.customer_id === customerId && <LocationWorkHistory customerId={customerId} locationId={property.id} />}
             </article>
           ))}
         </div>
         {canManage && !archived && editingProperty && editingProperty !== "new" && !latestProperty &&
           <Alert variant="warning" title="Draft cannot be saved">This service location is no longer available. Copy any needed text before cancelling.</Alert>}
-        {canManage && !archived && editingProperty && <PropertyForm key={editingProperty === "new" ? "new" : editingProperty.id} property={editingProperty === "new" ? undefined : editingProperty} isSaving={mutations.addProperty.isPending || mutations.updateProperty.isPending} onCancel={() => setEditingProperty(null)} onSubmit={saveProperty} />}
+        {canManage && !archived && editingProperty && <PropertyForm key={editingProperty === "new" ? "new" : editingProperty.id} property={editingProperty === "new" ? undefined : editingProperty} saveDisabled={stale} isSaving={mutations.addProperty.isPending || mutations.updateProperty.isPending} onCancel={() => setEditingProperty(null)} onSubmit={saveProperty} />}
       </Card>
 
       <Card className="p-ui-4 sm:p-ui-6">
@@ -532,12 +566,12 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
         </div>
         {canManage && !archived && editingContact && editingContact !== "new" && !latestContact &&
           <Alert variant="warning" title="Draft cannot be saved">This contact is no longer available. Copy any needed text before cancelling.</Alert>}
-        {canManage && !archived && editingContact && <ContactForm key={editingContact === "new" ? "new" : editingContact.id} contact={editingContact === "new" ? undefined : editingContact} isSaving={mutations.addContact.isPending || mutations.updateContact.isPending} onCancel={() => setEditingContact(null)} onSubmit={saveContact} />}
+        {canManage && !archived && editingContact && <ContactForm key={editingContact === "new" ? "new" : editingContact.id} contact={editingContact === "new" ? undefined : editingContact} saveDisabled={stale} isSaving={mutations.addContact.isPending || mutations.updateContact.isPending} onCancel={() => setEditingContact(null)} onSubmit={saveContact} />}
       </Card>
 
       <Card className="p-ui-4 sm:p-ui-6">
         <p className="text-sm text-action-primary">Internal history</p><h3 className="mt-1 text-xl font-semibold">Notes</h3>
-        {canManage && !archived && <form onSubmit={addNote} className="mt-5"><Textarea aria-label="Internal customer note" value={noteBody} onChange={(event) => setNoteBody(event.target.value)} required maxLength={4000} placeholder="Add operational context for internal staff…" /><div className="mt-2"><Button fullWidth disabled={mutations.addNote.isPending || !noteBody.trim()} loading={mutations.addNote.isPending}>{mutations.addNote.isPending ? "Adding…" : "Add note"}</Button></div></form>}
+        {canManage && !archived && <form onSubmit={addNote} className="mt-5"><Textarea aria-label="Internal customer note" value={noteBody} onChange={(event) => setNoteBody(event.target.value)} required maxLength={4000} placeholder="Add operational context for internal staff…" /><div className="mt-2"><Button fullWidth disabled={stale || mutations.addNote.isPending || !noteBody.trim()} loading={mutations.addNote.isPending}>{mutations.addNote.isPending ? "Adding…" : "Add note"}</Button></div></form>}
         {mutations.addNote.isError && <Alert variant="warning" title="Note save unconfirmed">
           Check the notes below. Retry with the same text to avoid saving it twice.
         </Alert>}

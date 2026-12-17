@@ -390,6 +390,17 @@ describe("customer response normalization", () => {
     });
   });
 
+  it.each([
+    { company_id: "other" }, { company_id: undefined },
+    { company_id: "ours", metadata: { company_id: "other" } },
+  ])("rejects unverified customer company on detail and save confirmation %o", async ownership => {
+    const data = { ...customerResponse, ...ownership };
+    vi.spyOn(apiClient, "get").mockResolvedValue({ data });
+    vi.spyOn(apiClient, "patch").mockResolvedValue({ data });
+    await expect(getCustomer("customer-1", "ours")).rejects.toThrow(/company mismatch/);
+    await expect(updateCustomer("customer-1", { is_vip: true }, "ours")).rejects.toThrow(/company mismatch/);
+  });
+
   it("checks the saved primary site and sends the retry key only as a header", async () => {
     const site = { address: "10 Main", city: "Albany", state: "NY", postal_code: "12207", country: "US" };
     const payload = {
@@ -406,9 +417,11 @@ describe("customer response normalization", () => {
     const post = vi.spyOn(apiClient, "post").mockResolvedValueOnce(response([]))
       .mockResolvedValueOnce(response([{ ...location, address: "Elsewhere" }]))
       .mockResolvedValueOnce(response([location]));
+    post.mockResolvedValueOnce(response([location]));
     await expect(createCustomer(input)).rejects.toThrow(/location could not be confirmed/);
     await expect(createCustomer(input)).rejects.toThrow(/location could not be confirmed/);
     expect((await createCustomer(input)).customer.properties[0].id).toBe("site");
+    await expect(createCustomer(input, "ours")).rejects.toThrow(/company mismatch/);
     expect(post).toHaveBeenCalledWith("/api/v1/customers/intake", payload, { headers: { "Idempotency-Key": "intake-key" } });
   });
 

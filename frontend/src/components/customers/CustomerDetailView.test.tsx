@@ -1,8 +1,10 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render as renderView, screen, within } from "@testing-library/react";
+import { fireEvent, render as renderView, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { webcrypto } from "node:crypto";
+import { apiClient } from "../../api/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as customerHooks from "../../hooks/useCustomers";
 import type { CustomerDetail } from "../../types/customers";
@@ -16,9 +18,11 @@ function render(view: React.ReactElement) {
 }
 
 vi.mock("../../hooks/useCustomers");
+vi.mock("../../api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }));
+let branch: string | undefined;
 const permissions = new Set<string>();
 vi.mock("../../auth", () => ({
-  useAuth: () => ({ sessionId: "session", permissionCodes: [...permissions] }),
+  useAuth: () => ({ sessionId: "session", activeCompany: branch ? { default_branch_id: branch } : undefined, permissionCodes: [...permissions] }),
   useHasPermission: (code: string) => permissions.has(code),
 }));
 vi.mock("./CustomerOperationsPanel", () => ({
@@ -61,6 +65,11 @@ const mutation = (mutate = vi.fn(), isPending = false) => ({
 });
 
 describe("CustomerDetailView", () => {
+  afterEach(() => {
+    branch = undefined;
+    vi.unstubAllGlobals();
+  });
+
   beforeEach(() => {
     vi.resetAllMocks();
     permissions.clear();
@@ -115,6 +124,67 @@ describe("CustomerDetailView", () => {
     expect(screen.getByLabelText("Internal customer note")).toHaveValue("Gate access");
   });
 
+  it("keeps contact, location and note drafts through a temporary refresh failure", async () => {
+    const user = userEvent.setup();
+    const refetch = vi.fn();
+    const view = () => <CustomerDetailView customerId={customer.id} onBack={vi.fn()} />;
+    const { rerender } = render(view());
+    await user.click(screen.getByText("Add contact"));
+    await user.type(screen.getByLabelText("Job title"), "Owner");
+    await user.click(screen.getByText("Add service location"));
+    await user.type(screen.getByLabelText("Address line 1"), "1 River");
+    await user.type(screen.getByLabelText("Internal customer note"), "Repair");
+    const detail = vi.mocked(customerHooks.useCustomerDetail);
+    detail.mockReturnValue({ data: customer, isError: true, isRefetchError: true,
+      error: { isAxiosError: true }, refetch } as never);
+    rerender(view());
+    expect(screen.getByText("Customer refresh failed")).toBeVisible();
+    for (const action of ["Save contact", "Save property", "Add note", "Archive", "Record consent"]) {
+      expect(screen.getByRole("button", { name: action })).toBeDisabled();
+    }
+    await user.type(screen.getByLabelText("Address line 1"), " St");
+    await user.click(screen.getByText("Retry refresh"));
+    expect(refetch).toHaveBeenCalledOnce();
+    detail.mockReturnValue({ data: customer } as never);
+    rerender(view());
+    expect(screen.getByLabelText("Job title")).toHaveValue("Owner");
+    expect(screen.getByLabelText("Address line 1")).toHaveValue("1 River St");
+    expect(screen.getByLabelText("Internal customer note")).toHaveValue("Repair");
+    expect(screen.getByText("Save contact")).toBeEnabled();
+    expect(screen.queryByText("Customer refresh failed")).toBeNull();
+  });
+
+  it("keeps a pending upload across refresh failure and aborts on lost access", async () => {
+    branch = "branch-1";
+    vi.stubGlobal("crypto", webcrypto);
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { items: [], has_more: false } });
+    const post = vi.mocked(apiClient.post).mockImplementation(() => new Promise(() => {}));
+    const view = () => <CustomerDetailView customerId={customer.id} onBack={vi.fn()} />;
+    const { rerender } = render(view());
+    const picker = screen.getByLabelText("Choose customer file");
+    await waitFor(() => expect(picker).toBeEnabled());
+    const file = new File(["abc"], "site.jpg", { type: "image/jpeg" });
+    Object.defineProperty(file, "arrayBuffer", { value: async () => new TextEncoder().encode("abc").buffer });
+    fireEvent.change(picker, { target: { files: [file] } });
+    await waitFor(() => expect(post).toHaveBeenCalledOnce());
+    const signal = post.mock.calls[0][2]?.signal;
+    const detail = vi.mocked(customerHooks.useCustomerDetail);
+    const failed = (status: number) => {
+      detail.mockReturnValue({ data: customer, isError: true, isRefetchError: true,
+        error: { isAxiosError: true, response: { status } } } as never);
+      rerender(view());
+    };
+    failed(503);
+    expect(signal?.aborted).toBe(false);
+    expect(screen.getByLabelText("Choose customer file")).toBe(picker);
+    failed(403);
+    expect(signal?.aborted).toBe(true);
+    expect(screen.getByText("Access denied")).toBeVisible();
+    failed(503);
+    expect(screen.queryByText("Authoritative customer context")).toBeNull();
+    expect(screen.queryByLabelText("Choose customer file")).toBeNull();
+  });
+
   it("preserves an open draft across refresh and requires review against the new version", async () => {
     const user = userEvent.setup();
     const update = vi.fn();
@@ -124,6 +194,10 @@ describe("CustomerDetailView", () => {
     const { rerender } = render(view());
     await user.click(screen.getByRole("button", { name: "Edit" }));
     await user.type(screen.getByLabelText("Notes for your team"), " draft");
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({ data: customer, isError: true,
+      isRefetchError: true, error: { isAxiosError: true, response: { status: 503 } } } as never);
+    rerender(view());
+    expect(screen.getByText("Save customer")).toBeDisabled();
     const latest = { ...customer, updated_at: "2026-01-02T00:00:00.000001Z", internal_notes: "Other edit", is_vip: true };
     vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({ data: latest } as never);
     rerender(view());

@@ -46,9 +46,10 @@ export function useCustomerSearch(
 }
 export function useCustomerDetail(customerId: string | null, enabled = true) {
   const scope = useCustomerScope();
+  const companyId = useAuth().activeCompany?.id;
   return useQuery({
     queryKey: ["customer", customerId, scope],
-    queryFn: () => getCustomer(customerId as string),
+    queryFn: () => getCustomer(customerId as string, companyId),
     enabled: enabled && Boolean(customerId),
   });
 }
@@ -177,12 +178,12 @@ export function useCustomerMutations(customerId?: string) {
 
   return {
     create: useMutation({
-      mutationFn: createCustomer,
+      mutationFn: (input: Parameters<typeof createCustomer>[0]) => createCustomer(input, companyId),
       onSuccess: (result) => refresh(result.customer.id),
     }),
     update: useMutation({
       mutationFn: (input: Parameters<typeof updateCustomer>[1]) =>
-        updateCustomer(customerId as string, input),
+        updateCustomer(customerId as string, input, companyId),
       onSuccess: () => refresh(customerId),
     }),
     archive: useMutation({

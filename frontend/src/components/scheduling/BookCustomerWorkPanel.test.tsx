@@ -12,7 +12,7 @@ const mutate = vi.hoisted(() => vi.fn());
 const fieldInput = (label: string) =>
   screen.getByText(label).parentElement?.querySelector("input") as HTMLInputElement;
 vi.mock("../../auth", () => ({
-  useAuth: () => ({ activeCompany: { default_branch_id: "branch-1", branches: [{ id: "branch-1", name: "Main" }] } }),
+  useAuth: () => ({ activeCompany: { id: "company-1", default_branch_id: "branch-1", branches: [{ id: "branch-1", name: "Main" }] } }),
 }));
 vi.mock("../../hooks/useCustomers");
 vi.mock("../../hooks/useOperations");
@@ -161,7 +161,7 @@ describe("BookCustomerWorkPanel", () => {
     expect(screen.queryByText("Use existing customer")).toBeNull();
     expect(createCustomer).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Create separate Customer and Location" }));
-    expect(createCustomer).toHaveBeenCalledWith(expect.objectContaining({ reviewed_duplicate_ids: [] }));
+    expect(createCustomer).toHaveBeenCalledWith(expect.objectContaining({ reviewed_duplicate_ids: [] }), "company-1");
     expect(mutate).not.toHaveBeenCalled();
   });
 
@@ -183,11 +183,11 @@ describe("BookCustomerWorkPanel", () => {
     await userEvent.type(screen.getByRole("textbox", { name: /Postal code/ }), "12207");
     expect(createCustomer).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Confirm Customer and Location" }));
-    expect(createCustomer).toHaveBeenCalledWith(expect.objectContaining({ first_name: "Jamie", last_name: "New", source: "csr_dispatch_intake", status: "active" }));
+    expect(createCustomer).toHaveBeenCalledWith(expect.objectContaining({ first_name: "Jamie", last_name: "New", source: "csr_dispatch_intake", status: "active" }), "company-1");
     expect(createCustomer).toHaveBeenCalledWith(expect.objectContaining({
       initial_location: { address: "20 Main St", city: "Albany", state: "NY", postal_code: "12207", country: "US" },
       request_id: expect.any(String),
-    }));
+    }), "company-1");
     expect(addCustomerProperty).not.toHaveBeenCalled();
   });
 

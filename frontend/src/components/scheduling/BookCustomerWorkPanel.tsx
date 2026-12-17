@@ -110,7 +110,7 @@ function ScopedBooking({ onClose, returnTo }: BookingProps) {
         if (needsDuplicateReview(matches, reviewed)) return;
         command = intakeAttempt.prepare(input, matches);
       }
-      const { customer: saved } = await createCustomer(command);
+      const { customer: saved } = await createCustomer(command, activeCompany?.id);
       if (!mounted.current) return;
       const location = serviceLocationsForWork(saved, saved.id).find(row => row.is_primary);
       if (saved.status !== "active" || !location) {

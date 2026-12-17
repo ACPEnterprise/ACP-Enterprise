@@ -7,10 +7,11 @@ const inputClass = "mt-1 min-h-11 w-full rounded-lg border border-stroke-strong 
 interface ContactFormProps {
   contact?: CustomerContact;
   isSaving: boolean;
+  saveDisabled?: boolean;
   onSubmit: (input: CustomerContactInput) => void;
   onCancel: () => void;
 }
-export function ContactForm({ contact, isSaving, onSubmit, onCancel }: ContactFormProps) {
+export function ContactForm({ contact, isSaving, saveDisabled, onSubmit, onCancel }: ContactFormProps) {
   const [form, setForm] = useState<CustomerContactInput>(() => ({
     first_name: contact?.first_name ?? "",
     last_name: contact?.last_name ?? "",
@@ -33,7 +34,7 @@ export function ContactForm({ contact, isSaving, onSubmit, onCancel }: ContactFo
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (isSaving) return;
+    if (saveDisabled || isSaving) return;
     if ((validate("first_name") && !form.first_name.trim()) || (validate("last_name") && !form.last_name?.trim())) {
       setError("Enter the contact’s first and last name.");
       return;
@@ -87,7 +88,7 @@ export function ContactForm({ contact, isSaving, onSubmit, onCancel }: ContactFo
         <label className="flex min-h-11 items-center gap-2"><input className="h-5 w-5" type="checkbox" checked={form.can_approve_work} onChange={(event) => update("can_approve_work", event.target.checked)} /> Authorized to approve work</label>
       </div>
       {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
-      <div className="mt-4 grid gap-3 sm:flex sm:justify-end"><button type="button" onClick={onCancel} className="min-h-11 rounded-lg border border-stroke-strong px-3 py-2 text-sm">Cancel</button><button disabled={isSaving} className="min-h-11 rounded-lg bg-action-primary px-4 py-2 text-sm font-semibold text-content-inverse disabled:opacity-50">{isSaving ? "Saving…" : "Save contact"}</button></div>
+      <div className="mt-4 grid gap-3 sm:flex sm:justify-end"><button type="button" onClick={onCancel} className="min-h-11 rounded-lg border border-stroke-strong px-3 py-2 text-sm">Cancel</button><button disabled={saveDisabled || isSaving} className="min-h-11 rounded-lg bg-action-primary px-4 py-2 text-sm font-semibold text-content-inverse disabled:opacity-50">{isSaving ? "Saving…" : "Save contact"}</button></div>
     </form>
   );
 }

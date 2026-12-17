@@ -313,9 +313,15 @@ export async function admitCustomerCleanMajority(
 function normalizeCustomerDetail(
   customer: CustomerDetailResponse,
   expectedId?: string,
+  expectedCompany?: string,
 ): CustomerDetail {
   if (!customer.id || (expectedId !== undefined && customer.id !== expectedId)) {
     throw new Error("Customer identity mismatch");
+  }
+  const metadata = recordValue(customer.metadata);
+  if ((expectedCompany && customer.company_id !== expectedCompany)
+      || (metadata?.company_id !== undefined && metadata.company_id !== customer.company_id)) {
+    throw new Error("Customer company mismatch");
   }
   const summary = normalizeCustomerSummary(customer);
   const preferredId = preferredContact(customer)?.id;
@@ -434,15 +440,16 @@ export async function listCustomers(
     items: response.data.items.map(normalizeCustomerSummary),
   };
 }
-export async function getCustomer(customerId: string): Promise<CustomerDetail> {
+export async function getCustomer(customerId: string, companyId?: string): Promise<CustomerDetail> {
   const response = await apiClient.get<CustomerDetailResponse>(
     `/api/v1/customers/${customerId}`,
   );
-  return normalizeCustomerDetail(response.data, customerId);
+  return normalizeCustomerDetail(response.data, customerId, companyId);
 }
 
 export async function createCustomer(
   input: CustomerIntakeInput,
+  companyId?: string,
 ): Promise<CustomerCreateResponse> {
   const { request_id, ...payload } = input;
   const response = await apiClient.post<{
@@ -453,7 +460,7 @@ export async function createCustomer(
     payload,
     { headers: { "Idempotency-Key": request_id ?? crypto.randomUUID() } },
   );
-  const customer = normalizeCustomerDetail(response.data.customer);
+  const customer = normalizeCustomerDetail(response.data.customer, undefined, companyId);
   const site = input.initial_location;
   if (site && !customer.properties.some(row => row.id && row.is_primary && row.active && !row.archived_at
     && row.address_line_1 === site.address && (row.address_line_2 ?? null) === (site.address_line_2 ?? null)
@@ -479,12 +486,13 @@ function editVersion(input: { expected_updated_at?: string }) {
 export async function updateCustomer(
   customerId: string,
   input: VersionedEdit<CustomerInput>,
+  companyId?: string,
 ): Promise<CustomerDetail> {
   const response = await apiClient.patch<CustomerDetailResponse>(
     `/api/v1/customers/${customerId}` + editVersion(input),
     customerUpdatePayload(input),
   );
-  return normalizeCustomerDetail(response.data, customerId);
+  return normalizeCustomerDetail(response.data, customerId, companyId);
 }
 
 async function changeCustomerArchive(customerId: string, companyId: string, version: string, archived: boolean) {

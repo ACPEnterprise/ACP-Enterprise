@@ -61,6 +61,7 @@ interface CustomerFormProps {
   customer?: CustomerDetail;
   duplicateWarnings?: DuplicateMatch[];
   isSaving: boolean;
+  saveDisabled?: boolean;
   isCheckingDuplicates?: boolean;
   error?: unknown;
   onIdentityChange?: () => void;
@@ -74,6 +75,7 @@ export function CustomerForm({
   customer,
   duplicateWarnings = [],
   isSaving,
+  saveDisabled,
   isCheckingDuplicates = false,
   error,
   onIdentityChange,
@@ -147,7 +149,7 @@ export function CustomerForm({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (isSaving || isCheckingDuplicates) return;
+    if (saveDisabled || isSaving || isCheckingDuplicates) return;
     const message = validate();
     setValidationError(message);
     if (!message) onSubmit(normalizedInput());
@@ -362,7 +364,7 @@ export function CustomerForm({
         )}
         <button
           type="submit"
-          disabled={isSaving}
+          disabled={saveDisabled || isSaving}
           className="min-h-11 rounded-lg bg-action-primary px-5 py-2 text-sm font-semibold text-content-inverse disabled:opacity-50"
         >
           {isSaving ? "Saving…" : customer ? "Save customer" : duplicateWarnings.length ? "Create separate customer" : "Create customer"}

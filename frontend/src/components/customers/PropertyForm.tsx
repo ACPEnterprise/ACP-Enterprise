@@ -11,10 +11,11 @@ const inputClass =
 interface PropertyFormProps {
   property?: CustomerProperty;
   isSaving: boolean;
+  saveDisabled?: boolean;
   onSubmit: (input: CustomerPropertyInput) => void;
   onCancel: () => void;
 }
-export function PropertyForm({ property, isSaving, onSubmit, onCancel }: PropertyFormProps) {
+export function PropertyForm({ property, isSaving, saveDisabled, onSubmit, onCancel }: PropertyFormProps) {
   const [form, setForm] = useState<CustomerPropertyInput>(() => ({
     nickname: property?.nickname ?? "",
     gate_code: property?.gate_code ?? "",
@@ -44,7 +45,7 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (isSaving) return;
+    if (saveDisabled || isSaving) return;
     const data = new FormData(event.currentTarget);
     const coordinate = (name: string, original?: number | null) => {
       const value = data.get(name);
@@ -129,7 +130,7 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
         }} /> Active service location
       </label>}
       <label className="mt-4 flex min-h-11 items-center gap-2 text-sm text-content-secondary"><input className="h-5 w-5" type="checkbox" disabled={form.active === false} checked={form.is_primary} onChange={(event) => update("is_primary", event.target.checked)} /> Primary property</label>
-      <div className="mt-4 grid gap-3 sm:flex sm:justify-end"><button type="button" onClick={onCancel} className="min-h-11 rounded-lg border border-stroke-strong px-3 py-2 text-sm">Cancel</button><button disabled={isSaving} className="min-h-11 rounded-lg bg-action-primary px-4 py-2 text-sm font-semibold text-content-inverse disabled:opacity-50">{isSaving ? "Saving…" : "Save property"}</button></div>
+      <div className="mt-4 grid gap-3 sm:flex sm:justify-end"><button type="button" onClick={onCancel} className="min-h-11 rounded-lg border border-stroke-strong px-3 py-2 text-sm">Cancel</button><button disabled={saveDisabled || isSaving} className="min-h-11 rounded-lg bg-action-primary px-4 py-2 text-sm font-semibold text-content-inverse disabled:opacity-50">{isSaving ? "Saving…" : "Save property"}</button></div>
     </form>
   );
 }
