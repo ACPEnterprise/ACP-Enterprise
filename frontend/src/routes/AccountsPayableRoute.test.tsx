@@ -30,6 +30,19 @@ vi.mock("../components/purchasing/ProcurementMatchWorkbench", () => ({
 }));
 
 const query = (data: unknown) => ({ data, isPending: false, isError: false });
+const bill = {
+  id: "bill-1",
+  branch_id: "branch-1",
+  vendor_id: "vendor-1",
+  bill_number: "BILL-000001",
+  vendor_document_number: "INV-100",
+  due_date: "2026-12-31",
+  open_amount: "125.25",
+  currency: "USD",
+  status: "submitted",
+  accounting_status: "pending",
+  version: 2,
+};
 const submitBill = vi.fn();
 const approveBill = vi.fn();
 const createCredit = vi.fn();
@@ -60,19 +73,7 @@ describe("AccountsPayableRoute", () => {
       { id: "mapping-1", mapping_key: "supplies", classification: "expense" },
     ]) as never);
     vi.mocked(ap.useAPBills).mockReturnValue(query([
-      {
-        id: "bill-1",
-        branch_id: "branch-1",
-        vendor_id: "vendor-1",
-        bill_number: "BILL-000001",
-        vendor_document_number: "INV-100",
-        due_date: "2026-12-31",
-        open_amount: "125.25",
-        currency: "USD",
-        status: "submitted",
-        accounting_status: "pending",
-        version: 2,
-      },
+      bill,
     ]) as never);
     vi.mocked(useAccountingAccounts).mockReturnValue(query([
       { id: "expense-1", code: "6000", name: "Supplies" },
@@ -132,23 +133,43 @@ describe("AccountsPayableRoute", () => {
     permissions.add("COMPANY_ACCOUNTS_PAYABLE_CREDIT_MANAGE");
     permissions.add("COMPANY_ACCOUNTS_PAYABLE_DISBURSEMENT_RECORD");
     permissions.add("COMPANY_MEMBERSHIP_READ");
+    vi.mocked(ap.useAPBills).mockReturnValue(query([
+      bill, { ...bill, id: "eligible", bill_number: "APPROVED", status: "approved", bill_date: "2025-01-01" },
+    ]) as never);
     render(<AccountsPayableRoute />);
+    expect(screen.queryByRole("option", { name: /BILL-000001/ })).toBeNull();
 
-    fireEvent.change(screen.getByLabelText("Credit bill"), { target: { value: "bill-1" } });
+    fireEvent.change(screen.getByLabelText("Credit bill"), { target: { value: "eligible" } });
     fireEvent.change(screen.getByLabelText("Credit account mapping"), { target: { value: "mapping-1" } });
     fireEvent.change(screen.getByLabelText("Vendor credit number"), { target: { value: "CM-100" } });
     fireEvent.change(screen.getByLabelText("Vendor credit amount"), { target: { value: "25.25" } });
     fireEvent.change(screen.getByLabelText("Vendor credit reason"), { target: { value: "Returned supplies" } });
+    applyCredit.mockRejectedValueOnce(new Error("response lost"));
     fireEvent.click(screen.getByRole("button", { name: "Record and apply credit" }));
-    await waitFor(() => expect(applyCredit).toHaveBeenCalledWith(expect.objectContaining({ creditId: "credit-1", bill_id: "bill-1", amount: "25.25" })));
+    expect(await screen.findByText(/Evidence may already be recorded/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Record and apply credit" }));
+    await waitFor(() => expect(applyCredit).toHaveBeenCalledTimes(2));
+    expect(createCredit.mock.calls[1]).toEqual(createCredit.mock.calls[0]);
+    expect(applyCredit.mock.calls[1]).toEqual(applyCredit.mock.calls[0]);
+    await waitFor(() => expect(applyCredit).toHaveBeenCalledWith(expect.objectContaining({ creditId: "credit-1", bill_id: "eligible", amount: "25.25" })));
     expect(screen.getByText(/No payment or money movement occurred/)).toBeVisible();
 
-    fireEvent.change(screen.getByLabelText("Settlement bill"), { target: { value: "bill-1" } });
+    fireEvent.change(screen.getByLabelText("Settlement bill"), { target: { value: "eligible" } });
     fireEvent.change(screen.getByLabelText("Settlement approver"), { target: { value: "approver-user" } });
-    fireEvent.change(screen.getByLabelText("Settlement amount"), { target: { value: "100.00" } });
+    fireEvent.change(screen.getByLabelText("Settlement amount"), { target: { value: "125.26" } });
     fireEvent.change(screen.getByLabelText("Settlement reference"), { target: { value: "CHECK-100" } });
     fireEvent.click(screen.getByRole("button", { name: "Record and apply evidence" }));
-    await waitFor(() => expect(applyDisbursement).toHaveBeenCalledWith(expect.objectContaining({ disbursementId: "disbursement-1", bill_id: "bill-1", amount: "100.00" })));
+    expect(screen.getByText(/against the open balance/)).toBeVisible();
+    expect(recordDisbursement).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Settlement amount"), { target: { value: "100.00" } });
+    applyDisbursement.mockRejectedValueOnce(new Error("response lost"));
+    fireEvent.click(screen.getByRole("button", { name: "Record and apply evidence" }));
+    expect(await screen.findByText(/Evidence may already be recorded/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Record and apply evidence" }));
+    await waitFor(() => expect(applyDisbursement).toHaveBeenCalledTimes(2));
+    expect(recordDisbursement.mock.calls[1]).toEqual(recordDisbursement.mock.calls[0]);
+    expect(applyDisbursement.mock.calls[1]).toEqual(applyDisbursement.mock.calls[0]);
+    await waitFor(() => expect(applyDisbursement).toHaveBeenCalledWith(expect.objectContaining({ disbursementId: "disbursement-1", bill_id: "eligible", amount: "100.00" })));
     expect(screen.getByText(/did not send money or contact a provider/)).toBeVisible();
   });
 });
