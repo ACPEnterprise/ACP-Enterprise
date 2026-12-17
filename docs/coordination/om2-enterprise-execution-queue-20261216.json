@@ -1554,6 +1554,70 @@
       ]
     },
     {
+      "sequence": 10.17,
+      "assignment": "OM2-ACCOUNTING-AUTHENTICATED-BANK-CHECK-TRANSFER-MATCHES-57CE5882",
+      "assignment_id": "OM2-ACCOUNTING-AUTHENTICATED-BANK-CHECK-TRANSFER-MATCHES-57CE5882",
+      "owner": "OM2_ENTERPRISE_ACCOUNTING",
+      "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "HEAVY_BOUNDED_BROWSER",
+      "status": "AUTHORIZED_NOT_STARTED",
+      "candidate": "57ce58823d500069663615751a7cc320449e941d",
+      "expected_migration_head": "h6j8l0n2p4r6",
+      "registration_authority": "OM2_ENTERPRISE_TO_CLOSE_POSITIVE_BANK_CHECK_AND_TRANSFER_MATCH_GAP",
+      "integration_owner": "LAPTOP_MASTER",
+      "qualification_boundary": "authenticated synthetic positive matching for one posted vendor check and one paired bank-cash transfer journal using private numbered CSV and native synthetic transaction inputs explicitly linked to posted journals; covers account-specific matches, no double counting, rendered evidence, GL and restart; no provider, protected data, deployment or real action",
+      "prior_backend_evidence": {
+        "source": "31f093d9-backend tests.xml",
+        "covered_tests": ["test_bank_assigned_reference_clears_split_vendor_check", "test_transfer_pair_is_neutral_candidate_and_one_sided_is_review_only"],
+        "instruction": "reuse immutable sealed evidence; do not rerun these backend tests in this campaign"
+      },
+      "runtime_contract": {
+        "postgres_version": "16",
+        "database_network": "private Unix socket only; no PostgreSQL TCP listener",
+        "application_network": "single same-origin loopback ephemeral port for native FastAPI and locally built SPA; no external connections",
+        "compose": false,
+        "workers": 1,
+        "browser": "one disposable headless browser",
+        "redis": "campaign-local Redis 7.4.12 only; no shared state",
+        "database": "fresh disposable synthetic database",
+        "source_files": "campaign-private numbered synthetic CSV only",
+        "concurrency": "sole authenticated accounting executor"
+      },
+      "redis_dependency_preparation": {
+        "state": "AUTHORIZED_PRELAUNCH_ONLY",
+        "authorized_source": "official Redis 7.4.12 release archive used by 03ae60f9",
+        "expected_archive_sha256": "56588ee1648539556f2b6cf4e873e3734afbbe40fa952fec2fcd6b6d7dae2924",
+        "requirements": "retrieve without credentials or cost, verify official checksum before extraction, build privately, seal archive/source/binary SHA-256 evidence, and start no runtime until verification passes",
+        "prohibitions": "no shared Redis, nonofficial mirror, package-pin weakening, nonloopback listener or additional expenditure"
+      },
+      "preflight": [
+        "verify exact clean candidate 57ce58823d500069663615751a7cc320449e941d and migration head h6j8l0n2p4r6",
+        "verify prior banking PostgreSQL, Redis, API/UI, browser, ports and temporary directory remain absent",
+        "verify official Redis dependency evidence and seal numbered CSV and native synthetic journal inputs before runtime",
+        "verify vendor check and both transfer legs are synthetic, explicitly journal-linked and account-scoped"
+      ],
+      "acceptance": [
+        "posted vendor check matches the correct numbered bank row and assigned reference without clearing unrelated rows",
+        "paired transfer legs match one balanced native transfer journal across the two exact cash accounts",
+        "transfer pairing is neutral for revenue and expense and counted once at company level",
+        "one-sided, changed, duplicate or wrong-account matches are denied or held",
+        "rendered matches, account and company cash views, GL and audit persist across restart and logout denies access",
+        "exact serving-SHA application, browser, qualification and cleanup receipts are sealed for Laptop Reviewer"
+      ],
+      "return_procedure": [
+        "stop the campaign browser, FastAPI/SPA, Redis and PostgreSQL process",
+        "remove only the fresh disposable database, numbered CSV, socket directory and campaign-owned artifacts",
+        "verify no loopback listeners remain and publish qualification and cleanup receipts"
+      ],
+      "stop_conditions": [
+        "candidate SHA or migration head differs from the reservation",
+        "non-loopback network, Compose, shared Redis, multiple browser workers or persistent shared service is required",
+        "provider activation, protected banking data, real transaction, financial execution or deployment is required",
+        "Laptop Master publishes a conflicting reservation"
+      ]
+    },
+    {
       "sequence": 11,
       "assignment": "OM2-ENTERPRISE-SUCCESSOR-INTEGRATION-01",
       "owner": "OM2_ENTERPRISE",
