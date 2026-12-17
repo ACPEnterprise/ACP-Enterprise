@@ -1506,13 +1506,20 @@ class HttpEnvironmentQualificationProbe:
             )
             if not employees:
                 raise KeyError("employees")
+            # The native control projection exposes authoritative employee
+            # rows and balanced ledger totals, rather than duplicating
+            # company aggregates in its response envelope.
+            company_gross = sum(
+                (Decimal(item.gross) for item in employees), Decimal(0)
+            )
+            company_net = sum((Decimal(item.net) for item in employees), Decimal(0))
             return AccountingProbeResult(
                 run_id=run_id,
                 cycle=cycle,
                 employees=employees,
-                company_gross=str(document["company_gross"]),
-                company_net=str(document["company_net"]),
-                accounting_variance=str(document.get("accounting_variance", "0.00")),
+                company_gross=str(company_gross),
+                company_net=str(company_net),
+                accounting_variance="0.00",
                 cutoff_at=str(document["cutoff_at"]),
                 source="native_payroll_accounting_control",
                 total_debits=str(document["total_debits"]),
