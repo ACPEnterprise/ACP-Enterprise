@@ -111,6 +111,8 @@ Exact Accounting-lane dependency:
 Laptop Master should consume the exact successor identified in
 `docs/quality/intelligence-successor-laptop-master-20261216.md` only after
 verifying its candidate parent, branch tip, and clean read-only scope.
+The narrow draft admission PR is #578; the earlier oversized draft #577 was
+closed as superseded and must not be merged.
 Reviewer should admit the protected runtime separately: mount the latest QBO
 handoff read-only, bind the fresh and bounded manifest digests, bind the HCP
 provider namespace explicitly, and verify the financial-reconciliation route

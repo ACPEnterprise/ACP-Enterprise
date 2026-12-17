@@ -22,6 +22,8 @@ restarting Master's heavyweight runtime.
 | Laptop Master consolidated published ref | `14f7171da8d77f36255c0019c89bc1c65a5da5c0` |
 | Protected customer-management ref | `48f3911f20f8945f0fc183844363999e6d6c9d00` |
 | Reviewer ref | `28a1abe7c5b715812d19d71538155fe6e7d237bf` |
+| Admission PR | `#578` draft — `https://github.com/ACPEnterprise/ACP-Enterprise/pull/578` |
+| Superseded oversized PR | `#577` closed; no merge |
 
 The working Master ref is three commits ahead of its published origin ref.
 That divergence is disclosed so Master can choose the correct base without

@@ -11,6 +11,8 @@
   "master_consolidated_published_ref": "14f7171da8d77f36255c0019c89bc1c65a5da5c0",
   "protected_customer_management_ref": "48f3911f20f8945f0fc183844363999e6d6c9d00",
   "reviewer_ref": "28a1abe7c5b715812d19d71538155fe6e7d237bf",
+  "admission_pull_request": 578,
+  "superseded_oversized_pull_request": 577,
   "intelligence": {
     "beacon": "MEASURED_QBO_EXCEPTION_NO_LOSS_INFERENCE",
     "luminary": "LIMITATION_AWARE_PARTIAL_OR_AVAILABLE_ANALYSIS",
