@@ -139,7 +139,7 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
             raise RuntimeError("pay-statement persistence snapshot is unavailable")
         accounting_status, accounting = await self._operator.request(
             "GET",
-            f"/api/v1/payroll/operator/native-accounting-preview/runs/{run_id}",
+            f"/api/v1/payroll/operator/accounting-controls/runs/{run_id}",
             query={
                 "cutoff_at": f"{plan.pay_date.isoformat()}T23:59:59.999999+00:00"
             },
