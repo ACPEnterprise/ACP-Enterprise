@@ -845,7 +845,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "BOUNDED_DATABASE",
-      "status": "BOUNDED_INVENTORY_AND_MIGRATION_PASS_SLOT_RELEASED_AWAITING_LAPTOP_REVIEWER_AND_NATIVE_COGS_JOURNAL",
+      "status": "BOUNDED_INVENTORY_AND_MIGRATION_PASS_SLOT_RELEASED_NATIVE_COGS_GAP_CLOSED_BY_2E053FF5_AWAITING_LAPTOP_REVIEWER",
       "candidate": "76cb26997f3831a81e0cf0287fc2f57fec202c1c",
       "predecessor_candidate": "e71a21e78f78f832b6b18f1a3180182f80df6c3a",
       "expected_migration_head": "h6j8l0n2p4r6",
@@ -902,7 +902,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "BOUNDED_DATABASE",
-      "status": "BOUNDED_NATIVE_COGS_PASS_ROLLBACK_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER_AND_POSTED_COGS_REVERSAL",
+      "status": "BOUNDED_NATIVE_COGS_PASS_ROLLBACK_AND_CLEANUP_VERIFIED_POSTED_REVERSAL_GAP_CLOSED_BY_8C7D267E_AWAITING_LAPTOP_REVIEWER",
       "candidate": "2e053ff522058c188e399ea639b2cbdcd2f04bfc",
       "predecessor_candidate": "76cb26997f3831a81e0cf0287fc2f57fec202c1c",
       "expected_migration_head": "h6j8l0n2p4r6",
@@ -1019,7 +1019,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "BOUNDED_DATABASE",
-      "status": "BOUNDED_POSTED_REVERSAL_PASS_ROLLBACK_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER_AND_AUTHENTICATED_FORM",
+      "status": "BOUNDED_POSTED_REVERSAL_PASS_ROLLBACK_AND_CLEANUP_VERIFIED_AUTHENTICATED_FORM_GAP_CLOSED_BY_57CE5882_AWAITING_LAPTOP_REVIEWER",
       "candidate": "8c7d267e786e65598edcf90aee942c2f46730f74",
       "predecessor_candidate": "933fa3fea27ac526b8ea3a5eeffecad7ae278925",
       "expected_migration_head": "h6j8l0n2p4r6",
@@ -1078,7 +1078,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "BOUNDED_DATABASE",
-      "status": "BOUNDED_POST_RETURN_REPLAY_PASS_ROLLBACK_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER_AND_AUTHENTICATED_FORM",
+      "status": "BOUNDED_POST_RETURN_REPLAY_PASS_ROLLBACK_AND_CLEANUP_VERIFIED_AUTHENTICATED_FORM_GAP_CLOSED_BY_57CE5882_AWAITING_LAPTOP_REVIEWER",
       "candidate": "57ce58823d500069663615751a7cc320449e941d",
       "predecessor_candidate": "8c7d267e786e65598edcf90aee942c2f46730f74",
       "expected_migration_head": "h6j8l0n2p4r6",
@@ -1352,7 +1352,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY_BOUNDED_BROWSER",
-      "status": "AUTHENTICATED_OPENING_CONTROLS_PASS_RESTART_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER_PROTECTED_PARITY_AND_NONZERO_DOCUMENTS",
+      "status": "AUTHENTICATED_OPENING_CONTROLS_PASS_RESTART_AND_CLEANUP_VERIFIED_NONZERO_DOCUMENT_GAP_CLOSED_BY_57CE5882_AWAITING_LAPTOP_REVIEWER_AND_PROTECTED_PARITY",
       "candidate": "57ce58823d500069663615751a7cc320449e941d",
       "expected_migration_head": "h6j8l0n2p4r6",
       "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_SOURCE_GOVERNANCE_SLOT_RETURN",
@@ -1491,7 +1491,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY_BOUNDED_BROWSER",
-      "status": "AUTHENTICATED_BANKING_DEPOSIT_PASS_EXCEPTION_HOLDS_VERIFIED_AWAITING_SUPPORTED_CHECK_TRANSFER_AND_LAPTOP_REVIEWER",
+      "status": "AUTHENTICATED_BANKING_DEPOSIT_PASS_EXCEPTION_HOLDS_VERIFIED_SUPPORTED_MATCH_GAP_CLOSED_BY_57CE5882_AWAITING_LAPTOP_REVIEWER",
       "candidate": "57ce58823d500069663615751a7cc320449e941d",
       "expected_migration_head": "h6j8l0n2p4r6",
       "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_NONZERO_OPENING_DOCUMENTS_SLOT_RETURN",
@@ -1636,7 +1636,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY_BOUNDED_BROWSER",
-      "status": "FAIL_INCOMPLETE_MOVEMENT_VALUATION_SLOT_RELEASED_RECEIPT_AND_CLEANUP_VERIFIED_AWAITING_EXACT_SUCCESSOR",
+      "status": "FAIL_INCOMPLETE_MOVEMENT_VALUATION_PRESERVED_SUPERSEDED_AND_CLOSED_BY_7EB467F5",
       "candidate": "57ce58823d500069663615751a7cc320449e941d",
       "expected_migration_head": "h6j8l0n2p4r6",
       "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_POSITIVE_BANK_MATCH_SLOT_RETURN",
@@ -1780,6 +1780,70 @@
         "migration performs backfill, destructive rewrite or accepts invalid populated rows",
         "non-loopback network, Compose, shared Redis, multiple browser workers or persistent shared service is required",
         "protected data, provider access, live operation, real financial execution or deployment is required"
+      ]
+    },
+    {
+      "sequence": 10.20,
+      "assignment": "OM2-ACCOUNTING-AUTHENTICATED-STATEMENT-CLOSE-CASH-FLOW-7EB467F5",
+      "assignment_id": "OM2-ACCOUNTING-AUTHENTICATED-STATEMENT-CLOSE-CASH-FLOW-7EB467F5",
+      "owner": "OM2_ENTERPRISE_ACCOUNTING",
+      "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "HEAVY_BOUNDED_BROWSER",
+      "status": "AUTHORIZED_NOT_STARTED",
+      "candidate": "7eb467f5f14095a0583f11d0aa1f357d63511660",
+      "expected_migration_head": "i7k9m1o3q5s7",
+      "registration_authority": "OM2_ENTERPRISE_DISTINCT_SYNTHETIC_GAP_AFTER_POSITIVE_BANK_MATCH_AND_WEIGHTED_LOSS_SLOT_RETURN",
+      "integration_owner": "LAPTOP_MASTER",
+      "qualification_boundary": "authenticated synthetic close of all supported check and transfer statements plus complete company-wide cash-flow qualification, reusing sealed banking and inventory evidence by immutable reference; no protected banking data, providers, deployment or real financial action",
+      "prior_evidence": {
+        "deposit_close": "57ce5882-banking sealed receipt",
+        "positive_check_and_transfer_matches": "57ce5882-matches sealed receipt",
+        "latest_accounting_candidate": "7eb467f5 weighted-loss successor at i7k9m1o3q5s7",
+        "instruction": "reuse immutable receipts and reproduce only the statement-close and company cash-flow gap"
+      },
+      "runtime_contract": {
+        "postgres_version": "16",
+        "database_network": "private Unix socket only; no PostgreSQL TCP listener",
+        "application_network": "single same-origin loopback ephemeral port for native FastAPI and locally built SPA; no external connections",
+        "compose": false,
+        "workers": 1,
+        "browser": "one disposable headless browser",
+        "redis": "campaign-local Redis 7.4.12 only; no shared state",
+        "database": "fresh disposable synthetic database",
+        "concurrency": "sole authenticated accounting executor"
+      },
+      "redis_dependency_preparation": {
+        "state": "AUTHORIZED_PRELAUNCH_ONLY",
+        "authorized_source": "official Redis 7.4.12 release archive used by 03ae60f9",
+        "expected_archive_sha256": "56588ee1648539556f2b6cf4e873e3734afbbe40fa952fec2fcd6b6d7dae2924",
+        "requirements": "verify official checksum before extraction, build privately and seal archive/source/binary SHA-256 evidence before runtime",
+        "prohibitions": "no shared Redis, nonofficial mirror, nonloopback listener, pin weakening or expenditure"
+      },
+      "preflight": [
+        "verify exact clean candidate 7eb467f5f14095a0583f11d0aa1f357d63511660 and migration head i7k9m1o3q5s7",
+        "verify prior campaign runtimes, listeners and temporary directories remain absent",
+        "verify official Redis evidence and immutable prior banking receipt hashes",
+        "verify all accounts, statements, actors, matches and transactions are synthetic and currency-consistent"
+      ],
+      "acceptance": [
+        "each synthetic bank account has exactly one governed statement for the authorized period and currency",
+        "posted vendor check and both transfer legs are fully and account-specifically reconciled with no omitted or duplicate rows",
+        "distinct Finance reviewer closes each statement at zero difference after preparer submission",
+        "company cash flow is COMPLETE and TIED using account-level coverage while the transfer pair has zero company revenue and expense effect",
+        "rendered statements, account balances, company cash flow, GL and audit persist across restart and logout denies access",
+        "exact serving-SHA application, browser, qualification and cleanup receipts are sealed for Laptop Reviewer"
+      ],
+      "return_procedure": [
+        "stop the campaign browser, FastAPI/SPA, Redis and PostgreSQL process",
+        "remove only the fresh disposable database, socket directory and campaign-owned artifacts",
+        "verify no loopback listeners remain and publish qualification and cleanup receipts"
+      ],
+      "stop_conditions": [
+        "candidate SHA or migration head differs from the reservation",
+        "a statement lacks exact source period, currency, account or membership evidence",
+        "non-loopback network, Compose, shared Redis, multiple browser workers or persistent shared service is required",
+        "provider access, protected data, real financial action or deployment is required"
       ]
     },
     {
