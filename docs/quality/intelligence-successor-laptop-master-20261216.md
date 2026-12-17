@@ -16,14 +16,17 @@ restarting Master's heavyweight runtime.
 | Candidate implementation baseline | `f169d2f1103bb0a9f0398bb94fb77b203a4c88a6` |
 | Checkpoint recovered | `8352db84997f6d0ed732e8b32c0e5402259bd411` |
 | Commits after checkpoint at baseline | `19` |
-| Laptop Master ref | `3d415c07f4438bbb0cdd93bbf7c6a78f3798457c` |
+| Laptop Master working ref | `f373eac212e18b8dc09495a7b7068b02c9479a6e` |
+| Laptop Master published origin ref | `3d415c07f4438bbb0cdd93bbf7c6a78f3798457c` |
+| Laptop Master consolidated published ref | `14f7171da8d77f36255c0019c89bc1c65a5da5c0` |
 | Protected customer-management ref | `48f3911f20f8945f0fc183844363999e6d6c9d00` |
 | Reviewer ref | `28a1abe7c5b715812d19d71538155fe6e7d237bf` |
 
-The final successor commit is the commit that records this handoff and the
-browser-harness compatibility correction on the candidate branch. Master must
-verify the final branch tip and its tree against this document before
-admission; no implicit merge or deployment is authorized.
+The working Master ref is three commits ahead of its published origin ref.
+That divergence is disclosed so Master can choose the correct base without
+silently losing or duplicating Master work. Master must verify the final
+branch tip and its tree against this document before admission; no implicit
+merge or deployment is authorized.
 
 ## Delivered implementation
 
