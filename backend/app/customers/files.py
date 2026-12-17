@@ -138,6 +138,7 @@ class FileMatch(BaseModel):
 
 
 class FileMatches(BaseModel):
+    archived_only: bool = Field(default=False, exclude_if=lambda value: not value)
     customer_query: str = ""
     items: list[FileMatch]
     has_more: bool
@@ -198,15 +199,18 @@ async def search_files(
     without_location: bool = False,
     location: Annotated[str, Query(max_length=300)] = "",
     customer_query: Annotated[str, Query(max_length=300)] = "",
+    archived_only: bool = False,
 ) -> FileMatches:
     require_branch(context, branch_id)
+    if archived_only and not context.has_permission(CustomerPermission.MANAGE):
+        raise HTTPException(403, "Managing customer files is required.")
     location = location.strip()
     if location and (without_location or not location.replace(",", "").strip()):
         raise HTTPException(422, "Choose a service location or files without a link.")
     customer_query = customer_query.strip()
     if customer_query and not customer_query.replace(",", "").strip():
         raise HTTPException(422, "Enter a customer name, number, or contact.")
-    if not customer_query and not location and not filename.strip() and not category and not without_location:
+    if not archived_only and not customer_query and not location and not filename.strip() and not category and not without_location:
         raise HTTPException(422, "Enter a filename or select a file filter.")
     # Select only directory metadata. Even one page of bodies can exceed 200 MiB.
     query = (
@@ -234,7 +238,7 @@ async def search_files(
             files.c.company_id == context.company.id,
             files.c.branch_id == branch_id,
             customers.c.archived_at.is_(None),
-            archived.is_(False),
+            archived.is_(archived_only),
         )
         .order_by(files.c.created_at.desc(), files.c.id.desc())
         .limit(PAGE + 1)
@@ -325,6 +329,7 @@ async def search_files(
     response.headers.update(PRIVATE)
     items = [item for item in found.values() if item is not None]
     return FileMatches(
+        archived_only=archived_only,
         customer_query=customer_query, items=items, has_more=len(found) > PAGE,
         withheld=min(PAGE, len(found)) - len(items),
     )

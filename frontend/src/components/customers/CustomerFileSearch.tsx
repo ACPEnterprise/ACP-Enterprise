@@ -21,7 +21,7 @@ type Attachment = HcpCustomerSourceHistory["jobs"][number]["attachments"][number
 type Match = { matching_locations?: string[]; id: string; customer_id: string; display_name: string; filename: string };
 type Saved = Match & { matching_job_id?: string; matching_location_ids?: string[]; caption?: string; media_type?: string; has_location?: boolean; branch_id: string; customer_number: string; created_at: string; size_bytes: number };
 type Imported = Match & NativeBinding & { source_location_id?: string | null; job_address?: string; job_id: string; job_number?: string | null; category?: Category; unavailable?: boolean; sha256?: string; verification_key?: string; attachment?: Attachment };
-type Page<T> = { withheld?: number; customer_query?: string; items: T[]; has_more: boolean };
+type Page<T> = { archived_only?: boolean; withheld?: number; customer_query?: string; items: T[]; has_more: boolean };
 type Archive = Page<Imported> & { unavailable_only?: boolean; source_manifest_sha256: string; branch_id: string };
 const categories = { "": "All file types", photos: "Photos", documents: "PDF documents", other: "Other imported files" };
 type Category = keyof typeof categories;
@@ -34,7 +34,7 @@ function siteParams({ siteMode, siteId }: SourceSite) {
 }
 
 export type FileSearchState = SourceSite & {
-  customer: string; location: string; term: string; saved: number; imported: number; category: Category; withoutLocation: boolean; unavailableOnly: boolean;
+  customer: string; location: string; term: string; saved: number; imported: number; category: Category; withoutLocation: boolean; archivedOnly?: boolean; unavailableOnly: boolean;
 };
 type Props = {
   state: FileSearchState | null;
@@ -57,13 +57,13 @@ function validFileMatch(item: Match, location: string) {
       .every(value => typeof value === "string" && value.trim());
 }
 
-function SavedResults({ items, location, rosterKey, refresh, term }: {
-  items: Saved[]; term: string; location: string; rosterKey: string; refresh: () => void;
+function SavedResults({ archivedOnly, items, location, rosterKey, refresh, term }: {
+  archivedOnly: boolean; items: Saved[]; term: string; location: string; rosterKey: string; refresh: () => void;
 }) {
   const [selected, select] = useState<string>();
   return <ul>{items.map(row => <li className="border-t border-stroke py-3" key={row.id}>
     <Link className="break-all font-medium text-action-primary underline" state={{ rosterKey }}
-      to={customerDetailPath(row.customer_id) + "#file-" + row.id}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
+      to={customerDetailPath(row.customer_id) + (archivedOnly ? "#archived-file-" : "#file-") + row.id}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
     {row.matching_job_id && <p><Link className="text-sm text-action-primary underline" state={{ rosterKey }}
       to={jobDetailPath(row.matching_job_id)}>Open linked job {term.toUpperCase()}</Link></p>}
     {row.caption && <p className="break-words text-sm">{row.caption}</p>}
@@ -72,7 +72,7 @@ function SavedResults({ items, location, rosterKey, refresh, term }: {
     ))}
     <p className="text-sm text-content-muted">{new Date(row.created_at).toLocaleString()} · {Math.ceil(row.size_bytes / 1024)} KiB · File {row.id.slice(0, 8)}
       {row.has_location === false && " · No linked location"}</p>
-    {selected === row.id
+    {archivedOnly ? <p className="text-sm">Open the file record to review and restore it.</p> : selected === row.id
       ? <SavedFilePreview key={JSON.stringify(row)} match={row} close={() => select(undefined)} refresh={refresh} />
       : <Button type="button" variant="outline" onClick={() => select(row.id)}
           aria-label={`Open saved file ${row.filename} for ${row.display_name} · ${row.id.slice(0, 8)}`}>
@@ -160,25 +160,28 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
   const { activeCompany } = useAuth();
   const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
+  const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
   const canRead = useHasPermission("COMPANY_CUSTOMER_READ");
   const [customerInput, setCustomerInput] = useState(state?.customer ?? "");
   const [siteInput, setSiteInput] = useState(state?.location ?? "");
   const [input, setInput] = useState(state?.term ?? "");
   const [typeInput, setTypeInput] = useState<Category>(state?.category ?? "");
+  const [archivedInput, setArchivedInput] = useState(canManage && !!state?.archivedOnly);
   const [unavailableInput, setUnavailableInput] = useState(state?.unavailableOnly ?? false);
   const [missingInput, setMissingInput] = useState(state?.withoutLocation ?? false);
   const [mode, setMode] = useState<SiteMode>(state?.siteMode ?? "all");
   const [idInput, setIdInput] = useState(state?.siteId ?? "");
   const { customer, term, location, saved, imported, category, withoutLocation, unavailableOnly, siteMode, siteId } = state ?? empty;
-  const enabled = Boolean(canRead && branch && (customer || term || location || category || withoutLocation || unavailableOnly || siteMode !== "all"));
+  const archivedOnly = state?.archivedOnly ?? false;
+  const enabled = Boolean(canRead && branch && (archivedOnly ? canManage : customer || term || location || category || withoutLocation || unavailableOnly || siteMode !== "all"));
   const savedEnabled = enabled && !unavailableOnly && siteMode === "all" && category !== "other";
-  const importedEnabled = enabled && canReadJobs && !withoutLocation;
+  const importedEnabled = enabled && canReadJobs && !archivedOnly && !withoutLocation;
   const exactId = mode === "exact" ? idInput.trim() : "";
   const canSearch = (mode !== "exact" || !!exactId)
-    && Boolean(unavailableInput || mode !== "all" || customerInput.trim() || input.trim() || siteInput.trim() || typeInput || missingInput)
+    && Boolean((canManage && archivedInput) || unavailableInput || mode !== "all" || customerInput.trim() || input.trim() || siteInput.trim() || typeInput || missingInput)
     && [customerInput, siteInput].every(value => !value.trim() || !!value.replaceAll(",", "").trim());
   const native = useQuery({
-    queryKey: ["customer-file-directory", scope, branch, customer, term, location, saved, category, withoutLocation],
+    queryKey: ["customer-file-directory", scope, branch, customer, term, location, saved, category, withoutLocation, archivedOnly],
     enabled: savedEnabled,
     refetchOnMount: "always",
     retry: false,
@@ -186,10 +189,11 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
       const { data } = await apiClient.get<Page<Saved>>("/api/v1/customers/files/search", {
         params: {
           customer_query: customer || undefined, filename: term || undefined, location: location || undefined, branch_id: branch, page: saved,
+          ...(archivedOnly && { archived_only: true }),
           category: category || undefined, without_location: withoutLocation || undefined,
         }, signal,
       });
-      if (!valid(data, customer)) throw new Error("Invalid branch file list");
+      if (!valid(data, customer) || (data.archived_only ?? false) !== archivedOnly) throw new Error("Invalid branch file list");
       const checked = searchRows(data.items, row => validFileMatch(row, location) && !(row.branch_id !== branch
         || (row.matching_job_id !== undefined && (!canReadJobs || !/^JOB-[0-9]{6,}$/i.test(term)
           || typeof row.matching_job_id !== "string" || !/^[a-zA-Z0-9_-]+$/.test(row.matching_job_id)))
@@ -238,11 +242,11 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
     <form className="flex flex-wrap gap-2" onSubmit={event => {
       event.preventDefault();
       if (!canSearch) return;
-      if (customerInput.trim() === customer && input.trim() === term && siteInput.trim() === location && typeInput === category && missingInput === withoutLocation && unavailableInput === unavailableOnly && mode === siteMode && exactId === siteId) {
+      if (customerInput.trim() === customer && input.trim() === term && siteInput.trim() === location && typeInput === category && missingInput === withoutLocation && archivedInput === archivedOnly && unavailableInput === unavailableOnly && mode === siteMode && exactId === siteId) {
         if (savedEnabled && saved === 1) void native.refetch();
         if (importedEnabled && imported === 1) void archive.refetch();
       }
-      change({ ...empty, customer: customerInput.trim(), siteMode: mode, siteId: exactId, location: siteInput.trim(), term: input.trim(), category: typeInput, withoutLocation: missingInput, unavailableOnly: unavailableInput });
+      change({ ...empty, customer: customerInput.trim(), siteMode: mode, siteId: exactId, location: siteInput.trim(), term: input.trim(), category: typeInput, withoutLocation: missingInput, archivedOnly: canManage && archivedInput, unavailableOnly: unavailableInput });
     }}>
       <Input placeholder="Customer name, phone, email or ID" aria-label="File customer" value={customerInput}
         maxLength={300} onChange={event => setCustomerInput(event.target.value)} />
@@ -254,9 +258,21 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
           setTypeInput(event.target.value as Category);
           if (event.target.value === "other") setMissingInput(false);
         }}>
-        {Object.entries(categories).map(([key, label]) => (key !== "other" || canReadJobs) && <option key={key} value={key}>{label}</option>)}
+        {Object.entries(categories).map(([key, label]) => (key !== "other" || (canReadJobs && !archivedInput)) && <option key={key} value={key}>{label}</option>)}
       </select>
-      {canReadJobs && <>
+      {canManage && <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={archivedInput} onChange={event => {
+          setArchivedInput(event.target.checked);
+          if (event.target.checked) {
+            setUnavailableInput(false);
+            setMode("all");
+            setIdInput("");
+            if (typeInput === "other") setTypeInput("");
+          }
+        }} />
+        Archived saved files only
+      </label>}
+      {canReadJobs && !archivedInput && <>
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" disabled={missingInput} checked={unavailableInput} onChange={event => setUnavailableInput(event.target.checked)} />
           Unavailable imported files only
@@ -275,17 +291,17 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
         No linked location
       </label>
       <Button type="submit" disabled={!canSearch}>Find files</Button>
-      <Button type="button" variant="ghost" onClick={() => { setCustomerInput(""); setInput(""); setMode("all"); setIdInput(""); setSiteInput(""); setMissingInput(false); setUnavailableInput(false); setTypeInput(""); change(null); }}>Close file search</Button>
+      <Button type="button" variant="ghost" onClick={() => { setCustomerInput(""); setInput(""); setMode("all"); setIdInput(""); setSiteInput(""); setMissingInput(false); setArchivedInput(false); setUnavailableInput(false); setTypeInput(""); change(null); }}>Close file search</Button>
     </form>
     {savedEnabled && <>
-      <h4 className="break-all font-medium">Saved customer files{customer && ` for “${customer}”`}{term && ` matching “${term}”`}{location && ` at “${location}”`}{category && ` · ${categories[category]}`}{withoutLocation && " · No linked location"}</h4>
+      <h4 className="break-all font-medium">{archivedOnly ? "Archived files on current customers" : "Saved customer files"}{customer && ` for “${customer}”`}{term && ` matching “${term}”`}{location && ` at “${location}”`}{category && ` · ${categories[category]}`}{withoutLocation && " · No linked location"}</h4>
       {native.isFetching ? <Spinner label="Finding saved files" /> : native.isError || !native.data ?
         <Alert variant="warning" title="Saved file search unavailable">
           <Button type="button" onClick={() => void native.refetch()}>Retry saved file search</Button>
         </Alert> : <>
         <SearchWarning count={native.data.withheld} empty={!native.data.items.length} label="Saved file search" retry={() => void native.refetch()} />
         {!native.data.withheld && !native.data.items.length && <p>No matching saved files on this page.</p>}
-        <SavedResults term={term} items={native.data.items} rosterKey={rosterKey} location={location} refresh={() => void native.refetch()} />
+        <SavedResults archivedOnly={archivedOnly} term={term} items={native.data.items} rosterKey={rosterKey} location={location} refresh={() => void native.refetch()} />
         <Paging page={saved} label="saved files" more={native.data.has_more} change={next => change({ ...state, saved: next })} />
       </>}
     </>}

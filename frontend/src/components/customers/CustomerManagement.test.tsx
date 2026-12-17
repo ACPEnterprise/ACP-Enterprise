@@ -29,7 +29,7 @@ function render(ui: ReactElement) {
 }
 
 vi.mock("./CustomerDetailView", () => ({
-  CustomerDetailView: ({ onBack, locationId, contactId, fileId, noteId }: {noteId?: string; fileId?: string; onBack: () => void; locationId?: string; contactId?: string}) => <button data-note={noteId} data-file={fileId} data-contact={contactId} data-site={locationId} onClick={onBack}>Return to results</button>,
+  CustomerDetailView: ({ onBack, locationId, contactId, fileId, archivedFile, noteId }: {archivedFile?: boolean; noteId?: string; fileId?: string; onBack: () => void; locationId?: string; contactId?: string}) => <button data-note={noteId} data-archived={archivedFile} data-file={fileId} data-contact={contactId} data-site={locationId} onClick={onBack}>Return to results</button>,
 }));
 vi.mock("../../hooks/useCustomers");
 vi.mock("../../features/administration/hooks");
@@ -648,6 +648,42 @@ describe("CustomerManagement", () => {
       await user.click(screen.getByText("Close file search"));
       expect(pending?.aborted).toBe(true);
     } finally { get.mockRestore(); vi.unstubAllGlobals(); }
+  });
+
+  it("finds archived files without previewing them and returns to the same archive search", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { id: "record", branch_id: "branch", customer_id: "customer", customer_number: "CUS-123456",
+      display_name: "Sample", filename: "permit.pdf", caption: "Front yard", size_bytes: 200, created_at: "2026-01-01" };
+    const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data: { items: [row], has_more: false } } as never)
+      .mockResolvedValue({ data: { items: [row], archived_only: true, has_more: false } } as never);
+    try {
+      render(<MemoryRouter initialEntries={["/customers"]}><Routes>
+        <Route path="/customers" element={<CustomerManagement />} />
+        <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+      </Routes></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.click(screen.getByLabelText("Unavailable imported files only"));
+      await user.click(screen.getByLabelText("Archived saved files only"));
+      await user.click(screen.getByText("Find files"));
+      await user.click(await screen.findByText("Retry saved file search"));
+      const link = await screen.findByRole("link", { name: /permit.pdf.*Sample/ });
+      expect(link).toHaveAttribute("href", "/customers/customer#archived-file-record");
+      expect(screen.queryByText("Open saved file")).toBeNull();
+      await user.click(link);
+      const back = screen.getByText("Return to results");
+      expect(back).toHaveAttribute("data-file", "record");
+      expect(back).toHaveAttribute("data-archived", "true");
+      await user.click(back);
+      expect(screen.getByLabelText("Archived saved files only")).toBeChecked();
+      expect(await screen.findByText("Front yard")).toBeVisible();
+      for (const [url, config] of get.mock.calls) {
+        expect(url).toBe("/api/v1/customers/files/search");
+        expect(config?.params).toMatchObject({ archived_only: true, branch_id: "branch" });
+      }
+    } finally { get.mockRestore(); }
   });
 
   it("opens the exact saved file and restores its directory page without exposing filename in the route", async () => {

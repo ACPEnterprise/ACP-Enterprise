@@ -1080,7 +1080,7 @@ it("checks the exact archived file from activity and refreshes the timeline on r
 
 it("keeps archive lookup private when a reader opens an unavailable activity file", async () => {
   vi.mocked(apiClient.get).mockResolvedValueOnce(empty);
-  render(<CustomerFiles customerId="customer" canManage={false} initialFile={file.id} />);
+  render(<CustomerFiles customerId="customer" canManage={false} initialArchived initialFile={file.id} />);
   expect(await screen.findByText("The selected file is unavailable for this customer.")).toBeVisible();
   expect(screen.queryByText("Check archived files for this file")).toBeNull();
   expect(apiClient.get).toHaveBeenCalledOnce();
@@ -1214,4 +1214,20 @@ it("discards pending job files if the customer access recheck fails", async () =
   await screen.findByText("No files saved here yet.");
   expect(screen.queryByText("Retry unverified files")).toBeNull();
   expect(apiClient.post).toHaveBeenCalledTimes(1);
+});
+
+it("opens archived directory links directly and checks the exact active file after a confirmed restore", async () => {
+  const restored = { ...activeFile, archive_version: 2 };
+  const get = vi.mocked(apiClient.get)
+    .mockResolvedValueOnce({ data: { items: [archivedFile], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [restored], has_more: false } });
+  vi.mocked(apiClient.put).mockResolvedValueOnce({ data: restored });
+  render(<CustomerFiles customerId="customer" canManage initialArchived initialFile={file.id} />);
+  fireEvent.click(await screen.findByLabelText("Restore yard.jpg"));
+  expect(get.mock.calls[0][1]?.params).toMatchObject({ file_id: file.id, archived_only: true });
+  expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+  fireEvent.click(screen.getByText("Confirm restore"));
+  expect(await screen.findByText("Restored yard.jpg to active files.")).toBeVisible();
+  expect(get.mock.calls[1][1]?.params).toMatchObject({ file_id: file.id, branch_id: "branch" });
+  expect(get.mock.calls[1][1]?.params).not.toHaveProperty("archived_only");
 });

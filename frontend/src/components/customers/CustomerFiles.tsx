@@ -54,7 +54,7 @@ export type FileSite = {
   active?: boolean;
   archived_at?: string | null;
 };
-type Props = { onActivity?: (id: string) => void; canReadJobs?: boolean; jobId?: string; customerId: string; canManage: boolean; sites?: FileSite[]; initialSite?: string; initialFile?: string };
+type Props = { onActivity?: (id: string) => void; canReadJobs?: boolean; jobId?: string; customerId: string; canManage: boolean; sites?: FileSite[]; initialSite?: string; initialFile?: string; initialArchived?: boolean };
 
 function siteName(site: FileSite) {
   return [site.nickname, site.address_line_1, site.address_line_2, site.city, site.state, site.postal_code]
@@ -234,7 +234,7 @@ function MoveFileLink({ file, source, sites, busy, move }: {
   </div>;
 }
 
-function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, branch, sites: knownSites = [], initialSite, initialFile }: Props & { branch: string }) {
+function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, branch, sites: knownSites = [], initialSite, initialFile, initialArchived }: Props & { branch: string }) {
   const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
   const client = useContext(QueryClientContext);
   const [jobMode, setJobMode] = useState("customer");
@@ -243,7 +243,9 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
   const [locationFilter, setLocationFilter] = useState(initialSite ?? "");
   const withoutLocation = locationFilter === "without-location";
   const site = withoutLocation ? "" : locationFilter;
-  const [archived, setArchived] = useState(false);
+  const openArchived = Boolean(canManage && initialFile && initialArchived);
+  const [routeArchived, setRouteArchived] = useState(openArchived);
+  const [archived, setArchived] = useState(openArchived);
   const [confirmFile, setConfirmFile] = useState<string>();
   const [exactFile, setExactFile] = useState(initialFile);
   const [routeFile, setRouteFile] = useState(initialFile);
@@ -361,9 +363,10 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
 
   // A new location deep link can reuse the same mounted customer. Keep pending
   // uploads bound to their original sites and reset only the visible list.
-  if ((routeSite !== initialSite || routeFile !== initialFile) && !busy) {
+  if ((routeSite !== initialSite || routeFile !== initialFile || routeArchived !== openArchived) && !busy) {
     setEditor(undefined);
-    setArchived(false);
+    setRouteArchived(openArchived);
+    setArchived(openArchived);
     setJobMode("customer");
     setRouteFile(initialFile);
     setExactFile(initialFile);
@@ -661,8 +664,9 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
           if (!archived || !item.retry || item.archivedDigest !== file.sha256) return [];
           return [{ name: item.name, retry: item.retry, outcome: "Restored. Retry to confirm the requested links." }];
         }));
-        if (resume) setArchived(false);
-        if (exactFile) setExactFile(undefined);
+        const restoredSelection = archived && routeArchived && exactFile === file.id;
+        if (resume || restoredSelection) setArchived(false);
+        if (exactFile && !restoredSelection) setExactFile(undefined);
         loadFiles(1, filename, archived ? `Restored ${file.filename} to active files.` : `Archived ${file.filename}.`);
       } catch (error) {
         if (signal.aborted) return;

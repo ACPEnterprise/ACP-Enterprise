@@ -47,6 +47,7 @@ interface CustomerDetailViewProps {
   noteId?: string;
   focusContext?: boolean;
   fileId?: string;
+  archivedFile?: boolean;
   routeKey?: string;
   rosterKey?: string;
   onBack: () => void;
@@ -125,7 +126,7 @@ function CustomerRecord(props: CustomerDetailViewProps) {
   return <CustomerWorkspace {...props} customer={customer} stale={stale} detail={detail} />;
 }
 
-function CustomerWorkspace({ customerId, locationId, contactId, noteId, focusContext, fileId, routeKey = "", rosterKey, onBack,
+function CustomerWorkspace({ customerId, locationId, contactId, noteId, focusContext, fileId, archivedFile, routeKey = "", rosterKey, onBack,
   customer, stale, detail }: CustomerDetailViewProps & {
     customer: CustomerDetail;
     stale: boolean;
@@ -377,7 +378,7 @@ function CustomerWorkspace({ customerId, locationId, contactId, noteId, focusCon
 
       {!archived && <CustomerFiles onActivity={id => showActivity("customer_file:" + id)} canReadJobs={canReadJobs} customerId={customerId} canManage={canManage}
         sites={customer.properties.filter(site => site.customer_id === customerId)}
-        initialFile={fileId} initialSite={target ? target.id : undefined} />}
+        initialFile={fileId} initialArchived={archivedFile} initialSite={target ? target.id : undefined} />}
       <CustomerOperationsPanel
         customerId={customerId}
         locations={customer.properties}

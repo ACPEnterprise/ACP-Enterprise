@@ -929,6 +929,16 @@ async def test_archive_file(fixture):
         assert (await client.get(path, params=f.params)).status_code == 404
         assert (await client.get(f.url, params={**f.params, "file_id": original["id"]})).json()["items"] == []
         assert (await client.get("/files/search", params={**f.params, "filename": "permit"})).json()["items"] == []
+        directory = "/files/search"
+        for filters in ({}, {"filename": "permit"}, {"category": "documents"}, {"filename": original["id"]}):
+            page = await client.get(directory, params={**params, **filters})
+            assert page.status_code == 200 and page.json()["archived_only"] is True
+            assert page.headers["cache-control"] == "private, no-store"
+            (match,) = page.json()["items"]
+            assert match["id"] == original["id"] and match["caption"] == "Pool permit"
+            assert "sha256" not in match and "content" not in match
+        assert not (await client.get(directory, params={**params, "without_location": True})).json()["items"]
+        assert (await client.get(directory, params={**params, "branch_id": str(uuid4())})).status_code == 403
         assert (await client.get(f.url, params={**params, "filename": "permit"})).json()["items"] == [saved.json()]
         assert (await client.put(path + "/caption", params=f.params, json=caption)).status_code == 404
         assert (await client.delete(path + "/locations/" + site, params=f.params)).status_code == 404
@@ -938,6 +948,7 @@ async def test_archive_file(fixture):
         assert duplicate.status_code == 409
         assert duplicate.json()["detail"] == {"code": "FILE_ARCHIVED", "file_id": original["id"]}
         f.permissions.remove(CustomerPermission.MANAGE)
+        assert (await client.get(directory, params=params)).status_code == 403
         assert (await client.get(f.url, params=params)).status_code == 403
         assert (await change(False, 2)).status_code == 403
         f.permissions.add(CustomerPermission.MANAGE)
@@ -946,6 +957,7 @@ async def test_archive_file(fixture):
         assert restored.json() == {**original, "archive_version": 3, "caption": "Pool permit", "caption_version": 1}
         assert (await change(True, 1)).status_code == 409
         assert (await client.get(path, params=f.params)).content == PDF
+        assert (await client.get(directory, params=params)).json()["items"] == []
         assert (await client.get(f.url, params=params)).json()["items"] == []
         assert (await change(True, 3)).status_code == 200
         f.conn.execute(update(files).values(content=PDF.replace(b"fixture", b"altered")))

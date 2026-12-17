@@ -10,7 +10,8 @@ export function CustomerDetailRoute() {
   const navigate = useNavigate();
   const { state, hash, key } = useLocation();
   const rosterKey = state?.rosterKey;
-  const fileId = hash.match(/^#file-([a-zA-Z0-9_-]+)$/)?.[1];
+  const archivedFileId = hash.match(/^#archived-file-([a-zA-Z0-9_-]+)$/)?.[1];
+  const fileId = archivedFileId ?? hash.match(/^#file-([a-zA-Z0-9_-]+)$/)?.[1];
   const noteId = hash.match(/^#note-([a-zA-Z0-9_-]+)$/)?.[1];
   const contactId = hash.match(/^#contact-([a-zA-Z0-9_-]+)$/)?.[1];
   const locationId = hash.match(/^#service-location-([a-zA-Z0-9_-]+)$/)?.[1];
@@ -52,6 +53,7 @@ export function CustomerDetailRoute() {
         noteId={noteId}
         focusContext={hash === "#internal-context"}
         fileId={fileId}
+        archivedFile={!!archivedFileId}
         routeKey={key}
         rosterKey={typeof rosterKey === "string" ? rosterKey : undefined}
         onBack={() => searchParams.has("returnTo")
