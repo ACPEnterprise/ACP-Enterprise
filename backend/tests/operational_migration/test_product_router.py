@@ -54,3 +54,42 @@ async def test_explicit_authorized_branch_remains_scoped(
     assert response.status_code == 200
     assert payload["scope"] == "branch"
     assert payload["branch_id"] == "00000000-0000-0000-0000-000000000002"
+
+
+@pytest.mark.asyncio
+async def test_financial_reconciliation_returns_read_only_cross_source_receipt(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        product_router.settings,
+        "hcp_source4_evidence_root",
+        "/protected/hcp",
+    )
+    monkeypatch.setattr(
+        product_router.settings,
+        "qbo_manual_archive_root",
+        "/protected/qbo",
+    )
+    monkeypatch.setattr(
+        product_router,
+        "build_reconciliation",
+        lambda **_: {
+            "contract": "all-county-hcp-qbo-financial-reconciliation/v1",
+            "state": "PASS_WITH_DISCLOSED_EXCEPTIONS",
+            "external_mutations": 0,
+            "mutation_authority": "none",
+        },
+    )
+    context = SimpleNamespace(
+        company=SimpleNamespace(
+            id=UUID("f8b460b4-e08c-4437-abc0-f8fd17ad8966")
+        )
+    )
+
+    response = await product_router.hcp_qbo_financial_reconciliation(context)  # type: ignore[arg-type]
+    payload = json.loads(response.body)
+
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "private, no-store"
+    assert payload["state"] == "PASS_WITH_DISCLOSED_EXCEPTIONS"
+    assert payload["external_mutations"] == 0

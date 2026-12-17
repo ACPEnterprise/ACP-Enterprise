@@ -89,6 +89,12 @@ explicitly not treated as row matches. Resolutions require provider IDs,
 same-cutoff evidence, and accountant review; the receipt has no mutation or
 Accounting authority.
 
+The same receipt is available at
+`GET /api/v1/migration/source-history/financial-reconciliation` for callers
+with `COMPANY_ACCOUNTING_RECONCILE`. QuickBooks Cutover renders its aggregate
+exception seam in the Exceptions section and keeps the provider-ID crosswalk
+and all mutation actions in the governed accountant workflow.
+
 ## Implemented behavior
 
 ### Reconciliation workspace
@@ -181,14 +187,17 @@ Passed locally:
 - HCP/QBO cross-source reconciliation tests included in the focused set; the
   protected run returned `PASS_WITH_DISCLOSED_EXCEPTIONS`.
 - Read-only digest-bound register projection smoke logic was statically checked.
+- Focused backend QBO reconciliation/qualification tests: `5 passed` in a
+  temporary pytest environment.
+- Complete configured frontend suite: `177 files / 833 tests passed`.
+- TypeScript project build, Vite production build, and full frontend ESLint.
 - `git diff --check`.
 
 Not executable in this checkout:
 
-- Backend pytest: `sqlalchemy` and the pinned Python test environment are not
-  installed.
-- Frontend Vitest/TypeScript/build: the new worktree has no `node_modules`,
-  and the approved dependency environment was not copied or substituted.
+- Full pinned backend pytest: the checkout does not have the approved pinned
+  Python dependency environment; the focused QBO tests use only a temporary
+  pytest environment.
 - PostgreSQL-backed qualification: not launched.
 - Authenticated All County browser acceptance: not launched.
 

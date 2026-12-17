@@ -5,6 +5,7 @@ import { useHasPermission } from "../auth";
 import type {
   QboAccountingEvidenceWorkspace,
   QboAmount,
+  HcpQboFinancialReconciliation,
   QboPaymentCrosswalk,
 } from "../api/qboAccountingEvidence";
 import type {
@@ -13,6 +14,7 @@ import type {
 } from "../api/qboNativeApplication";
 import {
   useQboAccountingEvidence,
+  useHcpQboFinancialReconciliation,
   useQboSourceBackedArSummary,
 } from "../hooks/useQboAccountingEvidence";
 import {
@@ -72,6 +74,7 @@ export function QboCutoverRoute() {
   const evidence = useQboAccountingEvidence("accrual", canRead);
   const ledger = useQboApplicationLedger(canRead);
   const review = useQboReviewQueue(canReconcile);
+  const crossSource = useHcpQboFinancialReconciliation(canReconcile);
   const reportDate = evidence.data?.as_of?.slice(0, 10) ?? "";
   const arSummary = useQboSourceBackedArSummary(
     reportDate,
@@ -189,6 +192,11 @@ export function QboCutoverRoute() {
       {section === "exceptions" && (
         <div className="space-y-4">
           <ReconciliationRegisterReview source={source} />
+          <CrossSourceReconciliationReview
+            data={crossSource.data}
+            loading={crossSource.isLoading}
+            failed={crossSource.isError}
+          />
           <ExceptionReview
             canReconcile={canReconcile}
             loading={review.isLoading}
@@ -198,6 +206,88 @@ export function QboCutoverRoute() {
         </div>
       )}
     </div>
+  );
+}
+
+function CrossSourceReconciliationReview({
+  data,
+  loading,
+  failed,
+}: {
+  data: HcpQboFinancialReconciliation | undefined;
+  loading: boolean;
+  failed: boolean;
+}) {
+  if (loading) return <Spinner label="Loading HCP and QBO reconciliation" />;
+  if (failed || !data) {
+    return (
+      <Alert variant="warning" title="HCP/QBO cross-source evidence unavailable">
+        The authorized cross-source receipt is unavailable. No HCP/QBO row
+        match, payment application, or Accounting conclusion is inferred.
+      </Alert>
+    );
+  }
+  if (!data.state.startsWith("PASS_")) {
+    return (
+      <Alert variant="warning" title="HCP/QBO reconciliation is blocked">
+        Qualification state: {label(data.state)}. Resolve the source evidence
+        gate before comparing provider populations.
+      </Alert>
+    );
+  }
+  const hcp = data.hcp_counts;
+  const qbo = data.qbo_counts;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>HCP and QBO cross-source reconciliation</CardTitle>
+        <CardDescription>
+          Read-only evidence seam. Aggregate populations are not treated as
+          row matches without a shared cutoff or exact provider IDs.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div className="grid gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
+          <Fact
+            name="HCP imported QBO payments"
+            value={String(hcp?.imported_qbo_payment_count ?? "Unavailable")}
+          />
+          <Fact
+            name="QBO payment records"
+            value={String(qbo?.payment_count ?? "Unavailable")}
+          />
+          <Fact
+            name="HCP refunds missing identity"
+            value={String(hcp?.refunds_missing_provider_identity ?? "Unavailable")}
+          />
+          <Fact
+            name="QBO unlinked payments"
+            value={String(qbo?.unlinked_payment_count ?? "Unavailable")}
+          />
+        </div>
+        <Alert variant="warning" title="Accountant review remains required">
+          {data.comparability?.reason ?? "Cutoff comparability is unavailable."}
+          {" "}
+          Mutation authority: {data.mutation_authority}. Accepted as ACP
+          Accounting: no.
+        </Alert>
+        <ul className="divide-y divide-stroke">
+          {(data.exceptions ?? []).map((item) => (
+            <li className="space-y-1 py-3" key={item.id}>
+              <p className="font-semibold">
+                {item.id} · {label(item.classification)}
+              </p>
+              <p className="text-sm">{item.resolution}</p>
+            </li>
+          ))}
+        </ul>
+        {data.digest ? (
+          <p className="break-all text-xs text-content-muted">
+            Receipt digest {data.digest}
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
   );
 }
 
