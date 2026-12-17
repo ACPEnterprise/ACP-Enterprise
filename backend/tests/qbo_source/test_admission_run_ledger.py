@@ -452,4 +452,3 @@ async def test_router_phase_checkpoints_success_and_records_failure_digest_basis
             encode=lambda _value: {},
         )
     assert ledger.failed == ["RuntimeError"]
-

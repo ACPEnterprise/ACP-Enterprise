@@ -983,4 +983,3 @@ class QboAdmissionRunLedger:
 
 
 qbo_admission_run_ledger = QboAdmissionRunLedger()
-
