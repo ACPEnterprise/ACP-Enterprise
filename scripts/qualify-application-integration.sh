@@ -111,6 +111,7 @@ app_password="$(openssl rand -hex 32)"
 migrate_password="$(openssl rand -hex 32)"
 backup_password="$(openssl rand -hex 32)"
 owner_password="$(openssl rand -hex 32)Aa1!"
+identity_onboarding_delivery_keyring="$(python3 -c 'import base64, json, secrets; print(json.dumps({"acceptance": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()}))')"
 frontend_port="${ACCEPTANCE_FRONTEND_PORT:-18181}"
 owner_email="${ACCEPTANCE_OWNER_EMAIL:-acceptance-owner@example.invalid}"
 if [[ "${SYNTHETIC_DEMO_ACCEPTANCE:-false}" == "true" ]]; then
@@ -126,6 +127,9 @@ printf '%s\n' \
   "ACCEPTANCE_OWNER_PASSWORD=$owner_password" \
   "ACCEPTANCE_APP_VERSION=$ACCEPTANCE_APP_VERSION" \
   "ACCEPTANCE_OWNER_EMAIL=$owner_email" \
+  "IDENTITY_ONBOARDING_DELIVERY_KEYS=$identity_onboarding_delivery_keyring" \
+  "IDENTITY_ONBOARDING_ACTIVE_DELIVERY_KID=acceptance" \
+  "IDENTITY_ONBOARDING_DELIVERY_PROVIDER=owner-mediated-acceptance" \
   "SYNTHETIC_DEMO_OWNER_EMAIL=${synthetic_demo_email:-}" \
   "SYNTHETIC_DEMO_OWNER_PASSWORD=${synthetic_demo_password:-}" \
   "ACCEPTANCE_COMPANY_NAME=${ACCEPTANCE_COMPANY_NAME:-TwelveHats Isolated Acceptance}" \
