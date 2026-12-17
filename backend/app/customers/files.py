@@ -375,11 +375,13 @@ async def require_job(db, context, owner, job_id, *, lock=False):
         raise HTTPException(404, "Job unavailable.")
 
 
-async def add_job_link(db, owner, file_id, job_id, user_id):
+async def add_job_link(db, owner, file_id, job_id, user_id) -> bool:
     # The caller holds the customer lock, including during duplicate uploads.
     key = dict(owner, file_id=file_id, job_id=job_id)
     if await db.scalar(select(job_links.c.file_id).filter_by(**key)) is None:
         await db.execute(insert(job_links).values(**key, author_user_id=user_id))
+        return True
+    return False
 
 
 async def located_files(db, owner, items: list[FileInfo], *, job_id=None) -> list[LocatedFile]:
@@ -409,11 +411,13 @@ async def located_files(db, owner, items: list[FileInfo], *, job_id=None) -> lis
     ]
 
 
-async def add_link(db, owner, file_id, location_id, user_id):
+async def add_link(db, owner, file_id, location_id, user_id) -> bool:
     # All writes for this customer hold the customer lock, including upload retries.
     key = dict(owner, file_id=file_id, location_id=location_id)
     if await db.scalar(select(links.c.file_id).filter_by(**key)) is None:
         await db.execute(insert(links).values(**key, author_user_id=user_id))
+        return True
+    return False
 
 
 def file_metadata(owner):
@@ -439,6 +443,26 @@ async def require_file(db, owner, file_id, *, include_archived=False) -> FileInf
     return FileInfo.model_validate(row)
 
 
+async def advance_archive_version(db, owner, file: FileInfo, user_id, *, archived: bool | None = None) -> FileInfo:
+    """Invalidate an earlier archive decision whenever its subject changes.
+
+    All callers hold the customer write lock. A single operation that changes
+    multiple links advances the version once. No-op retries leave it intact.
+    """
+    key = dict(owner, file_id=file.id)
+    values = {
+        "archived": file.archived if archived is None else archived,
+        "version": file.archive_version + 1,
+        "updated_at": utc_now(),
+        "author_user_id": user_id,
+    }
+    if file.archive_version:
+        await db.execute(update(archives).filter_by(**key).values(**values))
+    else:
+        await db.execute(insert(archives).values(**key, **values))
+    return file.model_copy(update={"archive_version": values["version"], "archived": values["archived"]})
+
+
 class ArchiveChange(BaseModel, extra="forbid"):
     archived: bool = Field(strict=True)
     version: int = Field(ge=0, strict=True)
@@ -462,20 +486,11 @@ async def change_archive(
             raise HTTPException(409, "File identity changed.")
         if current.archived != change.archived:
             if change.version != current.archive_version:
-                raise HTTPException(409, "File visibility changed. Refresh before retrying.")
+                raise HTTPException(409, {"code": "FILE_REVIEW_CHANGED"}, headers=PRIVATE)
             if not change.archived:
                 # A restore must never republish a damaged upload.
                 verified((await db.execute(select(files).filter_by(**owner, id=file_id))).one())
-            key = dict(owner, file_id=file_id)
-            values = {
-                "archived": change.archived, "version": change.version + 1,
-                "updated_at": utc_now(), "author_user_id": context.user.id,
-            }
-            if change.version:
-                await db.execute(update(archives).filter_by(**key).values(**values))
-            else:
-                await db.execute(insert(archives).values(**key, **values))
-            current = await require_file(db, owner, file_id, include_archived=True)
+            current = await advance_archive_version(db, owner, current, context.user.id, archived=change.archived)
         return (await located_files(db, owner, [current]))[0]
 
 
@@ -522,6 +537,7 @@ async def change_caption(
             await db.execute(update(captions).filter_by(**key).values(**values))
         else:
             await db.execute(insert(captions).values(**key, **values))
+        await advance_archive_version(db, owner, current, context.user.id)
         return await require_file(db, owner, file_id)
 
 
@@ -556,6 +572,7 @@ async def move_location(
         await db.execute(
             delete(links).filter_by(**owner, file_id=file_id, location_id=location_id)
         )
+        file = await advance_archive_version(db, owner, file, context.user.id)
         return (await located_files(db, owner, [file]))[0]
 
 
@@ -585,13 +602,13 @@ async def change_location(
         await require_site(db, owner, location_id, adding=adding)
         file = await require_file(db, owner, file_id)
         if adding:
-            await add_link(db, owner, file_id, location_id, context.user.id)
+            changed = await add_link(db, owner, file_id, location_id, context.user.id)
         else:
-            await db.execute(
-                delete(links).filter_by(
-                    **owner, file_id=file_id, location_id=location_id
-                )
+            changed = await db.scalar(
+                delete(links).filter_by(**owner, file_id=file_id, location_id=location_id).returning(links.c.file_id)
             )
+        if changed:
+            file = await advance_archive_version(db, owner, file, context.user.id)
         return (await located_files(db, owner, [file]))[0]
 
 
@@ -671,9 +688,13 @@ async def change_job_link(
         await require_job(db, context, owner, job_id, lock=True)
         file = await require_file(db, owner, file_id)
         if request.method == "PUT":
-            await add_job_link(db, owner, file_id, job_id, context.user.id)
+            changed = await add_job_link(db, owner, file_id, job_id, context.user.id)
         else:
-            await db.execute(delete(job_links).filter_by(**owner, file_id=file_id, job_id=job_id))
+            changed = await db.scalar(
+                delete(job_links).filter_by(**owner, file_id=file_id, job_id=job_id).returning(job_links.c.file_id)
+            )
+        if changed:
+            file = await advance_archive_version(db, owner, file, context.user.id)
         return (await located_files(db, owner, [file], job_id=job_id))[0]
 
 
@@ -807,10 +828,10 @@ async def upload_file(
             )
             response.status_code = 201
             item = verified(result.one())
-        if location_id is not None:
-            await add_link(db, owner, item.id, location_id, context.user.id)
-        if job_id is not None:
-            await add_job_link(db, owner, item.id, job_id, context.user.id)
+        site_added = location_id is not None and await add_link(db, owner, item.id, location_id, context.user.id)
+        job_added = job_id is not None and await add_job_link(db, owner, item.id, job_id, context.user.id)
+        if previous is not None and (site_added or job_added):
+            item = await advance_archive_version(db, owner, item, context.user.id)
         return (await located_files(db, owner, [item], job_id=job_id))[0]
 
 

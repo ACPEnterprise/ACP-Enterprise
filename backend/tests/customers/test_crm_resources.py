@@ -485,7 +485,7 @@ async def test_site_file_links(fixture):
         link = path + "/locations/" + second
         for _ in range(2):
             removed = await client.delete(link, params=f.params)
-            assert removed.json() == saved.json()
+            assert removed.json() == {**saved.json(), "archive_version": 2}
         params = {
             **f.params,
             "location_id": second,
@@ -495,12 +495,12 @@ async def test_site_file_links(fixture):
         assert (await client.get(f.url, params=params)).json()["items"] == []
         for _ in range(2):
             added = await client.put(link, params=f.params)
-            assert added.json() == duplicate.json()
+            assert added.json() == {**duplicate.json(), "archive_version": 3}
         assert (await client.get(f.url, params=params)).json()["items"] == [
-            duplicate.json()
+            added.json()
         ]
         assert (await client.get(f.url, params=f.params)).json()["items"] == [
-            duplicate.json()
+            added.json()
         ]
         assert (await client.get(path, params=f.params)).content == PDF
 
@@ -677,7 +677,7 @@ async def test_site_file_move(fixture):
         for _ in range(2):
             result = await move()
             assert result.headers["cache-control"] == "private, no-store"
-            assert result.json() == {**saved, "location_ids": sorted([new, retained])}
+            assert result.json() == {**saved, "location_ids": sorted([new, retained]), "archive_version": 2}
         assert (await move(destination=stale)).status_code == 409
         assert (await move(source=new, destination=retained)).json()["location_ids"] == [retained]
         assert (await client.get(path, params=f.params)).content == PDF
@@ -728,7 +728,7 @@ async def test_files_without_location(fixture):
             category="documents", without_location=False
         ) if row["has_location"]} == {document["id"]}
         assert (await client.delete(link, params=f.params)).status_code == 200
-        assert await matches(f.url, category="documents") == [document]
+        assert await matches(f.url, category="documents") == [{**document, "archive_version": 2}]
         assert (await client.get("/files/search", params={
             "branch_id": str(uuid4()), "without_location": True,
         })).status_code == 403
@@ -834,7 +834,7 @@ async def test_file_caption(fixture):
         assert (await save(caption, 0)).json() == first.json()
         assert (await save("other", 0)).status_code == 409
         current = await upload()
-        assert current == {**original, "caption": caption, "caption_version": 1}
+        assert current == {**original, "caption": caption, "caption_version": 1, "archive_version": 1}
         for term in ("FENCE", "%_", original["id"][:8].upper(), original["id"]):
             params = {**f.params, "filename": term, "without_location": True}
             assert (await client.get(f.url, params=params)).json()["items"] == [current]
@@ -844,7 +844,7 @@ async def test_file_caption(fixture):
         assert (await save("Amended permit", 1)).json()["caption_version"] == 2
         assert (await save("", 2)).json()["caption_version"] == 3
         assert (await save("stale", 0)).status_code == 409
-        assert (await upload()) == {**original, "caption_version": 3}
+        assert (await upload()) == {**original, "caption_version": 3, "archive_version": 3}
         assert not (await client.get(
             "/files/search", params={**f.params, "filename": "permit"}
         )).json()["items"]
@@ -902,10 +902,11 @@ async def test_archive_file(fixture):
 
         assert (await change(True, 0, f.other + "/" + original["id"])).status_code == 404
         assert (await change(True, 0, digest="b" * 64)).status_code == 409
-        saved = await change(True, 0)
+        assert (await change(True, 0)).status_code == 409  # Caption was edited.
+        saved = await change(True, 1)
         assert saved.status_code == 200 and saved.headers["cache-control"] == "private, no-store"
-        assert saved.json()["archived"] and saved.json()["archive_version"] == 1
-        assert (await change(True, 0)).json() == saved.json()
+        assert saved.json()["archived"] and saved.json()["archive_version"] == 2
+        assert (await change(True, 1)).json() == saved.json()
         assert (await client.get(path, params=f.params)).status_code == 404
         assert (await client.get(f.url, params={**f.params, "file_id": original["id"]})).json()["items"] == []
         assert (await client.get("/files/search", params={**f.params, "filename": "permit"})).json()["items"] == []
@@ -919,18 +920,18 @@ async def test_archive_file(fixture):
         assert duplicate.json()["detail"] == {"code": "FILE_ARCHIVED", "file_id": original["id"]}
         f.permissions.remove(CustomerPermission.MANAGE)
         assert (await client.get(f.url, params=params)).status_code == 403
-        assert (await change(False, 1)).status_code == 403
+        assert (await change(False, 2)).status_code == 403
         f.permissions.add(CustomerPermission.MANAGE)
         assert (await change(False, 0)).status_code == 409
-        restored = await change(False, 1)
-        assert restored.json() == {**original, "archive_version": 2, "caption": "Pool permit", "caption_version": 1}
-        assert (await change(True, 0)).status_code == 409
+        restored = await change(False, 2)
+        assert restored.json() == {**original, "archive_version": 3, "caption": "Pool permit", "caption_version": 1}
+        assert (await change(True, 1)).status_code == 409
         assert (await client.get(path, params=f.params)).content == PDF
         assert (await client.get(f.url, params=params)).json()["items"] == []
-        assert (await change(True, 2)).status_code == 200
+        assert (await change(True, 3)).status_code == 200
         f.conn.execute(update(files).values(content=PDF.replace(b"fixture", b"altered")))
         f.conn.commit()
-        assert (await change(False, 3)).status_code == 409
+        assert (await change(False, 4)).status_code == 409
         assert (await client.get(path, params=f.params)).status_code == 404
 
 
@@ -998,9 +999,10 @@ async def test_job_file_links(fixture):
         assert (await client.delete(association, params=f.params)).status_code == 403
         assert (await client.get(f.url, params=other)).json()["job_id"] == sibling
         f.permissions.add(CustomerPermission.MANAGE)
+        assert linked.json()["archive_version"] == 1
         for version in (0, 1):
             changed = await client.put(path + "/archive", params=f.params, json={
-                "version": version, "sha256": item["sha256"], "archived": not version,
+                "version": linked.json()["archive_version"] + version, "sha256": item["sha256"], "archived": not version,
             })
             assert changed.status_code == 200
             assert bool((await client.get(f.url, params=other)).json()["items"]) == bool(version)
@@ -1044,7 +1046,7 @@ async def test_file_job_directory(fixture):
         response = await client.get(path, params=f.params)
         assert response.headers["cache-control"] == "private, no-store"
         first = response.json()
-        assert first["file_id"] == saved["id"] and first["archive_version"] == 0 and not first["archived"]
+        assert first["file_id"] == saved["id"] and first["archive_version"] == 21 and not first["archived"]
         assert first["customer_id"] == str(f.first) and first["branch_id"] == str(branch)
         assert len(first["items"]) == 20 and first["has_more"] and first["page"] == 1
         assert "content" not in response.text and "sha256" not in response.text
@@ -1067,11 +1069,69 @@ async def test_file_job_directory(fixture):
         assert (await client.get(path, params=f.params)).json()["items"] == first["items"]
         f.permissions.add(CustomerPermission.MANAGE)
         changed = await client.put(f.url + "/" + saved["id"] + "/archive", params=f.params, json={
-            "sha256": saved["sha256"], "version": 0, "archived": True,
+            "sha256": saved["sha256"], "version": first["archive_version"], "archived": True,
         })
         assert changed.status_code == 200
         archived = (await client.get(path, params=f.params)).json()
-        assert archived["archived"] and archived["archive_version"] == 1 and archived["items"] == first["items"]
+        assert archived["archived"] and archived["archive_version"] == 22 and archived["items"] == first["items"]
         assert (await find("JOB-000022")).json()["items"] == []
         f.permissions.remove(CustomerPermission.MANAGE)
         assert (await client.get(path, params=f.params)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_archive_stale_links(fixture):
+    f = fixture
+    site, other = [add_site(f, f.first) for _ in range(2)]
+    job = uuid4()
+    f.conn.exec_driver_sql("CREATE TABLE jobs (id, company_id, branch_id, customer_id, job_number)")
+    f.conn.exec_driver_sql("INSERT INTO jobs VALUES (?,?,?,?,?)", (
+        job.hex, f.context.company.id.hex, f.context.active_branch.id.hex, f.first.hex, "JOB-000042",
+    ))
+    job_links.create(f.conn)
+    f.conn.commit()
+    f.permissions.add(JobPermission.READ)
+    async with f.client as client:
+        original = (await client.post(f.url, params=f.params, headers=headers(), content=PDF)).json()
+        path = f.url + "/" + original["id"]
+        job_url = path + "/jobs/" + str(job)
+        location_url = path + "/locations/" + site
+
+        async def archive(version):
+            return await client.put(path + "/archive", params=f.params, json={
+                "version": version, "sha256": original["sha256"], "archived": True,
+            })
+
+        async def assert_stale(version):
+            rejected = await archive(version)
+            assert rejected.status_code == 409, rejected.text
+            assert rejected.json()["detail"]["code"] == "FILE_REVIEW_CHANGED"
+            assert (await client.get(path, params=f.params)).content == PDF
+            (current,) = (await client.get(f.url, params=f.params)).json()["items"]
+            assert current["archive_version"] == version + 1 and current["archived"] is False
+
+        for version, method, url in (
+            (0, client.put, job_url), (1, client.delete, job_url),
+            (2, client.put, location_url), (3, client.delete, location_url),
+        ):
+            for _ in range(2):
+                assert (await method(url, params=f.params)).status_code == 200
+            await assert_stale(version)
+        for _ in range(2):
+            duplicate = await client.post(
+                f.url, params={**f.params, "job_id": str(job), "location_id": site},
+                headers=headers(), content=PDF,
+            )
+            assert duplicate.status_code == 200
+        await assert_stale(4)
+        for _ in range(2):
+            moved = await client.put(location_url + "/move", params=f.params, json={"destination_id": other})
+            assert moved.status_code == 200
+        await assert_stale(5)
+        assert (await client.put(path + "/caption", params=f.params, json={
+            "sha256": original["sha256"], "version": 0, "caption": "Updated work order",
+        })).status_code == 200
+        await assert_stale(6)
+        accepted = await archive(7)
+        assert accepted.status_code == 200 and accepted.json()["archive_version"] == 8
+        assert (await archive(7)).json() == accepted.json()

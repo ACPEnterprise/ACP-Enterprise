@@ -609,7 +609,7 @@ class CustomerFileCaption(Base):
 
 
 class CustomerFileArchive(Base):
-    """Reversible visibility state for an immutable native upload."""
+    """Visibility and confirmation version for the file, its caption and links."""
 
     __tablename__ = "customer_file_archives"
     __table_args__ = (

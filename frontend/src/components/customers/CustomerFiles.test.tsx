@@ -1034,3 +1034,23 @@ it.each([{ file_id: "other" }, { customer_id: "other" }, { branch_id: "other" },
   expect(await screen.findByText("View photo")).toBeVisible();
   expect(screen.queryByText("View linked jobs")).toBeNull();
 });
+
+it("requires a new confirmation with refreshed file details after a concurrent change", async () => {
+  const updated = { ...activeFile, archive_version: 4, caption: "New work order", caption_version: 3 };
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { ...page.data, items: [activeFile] } })
+    .mockResolvedValueOnce({ data: { ...page.data, items: [updated] } }).mockResolvedValueOnce(empty);
+  const put = vi.mocked(apiClient.put)
+    .mockRejectedValueOnce({ response: { status: 409, data: { detail: { code: "FILE_REVIEW_CHANGED" } } } })
+    .mockResolvedValueOnce({ data: { ...updated, archive_version: 5, archived: true } });
+  render(<CustomerFiles customerId="customer" canManage />);
+  fireEvent.click(await screen.findByLabelText("Archive yard.jpg"));
+  fireEvent.click(screen.getByText("Confirm archive"));
+  expect(await screen.findByText("New work order")).toBeVisible();
+  expect(screen.getByText(/The file changed before confirmation/)).toBeVisible();
+  expect(screen.queryByText("Confirm archive")).toBeNull();
+  expect(put).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByLabelText("Archive yard.jpg"));
+  fireEvent.click(screen.getByText("Confirm archive"));
+  expect(await screen.findByText("Archived yard.jpg.")).toBeVisible();
+  expect(put.mock.calls[1][1]).toEqual({ archived: true, version: 4, sha256: file.sha256 });
+});

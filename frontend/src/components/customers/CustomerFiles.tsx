@@ -627,8 +627,12 @@ function BranchFiles({ customerId, jobId, canReadJobs, canManage, branch, sites:
         loadFiles(1, filename, archived ? `Restored ${file.filename} to active files.` : `Archived ${file.filename}.`);
       } catch (error) {
         if (signal.aborted) return;
-        const status = (error as { response?: { status: number } })?.response?.status;
-        if (status === 401 || status === 403) throw error;
+        const response = (error as { response?: { status: number; data?: { detail?: { code?: string } } } }).response;
+        if (response?.status === 401 || response?.status === 403) throw error;
+        if (response?.status === 409 && response.data?.detail?.code === "FILE_REVIEW_CHANGED") {
+          loadFiles(page, filename, "The file changed before confirmation. Check its current visibility, caption and links before trying again.");
+          return;
+        }
         unconfirmed();
       }
     }, { onStop: unconfirmed });

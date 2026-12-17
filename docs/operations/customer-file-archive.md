@@ -1,10 +1,12 @@
 # Native customer file archive
 
-Managers can archive a mistaken upload from **Photos & attachments**. Confirm the filename, date, file ID and caption before choosing **Confirm archive**. The change covers every location linked to this file for this customer and branch. It preserves the original file, caption and location links. Imported Housecall Pro evidence follows separate custody rules.
+Managers can archive a mistaken upload from **Photos & attachments**. Confirm the filename, date, file ID and caption before choosing **Confirm archive**. The change covers every linked location and job for this customer and branch. It preserves the original file, caption and links. Imported Housecall Pro evidence follows separate custody rules.
 
 Archived files disappear from active lists and directory searches. The download endpoint rejects new requests, including requests with a previously saved file ID. Copies already downloaded or displayed elsewhere cannot be recalled.
 
 Choose **Archived files** to search by filename, caption, file ID, type or location. Managers can inspect metadata and links. Restoring the file makes it available to everyone with file access for that customer and branch. The server verifies the original bytes before restoring. If an upload matches an archived file, **Find archived copy** opens the original record. Check its location links after restoring it. The duplicate upload does not add a new link.
+
+If another user edits the caption, changes a job or location link, or changes visibility, an earlier confirmation can become stale. The server rejects a stale change and the file list refreshes. Check the current caption and links before confirming again. If the file no longer matches the current search, clear the filters and check both active and archived files.
 
 If confirmation is interrupted, refresh and check both lists before trying again. A damaged file stays archived. Preserve the original and report its internal ID through the approved support channel.
 
@@ -33,6 +35,9 @@ Use an authorized test branch and disposable customer. Keep customer content and
 4. Confirm an unrelated file remains usable. Try uploading the same bytes under another name to a third location. Check that the archived original remains hidden and no new link appears.
 5. Restore as a manager. Verify the exact digest, caption, and both original links. Confirm that a stale archive request from before the restore fails and a different branch cannot retrieve the file.
 6. Link the file to two jobs at the same property. Confirm both filtered lists and exact job-number searches. Remove one link and verify the other list and property links survive. Open the linked job from the file and check that **Back to Customer** restores the active file. Repeat after archive and restore. Check that a different customer or branch cannot link the file and a customer-only reader sees no job relationship.
+7. In two sessions, start an archive in one and change a job link in the other. Confirm the original request receives a conflict and the file remains available on the new job. Repeat for a location move and a caption change. Reconfirm using the refreshed details.
+
+The API's `archive_version` covers visibility, caption and link changes. Use the version from the current file response. A single operation increments it once even when a duplicate upload links two destinations. An unchanged retry leaves the version alone. The archive table may contain active files that have never been hidden.
 
 ## Rollback
 
