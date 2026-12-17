@@ -75,6 +75,16 @@ function validFile(file: CustomerFile) {
     && typeof file.sha256 === "string" && /^[a-f0-9]{64}$/.test(file.sha256);
 }
 
+function unchangedFileDetails(before: CustomerFile, after: CustomerFile) {
+  const sites = new Set(before.location_ids);
+  const returned = new Set(after.location_ids);
+  return before.filename === after.filename && before.media_type === after.media_type
+    && before.created_at === after.created_at && before.size_bytes === after.size_bytes
+    && before.caption === after.caption && before.caption_version === after.caption_version
+    && sites.size === before.location_ids?.length && returned.size === after.location_ids?.length
+    && sites.size === returned.size && [...sites].every(id => returned.has(id));
+}
+
 function fileDetails(file: CustomerFile) {
   const date = new Date(file.created_at);
   const saved = Number.isFinite(date.getTime()) ? date.toLocaleString() : "Date unavailable";
@@ -250,7 +260,8 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
   const [routeArchived, setRouteArchived] = useState(openArchived);
   const [archived, setArchived] = useState(openArchived);
   const [confirmFile, setConfirmFile] = useState<string>();
-  const [exactFile, setExactFile] = useState(initialFile);
+  const [exactSelection, setExactSelection] = useState<{ id?: string; digest?: string }>({ id: initialFile });
+  const { id: exactFile, digest: expectedDigest } = exactSelection;
   const [routeFile, setRouteFile] = useState(initialFile);
   const target = useRef<HTMLHeadingElement>(null);
   const [routeSite, setRouteSite] = useState(initialSite);
@@ -273,7 +284,6 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
   const [busy, setBusy] = useState(false);
   const [editor, setEditor] = useState<CaptionEditor>();
   const [uploads, setUploads] = useState<UploadResult[]>([]);
-  const expectedDigest = exactFile ? uploads.find(item => item.archivedId === exactFile)?.archivedDigest : undefined;
   const pending = uploads.flatMap(item => item.retry && !item.repair && !item.archivedId ? [item.retry] : []);
   const [message, setMessage] = useState("");
   const [open, setOpen] = useVerifiedFile();
@@ -308,6 +318,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
       }
       if (exactFile && (data.has_more || data.items.length + (data.withheld ?? 0) > 1
         || data.items.some(item => item?.id !== exactFile || (expectedDigest && item.sha256 !== expectedDigest)))) {
+        setMessage("The selected file could not be verified. Refresh files before continuing.");
         throw new Error("File identity unavailable");
       }
       if ((data.location_id !== undefined || data.location_active !== undefined) &&
@@ -381,7 +392,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
     setArchived(openArchived);
     setJobMode("customer");
     setRouteFile(initialFile);
-    setExactFile(initialFile);
+    setExactSelection({ id: initialFile });
     setCategory("");
     setInput("");
     setRouteSite(initialSite);
@@ -450,7 +461,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
     }
   }
 
-  function upload(selection: PendingFile[], previous = uploads.filter(item => item.retry)) {
+  function upload(selection: PendingFile[], previous = uploads.filter(item => item.retry || item.archivedId)) {
     if (!canManage || !result || !selection.length || operation.current) return;
     const outcomes = [...previous];
     const files = selection.filter(pending => {
@@ -671,7 +682,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
           { archived: !archived, version: file.archive_version, sha256: file.sha256 }, { params: { branch_id: branch }, signal });
         if (signal.aborted) return;
         if (data?.id !== file.id || data.customer_id !== customerId || data.branch_id !== branch || !validFile(data)
-          || data.sha256 !== file.sha256 || data.archived !== !archived
+          || data.sha256 !== file.sha256 || data.archived !== !archived || !unchangedFileDetails(file, data)
           || !Number.isSafeInteger(data.archive_version) || data.archive_version! !== file.archive_version! + 1) {
           unconfirmed();
           return;
@@ -683,9 +694,8 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
           if (!archived || !item.retry || item.archivedDigest !== file.sha256) return [];
           return [{ name: item.name, retry: item.retry, outcome: "Restored. Retry to confirm the requested links." }];
         }));
-        const restoredSelection = archived && routeArchived && exactFile === file.id;
-        if (resume || restoredSelection) setArchived(false);
-        if (exactFile && !restoredSelection) setExactFile(undefined);
+        if (archived && (resume || exactFile === file.id)) setArchived(false);
+        if (exactFile) setExactSelection(archived ? { id: file.id, digest: file.sha256 } : {});
         loadFiles(1, filename, archived ? `Restored ${file.filename} to active files.` : `Archived ${file.filename}.`);
       } catch (error) {
         if (signal.aborted) return;
@@ -729,7 +739,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
           </>}
         </div>
       </div>
-      {archived ? <p className="mt-2 text-sm">Archived files are hidden from ordinary searches and downloads. Restore a file to make it available again with its caption and location links.</p> :
+      {archived ? <p className="mt-2 text-sm">Archived files are hidden from ordinary searches and downloads. Restore a file to make it available again with its caption, location links and job links.</p> :
       <p className="mt-2 text-sm text-content-muted">Files saved for this customer at this branch. {canManage && "Select one or more JPEG, PNG, WebP or PDF files up to 10 MiB each."}</p>}
       {!archived && !exactFile && canManage && canUpload && <details className="mt-2 text-sm">
         <summary className="cursor-pointer text-action-primary">File missing from the picker or named incorrectly?</summary>
@@ -753,7 +763,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
           {archived ? "Check active files for this file" : "Check archived files for this file"}
         </Button>}
         <Button type="button" disabled={busy} variant="outline" onClick={() => {
-          setExactFile(undefined);
+          setExactSelection({});
           loadFiles(1, "");
         }}>{site ? (archived ? "Show archived files at this location" : "Show files at this location")
           : archived ? "Show all archived files" : "Show all customer files"}</Button>
@@ -849,13 +859,13 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
       {open && <VerifiedFile {...open} close={() => setOpen(undefined)} />}
       {!archived && canManage && result && uploads.length > 0 && <section aria-label="Upload results" className="my-3 text-sm">
         <ul className="max-h-56 space-y-1 overflow-auto">
-          {uploads.map(({ name, outcome, saved, retry, repair, archivedId }, index) => <li key={index} className="break-all">
+          {uploads.map(({ name, outcome, saved, retry, repair, archivedId, archivedDigest }, index) => <li key={index} className="break-all">
             <bdi>{name} · </bdi><span>{outcome}</span>
             {archivedId && <Button type="button" variant="ghost" disabled={busy || !!editor}
               onClick={() => {
                 setArchived(true);
                 setJobMode("customer");
-                setExactFile(archivedId);
+                setExactSelection({ id: archivedId, digest: archivedDigest });
                 setLocationFilter("");
                 setCategory("");
                 setInput("");

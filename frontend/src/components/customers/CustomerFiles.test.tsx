@@ -267,7 +267,7 @@ it.each([true, false])("rechecks access after a missing file before restoring pe
   await screen.findByText("Retry unverified files");
   fireEvent.click(screen.getByText("View photo"));
   await screen.findByText(/That file is unavailable/);
-  expect(get).toHaveBeenCalledTimes(3);
+  await waitFor(() => expect(get).toHaveBeenCalledTimes(3));
   if (allowed) {
     expect(await screen.findByText("Retry unverified files")).toBeEnabled();
     expect(screen.getByText("View photo")).toBeEnabled();
@@ -1351,4 +1351,72 @@ it("keeps the selected file through a site-specific restore and a confirmed move
     { location_id: "east", file_id: "photo" },
     { location_id: "west", file_id: "photo" },
   ]);
+});
+
+it("keeps an unresolved customer-only duplicate across selections and opens the restored original", async () => {
+  const restored = { ...activeFile, archive_version: 2 };
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce({ data: { items: [archivedFile], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [restored], has_more: false } });
+  vi.mocked(apiClient.put).mockResolvedValueOnce({ data: restored });
+  const send = vi.mocked(apiClient.post).mockRejectedValueOnce({
+    response: { status: 409, data: { detail: { code: "FILE_ARCHIVED", file_id: "photo" } } },
+  }).mockRejectedValueOnce(new Error("offline"));
+  render(<CustomerFiles customerId="customer" canManage />);
+  await screen.findByText("No files saved here yet.");
+  const picker = screen.getByLabelText("Choose customer file");
+  fireEvent.change(picker, { target: { files: [photo("abc", "renamed.jpg")] } });
+  await screen.findByText("Find archived copy");
+  fireEvent.change(picker, { target: { files: [photo("def", "next.jpg")] } });
+  await screen.findByText("Retry unverified files");
+  fireEvent.click(screen.getByText("Find archived copy"));
+  fireEvent.click(await screen.findByLabelText("Restore yard.jpg"));
+  fireEvent.click(screen.getByText("Confirm restore"));
+  expect(await screen.findByText("View photo")).toBeEnabled();
+  expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ file_id: file.id, branch_id: "branch" });
+  expect(get.mock.calls.at(-1)?.[1]?.params).not.toHaveProperty("archived_only");
+  expect(screen.getByText("Retry unverified files")).toBeEnabled();
+  expect(screen.queryByText("Find archived copy")).toBeNull();
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it.each([{ caption: "Unexpected" }, { location_ids: ["west"] }, { filename: "different.jpg" }])(
+  "does not confirm a restore with changed file details %o", async change => {
+    vi.mocked(apiClient.get).mockResolvedValue({ data: { items: [archivedFile], has_more: false } });
+    vi.mocked(apiClient.put).mockResolvedValueOnce({ data: { ...activeFile, archive_version: 2, ...change } });
+    render(<CustomerFiles customerId="customer" canManage initialFile={file.id} initialArchived />);
+    fireEvent.click(await screen.findByLabelText("Restore yard.jpg"));
+    fireEvent.click(screen.getByText("Confirm restore"));
+    expect(await screen.findByText(/File change unconfirmed/)).toBeVisible();
+    expect(screen.queryByText("Restored yard.jpg to active files.")).toBeNull();
+  },
+);
+
+it("keeps the restored digest bound when rechecking the active copy", async () => {
+  const restored = { ...activeFile, archive_version: 2 };
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [archivedFile], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [{ ...restored, sha256: "a".repeat(64) }], has_more: false } });
+  vi.mocked(apiClient.put).mockResolvedValueOnce({ data: restored });
+  render(<CustomerFiles customerId="customer" canManage initialFile={file.id} initialArchived />);
+  fireEvent.click(await screen.findByLabelText("Restore yard.jpg"));
+  fireEvent.click(screen.getByText("Confirm restore"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
+  expect(screen.queryByText("Restored yard.jpg to active files.")).toBeNull();
+  expect(screen.queryByText("View photo")).toBeNull();
+});
+
+it("accepts the same property links in a different order on restore", async () => {
+  const original = { ...archivedFile, location_ids: ["west", "east"] };
+  const restored = { ...activeFile, location_ids: ["east", "west"], archive_version: 2 };
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [original], has_more: false } })
+    .mockResolvedValueOnce({ data: { items: [restored], has_more: false } });
+  vi.mocked(apiClient.put).mockResolvedValueOnce({ data: restored });
+  render(<CustomerFiles customerId="customer" canManage initialFile={file.id} initialArchived sites={[east, west]} />);
+  fireEvent.click(await screen.findByLabelText("Restore yard.jpg"));
+  fireEvent.click(screen.getByText("Confirm restore"));
+  expect(await screen.findByText("View photo")).toBeEnabled();
+  expect(screen.getByText("Restored yard.jpg to active files.")).toBeVisible();
+  fireEvent.click(screen.getByText("Linked locations (2) · Manage links"));
+  expect(screen.getByText(/12 Elm.*Linked/)).toBeVisible();
+  expect(screen.getByText(/90 Pine.*Linked/)).toBeVisible();
 });
