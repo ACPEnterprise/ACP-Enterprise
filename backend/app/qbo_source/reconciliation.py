@@ -7,6 +7,7 @@ import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from enum import Enum
 from pathlib import Path
@@ -114,12 +115,19 @@ def load_reconciliation_register(
     source_cutoff = value.get("source_cutoff")
     if not isinstance(source_cutoff, str) or not source_cutoff:
         raise QboEvidenceProjectionError("reconciliation_register_cutoff_missing")
+    try:
+        cutoff_date = date.fromisoformat(source_cutoff[:10])
+    except ValueError as error:
+        raise QboEvidenceProjectionError(
+            "reconciliation_register_cutoff_invalid"
+        ) from error
     manifest_digest = actual_manifest
     return _project_register(
         value,
         register_root=path.parent,
         evidence_root=root,
         manifest_digest=manifest_digest,
+        cutoff_date=cutoff_date,
     )
 
 
@@ -129,6 +137,7 @@ def _project_register(
     register_root: Path,
     evidence_root: Path,
     manifest_digest: str,
+    cutoff_date: date,
 ) -> dict[str, object]:
     def integer(key: str) -> int:
         raw = value.get(key)
@@ -176,6 +185,7 @@ def _project_register(
         evidence_root=evidence_root,
         manifest_digest=manifest_digest,
         expected_unlinked=unlinked,
+        cutoff_date=cutoff_date,
     )
     individual_state = str(
         value.get("individual_payment_evidence") or "NOT_ADMITTED"
@@ -216,6 +226,7 @@ def _load_payment_crosswalk(
     evidence_root: Path,
     manifest_digest: str,
     expected_unlinked: object,
+    cutoff_date: date,
 ) -> dict[str, object] | None:
     """Load an accountant-provided payment crosswalk without admitting identity.
 
@@ -286,7 +297,9 @@ def _load_payment_crosswalk(
     seen_ids: set[str] = set()
     total = Decimal("0")
     for record in records:
-        projected_record = _project_payment_crosswalk_record(record)
+        projected_record = _project_payment_crosswalk_record(
+            record, cutoff_date=cutoff_date
+        )
         provider_id = str(projected_record["provider_payment_id"])
         if provider_id in seen_ids:
             raise QboEvidenceProjectionError(
@@ -321,7 +334,9 @@ def _load_payment_crosswalk(
     }
 
 
-def _project_payment_crosswalk_record(record: object) -> dict[str, object]:
+def _project_payment_crosswalk_record(
+    record: object, *, cutoff_date: date
+) -> dict[str, object]:
     if not isinstance(record, Mapping):
         raise QboEvidenceProjectionError(
             "reconciliation_register_payment_crosswalk_record_invalid"
@@ -349,15 +364,17 @@ def _project_payment_crosswalk_record(record: object) -> dict[str, object]:
         )
     try:
         # ISO date or datetime; reject ambiguous operator-entered dates.
-        from datetime import date, datetime
-
-        datetime.fromisoformat(transaction_date.replace("Z", "+00:00"))
-        if "T" not in transaction_date:
-            date.fromisoformat(transaction_date)
+        transaction_day = datetime.fromisoformat(
+            transaction_date.replace("Z", "+00:00")
+        ).date()
     except ValueError as error:
         raise QboEvidenceProjectionError(
             "reconciliation_register_payment_crosswalk_date_invalid"
         ) from error
+    if transaction_day > cutoff_date:
+        raise QboEvidenceProjectionError(
+            "reconciliation_register_payment_crosswalk_after_cutoff"
+        )
     amount = record.get("amount")
     if not isinstance(amount, Mapping):
         raise QboEvidenceProjectionError(
