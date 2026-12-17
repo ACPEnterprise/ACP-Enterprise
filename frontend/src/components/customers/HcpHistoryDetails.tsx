@@ -1,3 +1,4 @@
+import { serviceTime } from "./serviceTime";
 import { hasRecoveredMedia } from "./recoveredMedia";
 import { useEffect, useRef, useState } from "react";
 import { apiClient } from "../../api/client";
@@ -99,7 +100,8 @@ function timestampValue(value: string) {
 }
 
 function jobDate(job: HcpCustomerSourceHistory["jobs"][number]) {
-  return job.service_date ?? job.scheduled_start ?? job.created_at ?? "";
+  return job.service_times?.scheduled_start ?? job.service_date ?? job.scheduled_start
+    ?? job.service_times?.completed_at ?? job.service_times?.started_at ?? job.created_at ?? "";
 }
 
 function locationLabel(
@@ -701,7 +703,10 @@ export function HcpHistoryDetails({
     ? !job.source_location_id : job.source_location_id === locationFilter.slice(3)) : jobs;
   const matchingJobs = terms.length === 0 ? siteJobs : siteJobs.filter(job => {
     const text = [
-      job.number, job.source_id, jobDate(job), job.description,
+      job.number, job.source_id, jobDate(job), job.description, job.status,
+      ...Object.values(job.service_times ?? {}),
+      ...history.appointments.filter(visit => visit.source_job_id === job.source_id)
+        .flatMap(visit => [visit.source_id, visit.service_start ?? visit.scheduled_start, visit.service_end ?? visit.scheduled_end]),
       sourceLocationLabel(history, job.source_location_id, job.source_location),
       ...(job.notes ?? []).map(note => note.content),
       ...(job.attachments ?? []).map(fileText),
@@ -964,9 +969,9 @@ export function HcpHistoryDetails({
             (earlierJob) => earlierJob.source_id === job.source_id,
           );
           const workActivity = [
-            ["On my way", job.work_timestamps?.on_my_way_at],
-            ["Work started", job.work_timestamps?.started_at],
-            ["Work completed", job.work_timestamps?.completed_at],
+            ["On my way", job.service_times?.on_my_way_at ?? job.work_timestamps?.on_my_way_at],
+            ["Work started", job.service_times?.started_at ?? job.work_timestamps?.started_at],
+            ["Work completed", job.service_times?.completed_at ?? job.work_timestamps?.completed_at],
           ].filter((item): item is [string, string] => typeof item[1] === "string" && item[1].length > 0);
           const sourceLifecycle = [
             ["Job canceled", job.canceled_at],
@@ -988,7 +993,7 @@ export function HcpHistoryDetails({
                 <Badge variant="neutral">{job.status ?? "Status unavailable in source evidence"}</Badge>
               </div>
               <dl className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-                <div><dt className="text-content-muted">Scheduled service date</dt><dd>{dateValue(job.service_date ?? job.scheduled_start)}</dd></div>
+                <div><dt className="text-content-muted">Scheduled service date</dt><dd>{dateValue(job.service_times?.scheduled_start ?? job.service_date ?? job.scheduled_start)}</dd></div>
                 <div><dt className="text-content-muted">Service address</dt><dd>{sourceLocationLabel(history, job.source_location_id, job.source_location)}</dd></div>
                 <div><dt className="text-content-muted">Invoice amount</dt><dd>{invoices.length ? invoices.map((invoice) => money(invoice.amount_cents)).join(", ") : money(null)}</dd></div>
                 <div><dt className="text-content-muted">Payment status</dt><dd>{invoices.length ? invoices.map(invoiceStatus).join(", ") : invoiceStatus(undefined)}</dd></div>
@@ -1000,14 +1005,14 @@ export function HcpHistoryDetails({
 
               <details open className="mt-4 rounded-lg border border-stroke p-3">
                 <summary className="cursor-pointer font-medium">Work activity history</summary>
-                {workActivity.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{workActivity.map(([label, value]) => <li key={label}><strong>{label}</strong> · {timestampValue(value)} · HCP source timestamp</li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No work activity timestamps are present in source evidence.</p>}
+                {workActivity.length > 0 ? <ul className="mt-2 space-y-1 text-sm">{workActivity.map(([label, value]) => <li key={label}><strong>{label}</strong> · {Object.values(job.service_times ?? {}).includes(value) ? serviceTime(value) : timestampValue(value)} · HCP source timestamp</li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No work activity timestamps are present in source evidence.</p>}
               </details>
 
               {sourceLifecycle.length > 0 && <details open className="mt-4 rounded-lg border border-stroke p-3"><summary className="cursor-pointer font-medium">Source job lifecycle</summary><ul className="mt-2 space-y-1 text-sm">{sourceLifecycle.map(([label, value]) => <li key={label}><strong>{label}</strong> · {timestampValue(value)} · HCP source lifecycle timestamp</li>)}</ul><p className="mt-2 text-xs text-content-muted">Lifecycle timestamps do not establish why appointment evidence is present, absent, or held.</p></details>}
 
               <details open className="mt-4 rounded-lg border border-stroke p-3">
                 <summary className="cursor-pointer font-medium">Appointments</summary>
-                {appointments.length > 0 ? <ul className="mt-2 space-y-2 text-sm">{appointments.map((appointment) => <li key={appointment.source_id}><strong>{appointmentTimestamp(appointment.scheduled_start)}</strong>{appointment.scheduled_end ? ` – ${appointmentTimestamp(appointment.scheduled_end)}` : ""} · Assigned source employees: {appointment.assigned_employee_source_ids.length ? appointment.assigned_employee_source_ids.join(", ") : "unavailable"}<span className="block break-all text-xs text-content-muted">Original source ID: {appointment.source_id} · {appointment.authority}</span></li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No appointments are linked in source evidence.</p>}
+                {appointments.length > 0 ? <ul className="mt-2 space-y-2 text-sm">{appointments.map((appointment) => <li key={appointment.source_id}><strong>{appointment.service_start ? serviceTime(appointment.service_start) : appointmentTimestamp(appointment.scheduled_start)}</strong>{appointment.scheduled_end ? ` – ${appointment.service_end ? serviceTime(appointment.service_end) : appointmentTimestamp(appointment.scheduled_end)}` : ""} · Assigned source employees: {appointment.assigned_employee_source_ids.length ? appointment.assigned_employee_source_ids.join(", ") : "unavailable"}<span className="block break-all text-xs text-content-muted">Original source ID: {appointment.source_id} · {appointment.authority}</span></li>)}</ul> : <p className="mt-1 text-sm text-content-muted">No appointments are linked in source evidence.</p>}
                 {earlierAppointmentVersions.length > 0 && <><p className="mt-3 text-xs font-semibold uppercase tracking-wide text-content-muted">Separately dated earlier versions</p><ul className="mt-2 space-y-2 text-sm">{earlierAppointmentVersions.map((appointment) => <EarlierAppointmentVersion appointment={appointment} key={`${appointment.source_id}-${appointment.source_response_sha256}`} />)}</ul></>}
                 <p className="mt-2 text-xs text-content-muted">{appointmentRetrievalLabel(job.appointment_retrieval)}</p>
               </details>

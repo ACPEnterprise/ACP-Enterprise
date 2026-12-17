@@ -91,3 +91,24 @@ it("flags disputed jobs without claiming that the customer had no work", async (
   expect(screen.getByText("No verified jobs to display.")).toBeVisible();
   expect(screen.queryByText("No jobs in this source record.")).toBeNull();
 });
+
+it.each([true, false])("uses the service day for work and permission-scoped visits (scheduling=%s)", async allowed => {
+  if (allowed) permissions.add("COMPANY_SCHEDULING_READ");
+  const job = {
+    ...response.jobs[0], scheduled_start: "2026-01-06T03:30:00Z",
+    service_times: { scheduled_start: "2026-01-05T22:30:00-05:00", completed_at: "2026-07-04T22:00:00-04:00" },
+    appointments: [{ source_id: "appt", start: "2026-01-06T03:30:00Z", service_start: "2026-01-05T22:30:00-05:00" }],
+  };
+  get.mockResolvedValue({ data: { ...response, jobs: [job] } });
+  render(<QueryClientProvider client={new QueryClient()}><ImportedServiceHistory sourceId="source" manifest={pin} /></QueryClientProvider>);
+  const filter = await screen.findByRole("searchbox");
+  fireEvent.change(filter, { target: { value: "Maple 2026-07-04" } });
+  expect(screen.getByText("Work completed · 2026-07-04 22:00:00 UTC-04:00")).toBeVisible();
+  fireEvent.change(filter, { target: { value: "2026-01-05 appt" } });
+  if (allowed) {
+    expect(screen.getByText("Scheduled 2026-01-05 22:30:00 UTC-05:00")).toBeVisible();
+    expect(screen.getByText("Appointment appt · 2026-01-05 22:30:00 UTC-05:00")).toBeVisible();
+  } else {
+    expect(screen.getByText("No imported jobs match.")).toBeVisible();
+  }
+});

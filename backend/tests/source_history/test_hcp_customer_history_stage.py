@@ -659,7 +659,13 @@ async def test_history_http_journey_with_scoped_permissions(
             assert all("appointments" not in row for row in view["jobs"])
             assert "Original terms" not in response.text and "invoice" not in response.text
             assert view["attachment_index_unavailable"]
+            assert "scheduled_date" not in result.text
+            visits = await client.post(lookup, json={"term": "current"})
+            assert visits.json()["items"] == []
             grants.add(SchedulingPermission.READ)
+            visits = await client.post(lookup, json={"term": "current"})
+            (hit,) = visits.json()["items"]
+            assert hit["id"] == "one" and hit["native_customer_id"] == str(native)
             other = await client.get(service, params={"source_customer_id": "absent"})
             assert other.status_code == 200
             assert "native_customer_id" not in other.json()

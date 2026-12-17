@@ -7,6 +7,7 @@ import { useCustomerScope } from "../../hooks/useCustomerScope";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
 import { Alert, Button, Input, Spinner } from "../../ui";
 import { HeldJobNotice, ImportedJobFiles } from "./HcpHistoryDetails";
+import { serviceTime } from "./serviceTime";
 import { HistoryBoundary } from "./HistoryBoundary";
 
 type Location = {
@@ -27,9 +28,10 @@ type ServiceJob = {
   canceled_at: string | null;
   address: Location | null;
   notes: string[];
+  service_times?: HcpCustomerSourceHistory["jobs"][number]["service_times"];
   scheduled_start?: string | null;
   scheduled_end?: string | null;
-  appointments?: { source_id: string; start: string | null; end: string | null }[];
+  appointments?: { service_start?: string | null; service_end?: string | null; source_id: string; start: string | null; end: string | null }[];
   appointment_evidence?: string | null;
   attachments: HcpCustomerSourceHistory["jobs"][number]["attachments"];
 };
@@ -129,12 +131,14 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
   const matches = history.jobs.filter(job => {
     const text = [
       job.source_id, job.number, job.description, job.status, job.created_at, address(job.address), ...job.notes,
+      job.service_times?.on_my_way_at, job.service_times?.started_at, job.service_times?.completed_at,
       ...job.attachments.map(file => file.file_name || file.source_id),
-      ...(scheduling ? [job.scheduled_start, ...(job.appointments ?? []).map(visit => visit.start)] : []),
+      ...(scheduling ? [job.service_times?.scheduled_start ?? job.scheduled_start, job.service_times?.scheduled_end ?? job.scheduled_end,
+        ...(job.appointments ?? []).flatMap(visit => [visit.source_id, visit.service_start ?? visit.start, visit.service_end ?? visit.end])] : []),
     ].join(" ").toLowerCase();
     return terms.every(term => text.includes(term));
   }).sort((a, b) => {
-    const time = (job: ServiceJob) => Date.parse((scheduling && job.scheduled_start) || job.created_at || "") || 0;
+    const time = (job: ServiceJob) => Date.parse((scheduling && job.scheduled_start) || job.service_times?.completed_at || job.service_times?.started_at || job.created_at || "") || 0;
     return time(b) - time(a) || a.source_id.localeCompare(b.source_id);
   });
   const page = Math.min(filter.page, Math.max(0, Math.ceil(matches.length / 10) - 1));
@@ -149,7 +153,7 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
     </details>}
     {history.attachment_index_unavailable && <Alert variant="warning" title="Imported file list unavailable"
       action={<Button onClick={refresh}>Retry imported files</Button>}>Service records are still available.</Alert>}
-    <Input type="search" aria-label="Find an imported service job" placeholder="Job, address, description, note or filename"
+    <Input type="search" aria-label="Find an imported service job" placeholder="Job, address, date (YYYY-MM-DD), note or filename"
       value={query} onChange={event => setFilter({ query: event.target.value, page: 0 })} />
     <div className="flex flex-wrap items-center gap-2">
       <span role="status">{matches.length ? `${start + 1}–${Math.min(start + 10, matches.length)} of ${matches.length} imported jobs`
@@ -162,11 +166,16 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
       <p>{address(job.address)}</p>
       <p className="text-sm">Created {date(job.created_at)}{job.canceled_at && " · Canceled " + date(job.canceled_at)}
         {job.deleted_at && " · Deleted in source " + date(job.deleted_at)}</p>
+      {job.service_times?.on_my_way_at && <p>On my way · {serviceTime(job.service_times.on_my_way_at)}</p>}
+      {job.service_times?.started_at && <p>Work started · {serviceTime(job.service_times.started_at)}</p>}
+      {job.service_times?.completed_at && <p>Work completed · {serviceTime(job.service_times.completed_at)}</p>}
       {job.description && <p className="whitespace-pre-wrap">{job.description}</p>}
       {job.notes.map((note, i) => <p key={i} className="whitespace-pre-wrap">Job note · {note}</p>)}
       {scheduling && <>
-        {job.scheduled_start && <p>Scheduled {date(job.scheduled_start)}{job.scheduled_end && " – " + date(job.scheduled_end)}</p>}
-        {job.appointments?.map(visit => <p key={visit.source_id}>Appointment {visit.source_id} · {date(visit.start)}{visit.end && " – " + date(visit.end)}</p>)}
+        {job.scheduled_start && <p>Scheduled {job.service_times?.scheduled_start ? serviceTime(job.service_times.scheduled_start) : date(job.scheduled_start)}
+          {job.scheduled_end && " – " + (job.service_times?.scheduled_end ? serviceTime(job.service_times.scheduled_end) : date(job.scheduled_end))}</p>}
+        {job.appointments?.map(visit => <p key={visit.source_id}>Appointment {visit.source_id} · {visit.service_start ? serviceTime(visit.service_start) : date(visit.start)}
+          {visit.end && " – " + (visit.service_end ? serviceTime(visit.service_end) : date(visit.end))}</p>)}
         {!job.appointments?.length && <p className="text-sm">No appointment details available in the source for this job.</p>}
         {job.appointment_evidence && <p className="text-sm">Appointment evidence · {job.appointment_evidence.replaceAll("_", " ")}</p>}
       </>}

@@ -35,6 +35,7 @@ type Match = NativeBinding & {
   id: string; customer_id: string; display_name: string;
   customer_number?: string; created_at?: string; job_number?: string | null;
   site?: string; address?: string;
+  service_address?: string | null; completed_date?: string | null; scheduled_date?: string | null;
 };
 type Results = { items: Match[]; has_more: boolean; source_manifest_sha256?: string; branch_id?: string };
 
@@ -121,6 +122,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
   const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
   const customers = useHasPermission("COMPANY_CUSTOMER_READ");
   const jobs = useHasPermission("COMPANY_JOB_READ");
+  const scheduling = useHasPermission("COMPANY_SCHEDULING_READ");
   const estimates = useHasPermission("COMPANY_ESTIMATE_READ");
   const invoices = useHasPermission("COMPANY_INVOICE_READ");
   const payments = useHasPermission("COMPANY_PAYMENT_READ");
@@ -164,7 +166,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
             && <option key={value} value={value}>{label}</option>)}
         </select>
         <Input type="search" aria-label="Job or note text" value={draft} maxLength={200}
-          placeholder={source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : "Job number, ID, description or note"}
+          placeholder={source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : "Job, address, date (YYYY-MM-DD) or note"}
           onChange={event => setDraft(event.target.value)} />
         <Button type="submit" disabled={!allowed || !draft.trim()}>Find records</Button>
       </form>
@@ -200,6 +202,11 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                     </Button>
                     <NativeCustomerLink match={row} rosterKey={rosterKey} />
                   </div>
+                  <p className="text-sm text-content-muted">{[
+                    typeof row.service_address === "string" && row.service_address,
+                    scheduling && typeof row.scheduled_date === "string" && `Scheduled ${row.scheduled_date}`,
+                    typeof row.completed_date === "string" && `Completed ${row.completed_date}`,
+                  ].filter(Boolean).join(" · ")}</p>
                   {selected === row.id && <ImportedServiceHistory sourceId={row.customer_id} jobId={row.id} manifest={results.data.source_manifest_sha256!} />}
                 </>}
               </li>;

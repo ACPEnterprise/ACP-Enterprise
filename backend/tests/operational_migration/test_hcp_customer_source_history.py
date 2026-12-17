@@ -2698,7 +2698,10 @@ def test_service_projection_is_scoped_to_job_fields_and_optional_scheduling(tmp_
         hits = lookup(term)
         assert hits["source_manifest_sha256"] == project()["source_manifest_sha256"]
         assert hits["items"][0]["customer_id"] == "customer-1"
-        assert "water" not in json.dumps(hits)
+        assert "Shut off water" not in json.dumps(hits)
+        assert set(hits["items"][0]) == {
+            "id", "job_number", "customer_id", "display_name", "service_address", "completed_date",
+        }
         assert not lookup(term, page=2)["items"]
     assert not lookup("private")["items"]
     with pytest.raises(HcpCustomerSourceHistoryError, match="scope_mismatch"):
@@ -3035,3 +3038,51 @@ def test_imported_file_discovery_without_names(tmp_path, monkeypatch):
     assert search(category="photos", verify_id="photo")[0]["attachment"]["file_name"] == "photo"
     assert reads == ["photo"]
     assert not search(category="documents", verify_id="photo")
+
+
+def test_job_lookup_uses_local_service_dates_and_scoped_schedule(tmp_path):
+    from app.operational_migration import hcp_customer_source_history as source
+
+    root = _source(tmp_path)
+    path = root / "raw/jobs/page-0001.json"
+    jobs = json.loads(path.read_bytes())
+    jobs["jobs"][0].update(
+        invoice_number="not-a-job-number", work_status="finished",
+        schedule={"time_zone": "America/New_York", "scheduled_start": "2026-01-06T03:30:00Z"},
+        work_timestamps={
+            "completed_at": "2026-07-05T02:00:00Z", "started_at": "broken",
+            "irrelevant": "hidden",
+        },
+    )
+    path.write_text(json.dumps(jobs))
+    _seal_collection_pages(root)
+    path = root / "acquisition-package-manifest.json"
+    path.write_text(json.dumps({
+        **json.loads(path.read_bytes()), "company_id": "company", "branch_id": "branch",
+    }))
+    scope = {"expected_company_id": "company", "expected_branch_id": "branch"}
+
+    def search(term, scheduling=False):
+        return source.search_historical_jobs(
+            root, term=term, page=1, scheduling=scheduling, **scope,
+        )["items"]
+
+    (item,) = search("Main 33755 2026-07-04 finished")
+    assert item["job_number"] is None and item["completed_date"] == "2026-07-04"
+    assert "Suite 100" in item["service_address"] and "scheduled_date" not in item
+    for term in ("hidden", "2026-07-05", "2026-01-05", "not-a-job-number"):
+        assert not search(term)
+    assert search("2026-01-05", True)[0]["scheduled_date"] == "2026-01-05"
+    assert not search("2026-01-06", True)
+    service = source.project_service_history(
+        root, source_customer_id="customer-1", scheduling=False, attachment_root=None, **scope,
+    )
+    assert service["jobs"][0]["service_times"] == {"completed_at": "2026-07-04T22:00:00-04:00"}
+    full = project_customer_source_history(root, source_customer_id="customer-1", expected_company_id="company")
+    job = full["jobs"][0]
+    assert job["number"] is None and job["scheduled_start"] == "2026-01-06T03:30:00Z"
+    assert job["service_times"]["scheduled_start"] == "2026-01-05T22:30:00-05:00"
+    assert source._service_times({
+        "schedule": {"time_zone": "Bad/Zone", "scheduled_start": "2026-03-03"},
+        "work_timestamps": ["bad"],
+    }, scheduling=True) == {"scheduled_start": "2026-03-03"}

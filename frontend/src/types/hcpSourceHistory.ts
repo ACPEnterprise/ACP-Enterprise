@@ -89,6 +89,7 @@ export type HcpCustomerSourceHistory = {
     updated_at: string | null;
     scheduled_start: string | null;
     scheduled_end: string | null;
+    service_times?: Partial<Record<"scheduled_start" | "scheduled_end" | "on_my_way_at" | "started_at" | "completed_at", string>>;
     service_date: string | null;
     source_location: {
       source_id: string | null;
@@ -137,6 +138,8 @@ export type HcpCustomerSourceHistory = {
     authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY";
   }>;
   appointments: Array<{
+    service_start?: string | null;
+    service_end?: string | null;
     source_id: string;
     source_job_id: string | null;
     scheduled_start: string | null;

@@ -11,6 +11,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Final
 from urllib.parse import quote
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 CONTRACT: Final = "hcp-customer-source-history/v3"
 EARLIER_CUSTOMER_SNAPSHOT_CONTRACT: Final = "hcp-earlier-customer-snapshot-index/v1"
@@ -2854,6 +2855,54 @@ def _customer_media(
     return live_attachments, media_unavailable
 
 
+def _job_number(job: Mapping[str, Any]) -> str | None:
+    number = job.get("job_number")
+    return (str(number).strip() or None) if type(number) in (int, str) else None
+
+
+def _job_schedule(job: Mapping[str, Any]) -> Mapping[str, Any]:
+    schedule = job.get("schedule")
+    return schedule if isinstance(schedule, Mapping) else {}
+
+
+def _job_zone(job: Mapping[str, Any]) -> ZoneInfo | None:
+    name = _job_schedule(job).get("time_zone")
+    if not isinstance(name, str) or not name.strip():
+        return None
+    try:
+        return ZoneInfo(name.strip())
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        return None
+
+
+def _service_time(value: object, zone: ZoneInfo | None) -> str | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    try:
+        instant = datetime.fromisoformat(value)
+        if zone is not None and instant.tzinfo is not None:
+            return instant.astimezone(zone).isoformat()
+        # Keep a date-only value or provider offset. Never assume server time.
+        return value
+    except (ValueError, OverflowError):
+        return None
+
+
+def _service_times(job: Mapping[str, Any], *, scheduling: bool) -> dict[str, str]:
+    zone = _job_zone(job)
+    work = job.get("work_timestamps")
+    fields = {
+        key: work.get(key) for key in ("on_my_way_at", "started_at", "completed_at")
+    } if isinstance(work, Mapping) else {}
+    if scheduling:
+        schedule = _job_schedule(job)
+        fields.update(
+            scheduled_start=schedule.get("scheduled_start") or job.get("start_time"),
+            scheduled_end=schedule.get("scheduled_end") or job.get("end_time"),
+        )
+    return {key: stamp for key, value in fields.items() if (stamp := _service_time(value, zone))}
+
+
 def project_customer_source_history(
     root: Path,
     *,
@@ -2944,17 +2993,18 @@ def project_customer_source_history(
             "source_id": job.get("id"),
             "source_customer_id": (job.get("customer") or {}).get("id"),
             "source_location_id": (job.get("address") or {}).get("id"),
-            "number": job.get("invoice_number") or job.get("job_number"),
+            "number": _job_number(job),
+            "service_times": _service_times(job, scheduling=True),
             "status": job.get("work_status") or job.get("status"),
             "created_at": job.get("created_at"),
             "updated_at": job.get("updated_at"),
             "deleted_at": job.get("deleted_at"),
             "canceled_at": job.get("canceled_at"),
-            "scheduled_start": (job.get("schedule") or {}).get("scheduled_start")
+            "scheduled_start": _job_schedule(job).get("scheduled_start")
             or job.get("start_time"),
-            "scheduled_end": (job.get("schedule") or {}).get("scheduled_end")
+            "scheduled_end": _job_schedule(job).get("scheduled_end")
             or job.get("end_time"),
-            "service_date": (job.get("schedule") or {}).get("scheduled_start")
+            "service_date": _job_schedule(job).get("scheduled_start")
             or job.get("start_time"),
             "source_location": (
                 {
@@ -3018,9 +3068,14 @@ def project_customer_source_history(
         }
         for job in sorted(jobs, key=lambda row: str(row.get("id")))
     ]
+    zones = {job["id"]: _job_zone(job) for job in jobs}
     appointment_items = [
         {
             "source_id": item.get("id"),
+            "service_start": _service_time(
+                item.get("start_time") or item.get("start_date"), zones.get(item.get("_parent_job_id")),
+            ),
+            "service_end": _service_time(item.get("end_time"), zones.get(item.get("_parent_job_id"))),
             "source_job_id": item.get("_parent_job_id"),
             "scheduled_start": item.get("start_time") or item.get("start_date"),
             "scheduled_end": item.get("end_time"),
@@ -3200,7 +3255,8 @@ def project_service_history(
         notes = job.get("notes")
         row = {
             "source_id": key,
-            "number": label(job.get("job_number")),
+            "number": _job_number(job),
+            "service_times": _service_times(job, scheduling=scheduling),
             "status": label(job.get("work_status")) or label(job.get("status")),
             "created_at": label(job.get("created_at")),
             "description": label(job.get("description")),
@@ -3215,8 +3271,11 @@ def project_service_history(
             "canceled_at": label(job.get("canceled_at")),
         }
         if scheduling:
-            schedule = job.get("schedule")
-            schedule = schedule if isinstance(schedule, Mapping) else {}
+            schedule = _job_schedule(job)
+            zone = _job_zone(job)
+            for visit in appointments.get(key, []):
+                visit["service_start"] = _service_time(visit["start"], zone)
+                visit["service_end"] = _service_time(visit["end"], zone)
             retrieval = indexes["appointment_retrieval"].get(key, ())
             row.update(
                 scheduled_start=label(schedule.get("scheduled_start")) or label(job.get("start_time")),
@@ -3286,7 +3345,7 @@ def search_historical_customer_notes(
 
 
 def search_historical_jobs(
-    root: Path, *, term: str, page: int, expected_company_id: str, expected_branch_id: str,
+    root: Path, *, scheduling: bool = False, term: str, page: int, expected_company_id: str, expected_branch_id: str,
 ) -> dict[str, Any]:
     """Locate a service record without reading attachments or disclosing note bodies."""
     needle = _directory_text(term)
@@ -3298,6 +3357,14 @@ def search_historical_jobs(
         hashlib.sha256(raw).hexdigest() != pin or manifest.get("branch_id") != expected_branch_id
     ):
         raise HcpCustomerSourceHistoryError("service_history_scope_mismatch")
+    visits: dict[tuple[str, str], list[Mapping[str, Any]]] = {}
+    if scheduling:
+        for owner, appointments in indexes["appointments"].items():
+            for visit in appointments:
+                parent_id = visit.get("_parent_job_id")
+                if isinstance(parent_id, str):
+                    visits.setdefault((owner, parent_id), []).append(visit)
+    terms = needle.split()
     items = []
     skip = (page - 1) * 20
     for key in sorted(indexes["jobs_by_id"]):
@@ -3312,13 +3379,23 @@ def search_historical_jobs(
         customers = indexes["customers"].get(customer_id, ())
         if len(customers) != 1:
             continue
-        number = job.get("job_number")
-        number = str(number).strip() if type(number) in (int, str) else None
-        values = [key, number, job.get("description")]
+        number = _job_number(job)
+        address = job.get("address")
+        site = _directory_address(address) if isinstance(address, Mapping) else ""
+        times = _service_times(job, scheduling=scheduling)
+        values = [key, number, job.get("description"), site, job.get("work_status") or job.get("status")]
+        values.extend(value[:10] for value in times.values())
         notes = job.get("notes")
         if isinstance(notes, list):
             values.extend(note.get("content") for note in notes if isinstance(note, Mapping))
-        if not any(isinstance(value, str) and needle in _directory_text(value) for value in values):
+        for visit in visits.get((customer_id, key), []):
+            values.append(visit.get("id"))
+            for stamp in (visit.get("start_time") or visit.get("start_date"), visit.get("end_time")):
+                local = _service_time(stamp, _job_zone(job))
+                if local:
+                    values.append(local[:10])
+        searchable = _directory_text(" ".join(value for value in values if isinstance(value, str)))
+        if not all(word in searchable for word in terms):
             continue
         if skip:
             skip -= 1
@@ -3326,6 +3403,9 @@ def search_historical_jobs(
         items.append({
             "id": key, "job_number": number or None, "customer_id": customer_id,
             "display_name": _historical_contact(customers[0])["display_name"],
+            "service_address": site or None,
+            "completed_date": times.get("completed_at", "")[:10] or None,
+            **({"scheduled_date": times.get("scheduled_start", "")[:10] or None} if scheduling else {}),
         })
         if len(items) == 21:
             break
@@ -3388,8 +3468,7 @@ def search_historical_files(
         customers = indexes["customers"][customer_id]
         if len(customers) != 1:
             continue
-        number = jobs[job_id].get("job_number")
-        number = str(number).strip() if type(number) in (int, str) else None
+        number = _job_number(jobs[job_id])
         job_match = term in _directory_text(job_id) or term in _directory_text(number or "")
         for row in rows:
             if row["conflict_reason"]:
