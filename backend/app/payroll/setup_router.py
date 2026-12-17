@@ -638,6 +638,8 @@ async def draft_compensation(
                 session, context=context, command=command
             )
         )
+    except PayrollAuthorizationError as error:
+        raise HTTPException(403, str(error)) from error
     except (PayrollAuthorityError, PayrollConflictError) as error:
         raise HTTPException(409, str(error)) from error
 
@@ -652,6 +654,8 @@ async def approve_compensation(
                 session, context=context, authority_id=authority_id
             )
         )
+    except PayrollAuthorizationError as error:
+        raise HTTPException(403, str(error)) from error
     except (PayrollAuthorityError, PayrollConflictError) as error:
         raise HTTPException(409, str(error)) from error
 
@@ -737,5 +741,7 @@ async def approve_input(
                 session, context=context, authority_id=authority_id
             )
         )
+    except PayrollAuthorizationError as error:
+        raise HTTPException(403, str(error)) from error
     except (PayrollAuthorityError, PayrollConflictError) as error:
         raise HTTPException(409, str(error)) from error

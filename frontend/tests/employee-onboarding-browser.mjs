@@ -54,6 +54,7 @@ let onboardingId;
 let onboardingResponse;
 let activationToken;
 let payPeriod;
+let payrollApproverToken;
 const apiChecks = [];
 
 async function api(method, path, token, body, expected = [200], extraHeaders = {}) {
@@ -164,7 +165,23 @@ try {
   const roleId = (code) => roleRows.find((item) => item.code === code)?.id;
   const technicianRole = roleId("TECHNICIAN");
   const mobileRole = roleId("ACP_EMPLOYEE_MOBILE");
-  if (!technicianRole || !mobileRole) throw new Error("canonical employee roles are unavailable");
+  const payrollBaselineRole = roleId("COMPANY_USER");
+  if (!technicianRole || !mobileRole || !payrollBaselineRole) throw new Error("canonical employee roles are unavailable");
+  const permissions = await api("GET", "/api/v1/company-admin/permissions", ownerToken, undefined, [200]);
+  const permissionRows = Array.isArray(permissions.value) ? permissions.value : [];
+  const permissionId = (code) => permissionRows.find((item) => item.code === code)?.id;
+  const payrollApprovalCodes = ["COMPANY_PAYROLL_POLICY_APPROVE", "COMPANY_PAYROLL_COMPENSATION_APPROVE", "COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE"];
+  const payrollApprovalIds = payrollApprovalCodes.map((code) => permissionId(code));
+  if (payrollApprovalIds.some((id) => !id)) throw new Error("payroll approval permissions are unavailable");
+  const payrollApproverEmail = `acceptance.payroll.approver.${unique}@example.invalid`;
+  const payrollApproverPassword = `Payroll-Approver-${randomUUID()}!Aa9`;
+  await api("POST", "/api/v1/identity-onboarding", ownerToken, {
+    request_key: `payroll-approver-${randomUUID()}`, branch_id: branchId, first_name: "Acceptance", last_name: `PayrollApprover${unique}`,
+    display_name: `Acceptance Payroll Approver${unique}`, employee_type: "employee", employee_number_prefix: "APR-", employee_number_width: 4,
+    role_ids: [payrollBaselineRole], additional_permission_ids: payrollApprovalIds, login_email: payrollApproverEmail,
+    admin_password: payrollApproverPassword, require_password_change: false,
+  }, [201]);
+  payrollApproverToken = await login(payrollApproverEmail, payrollApproverPassword);
 
   const target = await eventually(async () => {
     assertBrowserRunning(chrome, browserDiagnostics);
@@ -245,6 +262,14 @@ try {
   record("employee_my_day_api_access", employeeMyDayApi.status === 200 ? "PASS" : "FAIL");
   const employeeState = await api("GET", "/api/v1/timekeeping/me/state", employeeToken, undefined, [200]);
   record("employee_timeclock_read_access", employeeState.status === 200 ? "PASS" : "FAIL");
+  const periods = await api("GET", "/api/v1/timekeeping/pay-periods?limit=52", ownerToken, undefined, [200]);
+  if (Array.isArray(periods.value)) payPeriod = periods.value.find((item) => String(item.period_start) <= new Date().toISOString().slice(0, 10) && new Date().toISOString().slice(0, 10) <= String(item.period_end));
+  if (!payPeriod) {
+    payPeriod = (await api("POST", "/api/v1/timekeeping/admin/pay-periods", ownerToken, {
+      pay_frequency: "weekly", period_start: new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10), period_end: new Date().toISOString().slice(0, 10),
+      processing_date: new Date(Date.now() + 86400000).toISOString().slice(0, 10), payday: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
+    }, [201], { "Idempotency-Key": `employee-onboarding-period-${randomUUID()}` })).value;
+  }
   const punchSuffix = randomUUID();
   await api("POST", "/api/v1/timekeeping/me/punches", employeeToken, { action: "clock_in", device_reference: "employee-onboarding-qualification" }, [200], { "Idempotency-Key": `employee-onboarding-in-${punchSuffix}` });
   await api("POST", "/api/v1/timekeeping/me/punches", employeeToken, { action: "clock_out", device_reference: "employee-onboarding-qualification" }, [200], { "Idempotency-Key": `employee-onboarding-out-${punchSuffix}` });
@@ -258,30 +283,34 @@ try {
   renderedRoutes.push(await navigate("/workday", ["My time clock"], "employee-mobile-timeclock"));
   record("authenticated_mobile_access", "PASS", { viewport: "390x844" });
 
-  const periods = await api("GET", "/api/v1/timekeeping/pay-periods?limit=52", ownerToken, undefined, [200]);
-  if (Array.isArray(periods.value)) payPeriod = periods.value.find((item) => String(item.period_start) <= new Date().toISOString().slice(0, 10) && new Date().toISOString().slice(0, 10) <= String(item.period_end));
-  if (!payPeriod) {
-    payPeriod = (await api("POST", "/api/v1/timekeeping/admin/pay-periods", ownerToken, {
-      pay_frequency: "weekly", period_start: new Date(Date.now() - 6 * 86400000).toISOString().slice(0, 10), period_end: new Date().toISOString().slice(0, 10),
-      processing_date: new Date(Date.now() + 86400000).toISOString().slice(0, 10), payday: new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10),
-    }, [201], { "Idempotency-Key": `employee-onboarding-period-${randomUUID()}` })).value;
-  }
   const effectiveStart = String(payPeriod.period_start);
+  const policyState = await api("GET", "/api/v1/payroll/operator/policy", ownerToken, undefined, [200, 404]);
+  if (policyState.status === 200 && !policyState.value.configured) {
+    const existingDraft = Array.isArray(policyState.value.drafts) ? policyState.value.drafts.find((item) => item?.id) : null;
+    const draft = existingDraft ?? (await api("POST", "/api/v1/payroll/operator/policy/draft", ownerToken, {
+      policy_version: 1, effective_start: effectiveStart, pay_frequency: "weekly", schedule_definition_id: "office.weekly.v1", schedule_version: 1,
+      regular_earning_categories: ["regular_wages"], overtime: { weekly_threshold_minutes: 2400, daily_threshold_minutes: null, multiplier: "1.5", double_time_threshold_minutes: null, double_time_multiplier: null, workweek_start_day: 5, workweek_start_time: "00:00", included_earning_categories: ["regular_wages"], excluded_earning_categories: [] },
+      break_treatment: "recorded_only", salaried_time_requirement: "not_required", pre_finalization_correction_treatment: "review_and_recalculate", post_finalization_adjustment_treatment: "separate_adjustment", post_payment_adjustment_treatment: "separate_correction", cutoff_rule: "end_of_period", required_time_approvals: 1, compensation_authority_required: true, audit_reason: "Employee onboarding operational acceptance payroll policy",
+    }, [200, 201])).value;
+    await api("POST", `/api/v1/payroll/operator/policy/${draft.id}/approve`, payrollApproverToken, undefined, [200]);
+  }
   const compensation = await api("POST", `/api/v1/payroll/setup/employees/${employeeId}/compensations`, ownerToken, {
     effective_start: effectiveStart, compensation_type: "hourly", hourly_rate: "25.00", additional_earning_types: [], audit_reason: "Employee onboarding operational acceptance compensation",
   }, [201]);
-  await api("POST", `/api/v1/payroll/setup/compensations/${compensation.value.id}/approve`, ownerToken, undefined, [200]);
+  const employeeCompensationApproval = await api("POST", `/api/v1/payroll/setup/compensations/${compensation.value.id}/approve`, employeeToken, undefined, [403]);
+  record("employee_payroll_permission_boundary", employeeCompensationApproval.status === 403 ? "PASS" : "FAIL", { status_code: employeeCompensationApproval.status });
+  await api("POST", `/api/v1/payroll/setup/compensations/${compensation.value.id}/approve`, payrollApproverToken, undefined, [200]);
   const protectedValues = { filing_status: "single_or_married_filing_separately", step_2_checked: false, step_3_credits: "0", step_4a_other_income: "0", step_4b_deductions: "0", step_4c_extra_withholding: "0", social_security_wages_ytd: "0", medicare_wages_ytd: "0" };
   for (const authorityKey of ["federal_income_tax", "social_security_employee", "medicare_employee"]) {
     const input = await api("POST", `/api/v1/payroll/setup/employees/${employeeId}/inputs`, ownerToken, {
       domain: "tax", authority_key: authorityKey, applicability: "required", effective_start: effectiveStart, jurisdiction_reference: "US-FL", calculation_basis: "employee-onboarding-qualification", public_parameters: {}, protected_values: protectedValues, audit_reason: "Employee onboarding operational acceptance tax authority",
     }, [201]);
-    await api("POST", `/api/v1/payroll/setup/inputs/${input.value.id}/approve`, ownerToken, undefined, [200]);
+    await api("POST", `/api/v1/payroll/setup/inputs/${input.value.id}/approve`, payrollApproverToken, undefined, [200]);
   }
   const readinessPath = `/api/v1/payroll/setup/employees/${employeeId}/readiness?pay_period_id=${payPeriod.id}`;
   const readiness = await api("GET", readinessPath, ownerToken, undefined, [200]);
   if (readiness.value.status !== "READY_FOR_PAYROLL") throw new Error(`employee payroll readiness is ${readiness.value.status}: ${(readiness.value.exact_blockers || []).join(",")}`);
-  record("compensation_and_payroll_eligibility", "PASS", { pay_period_id: payPeriod.id, readiness: readiness.value.status });
+  record("compensation_and_payroll_eligibility", "PASS", { pay_period_id: payPeriod.id, readiness: readiness.value.status, approved_by_separate_actor: true });
 
   const deniedOnboarding = await api("POST", "/api/v1/identity-onboarding", employeeToken, {
     request_key: `employee-denied-${randomUUID()}`, branch_id: branchId, first_name: "Denied", last_name: "Attempt", display_name: "Denied Attempt", employee_type: "employee", employee_number_prefix: "EMP-", employee_number_width: 4, role_ids: [technicianRole, mobileRole], additional_permission_ids: [], login_email: `denied.${unique}@example.invalid`, require_password_change: false,
