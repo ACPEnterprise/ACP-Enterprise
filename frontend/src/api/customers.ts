@@ -178,6 +178,10 @@ function normalizeProperty(property: CustomerResponseRecord): CustomerProperty {
   };
 }
 
+function matchingChannels(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((key): key is string => typeof key === "string") : [];
+}
+
 function normalizeCustomerSummary(
   customer: CustomerSummaryResponse,
 ): CustomerSummary {
@@ -220,9 +224,10 @@ function normalizeCustomerSummary(
       ? normalizeProperty(primary)
       : undefined,
     matching_locations: matching,
+    matching_channels: matchingChannels(customer.matching_channels),
     matching_contacts: recordArray(customer.matching_contacts)
       .filter(row => row.customer_id === customer.id && typeof row.id === "string" && /^[a-zA-Z0-9_-]+$/.test(row.id))
-      .map(normalizeContact),
+      .map(row => ({ ...normalizeContact(row), matching_channels: matchingChannels(row.matching_channels) })),
   };
 }
 

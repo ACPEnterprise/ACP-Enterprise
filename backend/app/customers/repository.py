@@ -53,13 +53,54 @@ def location_match(query: str):
     return or_(*locations)
 
 
+_PHONE_SEPARATORS = " +().-"
+
+
 def _phone_digits(raw: str) -> str | None:
-    if not all(char.isdecimal() or char in " +().-" for char in raw):
+    if not all(char.isdecimal() or char in _PHONE_SEPARATORS for char in raw):
         return None
     digits = "".join(char for char in raw if char.isdecimal())
     if len(digits) == 11 and digits.startswith("1"):
         digits = digits[1:]
     return digits if len(digits) >= 3 else None
+
+
+def _phone_match(normalized, original, digits):
+    # Migrated contacts can retain formatted numbers without a search key.
+    # Keep the normalized lookup separate so its existing index remains usable.
+    fallback = original
+    for separator in _PHONE_SEPARATORS:
+        fallback = func.replace(fallback, separator, "")
+    return or_(
+        normalized.contains(digits),
+        and_(or_(normalized.is_(None), normalized == ""), fallback.contains(digits)),
+    )
+
+
+def matching_channels(row: Customer | CustomerContact, query: str | None) -> list[str]:
+    """Explain matches without projecting additional contact values."""
+    raw = (query or "").strip()
+    if not raw:
+        return []
+    channels = []
+    if digits := _phone_digits(raw):
+        fields = ("primary_phone", "secondary_phone") if isinstance(row, Customer) else (
+            "mobile_phone", "office_phone"
+        )
+        for field in fields:
+            value = getattr(row, "normalized_" + field) or (getattr(row, field) or "").translate(
+                str.maketrans("", "", _PHONE_SEPARATORS)
+            )
+            if digits in value:
+                channels.append(field)
+    name = row.display_name if isinstance(row, Customer) else " ".join(
+        part for part in (row.first_name, row.last_name) if part
+    )
+    if ("@" in raw or raw.casefold() not in (name or "").casefold()) and any(
+        raw.casefold() in (value or "").casefold() for value in (row.email, row.normalized_email)
+    ):
+        channels.append("email")
+    return channels
 
 
 def _contact_match(query: str):
@@ -82,8 +123,8 @@ def _contact_match(query: str):
     if digits := _phone_digits(raw):
         matches.extend(
             (
-                CustomerContact.normalized_mobile_phone.contains(digits),
-                CustomerContact.normalized_office_phone.contains(digits),
+                _phone_match(CustomerContact.normalized_mobile_phone, CustomerContact.mobile_phone, digits),
+                _phone_match(CustomerContact.normalized_office_phone, CustomerContact.office_phone, digits),
             )
         )
     return or_(*matches)
@@ -131,8 +172,8 @@ def _directory_match(query: str):
     if digits := _phone_digits(raw):
         customer.extend(
             (
-                Customer.normalized_primary_phone.contains(digits),
-                Customer.normalized_secondary_phone.contains(digits),
+                _phone_match(Customer.normalized_primary_phone, Customer.primary_phone, digits),
+                _phone_match(Customer.normalized_secondary_phone, Customer.secondary_phone, digits),
             )
         )
     return or_(

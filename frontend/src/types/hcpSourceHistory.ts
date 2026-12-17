@@ -339,6 +339,8 @@ export type HcpHistoricalCustomerSearch = {
     primary_location: string | null;
     customer_number?: string;
     matching_tags?: string[];
+    matching_channels?: string[];
+    earlier_matching_channels?: string[];
     matching_locations?: Array<{ kind: "customer" | "earlier_snapshot" | "job"; label: string }>;
     authority: "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER";
     accepted_as_native: false;

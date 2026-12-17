@@ -24,6 +24,7 @@ from app.customers.models import (
     ServiceLocation,
 )
 from app.customers.payment_activity import router as activity_router
+from app.customers.repository import matching_channels
 from app.customers.schemas import (
     ConsentChannel,
     ContactCreate,
@@ -265,8 +266,10 @@ async def search_customers(
             CustomerSearchItem(
                 **customer.model_dump(exclude={"notes"}),
                 preferred_contact=preferred_contact,
+                matching_channels=matching_channels(record, criteria.query),
                 matching_contacts=[
                     CustomerSearchContactResponse(
+                        matching_channels=matching_channels(contact, criteria.query),
                         id=contact.id,
                         customer_id=record.id,
                         first_name=contact.first_name,

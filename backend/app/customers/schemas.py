@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 from math import ceil
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -573,6 +573,7 @@ class CustomerSearchLocationResponse(StrictSchema):
 
 
 class CustomerSearchContactResponse(StrictSchema):
+    matching_channels: list[Literal["mobile_phone", "office_phone", "email"]] = Field(default_factory=list)
     id: UUID
     customer_id: UUID
     first_name: str
@@ -591,6 +592,7 @@ class CustomerSearchItem(CustomerResponse):
     email: str | None
     is_vip: bool
     primary_location: CustomerSearchLocationResponse | None = None
+    matching_channels: list[Literal["primary_phone", "secondary_phone", "email"]] = Field(default_factory=list)
     matching_contacts: list[CustomerSearchContactResponse] = Field(default_factory=list)
     matching_locations: list[CustomerSearchLocationResponse] = Field(
         default_factory=list

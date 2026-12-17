@@ -1,3 +1,4 @@
+import { contactMatchText } from "./contactMatchText";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type FormEvent } from "react";
 import { ChevronLeft, ChevronRight, Plus, Search, Star } from "lucide-react";
@@ -157,7 +158,11 @@ function CustomerDirectory({ scope }: { scope: string }) {
       {customers.data && customers.data.items.length > 0 && <div className="divide-y divide-stroke"><div className="hidden grid-cols-[minmax(14rem,1.5fr)_minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(12rem,1.2fr)_auto] gap-3 bg-surface-subtle px-ui-4 py-ui-2 text-overline uppercase tracking-wide text-content-muted sm:grid"><span>Customer</span><span>Primary location</span><span>Phone</span><span>Email</span><span>Status</span></div>{customers.data.items.map((customer) => customer.archived_at
         ? <ArchivedCustomerRow rosterKey={location.key} key={customer.id} customer={customer} />
         : <div key={customer.id}><Link state={{ rosterKey: location.key }} to={customerDetailPath(customer.id)} className="grid min-h-11 w-full min-w-0 gap-2 p-ui-3 text-left transition hover:bg-surface-subtle focus-visible:outline focus-visible:outline-2 focus-visible:outline-focus sm:grid-cols-[minmax(14rem,1.5fr)_minmax(14rem,1.4fr)_minmax(8rem,1fr)_minmax(12rem,1.2fr)_auto] sm:items-center sm:gap-3">
-      <div className="min-w-0"><div className="flex min-w-0 items-center gap-2"><p className="truncate font-semibold text-content">{customer.display_name || customer.business_name || `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim() || "Name unavailable"}</p>{customer.is_vip && <Star size={15} className="shrink-0 fill-amber-400 text-amber-400" />}</div><p className="mt-1 truncate text-xs text-content-muted">{customer.customer_number || "Number unavailable"} · {customer.customer_type}</p></div>
+      <div className="min-w-0"><div className="flex min-w-0 items-center gap-2"><p className="truncate font-semibold text-content">{customer.display_name || customer.business_name || `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim() || "Name unavailable"}</p>{customer.is_vip && <Star size={15} className="shrink-0 fill-amber-400 text-amber-400" />}</div><p className="mt-1 truncate text-xs text-content-muted">{customer.customer_number || "Number unavailable"} · {customer.customer_type}</p>
+        {contactMatchText("customer", customer.matching_channels) && <p className="text-xs text-content-secondary">
+          Matched · {contactMatchText("customer", customer.matching_channels)}
+        </p>}
+      </div>
         <p className="truncate text-sm text-content-secondary">{customer.primary_location ? `${[customer.primary_location.address_line_1, customer.primary_location.address_line_2].filter(Boolean).join(", ")}, ${customer.primary_location.city}, ${customer.primary_location.state} ${customer.primary_location.postal_code}` : "Location unavailable"}</p><p className="truncate text-sm text-content-secondary">{customer.primary_phone || "No phone"}</p><p className="truncate text-sm text-content-muted">{customer.email ?? "No email"}</p><span className={`w-fit rounded-full px-2.5 py-1 text-xs ${customer.archived_at || customer.status === "inactive" ? "bg-status-warning/15 text-status-warning" : "bg-status-success/15 text-status-success"}`}>{customer.archived_at ? "archived" : customer.status.replaceAll("_", " ")}</span>
       </Link>
       {!!customer.matching_contacts?.length && (
@@ -168,6 +173,7 @@ function CustomerDirectory({ scope }: { scope: string }) {
                 className="block min-h-11 break-words px-3 py-3 text-sm text-action-primary underline">
                 {contact.active === false ? "Inactive contact" : "Matching contact"} · {[
                   [contact.first_name, contact.last_name].filter(Boolean).join(" "), contact.title, contact.relationship_or_role,
+                  contactMatchText("contact", contact.matching_channels),
                 ].filter(Boolean).join(" · ")}
               </Link>
             </li>

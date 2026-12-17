@@ -61,7 +61,8 @@ export interface CustomerSummary extends CustomerInput {
   archived_at: string | null;
   primary_location?: CustomerProperty;
   matching_locations?: CustomerProperty[];
-  matching_contacts?: Pick<CustomerContact, "id" | "customer_id" | "first_name" | "last_name" | "title" | "relationship_or_role" | "active">[];
+  matching_channels?: string[];
+  matching_contacts?: (Pick<CustomerContact, "id" | "customer_id" | "first_name" | "last_name" | "title" | "relationship_or_role" | "active"> & { matching_channels?: string[] })[];
 }
 
 export interface CustomerSearchCriteria {

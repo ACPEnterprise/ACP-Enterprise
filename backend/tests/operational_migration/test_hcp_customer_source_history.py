@@ -2324,6 +2324,17 @@ def test_directory_matches_contact_channels_and_past_job_location(tmp_path: Path
         result = search_customer_source_history(root, query=query, include_job_addresses=True)
         assert [row["source_customer_id"] for row in result["items"]] == ["customer-1"]
         assert result["items"][0]["primary_location"] == "33123"
+    for term, fields in (
+        ("555 01", ["mobile_number", "home_number", "work_number"]),
+        ("+1 (727) 555-0144", ["work_number"]),
+        ("RICHARD@", ["email"]),
+        ("123 Main", []),
+        ("", []),
+    ):
+        item = search_customer_source_history(root, query=term, include_job_addresses=True)["items"][0]
+        assert item.get("matching_channels", []) == fields
+        assert "earlier_matching_channels" not in item
+        assert "7275550144" not in json.dumps(item)
     assert search_customer_source_history(root, query="0100727")["items"] == []
     contact = project_customer_source_history(root, source_customer_id="customer-1")["historical_contact"]
     assert contact["customer_number"] == "82716"

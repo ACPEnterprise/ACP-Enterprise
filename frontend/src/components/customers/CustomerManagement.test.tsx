@@ -628,7 +628,9 @@ describe("CustomerManagement", () => {
     const user = userEvent.setup();
     const restore = vi.fn();
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({
-      data: { items: [{ id: "prior", customer_number: "CUS-1", display_name: "Archived Name", archived_at: "2026-01-01" }], page: 1, total_count: 1, total_pages: 1, page_size: 20 },
+      data: { items: [{ id: "prior", customer_number: "CUS-1", display_name: "Archived Name", archived_at: "2026-01-01",
+        matching_channels: ["secondary_phone"], matching_contacts: [{ id: "old", first_name: "Alex", matching_channels: ["office_phone"] }],
+      }], page: 1, total_count: 1, total_pages: 1, page_size: 20 },
     } as never);
     vi.mocked(customerHooks.useCustomerTimeline).mockReturnValue({
       data: { items: [{ id: "one", timestamp: "2026-01-01", summary: "Archive recorded" }], total_count: 26, total_pages: 2 },
@@ -638,6 +640,8 @@ describe("CustomerManagement", () => {
     } as never);
     const view = render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
     expect(screen.queryByRole("link", { name: /Archived Name/ })).toBeNull();
+    expect(screen.getByText("Matched · Secondary phone")).toBeVisible();
+    expect(screen.getByText(/Archived customer contact.*Alex.*Office phone/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "View activity" }));
     expect(screen.getByText(/Archive recorded/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Next activity" }));
@@ -728,6 +732,32 @@ describe("CustomerManagement", () => {
     expect(screen.getByText("Richard Ratliff", { exact: true }).closest("a")).toHaveAttribute("href", "/customers/customer-migrated");
     expect(screen.getByRole("link", { name: /Richard Ratliff HVAC/ })).toHaveAttribute("href", "/customers/customer-native");
     expect(screen.queryByText(/Legacy|Historical HCP|Imported Customers/)).not.toBeInTheDocument();
+  });
+
+  it("explains alternate phone matches and preserves the submitted phone after visiting the contact", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    const user = userEvent.setup();
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ data: {
+      items: [{ id: "cust", display_name: "West", status: "active",
+        matching_channels: ["secondary_phone", "untrusted"], matching_contacts: [
+          { id: "lead", active: true, first_name: "Jess", last_name: "Smith", matching_channels: ["office_phone", "untrusted"] },
+        ] }], total_count: 1, page: 1, page_size: 20, total_pages: 1,
+    } } as never);
+    render(<MemoryRouter initialEntries={["/customers"]}>
+      <Routes>
+        <Route path="/customers" element={<CustomerManagement />} />
+        <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+      </Routes>
+    </MemoryRouter>);
+    await user.type(screen.getByLabelText("Search customers"), "555-0199");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    expect(screen.getByText("Matched · Secondary phone")).toBeVisible();
+    expect(screen.queryByText(/untrusted/)).toBeNull();
+    const link = screen.getByRole("link", { name: /Matching contact.*Jess Smith.*Office phone/ });
+    expect(link).toHaveAttribute("href", "/customers/cust#contact-lead");
+    await user.click(link);
+    await user.click(screen.getByText("Return to results"));
+    expect(screen.getByLabelText("Search customers")).toHaveValue("555-0199");
   });
 
   it("links a matching inactive contact and restores the contact search", async () => {

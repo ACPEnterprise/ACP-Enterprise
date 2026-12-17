@@ -406,6 +406,22 @@ describe("HistoricalCustomerSearch", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/at least two characters/);
   });
 
+  it("distinguishes earlier and imported phone matches without hiding a linked result", () => {
+    searchHook.mockReturnValue({ data: {
+      source_manifest_sha256: "pin", match_count: 1, items: [{
+        source_customer_id: "matched", native_customer_id: "native", display_name: "Alex",
+        matching_channels: ["mobile_number", "work_number"], earlier_matching_channels: ["home_number", "private value"],
+      }],
+    } });
+    render(<MemoryRouter><HistoricalCustomerSearch query="555-0199"
+      nativeItems={[{ id: "native" } as import("../../types/customers").CustomerSummary]} /></MemoryRouter>);
+    expect(screen.getAllByText("Imported match · Mobile phone, Work phone")[0]).toBeVisible();
+    expect(screen.getAllByText("Earlier snapshot match · Home phone")[0]).toBeVisible();
+    expect(screen.queryByText(/private value/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Open imported history for Alex/ }));
+    expect(historyHook).toHaveBeenLastCalledWith("matched");
+  });
+
   it("keeps imported tag matches when the native customer is already listed", () => {
     searchHook.mockReturnValue({ data: {
       source_manifest_sha256: "pin", match_count: 1, items: [{

@@ -1,3 +1,4 @@
+import { contactMatchText } from "./contactMatchText";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -46,6 +47,15 @@ export function ArchivedCustomerRow({ customer, rosterKey }: { customer: Custome
           {canManage && <Button disabled={restore.isPending} onClick={() => setConfirm(true)}>Restore customer</Button>}
         </div>
       </div>
+      {contactMatchText("customer", customer.matching_channels) && <p className="text-sm">
+        Matched · {contactMatchText("customer", customer.matching_channels)}
+      </p>}
+      {customer.matching_contacts?.map(contact => {
+        const fields = contactMatchText("contact", contact.matching_channels);
+        return fields && <p key={contact.id} className="text-sm">
+          Archived customer contact · {contact.first_name} {contact.last_name} · {fields}
+        </p>;
+      })}
       {open && <ArchivedActivity id={customer.id} />}
       {canManage && confirm && <ConfirmationDialog
         title="Restore this customer?"

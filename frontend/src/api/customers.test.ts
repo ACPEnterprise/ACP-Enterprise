@@ -426,11 +426,13 @@ describe("customer ownership", () => {
     vi.spyOn(apiClient, "get").mockResolvedValue({ data: { items: [{
       ...customerResponse, primary_phone: null, email: null,
       preferred_contact: { ...siteLead, mobile_phone: "ext 12", review_fields: ["mobile_phone"] },
-      matching_contacts: [siteLead, { ...siteLead, id: "elsewhere", customer_id: "other" }],
+      matching_channels: ["secondary_phone", false],
+      matching_contacts: [{ ...siteLead, matching_channels: ["office_phone", {}] }, { ...siteLead, id: "elsewhere", customer_id: "other" }],
     }] } } as never);
     const { items } = await searchCustomers({ query: "Site lead", page: 1, page_size: 20 });
     expect(items[0]?.primary_phone).toBe("");
-    expect(items[0]?.matching_contacts).toEqual([expect.objectContaining(siteLead)]);
+    expect(items[0]?.matching_channels).toEqual(["secondary_phone"]);
+    expect(items[0]?.matching_contacts).toEqual([expect.objectContaining({ ...siteLead, matching_channels: ["office_phone"] })]);
   });
 
   it.each(["contacts", "locations", "note_history"])("holds conflicting %s", async (field) => {

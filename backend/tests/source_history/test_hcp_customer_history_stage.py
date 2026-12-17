@@ -276,6 +276,8 @@ def test_stage_replays_earlier_records_and_keeps_failure_separate(
         )["items"]
         assert hit["source_customer_id"] == "known" and hit["display_name"] == "Listed"
         assert "7275550199" not in json.dumps(hit)
+        assert "matching_channels" not in hit
+        assert hit.get("earlier_matching_channels", []) == (["home_number"] if query.startswith("(") else [])
     assert known["earlier_contact"]["home_number"] == "7275550199"
     assert "home_number" not in known["historical_contact"]
     (version,) = known["earlier_invoice_versions"]

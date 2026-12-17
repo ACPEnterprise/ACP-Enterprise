@@ -39,6 +39,12 @@ from sqlalchemy.orm import Session
         ("%", []),
         ("727.555.9876", [2]),
         ("secondary@example.org", [2]),
+        ("+1 (321) 555-0987", [2]),
+        ("3215550", [2]),
+        ("850-555-9870", [2]),
+        ("555 9870", [2]),
+        ("850 Lake", []),
+        ("98", []),
     ],
 )
 def test_matches(query, ids):
@@ -47,8 +53,8 @@ def test_matches(query, ids):
             "concat_ws", -1, lambda sep, *parts: sep.join(p for p in parts if p)
         )
         db.executescript("""
-        CREATE TABLE customers (id, company_id, customer_number, display_name, legal_name, business_name, email, normalized_email, first_name,last_name,normalized_name,normalized_primary_phone,normalized_secondary_phone);
-        CREATE TABLE customer_contacts(customer_id,first_name,last_name,email,normalized_email,normalized_phone,normalized_office_phone,title,relationship_or_role);
+        CREATE TABLE customers (id, company_id, customer_number, display_name, legal_name, business_name, email, normalized_email, first_name,last_name,normalized_name,normalized_primary_phone,normalized_secondary_phone,primary_phone,secondary_phone);
+        CREATE TABLE customer_contacts(customer_id,first_name,last_name,email,normalized_email,normalized_phone,normalized_office_phone,title,relationship_or_role,phone,office_phone);
         CREATE TABLE service_locations(customer_id,address_line_1,address_line_2,city,postal_code,normalized_address,nickname);
         INSERT INTO customers (id,company_id,customer_number,first_name,last_name,normalized_name,email,normalized_primary_phone,normalized_secondary_phone) VALUES
           (1,1,'AB1','María','Chen','maria chen','dispatch1@example.org','+17275550123','8135550456'),
@@ -57,6 +63,8 @@ def test_matches(query, ids):
         INSERT INTO service_locations VALUES (2,'555 Lake Rd',NULL,'Largo',NULL,'555 lake rd largo','Pump House');
         INSERT INTO service_locations VALUES (2,'89 Bay Drive','Unit 4','Bay City',NULL,'89 bay drive unit 4 bay city','Office');
         INSERT INTO customer_contacts (customer_id,normalized_office_phone,email) VALUES (2,'+17275559876','secondary@example.org');
+        UPDATE customers SET secondary_phone='(321) 555-0987',normalized_secondary_phone='' WHERE id=2;
+        UPDATE customer_contacts SET phone='+1 (850) 555.9870' WHERE customer_id=2;
         """)
         statement = select(Customer.__table__.c.id).where(
             Customer.__table__.c.company_id == 1, _directory_match(query)
@@ -91,6 +99,7 @@ async def test_directory_returns_only_matching_sites_without_changing_primary():
                 notes="do not project" * 1000,
                 normalized_name="west",
                 primary_phone="7275550123",
+                secondary_phone="(321) 555-0934",
                 email="office@example.com",
                 is_vip=True,
             )
@@ -102,6 +111,7 @@ async def test_directory_returns_only_matching_sites_without_changing_primary():
                     last_name="Smith",
                     title="Site lead",
                     relationship_or_role="Tenant",
+                    mobile_phone="(813) 555.8765",
                     office_phone="7275550125",
                     normalized_office_phone="+17275550125",
                     is_preferred=True,
@@ -188,3 +198,20 @@ async def test_directory_returns_only_matching_sites_without_changing_primary():
             )
             assert "private contact note" not in result.model_dump_json()
             assert "invalid address" not in result.model_dump_json()
+
+        for query, customer_channels, contact_channels in (
+            ("+1 321 555 0934", ["secondary_phone"], []),
+            ("555-012", ["primary_phone"], [["office_phone"]]),
+            ("(813) 555", [], [["mobile_phone"]]),
+            ("former@example.com", [], [["email"]]),
+            ("office@", ["email"], []),
+            ("site lead", [], [[]]),
+            ("West", [], []),
+            (None, [], []),
+        ):
+            result = await search_customers(CustomerSearchQuery(query=query), context, session)
+            (item,) = result.items
+            assert item.matching_channels == customer_channels
+            assert [row.matching_channels for row in item.matching_contacts] == contact_channels
+            assert "8765" not in result.model_dump_json()
+            assert "former@example.com" not in result.model_dump_json()

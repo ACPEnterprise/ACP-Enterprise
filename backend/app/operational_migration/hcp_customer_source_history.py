@@ -2869,6 +2869,20 @@ def _phone_digits(value: str) -> str:
     return digits[1:] if len(digits) == 11 and digits.startswith("1") else digits
 
 
+def _matched_channels(record, phone_query, normalized):
+    channels = [
+        key for key in _PHONE_FIELDS
+        if len(phone_query) >= 3 and phone_query in _phone_digits(record.get(key, ""))
+    ]
+    if (
+        normalized
+        and normalized in _directory_text(record.get("email", ""))
+        and ("@" in normalized or normalized not in _directory_text(record.get("display_name", "")))
+    ):
+        channels.append("email")
+    return channels
+
+
 def _customer_media(
     root: Path, attachment_root: Path | None, indexes, jobs,
     manifest: Mapping[str, Any], expected_company_id: str | None, *, allow_unavailable_media: bool,
@@ -3665,6 +3679,8 @@ def search_customer_source_history(
         primary = _directory_address(addresses[0]) if addresses else ""
         locations = []
         matched_tags = []
+        channels = []
+        earlier_channels = []
         if normalized:
             matched_tags = [tag for tag in _source_tags(customer) if normalized in _directory_text(tag)]
             labels = [str(customer["id"]), *_directory_names(contact), *contact.values()]
@@ -3675,10 +3691,8 @@ def search_customer_source_history(
                 labels.extend(prior_contact.values())
                 labels.extend(_directory_names(prior_contact))
             name_match = any(normalized in _directory_text(label) for label in labels)
-            phone_match = len(phone_query) >= 3 and any(
-                phone_query in _phone_digits(record.get(key, ""))
-                for record in (contact, prior_contact) for key in _PHONE_FIELDS
-            )
+            channels = _matched_channels(contact, phone_query, normalized)
+            earlier_channels = _matched_channels(prior_contact, phone_query, normalized)
             primary_key = _directory_text(primary)
             seen = {primary_key}
             address_match = bool(addresses) and _matches_directory_site(normalized, terms, primary_key, addresses[0])
@@ -3697,7 +3711,7 @@ def search_customer_source_history(
                     address_match = True
                     seen.add(key)
                     locations.append({"kind": kind, "label": label})
-            if not (name_match or phone_match or address_match or matched_tags):
+            if not (name_match or channels or earlier_channels or address_match or matched_tags):
                 continue
         matches.append(
             {
@@ -3705,6 +3719,8 @@ def search_customer_source_history(
                 "display_name": str(display_name),
                 "primary_location": primary or None,
                 **({"customer_number": contact["customer_number"]} if "customer_number" in contact else {}),
+                **({"matching_channels": channels} if channels else {}),
+                **({"earlier_matching_channels": earlier_channels} if earlier_channels else {}),
                 **({"matching_locations": locations} if locations else {}),
                 **({"matching_tags": matched_tags} if matched_tags else {}),
                 "authority": "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER",

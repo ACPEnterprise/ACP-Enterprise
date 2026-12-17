@@ -1,3 +1,4 @@
+import { contactMatchText } from "./contactMatchText";
 import { historicalLabels } from "./historicalSearchText";
 import { ImportedServiceHistory } from "./ImportedServiceHistory";
 import { useState, type FormEvent } from "react";
@@ -61,8 +62,10 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
   const results = search.isError ? undefined : search.data;
   const sourceItems = (results?.items ?? []).map(item => ({
     ...item, native_customer_id: nativeCustomerTarget(item),
+    sourceChannels: contactMatchText("imported", item.matching_channels),
+    earlierChannels: contactMatchText("imported", item.earlier_matching_channels),
   })).filter(
-    (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id) || Boolean(item.matching_locations?.length || historicalLabels(item.matching_tags).length),
+    (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id) || Boolean(item.sourceChannels || item.earlierChannels || item.matching_locations?.length || historicalLabels(item.matching_tags).length),
   );
   const selectedSourceId = canOpenHistory && selection && selection.full === full && selection.manifest === results?.source_manifest_sha256
     && sourceItems.some(item => item.source_customer_id === selection.id)
@@ -86,6 +89,8 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
       <span className="block break-all text-xs text-content-muted">
         {item.customer_number && `Customer #${item.customer_number} · `}HCP ID {item.source_customer_id}
       </span>
+      {item.sourceChannels && <span className="block">Imported match · {item.sourceChannels}</span>}
+      {item.earlierChannels && <span className="block">Earlier snapshot match · {item.earlierChannels}</span>}
       {!!historicalLabels(item.matching_tags).length && <span className="block">Matching customer tags · {historicalLabels(item.matching_tags).join(", ")}</span>}
       {item.matching_locations?.map(({ kind, label }) => (
         <span key={kind + label} className="block text-sm">
