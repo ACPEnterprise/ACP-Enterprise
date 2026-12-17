@@ -53,8 +53,9 @@ versions, custody digests, and explicit classifications. It exposes evidence
 in Financial Reports and QuickBooks Cutover, while retaining mutation authority
 `none`.
 
-Clean successor continuation evidence: backend QBO/HCP/Beacon tests `38 passed,
-7 skipped`; complete frontend suite `169 files / 784 tests passed`; the
+Clean successor continuation evidence: backend QBO/HCP/Beacon tests `39 passed,
+7 skipped`; direct Beacon/Luminary/LIA sweep `440 passed` with seven host-only
+database setup errors; complete frontend suite `169 files / 784 tests passed`; the
 TypeScript/Vite build, Python compilation, and `git diff --check` also passed.
 
 Earlier continuation evidence: backend reconciliation/qualification tests `11

@@ -208,12 +208,16 @@ The combined Beacon → Luminary → LIA behavior is operationally qualified on
 authorized synthetic evidence without requiring accountant decisions:
 
 The clean Laptop Master successor was requalified after the historical archive
-integration: the focused backend QBO/HCP/Beacon set passed `38` tests with `7`
+integration: the focused backend QBO/HCP/Beacon set passed `39` tests with `7`
 environment-gated skips; the complete frontend suite passed `169` files and
 `784` tests; and the TypeScript/Vite build, Python compilation, and whitespace
 checks passed. These checks include the read-only historical catalog, report,
 record-search routes, and archive UI. No protected runtime was restarted or
 mutated.
+
+A direct Beacon/Luminary/LIA sweep passed `440` tests. Seven additional cases
+were unable to set up because the host shell cannot resolve the Docker service
+hostname `postgres`; they are environment setup errors, not assertion failures.
 
 - backend intelligence qualification: `471 passed`; seven host-only setup
   errors were database-backed tests unable to resolve the unavailable Docker

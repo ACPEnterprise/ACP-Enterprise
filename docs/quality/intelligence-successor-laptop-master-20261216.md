@@ -16,7 +16,7 @@ restarting Master's heavyweight runtime.
 | Laptop Master base | `f373eac212e18b8dc09495a7b7068b02c9479a6e` |
 | Source implementation branch tip | `3f91695c0cfff2377921d14e8337d1acb9172fca` |
 | Checkpoint recovered | `8352db84997f6d0ed732e8b32c0e5402259bd411` |
-| Selected QBO/Intelligence commits | `25` including final successor integration |
+| Selected QBO/Intelligence implementation commits | `28` plus one admission handoff commit |
 | Laptop Master working ref | `f373eac212e18b8dc09495a7b7068b02c9479a6e` |
 | Laptop Master published origin ref | `3d415c07f4438bbb0cdd93bbf7c6a78f3798457c` |
 | Laptop Master consolidated published ref | `14f7171da8d77f36255c0019c89bc1c65a5da5c0` |
@@ -51,8 +51,11 @@ merge or deployment is authorized.
 
 ## Qualification evidence
 
-- Clean successor backend QBO/HCP/Beacon focused run: `38 passed, 7 skipped`;
+- Clean successor backend QBO/HCP/Beacon focused run: `39 passed, 7 skipped`;
   skips are environment-gated cases and no assertion failed.
+- Direct Beacon/Luminary/LIA sweep: `440 passed`; seven database-backed setup
+  cases remain host-environment errors because Docker service `postgres` is not
+  resolvable from the host shell.
 - Clean successor frontend suite: `169 files, 784 tests passed`.
 - TypeScript/Vite production build, Python compilation, and `git diff --check`
   passed.
