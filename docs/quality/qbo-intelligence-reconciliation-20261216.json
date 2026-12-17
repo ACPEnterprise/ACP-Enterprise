@@ -20,8 +20,8 @@
   "historical_unlinked_payments": {"count": 73, "total": "85414.91", "currency": "USD"},
   "intelligence_disposition": {
     "beacon": "EXCEPTION_INCOMPLETE_NO_CAUSAL_OR_FINANCIAL_LOSS_INFERENCE",
-    "luminary": "PARTIAL_OR_UNAVAILABLE_WHERE_RECONCILIATION_DEPENDS_ON_UNRESOLVED_POPULATION",
-    "lia": "COMPOSE_ONLY_WITH_CUTOFF_DIGESTS_LIMITATIONS_AND_SAFE_REVIEW_DESTINATION"
+    "luminary": "MEASURED_SOURCE_READINESS_FINDING_WITH_GOVERNED_EXCEPTIONS",
+    "lia": "PERMISSION_SCOPED_QBO_EVIDENCE_REFERENCE_WITH_NO_MUTATION_LIMITS"
   },
   "mutations": {"accounting": false, "qbo_write": false, "money_movement": false, "deployment": false}
 }

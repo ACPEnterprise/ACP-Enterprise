@@ -96,6 +96,23 @@ class BeaconConditionReference:
 
 
 @dataclass(frozen=True, slots=True)
+class QboReconciliationReference:
+    """Digest-bound source exception summary; never ACP Accounting truth."""
+
+    source_manifest_digest: str
+    cutoff: str
+    fresh_record_count: int
+    historical_bounded_record_count: int
+    unlinked_count: int
+    unlinked_total: str
+    historical_unlinked_count: int
+    historical_unlinked_total: str
+    exception_count: int
+    exception_classifications: tuple[str, ...]
+    evidence_digest: str
+
+
+@dataclass(frozen=True, slots=True)
 class LuminaryEvidencePackage:
     company_id: UUID
     branch_id: UUID | None
@@ -106,6 +123,7 @@ class LuminaryEvidencePackage:
     beacon_conditions: tuple[BeaconConditionReference, ...]
     package_digest: str
     generated_at: datetime
+    qbo_reconciliation: tuple[QboReconciliationReference, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

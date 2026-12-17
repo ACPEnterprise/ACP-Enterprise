@@ -173,18 +173,24 @@ infer a financial exception from the absence of a file.
 ### Luminary
 
 Luminary's existing accounting completion reasoning remains authoritative for
-economic interpretation. The new workspace supplies the accountant-facing
-source discrepancy and preserves the existing distinction between source
-evidence, reconciled Accounting authority, Cash Health, and Economic Health.
-Until the A/R bridge and payment crosswalk are accepted, Luminary must remain
-partial or unavailable for conclusions that depend on reconciled accounting.
+economic interpretation. Its evidence package now consumes the same validated,
+digest-bound QBO register used by Beacon and emits a measured
+`SOURCE_READINESS` finding containing the current 77 / `$108,114.91` control,
+the historical 73 / `$85,414.91` control, exception classes, and exact review
+next steps. This preserves the distinction between source evidence, reconciled
+Accounting authority, Cash Health, and Economic Health. Until the A/R bridge
+and payment crosswalk are accepted, conclusions that depend on reconciled
+accounting remain partial or unavailable; the finding does not block unrelated
+Luminary analysis.
 
 ### LIA
 
-Existing LIA composition can explain the Beacon recommendation and direct an
-authorized owner/accountant to `/accounting/quickbooks-migration`. It must
-preserve the cutoff, source digest, measured discrepancy, limitations, and
-human-review requirement. Employee-safe LIA must not expose owner/accountant
+LIA now retrieves the validated QBO register through the Accounting permission
+boundary and returns a separate `qbo` evidence reference with cutoff, current
+and historical controls, custody digest, governed-exception count, and explicit
+no-payment/no-posting/no-resolution limits. It navigates an authorized owner or
+accountant to `/qbo-cutover`; it does not expose that destination without the
+required permission. Employee-safe LIA still cannot expose owner/accountant
 reconciliation destinations.
 
 ## Required human resolution

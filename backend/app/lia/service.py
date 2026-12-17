@@ -82,6 +82,7 @@ ROUTES = {
     "workforce": "/employees",
     "communications": "/administration/communications",
     "accounting": "/financial-reports",
+    "qbo": "/qbo-cutover",
     "data-quality": "/data-quality",
     "launch-readiness": "/administration",
     "price-book": "/price-book",

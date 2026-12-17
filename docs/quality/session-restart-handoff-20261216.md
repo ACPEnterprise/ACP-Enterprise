@@ -26,6 +26,13 @@ population and accountant decisions are preserved as governed exceptions.
 Beacon detection, Luminary limitation-aware analysis, and LIA evidence-bound
 assistance are operational and are not blocked by those accounting decisions.
 
+The continued implementation closes the remaining cross-surface seam: the
+shared QBO Intelligence adapter now feeds the validated register into Beacon,
+Luminary, and LIA. Luminary emits the measured governed-exception finding and
+LIA exposes a permission-scoped QBO evidence reference with the exact cutoff,
+current/historical controls, digest, and no-mutation limits. This remains
+read-only and does not require accountant decisions.
+
 Qualification completed for the backend and intelligence surfaces: the exact
 pinned Python 3.12 dependencies installed successfully, all migrations applied
 to fresh disposable PostgreSQL and Redis services, and the complete backend
@@ -53,8 +60,8 @@ versions, custody digests, and explicit classifications. It exposes evidence
 in Financial Reports and QuickBooks Cutover, while retaining mutation authority
 `none`.
 
-Clean successor continuation evidence: backend QBO/HCP/Beacon tests `39 passed,
-7 skipped`; direct Beacon/Luminary/LIA sweep `440 passed` with seven host-only
+Clean successor continuation evidence: backend QBO/HCP/Beacon/Intelligence
+regression tests `48 passed, 7 skipped`; direct Beacon/Luminary/LIA sweep `440 passed` with seven host-only
 database setup errors; complete frontend suite `169 files / 784 tests passed`; the
 TypeScript/Vite build, Python compilation, and `git diff --check` also passed.
 The successor receipt verifier also accepted the current Master-side synthetic

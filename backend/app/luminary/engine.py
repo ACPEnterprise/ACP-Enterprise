@@ -5,6 +5,7 @@ import json
 from dataclasses import asdict
 from typing import Any
 from uuid import UUID, uuid5
+from decimal import Decimal, InvalidOperation
 
 from app.business_economics.source_completeness import source_completeness_matrix
 
@@ -127,6 +128,70 @@ class LuminaryEngine:
                         f"Inspect {name.replace('_', ' ')} authority."
                         for name in named[:3]
                     ),
+                )
+            )
+        for qbo in package.qbo_reconciliation:
+            current_total = self._format_money(qbo.unlinked_total)
+            historical_total = self._format_money(qbo.historical_unlinked_total)
+            classes = ", ".join(qbo.exception_classifications) or "UNRESOLVED"
+            evidence = EvidenceReference(
+                "qbo",
+                "reconciliation_register",
+                qbo.source_manifest_digest,
+                qbo.evidence_digest,
+            )
+            findings.append(
+                self._finding(
+                    package,
+                    FindingClass.INSUFFICIENT_EVIDENCE,
+                    FindingType.SOURCE_READINESS,
+                    "QBO payment and A/R reconciliation remains unresolved",
+                    (
+                        f"The digest-bound QBO register at {qbo.cutoff} contains "
+                        f"{qbo.unlinked_count} unlinked payments totaling {current_total}; "
+                        f"the historical bounded control contains "
+                        f"{qbo.historical_unlinked_count} totaling {historical_total}. "
+                        f"{qbo.exception_count} governed exception(s) remain in classes {classes}."
+                    ),
+                    (
+                        MeasuredObservation(
+                            "qbo_unlinked_payment_count",
+                            qbo.unlinked_count,
+                            None,
+                            "payments",
+                        ),
+                        MeasuredObservation(
+                            "qbo_unlinked_payment_total",
+                            self._minor_amount(qbo.unlinked_total),
+                            "USD",
+                            "minor_currency",
+                        ),
+                        MeasuredObservation(
+                            "qbo_historical_unlinked_payment_count",
+                            qbo.historical_unlinked_count,
+                            None,
+                            "payments",
+                        ),
+                        MeasuredObservation(
+                            "qbo_historical_unlinked_payment_total",
+                            self._minor_amount(qbo.historical_unlinked_total),
+                            "USD",
+                            "minor_currency",
+                        ),
+                    ),
+                    100,
+                    EvidenceQuality.PARTIAL,
+                    "Luminary reports the source reconciliation exception and its measured controls; it does not choose an accountant resolution or admit QBO evidence into ACP Accounting.",
+                    (
+                        "The QBO register is source-backed evidence, not ACP posted-ledger authority.",
+                        "Historical discrepancy decisions remain governed exceptions.",
+                        "No payment application, journal posting, or financial mutation was performed.",
+                    ),
+                    (
+                        "Review the exact QBO payment crosswalk and governed exception register.",
+                        "Investigate the registered exception classes before any Accounting admission decision.",
+                    ),
+                    extra_evidence=(evidence,),
                 )
             )
         for signal in package.beacon_conditions:
@@ -506,23 +571,22 @@ class LuminaryEngine:
     def _verify_package(package: LuminaryEvidencePackage) -> None:
         if len(package.package_digest) != 64:
             raise LuminaryIntegrityError("evidence package digest is invalid")
-        expected = canonical_digest(
-            {
-                "company_id": str(package.company_id),
-                "branch_id": str(package.branch_id) if package.branch_id else None,
-                "period": [
-                    package.period_start.isoformat(),
-                    package.period_end.isoformat(),
-                ],
-                "economics": package.economics,
-                "economics_results": [
-                    asdict(item) for item in package.economics_results
-                ],
-                "beacon_conditions": [
-                    asdict(item) for item in package.beacon_conditions
-                ],
-            }
-        )
+        payload = {
+            "company_id": str(package.company_id),
+            "branch_id": str(package.branch_id) if package.branch_id else None,
+            "period": [
+                package.period_start.isoformat(),
+                package.period_end.isoformat(),
+            ],
+            "economics": package.economics,
+            "economics_results": [asdict(item) for item in package.economics_results],
+            "beacon_conditions": [asdict(item) for item in package.beacon_conditions],
+        }
+        if package.qbo_reconciliation:
+            payload["qbo_reconciliation"] = [
+                asdict(item) for item in package.qbo_reconciliation
+            ]
+        expected = canonical_digest(payload)
         if expected != package.package_digest:
             raise LuminaryIntegrityError("evidence package integrity check failed")
 
@@ -537,6 +601,20 @@ class LuminaryEngine:
     @staticmethod
     def _sequence(value: object) -> list[object]:
         return value if isinstance(value, list) else []
+
+    @staticmethod
+    def _minor_amount(value: str) -> int | None:
+        try:
+            return int((Decimal(value) * 100).quantize(Decimal("1")))
+        except (InvalidOperation, ValueError):
+            return None
+
+    @staticmethod
+    def _format_money(value: str) -> str:
+        try:
+            return f"${Decimal(value):,.2f}"
+        except (InvalidOperation, ValueError):
+            return f"${value}"
 
     @staticmethod
     def _confidence(economics: dict[str, object]) -> int:

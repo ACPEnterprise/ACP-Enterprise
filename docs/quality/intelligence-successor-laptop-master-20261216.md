@@ -39,10 +39,13 @@ merge or deployment is authorized.
   impact.
 - Luminary preserves partial/unavailable economic conclusions where the
   unresolved A/R bridge or payment population is required, while continuing
-  evidence-based analysis elsewhere.
+  evidence-based analysis elsewhere. It now consumes the validated QBO register
+  directly and emits a measured `SOURCE_READINESS` governed-exception finding.
 - LIA composes Beacon/Luminary evidence, cutoff, custody digests, uncertainty,
-  and the safe accountant review destination; unavailable destinations expose
-  no usable path and available destinations carry server permission metadata.
+  and the safe accountant review destination. Its Accounting retrieval now
+  includes a permission-scoped QBO register pointer with explicit no-mutation
+  limits; unavailable destinations expose no usable path and available
+  destinations carry server permission metadata.
 - The QBO workspace and HCP/QBO financial-reconciliation route remain
   read-only, provider-identity-bound, digest-bound, and exception-preserving.
 - Historical population differences and unresolved accountant classifications
@@ -53,6 +56,9 @@ merge or deployment is authorized.
 
 - Clean successor backend QBO/HCP/Beacon focused run: `39 passed, 7 skipped`;
   skips are environment-gated cases and no assertion failed.
+- QBO Intelligence adapter regression: `48 passed, 7 skipped`, including
+  digest-bound Beacon reuse, Luminary governed-exception output, and LIA
+  permission-scoped evidence retrieval.
 - Direct Beacon/Luminary/LIA sweep: `440 passed`; seven database-backed setup
   cases remain host-environment errors because Docker service `postgres` is not
   resolvable from the host shell.

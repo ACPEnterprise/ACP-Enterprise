@@ -15,8 +15,8 @@
   "superseded_oversized_pull_request": 577,
   "intelligence": {
     "beacon": "MEASURED_QBO_EXCEPTION_NO_LOSS_INFERENCE",
-    "luminary": "LIMITATION_AWARE_PARTIAL_OR_AVAILABLE_ANALYSIS",
-    "lia": "EVIDENCE_BOUND_ASSISTANCE_WITH_PERMISSION_SAFE_NAVIGATION"
+    "luminary": "QBO_REGISTER_GOVERNED_EXCEPTION_FINDING_PLUS_LIMITATION_AWARE_ANALYSIS",
+    "lia": "QBO_EVIDENCE_REFERENCE_WITH_PERMISSION_SAFE_NAVIGATION_AND_NO_MUTATION"
   },
   "latest_qbo_exception": {
     "fresh_records": 20864,
@@ -32,6 +32,7 @@
   "qualification": {
     "backend_focused_passed": 39,
     "backend_environment_skipped": 7,
+    "qbo_intelligence_adapter_regression_passed": 48,
     "direct_intelligence_passed": 440,
     "direct_intelligence_host_setup_errors": 7,
     "frontend_files_passed": 169,

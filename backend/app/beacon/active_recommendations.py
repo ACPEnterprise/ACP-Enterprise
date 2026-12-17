@@ -7,7 +7,6 @@ import json
 from collections import Counter
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from typing import Literal
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -15,7 +14,6 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customer_migration.models import CustomerPopulationRefreshRun
-from app.core.config import settings
 from app.luminary.models import LuminaryFindingRecord
 from app.marketing.provider_service import marketing_provider_service
 from app.payroll.models import PayrollRunMemberRecord, PayrollRunRecord
@@ -25,8 +23,7 @@ from app.scheduling.models import (
     BranchSchedulingCalendar,
     BranchSchedulingWeeklyInterval,
 )
-from app.qbo_source.bounded_evidence import latest_bounded_evidence
-from app.qbo_source.reconciliation import load_reconciliation_register
+from app.qbo_source.intelligence import latest_qbo_reconciliation_fact
 
 PriorityWindow = Literal["NOW", "TODAY", "THIS_WEEK", "WATCH"]
 RecommendationKind = Literal["EVIDENCE_GAP", "MEASURED_FINDING"]
@@ -876,44 +873,23 @@ class ActiveRecommendationService:
     def _qbo_reconciliation(
         *, context: AuthorizationContext, evaluated_at: datetime
     ) -> tuple[QboReconciliationFact, ...]:
-        if (
-            not settings.qbo_production_evidence_root
-            or not settings.qbo_production_acp_company_id
-            or settings.qbo_production_acp_company_id != context.company.id
-        ):
+        fact = latest_qbo_reconciliation_fact(context=context)
+        if fact is None:
             return ()
-        try:
-            root = Path(settings.qbo_production_evidence_root)
-            packet = latest_bounded_evidence(root)
-            if packet is None:
-                return ()
-            register = load_reconciliation_register(
-                root=root,
-                manifest_path=packet.manifest_path,
-                run_id=str(packet.manifest.get("run_id")),
-            )
-            if register is None:
-                return ()
-            unlinked = register["unlinked_payments"]
-            historical = register["historical_unlinked_payments"]
-            if not isinstance(unlinked, dict) or not isinstance(historical, dict):
-                return ()
-            return (
-                QboReconciliationFact(
-                    source_manifest_digest=str(register["source_manifest_sha256"]),
-                    cutoff=str(register["source_cutoff"]),
-                    fresh_record_count=int(register["fresh_record_count"]),
-                    historical_bounded_record_count=int(register["historical_bounded_record_count"]),
-                    unlinked_count=int(unlinked["count"]),
-                    unlinked_total=str(unlinked["total"]["amount"]),
-                    historical_unlinked_count=int(historical["count"]),
-                    historical_unlinked_total=str(historical["total"]["amount"]),
-                    exception_count=len(register["exceptions"]),
-                    observed_at=evaluated_at,
-                ),
-            )
-        except (OSError, KeyError, TypeError, ValueError):
-            return ()
+        return (
+            QboReconciliationFact(
+                source_manifest_digest=fact.source_manifest_digest,
+                cutoff=fact.cutoff,
+                fresh_record_count=fact.fresh_record_count,
+                historical_bounded_record_count=fact.historical_bounded_record_count,
+                unlinked_count=fact.unlinked_count,
+                unlinked_total=fact.unlinked_total,
+                historical_unlinked_count=fact.historical_unlinked_count,
+                historical_unlinked_total=fact.historical_unlinked_total,
+                exception_count=fact.exception_count,
+                observed_at=evaluated_at,
+            ),
+        )
 
     @staticmethod
     async def _payroll(
