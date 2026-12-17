@@ -186,10 +186,14 @@ Passed locally:
   check completed with the disclosed archived-job appointment limitation.
 - HCP/QBO cross-source reconciliation tests included in the focused set; the
   protected run returned `PASS_WITH_DISCLOSED_EXCEPTIONS`.
+- Focused Beacon/Luminary/LIA intelligence qualification: `94 passed` in a
+  Python 3.12 temporary environment; this verifies recommendation evidence,
+  accounting limitations, and safe LIA conversation behavior without provider
+  or financial mutations.
 - Read-only digest-bound register projection smoke logic was statically checked.
 - Focused backend QBO reconciliation/qualification tests: `5 passed` in a
   temporary pytest environment.
-- Complete configured frontend suite: `177 files / 833 tests passed`.
+- Complete configured frontend suite: `177 files / 834 tests passed`.
 - TypeScript project build, Vite production build, and full frontend ESLint.
 - `git diff --check`.
 
