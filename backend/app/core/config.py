@@ -56,6 +56,9 @@ class Settings(BaseSettings):
     qbo_historical_linked_payment_receipt_sha256: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{64}$"
     )
+    qbo_historical_credit_refund_receipt_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$"
+    )
     qbo_manual_archive_root: str | None = None
     qbo_manual_archive_company_code: str | None = None
     qbo_production_acp_company_id: UUID | None = None
@@ -430,6 +433,17 @@ class Settings(BaseSettings):
         ):
             raise ValueError(
                 "QBO historical linked-payment receipt requires the admission root "
+                "and Invoice crosswalk receipt"
+            )
+        if (
+            self.qbo_historical_credit_refund_receipt_sha256
+            and (
+                not self.qbo_accounting_admission_root
+                or not self.qbo_historical_invoice_crosswalk_receipt_sha256
+            )
+        ):
+            raise ValueError(
+                "QBO historical credit/refund receipt requires the admission root "
                 "and Invoice crosswalk receipt"
             )
         if (
