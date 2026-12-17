@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-17T14:35:05Z",
+  "generated_at": "2026-12-17T14:41:52Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "d7c90508fc897010c5460d4f2fab9949d772a0a539a2f03eb047d1fc64252677",
@@ -44,7 +44,7 @@
     "memory_gib": 16,
     "disk_free_tib": 1.5,
     "heavyweight_limit": 1,
-    "heavyweight_launch_state": "ADMITTED_OM2_CRM_2F17BDE7_ONLY_AFTER_EXECUTOR_DOCKER_PREFLIGHT",
+    "heavyweight_launch_state": "AVAILABLE_AWAITING_NEXT_AUTHORIZED_RESERVATION_AFTER_CRM_PASS_AND_CLEANUP",
     "last_observed_at": "2026-12-17T14:22:21Z",
     "last_observed_load_average": [2.67, 2.73, 3.53],
     "memory_admission_observation": "three sustained samples: free percentage 63->63->64; compressor pages 606879->614393->590273; swap-in delta fell from 22444 to 10241 pages; swapouts flat; throttled pages zero",
@@ -468,7 +468,7 @@
       "executor_thread": "01a28142-8152-7e30-b1ea-35ebb1415aa0",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY",
-      "status": "ADMITTED_AFTER_PREDECESSOR_FAILURE_AND_VERIFIED_CLEANUP",
+      "status": "OPERATIONAL_PASS_SLOT_RELEASED_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER",
       "candidate": "2f17bde73fda2c8ad655dc58b546d815687014fb",
       "predecessor_candidate": "fb56f53450112ea5dae5db0520998d3434d6d76c",
       "branch": "work/moab-customer-01a27f4d",
@@ -477,6 +477,22 @@
       "registration_authority": "OWNER_DIRECTIVE_RELAYED_2026-12-17_SEQUENTIAL_FOLLOWUP_ONLY",
       "integration_owner": "LAPTOP_MASTER",
       "qualification_boundary": "isolated synthetic CRM PostgreSQL, Redis, migrations and one authenticated browser worker only; no protected custody, integration, production deployment or reviewer authority",
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-crm-receipts-20261217/2f17bde7",
+        "manifest_sha256": "9240ff0df57c3ca6d672d33da191fa70d410b3b37fa0f875d499a25f05d8cc59",
+        "manifest_verification": "ALL LISTED FILES PASS SHA256 CHECK",
+        "result": "PASS: 36/36 operational checks and 161/161 backend tests with no skips",
+        "runtime": "Chrome for Testing 160.0.8195.19, one authenticated worker, disposable PostgreSQL and Redis, synthetic records only",
+        "scope": "clean e27a30c16bd9 migration; customer, contact, location, notes, jobs, appointments, estimates, file custody, archive/restore, concurrency, tenant isolation and restart persistence",
+        "cleanup": "om2crm_q_2f17bde7 containers, network, volume and listeners absent; four om2b-payroll-52b79cb6 services remained healthy"
+      },
+      "independent_review_handoff": {
+        "owner": "LAPTOP_REVIEWER",
+        "state": "RESERVED_PENDING_INDEPENDENT_EXACT_SHA_REPRODUCTION",
+        "candidate": "2f17bde73fda2c8ad655dc58b546d815687014fb",
+        "receipt_manifest_sha256": "9240ff0df57c3ca6d672d33da191fa70d410b3b37fa0f875d499a25f05d8cc59",
+        "claim_boundary": "synthetic isolated operational qualification; not protected All County acceptance or integration authority"
+      },
       "dependencies": [
         "SATISFIED: predecessor receipt manifest fb104548bebdb616fd47ac91147f3def09e97d3e7571a54a26c449ca7f3a8c85 verified",
         "SATISFIED: om2crm_q_fb56f534 services, network, volume and listeners absent while payroll stayed healthy",
