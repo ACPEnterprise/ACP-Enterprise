@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-17T14:43:49Z",
+  "generated_at": "2026-12-17T14:46:43Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "d7c90508fc897010c5460d4f2fab9949d772a0a539a2f03eb047d1fc64252677",
@@ -44,7 +44,7 @@
     "memory_gib": 16,
     "disk_free_tib": 1.5,
     "heavyweight_limit": 1,
-    "heavyweight_launch_state": "ADMITTED_ACCOUNTING_AR_SOURCE_RECEIPT_PG16_0335224B_ONLY",
+    "heavyweight_launch_state": "AVAILABLE_AWAITING_NEXT_AUTHORIZED_RESERVATION_AFTER_ACCOUNTING_PASS_AND_CLEANUP",
     "last_observed_at": "2026-12-17T14:22:21Z",
     "last_observed_load_average": [2.67, 2.73, 3.53],
     "memory_admission_observation": "three sustained samples: free percentage 63->63->64; compressor pages 606879->614393->590273; swap-in delta fell from 22444 to 10241 pages; swapouts flat; throttled pages zero",
@@ -526,13 +526,28 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY",
-      "status": "ADMITTED_AFTER_CRM_PASS_CLEANUP_AND_SLOT_RETURN",
+      "status": "BOUNDED_AR_OPERATIONAL_PASS_SLOT_RELEASED_CLEANUP_VERIFIED",
       "candidate": "0335224b7754b6c24e951525d2e45cad03a28e4f",
       "branch": "work/om2-native-accounting-completion-20261216",
       "expected_migration_head": "g5i7k9m1o3q5",
       "registration_authority": "OWNER_DIRECTIVE_RELAYED_2026-12-17_AFTER_CRM_SLOT_RETURN",
       "integration_owner": "LAPTOP_MASTER",
       "qualification_boundary": "changed A/R source-receipt posting-history scenario in disposable local PostgreSQL 16 only; no protected source, actual financial execution, deployment or integration authority",
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/0335224b",
+        "manifest_sha256": "6f526ff28f08f7f25b4cb1d0b71f74132ce9314c21f68c0f0dd89e4caaf4ea44",
+        "manifest_verification": "ALL LISTED FILES PASS SHA256 CHECK",
+        "result": "PASS: bounded A/R source receipt posting-history scenario on fresh PostgreSQL 16.15",
+        "scope": "pending-to-posted history; immutable original receipt and settlement; replay, stale allocation, reversal, closed-period, company, branch and invoice isolation controls",
+        "cleanup": "campaign-only cluster, database and /tmp/acc-gov.Z1kajp/ar103-db.HvNnhe removed; socket and lock absent; no TCP or Compose"
+      },
+      "independent_review_handoff": {
+        "owner": "LAPTOP_REVIEWER",
+        "state": "PENDING_INDEPENDENT_EXACT_SHA_REPRODUCTION",
+        "candidate": "0335224b7754b6c24e951525d2e45cad03a28e4f",
+        "receipt_manifest_sha256": "6f526ff28f08f7f25b4cb1d0b71f74132ce9314c21f68c0f0dd89e4caaf4ea44",
+        "claim_boundary": "isolated synthetic A/R scenario only; protected source comparison and authenticated browser remain open"
+      },
       "runtime_contract": {
         "database": "accounting_qualification_v84",
         "socket_directory": "/tmp/acc-gov.Z1kajp",
