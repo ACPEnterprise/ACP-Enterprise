@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-16T22:13:56Z",
+  "generated_at": "2026-12-17T01:16:10Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "d7c90508fc897010c5460d4f2fab9949d772a0a539a2f03eb047d1fc64252677",
@@ -223,14 +223,15 @@
       "owner": "OM2_ENTERPRISE",
       "weight": "HEAVY",
       "status": "PUBLISHED_NATIVE_ACCOUNTING_SUCCESSOR_WAITING_PROTECTED_CUSTODY_AND_EXCLUSIVE_HEAVYWEIGHT_DATABASE_QUALIFICATION",
-      "candidate": "5614f08097be8f1901abc64ca2ff69283cd3d34f",
+      "candidate": "9b5ee3dd895c1bf83025e1e0e281052d248f70a8",
       "published_branch": "work/om2-native-accounting-completion-20261216",
       "handoff_owner": "LAPTOP_MASTER",
       "qualification_boundary": "synthetic isolated accounting runtime; protected QBO and owner acceptance not asserted",
-      "implementation_qualification": "Published successor adds exact 20,748-to-20,702 population custody with 46 record-level bounded-only dispositions; source-backed 131-account native chart admission without balances, controls or posting; exact-only HCP-to-QBO invoice crosswalk evidence; append-only fully unapplied receipt evidence with tenant RLS and exact-cent enforcement; governed AP bill, credit, settlement and reversal facts; economically bound AR/AP reconciliation; three-actor journal posting; period-scoped exception audit evidence; and mutation-bound operational holds across AR, payments and AP. The cumulative successor additionally revalidates authoritative bank evidence before submit and close, binds payroll and currency into period-close authority, enforces journal branch isolation, fails closed on truncated audit export, and makes account archival effective-dated, dependency-safe and irreversible without a governed successor. The combined matrix passes 141 backend tests, nine focused frontend tests, a 20-test latest lifecycle/router rerun, TypeScript, ESLint, exact-diff Ruff and the single Alembic head q8d0f2h4j6l8. Qualification remains read-only and does not claim protected execution or operational acceptance. Protected package regeneration, accountant decisions, isolated PostgreSQL execution, authenticated browser evidence, zero source-to-native variance and independent review remain mandatory.",
+      "implementation_qualification": "Published successor 9b5ee3dd preserves exact 20,748-to-20,702 population custody with 46 bounded-only dispositions and expands the native replacement contract across chart, GL, AR, AP, bank evidence, reconciliation, reports, payroll accounting, close, audit and historical admission. The current successor normalizes every acquired QBO family, treats company_info as exact authority evidence, requires sealed non-admissible policy for estimate and attachable, canonicalizes Purchase PaymentType=Check without double counting, and validates BillPayment and Check admission roots. A disabled-by-default disposable executor now uses fail-closed governed adapters; completed operations require immutable service receipts and an ordered event-chain root. Native readback is paginated and verifies every provider identity, source/version digest, native target, disposition and application version rather than aggregate counts. The browser exposes read-only migration controls, governed close begin/reopen, exact journal resume, cursor-complete audit navigation and sealed multi-window export; it exposes no migration execute action. Local qualification: 558 QBO tests PASS and 11 custody/runtime skips; nine PostgreSQL-backed tests are blocked only by the unavailable postgres hostname; 36 source-posting backend and 41 focused frontend tests PASS; TypeScript, scoped ESLint, Ruff, compilation and diff checks PASS; Alembic has one head b0d2f4h6j8l0. This is synthetic/isolated technical qualification only. Protected package execution, actual accountant decisions, PostgreSQL/RLS regression, authenticated browser evidence, zero source-to-native variance and independent review remain mandatory.",
       "dependencies": [
         "internal accounting decision-register corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "supported Node 24 qualification runtime; the current OM2 shell exposes Node 22.23.2 and the fail-closed candidate runner rejects it",
+        "authorized isolated PostgreSQL service; the local postgres hostname is unavailable and nine native-application integration tests remain environment-blocked",
         "Laptop Master protected-host isolated recovery database",
         "digest-verified 20,748-record QBO evidence mount",
         "exact company and realm binding"
@@ -302,7 +303,7 @@
       "owner": "OM2_ENTERPRISE",
       "weight": "LIGHT",
       "status": "PUBLISHED_UNIFIED_DECISION_AND_ADMISSION_SUCCESSOR_WAITING_ACCOUNTANT_DECISIONS_AND_PROTECTED_REPRODUCTION",
-      "candidate": "5614f08097be8f1901abc64ca2ff69283cd3d34f",
+      "candidate": "9b5ee3dd895c1bf83025e1e0e281052d248f70a8",
       "published_branch": "work/om2-native-accounting-completion-20261216",
       "dependencies": [
         "internal accountant-register fail-closed corrections reproduced against the exact successor SHA by Laptop Reviewer",
@@ -321,7 +322,7 @@
       "owner": "OM2B",
       "weight": "LIGHT",
       "status": "PUBLISHED_IMMUTABLE_STATEMENT_PROVENANCE_SUCCESSOR_WAITING_AUTHENTICATED_REVIEW_AND_ACCOUNTING_BASELINE",
-      "candidate": "5614f08097be8f1901abc64ca2ff69283cd3d34f",
+      "candidate": "9b5ee3dd895c1bf83025e1e0e281052d248f70a8",
       "dependencies": [
         "internal bank currency and stable-identity corrections reproduced against the exact successor SHA by Laptop Reviewer",
         "accounting reconciliation baseline and approved synthetic or sanitized statements"
