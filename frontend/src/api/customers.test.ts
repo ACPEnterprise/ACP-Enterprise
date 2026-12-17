@@ -494,6 +494,13 @@ describe("customer ownership", () => {
     expect(items[0]?.matching_contacts).toEqual([expect.objectContaining({ ...siteLead, matching_channels: ["office_phone"] })]);
   });
 
+  it("limits partial record warnings to known sections and positive counts", async () => {
+    vi.spyOn(apiClient, "get").mockResolvedValue({ data: { ...customerResponse,
+      withheld_children: { contacts: 2, locations: -1, notes: "1", private: 4 },
+    } } as never);
+    expect((await getCustomer("customer-1")).withheld_children).toEqual({ contacts: 2 });
+  });
+
   it("retains staff attribution on customer notes", async () => {
     vi.spyOn(apiClient, "get").mockResolvedValue({ data: { ...customerResponse, note_history: [{
       customer_id: "customer-1", id: "n", author_user_id: "user", author_display_name: "José",

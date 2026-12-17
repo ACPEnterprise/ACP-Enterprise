@@ -98,6 +98,23 @@ describe("CustomerDetailView", () => {
     } as never);
   });
 
+  it("distinguishes unavailable rows from empty sections and keeps customer actions available", async () => {
+    const refetch = vi.fn();
+    const user = userEvent.setup();
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, withheld_children: { contacts: 3, locations: 2, notes: 1 } }, refetch,
+    } as never);
+    render(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText(/Contacts \(3\) · Service locations \(2\) · Internal notes \(1\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/No internal notes have|No additional Contacts|No Service Locations/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Add contact" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Add service location" })).toBeEnabled();
+    await user.type(screen.getByLabelText("Internal customer note"), "Gate access");
+    await user.click(screen.getByRole("button", { name: "Refresh customer" }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Internal customer note")).toHaveValue("Gate access");
+  });
+
   it("preserves an open draft across refresh and requires review against the new version", async () => {
     const user = userEvent.setup();
     const update = vi.fn();

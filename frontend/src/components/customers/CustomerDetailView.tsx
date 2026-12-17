@@ -329,6 +329,14 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
           This location is missing from the current record. Check the address before choosing another site.
         </Alert>
       )}
+      {customer.withheld_children && <Alert variant="warning" title="Some records are unavailable"
+        action={<Button type="button" variant="outline" onClick={() => void detail.refetch()}>Refresh customer</Button>}>
+        Pending review · {[
+          customer.withheld_children.contacts && `Contacts (${customer.withheld_children.contacts})`,
+          customer.withheld_children.locations && `Service locations (${customer.withheld_children.locations})`,
+          customer.withheld_children.notes && `Internal notes (${customer.withheld_children.notes})`,
+        ].filter(Boolean).join(" · ")}. Check for existing records before adding replacements.
+      </Alert>}
       <Alert variant="information" title="History completeness">
         This workspace combines migrated and TwelveHats records in one customer view. Missing or unavailable history is never treated as none or zero.
       </Alert>
@@ -339,6 +347,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
       <CustomerOperationsPanel
         customerId={customerId}
         locations={customer.properties}
+        partialLocations={Boolean(customer.withheld_children?.locations)}
         timelineFilter={timelineFilter}
         onTimelineFilter={value => { setTimelineFilter(value); setTimelinePage(1); }}
         timelineUnavailable={timeline.isError}
@@ -457,7 +466,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
 
       <Card className="p-ui-4 sm:p-ui-6">
         <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm text-action-primary">Service locations</p><h3 className="mt-1 text-xl font-semibold">Where we do the work</h3></div>{canManage && !archived && <Button type="button" disabled={!!editingProperty} onClick={() => setEditingProperty("new")} leadingIcon={<Plus size={16} />}>Add service location</Button>}</div>
-        {customer.properties.length === 0 && editingProperty === null && <p className="mt-5 rounded-xl border border-dashed border-stroke p-5 text-sm text-content-muted">Add the address where service will take place before creating an estimate or job.</p>}
+        {customer.properties.length === 0 && !customer.withheld_children?.locations && editingProperty === null && <p className="mt-5 rounded-xl border border-dashed border-stroke p-5 text-sm text-content-muted">Add the address where service will take place before creating an estimate or job.</p>}
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {customer.properties.map((property) => (
             <article id={`service-location-${property.id}`} key={property.id}
@@ -502,7 +511,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
 
       <Card className="p-ui-4 sm:p-ui-6">
         <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm text-action-primary">Customer relationships</p><h3 className="mt-1 text-xl font-semibold">Contacts</h3></div>{canManage && !archived && <Button type="button" disabled={!!editingContact} onClick={() => setEditingContact("new")} leadingIcon={<Plus size={16} />}>Add contact</Button>}</div>
-        {customer.contacts.length === 0 && editingContact === null && <p className="mt-5 rounded-xl border border-dashed border-stroke p-5 text-sm text-content-muted">No additional Contacts are linked to this Customer. The Customer's own optional contact fields remain separate.</p>}
+        {customer.contacts.length === 0 && !customer.withheld_children?.contacts && editingContact === null && <p className="mt-5 rounded-xl border border-dashed border-stroke p-5 text-sm text-content-muted">No additional Contacts are linked to this Customer. The Customer's own optional contact fields remain separate.</p>}
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {customer.contacts.map((contact) => (
             <article id={`contact-${contact.id}`} key={contact.id} tabIndex={-1}
@@ -533,7 +542,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
           Check the notes below. Retry with the same text to avoid saving it twice.
         </Alert>}
         <CustomerNoteHistory key={JSON.stringify([routeKey, selectedNote])} customerId={customer.id}
-          onActivity={id => showActivity("customer_note:" + id)} notes={customer.notes} selectedId={selectedNote} focusSelection={savedNote?.route !== routeKey} />
+          onActivity={id => showActivity("customer_note:" + id)} notes={customer.notes} partial={Boolean(customer.withheld_children?.notes)} selectedId={selectedNote} focusSelection={savedNote?.route !== routeKey} />
       </Card>
       {canManage && !archived && review && <ConfirmationDialog
         title={review.label + " changed while you were editing"}

@@ -1,11 +1,15 @@
+from collections.abc import Sequence
+from datetime import UTC
+from typing import TypeVar
 from uuid import UUID
 
+from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customer_migration.models import CustomerSourceIdentity
 from app.customers.errors import CustomerNotFoundError
-from app.customers.models import CustomerContact, ServiceLocation
+from app.customers.models import CustomerContact
 from app.customers.repository import CustomerRepository
 from app.customers.schemas import (
     ContactResponse,
@@ -20,6 +24,34 @@ from app.customers.schemas import (
     ServiceLocationResponse,
 )
 from app.platform.permissions.authorization import AuthorizationContext
+
+Child = TypeVar("Child", ContactResponse, ServiceLocationResponse, CustomerNoteResponse)
+
+
+def project_children(
+    rows: Sequence[object], schema: type[Child], customer_id: UUID
+) -> dict[UUID, Child]:
+    """Withhold all copies of ambiguous identities, even if one is unreadable."""
+    valid: dict[UUID, Child] = {}
+    seen: set[UUID] = set()
+    for row in rows:
+        identity = getattr(row, "id", None)
+        if not isinstance(identity, UUID):
+            continue
+        if identity in seen:
+            valid.pop(identity, None)
+            continue
+        seen.add(identity)
+        try:
+            child = schema.model_validate(row)
+        except ValidationError:
+            continue
+        if child.customer_id == customer_id:
+            valid[identity] = child
+    return valid
+
+
+Contact = TypeVar("Contact", CustomerContact, ContactResponse)
 
 
 class CustomerDetailService:
@@ -45,15 +77,17 @@ class CustomerDetailService:
         if customer is None:
             raise CustomerNotFoundError(customer_id)
 
-        contacts = sorted(customer.contacts, key=self._contact_sort_key)
-        locations = sorted(customer.locations, key=self._location_sort_key)
-        preferred_contact = self.effective_contact(
-            customer.primary_contact, contacts, customer_id=customer.id
-        )
+        contacts = project_children(customer.contacts, ContactResponse, customer.id)
+        sites = project_children(customer.locations, ServiceLocationResponse, customer.id)
+        notes = project_children(customer.notes_history, CustomerNoteResponse, customer.id)
         customer_response = CustomerResponse.model_validate(customer)
-        location_responses = [
-            ServiceLocationResponse.model_validate(location) for location in locations
-        ]
+        preferred_contact = self.project_preference(customer_response, contacts)
+        locations = sorted(sites.values(), key=self._location_sort_key)
+        counts = {
+            "contacts": len(customer.contacts) - len(contacts),
+            "locations": len(customer.locations) - len(sites),
+            "notes": len(customer.notes_history) - len(notes),
+        }
         source_lineage = tuple(
             (
                 await session.scalars(
@@ -70,7 +104,7 @@ class CustomerDetailService:
             ).all()
         )
         authors = {}
-        if any(note.author_user_id for note in customer.notes_history):
+        if any(note.author_user_id for note in notes.values()):
             authors = await CustomerRepository.note_authors(
                 session, company_id=context.company.id, customer_id=customer.id
             )
@@ -84,29 +118,26 @@ class CustomerDetailService:
             email=customer.email,
             is_vip=customer.is_vip,
             preferred_contact=preferred_contact,
-            contacts=[ContactResponse.model_validate(contact) for contact in contacts],
-            locations=location_responses,
+            withheld_children={key: count for key, count in counts.items() if count},
+            contacts=sorted(contacts.values(), key=self._contact_sort_key),
+            locations=locations,
             active_service_locations=[
-                response
-                for response, location in zip(
-                    location_responses, locations, strict=True
-                )
-                if location.active and location.archived_at is None
+                site for site in locations if site.active and site.archived_at is None
             ],
             inactive_service_locations=[
-                response
-                for response, location in zip(
-                    location_responses, locations, strict=True
-                )
-                if not location.active or location.archived_at is not None
+                site for site in locations if not site.active or site.archived_at is not None
             ],
             note_history=[
-                CustomerNoteResponse.model_validate(note).model_copy(
+                note.model_copy(
                     update={"author_display_name": authors.get(note.author_user_id)}
                 )
                 for note in sorted(
-                    customer.notes_history,
-                    key=lambda note: (note.created_at, note.id),
+                    notes.values(),
+                    key=lambda note: (
+                        note.created_at if note.created_at.tzinfo
+                        else note.created_at.replace(tzinfo=UTC),
+                        note.id,
+                    ),
                     reverse=True,
                 )
             ],
@@ -133,28 +164,25 @@ class CustomerDetailService:
         )
 
     @classmethod
-    def effective_contact(
-        cls,
-        primary_contact: CustomerContact | None,
-        contacts: list[CustomerContact],
-        *,
-        customer_id: UUID,
+    def project_preference(
+        cls, customer: CustomerResponse, contacts: dict[UUID, ContactResponse]
     ) -> ContactResponse | None:
-        selected = cls.preferred_contact(
-            primary_contact, contacts, customer_id=customer_id
-        )
-        if selected is None:
-            return None
-        response = ContactResponse.model_validate(selected)
-        return None if response.review_fields else response
+        primary = None
+        if customer.primary_contact_id is not None:
+            primary = contacts.get(customer.primary_contact_id)
+            if primary is None:
+                customer.primary_contact_id = None
+                return None
+        selected = cls.preferred_contact(primary, list(contacts.values()), customer_id=customer.id)
+        return selected if selected and not selected.review_fields else None
 
     @staticmethod
     def preferred_contact(
-        primary_contact: CustomerContact | None,
-        contacts: list[CustomerContact],
+        primary_contact: Contact | None,
+        contacts: list[Contact],
         *,
         customer_id: UUID,
-    ) -> CustomerContact | None:
+    ) -> Contact | None:
         if (
             primary_contact is not None
             and primary_contact.customer_id == customer_id
@@ -176,7 +204,7 @@ class CustomerDetailService:
         )
 
     @staticmethod
-    def _contact_sort_key(contact: CustomerContact) -> tuple[bool, str, str, str]:
+    def _contact_sort_key(contact: ContactResponse) -> tuple[bool, str, str, str]:
         return (
             not contact.is_preferred,
             contact.last_name.casefold(),
@@ -185,7 +213,7 @@ class CustomerDetailService:
         )
 
     @staticmethod
-    def _location_sort_key(location: ServiceLocation) -> tuple[bool, str, str]:
+    def _location_sort_key(location: ServiceLocationResponse) -> tuple[bool, str, str]:
         return (
             not location.active,
             (location.nickname or location.address).casefold(),

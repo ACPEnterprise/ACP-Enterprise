@@ -239,7 +239,8 @@ function CustomerDirectory({ scope }: { scope: string }) {
       </div>
         <p className="truncate text-sm text-content-secondary">{customer.primary_location ? `${[customer.primary_location.address_line_1, customer.primary_location.address_line_2].filter(Boolean).join(", ")}, ${customer.primary_location.city}, ${customer.primary_location.state} ${customer.primary_location.postal_code}` : "Location unavailable"}</p><p className="truncate text-sm text-content-secondary">{customer.primary_phone || "No phone"}</p><p className="truncate text-sm text-content-muted">{customer.email ?? "No email"}</p><span className={`w-fit rounded-full px-2.5 py-1 text-xs ${customer.archived_at || customer.status === "inactive" ? "bg-status-warning/15 text-status-warning" : "bg-status-success/15 text-status-success"}`}>{customer.archived_at ? "archived" : customer.status.replaceAll("_", " ")}</span>
       </Link>
-      {customer.preferred_contact_withheld && <p className="px-3 text-sm">Preferred contact unavailable pending review.</p>}
+      {customer.withheld_children && <p className="text-sm">Some contact or location records are unavailable pending review.</p>}
+    {customer.preferred_contact_withheld && <p className="px-3 text-sm">Preferred contact unavailable pending review.</p>}
       {!!customer.matching_contacts?.length && (
         <ul aria-label="Matching contacts" className="mx-3 mb-3 divide-y divide-stroke rounded-lg bg-surface-subtle">
           {customer.matching_contacts.map(contact => (

@@ -67,6 +67,7 @@ export interface CustomerInput {
 }
 export interface CustomerSummary extends CustomerInput {
   preferred_contact_withheld?: boolean;
+  withheld_children?: Partial<Record<"contacts" | "locations" | "notes", number>>;
   id: string;
   customer_number?: string;
   display_name?: string;

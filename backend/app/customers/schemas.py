@@ -488,7 +488,13 @@ class CustomerSourceLineageResponse(StrictSchema):
     bound_at: datetime
 
 
-class CustomerDetailResponse(CustomerResponse):
+class CustomerWithChildren(CustomerResponse):
+    withheld_children: dict[Literal["contacts", "locations", "notes"], int] = Field(
+        default_factory=dict, exclude_if=lambda counts: not counts
+    )
+
+
+class CustomerDetailResponse(CustomerWithChildren):
     first_name: str | None
     last_name: str | None
     business_name: str | None
@@ -600,7 +606,7 @@ class CustomerSearchContactResponse(StrictSchema):
     active: bool
 
 
-class CustomerSearchItem(CustomerResponse):
+class CustomerSearchItem(CustomerWithChildren):
     """Roster projection with authoritative effective-contact context."""
 
     preferred_contact: ContactResponse | None

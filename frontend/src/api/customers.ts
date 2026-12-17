@@ -191,6 +191,12 @@ function normalizeCustomerSummary(
   const preferred = recordValue(customer.preferred_contact);
   const conflict = preferred?.customer_id !== undefined && preferred.customer_id !== customer.id;
   const contact = conflict ? null : preferredContact(customer);
+  const counts = recordValue(customer.withheld_children);
+  const withheld: NonNullable<CustomerSummary["withheld_children"]> = {};
+  for (const key of ["contacts", "locations", "notes"] as const) {
+    const count = counts?.[key];
+    if (typeof count === "number" && Number.isSafeInteger(count) && count > 0) withheld[key] = count;
+  }
   const name = customerDisplayName(customer);
   const primary = recordValue(customer.primary_location);
   const matching = recordArray(customer.matching_locations)
@@ -201,6 +207,7 @@ function normalizeCustomerSummary(
     customer_number: stringValue(customer.customer_number),
     display_name: name,
     ...(conflict && { preferred_contact_withheld: true }),
+    ...(Object.keys(withheld).length > 0 && { withheld_children: withheld }),
     customer_type: stringValue(
       customer.customer_type,
       "residential",

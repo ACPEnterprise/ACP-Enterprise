@@ -17,6 +17,7 @@ type CompletenessState = "COMPLETE" | "PARTIAL" | "SOURCE_BACKED" | "NOT_ADMITTE
 
 interface CustomerHistoryWorkspaceProps {
   readonly customerId: string;
+  readonly partialLocations?: boolean;
   readonly locations: readonly CustomerProperty[];
   readonly canReadJobs: boolean;
   readonly partialJobs?: boolean;
@@ -92,7 +93,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
       <h4 className="font-semibold">Customer history overview</h4>
       <p className="mt-1 text-xs text-content-muted">Counts reflect the pages shown below. Use the page and date controls to review more history.</p>
       <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4 lg:grid-cols-7">
-        <div><dt className="text-content-muted">Locations</dt><dd className="text-lg font-semibold">{ownedSites.length}</dd></div>
+        <div><dt className="text-content-muted">Locations</dt><dd className="text-lg font-semibold">{props.partialLocations ? `${ownedSites.length} shown · partial` : ownedSites.length}</dd></div>
         <div><dt className="text-content-muted">Jobs</dt><dd className="text-lg font-semibold">{props.partialJobs ? `${allJobs.length} shown · partial` : visibleCount("Jobs", allJobs.length)}</dd></div>
         <div><dt className="text-content-muted">Appointments</dt><dd className="text-lg font-semibold">{visibleCount("Appointments", props.appointments.length)}</dd></div>
         <div><dt className="text-content-muted">Estimates</dt><dd className="text-lg font-semibold">{visibleCount("Estimates", props.estimates.length)}</dd></div>
@@ -107,7 +108,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
       <p className="mt-1 text-xs text-content-muted">This view brings older imported history and newer TwelveHats activity together. Record details remain available for review.</p>
       <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {completeness("Customer", "COMPLETE", "The Customer record is available.")}
-        {completeness("Locations", domainState("Locations"), unavailable.has("Locations") ? "Location evidence could not be loaded." : "Customer locations are available in the unified record.")}
+        {completeness("Locations", domainState("Locations"), props.partialLocations ? "Some service locations are unavailable pending review." : unavailable.has("Locations") ? "Location evidence could not be loaded." : "Customer locations are available in the unified record.")}
         {completeness("Jobs", domainState("Jobs"), props.partialJobs ? "Only some job records loaded. Retry the missing history below." : unavailable.has("Jobs") ? "Job evidence could not be loaded." : "Migrated and TwelveHats Jobs are shown together.")}
         {completeness("Appointments", domainState("Appointments"), unavailable.has("Appointments") ? "Appointment history could not be loaded." : props.appointmentWindow ? `Selected dates · ${props.appointmentWindow}. Unscheduled visits are included.` : "Appointments for the selected dates.")}
         {completeness("Estimates", domainState("Estimates"), unavailable.has("Estimates") ? "Estimate evidence could not be loaded." : "Customer-linked Estimates are shown in the same workflow.")}
@@ -147,7 +148,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
             {props.canReadJobs && <Link className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-primary" state={rosterState} to={`/jobs?customerId=${encodeURIComponent(props.customerId)}&locationId=${encodeURIComponent(location.id)}`}>View Location Jobs</Link>}
           </article>;
         })}
-        {ownedSites.length === 0 && <p className="text-sm text-content-muted">No Service Locations are available in this customer record.</p>}
+        {ownedSites.length === 0 && !props.partialLocations && <p className="text-sm text-content-muted">No Service Locations are available in this customer record.</p>}
       </div>
     </section>
 

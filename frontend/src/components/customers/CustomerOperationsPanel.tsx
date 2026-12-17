@@ -71,6 +71,7 @@ function JobList({ jobs, empty, customerId }: { readonly jobs: readonly JobListI
 export function CustomerOperationsPanel({
   customerId,
   locations,
+  partialLocations,
   timelineFilter, onTimelineFilter,
   timelineEntries = [],
   timelinePage = 1,
@@ -85,6 +86,7 @@ export function CustomerOperationsPanel({
 }: {
   customerId: string;
   locations: readonly CustomerProperty[];
+  partialLocations?: boolean;
   timelineFilter?: string;
   onTimelineFilter?: (filter: string) => void;
   timelineEntries?: readonly CustomerTimelineEntry[];
@@ -202,6 +204,7 @@ export function CustomerOperationsPanel({
         ]}
         customerId={customerId}
         locations={locations}
+        partialLocations={partialLocations}
         partialJobs={partialJobs}
         currentJobs={currentPage?.items ?? []}
         historicalJobs={historyPage?.items ?? []}

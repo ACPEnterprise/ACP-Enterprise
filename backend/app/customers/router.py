@@ -7,7 +7,7 @@ from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.appointment_history import router as appointment_history_router
-from app.customers.detail import customer_detail_service
+from app.customers.detail import customer_detail_service, project_children
 from app.customers.errors import (
     CustomerDuplicateReviewRequired,
     CustomerEditConflict,
@@ -237,14 +237,27 @@ async def search_customers(
     )
     items: list[CustomerSearchItem] = []
     for record in records:
-        preferred_contact = customer_detail_service.effective_contact(
-            record.primary_contact, record.contacts, customer_id=record.id
-        )
+        contacts = project_children(record.contacts, ContactResponse, record.id)
+        sites = project_children(record.locations, ServiceLocationResponse, record.id)
         customer = CustomerResponse.model_validate(record)
+        preferred_contact = customer_detail_service.project_preference(customer, contacts)
+        counts = {
+            "contacts": len(record.contacts) - len(contacts),
+            "locations": len(record.locations) - len(sites),
+        }
         primary = None
         matches = []
+        matching_sites = {
+            row.id for row in record.locations
+            if (criteria.location_query or criteria.query)
+            and getattr(row, "id", None) in sites and row.matches_directory_query
+        }
+        matching_contacts = {
+            row.id: row for row in record.contacts
+            if criteria.query and getattr(row, "id", None) in contacts and row.matches_directory_query
+        }
         for location in sorted(
-            record.locations,
+            sites.values(),
             key=lambda site: (
                 not site.active or site.archived_at is not None,
                 not site.is_primary,
@@ -252,10 +265,8 @@ async def search_customers(
                 site.id,
             ),
         ):
-            if location.customer_id != record.id:
-                continue
             active = location.active and location.archived_at is None
-            matched = bool((criteria.location_query or criteria.query) and location.matches_directory_query)
+            matched = location.id in matching_sites
             if not matched and (primary is not None or not active):
                 continue
             summary = CustomerSearchLocationResponse(
@@ -277,10 +288,11 @@ async def search_customers(
             CustomerSearchItem(
                 **customer.model_dump(exclude={"notes"}),
                 preferred_contact=preferred_contact,
+                withheld_children={key: count for key, count in counts.items() if count},
                 matching_channels=matching_channels(record, criteria.query),
                 matching_contacts=[
                     CustomerSearchContactResponse(
-                        matching_channels=matching_channels(contact, criteria.query),
+                        matching_channels=matching_channels(matching_contacts[contact.id], criteria.query),
                         id=contact.id,
                         customer_id=record.id,
                         first_name=contact.first_name,
@@ -290,12 +302,10 @@ async def search_customers(
                         active=contact.active and contact.archived_at is None,
                     )
                     for contact in sorted(
-                        record.contacts,
+                        contacts.values(),
                         key=lambda row: (row.last_name, row.first_name, row.id),
                     )
-                    if criteria.query
-                    and contact.customer_id == record.id
-                    and contact.matches_directory_query
+                    if contact.id in matching_contacts
                 ],
                 primary_phone=record.primary_phone,
                 secondary_phone=record.secondary_phone,
@@ -522,6 +532,7 @@ async def restore_customer(
 @router.get("/{customer_id}/contacts", response_model=list[ContactResponse])
 async def list_contacts(
     customer_id: UUID,
+    response: Response,
     context: CustomerReadContext,
     session: DatabaseSession,
 ) -> list[ContactResponse]:
@@ -531,7 +542,10 @@ async def list_contacts(
         )
     except CustomerError as error:
         raise not_found(error) from error
-    return [ContactResponse.model_validate(record) for record in records]
+    visible = project_children(records, ContactResponse, customer_id)
+    if len(records) != len(visible):
+        response.headers["X-Withheld-Count"] = str(len(records) - len(visible))
+    return list(visible.values())
 
 
 @router.post(
@@ -599,6 +613,7 @@ async def update_contact(
 @router.get("/{customer_id}/locations", response_model=list[ServiceLocationResponse])
 async def list_locations(
     customer_id: UUID,
+    response: Response,
     context: CustomerReadContext,
     session: DatabaseSession,
 ) -> list[ServiceLocationResponse]:
@@ -608,7 +623,10 @@ async def list_locations(
         )
     except CustomerError as error:
         raise not_found(error) from error
-    return [ServiceLocationResponse.model_validate(record) for record in records]
+    visible = project_children(records, ServiceLocationResponse, customer_id)
+    if len(records) != len(visible):
+        response.headers["X-Withheld-Count"] = str(len(records) - len(visible))
+    return list(visible.values())
 
 
 @router.post(

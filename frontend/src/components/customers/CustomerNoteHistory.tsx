@@ -21,10 +21,11 @@ function focusNote(node: HTMLElement | null) {
   node.scrollIntoView?.({ block: "center" });
 }
 
-export function CustomerNoteHistory({ customerId, notes, selectedId, focusSelection, onActivity }: {
+export function CustomerNoteHistory({ customerId, notes, partial, selectedId, focusSelection, onActivity }: {
   onActivity?: (id: string) => void;
   customerId: string;
   notes: CustomerNote[];
+  partial?: boolean;
   selectedId?: string;
   focusSelection: boolean;
 }) {
@@ -48,11 +49,11 @@ export function CustomerNoteHistory({ customerId, notes, selectedId, focusSelect
 
   return <section aria-label="Internal note history" className="mt-5 space-y-3">
     {selectedId && target < 0 && <p role="status">The selected note is unavailable in this record.</p>}
-    {ordered.length === 0 ? <p>No internal notes have been added.</p> : <>
+    {ordered.length === 0 ? <p>{partial ? "Internal notes are unavailable pending review." : "No internal notes have been added."}</p> : <>
       <Input type="search" aria-label="Search customer notes" placeholder="Search notes, author or date (YYYY-MM-DD)"
         value={query} onChange={event => search(event.target.value)} />
       <div className="flex flex-wrap items-center gap-3 text-sm">
-        <span role="status">{matches.length ? `${offset + 1}–${Math.min(offset + pageSize, matches.length)} of ${matches.length} notes` : "No matching notes."}</span>
+        <span role="status">{matches.length ? `${offset + 1}–${Math.min(offset + pageSize, matches.length)} of ${matches.length} notes` : partial ? "No matches in the available notes." : "No matching notes."}</span>
         {query && <Button variant="ghost" type="button" onClick={() => search("")}>Clear note search</Button>}
         {last > 0 && <>
           <Button type="button" variant="outline" disabled={!page} onClick={() => setSelectedPage(page - 1)}>Previous notes</Button>

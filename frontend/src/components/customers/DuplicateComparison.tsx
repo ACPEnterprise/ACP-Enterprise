@@ -18,10 +18,12 @@ function CurrentComparison({ id }: { id: string }) {
   return <section aria-label="Matched customer details" className="space-y-2 break-words rounded-lg border border-stroke p-3 text-sm">
     <p>{customer.display_name} · {customer.customer_number} · {customer.status}</p>
     <p>{[customer.primary_phone, customer.secondary_phone, customer.email].filter(Boolean).join(" · ") || "Contact details unavailable"}</p>
+    {(customer.withheld_children?.locations || customer.withheld_children?.contacts) &&
+      <Alert variant="warning">Some contact or location records are unavailable for comparison.</Alert>}
     <p className="font-medium">Service locations</p>
     {sites.length ? <ul>{sites.map(site => <li key={site.id}>
       {serviceLocationLabel(site)}{site.active === false || site.archived_at ? " · Inactive" : ""}
-    </li>)}</ul> : <p>No service locations listed.</p>}
+    </li>)}</ul> : !customer.withheld_children?.locations && <p>No service locations listed.</p>}
     {contacts.length > 0 && <>
       <p className="font-medium">Contacts</p>
       <ul>{contacts.map(contact => <li key={contact.id}>

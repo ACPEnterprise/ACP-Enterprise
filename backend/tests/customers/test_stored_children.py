@@ -18,7 +18,8 @@ from app.customers.schemas import (
     ServiceLocationCreate,
     ServiceLocationResponse,
 )
-from app.customers.service import CustomerService
+from app.customers.search import customer_search_service
+from app.customers.service import CustomerService, customer_service
 from app.database.session import get_database_session
 from app.platform.permissions.dependencies import get_authorization_context
 from fastapi import FastAPI
@@ -144,6 +145,53 @@ async def test_malformed_child_does_not_hide_the_record_or_relax_writes(monkeypa
         assert detail["contacts"][0]["notes"] == contact.notes
         assert detail["locations"][0]["review_fields"] == ["city", "sewer_septic"]
         assert detail["locations"][1]["review_fields"] == []
+        assert "withheld_children" not in detail
+
+        def copy_row(row, **changes):
+            return SimpleNamespace(**{**vars(row), **changes})
+
+        hidden = copy_row(contact, id=uuid4(), first_name="Hidden", email=None)
+        customer.primary_contact_id = hidden.id
+        customer.primary_contact = hidden
+        customer.contacts.extend([
+            hidden, copy_row(hidden, last_name=None),
+            copy_row(contact, id=uuid4(), customer_id=uuid4(), first_name="Foreign"),
+        ])
+        customer.locations.extend([
+            copy_row(site, id=uuid4(), address=None),
+            copy_row(site, id=uuid4(), customer_id=uuid4(), address="Foreign"),
+        ])
+        customer.notes_history.extend([
+            copy_row(customer.notes_history[0], id=uuid4(), created_at=None, body="Hidden"),
+            copy_row(customer.notes_history[0], id=uuid4(), customer_id=uuid4(), body="Foreign"),
+        ])
+        partial = await client.get(path)
+        assert partial.status_code == 200, partial.text
+        visible = partial.json()
+        assert visible["withheld_children"] == {"contacts": 3, "locations": 2, "notes": 2}
+        for field in ("contacts", "locations", "note_history", "active_service_locations"):
+            assert visible[field] == detail[field]
+        monkeypatch.setattr(
+            customer_search_service, "search", AsyncMock(return_value=([customer], 1))
+        )
+        directory = await client.get("/api/v1/customers/search")
+        assert directory.status_code == 200, directory.text
+        item = directory.json()["items"][0]
+        assert item["withheld_children"] == {"contacts": 3, "locations": 2}
+        assert item["primary_location"]["id"] == str(site.id)
+        for payload in (item, visible):
+            assert payload["primary_contact_id"] is None
+            assert payload["preferred_contact"] is None
+            assert payload["primary_phone"] == customer.primary_phone
+            assert str(hidden.id) not in str(payload)
+            assert "Foreign" not in str(payload) and "Hidden" not in str(payload)
+        for section, excluded in (("contacts", 3), ("locations", 2)):
+            rows = getattr(customer, section)
+            monkeypatch.setattr(customer_service, f"list_{section}", AsyncMock(return_value=rows))
+            response = await client.get(f"{path}/{section}")
+            assert response.status_code == 200
+            assert response.headers["X-Withheld-Count"] == str(excluded)
+            assert response.json() == detail[section]
         for changes in (
             {"active": None},
             {"last_name": None},
@@ -251,8 +299,6 @@ async def test_preference_survives_notes_and_switches_atomically(
 
 @pytest.mark.asyncio
 async def test_contact_patch_preserves_flagged_fields_until_individually_corrected(monkeypatch):
-    from app.customers.service import customer_service
-
     company, owner, primary, second = (uuid4() for _ in range(4))
     engine = create_engine("sqlite://")
     with engine.begin() as conn:

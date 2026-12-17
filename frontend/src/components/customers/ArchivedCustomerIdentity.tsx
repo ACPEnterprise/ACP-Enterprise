@@ -14,6 +14,7 @@ export function ArchivedCustomerIdentity({ customer }: { customer: CustomerSumma
     {[customer.primary_phone, customer.secondary_phone, customer.email].some(Boolean) &&
       <p>Directory contact · {[customer.primary_phone, customer.secondary_phone, customer.email].filter(Boolean).join(" · ")}</p>}
     {channels && <p>Matched · {channels}</p>}
+    {customer.withheld_children && <p className="text-sm">Some contact or location records are unavailable pending review.</p>}
     {customer.preferred_contact_withheld && <p>Preferred contact unavailable pending review.</p>}
     {customer.matching_contacts?.map(contact => {
       if (contact.customer_id !== customer.id) return null;
