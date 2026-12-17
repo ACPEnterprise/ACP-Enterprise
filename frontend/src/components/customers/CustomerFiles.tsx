@@ -37,6 +37,7 @@ type UploadResult = {
   retry?: PendingFile;
   repair?: { stem: string; extension: string };
   saved?: CustomerFile;
+  savedSite?: string;
   archivedId?: string;
   archivedDigest?: string;
 };
@@ -100,14 +101,18 @@ type Verified = { file: CustomerFile; url: string | null };
 
 type CheckedBody = { file: CustomerFile; blob: Blob };
 
-async function readFileBody(file: CustomerFile, signal: AbortSignal): Promise<CheckedBody | undefined> {
+async function readFileBody(file: CustomerFile, signal: AbortSignal, locations?: string[]): Promise<CheckedBody | undefined> {
   const url = `/api/v1/customers/${encodeURIComponent(file.customer_id)}/files/${encodeURIComponent(file.id)}`;
   const { data } = await apiClient.get<Blob>(url, {
     params: {
       branch_id: file.branch_id,
+      ...(locations?.length ? { location_id: locations.length === 1 ? locations[0] : locations }
+        : locations ? { without_location: true } : {}),
       ...(file.linked_job_id && { job_id: file.linked_job_id }),
       ...(file.archive_version !== undefined && { expected_version: file.archive_version }),
-    }, responseType: "blob", signal, timeout: 90000,
+    },
+    paramsSerializer: { indexes: null },
+    responseType: "blob", signal, timeout: 90000,
   });
   if (signal.aborted || data.size > limit || data.size !== file.size_bytes
     || await digest(await data.arrayBuffer()) !== file.sha256) return;
@@ -198,7 +203,8 @@ export function SavedFilePreview({ match, close, refresh }: {
         setError("The saved file changed or is no longer available. Refresh the results.");
         return;
       }
-      const result = await readFileBody(file, signal);
+      const result = await readFileBody(file, signal,
+        matchedSites.length || match.has_location === false ? matchedSites : undefined);
       if (signal.aborted) return;
       if (result) setVerified(result);
       else setError("File integrity check failed. This file cannot be opened.");
@@ -526,7 +532,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
             || (response.status !== 200 && response.status !== 201)) throw new Error();
           const receipt = response.status === 201 ? `Saved ${saved.filename}.` : `Already saved as ${saved.filename}.`;
           const locationReceipt = destination ? ` Linked to ${siteLabels.get(destination) ?? "the original location"}.` : "";
-          outcomes.push({ name, saved, outcome: receipt + locationReceipt + (targetJob ? " Linked to this job." : "") });
+          outcomes.push({ name, saved, savedSite: destination || undefined, outcome: receipt + locationReceipt + (targetJob ? " Linked to this job." : "") });
           savedCount++;
         } catch (error) {
           if (signal.aborted) return;
@@ -676,6 +682,9 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
         return;
       }
       refreshReceipt(data);
+      if (from || !add) {
+        setUploads(items => items.filter(item => item.saved?.id !== file.id || item.savedSite !== (from || location.id)));
+      }
       if (exactFile === file.id && site) {
         if (from?.id === site) setLocationFilter(location.id);
         else if (!add && location.id === site) setLocationFilter("");
@@ -722,9 +731,9 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
     }, { onStop: unconfirmed });
   }
 
-  function view(file: CustomerFile) {
+  function view(file: CustomerFile, locations?: string[]) {
     void transfer(async signal => {
-      const verified = await readFileBody(file, signal);
+      const verified = await readFileBody(file, signal, locations);
       if (signal.aborted) return;
       if (!verified) setMessage("File integrity check failed. This file cannot be opened.");
       else setOpen(verified);
@@ -871,7 +880,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
       {open && <VerifiedFile {...open} close={() => setOpen(undefined)} />}
       {!archived && canManage && result && uploads.length > 0 && <section aria-label="Upload results" className="my-3 text-sm">
         <ul className="max-h-56 space-y-1 overflow-auto">
-          {uploads.map(({ name, outcome, saved, retry, repair, archivedId, archivedDigest }, index) => <li key={index} className="break-all">
+          {uploads.map(({ name, outcome, saved, savedSite, retry, repair, archivedId, archivedDigest }, index) => <li key={index} className="break-all">
             <bdi>{name} · </bdi><span>{outcome}</span>
             {archivedId && <Button type="button" variant="ghost" disabled={busy || !!editor}
               onClick={() => {
@@ -885,7 +894,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
               }}>Find archived copy</Button>}
             {saved && <span className="text-content-muted"> · {fileDetails(saved)}</span>}
             {saved && <Button type="button" variant="ghost" disabled={busy || !result}
-              aria-label={`Open saved file ${saved.filename}`} onClick={() => view(saved)}>Open saved file</Button>}
+              aria-label={`Open saved file ${saved.filename}`} onClick={() => view(saved, savedSite ? [savedSite] : undefined)}>Open saved file</Button>}
             {saved && hasCaptionMetadata(saved) && !result.items.some(row => row.id === saved.id) &&
               <Button type="button" variant="ghost" disabled={busy || !!editor}
                 aria-label={"Caption saved file " + saved.filename}
@@ -961,7 +970,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
               <div className="min-w-0"><p className="break-all font-medium">{file.filename}</p>
                 <p className="text-sm text-content-muted">{fileDetails(file)}</p></div>
               {onActivity && <Button type="button" variant="ghost" onClick={() => onActivity(file.id)}>View file activity</Button>}
-              {!archived && <Button type="button" variant="outline" disabled={busy} onClick={() => view(file)}>
+              {!archived && <Button type="button" variant="outline" disabled={busy} onClick={() => view(file, site ? [site] : withoutLocation ? [] : undefined)}>
                 {file.media_type === "application/pdf" ? "View PDF" : "View photo"}
               </Button>}
             </div>

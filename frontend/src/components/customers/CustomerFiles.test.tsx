@@ -1,3 +1,4 @@
+import axios from "axios";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { createHash, webcrypto } from "node:crypto";
@@ -390,6 +391,12 @@ it("keeps the original site on retry after changing the location filter", async 
   expect(post).toHaveBeenCalledTimes(2);
   for (const call of post.mock.calls) expect(call[2]).toMatchObject({ params: { location_id: "east" } });
   expect(screen.getByLabelText("File location")).toHaveValue("west");
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: photo("abc") });
+  const open = await screen.findByLabelText("Open saved file yard.jpg");
+  await waitFor(() => expect(open).toBeEnabled());
+  fireEvent.click(open);
+  expect(await screen.findByRole("img")).toBeVisible();
+  expect(vi.mocked(apiClient.get).mock.calls.at(-1)?.[1]?.params).toMatchObject({ location_id: "east" });
 });
 
 it("rejects unrelated results on a site page and recovers through all customer files", async () => {
@@ -1157,6 +1164,7 @@ it("isolates duplicate IDs, broken links and server omissions without disabling 
   expect(screen.getByLabelText("Choose customer file")).toBeEnabled();
   fireEvent.click(screen.getByText("View photo"));
   expect(await screen.findByRole("img")).toHaveAttribute("alt", "yard.jpg");
+  expect(vi.mocked(apiClient.get).mock.calls.at(-1)?.[1]?.params).toMatchObject({ location_id: "east" });
 });
 
 it("distinguishes an unreadable exact file from an absent file", async () => {
@@ -1424,4 +1432,31 @@ it("accepts the same property links in a different order on restore", async () =
   fireEvent.click(screen.getByText("Linked locations (2) · Manage links"));
   expect(screen.getByText(/12 Elm.*Linked/)).toBeVisible();
   expect(screen.getByText(/90 Pine.*Linked/)).toBeVisible();
+});
+
+it("retains every matched property on the body request and rejects a stale result", async () => {
+  const match = { ...file, has_location: true, matching_locations: ["Elm", "Pine"], matching_location_ids: ["east", "west"] };
+  const detail = { ...file, archived: false, archive_version: 2, location_ids: ["west", "east", "third"] };
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [detail], has_more: false } })
+    .mockRejectedValueOnce({ response: { status: 404 } });
+  render(<SavedFilePreview match={match} close={vi.fn()} refresh={vi.fn()} />);
+  await screen.findByText(/saved file changed/);
+  expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+  const [url, config] = get.mock.calls[1];
+  const params = new URL(axios.getUri({ ...config, url }), "https://example.test").searchParams;
+  expect(params.getAll("location_id")).toEqual(["east", "west"]);
+  expect(params.get("expected_version")).toBe("2");
+});
+
+it("preserves the no-location filter on the body request", async () => {
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({ data: { items: [unlinked], has_more: false } })
+    .mockResolvedValueOnce({ data: photo("abc") });
+  render(<CustomerFiles customerId="customer" canManage sites={[east]} />);
+  await screen.findByText("yard.jpg");
+  fireEvent.change(screen.getByLabelText("File location"), { target: { value: "without-location" } });
+  await screen.findByText(/No linked locations/);
+  fireEvent.click(screen.getByText("View photo"));
+  expect(await screen.findByRole("img")).toBeVisible();
+  expect(get.mock.calls.at(-1)?.[1]?.params).toEqual({ branch_id: "branch", without_location: true });
 });

@@ -949,11 +949,17 @@ async def upload_file(
 async def download_file(
     customer_id: UUID, branch_id: UUID, file_id: UUID, context: Reader, db: Database,
     job_id: UUID | None = None,
+    location_id: Annotated[list[UUID] | None, Query()] = None,
+    without_location: bool = False,
     expected_version: Annotated[int | None, Query(ge=0, le=2147483647)] = None,
 ) -> Response:
     owner = scope(context, customer_id, branch_id)
     if job_id is not None and not context.has_permission(JobPermission.READ):
         raise HTTPException(403, "Job access required.")
+    if location_id is not None and (
+        without_location or not location_id or len(set(location_id)) != len(location_id)
+    ):
+        raise HTTPException(422, "Choose distinct locations or files without a location.")
     await require_customer(db, owner)
     query = select(files).select_from(files.outerjoin(archives, archive_join)).where(
         *(files.c[key] == value for key, value in owner.items()),
@@ -967,6 +973,22 @@ async def download_file(
         query = query.where(func.coalesce(archives.c.version, 0) == expected_version)
     if job_id is not None:
         query = query.where(_matching_file_job(job_id).exists())
+    if without_location:
+        query = query.where(~has_location())
+    elif location_id:
+        # A search result may name several matching properties. Every displayed
+        # link must still belong to the same customer when the bytes are read.
+        matched = (
+            select(func.count())
+            .join_from(links, sites, (sites.c.id == links.c.location_id)
+                       & (sites.c.customer_id == links.c.customer_id))
+            .where(
+                links.c.file_id == files.c.id, links.c.company_id == files.c.company_id,
+                links.c.branch_id == files.c.branch_id, links.c.customer_id == files.c.customer_id,
+                links.c.location_id.in_(location_id),
+            ).correlate(files).scalar_subquery()
+        )
+        query = query.where(matched == len(location_id))
     row = (await db.execute(query)).first()
     if row is None:
         raise HTTPException(404, "File unavailable.")

@@ -511,6 +511,9 @@ async def test_site_file_links(fixture):
         assert duplicate.json()["location_ids"] == sorted([first, second])
         assert (await upload(second)).json() == duplicate.json()
         path = f.url + "/" + saved.json()["id"]
+        selected = {**f.params, "location_id": [first, second]}
+        assert (await client.get(path, params=selected)).content == PDF
+        assert (await client.get(path, params={**selected, "location_id": [first, first]})).status_code == 422
         link = path + "/locations/" + second
         for _ in range(2):
             removed = await client.delete(link, params=f.params)
@@ -522,6 +525,9 @@ async def test_site_file_links(fixture):
             "category": "documents",
         }
         assert (await client.get(f.url, params=params)).json()["items"] == []
+        stale = await client.get(path, params={**selected, "expected_version": 2})
+        assert stale.status_code == 404 and PDF not in stale.content
+        assert (await client.get(path, params={**f.params, "location_id": first})).content == PDF
         for _ in range(2):
             added = await client.put(link, params=f.params)
             assert added.json() == {**duplicate.json(), "archive_version": 3}
@@ -749,10 +755,17 @@ async def test_files_without_location(fixture):
         assert (await client.get(f.url, params={
             **f.params, "location_id": site, "without_location": True,
         })).status_code == 422
-        link = f.url + "/" + document["id"] + "/locations/" + site
+        path = f.url + "/" + document["id"]
+        unlinked = {**f.params, "without_location": True}
+        assert (await client.get(path, params=unlinked)).content == PDF
+        assert (await client.get(path, params={**unlinked, "location_id": site})).status_code == 422
+        assert (await client.get(path, params={**f.params, "location_id": site})).status_code == 404
+        link = path + "/locations/" + site
         assert (await client.put(link, params=f.params)).status_code == 200
         f.conn.exec_driver_sql("UPDATE service_locations SET active=0")
         f.conn.commit()
+        assert (await client.get(path, params=unlinked)).status_code == 404
+        assert (await client.get(path, params={**f.params, "location_id": site})).content == PDF
         (item,) = await matches(category="documents")
         assert item["id"] == other["id"] and item["has_location"] is False
         assert await matches(f.url) == [photo]
@@ -1114,7 +1127,9 @@ async def test_job_file_links(fixture):
         assert linked.json()["archive_version"] == 1
         assert (await client.get(path, params=initial)).status_code == 404
         current = {**initial, "job_id": sibling, "expected_version": 1}
-        assert (await client.get(path, params=current)).content == PDF
+        assert (await client.get(path, params={**current, "location_id": site})).content == PDF
+        wrong_site = await client.get(path, params={**current, "location_id": str(uuid4())})
+        assert wrong_site.status_code == 404 and PDF not in wrong_site.content
         for version in (0, 1):
             changed = await client.put(path + "/archive", params=f.params, json={
                 "version": linked.json()["archive_version"] + version, "sha256": item["sha256"], "archived": not version,

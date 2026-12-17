@@ -793,7 +793,7 @@ describe("CustomerManagement", () => {
       await user.click(screen.getByText("Retry saved file"));
       expect(await screen.findByText(/saved file changed/)).toBeVisible();
       expect(get).toHaveBeenLastCalledWith("/api/v1/customers/customer/files/doc", expect.objectContaining({
-        params: { branch_id: "branch", expected_version: 4, job_id: jobId }, responseType: "blob",
+        params: { branch_id: "branch", expected_version: 4, job_id: jobId, without_location: true }, responseType: "blob",
       }));
       expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
     } finally { get.mockRestore(); }
@@ -846,7 +846,7 @@ describe("CustomerManagement", () => {
         params: { branch_id: "branch", file_id: "doc", page: 1 },
       }));
       expect(get).toHaveBeenLastCalledWith("/api/v1/customers/customer/files/doc", expect.objectContaining({
-        params: { branch_id: "branch", expected_version: 0 }, responseType: "blob",
+        params: { branch_id: "branch", expected_version: 0, without_location: true }, responseType: "blob",
       }));
       corrupted = false;
       await user.click(screen.getByText("Retry saved file"));
