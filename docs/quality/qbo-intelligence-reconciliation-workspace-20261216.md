@@ -193,10 +193,11 @@ Passed locally:
   check completed with the disclosed archived-job appointment limitation.
 - HCP/QBO cross-source reconciliation tests included in the focused set; the
   protected run returned `PASS_WITH_DISCLOSED_EXCEPTIONS`.
-- Focused Beacon/Luminary/LIA intelligence qualification: `94 passed` in a
-  Python 3.12 temporary environment; this verifies recommendation evidence,
-  accounting limitations, and safe LIA conversation behavior without provider
-  or financial mutations.
+- Complete pinned Beacon/Luminary/LIA intelligence qualification: `464 passed`
+  after all migrations applied to a fresh disposable PostgreSQL 16 instance;
+  this verifies recommendation evidence, accounting limitations, evaluation
+  history, contextual composition, and safe LIA conversation behavior without
+  provider or financial mutations.
 - Read-only digest-bound register projection smoke logic was statically checked.
 - Focused backend QBO reconciliation/qualification tests: `5 passed` in a
   temporary pytest environment.
@@ -206,10 +207,7 @@ Passed locally:
 
 Not executable in this checkout:
 
-- Full pinned backend pytest: the checkout does not have the approved pinned
-  Python dependency environment; the focused QBO tests use only a temporary
-  pytest environment.
-- PostgreSQL-backed qualification: not launched.
+- Full all-domain backend pytest beyond the Beacon/Luminary/LIA qualification.
 - Authenticated All County browser acceptance: not launched.
 
 The prior qualification environment remains separate and was not interrupted.
