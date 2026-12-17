@@ -386,6 +386,10 @@ class SalesDemoService:
         environment = DemoEnvironment(
             id=uuid5(NAMESPACE_URL, f"preserved-sales-demo:{owner_id}"),
             owner_user_id=owner_id,
+            # A fresh preserved tenant is created under transaction-scoped RLS.
+            # Bind the environment to its fixed company at INSERT time; a
+            # NULL active_company_id is not an admissible tenant row.
+            active_company_id=PRESERVED_DEMO_COMPANY_ID,
             generation=1,
             seed_version=SEED_VERSION,
             status="provisioning",
@@ -413,7 +417,6 @@ class SalesDemoService:
         counts = await self._seed_business(
             session, owner_id, environment, company.id, branch.id, 1
         )
-        environment.active_company_id = company.id
         environment.status = "ready"
         audit = self.auditing.stage(
             session,
