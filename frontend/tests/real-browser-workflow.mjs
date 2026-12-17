@@ -382,12 +382,42 @@ try {
       if (receipt.payroll_cycles.length < 1 || receipt.payroll_cycles.length > 6) {
         throw new Error("payroll cycle browser input must contain one through six cycles");
       }
-      const registerResponse = await evaluate("fetch('/api/v1/payroll/operations/registers', { credentials: 'same-origin' }).then(async (response) => ({ status: response.status, body: await response.json() }))");
+      const payrollReadbacks = await evaluate(`(async () => {
+        const refreshToken = sessionStorage.getItem('acp.auth.refresh-token');
+        const companyId = sessionStorage.getItem('acp.auth.active-company');
+        if (!refreshToken || !companyId) return { error: 'authenticated browser session scope is unavailable' };
+        const refresh = await fetch('/api/v1/auth/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refresh_token: refreshToken }),
+        });
+        if (!refresh.ok) return { error: 'browser session refresh failed with HTTP ' + refresh.status };
+        const authentication = await refresh.json();
+        sessionStorage.setItem('acp.auth.refresh-token', authentication.refresh_token);
+        const headers = {
+          Authorization: 'Bearer ' + authentication.access_token,
+          'X-Company-ID': companyId,
+        };
+        const read = async (path) => {
+          const response = await fetch(path, { headers });
+          const text = await response.text();
+          let body;
+          try { body = JSON.parse(text); } catch { body = { non_json_response: true }; }
+          return { status: response.status, body };
+        };
+        return {
+          registers: await read('/api/v1/payroll/operations/registers'),
+          paper_checks: await read('/api/v1/payroll/operator/paper-checks?limit=200&offset=0'),
+          pay_statements: await read('/api/v1/payroll/pay-statements?limit=200&offset=0'),
+        };
+      })()`);
+      if (payrollReadbacks?.error) throw new Error(payrollReadbacks.error);
+      const registerResponse = payrollReadbacks?.registers;
       if (registerResponse?.status !== 200 || !Array.isArray(registerResponse.body)) {
         throw new Error("authenticated payroll register readback failed");
       }
-      const paperCheckResponse = await evaluate("fetch('/api/v1/payroll/operator/paper-checks?limit=200&offset=0', { credentials: 'same-origin' }).then(async (response) => ({ status: response.status, body: await response.json() }))");
-      const statementResponse = await evaluate("fetch('/api/v1/payroll/pay-statements?limit=200&offset=0', { credentials: 'same-origin' }).then(async (response) => ({ status: response.status, body: await response.json() }))");
+      const paperCheckResponse = payrollReadbacks?.paper_checks;
+      const statementResponse = payrollReadbacks?.pay_statements;
       if (paperCheckResponse?.status !== 200 || !Array.isArray(paperCheckResponse.body) || statementResponse?.status !== 200 || !Array.isArray(statementResponse.body)) {
         throw new Error("authenticated payroll payment-document readback failed");
       }
