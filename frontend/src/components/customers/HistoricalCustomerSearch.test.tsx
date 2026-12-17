@@ -1,3 +1,5 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { apiClient } from "../../api/client";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +26,39 @@ describe("HistoricalCustomerSearch", () => {
     authState.sessionId = "session-1";
     searchHook.mockReturnValue({ isLoading: false, isError: false, data: undefined });
     historyHook.mockReturnValue({ isLoading: false, isError: false, data: undefined });
+  });
+
+  it("opens the exact job for an unnamed customer and removes the match on loss of job access", async () => {
+    const pin = "b".repeat(64);
+    const item = { source_customer_id: "owner", display_name: "Name unavailable", primary_location: "9 Bay Lane",
+      matching_reference: { kind: "job", id: "job-42", address: "10 Main St" } };
+    searchHook.mockReturnValue({ data: { source_manifest_sha256: pin, match_count: 1, items: [item] } });
+    const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data: {
+      contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: "branch-1",
+      source_customer_id: "owner", source_manifest_sha256: pin, locations: [],
+      jobs: ["job-1", "job-42"].map(source_id => ({ source_id, description: "Details " + source_id, notes: [], attachments: [] })),
+    } } as never);
+    const client = new QueryClient();
+    const view = () => <QueryClientProvider client={client}><HistoricalCustomerSearch query="job-42" /></QueryClientProvider>;
+    try {
+      const result = render(view());
+      expect(screen.getByText("Matched HCP job ID · job-42 · 10 Main St")).toBeVisible();
+      fireEvent.click(screen.getByText("View matched job"));
+      expect(await screen.findByText("Details job-42")).toBeVisible();
+      expect(screen.queryByText("Details job-1")).toBeNull();
+      expect(get).toHaveBeenCalledTimes(1);
+      hasPermission.mockReturnValue(false);
+      result.rerender(view());
+      expect(screen.queryByText(/10 Main St|Details job-42|View matched job/)).toBeNull();
+      searchHook.mockReturnValue({ data: { source_manifest_sha256: pin, match_count: 1,
+        items: [{ ...item, matching_reference: { kind: "location", id: "site-12", address: null } }] } });
+      result.rerender(<HistoricalCustomerSearch query="site-12" />);
+      expect(screen.getByText("Matched HCP location ID · site-12")).toBeVisible();
+      expect(screen.queryByText("View matched job")).toBeNull();
+    } finally {
+      get.mockRestore();
+      client.clear();
+    }
   });
 
   it("drops a selected source customer synchronously when tenant scope changes", () => {

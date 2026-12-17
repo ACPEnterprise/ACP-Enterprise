@@ -61,12 +61,14 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
 
   const nativeIds = new Set(nativeItems.map((item) => item.id));
   const results = search.isError ? undefined : search.data;
-  const sourceItems = (results?.items ?? []).map(item => ({
+  const sourceItems = (results?.items ?? []).filter(({ matching_reference: ref }) =>
+    !ref || (ref.id === query.trim() && (ref.kind === "location" || (ref.kind === "job" && canReadJobs))),
+  ).map(item => ({
     ...item, native_customer_id: nativeCustomerTarget(item),
     sourceChannels: contactMatchText("imported", item.matching_channels),
     earlierChannels: contactMatchText("imported", item.earlier_matching_channels),
   })).filter(
-    (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id) || Boolean(item.sourceChannels || item.earlierChannels || item.matching_locations?.length || historicalLabels(item.matching_tags).length),
+    (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id) || Boolean(item.matching_reference || item.sourceChannels || item.earlierChannels || item.matching_locations?.length || historicalLabels(item.matching_tags).length),
   );
   const selectedSourceId = canOpenHistory && selection && selection.full === full && selection.manifest === results?.source_manifest_sha256
     && sourceItems.some(item => item.source_customer_id === selection.id)
@@ -90,6 +92,10 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
       <span className="block break-all text-xs text-content-muted">
         {item.customer_number && `Customer #${item.customer_number} · `}HCP ID {item.source_customer_id}
       </span>
+      {item.matching_reference && <span className="block break-words text-sm">
+        Matched HCP {item.matching_reference.kind} ID · {item.matching_reference.id}
+        {item.matching_reference.address && " · " + item.matching_reference.address}
+      </span>}
       {item.sourceChannels && <span className="block">Imported match · {item.sourceChannels}</span>}
       {item.earlierChannels && <span className="block">Earlier snapshot match · {item.earlierChannels}</span>}
       {!!historicalLabels(item.matching_tags).length && <span className="block">Matching customer tags · {historicalLabels(item.matching_tags).join(", ")}</span>}
@@ -109,7 +115,8 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
         <Search className="mt-1 shrink-0 text-action-primary" size={20} />
         <div>
           <h3 className="font-semibold">Customers and service history</h3>
-          <p className="mt-1 text-sm text-content-muted">Search service history by name, contact information, service address, customer number, or Housecall Pro ID.</p>
+          <p className="mt-1 text-sm text-content-muted">Search service history by name, contact information, service address, customer number, or Housecall Pro customer ID.
+            {" "}You can also paste an exact HCP location ID{canReadJobs && " or job ID"}.</p>
           {standalone && <span className="sr-only">Older history is view-only</span>}
         </div>
       </div>
@@ -151,6 +158,9 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
                     </> : resultLabel(item)}
                   </button>
                 )}
+                {item.matching_reference?.kind === "job" && <MatchedJob
+                  key={JSON.stringify([results.source_manifest_sha256, item.source_customer_id, item.matching_reference.id])}
+                  manifest={results.source_manifest_sha256} sourceId={item.source_customer_id} jobId={item.matching_reference.id} />}
               </li>
             ))}
           </ul>}
@@ -181,4 +191,14 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
       )}
     </div>
   );
+}
+
+function MatchedJob(props: { sourceId: string; jobId: string; manifest: string }) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? "Close" : "View"} matched job
+    </Button>
+    {open && <ImportedServiceHistory {...props} />}
+  </>;
 }

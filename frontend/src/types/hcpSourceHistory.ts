@@ -341,6 +341,7 @@ export type HcpHistoricalCustomerSearch = {
     display_name: string;
     primary_location: string | null;
     customer_number?: string;
+    matching_reference?: { kind: "job" | "location"; id: string; address: string | null };
     matching_tags?: string[];
     matching_channels?: string[];
     earlier_matching_channels?: string[];

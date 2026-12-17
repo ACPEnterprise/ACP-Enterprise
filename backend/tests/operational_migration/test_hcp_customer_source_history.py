@@ -3630,3 +3630,37 @@ def test_job_address_filter_precedes_paging_and_ignores_other_sites(tmp_path):
     assert [row["id"] for row in first["items"] + last["items"]] == [f"job-{i:03}" for i in range(21, 42)]
     assert not search("123 Main Largo")["items"]
     assert not search("99 Oak Clearwater")["items"]
+
+
+def test_directory_exact_reference_for_unnamed_customer_keeps_job_and_site_scope(tmp_path):
+    root = _source(tmp_path)
+    path = root / "raw/customers/page-0001.json"
+    data = json.loads(path.read_bytes())
+    data["customers"][0] = {"id": "customer-1", "addresses": [
+        {"id": "loc-A", "street": "9 Bay Lane", "city": "Tampa"},
+        {"id": "loc-B", "street": "5 Pine Way", "city": "Tampa"},
+        {"id": "loc-blank"},
+    ]}
+    path.write_text(json.dumps(data))
+
+    def search(query, location="", jobs=False):
+        return search_customer_source_history(
+            root, query=query, location_query=location, include_job_addresses=jobs,
+        )["items"]
+
+    for term in ("loc-a", "loc-", "job-1", "location-1"):
+        assert not search(term)
+    assert not search("loc-A", "Pine")
+    (customer,) = search(" loc-A ", "Bay")
+    assert customer["display_name"] == "Name unavailable"
+    assert customer["matching_reference"] == {"kind": "location", "id": "loc-A", "address": "9 Bay Lane, Tampa"}
+    assert search("loc-blank")[0]["matching_reference"]["address"] is None
+    assert not search("job-1", "Tampa", jobs=True)
+    (job,) = search("job-1", "Main Clearwater", jobs=True)
+    assert job["source_customer_id"] == "customer-1"
+    assert job["matching_reference"] == {
+        "kind": "job", "id": "job-1", "address": "123 Main St, Suite 100, Clearwater, FL, 33755",
+    }
+    assert "location-1" not in json.dumps(job)
+    assert not search("job-", jobs=True)
+    assert search("job-other", jobs=True)[0]["matching_reference"]["address"] is None

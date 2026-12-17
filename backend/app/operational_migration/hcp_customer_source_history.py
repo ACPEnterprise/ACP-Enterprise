@@ -3846,6 +3846,7 @@ def search_customer_source_history(
         matched_tags = []
         channels = []
         earlier_channels = []
+        reference = None
         main_match = not normalized
         if normalized:
             matched_tags = [tag for tag in _source_tags(customer) if normalized in _directory_text(tag)]
@@ -3859,6 +3860,24 @@ def search_customer_source_history(
             primary_key = _directory_text(primary)
             seen = set()
             jobs = indexes["jobs"].get(str(customer["id"]), ()) if include_job_addresses else ()
+            # IDs are opaque. Match the exact current location or an authorized
+            # job, and apply an address filter to that same record.
+            exact = query.strip()
+            if exact:
+                candidates_by_id = [
+                    ("location", address) for address in addresses if _site_id(address) == exact
+                ]
+                candidates_by_id.extend(
+                    ("job", job.get("address")) for job in jobs if job.get("id") == exact
+                )
+                for source_kind, address in candidates_by_id:
+                    label = _directory_address(address) if isinstance(address, Mapping) else ""
+                    if site and (not label or not _matches_directory_site(
+                        site, site_terms, _directory_text(label), address
+                    )):
+                        continue
+                    reference = {"kind": source_kind, "id": exact, "address": label or None}
+                    break
             job_addresses = (job.get("address") for job in jobs)
             for kind, candidates in (("customer", addresses), ("earlier_snapshot", earlier_addresses), ("job", job_addresses)):
                 for address in candidates:
@@ -3879,7 +3898,10 @@ def search_customer_source_history(
                         continue
                     seen.add(key)
                     locations.append({"kind": kind, "label": label})
-            if not main_match or (site and not locations):
+            if reference and not main_match:
+                # A different property may share this street or city.
+                locations = []
+            elif not main_match or (site and not locations):
                 continue
         matches.append(
             {
@@ -3890,6 +3912,7 @@ def search_customer_source_history(
                 **({"matching_channels": channels} if channels else {}),
                 **({"earlier_matching_channels": earlier_channels} if earlier_channels else {}),
                 **({"matching_locations": locations} if locations else {}),
+                **({"matching_reference": reference} if reference else {}),
                 **({"matching_tags": matched_tags} if matched_tags else {}),
                 "authority": "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER",
                 "accepted_as_native": False,
