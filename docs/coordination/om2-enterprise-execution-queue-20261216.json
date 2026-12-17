@@ -902,7 +902,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "BOUNDED_DATABASE",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "BOUNDED_NATIVE_COGS_PASS_ROLLBACK_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER_AND_POSTED_COGS_REVERSAL",
       "candidate": "2e053ff522058c188e399ea639b2cbdcd2f04bfc",
       "predecessor_candidate": "76cb26997f3831a81e0cf0287fc2f57fec202c1c",
       "expected_migration_head": "h6j8l0n2p4r6",
@@ -931,6 +931,16 @@
         "changed valuation adjustment replay is rejected",
         "exact-SHA qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/2e053ff5",
+        "manifest_sha256": "83ac677f78b1f7f262cf61d0b359a5e3844d7d4002550e36af1c78dc5256053d",
+        "manifest_verification": "all files listed by SHA256SUMS pass",
+        "source_restore": "PASS: candidate 2e053ff522058c188e399ea639b2cbdcd2f04bfc, base 1a20e1284e4f5df348783b1f83a98ac159bfdb8b, checkpoint 5614f08097be8f1901abc64ca2ff69283cd3d34f, tree 1c076027e7651297e89c2eb369969c267f821ed6, 152 commits, verifier digest db5b5687ac270a52d874eb958c6a4f516afad838688feb11a31d8966bc89e5c8",
+        "result": "synthetic job cost 320.00 equals native material-expense debit 320.00 and inventory credit 320.00; three actors are distinct; finalization replay preserves one receipt and journal; changed adjustment valuation is rejected",
+        "rollback": "zero journals, source receipts and inventory movements remain after outer-transaction rollback",
+        "cleanup": "campaign process stopped and database and private socket directory removed; no TCP or Compose used",
+        "explicit_limitation": "posted COGS journal reversal was not exercised; protected comparison and independent operational acceptance remain open"
+      },
       "return_procedure": [
         "rollback or remove all synthetic fixture state and stop only the reserved Unix-socket PostgreSQL process",
         "remove only the fresh disposable database and campaign-owned socket artifacts",
