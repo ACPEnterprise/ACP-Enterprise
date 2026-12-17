@@ -171,6 +171,7 @@ async def test_find_customer_by_note():
             assert "private" not in result.text
             (row,) = result.json()["items"]
             assert row["kind"] == "location" and row["address"].startswith("Depot, 12 Main, Unit 2, Largo")
+            assert (await client.post(path, json={**site, "location_query": row["id"]})).json()["items"] == [row]
             assert not (await client.post(path, json={**site, "location_query": "Home"})).json()["items"]
             assert len((await client.post(path, json={"location_query": "Unit 2"})).json()["items"]) == 1
             matches = await client.post(path, json={"term": "context", "customer_query": "7275550101"})

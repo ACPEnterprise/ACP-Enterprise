@@ -792,6 +792,8 @@ async def test_branch_file_location_search(fixture):
         (item,) = (await search("depot", customer_query="Sample"))["items"]
         assert item["id"] == newest and len(item["matching_locations"]) == 1
         assert item["matching_location_ids"] == [second]
+        assert (await search(second))["items"] == [item]
+        assert not (await search(unrelated))["items"]
         assert "sha256" not in item and "content" not in item
         exact = {**f.params, "file_id": newest, "page": 1}
         (details,) = (await client.get(f.url, params=exact)).json()["items"]

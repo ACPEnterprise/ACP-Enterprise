@@ -451,6 +451,26 @@ describe("CustomerDetailView", () => {
       "/jobs?create=1&customerId=customer-1&locationId=good");
   });
 
+  it("copies each record ID and offers manual selection when clipboard access fails", async () => {
+    const writeText = vi.fn().mockResolvedValueOnce(undefined).mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("denied"));
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
+    const site = "1cb540bf-c405-49ef-b799-3fa7310fcfee";
+    const contact = "fa221cea-c52f-4aac-8b08-fe53041ef554";
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, properties: [{ customer_id: customer.id, id: site, nickname: "Depot",
+        property_type: "single_family", active: true }],
+        contacts: [{ id: contact, customer_id: customer.id, first_name: "Jess", last_name: "Smith" }] },
+    } as never);
+    render(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
+    for (const kind of ["customer", "contact", "location"]) fireEvent.click(screen.getByText("Copy " + kind + " ID"));
+    const fallback = await screen.findByLabelText("Select and copy the location ID");
+    expect(writeText.mock.calls).toEqual([[customer.id], [contact], [site]]);
+    expect(screen.getAllByText("ID copied")).toHaveLength(2);
+    expect(fallback).toHaveValue(site);
+    expect(fallback).toHaveAttribute("readonly");
+  });
+
   it("opens the exact property's files and preserves the site across archive and active views", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     branch = "branch-1";

@@ -238,6 +238,24 @@ async def test_directory_returns_only_matching_sites_without_changing_primary():
         async def filtered(**criteria):
             return await search_customers(CustomerSearchQuery(**criteria), context, session)
 
+        home, pump, old = sorted(customer.locations, key=lambda site: site.address)
+        jess = next(row for row in customer.contacts if row.first_name == "Jess")
+        assert await lookup(str(pump.id).upper()) == [("Pump house", True)]
+        assert await lookup(str(old.id)) == [("Old pump house", False)]
+        assert not (await filtered(query=str(old.id), has_active_service_locations=True)).items
+        assert not (await filtered(query=str(pump.id), location_query="Home")).items
+        narrowed = await filtered(query=str(pump.id), location_query="Lake")
+        assert [site.id for site in narrowed.items[0].matching_locations] == [pump.id]
+        exact = await filtered(query=str(jess.id), location_query=str(old.id))
+        (record,) = exact.items
+        assert record.id == customer.id and record.primary_location.id == home.id
+        assert [contact.id for contact in record.matching_contacts] == [jess.id]
+        assert [site.id for site in record.matching_locations] == [old.id]
+        assert not (await filtered(query=str(uuid4()))).items
+        other = db.scalar(select(Customer).where(Customer.company_id != company))
+        for foreign in (other.id, other.contacts[0].id, other.locations[0].id):
+            assert not (await filtered(query=str(foreign))).items
+
         combined = await filtered(query="Smith", location_query="pump house", is_vip=True)
         (item,) = combined.items
         assert [c.first_name for c in item.matching_contacts] == ["Jess", "Lee"]

@@ -129,6 +129,8 @@ async def test_missing_site_ownership(history):
 async def test_directory(history):
     params = {"branch_id": history.branch, "location_query": "12 Oak Boston"}
     assert (await history.search(**params)).json()["has_more"]
+    assert (await history.search(branch_id=history.branch, location_query=history.site)).json()["has_more"]
+    assert not (await history.search(branch_id=history.branch, location_query=history.wrong)).json()["items"]
     last = (await history.search(**params, customer_query="Ada", page=2)).json()
     assert [item["appointment_number"] for item in last["items"]] == ["APT-000000"]
     assert not (await history.search(**params, term="APT-000021")).json()["items"]

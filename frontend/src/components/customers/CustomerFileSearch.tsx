@@ -266,7 +266,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
       <Input placeholder="Customer name, phone, email or ID" aria-label="File customer" value={customerInput}
         maxLength={300} onChange={event => setCustomerInput(event.target.value)} />
       <Input placeholder="Filename, caption or ID" aria-label="Branch file name" value={input} maxLength={180} onChange={event => setInput(event.target.value)} />
-      <Input placeholder="Service address or nickname" aria-label="File service location" disabled={missingInput}
+      <Input placeholder="Service address, nickname or location ID" aria-label="File service location" disabled={missingInput}
         value={siteInput} maxLength={300} onChange={event => setSiteInput(event.target.value)} />
       <select aria-label="Branch file type" className="rounded border border-stroke bg-surface p-2"
         value={typeInput} onChange={event => {

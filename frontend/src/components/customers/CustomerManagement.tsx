@@ -178,12 +178,12 @@ function CustomerDirectory({ scope }: { scope: string }) {
       <div className="border-b border-stroke p-ui-4 sm:p-ui-5">
         <form onSubmit={submitSearch} className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_auto]">
           <label className="relative min-w-0"><span className="sr-only">Search customers and history</span><Search size={18} className="pointer-events-none absolute left-3 top-3 text-content-muted" /><Input aria-label="Search customers" maxLength={300} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Name, number, contact, phone, email, or address" className="pl-10" /></label>
-          <Input aria-label="Narrow customers by service location" placeholder="Service address or nickname" maxLength={300}
+          <Input aria-label="Narrow customers by service location" placeholder="Service address, nickname or location ID" maxLength={300}
             value={siteInput} onChange={event => setSiteInput(event.target.value)} />
           <Button type="submit" variant="primary">Search</Button>
         </form>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-content-muted">Search by name in either order, phone, email, contact role, street and city, location nickname, imported customer tag, or customer number.</span>
+          <span className="text-xs text-content-muted">Search by name in either order, phone, email, contact role, street and city, location nickname, imported customer tag, or customer number. You can also paste a saved customer, contact or location ID.</span>
           <details className="w-full">
             <summary className="cursor-pointer text-xs font-semibold text-action-primary">More filters</summary>
             <div className="mt-2 grid gap-2 rounded-lg border border-stroke bg-surface p-3 sm:grid-cols-2 lg:grid-cols-4">

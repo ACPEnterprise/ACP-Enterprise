@@ -252,7 +252,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
         <Input type="search" aria-label="Service customer" value={customerInput} maxLength={300}
           placeholder="Customer name, phone, email or ID" onChange={event => setCustomerInput(event.target.value)} />
         {source !== "archiveNotes" && <Input type="search" aria-label="Service record location" value={locationInput}
-          maxLength={300} placeholder={estimateSearch ? "Original estimate address" : source === "imported" ? "Original job address" : "Service address or nickname"}
+          maxLength={300} placeholder={estimateSearch ? "Original estimate address" : source === "imported" ? "Original job address" : "Service address, nickname or location ID"}
           onChange={event => setLocationInput(event.target.value)} />}
         <Input type="search" aria-label={estimateSearch ? "Estimate search" : source === "appointments" ? "Appointment search" : "Job or note text"} value={draft} maxLength={200}
           placeholder={estimateSearch ? "Estimate number, option, note, date or ID" : source === "appointments" ? "Appointment number, customer or address" : source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, appointment ID, address, date, note, tag or technician" : "Job, address, date, note or tag"}

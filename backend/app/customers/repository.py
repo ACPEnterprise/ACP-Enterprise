@@ -30,8 +30,21 @@ from app.platform.company.membership_models import Membership
 from app.platform.users.models import User
 
 
+def _record_id(query: str) -> UUID | None:
+    raw = query.strip()
+    if len(raw) != 36:
+        return None
+    try:
+        identity = UUID(raw)
+    except ValueError:
+        return None
+    return identity if str(identity) == raw.lower() else None
+
+
 def location_match(query: str):
     raw = query.strip()
+    if identity := _record_id(raw):
+        return ServiceLocation.id == identity
     numbered = starts_with_address_number(raw)
 
     def contains(column, term):
@@ -128,6 +141,8 @@ def matching_channels(row: Customer | CustomerContact, query: str | None) -> lis
 
 def _contact_match(query: str):
     raw = query.strip()
+    if identity := _record_id(raw):
+        return CustomerContact.id == identity
     matches = [
         column.icontains(raw, autoescape=True)
         for column in (
@@ -158,14 +173,8 @@ def customer_identity_match(query: str, *, include_locations: bool = False):
     raw = query.strip()
     # Canonical customer IDs from duplicate review must not match unrelated
     # names or contact values that happen to contain the same text.
-    if len(raw) == 36:
-        try:
-            identity = UUID(raw)
-        except ValueError:
-            pass
-        else:
-            if str(identity) == raw.lower():
-                return Customer.id == identity
+    if identity := _record_id(raw):
+        return Customer.id == identity
 
     def contains(column):
         return column.icontains(raw, autoescape=True)
@@ -219,7 +228,16 @@ def customer_identity_match(query: str, *, include_locations: bool = False):
     )
 
 
-def _directory_match(query: str):
+def _directory_match(query: str, *, active_sites_only: bool = False):
+    if identity := _record_id(query):
+        site = select(1).where(ServiceLocation.customer_id == Customer.id, ServiceLocation.id == identity)
+        if active_sites_only:
+            site = site.where(ServiceLocation.active.is_(True), ServiceLocation.archived_at.is_(None))
+        return or_(
+            Customer.id == identity,
+            exists(select(1).where(CustomerContact.customer_id == Customer.id, CustomerContact.id == identity)),
+            exists(site),
+        )
     return customer_identity_match(query, include_locations=True)
 
 
@@ -449,7 +467,9 @@ class CustomerRepository:
         contacts = selectinload(Customer.contacts)
         locations = selectinload(Customer.locations)
         if criteria.query and criteria.query.strip():
-            filters.append(_directory_match(criteria.query))
+            filters.append(_directory_match(
+                criteria.query, active_sites_only=criteria.has_active_service_locations is True,
+            ))
             contacts = contacts.with_expression(
                 CustomerContact.matches_directory_query, _contact_match(criteria.query)
             )
@@ -458,6 +478,17 @@ class CustomerRepository:
         site_query = (criteria.location_query or "").strip()
         if site_query:
             site_filter = location_match(site_query)
+            if identity := _record_id(criteria.query or ""):
+                # A location ID and a second address must agree on the same row.
+                # Customer and contact IDs may narrow to any site of their owner.
+                site_filter = and_(site_filter, or_(
+                    ServiceLocation.id == identity,
+                    ServiceLocation.customer_id == identity,
+                    exists(select(1).correlate(ServiceLocation).where(
+                        CustomerContact.customer_id == ServiceLocation.customer_id,
+                        CustomerContact.id == identity,
+                    )),
+                ))
             if criteria.has_active_service_locations is True:
                 site_filter = and_(site_filter, ServiceLocation.active.is_(True), ServiceLocation.archived_at.is_(None))
             filters.append(exists(select(1).where(ServiceLocation.customer_id == Customer.id, site_filter)))

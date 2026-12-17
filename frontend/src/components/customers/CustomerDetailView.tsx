@@ -77,6 +77,29 @@ export function CustomerDetailView(props: CustomerDetailViewProps) {
   return <CustomerRecord key={JSON.stringify([scope, props.customerId, canManage])} {...props} />;
 }
 
+function CopyRecordId({ kind, id }: { kind: "customer" | "location" | "contact"; id: string }) {
+  const [result, setResult] = useState<"copied" | "manual">();
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(id);
+      setResult("copied");
+    } catch {
+      setResult("manual");
+    }
+  }
+  return <div className="flex flex-wrap items-center gap-2 text-xs">
+    <button type="button" className="min-h-10 text-action-primary underline" onClick={copy}>
+      Copy {kind} ID
+    </button>
+    {result === "copied" && <span role="status">ID copied</span>}
+    {result === "manual" && <label className="min-w-0 text-content-secondary">
+      Select and copy the {kind} ID
+      <input className="block w-full rounded border border-stroke bg-surface p-2" readOnly value={id}
+        onFocus={event => event.currentTarget.select()} />
+    </label>}
+  </div>;
+}
+
 function focusRecord(element: HTMLElement | null) {
   if (!element) return;
   element.focus({ preventScroll: true });
@@ -316,6 +339,7 @@ function CustomerWorkspace({ customerId, locationId, contactId, noteId, focusCon
               <span className="rounded-full bg-blue-950 px-3 py-1 text-blue-300">Customer record</span>
             </div>
             <p className="mt-3 text-xs text-content-muted">{customer.customer_number || "Customer number unavailable"} · Record created {customer.created_at ? new Date(customer.created_at).toLocaleString() : "date unavailable"} · updated {customer.updated_at ? new Date(customer.updated_at).toLocaleString() : "date unavailable"}</p>
+            <CopyRecordId kind="customer" id={customer.id} />
             <p className="mt-1 text-xs text-content-muted">Marketing source: {formatCustomerSource(customer.source)}.</p>
             {customer.source_lineage.length > 0 && <details className="mt-3 rounded-lg border border-stroke p-3"><summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-content-muted">Audit &amp; evidence</summary><p className="mt-2 text-xs text-content-muted">Source provenance is available for review and does not change the customer workflow.</p><ul className="mt-2 space-y-1 text-sm">{customer.source_lineage.map((identity) => <li key={`${identity.source_system}:${identity.source_customer_id}`}><span className="font-medium">{formatCustomerSource(identity.source_system)}</span> · provider Customer {identity.source_customer_id} · bound {identity.bound_at ? new Date(identity.bound_at).toLocaleString() : "date unavailable"}</li>)}</ul></details>}
           </div>
@@ -517,6 +541,7 @@ function CustomerWorkspace({ customerId, locationId, contactId, noteId, focusCon
               {property.nickname && <p className="mb-2 break-words font-semibold">{property.nickname}</p>}
               <div className="flex min-w-0 flex-wrap justify-between gap-3"><div className="flex min-w-0 gap-3"><MapPin size={18} className="mt-0.5 shrink-0 text-action-primary" /><div className="min-w-0 break-words"><p className="font-medium">{property.address_line_1}</p>{property.address_line_2 && <p className="text-sm text-content-muted">{property.address_line_2}</p>}<p className="text-sm text-content-muted">{property.city}, {property.state} {property.postal_code}{property.country && property.country !== "US" && ` · ${property.country}`}</p></div></div>{property.active !== false && !property.archived_at && property.is_primary && <span className="h-fit rounded-full bg-status-information/15 px-2 py-1 text-xs text-status-information">Primary</span>}</div>
               <p className="mt-3 text-xs text-content-muted">{property.property_type.replaceAll("_", " ")} · {property.sewer_septic ?? "waste system unknown"}</p>
+              {property.customer_id === customerId && <CopyRecordId kind="location" id={property.id} />}
               {(property.gps_latitude != null || property.gps_longitude != null) && (
                 <p className="mt-2 text-sm text-content-muted">
                   Latitude {property.gps_latitude ?? "unknown"} · Longitude {property.gps_longitude ?? "unknown"}
@@ -561,6 +586,7 @@ function CustomerWorkspace({ customerId, locationId, contactId, noteId, focusCon
               ref={contactTarget === contact ? focusRecord : undefined}
               aria-label={[contact.first_name, contact.last_name].filter(Boolean).join(" ")}
               className="min-w-0 scroll-mt-24 rounded-xl border border-stroke bg-surface-subtle p-4 focus:outline focus:outline-2 focus:outline-focus">
+              {contact.customer_id === customerId && <CopyRecordId kind="contact" id={contact.id} />}
               {!!contact.review_fields?.length && <p className="mb-2 text-sm text-status-warning">
                 Contact needs review · {contact.review_fields.map(field => field.replaceAll("_", " ")).join(", ")}
               </p>}
