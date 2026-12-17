@@ -135,14 +135,17 @@ Passed locally:
 
 - Python compilation for the changed QBO/Beacon modules and tests.
 - Read-only digest-bound register projection smoke logic was statically checked.
+- Focused backend QBO reconciliation/qualification tests: `5 passed` in a
+  temporary pytest environment.
+- Complete configured frontend suite: `177 files / 832 tests passed`.
+- TypeScript project build, Vite production build, and full frontend ESLint.
 - `git diff --check`.
 
 Not executable in this checkout:
 
-- Backend pytest: `sqlalchemy` and the pinned Python test environment are not
-  installed.
-- Frontend Vitest/TypeScript/build: the new worktree has no `node_modules`,
-  and the approved dependency environment was not copied or substituted.
+- Full pinned backend pytest: the checkout does not have the approved pinned
+  Python dependency environment; the focused QBO tests use only a temporary
+  pytest environment.
 - PostgreSQL-backed qualification: not launched.
 - Authenticated All County browser acceptance: not launched.
 
