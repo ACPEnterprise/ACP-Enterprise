@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-17T14:48:54Z",
+  "generated_at": "2026-12-17T14:50:21Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "d7c90508fc897010c5460d4f2fab9949d772a0a539a2f03eb047d1fc64252677",
@@ -44,7 +44,7 @@
     "memory_gib": 16,
     "disk_free_tib": 1.5,
     "heavyweight_limit": 1,
-    "heavyweight_launch_state": "ADMITTED_ACCOUNTING_AUTHENTICATED_SYNTHETIC_0335224B_ONLY",
+    "heavyweight_launch_state": "TRANSFERRED_TO_SOLE_ACCOUNTING_EXECUTOR_01A28142_CONSOLIDATED_SYNTHETIC_0335224B_ONLY",
     "last_observed_at": "2026-12-17T14:22:21Z",
     "last_observed_load_average": [2.67, 2.73, 3.53],
     "memory_admission_observation": "three sustained samples: free percentage 63->63->64; compressor pages 606879->614393->590273; swap-in delta fell from 22444 to 10241 pages; swapouts flat; throttled pages zero",
@@ -583,19 +583,21 @@
     },
     {
       "sequence": 10,
-      "assignment": "OM2-ACCOUNTING-AUTHENTICATED-SYNTHETIC-0335224B",
-      "assignment_id": "OM2-ACCOUNTING-AUTHENTICATED-SYNTHETIC-0335224B",
+      "assignment": "OM2-ACCOUNTING-CONSOLIDATED-AUTHENTICATED-SYNTHETIC-0335224B",
+      "assignment_id": "OM2-ACCOUNTING-CONSOLIDATED-AUTHENTICATED-SYNTHETIC-0335224B",
       "owner": "OM2_ENTERPRISE_ACCOUNTING",
-      "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
+      "executor_thread": "01a28142-8152-7e30-b1ea-35ebb1415aa0",
+      "implementation_support_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY",
-      "status": "ADMITTED_AFTER_PRIOR_ACCOUNTING_PASS_CLEANUP_AND_SLOT_RETURN",
+      "status": "TRANSFERRED_BEFORE_RUNTIME_LAUNCH_TO_OWNER_APPOINTED_SOLE_EXECUTOR",
       "candidate": "0335224b7754b6c24e951525d2e45cad03a28e4f",
       "branch": "work/om2-native-accounting-completion-20261216",
+      "detached_worktree": "/Users/michaelfouse/Development/om2-accounting-qualification-20261217",
       "expected_migration_head": "g5i7k9m1o3q5",
       "registration_authority": "OWNER_DIRECTIVE_RELAYED_2026-12-17_SYNTHETIC_ACCOUNTING_AUTHENTICATION",
       "integration_owner": "LAPTOP_MASTER",
-      "qualification_boundary": "synthetic authenticated accounting routes, logout and restart persistence plus synthetic application fixture under explicit disposable authority only; no protected data, actual financial execution, external action, deployment or integration authority",
+      "qualification_boundary": "consolidated synthetic authenticated GL, AR, AP, banking, reconciliation, inventory, financial reports, journals, close, logout and restart persistence including all remaining AR workflows; no protected data, live money, actual financial execution, external action, deployment or integration authority",
       "runtime_contract": {
         "postgres_database": "accounting_qualification_auth103",
         "postgres_version": "16",
@@ -605,32 +607,36 @@
         "workers": 1,
         "node": "24",
         "browser": "one disposable Chrome worker",
-        "network": "dynamic loopback-only API, UI and Chrome debug ports; PostgreSQL and Redis Unix sockets only",
-        "compose": false
+        "compose_project": "om2acct_q_0335224b",
+        "network": "loopback-only ports 26684 through 26687 for disposable services and browser; no external listeners",
+        "compose": true,
+        "transferred_assets": "/tmp/ac-auth.gWPaMI contains checksum-verified Redis 7.4.12 source/build and unexecuted disposable helpers; no socket, PID or reserved-port listener existed at transfer"
       },
       "preflight": [
         "verify exact clean candidate 0335224b7754b6c24e951525d2e45cad03a28e4f and migration head g5i7k9m1o3q5",
         "verify no other heavyweight reservation is active and preserve payroll services",
-        "verify PostgreSQL and Redis expose Unix sockets only and all HTTP/debug listeners bind loopback",
+        "verify the transferred directory contains no live socket, PID or listener and project om2acct_q_0335224b is not already running",
+        "verify all service and browser listeners bind only 127.0.0.1 ports 26684 through 26687",
         "use fresh synthetic tenant, users and application fixture with no protected credentials"
       ],
       "acceptance": [
         "clean migration to g5i7k9m1o3q5",
         "real synthetic login reaches authorized accounting routes with tenant, branch and permission isolation",
-        "synthetic application fixture executes only under explicit disposable authority and leaves no external side effects",
+        "GL, AR, AP, banking, reconciliation, inventory, reports, journals and close workflows pass sequential synthetic fixtures",
+        "all remaining AR authenticated workflows and the synthetic application fixture execute only under disposable authority with no external side effects",
         "logout clears access and restart persistence restores only the authorized synthetic state",
         "Node 24 build and one rendered Chrome campaign pass",
         "exact-SHA qualification and cleanup receipts are published"
       ],
       "return_procedure": [
-        "stop the campaign API, UI, Chrome, PostgreSQL and Redis processes only",
-        "remove only accounting_qualification_auth103 and /tmp/ac-auth.gWPaMI artifacts owned by this campaign",
+        "stop and remove only Compose project om2acct_q_0335224b plus the campaign API, UI and Chrome processes",
+        "remove only accounting_qualification_auth103 and /tmp/ac-auth.gWPaMI artifacts owned by this campaign after sealing receipts",
         "do not stop, recreate or mutate payroll services",
         "publish qualification and cleanup receipts and notify OM2 Enterprise of slot return"
       ],
       "stop_conditions": [
         "candidate SHA or migration head differs from the reservation",
-        "non-loopback network binding, Compose, multiple workers or shared persistent services are required",
+        "non-loopback network binding, ports outside 26684 through 26687, multiple browser workers or shared persistent services are required",
         "protected data, actual financial posting, provider access or deployment is required",
         "Laptop Master publishes a conflicting reservation"
       ]
