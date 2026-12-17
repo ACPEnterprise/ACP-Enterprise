@@ -2303,6 +2303,11 @@ def _attachment_label(value: object) -> str | None:
     return None
 
 
+def _valid_attachment_artifact(value: object) -> bool:
+    name = _attachment_label(value)
+    return bool(name and name not in (".", "..") and "/" not in name and chr(92) not in name)
+
+
 def _held_attachment() -> dict[str, Any]:
     # The job may carry a notice, but no identifiers or metadata from a disputed file.
     return {
@@ -2392,10 +2397,21 @@ def _validated_attachment_index(
     held_parents: dict[str, set[str]] = {}
     declarations: dict[str, list[Mapping[str, Any]]] = {}
     custody_rows: dict[str, list[Mapping[str, Any]]] = {}
+    unidentified_parents: list[str] = []
+
+    def hold_unidentified(record: Mapping[str, Any]) -> None:
+        if isinstance(record.get("job_id"), str):
+            unidentified_parents.append(record["job_id"])
+        if review is not None:
+            review[_row_digest(record)] = "ATTACHMENT_ID_MISSING"
+
     for manifest_index, manifest in enumerate(manifests):
         seen_in_manifest: set[str] = set()
         for conflict in manifest.get("conflicts", []):
-            if not isinstance(conflict, Mapping) or not conflict.get("attachment_id"):
+            if not isinstance(conflict, Mapping):
+                continue
+            if not conflict.get("attachment_id"):
+                hold_unidentified(conflict)
                 continue
             identity = str(conflict["attachment_id"])
             disputed.setdefault(identity, "attachment_relationship_held")
@@ -2404,8 +2420,8 @@ def _validated_attachment_index(
             conflicts[identity] = dict(conflict)
         for item in manifest.get("attachments", []):
             if not isinstance(item, Mapping) or not item.get("source_id"):
-                if review is not None and isinstance(item, Mapping):
-                    review[_row_digest(item)] = "ATTACHMENT_ID_MISSING"
+                if isinstance(item, Mapping):
+                    hold_unidentified(item)
                 continue
             source_id = str(item["source_id"])
             row_company_id = item.get("company_id")
@@ -2415,6 +2431,16 @@ def _validated_attachment_index(
                 and str(row_company_id) != expected_company_id
             ):
                 disputed[source_id] = "attachment_company_mismatch"
+            if (
+                item.get("status") == "RECOVERED"
+                and manifest_index in custody_manifest_indexes
+                and (type(item.get("size_bytes")) is not int
+                     or not _valid_attachment_artifact(item.get("artifact")))
+            ):
+                conflicts[source_id] = {
+                    "attachment_id": source_id, "job_id": item.get("job_id"),
+                    "reason": "attachment_custody_metadata_invalid",
+                }
             if (
                 item.get("status") == "RECOVERED"
                 and not _valid_attachment_digest(item.get("content_sha256"))
@@ -2492,10 +2518,7 @@ def _validated_attachment_index(
             or "/" in source_id or chr(92) in source_id
             or any(not isinstance(row["source_id"], str) for row in rows)
         ):
-            conflicts[source_id] = {
-                "attachment_id": source_id, "job_id": job_id,
-                "reason": "attachment_identity_invalid",
-            }
+            disputed.setdefault(source_id, "attachment_identity_invalid")
         if source_id in disputed:
             # Record every affected job, even when the first claim belongs to
             # a different customer. Never use declaration order to pick an owner.
@@ -2547,9 +2570,10 @@ def _validated_attachment_index(
                     "attachment_customer_mismatch", "duplicate_attachment_identity",
                     "attachment_company_mismatch", "conflicting_attachment_declaration",
                     "attachment_digest_invalid", "attachment_custody_unavailable",
+                    "attachment_custody_metadata_invalid",
                 ):
                     code = str(reason).upper()
-            review[hashlib.sha256(source_id.encode()).hexdigest()] = code
+            review[hashlib.sha256(source_id.encode("utf-8", "surrogatepass")).hexdigest()] = code
         if source_id in disputed:
             continue
         row = {
@@ -2558,11 +2582,7 @@ def _validated_attachment_index(
             "file_type": _attachment_label(item.get("file_type")),
             "size_bytes": item.get("size_bytes") if type(item.get("size_bytes")) is int else None,
             "content_sha256": item.get("content_sha256") if _valid_attachment_digest(item.get("content_sha256")) else None,
-            "status": (
-                "UNRESOLVED"
-                if conflict or (item.get("status") == "RECOVERED" and not body_available)
-                else item.get("status")
-            ),
+            "status": "RECOVERED" if body_available else "UNRESOLVED",
             "body_available": body_available,
             "conflict_reason": _attachment_label(conflict.get("reason")) if conflict else None,
             "view_url": (
@@ -2582,10 +2602,14 @@ def _validated_attachment_index(
     if metadata_only:
         # Directory results are candidates only. No body access or download URLs.
         return {key: tuple(value) for key, value in by_job.items()}, {}
+    if requested_id is None:
+        for parent in unidentified_parents:
+            if parent in jobs_by_id and (requested_jobs is None or parent in requested_jobs):
+                by_job.setdefault(parent, []).append(_held_attachment())
     for conflict in conflicts.values():
         source_id = str(conflict["attachment_id"])
         if review is not None:
-            review.setdefault(hashlib.sha256(source_id.encode()).hexdigest(), "ATTACHMENT_HELD")
+            review.setdefault(hashlib.sha256(source_id.encode("utf-8", "surrogatepass")).hexdigest(), "ATTACHMENT_HELD")
         if requested_id is not None and source_id != requested_id:
             continue
         for parent in sorted(held_parents.get(source_id, ())):
@@ -2603,11 +2627,11 @@ def verified_attachment_path(
     artifact = item.get("artifact")
     digest = item.get("content_sha256")
     size = item.get("size_bytes")
-    if not isinstance(artifact, str) or not artifact or "\x00" in artifact:
+    if not isinstance(artifact, str) or not _valid_attachment_artifact(artifact):
         return None
     if not _valid_attachment_digest(digest):
         return None
-    if not isinstance(size, int) or size < 0:
+    if type(size) is not int or size < 0:
         return None
     root = attachment_root.resolve()
     candidate = root / artifact

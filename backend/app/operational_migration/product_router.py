@@ -118,7 +118,7 @@ def _immutable_attachment_response(
     """Snapshot and reverify custody bytes before returning any ASGI response."""
     expected_digest = item.get("content_sha256")
     expected_size = item.get("size_bytes")
-    if not isinstance(expected_digest, str) or not isinstance(expected_size, int):
+    if not isinstance(expected_digest, str) or type(expected_size) is not int:
         return None
     # The response iterator owns and closes this snapshot after ASGI delivery.
     snapshot = tempfile.SpooledTemporaryFile(  # noqa: SIM115

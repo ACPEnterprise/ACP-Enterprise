@@ -2560,8 +2560,9 @@ def test_invalid_media_parent_does_not_hide_verified_siblings(tmp_path: Path) ->
     )
     assert not history.get("attachment_index_unavailable")
     files = {row["source_id"]: row for row in history["jobs"][0]["attachments"]}
-    assert set(files) == {"unsafe/path", "doc #1?%"}
-    assert not files["unsafe/path"]["body_available"]
+    assert set(files) == {None, "doc #1?%"}
+    assert "unsafe/path" not in json.dumps(history)
+    assert not files[None]["body_available"]
     good = files["doc #1?%"]
     assert good["view_url"].endswith("/doc%20%231%3F%25")
     assert good["file_name"] is None and good["file_type"] is None
@@ -3438,7 +3439,7 @@ def test_disputed_file_details_never_cross_customer_history(tmp_path, monkeypatc
     }))
     custody = tmp_path / "custody"
     custody.mkdir()
-    data = b"verified sibling"
+    data = b"x"  # True compares equal to this byte count but cannot prove custody.
     (custody / "good.bin").write_bytes(data)
     row = {
         "job_id": "job-1", "customer_id": "customer-1", "file_name": "private.pdf",
@@ -3446,6 +3447,11 @@ def test_disputed_file_details_never_cross_customer_history(tmp_path, monkeypatc
         "size_bytes": len(data), "content_sha256": hashlib.sha256(data).hexdigest(),
     }
     manifest = _sealed_custody_manifest([
+        {**row, "source_id": None},
+        {**row, "source_id": {"private": "identifier"}},
+        {**row, "source_id": chr(0xD800)},
+        {**row, "source_id": "bad-size", "file_name": "size.pdf", "size_bytes": True},
+        {**row, "source_id": "bad-path", "file_name": "path.pdf", "artifact": chr(0xD800)},
         {**row, "source_id": "private-wrong", "customer_id": "different"},
         {**row, "source_id": "private-company", "company_id": "different",
          "status": "UNAVAILABLE", "unavailable_reason": "private reason"},
@@ -3455,6 +3461,7 @@ def test_disputed_file_details_never_cross_customer_history(tmp_path, monkeypatc
          "file_name": "missing.pdf", "unavailable_reason": "private reason"},
         {**row, "source_id": "good", "file_name": "good.pdf"},
     ], company_id="company", conflicts=[
+        {"job_id": "job-1", "reason": "private reason"},
         {"attachment_id": "private-conflict", "job_id": "job-1", "reason": "private reason"},
     ])
     manifest["branch_id"] = "branch"
@@ -3474,14 +3481,23 @@ def test_disputed_file_details_never_cross_customer_history(tmp_path, monkeypatc
         assert "private" not in json.dumps(files)
         assert [f["source_id"] for f in files if f["body_available"]] == ["good"]
         anonymous = [f for f in files if f["source_id"] is None]
-        assert len(anonymous) == 4
+        json.dumps(files, ensure_ascii=False).encode()
+        assert len(anonymous) == 8
         for f in anonymous:
             assert not any(f[k] for k in ("file_name", "file_type", "size_bytes", "content_sha256", "view_url"))
         assert any(f["file_name"] == "missing.pdf" and not f["body_available"] for f in files)
     results = search_historical_files(root, custody, filename=".pdf", **scope, expected_branch_id="branch")
     assert [f["id"] for f in results["items"]] == ["good"]
     packet = attachment_conflicts(root, "company", custody, hashlib.sha256(path.read_bytes()).hexdigest())
-    assert len(packet["cases"]) == 5 and "private" not in json.dumps(packet)
+    assert len(packet["cases"]) == 11 and "private" not in json.dumps(packet)
+    assert packet["counts"]["ATTACHMENT_ID_MISSING"] == 2
+    assert packet["counts"]["ATTACHMENT_IDENTITY_INVALID"] == 2
+    assert packet["counts"]["ATTACHMENT_CUSTODY_METADATA_INVALID"] == 2
+    pending = project_customer_source_history(root, **owner, **scope, defer_files=True)
+    files = pending["jobs"][0]["attachments"]
+    assert [f["source_id"] for f in files if f.get("verification_key")] == ["good"]
+    for identity in ("bad-size", "bad-path"):
+        assert verified_source_attachment(root, custody, attachment_id=identity, **scope) is None
     assert packet["counts"]["ATTACHMENT_COMPANY_MISMATCH"] == 1
 
 
