@@ -19,10 +19,11 @@ historical 73 unlinked-payment discrepancy, exposes recommended resolutions and
 human-judgment requirements, and cannot mutate payments, A/R, Accounting, or
 QuickBooks.
 
-Lightweight qualification completed: Python compilation, reconciliation-register
-digest-bound smoke test, and `git diff --check` passed. Full pinned backend,
-frontend, PostgreSQL, and authenticated browser qualification remains pending
-because the required dependencies and admitted runtime register are unavailable.
+Qualification completed for the intelligence surfaces: the exact pinned Python
+3.12 dependencies installed successfully, all migrations applied to a fresh
+disposable PostgreSQL instance, and the complete Beacon/Luminary/LIA test trees
+passed (`464 passed`). Frontend qualification also passed. The admitted QBO
+runtime register and authenticated browser acceptance remain pending.
 
 ## Outstanding work
 
@@ -67,9 +68,9 @@ as an exact-ID crosswalk exception (`+211`), 19 HCP refunds without provider
 identity, the QBO `$100,801.91` A/R bridge difference, and the 73 unlinked QBO
 payments totaling `$85,414.91`. It explicitly refuses to compare aggregate HCP
 and QBO rows without a shared cutoff and does not admit Accounting facts.
-Focused Beacon/Luminary/LIA qualification also passes (`94 passed`) in a
-temporary Python 3.12 environment; the repository-pinned backend environment
-remains a separate dependency gate.
+The complete pinned Beacon/Luminary/LIA qualification passes (`464 passed`) in
+an isolated Python 3.12/PostgreSQL run. The disposable database was removed
+after the run; no shared Docker project or application database was used.
 
 Exact runtime dependency:
 
