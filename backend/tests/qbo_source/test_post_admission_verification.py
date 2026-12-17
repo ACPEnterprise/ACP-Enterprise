@@ -256,3 +256,79 @@ def test_secure_cli_writes_owner_only_idempotent_receipt(tmp_path: Path) -> None
     assert first["receipt_sha256"] == second["receipt_sha256"]
     receipt = output_dir / "native-migration-verification-receipt.json"
     assert stat.S_IMODE(receipt.stat().st_mode) == 0o600
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "replacement", "issue"),
+    [
+        ("controls", "quality_state", "UNKNOWN", "report_not_complete_reconciled"),
+        ("controls", "branch_id", "other", "branch_mismatch"),
+        ("controls", "currency", "GBP", "currency_mismatch"),
+        ("controls", "cutoff", "2026-11-18", "cutoff_mismatch"),
+        ("controls", None, None, "required_control_missing"),
+        ("family_dispositions", None, None, "required_family_missing"),
+        (
+            "independent_review",
+            "decision",
+            "PENDING",
+            "independent_review_not_approved",
+        ),
+        (
+            "independent_review",
+            "reviewed_by",
+            " FINANCE-PREPARER-1 ",
+            "independent_reviewer_not_distinct",
+        ),
+        (
+            "independent_review",
+            "reviewed_at",
+            "2026-12-16T16:00:00+02:00",
+            "independent_review_predates_readback",
+        ),
+        (
+            "independent_review",
+            "reviewer_session_receipt_digest",
+            "e" * 64,
+            "independent_review_session_reused",
+        ),
+    ],
+)
+def test_incomplete_proof_cannot_claim_zero(
+    section: str, field: str | None, replacement: str | None, issue: str
+) -> None:
+    value = _input()
+    target = value[section]
+    if field is None:
+        assert isinstance(target, list)
+        target.pop()
+    else:
+        row = target[0] if isinstance(target, list) else target
+        assert isinstance(row, dict)
+        row[field] = replacement
+    _reseal(value)
+    receipt = build_native_migration_verification(value)
+    assert receipt["state"] == "REVIEW_REQUIRED"
+    assert receipt["zero_unexplained_variance"] is False
+    assert any(item.endswith(issue) for item in receipt["issues"])
+    if section == "family_dispositions":
+        assert receipt["disposition_complete"] is False
+
+
+@pytest.mark.parametrize(
+    ("section", "field", "invalid"),
+    [
+        ("scope", "accounting_date_cutoff", "2026-02-29"),
+        ("authentication", "captured_at", "2026-12-16T15:00:00"),
+        ("independent_review", "reviewed_at", "invalid"),
+    ],
+)
+def test_invalid_evidence_dates_are_rejected(
+    section: str, field: str, invalid: str
+) -> None:
+    value = _input()
+    target = value[section]
+    assert isinstance(target, dict)
+    target[field] = invalid
+    _reseal(value)
+    with pytest.raises(NativeMigrationVerificationError, match=f"{field}_invalid"):
+        build_native_migration_verification(value)

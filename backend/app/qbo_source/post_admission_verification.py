@@ -12,6 +12,7 @@ import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
+from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
 
@@ -111,7 +112,24 @@ def _money_text(value: Decimal) -> str:
     return format(value, ".2f")
 
 
+def _instant(value: object, label: str) -> datetime:
+    try:
+        instant = datetime.fromisoformat(_text(value, label))
+    except ValueError as error:
+        raise NativeMigrationVerificationError(f"{label}_invalid") from error
+    if instant.tzinfo is None:
+        raise NativeMigrationVerificationError(f"{label}_invalid")
+    return instant
+
+
 def _scope(value: Mapping[str, object]) -> dict[str, object]:
+    cutoff = _text(value.get("accounting_date_cutoff"), "accounting_date_cutoff")
+    try:
+        parsed = date.fromisoformat(cutoff)
+    except ValueError as error:
+        raise NativeMigrationVerificationError("accounting_date_cutoff_invalid") from error
+    if parsed.isoformat() != cutoff:
+        raise NativeMigrationVerificationError("accounting_date_cutoff_invalid")
     currency = _text(value.get("currency"), "currency")
     if re.fullmatch(r"[A-Z]{3}", currency) is None:
         raise NativeMigrationVerificationError("currency_invalid")
@@ -122,9 +140,7 @@ def _scope(value: Mapping[str, object]) -> dict[str, object]:
         "company_id": _text(value.get("company_id"), "company_id"),
         "branch_id": _text(value.get("branch_id"), "branch_id"),
         "source_run_id": _text(value.get("source_run_id"), "source_run_id"),
-        "accounting_date_cutoff": _text(
-            value.get("accounting_date_cutoff"), "accounting_date_cutoff"
-        ),
+        "accounting_date_cutoff": cutoff,
         "currency": currency,
         "candidate_sha": candidate_sha,
         "package_receipt_sha256": _digest(
@@ -300,7 +316,7 @@ def _review(
     issues: list[str] = []
     if result["decision"] != "APPROVED":
         issues.append("independent_review_not_approved")
-    if reviewer == prepared_by:
+    if reviewer.strip().casefold() == prepared_by.strip().casefold():
         issues.append("independent_reviewer_not_distinct")
     if result["reviewed_evidence_digest"] != subject_digest:
         issues.append("independent_review_subject_mismatch")
@@ -349,6 +365,14 @@ def build_native_migration_verification(
         subject_digest=subject_digest,
         prepared_by=str(authentication["prepared_by"]),
     )
+    if review["reviewer_session_receipt_digest"] == authentication[
+        "authenticated_session_receipt_digest"
+    ]:
+        review_issues.append("independent_review_session_reused")
+    if _instant(review["reviewed_at"], "reviewed_at") < _instant(
+        authentication["captured_at"], "captured_at"
+    ):
+        review_issues.append("independent_review_predates_readback")
     issues = sorted(set(control_issues + family_issues + review_issues))
     state = "NATIVE_MIGRATION_VERIFIED" if not issues else "REVIEW_REQUIRED"
     receipt: dict[str, object] = {
@@ -361,13 +385,8 @@ def build_native_migration_verification(
         "family_dispositions": families,
         "independent_review": review,
         "issues": issues,
-        "zero_unexplained_variance": not any(
-            "variance" in issue for issue in issues
-        ),
-        "disposition_complete": not any(
-            "population_" in issue or "hold" in issue or "family_" in issue
-            for issue in issues
-        ),
+        "zero_unexplained_variance": not issues,
+        "disposition_complete": not family_issues,
         "external_mutation": False,
         "financial_posting_authority": "none",
         "qbo_write_authority": "none",
