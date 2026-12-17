@@ -13,3 +13,8 @@ docker compose \
   --file "$PAYROLL_QUALIFICATION_COMPOSE_FILE" \
   --env-file "$PAYROLL_QUALIFICATION_ENV_FILE" \
   restart backend >/dev/null
+docker compose \
+  --project-name "$PAYROLL_QUALIFICATION_COMPOSE_PROJECT" \
+  --file "$PAYROLL_QUALIFICATION_COMPOSE_FILE" \
+  --env-file "$PAYROLL_QUALIFICATION_ENV_FILE" \
+  up --detach --wait backend >/dev/null
