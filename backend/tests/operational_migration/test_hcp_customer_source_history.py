@@ -2321,7 +2321,7 @@ def test_directory_matches_contact_channels_and_past_job_location(tmp_path: Path
         "example plumbing", "82716", "rick sample", "7275550100", "727 555 0123",
         "+1 (727) 555-0144", "123 Main St, Suite 100", "33123", "RICHARD@EXAMPLE.TEST",
     ):
-        result = search_customer_source_history(root, query=query)
+        result = search_customer_source_history(root, query=query, include_job_addresses=True)
         assert [row["source_customer_id"] for row in result["items"]] == ["customer-1"]
         assert result["items"][0]["primary_location"] == "33123"
     assert search_customer_source_history(root, query="0100727")["items"] == []
@@ -2469,7 +2469,7 @@ def test_directory_disambiguates_matching_locations_with_permission(tmp_path: Pa
     assert search_customer_source_history(root, query="Cafe Lane")["items"][0]["matching_locations"] == [
         {"kind": "customer", "label": "Café Lane, 31002"}
     ]
-    assert "matching_locations" not in search_customer_source_history(root, query="123 Main")["items"][0]
+    assert search_customer_source_history(root, query="123 Main")["items"] == []
     item = search_customer_source_history(root, query="123 Main", include_job_addresses=True)["items"][0]
     assert item["primary_location"] == "Other"
     assert item["matching_locations"] == [
@@ -3142,3 +3142,33 @@ def test_provider_name_does_not_replace_customer_identity_and_job_labels_are_sco
         assert "secret" not in json.dumps(history)
         if allowed:
             assert job["assigned_employee_names"] == ["José Rivera", "Jo Tran"]
+
+
+def test_directory_personal_name_order_and_partial_sites_stay_scoped(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    path = root / "raw/customers/page-0001.json"
+    data = json.loads(path.read_bytes())
+    data["customers"][0].update(
+        first_name="José", last_name="De León", company="Garden Co",
+        addresses=[
+            {"street": "44 Pine Lane", "city": "Tampa"},
+            {"street": "89 Bay Drive", "street_line_2": "Unit 4", "city": "Bay City"},
+            {"street": "145 Elm Court", "street_line_2": "Unit 2", "city": "Largo", "zip": "33770"},
+        ],
+    )
+    path.write_text(json.dumps(data))
+    for query in ("de leon, jose", "jose de leon", "44 Pine Tampa"):
+        (row,) = search_customer_source_history(root, query=query)["items"]
+        assert row["source_customer_id"] == "customer-1"
+    (bay,) = search_customer_source_history(root, query="89 Bay Drive Bay City")["items"]
+    assert bay["matching_locations"][0]["label"] == "89 Bay Drive, Unit 4, Bay City"
+    for query in ("145 Elm Largo", "Elm 33770", "Largo, Elm Court"):
+        (row,) = search_customer_source_history(root, query=query)["items"]
+        assert row["matching_locations"] == [
+            {"kind": "customer", "label": "145 Elm Court, Unit 2, Largo, 33770"}
+        ]
+    for query in ("44 Pine Largo", "45 Elm Largo", "123 Main Clearwater", "Pine 33770", "Elm % Largo"):
+        hidden = search_customer_source_history(root, query=query)
+        assert hidden["items"] == [] and not hidden["match_count"]
+    (job,) = search_customer_source_history(root, query="123 Main Clearwater", include_job_addresses=True)["items"]
+    assert job["matching_locations"][0]["kind"] == "job"

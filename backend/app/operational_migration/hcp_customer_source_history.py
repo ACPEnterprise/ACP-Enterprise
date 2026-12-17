@@ -13,6 +13,11 @@ from typing import Any, Final
 from urllib.parse import quote
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from app.customers.normalization import (
+    address_search_terms,
+    normalize_search_text,
+)
+
 CONTRACT: Final = "hcp-customer-source-history/v3"
 EARLIER_CUSTOMER_SNAPSHOT_CONTRACT: Final = "hcp-earlier-customer-snapshot-index/v1"
 EARLIER_APPOINTMENT_INDEX_CONTRACT: Final = (
@@ -2832,13 +2837,18 @@ def _directory_text(value: str) -> str:
     return " ".join(plain.replace(",", " ").split())
 
 
-def _directory_address(address: Mapping[str, Any]) -> str:
+def _directory_names(contact: Mapping[str, str]) -> tuple[str, str]:
+    first, last = contact.get("first_name", ""), contact.get("last_name", "")
+    return f"{first} {last}", f"{last} {first}"
+
+
+def _directory_address(address: Mapping[str, Any], *, include_unit: bool = True) -> str:
     def part(key: str) -> str:
         value = address.get(key)
         return str(value).strip() if type(value) in (str, int) else ""
 
     return ", ".join(filter(None, (
-        part("street") or part("address"), part("street_line_2"),
+        part("street") or part("address"), part("street_line_2") if include_unit else "",
         part("city"), part("state"), part("zip") or part("postal_code"),
     )))
 
@@ -3605,6 +3615,16 @@ def search_customer_source_history(
     if offset < 0:
         raise HcpCustomerSourceHistoryError("search_offset_invalid")
 
+    terms = set(address_search_terms(query))
+
+    def matches_site(label: str, address: Mapping[str, Any]) -> bool:
+        if normalized in label or (terms and terms.issubset(normalize_search_text(label).split())):
+            return True
+        # Street and city can repeat words. Keep both occurrences when skipping a unit.
+        return bool(address.get("street_line_2")) and normalized in _directory_text(
+            _directory_address(address, include_unit=False)
+        )
+
     manifest_pin, indexes = _directory_indexes(root, expected_company_id)
     matches: list[dict[str, object]] = []
     for customer_rows in indexes["customers"].values():
@@ -3633,34 +3653,36 @@ def search_customer_source_history(
         matched_tags = []
         if normalized:
             matched_tags = [tag for tag in _source_tags(customer) if normalized in _directory_text(tag)]
-            full_name = " ".join(contact.get(key, "") for key in ("first_name", "last_name"))
-            labels = [str(customer["id"]), full_name, *contact.values()]
+            labels = [str(customer["id"]), *_directory_names(contact), *contact.values()]
             prior_contact = {}
             if isinstance(earlier_snapshot, Mapping):
                 prior_contact = earlier_snapshot["_contact"]
                 labels.append(str(earlier_snapshot.get("display_name") or ""))
                 labels.extend(prior_contact.values())
-                labels.append(" ".join(prior_contact.get(key, "") for key in ("first_name", "last_name")))
+                labels.extend(_directory_names(prior_contact))
             name_match = any(normalized in _directory_text(label) for label in labels)
             phone_match = len(phone_query) >= 3 and any(
                 phone_query in _phone_digits(record.get(key, ""))
                 for record in (contact, prior_contact) for key in _PHONE_FIELDS
             )
-            seen = {_directory_text(primary)}
-            address_match = normalized in _directory_text(primary)
-            job_addresses = (job.get("address") for job in indexes["jobs"].get(str(customer["id"]), ()))
+            primary_key = _directory_text(primary)
+            seen = {primary_key}
+            address_match = bool(addresses) and matches_site(primary_key, addresses[0])
+            # A job-only address must not affect directory membership or counts
+            # for users who cannot read the underlying job.
+            jobs = indexes["jobs"].get(str(customer["id"]), ()) if include_job_addresses else ()
+            job_addresses = (job.get("address") for job in jobs)
             for kind, candidates in (("customer", addresses[1:]), ("earlier_snapshot", earlier_addresses), ("job", job_addresses)):
                 for address in candidates:
                     if not isinstance(address, Mapping):
                         continue
                     label = _directory_address(address)
                     key = _directory_text(label)
-                    if normalized not in key or key in seen:
+                    if key in seen or not matches_site(key, address):
                         continue
                     address_match = True
                     seen.add(key)
-                    if kind != "job" or include_job_addresses:
-                        locations.append({"kind": kind, "label": label})
+                    locations.append({"kind": kind, "label": label})
             if not (name_match or phone_match or address_match or matched_tags):
                 continue
         matches.append(

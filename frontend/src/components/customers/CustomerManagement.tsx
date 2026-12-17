@@ -137,7 +137,7 @@ function CustomerDirectory({ scope }: { scope: string }) {
           <Button type="submit" variant="primary">Search</Button>
         </form>
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          <span className="text-xs text-content-muted">Search by name, phone, email, contact role, address, location nickname, imported customer tag, or customer number.</span>
+          <span className="text-xs text-content-muted">Search by name in either order, phone, email, contact role, street and city, location nickname, imported customer tag, or customer number.</span>
           <details className="relative">
             <summary className="cursor-pointer text-xs font-semibold text-action-primary">More filters</summary>
             <div className="absolute left-0 z-10 mt-2 grid min-w-64 gap-2 rounded-lg border border-stroke bg-surface p-3 shadow-lg">

@@ -241,6 +241,16 @@ async def test_native_history_binding_outcomes(tmp_path: Path, monkeypatch: pyte
             )
             assert search.status_code == 200
             directory = json.loads(search.body)
+            if not can_read_jobs:
+                assert directory["items"] == [] and directory["match_count"] == 0
+                assert not directory["limited"]
+                public = await product_router.hcp_historical_customer_search(
+                    context, Session(), query="New address",
+                )
+                (visible,) = json.loads(public.body)["items"]
+                assert visible["native_customer_id"] == str(active)
+                assert "123 Main" not in public.body.decode()
+                continue
             item, = directory["items"]
             assert item["native_customer_id"] == str(active)
             assert item["source_customer_id"] == "customer-1"

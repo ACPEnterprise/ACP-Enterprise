@@ -24,6 +24,14 @@ from sqlalchemy.orm import Session
         ("dispatch1@EXAMPLE.ORG", [1]),
         ("María Chen", [1]),
         ("Maria Chen", [1]),
+        ("Chen, Maria", [1]),
+        ("Chen María", [1]),
+        ("555 Lake Largo", [2]),
+        ("89 Bay Drive, Bay City", [2]),
+        ("555 Lake Bay City", []),
+        ("Largo Lake", [2]),
+        ("55 Lake Largo", []),
+        ("Lake % Largo", []),
         ("555 Lake Rd, Largo", [2]),
         ("555 Missing Street", []),
         ("pump HOUSE", [2]),
@@ -47,6 +55,7 @@ def test_matches(query, ids):
           (2,1,'A_1',NULL,NULL,NULL,NULL,NULL,NULL),
           (3,2,'A_1','María','Chen','maria chen','dispatch1@example.org','+17275550123','8135550456');
         INSERT INTO service_locations VALUES (2,'555 Lake Rd',NULL,'Largo',NULL,'555 lake rd largo','Pump House');
+        INSERT INTO service_locations VALUES (2,'89 Bay Drive','Unit 4','Bay City',NULL,'89 bay drive unit 4 bay city','Office');
         INSERT INTO customer_contacts (customer_id,normalized_office_phone,email) VALUES (2,'+17275559876','secondary@example.org');
         """)
         statement = select(Customer.__table__.c.id).where(
@@ -150,11 +159,16 @@ async def test_directory_returns_only_matching_sites_without_changing_primary():
         ]
         assert await lookup("Unit 2") == [("Old pump house", False)]
         assert await lookup("0 Lake Rd, Unit 0") == [("Home", True)]
+        assert await lookup("1 Lake Rd, Largo") == [("Pump house", True)]
+        assert await lookup("1 Lake Largo") == [("Pump house", True)]
+        assert await lookup("2 Lake 33770") == [("Old pump house", False)]
         assert await lookup("West") == []
         assert await lookup(str(customer.id)) == []
         assert await lookup(None) == []
         for term, names in (
             ("Smith", ["Jess", "Lee"]),
+            ("Smith, Jess", ["Jess"]),
+            ("Smith Lee", ["Lee"]),
             ("(727) 555-0125", ["Jess"]),
             ("tenant", ["Jess"]),
             ("site lead", ["Jess"]),

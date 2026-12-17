@@ -38,6 +38,32 @@ def normalize_search_text(value: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", ascii_value.lower()).split())
 
 
+def given_name_first(query: str) -> str | None:
+    """Also recognize family, given or a reversed two-word personal name."""
+    if "," in query:
+        parts = query.split(",")
+    else:
+        parts = query.split()
+    if len(parts) != 2:
+        return None
+    family, given = (" ".join(part.split()) for part in parts)
+    if not all(any(char.isalpha() for char in part) for part in (family, given)):
+        return None
+    if not all(char.isalpha() or char in " -’'." for char in family + given):
+        return None
+    return f"{given} {family}"
+
+
+def address_search_terms(query: str) -> tuple[str, ...]:
+    """Allow omitted address components while keeping all terms on one site."""
+    if any(char in query for char in "%_@") or not any(char.isalpha() for char in query):
+        return ()
+    terms = normalize_search_text(query).split()
+    if not 2 <= len(terms) <= 10 or len(set(terms)) != len(terms):
+        return ()
+    return tuple(terms)
+
+
 def build_normalized_name(
     first_name: str | None,
     last_name: str | None,

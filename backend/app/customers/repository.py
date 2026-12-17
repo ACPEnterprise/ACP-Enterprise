@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import asc, desc, exists, func, or_, select
+from sqlalchemy import and_, asc, desc, exists, func, literal, or_, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import joinedload, selectinload
@@ -12,7 +12,11 @@ from app.customers.models import (
     CustomerNumberSequence,
     ServiceLocation,
 )
-from app.customers.normalization import normalize_search_text
+from app.customers.normalization import (
+    address_search_terms,
+    given_name_first,
+    normalize_search_text,
+)
 from app.customers.schemas import (
     CustomerRecordState,
     CustomerSearchQuery,
@@ -38,6 +42,14 @@ def _location_match(query: str):
         locations.append(
             ServiceLocation.normalized_address.contains(normalized, autoescape=True)
         )
+    if " " in raw:
+        locations.append(
+            func.concat_ws(" ", ServiceLocation.address, ServiceLocation.city)
+            .icontains(" ".join(raw.replace(",", " ").split()) or raw, autoescape=True)
+        )
+    if terms := address_search_terms(raw):
+        padded = literal(" ") + ServiceLocation.normalized_address + literal(" ")
+        locations.append(and_(*(padded.contains(f" {term} ") for term in terms)))
     return or_(*locations)
 
 
@@ -62,6 +74,11 @@ def _contact_match(query: str):
             CustomerContact.relationship_or_role,
         )
     ]
+    if personal := given_name_first(raw):
+        matches.append(
+            func.concat_ws(" ", CustomerContact.first_name, CustomerContact.last_name)
+            .icontains(personal, autoescape=True)
+        )
     if digits := _phone_digits(raw):
         matches.extend(
             (
@@ -104,6 +121,13 @@ def _directory_match(query: str):
     normalized = normalize_search_text(raw)
     if normalized and not any(char in raw for char in "%_@"):
         customer.append(Customer.normalized_name.contains(normalized, autoescape=True))
+    if personal := given_name_first(raw):
+        customer.append(
+            func.concat_ws(" ", Customer.first_name, Customer.last_name)
+            .icontains(personal, autoescape=True)
+        )
+        if folded := normalize_search_text(personal):
+            customer.append(Customer.normalized_name.contains(folded, autoescape=True))
     if digits := _phone_digits(raw):
         customer.extend(
             (
