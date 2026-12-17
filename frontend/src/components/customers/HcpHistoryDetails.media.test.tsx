@@ -227,6 +227,28 @@ describe("RecoveredAttachment source evidence integrity", () => {
     expect(URL.createObjectURL).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [null, "application/octet-stream", "attachment-1.pdf"],
+    ["Site plan", "application/pdf", "Site plan.pdf"],
+    ["Site plan", "image/png", "Site plan"],
+    ["Saved.original", "application/pdf", "Saved.original"],
+  ])("uses verified PDF bytes to suggest a local name for %s with type %s", async (file_name, file_type, expected) => {
+    const body = bytes(...new TextEncoder().encode("%PDF-1.7\n%%EOF\n"));
+    const evidence = await attachment(body, { file_name, file_type });
+    get.mockResolvedValueOnce({ data: body } as never);
+    vi.mocked(URL.createObjectURL).mockReturnValue("blob:checked");
+    const clicked = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    try {
+      render(<RecoveredAttachment attachment={evidence} scopeIdentity="manifest:customer:job" />);
+      fireEvent.click(await screen.findByRole("button", { name: "Download " + expected }));
+      expect(clicked.mock.contexts[0]).toMatchObject({ href: "blob:checked", download: expected });
+      expect(evidence.file_name).toBe(file_name);
+      if (file_type === "application/octet-stream") expect(screen.queryByRole("link")).toBeNull();
+    } finally {
+      clicked.mockRestore();
+    }
+  });
+
   it("downloads only the verified body with its own filename and no active preview", async () => {
     const body = bytes(6, 7, 8);
     const evidence = await attachment(body, { file_name: "old/report.html", file_type: "text/html" });

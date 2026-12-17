@@ -1,7 +1,7 @@
 import { HistoricalSiteFilter, HeldLocationNotice } from "./HistoricalSiteFilter";
 import { historicalLabels, historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
 import { serviceTime } from "./serviceTime";
-import { hasRecoveredMedia, pendingMediaUrl } from "./recoveredMedia";
+import { hasRecoveredMedia, historicalFileText, pendingMediaUrl, verifiedDownloadName } from "./recoveredMedia";
 import { useEffect, useRef, useState } from "react";
 import { apiClient } from "../../api/client";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
@@ -330,7 +330,7 @@ export function RecoveredAttachment({
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
-  const [loaded, setLoaded] = useState<{ version: string; objectUrl: string } | null>(null);
+  const [loaded, setLoaded] = useState<{ version: string; objectUrl: string; downloadName: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [failedPreview, setFailedPreview] = useState<string>();
   const [failedVersion, setFailedVersion] = useState<string | null>(null);
@@ -389,7 +389,8 @@ export function RecoveredAttachment({
         if (body.size !== expectedSize || !globalThis.crypto?.subtle) {
           throw new Error("Recovered media body does not match source evidence");
         }
-        const digestBuffer = await globalThis.crypto.subtle.digest("SHA-256", await body.arrayBuffer());
+        const buffer = await body.arrayBuffer();
+        const digestBuffer = await globalThis.crypto.subtle.digest("SHA-256", buffer);
         const actualDigest = Array.from(new Uint8Array(digestBuffer))
           .map((value) => value.toString(16).padStart(2, "0"))
           .join("");
@@ -406,7 +407,7 @@ export function RecoveredAttachment({
           createdObjectUrl = null;
           return;
         }
-        setLoaded({ version, objectUrl: createdObjectUrl });
+        setLoaded({ version, objectUrl: createdObjectUrl, downloadName: verifiedDownloadName(fileName, mediaType, buffer) });
       })
       .catch(() => {
         if (!disposed) setFailedVersion(version);
@@ -421,17 +422,19 @@ export function RecoveredAttachment({
     expectedDigest,
     expectedSize,
     mediaType,
+    fileName,
     preview,
     validEvidence,
     version,
     visible,
   ]);
 
+  const downloadName = loaded?.version === version ? loaded.downloadName : fileName;
   const download = () => {
     if (!objectUrl) return;
     const link = document.createElement("a");
     link.href = objectUrl;
-    link.download = fileName;
+    link.download = downloadName;
     link.click();
   };
   return (
@@ -445,7 +448,7 @@ export function RecoveredAttachment({
             {image ? <img onError={() => setFailedPreview(objectUrl)} className="aspect-[4/3] w-full rounded-md object-cover" src={objectUrl} alt={fileName} /> : <span className="block p-2">Open {fileName}</span>}
           </a>}
           <button type="button" onClick={download} className="mt-1 min-h-11 w-full truncate text-left text-sm text-action-primary underline">
-            Download {fileName}
+            Download {downloadName}
           </button>
         </>
       ) : error ? (
@@ -468,10 +471,6 @@ export function RecoveredAttachment({
 
 type JobFile = HcpCustomerSourceHistory["jobs"][number]["attachments"][number];
 const filesPerPage = 8;
-
-function fileText(file: JobFile) {
-  return [file?.file_name, file?.source_id, file?.file_type].join(" ").toLowerCase();
-}
 
 function HistoricalFile({ file, scope }: { file: JobFile; scope: string }) {
   if (file?.conflict_reason === "attachment_relationship_held") {
@@ -497,13 +496,13 @@ function CustomerJobFiles({ jobs, history, showJob }: {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("all");
   const [page, setPage] = useState(0);
-  const words = query.trim().toLowerCase().split(/[,\s]+/).filter(Boolean);
+  const words = historicalSearchText(query).split(/\s+/).filter(Boolean);
   const matches = jobs.flatMap(job => {
     if (!job.attachments?.length) return [];
     const location = sourceLocationLabel(history, job.source_location_id, job.source_location);
     const date = jobDate(job);
     return job.attachments.flatMap((file, index) => {
-      const text = [job.source_id, job.number, job.source_location_id, location, date, fileText(file)].join(" ").toLowerCase();
+      const text = historicalSearchText([job.source_id, job.number, job.source_location_id, location, date, historicalFileText(file)].join(" "));
       if (!words.every(word => text.includes(word))) return [];
       const media = typeof file?.file_type === "string" ? file.file_type.split(";")[0].trim().toLowerCase() : "";
       const photo = media.startsWith("image/") || ((!media || media === "application/octet-stream")
@@ -575,9 +574,9 @@ export function ImportedJobFiles({ files, scope, jobLabel, terms }: {
   // A new job search should reveal its matches even after a narrower file search.
   if (position.filter !== filter) setPosition({ filter, query: "", page: 0 });
   const { query } = position;
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = historicalSearchText(query).split(/\s+/).filter(Boolean);
   const matches = files.map((file, index) => {
-    const text = fileText(file);
+    const text = historicalFileText(file);
     return { file, index, text, score: terms.filter(term => text.includes(term)).length };
   }).filter(item => words.every(word => item.text.includes(word)))
     .sort((left, right) => right.score - left.score);
@@ -725,7 +724,7 @@ export function HcpHistoryDetails({
         .flatMap(visit => [visit.source_id, visit.service_start ?? visit.scheduled_start, visit.service_end ?? visit.scheduled_end]),
       sourceLocationLabel(history, job.source_location_id, job.source_location),
       ...(job.notes ?? []).map(note => note.content),
-      ...(job.attachments ?? []).map(fileText),
+      ...(job.attachments ?? []).map(historicalFileText),
       ...(invoicesByJob.get(job.source_id) ?? []).map(invoice => invoice.number),
       ...(estimateLinks.byJob.get(job.source_id) ?? []).map(estimate => estimate.number),
     ].join(" "));

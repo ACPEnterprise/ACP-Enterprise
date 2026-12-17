@@ -1,3 +1,5 @@
+import { historicalSearchText } from "./historicalSearchText";
+import { proposeUploadName } from "./customerUploadName";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
 
 const ATTACHMENT_ROUTE = "/api/v1/migration/source-history/attachments/";
@@ -59,4 +61,23 @@ export function pendingMediaUrl(attachment: Attachment) {
   } catch {
     return null;
   }
+}
+
+export function historicalFileText(file: Attachment) {
+  if (!file?.source_id) return "";
+  return historicalSearchText([file.file_name, file.source_id, file.file_type].join(" "));
+}
+
+// Suggest a local name only after checking the exact bytes. Never change the
+// source declaration, preview permissions or the file identity.
+export function verifiedDownloadName(name: string, media: string, bytes: ArrayBuffer) {
+  if (/\.[^.]+$/u.test(name)) return name;
+  const suggestion = proposeUploadName(name, bytes);
+  if (!suggestion) return name;
+  const type = media.split(";")[0].trim();
+  const extension = suggestion.extension;
+  const detected = extension === ".jpg" ? "image/jpeg"
+    : extension === ".pdf" ? "application/pdf" : "image/" + extension.slice(1);
+  return !type || type === "application/octet-stream" || type === detected
+    ? suggestion.stem + extension : name;
 }

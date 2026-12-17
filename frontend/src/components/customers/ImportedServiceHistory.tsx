@@ -1,3 +1,4 @@
+import { historicalFileText } from "./recoveredMedia";
 import { HistoricalSiteFilter, HeldLocationNotice } from "./HistoricalSiteFilter";
 import { historicalLabels, historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
 import { useQuery } from "@tanstack/react-query";
@@ -144,7 +145,7 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
       ...historicalLabels(job.tags), ...(scheduling ? historicalLabels(job.assigned_employee_names) : []),
       job.source_id, job.number, job.description, job.status, job.created_at, job.address?.source_id, address(job.address), ...job.notes,
       job.service_times?.on_my_way_at, job.service_times?.started_at, job.service_times?.completed_at,
-      ...job.attachments.map(file => file.file_name || file.source_id),
+      ...job.attachments.map(historicalFileText),
       ...(scheduling ? [job.service_times?.scheduled_start ?? job.scheduled_start, job.service_times?.scheduled_end ?? job.scheduled_end,
         ...(job.appointments ?? []).flatMap(visit => [visit.source_id, visit.service_start ?? visit.start, visit.service_end ?? visit.end])] : []),
     ].join(" "));

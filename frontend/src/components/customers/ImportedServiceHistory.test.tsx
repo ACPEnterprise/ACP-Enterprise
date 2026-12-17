@@ -160,3 +160,24 @@ it("filters imported service records by the exact location across pages, text se
   fireEvent.click(screen.getByText("Clear imported job filters"));
   expect(screen.getByText("1–10 of 13 imported jobs")).toBeVisible();
 });
+
+it("finds a named file by ID, type and accent-folded name beyond both first pages", async () => {
+  const attachments = Array.from({ length: 10 }, (_, i) => ({
+    source_id: "record-" + i, file_name: i === 9 ? "Café, plan.pdf" : "other.jpg",
+    file_type: i === 9 ? "application/pdf" : "image/jpeg", status: "UNRESOLVED",
+    body_available: false, view_url: null,
+  }));
+  get.mockResolvedValueOnce({ data: { ...response, native_customer_id: "native",
+    jobs: response.jobs.map((job, i) => i ? job : { ...job, attachments }) } });
+  render(<QueryClientProvider client={new QueryClient()}><ImportedServiceHistory customerId="native" /></QueryClientProvider>);
+  fireEvent.click(screen.getByText("View imported service history"));
+  expect(await screen.findByText("Visit 10")).toBeVisible();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "Maple record-9 application/pdf cafe" } });
+  expect(screen.getByText("Visit 0")).toBeVisible();
+  fireEvent.click(screen.getByText("Job photos and documents (10)"));
+  expect(screen.getByText(/Café, plan.pdf/)).toBeVisible();
+  fireEvent.change(screen.getByRole("searchbox", { name: "Filter files for job J0" }), { target: { value: "CAFE, plan" } });
+  expect(screen.getByText("1–1 of 1 files")).toBeVisible();
+  expect(screen.getByText(/Café, plan.pdf/)).toBeVisible();
+  expect(get).toHaveBeenCalledTimes(1);
+});
