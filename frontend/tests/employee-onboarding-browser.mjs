@@ -326,7 +326,7 @@ try {
   }
   const setupAuthorities = [
     ["w4_filing_status", "tax", "single_or_married_filing_separately", true], ["w4_step_2", "tax", false, true], ["w4_step_3", "tax", "0", true], ["w4_step_4a", "tax", "0", true], ["w4_step_4b", "tax", "0", true], ["w4_step_4c", "tax", "0", true],
-    ["work_jurisdiction", "tax", "US-FL", false], ["residence_jurisdiction", "tax", "US-FL", false], ["state_local_withholding_configuration", "tax", null, false, true], ["unemployment_workforce_jurisdiction", "tax", "US-FL", false],
+    ["work_jurisdiction", "tax", "US-FL", false], ["residence_jurisdiction", "tax", "US-FL", false], ["unemployment_workforce_jurisdiction", "tax", "US-FL", false],
     ["deduction_configuration", "deduction", null, false, true], ["deduction_tax_treatment", "deduction", null, false, true], ["deduction_effective_date", "deduction", null, false, true], ["deduction_limits", "deduction", null, false, true],
     ["social_security_wages_ytd", "tax", "0", true], ["social_security_tax_ytd", "tax", "0", true], ["social_security_applicability", "tax", "applicable", false], ["medicare_wages_ytd", "tax", "0", true], ["medicare_tax_ytd", "tax", "0", true], ["medicare_applicability", "tax", "applicable", false], ["additional_medicare_prerequisites", "tax", null, false, true], ["federal_withholding_ytd", "tax", "0", true], ["prior_payroll_coverage", "tax", "none", false],
   ];
