@@ -670,6 +670,32 @@
         },
         "limits": "synthetic fixture only; grants no v3 or later pin, protected-source completeness, All County acceptance, posting authority or close authority"
       },
+      "close_report_pin_release": {
+        "state": "APPROVED_FOR_THIS_LOCAL_SYNTHETIC_CLOSE_CAMPAIGN_ONLY",
+        "scope_path": "/Users/michaelfouse/Development/om2-accounting-qualification-20261217/.acct/evidence/close-scope.json",
+        "scope_sha256": "b13b724fcbb829331c4012c38283b0b8109e838b626671ca6b772ee33ef84b83",
+        "control_directory": "/Users/michaelfouse/Development/om2-accounting-qualification-20261217/.acct/controls/close-reports-v1",
+        "configuration_method": "QBO_CLOSE_REPORT_PINS",
+        "company_id": "7033c8a3-e60c-4664-8e9f-3e6d0b6b6c8a",
+        "branch_id": "c9ec3f8c-189c-4b10-92e2-8b6897cadcf6",
+        "period_id": "ed108466-f0da-49f4-92f6-faa658df1fbf",
+        "period": "2026-08-01 through 2026-08-31 America/New_York",
+        "families": ["trial_balance", "general_ledger", "profit_and_loss", "balance_sheet", "ar_aging", "ap_aging", "cash_flow", "job_costing"],
+        "verification": "eight pinned report files and eight referenced raw manifests exist; every filename, pin and manifest digest matches SHA-256; company, period, currency and availability scope checks pass",
+        "limits": "synthetic close fixture only; permits authenticated close, reopen and reclose qualification by dedicated synthetic users; grants no protected-source completeness, All County close, external posting or deployment authority"
+      },
+      "frontend_successor_procedure": {
+        "state": "PERMITTED_WITHIN_EXISTING_EXCLUSIVE_RESERVATION_AFTER_SERIAL_HANDOFF",
+        "requirements": [
+          "stop the original API, UI and browser worker before starting the successor",
+          "record original and successor SHAs and prove the successor contains only authorized corrections",
+          "reuse the same synthetic database and immutable V1/V2 ledger and close-report controls without mutation",
+          "use the same loopback ports, one browser worker and existing tenant and scope boundaries",
+          "rerun affected workflows plus regression, logout and restart-persistence checks",
+          "seal separate exact-SHA receipts and perform one final cleanup for the reservation"
+        ],
+        "prohibitions": "no concurrent original/successor runtime, additional database, protected data, external action, actual financial execution or expanded authority"
+      },
       "runtime_contract": {
         "postgres_database": "accounting_qualification_auth103",
         "postgres_version": "16",
