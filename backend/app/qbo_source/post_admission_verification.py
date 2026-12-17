@@ -17,6 +17,13 @@ from collections.abc import Mapping, Sequence
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 
+from .family_universe import (
+    APPROVED_NON_ACCOUNTING_FAMILIES,
+    AUTHORITY_EVIDENCE_FAMILIES,
+    NON_ACCOUNTING_POLICY_REASON_CODES,
+    canonical_family,
+)
+
 
 class NativeMigrationVerificationError(ValueError):
     pass
@@ -38,6 +45,7 @@ REQUIRED_CONTROL_IDS = (
 # be described as complete.
 REQUIRED_FAMILY_IDS = (
     "account",
+    "company_info",
     "customer",
     "vendor",
     "invoice",
@@ -51,7 +59,6 @@ REQUIRED_FAMILY_IDS = (
     "purchase",
     "journal_entry",
     "bill_payment",
-    "check",
     "sales_receipt",
     "credit_card_payment",
     "tax_payment",
@@ -64,6 +71,8 @@ REQUIRED_FAMILY_IDS = (
     "employee",
     "purchase_order",
     "time_activity",
+    "estimate",
+    "attachable",
 )
 
 _HEX64 = re.compile(r"[0-9a-f]{64}")
@@ -434,7 +443,10 @@ def _normalize_families(
     required_families: Sequence[object],
     authority_receipts: Mapping[str, Mapping[str, object]],
 ) -> tuple[list[dict[str, object]], list[str]]:
-    declared_required = [_text(value, "required_family") for value in required_families]
+    declared_required = [
+        canonical_family(_text(value, "required_family"))
+        for value in required_families
+    ]
     if len(declared_required) != len(set(declared_required)):
         raise NativeMigrationVerificationError("duplicate_required_family")
     issues: list[str] = []
@@ -443,7 +455,7 @@ def _normalize_families(
     families: dict[str, dict[str, object]] = {}
     for raw in values:
         value = _mapping(raw, "family_disposition")
-        identity = _text(value.get("family_id"), "family_id")
+        identity = canonical_family(_text(value.get("family_id"), "family_id"))
         if identity in families:
             raise NativeMigrationVerificationError(f"duplicate_family:{identity}")
         source = _count(value.get("source_count"), "source_count")
@@ -516,6 +528,9 @@ def _normalize_families(
                 issues.append(f"{identity}:non_admissible_policy_population_mismatch")
             if not policy_subject.get("reason_code"):
                 issues.append(f"{identity}:non_admissible_policy_reason_missing")
+            expected_reason = NON_ACCOUNTING_POLICY_REASON_CODES.get(identity)
+            if expected_reason and policy_subject.get("reason_code") != expected_reason:
+                issues.append(f"{identity}:non_admissible_policy_reason_invalid")
         elif value.get("non_admissible_policy") is not None:
             issues.append(f"{identity}:unexpected_non_admissible_policy")
         family = {
@@ -563,6 +578,20 @@ def _normalize_families(
             and approved_non_admissible != source
         ):
             issues.append(f"{identity}:native_population_not_applied_or_bound")
+        if identity in AUTHORITY_EVIDENCE_FAMILIES and (
+            native_applied != 0
+            or verified_bound != source
+            or approved_non_admissible != 0
+            or held != 0
+        ):
+            issues.append(f"{identity}:authority_evidence_not_verified_bound")
+        if identity in APPROVED_NON_ACCOUNTING_FAMILIES and (
+            native_applied != 0
+            or verified_bound != 0
+            or approved_non_admissible != source
+            or held != 0
+        ):
+            issues.append(f"{identity}:non_accounting_disposition_invalid")
     if not any(item["source_count"] for item in families.values()):
         issues.append("source_population_empty")
     for identity in REQUIRED_FAMILY_IDS:

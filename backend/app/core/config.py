@@ -481,6 +481,13 @@ class Settings(BaseSettings):
                 "QBO historical Purchase/Journal receipt requires the admission root"
             )
         if (
+            self.qbo_historical_billpayment_check_register_sha256
+            and not self.qbo_accounting_admission_root
+        ):
+            raise ValueError(
+                "QBO historical BillPayment/Check register requires the admission root"
+            )
+        if (
             self.qbo_historical_sales_receipt_receipt_sha256
             and not self.qbo_accounting_admission_root
         ):

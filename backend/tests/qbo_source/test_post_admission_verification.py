@@ -7,6 +7,10 @@ import stat
 from pathlib import Path
 
 import pytest
+from app.qbo_source.family_universe import (
+    APPROVED_NON_ACCOUNTING_FAMILIES,
+    NON_ACCOUNTING_POLICY_REASON_CODES,
+)
 from app.qbo_source.post_admission_verification import (
     REQUIRED_CONTROL_IDS,
     REQUIRED_FAMILY_IDS,
@@ -110,6 +114,31 @@ def _input() -> dict[str, object]:
         for identity in REQUIRED_FAMILY_IDS
     ]
     for family in families:
+        if family["family_id"] == "company_info":
+            family["native_applied_count"] = 0
+            family["verified_existing_bound_count"] = 2
+            for record in family["record_dispositions"]:
+                record["disposition"] = "VERIFIED_EXISTING_BOUND"
+        if family["family_id"] in APPROVED_NON_ACCOUNTING_FAMILIES:
+            family["native_applied_count"] = 0
+            family["verified_existing_bound_count"] = 0
+            family["approved_non_admissible_count"] = 2
+            for record in family["record_dispositions"]:
+                record["disposition"] = "APPROVED_NON_ADMISSIBLE"
+            family["non_admissible_policy"] = _seal_receipt(
+                "twelvehats.qbo-non-admissible-policy.v1",
+                "APPROVED",
+                {
+                    "family_id": family["family_id"],
+                    "approved_record_keys": sorted(
+                        record["record_key"]
+                        for record in family["record_dispositions"]
+                    ),
+                    "reason_code": NON_ACCOUNTING_POLICY_REASON_CODES[
+                        str(family["family_id"])
+                    ],
+                },
+            )
         family["disposition_digest"] = canonical_digest(
             sorted(family["record_dispositions"], key=lambda row: row["record_key"])
         )
@@ -664,10 +693,30 @@ def test_report_scope_drift_is_rejected_before_verification() -> None:
 
 
 def test_required_families_cover_supported_evidence() -> None:
+    from app.qbo_source.contracts import EntityKind
     from app.qbo_source.dimension_master_admission_models import FAMILIES
     from app.qbo_source.transaction_family_readiness import SUPPORTED_EVIDENCE_FAMILIES
 
     assert set(FAMILIES) | SUPPORTED_EVIDENCE_FAMILIES <= set(REQUIRED_FAMILY_IDS)
+    assert {"company_info", "estimate", "attachable"} <= set(REQUIRED_FAMILY_IDS)
+    assert "check" not in REQUIRED_FAMILY_IDS
+    assert {kind.value for kind in EntityKind} == set(REQUIRED_FAMILY_IDS)
+
+
+@pytest.mark.parametrize("family", sorted(APPROVED_NON_ACCOUNTING_FAMILIES))
+def test_non_accounting_family_requires_exact_policy_reason(family: str) -> None:
+    value = _input()
+    row = next(
+        item for item in value["family_dispositions"] if item["family_id"] == family
+    )
+    row["non_admissible_policy"]["subject"]["reason_code"] = "OTHER"
+    _reseal_receipt(row["non_admissible_policy"])
+    _reseal(value)
+
+    receipt = build_native_migration_verification(value)
+
+    assert receipt["state"] == "REVIEW_REQUIRED"
+    assert f"{family}:non_admissible_policy_reason_invalid" in receipt["issues"]
 
 
 def test_readback_rejects_ambiguous_or_redirected_evidence(tmp_path: Path) -> None:

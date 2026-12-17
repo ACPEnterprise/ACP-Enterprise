@@ -17,6 +17,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Protocol
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
+from app.qbo_source.family_universe import canonical_family
 from app.qbo_source.post_admission_verification import (
     REQUIRED_CONTROL_IDS,
     REQUIRED_FAMILY_IDS,
@@ -706,18 +707,68 @@ class NativeReadbackCollector:
     def _families(
         values: Sequence[object], *, runtime_families: Sequence[object]
     ) -> list[dict[str, object]]:
-        authority = {
-            _text(_mapping(raw, "family_authority").get("family_id"), "family_id"): _mapping(
-                raw, "family_authority"
+        authority: dict[str, dict[str, object]] = {}
+        for raw in values:
+            source = dict(_mapping(raw, "family_authority"))
+            family = canonical_family(
+                _text(source.get("family_id"), "family_id")
             )
-            for raw in values
-        }
-        runtime = {
-            _text(_mapping(raw, "runtime_family").get("source_family"), "source_family"): _mapping(
-                raw, "runtime_family"
+            source["family_id"] = family
+            existing = authority.get(family)
+            if existing is None:
+                authority[family] = source
+                continue
+            existing["source_count"] = _count(
+                existing.get("source_count"), "source_count"
+            ) + _count(source.get("source_count"), "source_count")
+            existing["approved_exception_count"] = _count(
+                existing.get("approved_exception_count", 0),
+                "approved_exception_count",
+            ) + _count(source.get("approved_exception_count", 0), "approved_exception_count")
+            existing["unexplained_hold_count"] = _count(
+                existing.get("unexplained_hold_count", 0),
+                "unexplained_hold_count",
+            ) + _count(source.get("unexplained_hold_count", 0), "unexplained_hold_count")
+            existing_records = list(
+                _sequence(existing.get("record_dispositions"), "record_dispositions")
             )
-            for raw in runtime_families
-        }
+            existing_records.extend(
+                _sequence(source.get("record_dispositions"), "record_dispositions")
+            )
+            existing["record_dispositions"] = existing_records
+            if source.get("non_admissible_policy") is not None:
+                if existing.get("non_admissible_policy") is not None:
+                    raise NativeReadbackCollectionError(
+                        "duplicate_non_admissible_policy"
+                    )
+                existing["non_admissible_policy"] = source["non_admissible_policy"]
+
+        runtime: dict[str, dict[str, object]] = {}
+        runtime_count_keys = (
+            "total_source",
+            "applied",
+            "bound",
+            "approved_non_admissible",
+            "quarantined",
+            "provider_unavailable",
+            "unsupported",
+            "rejected",
+            "unexplained",
+        )
+        for raw in runtime_families:
+            observed = dict(_mapping(raw, "runtime_family"))
+            family = canonical_family(
+                _text(observed.get("source_family"), "source_family")
+            )
+            observed["source_family"] = family
+            existing = runtime.get(family)
+            if existing is None:
+                runtime[family] = observed
+                continue
+            for key in runtime_count_keys:
+                existing[key] = _count(existing.get(key, 0), key) + _count(
+                    observed.get(key, 0), key
+                )
         if set(authority) != set(REQUIRED_FAMILY_IDS) or set(runtime) != set(
             REQUIRED_FAMILY_IDS
         ):
@@ -750,6 +801,10 @@ class NativeReadbackCollector:
             }
             runtime_applied = _count(observed.get("applied"), "applied")
             runtime_bound = _count(observed.get("bound"), "bound")
+            runtime_non_admissible = _count(
+                observed.get("approved_non_admissible", 0),
+                "approved_non_admissible",
+            )
             runtime_held = sum(
                 _count(observed.get(key), key)
                 for key in (
@@ -762,6 +817,8 @@ class NativeReadbackCollector:
             if (
                 counts["NATIVE_APPLIED"] != runtime_applied
                 or counts["VERIFIED_EXISTING_BOUND"] != runtime_bound
+                or counts["APPROVED_NON_ADMISSIBLE"]
+                != runtime_non_admissible
                 or counts["HELD"] != runtime_held
             ):
                 raise NativeReadbackCollectionError(
@@ -793,5 +850,12 @@ class NativeReadbackCollector:
                 "record_dispositions": records,
                 "disposition_digest": canonical_digest(records),
             }
+            if counts["APPROVED_NON_ADMISSIBLE"]:
+                disposition["non_admissible_policy"] = dict(
+                    _mapping(
+                        source.get("non_admissible_policy"),
+                        "non_admissible_policy",
+                    )
+                )
             result.append(disposition)
         return sorted(result, key=lambda item: str(item["family_id"]))

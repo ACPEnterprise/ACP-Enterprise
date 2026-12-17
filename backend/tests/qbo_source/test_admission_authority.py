@@ -37,6 +37,13 @@ def test_protected_package_configuration_requires_root_and_receipt_digest() -> N
             qbo_historical_invoice_crosswalk_receipt_sha256="b" * 64,
         )
 
+    with pytest.raises(ValidationError, match="BillPayment/Check register requires"):
+        Settings(
+            _env_file=None,
+            environment="test",
+            qbo_historical_billpayment_check_register_sha256="c" * 64,
+        )
+
 
 def _compact(value: object, *, newline: bool = False) -> bytes:
     payload = json.dumps(value, sort_keys=True, separators=(",", ":")).encode()

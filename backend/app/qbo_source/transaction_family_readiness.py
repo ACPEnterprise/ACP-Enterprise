@@ -15,6 +15,11 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from .admission_authority import QboAdmissionAuthority
+from .family_universe import (
+    APPROVED_NON_ACCOUNTING_FAMILIES,
+    AUTHORITY_EVIDENCE_FAMILIES,
+    canonical_family,
+)
 
 
 class QboTransactionFamilyReadinessError(ValueError):
@@ -43,7 +48,6 @@ NATIVE_FINANCIAL_APPLICATION_FAMILIES = frozenset(
         "purchase",
         "journal_entry",
         "bill_payment",
-        "check",
         "sales_receipt",
         "credit_card_payment",
         "tax_payment",
@@ -73,6 +77,8 @@ EVIDENCE_ONLY_FAMILIES = frozenset(
         "purchase_order",
         "time_activity",
     }
+    | AUTHORITY_EVIDENCE_FAMILIES
+    | APPROVED_NON_ACCOUNTING_FAMILIES
 )
 
 SUPPORTED_EVIDENCE_FAMILIES = frozenset(
@@ -83,11 +89,19 @@ SUPPORTED_EVIDENCE_FAMILIES = frozenset(
 
 
 def family_application_disposition(family: str) -> tuple[str, str]:
+    family = canonical_family(family)
     if family in NATIVE_FINANCIAL_APPLICATION_FAMILIES:
         return "NATIVE_FINANCIAL_APPLICATION", "NATIVE_APPLICATION_VERIFIED"
     if family in NATIVE_MASTER_VERIFICATION_FAMILIES:
         return "NATIVE_MASTER_IDENTITY_VERIFICATION", "NATIVE_APPLICATION_VERIFIED"
     if family in EVIDENCE_ONLY_FAMILIES:
+        if family in AUTHORITY_EVIDENCE_FAMILIES:
+            return "AUTHORITY_EVIDENCE_ONLY", "EVIDENCE_ADMISSION_READY"
+        if family in APPROVED_NON_ACCOUNTING_FAMILIES:
+            return (
+                "APPROVED_NON_ACCOUNTING_NON_ADMISSIBLE",
+                "EVIDENCE_ADMISSION_READY",
+            )
         return "EVIDENCE_ONLY_NO_GOVERNED_NATIVE_TARGET", "EVIDENCE_ADMISSION_READY"
     return "UNSUPPORTED", "HOLD"
 
@@ -135,9 +149,11 @@ def _receipt_index(values: Sequence[object]) -> dict[str, dict[str, object]]:
         identity = _text(value.get("receipt_id"), "receipt_id")
         if identity in receipts:
             raise QboTransactionFamilyReadinessError("duplicate_receipt_id")
-        families = sorted(
-            {_text(item, "receipt_family") for item in _sequence(value.get("families"), "receipt_families")}
-        )
+        raw_families = [
+            _text(item, "receipt_family")
+            for item in _sequence(value.get("families"), "receipt_families")
+        ]
+        families = sorted({canonical_family(item) for item in raw_families})
         if not families or any(item not in SUPPORTED_EVIDENCE_FAMILIES for item in families):
             raise QboTransactionFamilyReadinessError("receipt_family_invalid")
         if value.get("state") != "VERIFIED_EXACT_EVIDENCE":
@@ -157,7 +173,8 @@ def _receipt_index(values: Sequence[object]) -> dict[str, dict[str, object]]:
 def _record_state(
     value: Mapping[str, object], *, receipts: Mapping[str, Mapping[str, object]]
 ) -> tuple[str, list[str], dict[str, object]]:
-    family = _text(value.get("family"), "record_family")
+    raw_family = _text(value.get("family"), "record_family")
+    family = canonical_family(raw_family)
     provider_id = _text(value.get("provider_id"), "provider_id")
     source_digest = _digest(value.get("source_digest"), "source_digest")
     holds = sorted({_text(item, "hold_code") for item in _sequence(value.get("hold_codes", []), "hold_codes")})
@@ -190,6 +207,10 @@ def _record_state(
         value.get("native_application_verification_digest"),
         "native_application_verification_digest",
     )
+    non_admissible_policy_digest = _optional_digest(
+        value.get("non_admissible_policy_receipt_digest"),
+        "non_admissible_policy_receipt_digest",
+    )
 
     issues = list(holds)
     exact_evidence = (
@@ -202,6 +223,11 @@ def _record_state(
     )
     if not exact_evidence:
         issues.append("EXACT_EVIDENCE_RECEIPT_REQUIRED")
+    if (
+        family in APPROVED_NON_ACCOUNTING_FAMILIES
+        and non_admissible_policy_digest is None
+    ):
+        issues.append("NON_ADMISSIBLE_POLICY_REQUIRED")
     state = "HOLD"
     application_disposition, maximum_readiness_state = family_application_disposition(
         family
@@ -235,6 +261,7 @@ def _record_state(
         "native_application_approval_digest": native_approval_digest,
         "native_application_receipt_digest": native_receipt_digest,
         "native_application_verification_digest": native_verification_digest,
+        "non_admissible_policy_receipt_digest": non_admissible_policy_digest,
     }
     result["record_readiness_digest"] = canonical_digest(result)
     return state, result["hold_codes"], result
@@ -281,18 +308,34 @@ def build_transaction_family_readiness(
         counts[(identity[0], state)] += 1
         records.append(record)
 
-    family_authorities = {item.family: item for item in authority.family_authorities}
+    family_authorities: dict[str, dict[str, object]] = {}
+    for item in authority.family_authorities:
+        family = canonical_family(item.family)
+        current = family_authorities.get(family)
+        if current is None:
+            family_authorities[family] = {
+                "source_count": item.source_count,
+                "dispositions": {item.disposition},
+            }
+        else:
+            current["source_count"] = int(current["source_count"]) + item.source_count
+            dispositions = current["dispositions"]
+            assert isinstance(dispositions, set)
+            dispositions.add(item.disposition)
     for family, count in source_counts.items():
         if family not in family_authorities:
             raise QboTransactionFamilyReadinessError("family_population_mismatch")
-        if count < family_authorities[family].source_count:
+        expected_count = int(family_authorities[family]["source_count"])
+        if count < expected_count:
             raise QboTransactionFamilyReadinessError("family_population_incomplete")
-        if count > family_authorities[family].source_count:
+        if count > expected_count:
             raise QboTransactionFamilyReadinessError("family_population_mismatch")
     # Every supported source family in the authority must be represented,
     # including records that have no evidence and therefore remain held.
     for family, family_authority in family_authorities.items():
-        if family in SUPPORTED_EVIDENCE_FAMILIES and source_counts[family] != family_authority.source_count:
+        if family in SUPPORTED_EVIDENCE_FAMILIES and source_counts[family] != int(
+            family_authority["source_count"]
+        ):
             raise QboTransactionFamilyReadinessError("family_population_incomplete")
 
     families: list[dict[str, object]] = []
@@ -307,7 +350,9 @@ def build_transaction_family_readiness(
             "source_count": source_counts[family],
             "readiness_state": family_state,
             "state_counts": state_counts,
-            "family_plan_disposition": family_authorities[family].disposition,
+            "family_plan_disposition": "+".join(
+                sorted(str(item) for item in family_authorities[family]["dispositions"])
+            ),
             "native_application_disposition": family_application_disposition(family)[0],
             "maximum_readiness_state": family_application_disposition(family)[1],
         }

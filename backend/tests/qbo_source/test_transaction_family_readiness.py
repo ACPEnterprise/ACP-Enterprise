@@ -7,6 +7,10 @@ from app.qbo_source.admission_authority import (
     QboAdmissionAuthority,
     QboFamilyAuthority,
 )
+from app.qbo_source.family_universe import (
+    APPROVED_NON_ACCOUNTING_FAMILIES,
+    AUTHORITY_EVIDENCE_FAMILIES,
+)
 from app.qbo_source.transaction_family_readiness import (
     EVIDENCE_ONLY_FAMILIES,
     NATIVE_FINANCIAL_APPLICATION_FAMILIES,
@@ -111,6 +115,8 @@ def _family_authority(family: str) -> QboAdmissionAuthority:
 
 
 def _family_manifest(family: str, **record_updates: object) -> dict[str, object]:
+    if family in APPROVED_NON_ACCOUNTING_FAMILIES:
+        record_updates.setdefault("non_admissible_policy_receipt_digest", "2" * 64)
     value = _manifest([_record(f"{family}-1", family=family, **record_updates)])
     value["evidence_receipts"][0]["families"] = [family]  # type: ignore[index]
     value["manifest_digest"] = _digest(
@@ -197,7 +203,14 @@ def test_every_extended_family_has_an_explicit_application_disposition() -> None
         "payment_method",
         "tax_agency",
     } <= NATIVE_MASTER_VERIFICATION_FAMILIES
-    assert {"employee", "purchase_order", "time_activity"} == EVIDENCE_ONLY_FAMILIES
+    assert {
+        "employee",
+        "purchase_order",
+        "time_activity",
+        "company_info",
+        "estimate",
+        "attachable",
+    } == EVIDENCE_ONLY_FAMILIES
 
 
 @pytest.mark.parametrize("family", sorted(EVIDENCE_ONLY_FAMILIES))
@@ -219,10 +232,67 @@ def test_evidence_only_families_cannot_advance_to_native_application(
     record = register["records"][0]
     summary = register["families"][0]
     assert record["readiness_state"] == "EVIDENCE_ADMISSION_READY"
-    assert record["native_application_disposition"] == (
-        "EVIDENCE_ONLY_NO_GOVERNED_NATIVE_TARGET"
-    )
+    if family in AUTHORITY_EVIDENCE_FAMILIES:
+        assert record["native_application_disposition"] == "AUTHORITY_EVIDENCE_ONLY"
+    elif family in APPROVED_NON_ACCOUNTING_FAMILIES:
+        assert record["native_application_disposition"] == (
+            "APPROVED_NON_ACCOUNTING_NON_ADMISSIBLE"
+        )
+    else:
+        assert record["native_application_disposition"] == (
+            "EVIDENCE_ONLY_NO_GOVERNED_NATIVE_TARGET"
+        )
     assert summary["maximum_readiness_state"] == "EVIDENCE_ADMISSION_READY"
+
+
+@pytest.mark.parametrize("family", sorted(APPROVED_NON_ACCOUNTING_FAMILIES))
+def test_non_accounting_family_requires_policy_receipt(family: str) -> None:
+    register = build_transaction_family_readiness(
+        _family_manifest(family, non_admissible_policy_receipt_digest=None),
+        authority=_family_authority(family),
+    )
+
+    assert register["records"][0]["readiness_state"] == "HOLD"
+    assert "NON_ADMISSIBLE_POLICY_REQUIRED" in register["records"][0]["hold_codes"]
+
+
+def test_legacy_check_population_is_merged_into_purchase_without_double_count() -> None:
+    authority = replace(
+        _authority(source_count=2),
+        family_authorities=(
+            QboFamilyAuthority(
+                family="purchase",
+                source_count=1,
+                disposition="HOLD_PURCHASE",
+                integrity_rule="exact evidence required",
+            ),
+            QboFamilyAuthority(
+                family="check",
+                source_count=1,
+                disposition="HOLD_LEGACY_CHECK",
+                integrity_rule="legacy Purchase subtype",
+            ),
+        ),
+    )
+    manifest = _manifest(
+        [
+            _record("purchase-1", family="purchase"),
+            _record("check-1", family="check"),
+        ]
+    )
+    manifest["evidence_receipts"][0]["families"] = ["purchase", "check"]  # type: ignore[index]
+    manifest["manifest_digest"] = _digest(
+        {key: item for key, item in manifest.items() if key != "manifest_digest"}
+    )
+
+    register = build_transaction_family_readiness(manifest, authority=authority)
+
+    assert [row["family"] for row in register["records"]] == ["purchase", "purchase"]
+    assert len(register["families"]) == 1
+    assert register["families"][0]["source_count"] == 2
+    assert register["families"][0]["family_plan_disposition"] == (
+        "HOLD_LEGACY_CHECK+HOLD_PURCHASE"
+    )
 
 
 @pytest.mark.parametrize(

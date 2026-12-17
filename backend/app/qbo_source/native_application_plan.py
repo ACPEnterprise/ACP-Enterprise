@@ -14,6 +14,12 @@ import re
 from collections.abc import Mapping, Sequence
 from decimal import Decimal, InvalidOperation
 
+from .family_universe import (
+    APPROVED_NON_ACCOUNTING_FAMILIES,
+    AUTHORITY_EVIDENCE_FAMILIES,
+    canonical_family,
+)
+
 
 class NativeApplicationPlanError(ValueError):
     pass
@@ -35,7 +41,6 @@ FAMILY_OPERATION = {
     "purchase": "PROPOSE_PURCHASE_JOURNAL",
     "journal_entry": "PROPOSE_GENERAL_JOURNAL",
     "bill_payment": "APPLY_AP_PAYMENT",
-    "check": "APPLY_AP_CHECK",
     "sales_receipt": "PROPOSE_SALES_RECEIPT_JOURNAL",
     "credit_card_payment": "PROPOSE_CREDIT_CARD_PAYMENT_JOURNAL",
     "tax_payment": "PROPOSE_TAX_PAYMENT_JOURNAL",
@@ -49,6 +54,8 @@ FAMILY_OPERATION = {
 
 EVIDENCE_ONLY_FAMILIES = frozenset(
     {"employee", "purchase_order", "time_activity"}
+    | AUTHORITY_EVIDENCE_FAMILIES
+    | APPROVED_NON_ACCOUNTING_FAMILIES
 )
 SUPPORTED_PLAN_FAMILIES = frozenset(FAMILY_OPERATION) | EVIDENCE_ONLY_FAMILIES
 
@@ -57,7 +64,6 @@ _APPLICATION_OPERATIONS = {
     "APPLY_AR_CREDIT",
     "LINK_AR_REFUND",
     "APPLY_AP_PAYMENT",
-    "APPLY_AP_CHECK",
 }
 _JOURNAL_OPERATIONS = {
     "PROPOSE_PURCHASE_JOURNAL",
@@ -215,7 +221,9 @@ def _evidence_registry(values: Sequence[object]) -> dict[str, dict[str, object]]
     seen_receipts: set[str] = set()
     for raw in values:
         value = _mapping(raw, "evidence_receipt")
-        family = _text(value.get("family_id"), "evidence_family_id")
+        family = canonical_family(
+            _text(value.get("family_id"), "evidence_family_id")
+        )
         if family not in SUPPORTED_PLAN_FAMILIES:
             raise NativeApplicationPlanError("evidence_family_unsupported")
         receipt = _digest(value.get("receipt_digest"), "evidence_receipt_digest")
@@ -268,7 +276,9 @@ def _readiness_registry(
     records: dict[str, dict[str, object]] = {}
     for raw in _sequence(value.get("records"), "readiness_register_records"):
         record = _mapping(raw, "readiness_register_record")
-        family = _text(record.get("family"), "readiness_record_family")
+        family = canonical_family(
+            _text(record.get("family"), "readiness_record_family")
+        )
         provider_id = _text(record.get("provider_id"), "readiness_provider_id")
         key = f"{family}:{provider_id}"
         if key in records:
@@ -438,7 +448,7 @@ def _normalize_records(
     held: list[dict[str, object]] = []
     for raw in values:
         value = _mapping(raw, "readiness_record")
-        family = _text(value.get("family_id"), "family_id")
+        family = canonical_family(_text(value.get("family_id"), "family_id"))
         source_id = _text(value.get("source_record_id"), "source_record_id")
         key = f"{family}:{source_id}"
         if key in ready or any(item["record_key"] == key for item in held):
@@ -552,7 +562,6 @@ def _resolve_dependencies(
                 "credit_memo": "invoice:",
                 "refund_receipt": "invoice:",
                 "bill_payment": "bill:",
-                "check": "bill:",
             }.get(str(record["family_id"]))
             if required_prefix is None:
                 continue

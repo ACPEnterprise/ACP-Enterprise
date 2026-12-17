@@ -5,6 +5,10 @@ import copy
 import hashlib
 
 import pytest
+from app.qbo_source.family_universe import (
+    APPROVED_NON_ACCOUNTING_FAMILIES,
+    NON_ACCOUNTING_POLICY_REASON_CODES,
+)
 from app.qbo_source.native_readback_collector import (
     NativeReadbackCollectionError,
     NativeReadbackCollector,
@@ -94,23 +98,39 @@ def family_records() -> tuple[list[dict[str, object]], dict[str, str]]:
     families: list[dict[str, object]] = []
     digests: dict[str, str] = {}
     for family in REQUIRED_FAMILY_IDS:
+        disposition = (
+            "APPROVED_NON_ADMISSIBLE"
+            if family in APPROVED_NON_ACCOUNTING_FAMILIES
+            else "VERIFIED_EXISTING_BOUND"
+            if family == "company_info"
+            else "NATIVE_APPLIED"
+        )
         records = [
             {
                 "record_key": f"{family}:1",
-                "disposition": "NATIVE_APPLIED",
+                "disposition": disposition,
                 "evidence_receipt_digest": hashlib.sha256(family.encode()).hexdigest(),
             }
         ]
         digests[family] = canonical_digest(records)
-        families.append(
-            {
+        family_value: dict[str, object] = {
                 "family_id": family,
                 "source_count": 1,
                 "approved_exception_count": 0,
                 "unexplained_hold_count": 0,
                 "record_dispositions": records,
-            }
-        )
+        }
+        if family in APPROVED_NON_ACCOUNTING_FAMILIES:
+            family_value["non_admissible_policy"] = sealed(
+                "twelvehats.qbo-non-admissible-policy.v1",
+                "APPROVED",
+                {
+                    "family_id": family,
+                    "approved_record_keys": [f"{family}:1"],
+                    "reason_code": NON_ACCOUNTING_POLICY_REASON_CODES[family],
+                },
+            )
+        families.append(family_value)
     return families, digests
 
 
@@ -229,8 +249,16 @@ def payloads() -> dict[str, object]:
         {
             "source_family": family,
             "total_source": 1,
-            "applied": 1,
-            "bound": 0,
+            "applied": (
+                0
+                if family in APPROVED_NON_ACCOUNTING_FAMILIES
+                or family == "company_info"
+                else 1
+            ),
+            "bound": 1 if family == "company_info" else 0,
+            "approved_non_admissible": (
+                1 if family in APPROVED_NON_ACCOUNTING_FAMILIES else 0
+            ),
             "quarantined": 0,
             "provider_unavailable": 0,
             "unsupported": 0,
@@ -367,6 +395,30 @@ def test_zero_variance_capture_finalizes_to_hardened_verifier() -> None:
     assert capture["credential_material_included"] is False
     assert "secret-value" not in str(capture)
     assert all(path.startswith("/") for path in transport.paths)
+
+
+def test_legacy_check_family_is_normalized_to_purchase_without_count_drift() -> None:
+    request_value = request()
+    purchase_authority = next(
+        row
+        for row in request_value["family_authority"]
+        if row["family_id"] == "purchase"
+    )
+    purchase_authority["family_id"] = "check"
+    values = payloads()
+    purchase_runtime = next(
+        row
+        for row in values["native-application"]["families"]
+        if row["source_family"] == "purchase"
+    )
+    purchase_runtime["source_family"] = "check"
+
+    capture, _ = collect(request_value=request_value, values=values)
+
+    families = capture["verification_input"]["family_dispositions"]
+    assert len(families) == len(REQUIRED_FAMILY_IDS)
+    assert any(row["family_id"] == "purchase" for row in families)
+    assert all(row["family_id"] != "check" for row in families)
 
 
 def test_stale_serving_sha_fails_closed() -> None:
