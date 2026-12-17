@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import {
+  approveAccountingPeriodReopen,
+  beginAccountingPeriodClose,
   closeAccountingPeriod,
   getAccountantReview,
   getAccountingPeriods,
@@ -9,8 +11,27 @@ import {
   getPayrollAccountingControl,
   getPeriodCloseReadiness,
   getReportComparisons,
+  requestAccountingPeriodReopen,
   sealOpening,
 } from "../api/accountingClose";
+
+const usePeriodTransitionMutation = <TInput extends { periodId: string }>(
+  mutationFn: (input: TInput) => Promise<unknown>,
+) => {
+  const client = useQueryClient();
+  return useMutation({
+    retry: false,
+    mutationFn,
+    onSettled: async (_data, _error, input) => {
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["accounting", "periods"] }),
+        client.invalidateQueries({
+          queryKey: ["accounting", "period", input.periodId],
+        }),
+      ]);
+    },
+  });
+};
 
 export const useAccountingPeriods = (enabled = true) =>
   useQuery({
@@ -72,6 +93,15 @@ export const useGovernedPeriodClose = () => {
     },
   });
 };
+
+export const useBeginPeriodClose = () =>
+  usePeriodTransitionMutation(beginAccountingPeriodClose);
+
+export const useRequestPeriodReopen = () =>
+  usePeriodTransitionMutation(requestAccountingPeriodReopen);
+
+export const useApprovePeriodReopen = () =>
+  usePeriodTransitionMutation(approveAccountingPeriodReopen);
 
 export const useOpeningControlDetail = (
   packageId: string | null,

@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "./client";
 import {
+  approveAccountingPeriodReopen,
+  beginAccountingPeriodClose,
   closeAccountingPeriod,
   getAccountantReview,
   getAccountingPeriods,
   getPeriodCloseReadiness,
   getReportComparisons,
+  requestAccountingPeriodReopen,
 } from "./accountingClose";
 
 vi.mock("./client", () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }));
@@ -59,5 +62,44 @@ describe("accounting close API", () => {
     expect(body).not.toHaveProperty("controls_reconciled");
     expect(body).not.toHaveProperty("evidence_digest");
     expect(body).not.toHaveProperty("finance_approver_user_id");
+  });
+
+  it("uses the governed lifecycle endpoints without inventing posting fields", async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ data: { id: "period-1" } });
+    await beginAccountingPeriodClose({
+      periodId: "period-1",
+      expectedVersion: 2,
+      reason: "Start review",
+    });
+    await requestAccountingPeriodReopen({
+      periodId: "period-1",
+      expectedVersion: 3,
+      reason: "Correct approved error",
+    });
+    await approveAccountingPeriodReopen({
+      periodId: "period-1",
+      expectedVersion: 3,
+      reason: "Independent review complete",
+      evidenceDigest: "a".repeat(64),
+    });
+    expect(apiClient.post).toHaveBeenNthCalledWith(
+      1,
+      "/api/v1/accounting/periods/period-1/begin-close",
+      { expected_version: 2, reason: "Start review" },
+    );
+    expect(apiClient.post).toHaveBeenNthCalledWith(
+      2,
+      "/api/v1/accounting/periods/period-1/reopen-request",
+      { expected_version: 3, reason: "Correct approved error" },
+    );
+    expect(apiClient.post).toHaveBeenNthCalledWith(
+      3,
+      "/api/v1/accounting/periods/period-1/reopen-approval",
+      {
+        expected_version: 3,
+        reason: "Independent review complete",
+        evidence_digest: "a".repeat(64),
+      },
+    );
   });
 });

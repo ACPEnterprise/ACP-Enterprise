@@ -157,6 +157,18 @@ describe("AccountingCloseWorkspaceRoute", () => {
       isError: false,
       isSuccess: false,
     } as unknown as ReturnType<typeof closeHooks.useGovernedPeriodClose>);
+    for (const hook of [
+      closeHooks.useBeginPeriodClose,
+      closeHooks.useRequestPeriodReopen,
+      closeHooks.useApprovePeriodReopen,
+    ]) {
+      vi.mocked(hook).mockReturnValue({
+        mutateAsync: vi.fn(),
+        isPending: false,
+        isError: false,
+        isSuccess: false,
+      } as never);
+    }
     vi.mocked(evidenceHooks.useQboAccountingEvidence).mockReturnValue({
       data: {
         as_of: "2026-09-30T23:59:59Z",
@@ -359,6 +371,98 @@ describe("AccountingCloseWorkspaceRoute", () => {
       expectedVersion: 2,
       reason: "September reviewed",
     });
+  });
+
+  it("begins close from an open period without posting", () => {
+    const mutateAsync = vi.fn().mockResolvedValue({ status: "closing" });
+    vi.mocked(closeHooks.useBeginPeriodClose).mockReturnValue({
+      mutateAsync,
+      isPending: false,
+      isError: false,
+      isSuccess: false,
+    } as unknown as ReturnType<typeof closeHooks.useBeginPeriodClose>);
+    vi.mocked(closeHooks.useAccountingPeriods).mockReturnValue({
+      data: [
+        {
+          id: "period-1",
+          company_id: "company-1",
+          name: "September 2026",
+          start_date: "2026-09-01",
+          end_date: "2026-09-30",
+          status: "open",
+          version: 2,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof closeHooks.useAccountingPeriods>);
+    renderRoute();
+    fireEvent.change(screen.getByLabelText("Begin-close reason"), {
+      target: { value: "Start governed close" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Begin period close" }));
+    expect(mutateAsync).toHaveBeenCalledWith({
+      periodId: "period-1",
+      expectedVersion: 2,
+      reason: "Start governed close",
+    });
+  });
+
+  it("requires exact evidence before approving a distinct-user reopen", () => {
+    const request = vi.fn().mockResolvedValue({ transition_id: "transition-1" });
+    const approve = vi.fn().mockResolvedValue({ status: "reopened" });
+    vi.mocked(closeHooks.useRequestPeriodReopen).mockReturnValue({
+      mutateAsync: request,
+      isPending: false,
+      isError: false,
+      isSuccess: false,
+    } as unknown as ReturnType<typeof closeHooks.useRequestPeriodReopen>);
+    vi.mocked(closeHooks.useApprovePeriodReopen).mockReturnValue({
+      mutateAsync: approve,
+      isPending: false,
+      isError: false,
+      isSuccess: false,
+    } as unknown as ReturnType<typeof closeHooks.useApprovePeriodReopen>);
+    vi.mocked(closeHooks.useAccountingPeriods).mockReturnValue({
+      data: [
+        {
+          id: "period-1",
+          company_id: "company-1",
+          name: "September 2026",
+          start_date: "2026-09-01",
+          end_date: "2026-09-30",
+          status: "closed",
+          version: 3,
+        },
+      ],
+      isLoading: false,
+      isError: false,
+    } as unknown as ReturnType<typeof closeHooks.useAccountingPeriods>);
+    renderRoute();
+    fireEvent.change(screen.getByLabelText("Reopen reason"), {
+      target: { value: "Correct source-backed error" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Request period reopen" }));
+    expect(request).toHaveBeenCalledWith({
+      periodId: "period-1",
+      expectedVersion: 3,
+      reason: "Correct source-backed error",
+    });
+    const approval = screen.getByRole("button", {
+      name: "Approve pending reopen",
+    });
+    expect(approval).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Independent finance evidence digest"), {
+      target: { value: "a".repeat(64) },
+    });
+    fireEvent.click(approval);
+    expect(approve).toHaveBeenCalledWith({
+      periodId: "period-1",
+      expectedVersion: 3,
+      reason: "Correct source-backed error",
+      evidenceDigest: "a".repeat(64),
+    });
+    expect(screen.getByText(/server rejects self-approval/i)).toBeVisible();
   });
 
   it("renders an empty canonical review queue without implying approval", () => {

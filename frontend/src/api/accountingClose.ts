@@ -161,6 +161,56 @@ export async function closeAccountingPeriod(input: {
   ).data;
 }
 
+export async function beginAccountingPeriodClose(input: {
+  periodId: string;
+  expectedVersion: number;
+  reason: string;
+}): Promise<AccountingPeriod> {
+  return (
+    await apiClient.post<AccountingPeriod>(
+      `/api/v1/accounting/periods/${input.periodId}/begin-close`,
+      {
+        expected_version: input.expectedVersion,
+        reason: input.reason,
+      },
+    )
+  ).data;
+}
+
+export async function requestAccountingPeriodReopen(input: {
+  periodId: string;
+  expectedVersion: number;
+  reason: string;
+}): Promise<{ transition_id: string }> {
+  return (
+    await apiClient.post<{ transition_id: string }>(
+      `/api/v1/accounting/periods/${input.periodId}/reopen-request`,
+      {
+        expected_version: input.expectedVersion,
+        reason: input.reason,
+      },
+    )
+  ).data;
+}
+
+export async function approveAccountingPeriodReopen(input: {
+  periodId: string;
+  expectedVersion: number;
+  reason: string;
+  evidenceDigest: string;
+}): Promise<AccountingPeriod> {
+  return (
+    await apiClient.post<AccountingPeriod>(
+      `/api/v1/accounting/periods/${input.periodId}/reopen-approval`,
+      {
+        expected_version: input.expectedVersion,
+        reason: input.reason,
+        evidence_digest: input.evidenceDigest,
+      },
+    )
+  ).data;
+}
+
 export interface OpeningControlDetail {
   package: {
     id: string;

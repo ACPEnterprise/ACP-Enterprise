@@ -8,9 +8,12 @@ import type {
 } from "../../api/accountingClose";
 import {
   useAccountantReview,
+  useApprovePeriodReopen,
+  useBeginPeriodClose,
   useGovernedPeriodClose,
   usePeriodCloseReadiness,
   useReportComparisons,
+  useRequestPeriodReopen,
 } from "../../hooks/useAccountingClose";
 import {
   Alert,
@@ -73,6 +76,8 @@ export function CanonicalAccountantClose({
 }) {
   const [selectedId, setSelectedId] = useState(periods[0]?.id ?? "");
   const [closeReason, setCloseReason] = useState("");
+  const [transitionReason, setTransitionReason] = useState("");
+  const [reopenEvidenceDigest, setReopenEvidenceDigest] = useState("");
   const selected =
     periods.find((period) => period.id === selectedId) ?? periods[0] ?? null;
   const comparisons = useReportComparisons(
@@ -85,6 +90,9 @@ export function CanonicalAccountantClose({
     Boolean(selected),
   );
   const closePeriod = useGovernedPeriodClose();
+  const beginClose = useBeginPeriodClose();
+  const requestReopen = useRequestPeriodReopen();
+  const approveReopen = useApprovePeriodReopen();
 
   if (!selected) {
     return (
@@ -130,6 +138,8 @@ export function CanonicalAccountantClose({
               onChange={(event) => {
                 setSelectedId(event.target.value);
                 setCloseReason("");
+                setTransitionReason("");
+                setReopenEvidenceDigest("");
               }}
             >
               {periods.map((period) => (
@@ -143,6 +153,130 @@ export function CanonicalAccountantClose({
             {selected.start_date} – {selected.end_date} · lifecycle{" "}
             {words(selected.status)}
           </p>
+          {(selected.status === "open" || selected.status === "reopened") && (
+            <div className="space-y-3 rounded-lg border border-stroke p-4">
+              <p className="text-sm">
+                Beginning close stops this period from accepting ordinary
+                postings. It does not close the period or post a journal.
+              </p>
+              <label className="block text-sm font-medium">
+                Begin-close reason
+                <Input
+                  className="mt-1"
+                  value={transitionReason}
+                  onChange={(event) => setTransitionReason(event.target.value)}
+                />
+              </label>
+              <Button
+                disabled={
+                  !canManagePeriods ||
+                  !transitionReason.trim() ||
+                  beginClose.isPending
+                }
+                onClick={() =>
+                  void beginClose
+                    .mutateAsync({
+                      periodId: selected.id,
+                      expectedVersion: selected.version,
+                      reason: transitionReason.trim(),
+                    })
+                    .catch(() => undefined)
+                }
+              >
+                Begin period close
+              </Button>
+              {!canManagePeriods ? (
+                <p className="text-sm text-content-muted">
+                  Period Management permission is required.
+                </p>
+              ) : null}
+            </div>
+          )}
+          {selected.status === "closed" ? (
+            <div className="space-y-4 rounded-lg border border-stroke p-4">
+              <p className="text-sm">
+                Reopening requires a request and approval by a distinct user
+                with Finance Approval permission. Neither action posts a
+                journal.
+              </p>
+              <label className="block text-sm font-medium">
+                Reopen reason
+                <Input
+                  className="mt-1"
+                  value={transitionReason}
+                  onChange={(event) => setTransitionReason(event.target.value)}
+                />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  variant="secondary"
+                  disabled={
+                    !canManagePeriods ||
+                    !transitionReason.trim() ||
+                    requestReopen.isPending
+                  }
+                  onClick={() =>
+                    void requestReopen
+                      .mutateAsync({
+                        periodId: selected.id,
+                        expectedVersion: selected.version,
+                        reason: transitionReason.trim(),
+                      })
+                      .catch(() => undefined)
+                  }
+                >
+                  Request period reopen
+                </Button>
+              </div>
+              <label className="block text-sm font-medium">
+                Independent finance evidence digest
+                <Input
+                  className="mt-1 font-mono"
+                  value={reopenEvidenceDigest}
+                  onChange={(event) =>
+                    setReopenEvidenceDigest(event.target.value.trim().toLowerCase())
+                  }
+                />
+              </label>
+              <Button
+                disabled={
+                  !canApprove ||
+                  !transitionReason.trim() ||
+                  !/^[0-9a-f]{64}$/.test(reopenEvidenceDigest) ||
+                  approveReopen.isPending
+                }
+                onClick={() =>
+                  void approveReopen
+                    .mutateAsync({
+                      periodId: selected.id,
+                      expectedVersion: selected.version,
+                      reason: transitionReason.trim(),
+                      evidenceDigest: reopenEvidenceDigest,
+                    })
+                    .catch(() => undefined)
+                }
+              >
+                Approve pending reopen
+              </Button>
+              <p className="text-xs text-content-muted">
+                The server rejects self-approval and stale versions. Rejection
+                is not exposed because the current Accounting API has no
+                immutable reopen-rejection operation; no approval is inferred.
+              </p>
+            </div>
+          ) : null}
+          {beginClose.isError || requestReopen.isError || approveReopen.isError ? (
+            <Alert variant="danger">
+              The lifecycle request was rejected or changed. Current period
+              state was refreshed; no transition was retried.
+            </Alert>
+          ) : null}
+          {beginClose.isSuccess || requestReopen.isSuccess || approveReopen.isSuccess ? (
+            <Alert variant="success">
+              The server accepted the governed lifecycle action and refreshed
+              period state.
+            </Alert>
+          ) : null}
         </CardContent>
       </Card>
 
