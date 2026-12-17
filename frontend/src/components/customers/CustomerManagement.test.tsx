@@ -414,6 +414,67 @@ describe("CustomerManagement", () => {
     } finally { get.mockRestore(); }
   });
 
+  it("checks the exact saved file and digest in place and releases it on result changes", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { branch_id: "branch", customer_id: "customer", customer_number: "CUS-123456", display_name: "Sample",
+      id: "doc", filename: "permit.pdf", caption: "Front yard", media_type: "application/pdf", has_location: false,
+      size_bytes: 3, created_at: "2026-01-01T12:00:00Z" };
+    const detail = { ...row, archived: false, location_ids: [], sha256: createHash("sha256").update("abc").digest("hex") };
+    const create = vi.fn(() => "blob:verified");
+    const revoke = vi.fn();
+    vi.stubGlobal("crypto", webcrypto);
+    vi.stubGlobal("URL", class extends URL {
+      static createObjectURL = create;
+      static revokeObjectURL = revoke;
+    });
+    let corrupted = true;
+    let pending: AbortSignal | undefined;
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async (url, config) => {
+      if (url === "/api/v1/customers/files/search") return { data: {
+        items: [row, { ...row, id: "doc2", filename: "other.pdf" }], has_more: false,
+      } } as never;
+      if (url === "/api/v1/customers/customer/files") {
+        if ((config?.params as {file_id: string}).file_id === "doc2") {
+          pending = config?.signal as AbortSignal;
+          return new Promise<never>((_, reject) => pending?.addEventListener("abort", () => reject(new Error())));
+        }
+        return { data: { items: [detail], has_more: false } } as never;
+      }
+      const text = corrupted ? "bad" : "abc";
+      const body = new Blob([text]);
+      Object.defineProperty(body, "arrayBuffer", { value: async () => new TextEncoder().encode(text).buffer });
+      return { data: body } as never;
+    });
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.selectOptions(screen.getByLabelText("Branch file type"), "documents");
+      await user.click(screen.getByText("Find files"));
+      const open = await screen.findByRole("button", { name: /Open saved file permit/ });
+      expect(get).toHaveBeenCalledTimes(1);
+      await user.click(open);
+      expect(await screen.findByText(/File integrity check failed/)).toBeVisible();
+      expect(create).not.toHaveBeenCalled();
+      expect(get).toHaveBeenCalledWith("/api/v1/customers/customer/files", expect.objectContaining({
+        params: { branch_id: "branch", file_id: "doc", page: 1 },
+      }));
+      expect(get).toHaveBeenLastCalledWith("/api/v1/customers/customer/files/doc", expect.objectContaining({
+        params: { branch_id: "branch" }, responseType: "blob",
+      }));
+      corrupted = false;
+      await user.click(screen.getByText("Retry saved file"));
+      expect(await screen.findByRole("link", { name: "Download" })).toHaveAttribute("download", "permit.pdf");
+      expect(screen.getByText("Open PDF in new tab")).toHaveAttribute("href", "blob:verified");
+      await user.click(screen.getByRole("button", { name: /Open saved file other/ }));
+      expect(revoke).toHaveBeenCalledWith("blob:verified");
+      expect(screen.queryByText("Download")).toBeNull();
+      await user.click(screen.getByText("Close file search"));
+      expect(pending?.aborted).toBe(true);
+    } finally { get.mockRestore(); vi.unstubAllGlobals(); }
+  });
+
   it("opens the exact saved file and restores its directory page without exposing filename in the route", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);

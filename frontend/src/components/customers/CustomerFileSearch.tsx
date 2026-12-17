@@ -9,6 +9,7 @@ import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
 import { Alert, Button, Card, Input, Spinner } from "../../ui";
 import { NativeCustomerLink } from "./NativeCustomerLink";
 import type { NativeBinding } from "./nativeCustomerTarget";
+import { SavedFilePreview } from "./CustomerFiles";
 import { JobLocationIdentity } from "./HistoricalSiteFilter";
 import { ImportedServiceHistory } from "./ImportedServiceHistory";
 import { RecoveredAttachment } from "./HcpHistoryDetails";
@@ -16,7 +17,7 @@ import { hasRecoveredMedia, validMediaDigest } from "./recoveredMedia";
 
 type Attachment = HcpCustomerSourceHistory["jobs"][number]["attachments"][number];
 type Match = { matching_locations?: string[]; id: string; customer_id: string; display_name: string; filename: string };
-type Saved = Match & { caption?: string; media_type?: string; has_location?: boolean; branch_id: string; customer_number: string; created_at: string; size_bytes: number };
+type Saved = Match & { matching_location_ids?: string[]; caption?: string; media_type?: string; has_location?: boolean; branch_id: string; customer_number: string; created_at: string; size_bytes: number };
 type Imported = Match & NativeBinding & { source_location_id?: string | null; job_address?: string; job_id: string; job_number?: string | null; category?: Category; unavailable?: boolean; sha256?: string; verification_key?: string; attachment?: Attachment };
 type Page<T> = { customer_query?: string; items: T[]; has_more: boolean };
 type Archive = Page<Imported> & { unavailable_only?: boolean; source_manifest_sha256: string; branch_id: string };
@@ -49,6 +50,28 @@ function valid(page: Page<Match>, location: string, customer: string) {
       && item.matching_locations.length > 0 && item.matching_locations.every(label => typeof label === "string" && label.trim())))
       && [item.id, item.customer_id, item.display_name, item.filename]
       .every(value => typeof value === "string" && value.trim()));
+}
+
+function SavedResults({ items, location, rosterKey, refresh }: {
+  items: Saved[]; location: string; rosterKey: string; refresh: () => void;
+}) {
+  const [selected, select] = useState<string>();
+  return <ul>{items.map(row => <li className="border-t border-stroke py-3" key={row.id}>
+    <Link className="break-all font-medium text-action-primary underline" state={{ rosterKey }}
+      to={customerDetailPath(row.customer_id) + "#file-" + row.id}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
+    {row.caption && <p className="break-words text-sm">{row.caption}</p>}
+    {location && row.matching_locations?.map((label, index) => (
+      <p key={index} className="break-words text-sm">Linked location · {label}</p>
+    ))}
+    <p className="text-sm text-content-muted">{new Date(row.created_at).toLocaleString()} · {Math.ceil(row.size_bytes / 1024)} KiB · File {row.id.slice(0, 8)}
+      {row.has_location === false && " · No linked location"}</p>
+    {selected === row.id
+      ? <SavedFilePreview key={JSON.stringify(row)} match={row} close={() => select(undefined)} refresh={refresh} />
+      : <Button type="button" variant="outline" onClick={() => select(row.id)}
+          aria-label={`Open saved file ${row.filename} for ${row.display_name} · ${row.id.slice(0, 8)}`}>
+          Open saved file
+        </Button>}
+  </li>)}</ul>;
 }
 
 function ImportedFile({ refresh, customer, match, pin, branch, term, scope, rosterKey, category, location, site }: {
@@ -253,16 +276,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
           <Button type="button" onClick={() => void native.refetch()}>Retry saved file search</Button>
         </Alert> : <>
         {!native.data.items.length && <p>No matching saved files on this page.</p>}
-        <ul>{native.data.items.map(row => <li className="border-t border-stroke py-3" key={row.id}>
-          <Link className="break-all font-medium text-action-primary underline" state={{ rosterKey }}
-            to={customerDetailPath(row.customer_id) + "#file-" + row.id}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
-          {row.caption && <p className="break-words text-sm">{row.caption}</p>}
-          {location && row.matching_locations?.map((label, index) => (
-            <p key={index} className="break-words text-sm">Linked location · {label}</p>
-          ))}
-          <p className="text-sm text-content-muted">{new Date(row.created_at).toLocaleString()} · {Math.ceil(row.size_bytes / 1024)} KiB · File {row.id.slice(0, 8)}
-            {row.has_location === false && " · No linked location"}</p>
-        </li>)}</ul>
+        <SavedResults items={native.data.items} rosterKey={rosterKey} location={location} refresh={() => void native.refetch()} />
         <Paging page={saved} label="saved files" more={native.data.has_more} change={next => change({ ...state, saved: next })} />
       </>}
     </>}

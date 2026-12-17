@@ -2,7 +2,7 @@ import { createHash, webcrypto } from "node:crypto";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { apiClient } from "../../api/client";
-import { CustomerFiles } from "./CustomerFiles";
+import { CustomerFiles, SavedFilePreview } from "./CustomerFiles";
 
 vi.mock("../../api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() } }));
 vi.mock("../../auth", () => ({ useAuth: () => ({ activeCompany: { default_branch_id: "branch" } }) }));
@@ -864,4 +864,59 @@ it("locates the archived original of a renamed upload without silently restoring
   expect(await screen.findByLabelText("Restore yard.jpg")).toBeVisible();
   expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ archived_only: true, file_id: "photo", location_id: undefined });
   expect(apiClient.put).not.toHaveBeenCalled();
+});
+
+it.each([
+  { customer_id: "other" }, { branch_id: "other" }, { archived: true }, { id: "different" },
+  { filename: "different.jpg" }, { caption: "different" }, { location_ids: ["new-site"] },
+])("withholds stale saved search previews before requesting bytes for %o", async change => {
+  const match = { ...file, has_location: false, caption: "" };
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: {
+    items: [{ ...match, archived: false, location_ids: [], ...change }], has_more: false,
+  } });
+  const refresh = vi.fn();
+  render(<SavedFilePreview match={match} close={vi.fn()} refresh={refresh} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("changed or is no longer available");
+  expect(apiClient.get).toHaveBeenCalledTimes(1);
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Refresh saved results"));
+  expect(refresh).toHaveBeenCalledOnce();
+});
+
+it("checks the exact property link before opening a saved result even if another link survives", async () => {
+  const match = { ...file, has_location: true, caption: "", matching_locations: ["Maple"], matching_location_ids: ["site-a"] };
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: {
+    items: [{ ...file, caption: "", archived: false, location_ids: ["site-b"] }], has_more: false,
+  } });
+  render(<SavedFilePreview match={match} close={vi.fn()} refresh={vi.fn()} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("changed or is no longer available");
+  expect(apiClient.get).toHaveBeenCalledTimes(1);
+});
+
+it("keeps customer files usable when the browser cannot create a preview URL", async () => {
+  vi.mocked(URL.createObjectURL).mockImplementationOnce(() => { throw new Error(); });
+  vi.mocked(apiClient.get).mockResolvedValueOnce(page).mockResolvedValueOnce({ data: photo("abc") });
+  render(<CustomerFiles customerId="customer" canManage={false} />);
+  fireEvent.click(await screen.findByText("View photo"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("browser could not open");
+  fireEvent.click(screen.getByText("Close"));
+  expect(screen.getByText("View photo")).toBeEnabled();
+});
+
+it("cancels a saved file during body verification without allocating a URL", async () => {
+  const match = { ...file, has_location: false, caption: "" };
+  let finish!: (value: ArrayBuffer) => void;
+  const arrayBuffer = vi.fn(() => new Promise<ArrayBuffer>(resolve => { finish = resolve; }));
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: {
+    items: [{ ...match, archived: false, location_ids: [] }], has_more: false,
+  } }).mockResolvedValueOnce({ data: { size: file.size_bytes, arrayBuffer } });
+  const result = render(<SavedFilePreview match={match} close={vi.fn()} refresh={vi.fn()} />);
+  await waitFor(() => expect(arrayBuffer).toHaveBeenCalledOnce());
+  const signal = vi.mocked(apiClient.get).mock.calls[1][1]?.signal;
+  result.unmount();
+  expect(signal?.aborted).toBe(true);
+  finish(new TextEncoder().encode("abc").buffer);
+  await arrayBuffer.mock.results[0].value;
+  await webcrypto.subtle.digest("SHA-256", new Uint8Array());
+  expect(URL.createObjectURL).not.toHaveBeenCalled();
 });

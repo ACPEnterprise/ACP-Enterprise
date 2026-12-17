@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { apiClient } from "../../api/client";
 import { useAuth } from "../../auth";
@@ -81,6 +81,122 @@ async function digest(buffer: ArrayBuffer) {
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
 }
 
+type Verified = { file: CustomerFile; url: string | null };
+
+type CheckedBody = { file: CustomerFile; blob: Blob };
+
+async function readFileBody(file: CustomerFile, signal: AbortSignal): Promise<CheckedBody | undefined> {
+  const url = `/api/v1/customers/${encodeURIComponent(file.customer_id)}/files/${encodeURIComponent(file.id)}`;
+  const { data } = await apiClient.get<Blob>(url, {
+    params: { branch_id: file.branch_id }, responseType: "blob", signal, timeout: 90000,
+  });
+  if (signal.aborted || data.size > limit || data.size !== file.size_bytes
+    || await digest(await data.arrayBuffer()) !== file.sha256) return;
+  // Use the allowlisted format only after checking the entire byte stream.
+  if (signal.aborted) return;
+  return { file, blob: new Blob([data], { type: file.media_type }) };
+}
+
+function useVerifiedFile() {
+  const [file, setFile] = useState<Verified>();
+  // Navigation can unmount the reader before a completed transfer renders.
+  // Own the URL from creation, including that interval.
+  const current = useRef<string | null>(null);
+  const release = useCallback(() => {
+    if (current.current) URL.revokeObjectURL(current.current);
+    current.current = null;
+  }, []);
+  useLayoutEffect(() => release, [release]);
+  const show = useCallback((body: CheckedBody | undefined) => {
+    release();
+    if (!body) return setFile(undefined);
+    try {
+      current.current = URL.createObjectURL(body.blob);
+    } catch {
+      current.current = null;
+    }
+    setFile({ file: body.file, url: current.current });
+  }, [release]);
+  return [file, show] as const;
+}
+
+function VerifiedFile({ file, url, close }: Verified & { close: () => void }) {
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const download = useRef<HTMLAnchorElement>(null);
+  useLayoutEffect(() => { if (url) download.current?.focus(); }, [url]);
+  if (url === null) return <div role="alert">
+    This browser could not open the verified file. <Button type="button" onClick={close}>Close</Button>
+  </div>;
+  return <section aria-label="Verified file" className="mt-3 rounded-lg border border-stroke p-3">
+    <div className="flex flex-wrap items-center gap-3">
+      <strong className="break-all">{file.filename}</strong>
+      <span className="text-sm text-content-muted">{fileDetails(file)}</span>
+      {!previewFailed && <a className="text-action-primary underline" href={url} target="_blank" rel="noopener noreferrer">
+        {file.media_type === "application/pdf" ? "Open PDF in new tab" : "Open full photo in new tab"}
+      </a>}
+      <a ref={download} className="text-action-primary underline" href={url} download={file.filename}>Download</a>
+      <Button type="button" variant="ghost" onClick={close}>Close</Button>
+    </div>
+    {previewFailed ? <p role="status">Photo preview unavailable. You can still download the verified file.</p> :
+      file.media_type.startsWith("image/") && <img onError={() => setPreviewFailed(true)} src={url} alt={file.filename} className="mt-3 max-h-96 max-w-full object-contain" />}
+  </section>;
+}
+
+type DirectoryFile = Pick<CustomerFile, "id" | "customer_id" | "branch_id" | "filename" | "caption" | "size_bytes" | "created_at">
+  & { media_type?: string; has_location?: boolean; matching_locations?: string[]; matching_location_ids?: string[] };
+
+export function SavedFilePreview({ match, close, refresh }: {
+  match: DirectoryFile; close: () => void; refresh: () => void;
+}) {
+  const [verified, setVerified] = useVerifiedFile();
+  const [error, setError] = useState("");
+  const [attempt, setAttempt] = useState(0);
+  useLayoutEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    async function load() {
+      // Branch search deliberately omits the digest. Recheck this one active
+      // customer file before requesting bytes and never cache its body.
+      const { data } = await apiClient.get<Page>(`/api/v1/customers/${encodeURIComponent(match.customer_id)}/files`, {
+        params: { branch_id: match.branch_id, file_id: match.id, page: 1 }, signal,
+      });
+      if (signal.aborted) return;
+      const file = data?.items?.[0];
+      const matchedSites = match.matching_location_ids ?? [];
+      if (!file || !Array.isArray(data.items) || data.items.length !== 1 || data.has_more !== false
+        || !validFile(file) || file.archived !== false || file.id !== match.id
+        || file.customer_id !== match.customer_id || file.branch_id !== match.branch_id
+        || file.filename !== match.filename || file.size_bytes !== match.size_bytes
+        || file.media_type !== match.media_type || file.created_at !== match.created_at
+        || file.caption !== match.caption || !Array.isArray(file.location_ids)
+        || Boolean(file.location_ids.length) !== match.has_location
+        || !Array.isArray(matchedSites) || matchedSites.length !== (match.matching_locations?.length ?? 0)
+        || new Set(matchedSites).size !== matchedSites.length
+        || matchedSites.some(id => !file.location_ids?.includes(id))) {
+        setError("The saved file changed or is no longer available. Refresh the results.");
+        return;
+      }
+      const result = await readFileBody(file, signal);
+      if (signal.aborted) return;
+      if (result) setVerified(result);
+      else setError("File integrity check failed. This file cannot be opened.");
+    }
+    void load().catch(() => {
+      if (!signal.aborted) setError("Could not verify the saved file.");
+    });
+    return () => controller.abort();
+  }, [match, attempt, setVerified]);
+  if (verified) return <VerifiedFile {...verified} close={close} />;
+  return <div className="flex flex-wrap items-center gap-2">
+    {error ? <>
+      <p role="alert">{error}</p>
+      <Button type="button" onClick={() => { setError(""); setAttempt(value => value + 1); }}>Retry saved file</Button>
+      <Button type="button" variant="ghost" onClick={refresh}>Refresh saved results</Button>
+    </> : <p role="status">Verifying saved file…</p>}
+    <Button type="button" variant="ghost" onClick={close}>{error ? "Dismiss" : "Stop download"}</Button>
+  </div>;
+}
+
 export function CustomerFiles(props: Props) {
   const scope = useCustomerScope();
   const { activeCompany } = useAuth();
@@ -139,9 +255,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
   const [uploads, setUploads] = useState<UploadResult[]>([]);
   const pending = uploads.flatMap(item => item.retry && !item.repair ? [item.retry] : []);
   const [message, setMessage] = useState("");
-  const [open, setOpen] = useState<{ url: string; file: CustomerFile }>();
-  const [previewFailed, setPreviewFailed] = useState(false);
-  const download = useRef<HTMLAnchorElement>(null);
+  const [open, setOpen] = useVerifiedFile();
   const operation = useRef<{ controller: AbortController; stop: () => void } | null>(null);
   const picker = useRef<HTMLInputElement>(null);
 
@@ -150,12 +264,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
     target.current?.focus();
     target.current?.scrollIntoView?.({ block: "center" });
   }, [exactFile]);
-  useEffect(() => () => { operation.current?.controller.abort(); }, []);
-  useLayoutEffect(() => {
-    if (!open) return;
-    download.current?.focus();
-    return () => URL.revokeObjectURL(open.url);
-  }, [open]);
+  useLayoutEffect(() => () => { operation.current?.controller.abort(); }, []);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -489,19 +598,10 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
 
   function view(file: CustomerFile) {
     void transfer(async signal => {
-      const { data } = await apiClient.get<Blob>(`${url}/${encodeURIComponent(file.id)}`, {
-        params: { branch_id: branch }, responseType: "blob", signal, timeout: 90000,
-      });
-      if (data.size > limit || data.size !== file.size_bytes || await digest(await data.arrayBuffer()) !== file.sha256) {
-        if (!signal.aborted) setMessage("File integrity check failed. This file cannot be opened.");
-        return;
-      }
+      const verified = await readFileBody(file, signal);
       if (signal.aborted) return;
-      // The server checks the stored format on every download. Use the
-      // allowlisted metadata only after verifying the complete byte stream.
-      const type = file.media_type;
-      setPreviewFailed(false);
-      setOpen({ file, url: URL.createObjectURL(new Blob([data], { type })) });
+      if (!verified) setMessage("File integrity check failed. This file cannot be opened.");
+      else setOpen(verified);
     }, { downloadId: file.id });
   }
 
@@ -614,19 +714,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
           <Button type="button" variant="ghost" disabled={busy} onClick={() => setEditor(undefined)}>Cancel caption edit</Button>
         </div>
       </form>}
-      {open && <section aria-label="Verified file" className="mt-3 rounded-lg border border-stroke p-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <strong className="break-all">{open.file.filename}</strong>
-          <span className="text-sm text-content-muted">{fileDetails(open.file)}</span>
-          {!previewFailed && <a className="text-action-primary underline" href={open.url} target="_blank" rel="noopener noreferrer">
-            {open.file.media_type === "application/pdf" ? "Open PDF in new tab" : "Open full photo in new tab"}
-          </a>}
-          <a ref={download} className="text-action-primary underline" href={open.url} download={open.file.filename}>Download</a>
-          <Button type="button" variant="ghost" onClick={() => setOpen(undefined)}>Close</Button>
-        </div>
-        {previewFailed ? <p role="status">Photo preview unavailable. You can still download the verified file.</p> :
-          open.file.media_type.startsWith("image/") && <img onError={() => setPreviewFailed(true)} src={open.url} alt={open.file.filename} className="mt-3 max-h-96 max-w-full object-contain" />}
-      </section>}
+      {open && <VerifiedFile {...open} close={() => setOpen(undefined)} />}
       {!archived && canManage && result && uploads.length > 0 && <section aria-label="Upload results" className="my-3 text-sm">
         <ul className="max-h-56 space-y-1 overflow-auto">
           {uploads.map(({ name, outcome, saved, retry, repair, archivedId }, index) => <li key={index} className="break-all">

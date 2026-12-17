@@ -759,6 +759,7 @@ async def test_branch_file_location_search(fixture):
         page = await search("oak", category="documents", filename="proposal")
         assert page["has_more"] and len(page["items"]) == 20
         assert len({item["id"] for item in page["items"]}) == 20
+        assert set(page["items"][0]["matching_location_ids"]) == {primary, second}
         assert sorted(page["items"][0]["matching_locations"]) == [
             "Depot, 19 Oak Rd, Unit 2, Largo, FL, 33770", "Pump, 14 Oak Rd, Unit 2, Largo, FL, 33770",
         ]
@@ -768,6 +769,15 @@ async def test_branch_file_location_search(fixture):
         assert not (await search("depot", customer_query=str(f.second)))["items"]
         (item,) = (await search("depot", customer_query="Sample"))["items"]
         assert item["id"] == newest and len(item["matching_locations"]) == 1
+        assert item["matching_location_ids"] == [second]
+        assert "sha256" not in item and "content" not in item
+        exact = {**f.params, "file_id": newest, "page": 1}
+        (details,) = (await client.get(f.url, params=exact)).json()["items"]
+        for key in ("customer_id", "branch_id", "id", "filename", "created_at", "caption", "media_type", "size_bytes"):
+            assert details[key] == item[key]
+        assert details["archived"] is False and second in details["location_ids"]
+        body = await client.get(f"{f.url}/{newest}", params=f.params)
+        assert body.status_code == 200 and sha256(body.content).hexdigest() == details["sha256"]
         assert not (await search("office"))["items"]
         assert not (await search("Oak", category="photos"))["items"]
         assert not (await search("Oak", filename="missing"))["items"]
@@ -776,6 +786,8 @@ async def test_branch_file_location_search(fixture):
         })).status_code == 422
         assert (await client.delete(path, params=f.params)).status_code == 200
         assert not (await search("Depot"))["items"]
+        (moved,) = (await client.get(f.url, params=exact)).json()["items"]
+        assert moved["location_ids"] == [primary] and second not in moved["location_ids"]
         f.conn.exec_driver_sql("UPDATE service_locations SET customer_id=?", (f.second.hex,))
         f.conn.commit()
         assert not (await search("oak"))["items"]

@@ -123,6 +123,7 @@ class FileMatch(BaseModel):
     has_location: bool
     caption: str
     matching_locations: list[str] = Field(default_factory=list)
+    matching_location_ids: list[UUID] = Field(default_factory=list)
 
 
 class FileMatches(BaseModel):
@@ -264,6 +265,7 @@ async def search_files(
                 if row[key]
             )
             found[row["id"]].matching_locations.append(label)
+            found[row["id"]].matching_location_ids.append(row["site_id"])
     response.headers.update(PRIVATE)
     return FileMatches(customer_query=customer_query, items=list(found.values())[:PAGE], has_more=len(found) > PAGE)
 
