@@ -33,7 +33,7 @@ from app.payroll.six_cycle_execution import (
     execute_six_cycles_to_evidence,
 )
 
-ALLOWED_ENVIRONMENTS = frozenset({"development", "test", "preview-isolated"})
+ALLOWED_ENVIRONMENTS = frozenset({"development", "test", "preview", "preview-isolated"})
 
 
 def digest(value: object) -> str:
