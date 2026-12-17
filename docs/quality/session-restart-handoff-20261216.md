@@ -40,7 +40,7 @@ in Financial Reports and QuickBooks Cutover, while retaining mutation authority
 
 Local continuation evidence: backend reconciliation/qualification tests `11
 passed`; product-router/cross-source tests `5 passed`; complete configured
-frontend suite `177 files / 833 tests passed`;
+frontend suite `177 files / 834 tests passed`;
 TypeScript/Vite production build passed; full frontend ESLint passed; Python
 compilation and `git diff --check` passed.
 The standalone read-only register qualification command and its missing-source
@@ -67,6 +67,9 @@ as an exact-ID crosswalk exception (`+211`), 19 HCP refunds without provider
 identity, the QBO `$100,801.91` A/R bridge difference, and the 73 unlinked QBO
 payments totaling `$85,414.91`. It explicitly refuses to compare aggregate HCP
 and QBO rows without a shared cutoff and does not admit Accounting facts.
+Focused Beacon/Luminary/LIA qualification also passes (`94 passed`) in a
+temporary Python 3.12 environment; the repository-pinned backend environment
+remains a separate dependency gate.
 
 Exact runtime dependency:
 
