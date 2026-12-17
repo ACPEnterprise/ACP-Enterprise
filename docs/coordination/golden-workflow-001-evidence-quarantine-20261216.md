@@ -32,4 +32,3 @@ This quarantine does not invalidate unrelated exact-baseline application code or
 block fresh isolated payroll qualification. It does prevent independent acceptance of
 the affected Golden #001 evidence packet until security and manifest defects are
 resolved.
-
