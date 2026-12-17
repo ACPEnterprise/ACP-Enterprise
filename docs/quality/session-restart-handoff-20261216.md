@@ -23,8 +23,14 @@ Qualification completed for the backend and intelligence surfaces: the exact
 pinned Python 3.12 dependencies installed successfully, all migrations applied
 to fresh disposable PostgreSQL and Redis services, and the complete backend
 suite passed (`4,263 passed, 19 skipped`). Frontend qualification also passed.
-The admitted QBO runtime register and authenticated browser acceptance remain
-pending.
+A separate disposable synthetic-only assembled runtime also produced a
+rendered Beacon→Luminary→LIA receipt at serving SHA
+`b478940c6ac16936bbc960cf5dbd1649b3b57f09`: authenticated Demo tenant
+isolation, Beacon evidence/drilldown, Luminary evidence-bound analysis, LIA
+answer/navigation, estimate drafting, and all three commercial-onboarding
+routes passed. The receipt explicitly reports
+`all_county_operational_acceptance: false`; the admitted QBO runtime register
+and authenticated All County browser acceptance remain pending.
 
 ## Outstanding work
 
@@ -70,8 +76,10 @@ identity, the QBO `$100,801.91` A/R bridge difference, and the 73 unlinked QBO
 payments totaling `$85,414.91`. It explicitly refuses to compare aggregate HCP
 and QBO rows without a shared cutoff and does not admit Accounting facts.
 The complete pinned Beacon/Luminary/LIA qualification passes within the full
-backend result above. The disposable database and Redis service were removed
-after the run; no shared Docker project or application database was used.
+backend result above. The rendered synthetic receipt used the approved Demo
+agreement source and was verified against the exact serving SHA; its
+disposable database, Redis, frontend, and backend were removed after the run.
+No shared Docker project or application database was used.
 
 Exact runtime dependency:
 
@@ -106,7 +114,9 @@ sed -n '1,260p' docs/quality/qbo-intelligence-reconciliation-workspace-20261216.
 After the evidence is admitted, run the pinned repository qualification only
 after Reviewer/runtime admission. Preserve the fail-closed behavior if the
 register or crosswalk is absent, malformed, or digest-mismatched. The rendered
-Beacon→Luminary→LIA receipt remains open for an exact current serving SHA;
-historical synthetic receipts do not qualify this successor. Do not deploy,
+synthetic Beacon→Luminary→LIA receipt is closed for the exact current serving
+SHA above. It does not qualify the real All County workflow; the authenticated
+All County receipt remains open until the protected runtime and current
+evidence are available. Do not deploy,
 mutate accounting, write QuickBooks, move money, or stop another session's
 runtime.
