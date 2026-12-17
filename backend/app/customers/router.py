@@ -9,6 +9,7 @@ from app.customers.detail import customer_detail_service
 from app.customers.errors import (
     CustomerDuplicateReviewRequired,
     CustomerError,
+    CustomerNoteConflict,
     CustomerStatusTransitionError,
 )
 from app.customers.files import router as files_router
@@ -520,6 +521,11 @@ async def add_customer_note(
             customer_id=customer_id,
             data=data,
         )
+    except CustomerNoteConflict as error:
+        raise HTTPException(
+            status_code=409,
+            detail="This note request was already saved with different text.",
+        ) from error
     except CustomerError as error:
         raise not_found(error) from error
     return CustomerNoteResponse.model_validate(note)

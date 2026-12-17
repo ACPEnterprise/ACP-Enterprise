@@ -376,6 +376,18 @@ describe("customer ownership", () => {
     await expect(addCustomerNote("customer-1", "Test")).rejects.toThrow(/confirmation mismatch/);
   });
 
+  it("sends the note identity and checks the returned text and timestamp", async () => {
+    const note = { id: "note-1", customer_id: "customer-1", body: "After 4", created_at: "2026-12-15T16:00:00Z" };
+    const post = vi.spyOn(apiClient, "post").mockResolvedValueOnce({ data: note })
+      .mockResolvedValueOnce({ data: { ...note, body: "Other note" } })
+      .mockResolvedValueOnce({ data: { ...note, created_at: "" } });
+    await expect(addCustomerNote("customer-1", " After 4 ", "request")).resolves.toEqual(note);
+    expect(post).toHaveBeenCalledWith("/api/v1/customers/customer-1/notes", { body: "After 4", request_id: "request" });
+    for (let i = 0; i < 2; i++) {
+      await expect(addCustomerNote("customer-1", "After 4", "request")).rejects.toThrow(/confirmation mismatch/);
+    }
+  });
+
   it("uses the selected primary contact when older preference flags disagree", async () => {
     const primary = { id: "primary", customer_id: "customer-1", is_preferred: false };
     vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data: {

@@ -1,6 +1,6 @@
 import { useCustomerRosterState } from "../../hooks/useCustomerRosterState";
 import { hasRecoveredMedia } from "./recoveredMedia";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 
 import type { CustomerProperty } from "../../types/customers";
 import type { EstimateSummary } from "../../types/estimates";
@@ -60,6 +60,7 @@ function displayTime(value: string) {
 
 export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
   const rosterState = useCustomerRosterState();
+  const route = useLocation();
   const timelinePages = props.timelineTotalPages ?? 0;
   const source = props.sourceHistory;
   const references = source?.jobs
@@ -142,7 +143,11 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
       <h4 className="font-semibold">Activity timeline</h4>
       <p className="mt-1 text-xs text-content-muted">Showing the selected pages of related work and customer activity, newest first. Activity paging changes customer events only.</p>
       <ol className="mt-3 space-y-2">
-        {history.map((item) => <li className="rounded-lg bg-surface-subtle p-3 text-sm" id={item.kind === "activity" ? item.href.slice(1) : undefined} key={item.id}><div className="flex flex-wrap items-start justify-between gap-2">{item.kind === "activity" ? <span className="font-medium text-content">{item.title}</span> : <Link className="font-medium text-action-primary" state={rosterState} to={item.href}>{item.title}</Link>}{Number.isFinite(historyTime(item.occurredAt))
+        {history.map((item) => <li className="rounded-lg bg-surface-subtle p-3 text-sm" id={item.kind === "activity" ? item.href.slice(1) : undefined} key={item.id}><div className="flex flex-wrap items-start justify-between gap-2">{item.target
+          ? <Link className="font-medium text-action-primary underline" state={route.state}
+              to={{ search: route.search, hash: item.target }}>{item.title}</Link>
+          : item.kind === "activity" ? <span className="font-medium text-content">{item.title}</span>
+          : <Link className="font-medium text-action-primary" state={rosterState} to={item.href}>{item.title}</Link>}{Number.isFinite(historyTime(item.occurredAt))
           ? <time className="text-xs text-content-muted" dateTime={item.occurredAt}>{new Date(item.occurredAt).toLocaleString()}</time>
           : <span className="text-xs text-content-muted">Date unavailable</span>}</div><p className="mt-1 text-content-muted">{item.detail}</p></li>)}
         {history.length === 0 && !props.timelineLoading && !loading.size && !props.timelineUnavailable && (

@@ -1,10 +1,11 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Routes, Route } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as customerHooks from "../../hooks/useCustomers";
 import type { CustomerDetail } from "../../types/customers";
+import { CustomerDetailRoute } from "../../routes/CustomerDetailRoute";
 import { CustomerDetailView } from "./CustomerDetailView";
 
 vi.mock("../../hooks/useCustomers");
@@ -104,6 +105,36 @@ describe("CustomerDetailView", () => {
     permissions.add("COMPANY_CUSTOMER_MANAGE");
     rerender(view("second"));
     expect(screen.getByLabelText("Internal customer note")).toHaveValue("");
+  });
+
+  it("opens the exact older note and searches the whole history within this customer", async () => {
+    const user = userEvent.setup();
+    const notes = Array.from({ length: 21 }, (_, i) => ({
+      id: `n-${i}`, customer_id: customer.id, author_user_id: "user",
+      body: i === 0 ? "Rear entrance" : `Visit ${i}`,
+      created_at: `2026-11-${String(i + 1).padStart(2, "0")}T13:00:00Z`,
+    }));
+    notes.push({ ...notes[0], id: "foreign", customer_id: "other", body: "Other address" });
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({ data: { ...customer, notes } } as never);
+    permissions.add("COMPANY_CUSTOMER_READ");
+    render(<MemoryRouter initialEntries={["/customers/customer-1#note-n-0"]}>
+      <Routes><Route path="/customers/:customerId" element={<CustomerDetailRoute />} /></Routes>
+    </MemoryRouter>);
+    const history = within(screen.getByRole("region", { name: "Internal note history" }));
+    expect(history.getByText("Rear entrance").closest("article")).toHaveFocus();
+    expect(history.getByText("21–21 of 21 notes")).toBeVisible();
+    await user.click(history.getByText("Previous notes"));
+    expect(history.getByText("11–20 of 21 notes")).toBeVisible();
+    const search = history.getByLabelText("Search customer notes");
+    await user.type(search, "ENTRANCE 2026-11-01");
+    expect(history.getByText("Rear entrance")).toBeVisible();
+    expect(search).toHaveFocus();
+    await user.clear(search);
+    await user.type(search, "Other address");
+    expect(history.getByText("No matching notes.")).toBeVisible();
+    await user.click(history.getByText("Clear note search"));
+    expect(history.getByText("Visit 20")).toBeVisible();
+    expect(history.queryByText("Other address")).toBeNull();
   });
 
   it("submits only the changed field on an existing municipal customer", async () => {

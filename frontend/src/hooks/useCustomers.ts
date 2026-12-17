@@ -23,7 +23,7 @@ import {
 } from "../api/customers";
 import { useCustomerScope } from "./useCustomerScope";
 import { useAuth } from "../auth";
-import type { CustomerSearchCriteria } from "../types/customers";
+import type { CustomerDetail, CustomerSearchCriteria } from "../types/customers";
 
 export function useCustomerList(search: string, limit: number, offset: number) {
   const scope = useCustomerScope();
@@ -141,6 +141,8 @@ export function useCustomerTimeline(customerId: string | null, page = 1, pageSiz
 }
 
 export function useCustomerMutations(customerId?: string) {
+  const scope = useCustomerScope();
+  const pendingNote = useRef<{ scope: string; customer: string; text: string; requestId: string } | null>(null);
   const queryClient = useQueryClient();
   const refresh = async (id?: string) => {
     await queryClient.invalidateQueries({ queryKey: ["customers"] });
@@ -202,8 +204,23 @@ export function useCustomerMutations(customerId?: string) {
       onSuccess: () => refresh(customerId),
     }),
     addNote: useMutation({
-      mutationFn: (body: string) => addCustomerNote(customerId as string, body),
-      onSuccess: () => refresh(customerId),
+      mutationFn: async (body: string) => {
+        if (!customerId) throw new Error("Select a customer before saving a note.");
+        const text = body.trim();
+        const pending = pendingNote.current;
+        const request = pending?.scope === scope && pending.customer === customerId && pending.text === text
+          ? pending : { scope, customer: customerId, text, requestId: crypto.randomUUID() };
+        pendingNote.current = request;
+        const note = await addCustomerNote(customerId, text, request.requestId);
+        if (pendingNote.current === request) pendingNote.current = null;
+        return note;
+      },
+      onSuccess: async note => {
+        queryClient.setQueryData<CustomerDetail>(["customer", customerId, scope], current =>
+          current && current.id === note.customer_id && !current.notes.some(row => row.id === note.id)
+            ? { ...current, notes: [note, ...current.notes] } : current);
+        await refresh(customerId);
+      },
     }),
     recordConsent: useMutation({
       mutationFn: (input: Parameters<typeof recordCustomerConsent>[1]) =>

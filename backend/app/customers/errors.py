@@ -31,3 +31,7 @@ class CustomerChildNotFoundError(CustomerError):
 
 class CustomerDuplicateReviewRequired(CustomerError):
     """The current intake matches have not been reviewed."""
+
+
+class CustomerNoteConflict(CustomerError):
+    """One request identity cannot describe two different notes."""

@@ -112,10 +112,25 @@ describe("useCustomerMutations activity consistency", () => {
     const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
     const { result } = renderHook(() => useCustomerMutations("customer-1"), { wrapper });
     act(() => result.current.addNote.mutate("Synthetic note"));
-    await waitFor(() => expect(customerApi.addCustomerNote).toHaveBeenCalledWith("customer-1", "Synthetic note"));
+    await waitFor(() => expect(customerApi.addCustomerNote).toHaveBeenCalledWith("customer-1", "Synthetic note", expect.any(String)));
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["customer-timeline", "customer-1"] }));
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["customers"] });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["customer", "customer-1"] });
+  });
+
+  it("reuses an uncertain note ID only until a confirmed save", async () => {
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const add = vi.mocked(customerApi.addCustomerNote);
+    add.mockClear().mockRejectedValueOnce(new Error("connection lost"));
+    const { result } = renderHook(() => useCustomerMutations("customer-1"), { wrapper });
+    await act(async () => {
+      await expect(result.current.addNote.mutateAsync("  Site visit  ")).rejects.toThrow("connection lost");
+      await result.current.addNote.mutateAsync("Site visit");
+      await result.current.addNote.mutateAsync("Site visit");
+    });
+    expect(add.mock.calls[1]).toEqual(add.mock.calls[0]);
+    expect(add.mock.calls[2][2]).not.toBe(add.mock.calls[1][2]);
   });
 
   it("finds a withdrawn preference beyond the newest page and pages without duplicates", async () => {

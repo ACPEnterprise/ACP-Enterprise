@@ -529,12 +529,14 @@ export async function updateCustomerContact(
 export async function addCustomerNote(
   customerId: string,
   body: string,
+  requestId: string = crypto.randomUUID(),
 ): Promise<CustomerNote> {
   const response = await apiClient.post<CustomerNote>(
     `/api/v1/customers/${customerId}/notes`,
-    { body },
+    { body: body.trim(), request_id: requestId },
   );
-  if (!response.data.id || response.data.customer_id !== customerId) {
+  if (!response.data?.id || response.data.customer_id !== customerId
+    || response.data.body !== body.trim() || !Number.isFinite(Date.parse(response.data.created_at))) {
     throw new Error("Customer note confirmation mismatch");
   }
   return response.data;

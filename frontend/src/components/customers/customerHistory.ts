@@ -23,8 +23,15 @@ export interface CustomerHistoryItem {
   readonly title: string;
   readonly detail: string;
   readonly href: string;
+  readonly target?: string;
   readonly locationId: string | null;
   readonly kind: "job" | "appointment" | "estimate" | "invoice" | "payment" | "activity";
+}
+
+function activityTarget(type: string, id: string) {
+  if (type === "customer_note") return `#note-${id}`;
+  if (type === "contact") return `#contact-${id}`;
+  if (type === "service_location") return `#service-location-${id}`;
 }
 
 const amount = (currency: string, value: string) => `${currency} ${value}`;
@@ -81,7 +88,9 @@ export function buildCustomerHistoryItems(props: CustomerHistorySources): Custom
     locationId: null,
     kind: "payment" as const,
   }));
-  const activity = (props.timelineEntries ?? []).map((item) => ({
+  const activity = (props.timelineEntries ?? []).filter(item => item.customer_id === props.customerId).map((item) => ({
+    target: item.entity.id && /^[a-zA-Z0-9_-]+$/.test(item.entity.id)
+      ? activityTarget(item.entity.type, item.entity.id) : undefined,
     id: `activity:${item.id}`,
     occurredAt: item.timestamp,
     title: item.summary,

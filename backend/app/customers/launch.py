@@ -1,11 +1,15 @@
 from difflib import SequenceMatcher
-from uuid import UUID
+from uuid import UUID, uuid4, uuid5
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.detail import customer_detail_service
-from app.customers.errors import CustomerDuplicateReviewRequired, CustomerNotFoundError
+from app.customers.errors import (
+    CustomerDuplicateReviewRequired,
+    CustomerNoteConflict,
+    CustomerNotFoundError,
+)
 from app.customers.models import (
     Customer,
     CustomerContact,
@@ -308,7 +312,27 @@ class CustomerLaunchService:
             )
             if customer is None:
                 raise CustomerNotFoundError(customer_id)
+            # The customer lock serializes concurrent retries. Never deduplicate by
+            # text alone — staff can intentionally record the same message twice.
+            note_id = uuid4()
+            if data.request_id is not None:
+                note_id = uuid5(
+                    context.company.id,
+                    f"customer_note:{customer.id}:{context.user.id}:{data.request_id}",
+                )
+                existing = await session.scalar(
+                    select(CustomerNote).where(
+                        CustomerNote.id == note_id,
+                        CustomerNote.customer_id == customer.id,
+                        CustomerNote.author_user_id == context.user.id,
+                    )
+                )
+                if existing is not None:
+                    if existing.body != data.body:
+                        raise CustomerNoteConflict()
+                    return existing
             note = CustomerNote(
+                id=note_id,
                 customer_id=customer.id,
                 author_user_id=context.user.id,
                 body=data.body,

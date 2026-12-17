@@ -28,6 +28,21 @@ describe("CustomerHistoryWorkspace", () => {
     expect(items.map((item) => item.kind)).toEqual(["payment", "invoice", "job", "appointment", "estimate"]);
   });
 
+  it("links only this customer's activity to exact records and retains the return path", () => {
+    const entries = ["customer_note", "contact", "service_location", "other"].map((type, index) => ({
+      id: `event-${index}`, timestamp: "2026-12-09T12:00:00Z", event_type: type, summary: type,
+      entity: { type, id: `record-${index}` }, actor: null, metadata: {}, branch_id: null, company_id: "company",
+      customer_id: index === 3 ? "foreign" : baseProps.customerId, correlation_id: "corr",
+    }));
+    const path = "/customers/customer-1?returnTo=%2Fscheduling";
+    render(<MemoryRouter initialEntries={[path]}><CustomerHistoryWorkspace {...baseProps} timelineEntries={entries} /></MemoryRouter>);
+    const timeline = within(screen.getByRole("region", { name: "Activity timeline" }));
+    for (const [index, fragment] of ["note", "contact", "service-location"].entries()) {
+      expect(timeline.getByRole("link", { name: entries[index].summary })).toHaveAttribute("href", `${path}#${fragment}-record-${index}`);
+    }
+    expect(timeline.queryByText("other")).toBeNull();
+  });
+
   it("retains older records beyond 50 and sorts by instant across offsets", () => {
     const events = Array.from({ length: 51 }, (_, index) => ({
       ...appointment, id: String(index), appointment_number: String(index),

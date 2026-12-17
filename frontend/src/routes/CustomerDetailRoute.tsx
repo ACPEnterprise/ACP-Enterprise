@@ -8,8 +8,9 @@ import { schedulingReturnPath } from "../routing/paths";
 export function CustomerDetailRoute() {
   const { customerId } = useParams();
   const navigate = useNavigate();
-  const { state, hash } = useLocation();
+  const { state, hash, key } = useLocation();
   const rosterKey = state?.rosterKey;
+  const noteId = hash.match(/^#note-([a-zA-Z0-9_-]+)$/)?.[1];
   const contactId = hash.match(/^#contact-([a-zA-Z0-9_-]+)$/)?.[1];
   const locationId = hash.match(/^#service-location-([a-zA-Z0-9_-]+)$/)?.[1];
   const [searchParams] = useSearchParams();
@@ -47,6 +48,8 @@ export function CustomerDetailRoute() {
         customerId={customerId}
         locationId={locationId}
         contactId={contactId}
+        noteId={noteId}
+        routeKey={key}
         rosterKey={typeof rosterKey === "string" ? rosterKey : undefined}
         onBack={() => searchParams.has("returnTo")
           ? navigate(returnTo)

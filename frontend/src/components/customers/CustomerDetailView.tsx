@@ -22,6 +22,7 @@ import {
   ConfirmationDialog,
   Textarea,
 } from "../../ui";
+import { CustomerNoteHistory } from "./CustomerNoteHistory";
 import { ContactForm } from "./ContactForm";
 import { CustomerCommunicationHistory } from "./CustomerCommunicationHistory";
 import { CustomerOperationsPanel } from "./CustomerOperationsPanel";
@@ -33,6 +34,8 @@ interface CustomerDetailViewProps {
   customerId: string;
   locationId?: string;
   contactId?: string;
+  noteId?: string;
+  routeKey?: string;
   rosterKey?: string;
   onBack: () => void;
 }
@@ -66,7 +69,7 @@ function focusRecord(element: HTMLElement | null) {
   element.scrollIntoView?.({ block: "center" });
 }
 
-function CustomerRecord({ customerId, locationId, contactId, rosterKey, onBack }: CustomerDetailViewProps) {
+function CustomerRecord({ customerId, locationId, contactId, noteId, routeKey = "", rosterKey, onBack }: CustomerDetailViewProps) {
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const canManageJobs = useHasPermission("COMPANY_JOB_MANAGE");
@@ -81,6 +84,8 @@ function CustomerRecord({ customerId, locationId, contactId, rosterKey, onBack }
   const [editingProperty, setEditingProperty] = useState<CustomerProperty | "new" | null>(null);
   const [editingContact, setEditingContact] = useState<CustomerContact | "new" | null>(null);
   const [noteBody, setNoteBody] = useState("");
+  const [savedNote, setSavedNote] = useState<{ route: string; id: string }>();
+  const selectedNote = savedNote?.route === routeKey ? savedNote.id : noteId;
   const [actionError, setActionError] = useState<unknown>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [consentChannel, setConsentChannel] = useState<"sms" | "email">("sms");
@@ -149,8 +154,11 @@ function CustomerRecord({ customerId, locationId, contactId, rosterKey, onBack }
     if (!canManage || archived || mutations.addNote.isPending || !noteBody.trim()) return;
     setActionError(null);
     mutations.addNote.mutate(noteBody.trim(), {
-      onSuccess: () => setNoteBody((current) => current === noteBody ? "" : current),
-      onError: setActionError,
+      onSuccess: note => {
+        setNoteBody(current => current === noteBody ? "" : current);
+        setSavedNote({ route: routeKey, id: note.id });
+        setTimelinePage(1);
+      },
     });
   };
 
@@ -408,8 +416,12 @@ function CustomerRecord({ customerId, locationId, contactId, rosterKey, onBack }
 
       <Card className="p-ui-4 sm:p-ui-6">
         <p className="text-sm text-action-primary">Internal history</p><h3 className="mt-1 text-xl font-semibold">Notes</h3>
-        {canManage && !archived && <form onSubmit={addNote} className="mt-5"><Textarea aria-label="Internal customer note" value={noteBody} onChange={(event) => setNoteBody(event.target.value)} required maxLength={4000} placeholder="Add operational context for internal staff…" /><div className="mt-2"><Button fullWidth disabled={mutations.addNote.isPending} loading={mutations.addNote.isPending}>{mutations.addNote.isPending ? "Adding…" : "Add note"}</Button></div></form>}
-        {customer.notes.length === 0 ? <p className="mt-5 rounded-xl border border-dashed border-stroke p-5 text-sm text-content-muted">No internal notes have been added.</p> : <div className="mt-5 space-y-3">{[...customer.notes].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((note) => <article key={note.id} className="rounded-xl border border-slate-800 bg-slate-950/60 p-4"><p className="whitespace-pre-wrap text-sm text-slate-200">{note.body}</p><p className="mt-2 text-xs text-content-muted">{new Date(note.created_at).toLocaleString()} · {note.author_user_id ? "Authenticated user" : "Author unavailable"}</p></article>)}</div>}
+        {canManage && !archived && <form onSubmit={addNote} className="mt-5"><Textarea aria-label="Internal customer note" value={noteBody} onChange={(event) => setNoteBody(event.target.value)} required maxLength={4000} placeholder="Add operational context for internal staff…" /><div className="mt-2"><Button fullWidth disabled={mutations.addNote.isPending || !noteBody.trim()} loading={mutations.addNote.isPending}>{mutations.addNote.isPending ? "Adding…" : "Add note"}</Button></div></form>}
+        {mutations.addNote.isError && <Alert variant="warning" title="Note save unconfirmed">
+          Check the notes below. Retry with the same text to avoid saving it twice.
+        </Alert>}
+        <CustomerNoteHistory key={JSON.stringify([routeKey, selectedNote])} customerId={customer.id}
+          notes={customer.notes} selectedId={selectedNote} focusSelection={savedNote?.route !== routeKey} />
       </Card>
       {canManage && confirmArchive && (
         <ConfirmationDialog
