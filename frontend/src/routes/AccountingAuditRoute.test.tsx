@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AccountingAuditRoute } from "./AccountingAuditRoute";
 
 let permitted = true;
-vi.mock("../auth", () => ({ useAuth: () => ({ activeCompany: { timezone: "America/New_York" } }), useHasPermission: () => permitted }));
+vi.mock("../auth", () => ({ useAuth: () => ({ activeCompany: { id: "company-1", timezone: "America/New_York" } }), useHasPermission: () => permitted }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: vi.fn() }));
 
 const entry = {
@@ -68,11 +68,36 @@ describe("AccountingAuditRoute", () => {
     fireEvent.change(screen.getByLabelText("End date"), { target: { value: "2026-03-08" } });
     expect(useQuery).toHaveBeenLastCalledWith(expect.objectContaining({
       enabled: true,
-      queryKey: ["accounting", "audit", undefined, "2026-03-08T05:00:00.000Z", "2026-03-09T04:00:00.000Z"],
+      queryKey: ["accounting", "audit", "company-1", "2026-03-08T05:00:00.000Z", "2026-03-09T04:00:00.000Z", null, null],
     }));
     fireEvent.change(screen.getByLabelText("End date"), { target: { value: "" } });
-    expect(screen.getByRole("button", { name: /Export bounded/ })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Export complete paginated/ })).toBeDisabled();
     expect(useQuery).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+  });
+
+  it("navigates every cursor page in both directions", () => {
+    vi.mocked(useQuery).mockReturnValue({
+      data: {
+        entries: [entry],
+        evidence_digest: "d".repeat(64),
+        next_before_at: "2026-12-16T14:00:00Z",
+        next_before_id: "audit-1",
+      },
+      isLoading: false,
+      isError: false,
+    } as never);
+
+    render(<AccountingAuditRoute />);
+    fireEvent.click(screen.getByRole("button", { name: "Older records" }));
+    expect(screen.getByText("Page 2")).toBeInTheDocument();
+    expect(useQuery).toHaveBeenLastCalledWith(expect.objectContaining({
+      queryKey: expect.arrayContaining([
+        "2026-12-16T14:00:00Z",
+        "audit-1",
+      ]),
+    }));
+    fireEvent.click(screen.getByRole("button", { name: "Newer records" }));
+    expect(screen.getByText("Page 1")).toBeInTheDocument();
   });
 
   it("renders journal, source, receipt, and immutable evidence drill-through", () => {

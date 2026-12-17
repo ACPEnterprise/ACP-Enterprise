@@ -2,8 +2,9 @@ import { accountingDate, startOfAccountingDay, addCalendarDays } from "../presen
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
-  exportAccountingAudit,
+  exportAccountingAuditHistory,
   getAccountingAudit,
+  type AccountingAuditCursor,
   type AccountingAuditEntry,
 } from "../api/accountingAudit";
 import { useAuth, useHasPermission } from "../auth";
@@ -75,27 +76,62 @@ export function AccountingAuditRoute() {
   const startAt = startOfAccountingDay(start, activeCompany?.timezone);
   const endAt = end ? startOfAccountingDay(addCalendarDays(end, 1), activeCompany?.timezone) : "";
   const validRange = Boolean(startAt && endAt && startAt < endAt);
+  const auditScope = `${activeCompany?.id ?? ""}|${startAt}|${endAt}`;
+  const [pagination, setPagination] = useState<{
+    scope: string;
+    cursors: AccountingAuditCursor[];
+  }>({ scope: auditScope, cursors: [] });
+  const cursorHistory = pagination.scope === auditScope ? pagination.cursors : [];
+  const cursor = cursorHistory.at(-1);
   const audit = useQuery({
-    queryKey: ["accounting", "audit", activeCompany?.id, startAt, endAt],
-    queryFn: () => getAccountingAudit(startAt, endAt),
+    queryKey: ["accounting", "audit", activeCompany?.id, startAt, endAt, cursor?.beforeAt ?? null, cursor?.beforeId ?? null],
+    queryFn: () => getAccountingAudit(startAt, endAt, cursor),
     enabled: canRead && validRange,
   });
-  const [exportState, setExportState] = useState<string | null>(null);
+  const [exportState, setExportState] = useState<{ scope: string; message: string } | null>(null);
+  const [exportError, setExportError] = useState<{ scope: string; message: string } | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   if (!canRead) return <Alert>Accounting report permission is required.</Alert>;
 
   async function download() {
-    const manifest = await exportAccountingAudit(startAt, endAt);
-    const blob = new Blob([JSON.stringify(manifest, null, 2)], {
-      type: "application/json",
+    if (!activeCompany?.id) return;
+    setExporting(true);
+    setExportError(null);
+    try {
+      const manifest = await exportAccountingAuditHistory(startAt, endAt, activeCompany.id);
+      const blob = new Blob([JSON.stringify(manifest, null, 2)], {
+        type: "application/json",
+      });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `accounting-audit-${start}-${end}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setExportState({
+        scope: auditScope,
+        message: `${manifest.row_count} complete rows in ${manifest.chunk_count} sealed chunks · ${manifest.evidence_digest}`,
+      });
+    } catch (error) {
+      setExportError({
+        scope: auditScope,
+        message: error instanceof Error ? error.message : "Accounting audit export failed.",
+      });
+    } finally {
+      setExporting(false);
+    }
+  }
+
+  function nextPage() {
+    if (!audit.data?.next_before_at || !audit.data.next_before_id) return;
+    setPagination({
+      scope: auditScope,
+      cursors: [
+        ...cursorHistory,
+        { beforeAt: audit.data.next_before_at!, beforeId: audit.data.next_before_id! },
+      ],
     });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `accounting-audit-${start}-${end}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
-    setExportState(`${manifest.total_count} complete rows · ${manifest.evidence_digest}`);
   }
 
   return (
@@ -110,13 +146,31 @@ export function AccountingAuditRoute() {
         <CardContent>
           <label>Start date<Input type="date" value={start} onChange={(event) => setStart(event.target.value)} /></label>
           <label>End date<Input type="date" value={end} onChange={(event) => setEnd(event.target.value)} /></label>
-          <Button disabled={!validRange} onClick={() => void download()}>Export bounded JSON manifest</Button>
-          {exportState && <p>Export evidence: {exportState}</p>}
+          <Button disabled={!validRange || !activeCompany?.id || exporting} loading={exporting} onClick={() => void download()}>Export complete paginated JSON manifest</Button>
+          {exportState?.scope === auditScope && <p>Export evidence: {exportState.message}</p>}
+          {exportError?.scope === auditScope && <Alert variant="danger">{exportError.message} No partial export was downloaded.</Alert>}
         </CardContent>
       </Card>
       {audit.isLoading && <Spinner label="Loading accounting audit evidence" />}
       {audit.isError && <Alert>Accounting audit evidence is unavailable.</Alert>}
       {audit.data && <p>Page evidence: {audit.data.evidence_digest}</p>}
+      {audit.data && (
+        <nav aria-label="Accounting audit pages" className="flex items-center gap-2">
+          <Button
+            disabled={cursorHistory.length === 0}
+            onClick={() => setPagination({ scope: auditScope, cursors: cursorHistory.slice(0, -1) })}
+          >
+            Newer records
+          </Button>
+          <span>Page {cursorHistory.length + 1}</span>
+          <Button
+            disabled={!audit.data.next_before_at || !audit.data.next_before_id}
+            onClick={nextPage}
+          >
+            Older records
+          </Button>
+        </nav>
+      )}
       {audit.data?.entries.map((entry) => <AuditEntry key={entry.id} entry={entry} />)}
       {audit.data && audit.data.entries.length === 0 && <Alert>No accounting audit records matched this period.</Alert>}
     </div>
