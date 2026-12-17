@@ -14,6 +14,7 @@ import {
   refreshCustomerPopulation,
   searchCustomers,
   updateCustomer,
+  updateCustomerProperty,
 } from "./customers";
 
 const customerResponse = {
@@ -209,14 +210,14 @@ describe("customer response normalization", () => {
           {
             id: "location-1",
             customer_id: "customer-preview-1",
-            nickname: null,
+            nickname: "Pump house",
             address: "10 Preview Street",
             address_line_2: null,
             city: "Albany",
             state: "NY",
             postal_code: "12207",
             country: "US",
-            gate_code: null,
+            gate_code: "0421",
             property_notes: null,
             active: true,
             created_at: "2026-08-01T12:00:00Z",
@@ -251,10 +252,22 @@ describe("customer response normalization", () => {
       expect.objectContaining({
         id: "location-1",
         address_line_1: "10 Preview Street",
+        nickname: "Pump house",
+        gate_code: "0421",
+        gate_access_instructions: null,
         property_type: "unknown",
         sewer_septic: "unknown",
       }),
     ]);
+  });
+
+  it("clears a gate code without overwriting instructions", async () => {
+    const patch = vi.spyOn(apiClient, "patch").mockResolvedValue({
+      data: { id: "location", customer_id: "customer", nickname: "Rear", gate_access_instructions: "Ring bell", gate_code: null },
+    } as never);
+    const updated = await updateCustomerProperty("customer", "location", { nickname: "Rear", gate_code: null });
+    expect(patch).toHaveBeenCalledWith("/api/v1/customers/customer/locations/location", { nickname: "Rear", gate_code: null });
+    expect(updated).toMatchObject({ nickname: "Rear", gate_access_instructions: "Ring bell", gate_code: null });
   });
 
   it("maps launch customer edits to the expanded authoritative update contract", async () => {

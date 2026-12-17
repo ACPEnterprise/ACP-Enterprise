@@ -50,6 +50,7 @@ def _directory_match(query: str):
     locations = [
         contains(column)
         for column in (
+            ServiceLocation.nickname,
             ServiceLocation.address,
             ServiceLocation.address_line_2,
             ServiceLocation.city,

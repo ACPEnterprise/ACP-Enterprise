@@ -16,6 +16,8 @@ interface PropertyFormProps {
 }
 export function PropertyForm({ property, isSaving, onSubmit, onCancel }: PropertyFormProps) {
   const [form, setForm] = useState<CustomerPropertyInput>(() => ({
+    nickname: property?.nickname ?? "",
+    gate_code: property?.gate_code ?? "",
     address_line_1: property?.address_line_1 ?? "",
     address_line_2: property?.address_line_2 ?? "",
     city: property?.city ?? "",
@@ -38,6 +40,8 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
     event.preventDefault();
     onSubmit({
       ...form,
+      nickname: form.nickname?.trim() || null,
+      gate_code: form.gate_code?.trim() || null,
       address_line_2: form.address_line_2?.trim() || null,
       gate_access_instructions: form.gate_access_instructions?.trim() || null,
       water_shutoff_location: form.water_shutoff_location?.trim() || null,
@@ -48,6 +52,10 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
   return (
     <form onSubmit={submit} className="mt-4 rounded-xl border border-stroke bg-surface-subtle p-4">
       <div className="grid gap-4 md:grid-cols-2">
+        <label className="text-sm text-content-secondary md:col-span-2">
+          Location nickname
+          <input className={inputClass} maxLength={150} value={form.nickname ?? ""} onChange={event => update("nickname", event.target.value)} />
+        </label>
         <label className="text-sm text-content-secondary md:col-span-2">
           Address line 1
           <input className={inputClass} required value={form.address_line_1} onChange={(event) => update("address_line_1", event.target.value)} />
@@ -70,6 +78,9 @@ export function PropertyForm({ property, isSaving, onSubmit, onCancel }: Propert
           <select className={inputClass} value={form.sewer_septic ?? "unknown"} onChange={(event) => update("sewer_septic", event.target.value as CustomerPropertyInput["sewer_septic"])}>
             <option value="unknown">Unknown</option><option value="sewer">Sewer</option><option value="septic">Septic</option>
           </select>
+        </label>
+        <label className="text-sm text-content-secondary">Gate code
+          <input className={inputClass} maxLength={200} autoComplete="off" value={form.gate_code ?? ""} onChange={event => update("gate_code", event.target.value)} />
         </label>
         <label className="text-sm text-content-secondary md:col-span-2">Gate or access instructions<textarea className={inputClass} value={form.gate_access_instructions ?? ""} onChange={(event) => update("gate_access_instructions", event.target.value)} /></label>
         <label className="text-sm text-content-secondary">Water shutoff location<textarea className={inputClass} value={form.water_shutoff_location ?? ""} onChange={(event) => update("water_shutoff_location", event.target.value)} /></label>

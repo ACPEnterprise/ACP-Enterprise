@@ -4,6 +4,7 @@ from app.customers.schemas import (
     CustomerCreate,
     CustomerType,
     ServiceLocationCreate,
+    ServiceLocationUpdate,
 )
 from pydantic import ValidationError
 
@@ -67,3 +68,26 @@ def test_contact_and_service_location_validation() -> None:
             postal_code="33755",
             gps_latitude=91,
         )
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"address": " "},
+        {"city": None},
+        {"state": "  "},
+        {"postal_code": None},
+        {"country": None},
+        {"is_primary": None},
+        {"active": None},
+        {"billing_address_override": None},
+    ],
+)
+def test_location_patch_rejects_cleared_required_fields(change):
+    with pytest.raises(ValidationError):
+        ServiceLocationUpdate.model_validate(change)
+
+
+def test_location_patch_allows_omissions_and_clears_optional_access_code():
+    patch = ServiceLocationUpdate(gate_code=None, city=" Tampa ")
+    assert patch.model_dump(exclude_unset=True) == {"city": "Tampa", "gate_code": None}

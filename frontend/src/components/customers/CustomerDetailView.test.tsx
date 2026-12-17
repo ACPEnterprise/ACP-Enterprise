@@ -231,6 +231,36 @@ describe("CustomerDetailView", () => {
     expect(refetch).toHaveBeenCalledOnce();
   });
 
+  it("shows site instructions on demand and updates only the selected location fields", async () => {
+    const user = userEvent.setup();
+    const update = vi.fn();
+    const hooks = vi.mocked(customerHooks.useCustomerMutations);
+    hooks.mockReturnValue({ ...hooks(customer.id), updateProperty: mutation(update) } as never);
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, properties: [{
+        id: "site", customer_id: customer.id, active: true, is_primary: false,
+        nickname: "Pump house", gate_code: "0421", gate_access_instructions: "Ring bell",
+        water_shutoff_location: "Behind shed", property_notes: "Use rear parking",
+        address_line_1: "10 Main", address_line_2: null, city: "Tampa", state: "FL",
+        postal_code: "33602", property_type: "unknown", sewer_septic: "unknown",
+      }] },
+    } as never);
+    render(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText("Pump house")).toBeVisible();
+    expect(screen.getByText("0421")).not.toBeVisible();
+    await user.click(screen.getByText("Access and property details"));
+    for (const value of ["0421", "Ring bell", "Behind shed", "Use rear parking"]) {
+      expect(screen.getByText(value)).toBeVisible();
+    }
+    await user.click(screen.getByRole("button", { name: "Edit property" }));
+    await user.clear(screen.getByLabelText("Gate code"));
+    await user.type(screen.getByLabelText("Location nickname"), " A");
+    await user.click(screen.getByRole("button", { name: "Save property" }));
+    expect(update).toHaveBeenCalledWith({
+      propertyId: "site", input: { nickname: "Pump house A", gate_code: null },
+    }, expect.anything());
+  });
+
   it("renders an adapted current-contract location with unknown legacy facts", () => {
     vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
       isLoading: false,

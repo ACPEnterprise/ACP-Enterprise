@@ -150,9 +150,9 @@ function normalizeProperty(property: CustomerResponseRecord): CustomerProperty {
     state: stringValue(property.state),
     postal_code: stringValue(property.postal_code),
     property_type: propertyType as CustomerProperty["property_type"],
-    gate_access_instructions: optionalString(
-      property.gate_access_instructions ?? property.gate_code,
-    ),
+    nickname: optionalString(property.nickname),
+    gate_code: optionalString(property.gate_code),
+    gate_access_instructions: optionalString(property.gate_access_instructions),
     water_shutoff_location: optionalString(property.water_shutoff_location),
     sewer_septic:
       property.sewer_septic === "sewer" || property.sewer_septic === "septic"
@@ -533,6 +533,8 @@ function propertyPayload(
   if (input.city !== undefined) payload.city = input.city;
   if (input.state !== undefined) payload.state = input.state;
   if (input.postal_code !== undefined) payload.postal_code = input.postal_code;
+  if (input.nickname !== undefined) payload.nickname = input.nickname;
+  if (input.gate_code !== undefined) payload.gate_code = input.gate_code;
   if (input.gate_access_instructions !== undefined) {
     payload.gate_access_instructions = input.gate_access_instructions;
   }

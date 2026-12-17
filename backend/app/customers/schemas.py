@@ -333,11 +333,25 @@ class ServiceLocationUpdate(StrictSchema):
     sewer_septic: str | None = Field(default=None, pattern="^(sewer|septic|unknown)$")
     is_primary: bool | None = None
 
+    @field_validator("address", "city", "state", "postal_code")
+    @classmethod
+    def required_location_text(cls, value: str | None) -> str:
+        if value is None or not value.strip():
+            raise ValueError("Location fields cannot be cleared.")
+        return value.strip()
+
+    @field_validator("active", "is_primary", "billing_address_override")
+    @classmethod
+    def required_flag(cls, value: bool | None) -> bool:
+        if value is None:
+            raise ValueError("A location flag cannot be null.")
+        return value
+
     @field_validator("country")
     @classmethod
-    def normalize_country(cls, value: str | None) -> str | None:
+    def normalize_country(cls, value: str | None) -> str:
         if value is None:
-            return None
+            raise ValueError("Country cannot be cleared.")
         cleaned = value.strip().upper()
         if len(cleaned) != 2 or not cleaned.isalpha():
             raise ValueError("Country must be an ISO two-letter code.")

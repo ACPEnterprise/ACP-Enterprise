@@ -84,6 +84,8 @@ export interface CustomerSearchResponse {
 }
 
 export interface CustomerPropertyInput {
+  nickname?: string | null;
+  gate_code?: string | null;
   active?: boolean;
   address_line_1: string;
   address_line_2: string | null;

@@ -20,6 +20,7 @@ from sqlalchemy.dialects import sqlite
         ("Maria Chen", [1]),
         ("555 Lake Rd, Largo", [2]),
         ("555 Missing Street", []),
+        ("pump HOUSE", [2]),
         ("A_1", [2]),
         ("%", []),
         ("727.555.9876", [2]),
@@ -34,12 +35,12 @@ def test_matches(query, ids):
         db.executescript("""
         CREATE TABLE customers (id, company_id, customer_number, display_name, legal_name, business_name, email, normalized_email, first_name,last_name,normalized_name,normalized_primary_phone,normalized_secondary_phone);
         CREATE TABLE customer_contacts(customer_id,first_name,last_name,email,normalized_email,normalized_phone,normalized_office_phone);
-        CREATE TABLE service_locations(customer_id,address_line_1,address_line_2,city,postal_code,normalized_address);
+        CREATE TABLE service_locations(customer_id,address_line_1,address_line_2,city,postal_code,normalized_address,nickname);
         INSERT INTO customers (id,company_id,customer_number,first_name,last_name,normalized_name,email,normalized_primary_phone,normalized_secondary_phone) VALUES
           (1,1,'AB1','María','Chen','maria chen','dispatch1@example.org','+17275550123','8135550456'),
           (2,1,'A_1',NULL,NULL,NULL,NULL,NULL,NULL),
           (3,2,'A_1','María','Chen','maria chen','dispatch1@example.org','+17275550123','8135550456');
-        INSERT INTO service_locations VALUES (2,'555 Lake Rd',NULL,'Largo',NULL,'555 lake rd largo');
+        INSERT INTO service_locations VALUES (2,'555 Lake Rd',NULL,'Largo',NULL,'555 lake rd largo','Pump House');
         INSERT INTO customer_contacts (customer_id,normalized_office_phone,email) VALUES (2,'+17275559876','secondary@example.org');
         """)
         statement = select(Customer.__table__.c.id).where(
