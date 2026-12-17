@@ -1215,7 +1215,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY_BOUNDED_BROWSER",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "AUTHENTICATED_OPERATING_REGISTERS_PASS_RESTART_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER",
       "candidate": "57ce58823d500069663615751a7cc320449e941d",
       "expected_migration_head": "h6j8l0n2p4r6",
       "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_COGS_FORM_SLOT_RETURN",
@@ -1253,6 +1253,17 @@
         "rendered registers and API readbacks reconcile exactly to native GL before and after restart",
         "logout denies access and exact serving-SHA application, browser, qualification and cleanup receipts are sealed"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/57ce5882-registers",
+        "manifest_sha256": "5c61381d3cf9ba4d3617532027acf26530229e13cb9f702b7753392556537524",
+        "manifest_verification": "all files listed by SHA256SUMS pass; sealed verify.py passes under supported Python 3.12 (system Python 3.9 lacks zip strict keyword)",
+        "candidate": "57ce58823d500069663615751a7cc320449e941d",
+        "result": "authenticated chart and period setup, eight accounts, branch/company denials, masked card and seven distinct-actor register transactions pass; card liability 20.00, equipment carrying value 1180.00 and tax liability 70.00 each have zero variance; GL and trial balance tie at 1413.0000 each side",
+        "restart_and_logout": "register, journal and rendered GL/trial-balance evidence persists across PostgreSQL/API restart; five sessions deny access after logout",
+        "diagnostics": "two selector failures are preserved and corrected only in the harness; no application action was repeated",
+        "cleanup": "PostgreSQL, Redis, FastAPI/SPA and browser stopped; loopback ports 54175 and 54314 absent; /tmp/acregs.u0MZ4d and private credentials removed",
+        "claim_boundary": "synthetic authenticated qualification only; protected QuickBooks comparison, independent Laptop Reviewer execution, filing/payment, deployment and real financial action remain open"
+      },
       "return_procedure": [
         "stop the campaign browser, FastAPI/SPA, Redis and PostgreSQL process",
         "remove only the fresh disposable database, socket directory and campaign-owned runtime artifacts",
