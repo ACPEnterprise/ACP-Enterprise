@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
+import re
+from collections.abc import Mapping
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from enum import StrEnum
@@ -287,6 +290,13 @@ def _close_parameters_digest(
     )
 
 
+def _unique_fields(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = dict(pairs)
+    if len(pairs) != len(result):
+        raise ValueError("Ambiguous close report fields")
+    return result
+
+
 class CanonicalCloseReportEvidenceProvider:
     """Build native evidence and read digest-verified QBO controls without writes."""
 
@@ -296,10 +306,12 @@ class CanonicalCloseReportEvidenceProvider:
         financial_service: FinancialReportingService | None = None,
         banking_service: BankingOperatorService | None = None,
         qbo_evidence_root: Path | None = None,
+        qbo_report_pins: Mapping[str, str] | None = None,
     ) -> None:
         self.financial_service = financial_service or FinancialReportingService()
         self.banking_service = banking_service or banking_operator_service
         self.qbo_evidence_root = qbo_evidence_root
+        self.qbo_report_pins = dict(qbo_report_pins or {})
 
     async def evidence(
         self,
@@ -322,7 +334,9 @@ class CanonicalCloseReportEvidenceProvider:
         ):
             native = None
         try:
-            qbo = self._qbo(context=context, family=family, period=period)
+            qbo = await asyncio.to_thread(
+                self._qbo, context=context, family=family, period=period
+            )
         except (EvidenceStoreError, OSError, ValueError, ZoneInfoNotFoundError):
             qbo = None
         return native, qbo
@@ -773,7 +787,59 @@ class CanonicalCloseReportEvidenceProvider:
         family: ReportFamily,
         period: AccountingPeriod,
     ) -> CanonicalReportEvidence | None:
-        if self.qbo_evidence_root is None or family is not ReportFamily.GENERAL_LEDGER:
+        if self.qbo_evidence_root is None:
+            return None
+        if self.qbo_report_pins:
+            key = f"{context.company.id}/{period.start_date}/{period.end_date}/{family.value}"
+            pin = self.qbo_report_pins.get(key, "")
+            if not re.fullmatch(r"[a-f0-9]{64}", pin):
+                return None
+            directory = self.qbo_evidence_root / "close-reports-v1"
+            path = directory / f"{pin}.json"
+            if directory.is_symlink() or path.is_symlink() or not path.is_file():
+                return None
+            raw = path.read_bytes()
+            if hashlib.sha256(raw).hexdigest() != pin:
+                return None
+            report = CanonicalReportEvidence.model_validate(
+                json.loads(raw, parse_float=Decimal, object_pairs_hook=_unique_fields)
+            )
+            as_of = family in {
+                ReportFamily.BALANCE_SHEET,
+                ReportFamily.AP_AGING,
+                ReportFamily.AR_AGING,
+            }
+            if (
+                report.authority != "quickbooks_online_sealed_source"
+                or not report.available
+                or report.report_version != CANONICAL_CLOSE_REPORT_VERSION
+                or report.family != family
+                or report.company_id != context.company.id
+                or report.legal_company_identity != context.company.code
+                or report.branch_id is not None
+                or report.timezone != context.company.timezone
+                or report.cutoff != _close_cutoff(period, context.company.timezone)
+                or report.start_date != (None if as_of else period.start_date)
+                or report.end_date != period.end_date
+                or not report.lines
+                or not all(item.strip() for item in report.provenance)
+            ):
+                return None
+            source = directory / f"{report.manifest_digest}.raw"
+            if source.is_symlink() or not source.is_file() or not source.stat().st_size:
+                return None
+            with source.open("rb") as stream:
+                if (
+                    hashlib.file_digest(stream, "sha256").hexdigest()
+                    != report.manifest_digest
+                ):
+                    return None
+            return report.model_copy(
+                update={
+                    "provenance": (*report.provenance, f"qbo-close-report-v1:{pin}")
+                }
+            )
+        if family is not ReportFamily.GENERAL_LEDGER:
             return None
         projection = project_registered_general_ledger_period(
             evidence_root=self.qbo_evidence_root,
@@ -1510,6 +1576,7 @@ class AccountingCloseControlService:
 
 accounting_close_control_service = AccountingCloseControlService(
     provider=CanonicalCloseReportEvidenceProvider(
+        qbo_report_pins=settings.qbo_close_report_pins,
         qbo_evidence_root=(
             Path(settings.qbo_production_evidence_root)
             if settings.qbo_production_evidence_root

@@ -1073,3 +1073,76 @@ def test_duplicate_identifiers_and_wrong_family_do_not_collapse_into_a_match():
         compare_reports(ReportFamily.CASH_FLOW, native, source).state
         == ComparisonState.NOT_COMPARABLE
     )
+
+
+@pytest.mark.parametrize("family", list(ReportFamily))
+def test_pinned_report_requires_exact_source_and_scope(tmp_path, family):
+    from hashlib import sha256
+
+    from app.accounting.close_controls import (
+        CANONICAL_CLOSE_REPORT_VERSION,
+        _close_cutoff,
+    )
+
+    directory = tmp_path / "close-reports-v1"
+    directory.mkdir()
+    period = SimpleNamespace(start_date=date(2026, 5, 1), end_date=date(2026, 5, 31))
+    company = SimpleNamespace(
+        id=COMPANY_ID, code="ALL_COUNTY_PLUMBING_AND_LEAK", timezone="America/New_York"
+    )
+    context = SimpleNamespace(company=company)
+    raw = b"synthetic source report"
+    digest = sha256(raw).hexdigest()
+    source = directory / f"{digest}.raw"
+    source.write_bytes(raw)
+    as_of = family in {
+        ReportFamily.BALANCE_SHEET,
+        ReportFamily.AP_AGING,
+        ReportFamily.AR_AGING,
+    }
+    report = evidence(
+        family,
+        authority="quickbooks_online_sealed_source",
+        manifest_digest=digest,
+        report_version=CANONICAL_CLOSE_REPORT_VERSION,
+        start_date=None if as_of else period.start_date,
+        cutoff=_close_cutoff(period, company.timezone),
+    )
+    key = f"{company.id}/{period.start_date}/{period.end_date}/{family.value}"
+
+    def read(payload):
+        pin = sha256(payload).hexdigest()
+        path = directory / f"{pin}.json"
+        path.write_bytes(payload)
+        provider = CanonicalCloseReportEvidenceProvider(
+            qbo_evidence_root=tmp_path, qbo_report_pins={key: pin}
+        )
+        return provider, path
+
+    def lookup(provider):
+        return provider._qbo(context=context, family=family, period=period)
+
+    payload = report.model_dump_json().encode()
+    provider, path = read(payload)
+    admitted = lookup(provider)
+    assert admitted is not None
+    assert admitted.lines == report.lines
+    assert admitted.provenance[-1] == f"qbo-close-report-v1:{path.stem}"
+    source.write_bytes(b"changed")
+    assert lookup(provider) is None
+    source.write_bytes(raw)
+    path.write_bytes(payload + b" ")
+    assert lookup(provider) is None
+    for change in (
+        {"company_id": UUID(int=1)},
+        {"branch_id": UUID(int=2)},
+        {"authority": "twelvehats_native_accounting"},
+        {"report_version": "obsolete"},
+        {"end_date": date(2026, 6, 1)},
+        {"lines": ()},
+    ):
+        invalid, _ = read(report.model_copy(update=change).model_dump_json().encode())
+        assert lookup(invalid) is None
+    duplicate, _ = read(b'{"company_id": "other",' + payload[1:])
+    with pytest.raises(ValueError, match="Ambiguous"):
+        lookup(duplicate)

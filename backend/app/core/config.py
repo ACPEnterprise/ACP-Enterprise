@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     qbo_production_callback_uri: str | None = None
     qbo_production_runtime_root: str | None = None
     qbo_production_evidence_root: str | None = None
+    qbo_close_report_pins: dict[str, str] = Field(default_factory=dict)
     qbo_accounting_admission_root: str | None = None
     qbo_accounting_admission_receipt_sha256: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{64}$"
