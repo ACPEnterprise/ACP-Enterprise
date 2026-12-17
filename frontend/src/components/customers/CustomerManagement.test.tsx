@@ -228,6 +228,45 @@ describe("CustomerManagement", () => {
     } finally { post.mockRestore(); }
   });
 
+  it("finds unlinked PDFs without a filename and refreshes the same filter on return", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { id: "plan", branch_id: "branch", customer_id: "cust", customer_number: "CUS-2",
+      display_name: "Ada", filename: "plan.pdf", size_bytes: 123, created_at: "2026-01-01",
+      media_type: "application/pdf", has_location: false };
+    const get = vi.spyOn(apiClient, "get")
+      .mockResolvedValueOnce({ data: { items: [row], has_more: false } } as never)
+      .mockResolvedValueOnce({ data: { items: [], has_more: false } } as never);
+    try {
+      render(<MemoryRouter initialEntries={["/customers"]}><Routes>
+        <Route path="/customers" element={<CustomerManagement />} />
+        <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+      </Routes></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      expect(screen.getByRole("button", { name: "Find files" })).toBeDisabled();
+      await user.selectOptions(screen.getByLabelText("Saved file type"), "documents");
+      await user.click(screen.getByLabelText("No linked location"));
+      await user.click(screen.getByText("Find files"));
+      const link = await screen.findByRole("link", { name: /plan.pdf.*Ada/ });
+      expect(link).toHaveAttribute("href", "/customers/cust#file-plan");
+      await user.click(link);
+      await user.click(screen.getByText("Return to results"));
+      expect(screen.getByLabelText("Saved file type")).toHaveValue("documents");
+      expect(screen.getByLabelText("No linked location")).toBeChecked();
+      expect(await screen.findByText("No matching saved files on this page.")).toBeVisible();
+      expect(get).toHaveBeenCalledTimes(2);
+      for (const [url, config] of get.mock.calls) {
+        expect(url).toBe("/api/v1/customers/files/search");
+        expect(config?.params).toMatchObject({ category: "documents", without_location: true, branch_id: "branch", page: 1 });
+      }
+      await user.click(screen.getByText("Close file search"));
+      await user.click(screen.getByText("Find a customer file"));
+      expect(screen.getByRole("button", { name: "Find files" })).toBeDisabled();
+    } finally { get.mockRestore(); }
+  });
+
   it("opens the exact saved file and restores its directory page without exposing filename in the route", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);

@@ -92,6 +92,8 @@ class FileMatch(BaseModel):
     filename: str
     created_at: datetime
     size_bytes: int
+    media_type: str
+    has_location: bool
 
 
 class FileMatches(BaseModel):
@@ -99,19 +101,43 @@ class FileMatches(BaseModel):
     has_more: bool
 
 
+def has_location():
+    return select(1).select_from(links).where(
+        links.c.file_id == files.c.id,
+        links.c.customer_id == files.c.customer_id,
+        links.c.company_id == files.c.company_id,
+        links.c.branch_id == files.c.branch_id,
+    ).exists()
+
+
+def apply_file_filters(query, filename, category, without_location):
+    if without_location:
+        query = query.where(~has_location())
+    if term := filename.strip():
+        query = query.where(files.c.filename.icontains(term, autoescape=True))
+    if category == "photos":
+        query = query.where(
+            files.c.media_type.in_(("image/jpeg", "image/png", "image/webp"))
+        )
+    elif category == "documents":
+        query = query.where(files.c.media_type == "application/pdf")
+    return query
+
+
 @router.get("/files/search")
 async def search_files(
     branch_id: UUID,
-    filename: Annotated[str, Query(min_length=1, max_length=180)],
     context: Reader,
     db: Database,
     response: Response,
     page: Annotated[int, Query(ge=1, le=100000)] = 1,
+    filename: Annotated[str, Query(max_length=180)] = "",
+    category: Literal["photos", "documents"] | None = None,
+    without_location: bool = False,
 ) -> FileMatches:
     require_branch(context, branch_id)
-    term = filename.strip()
-    if not term:
-        raise HTTPException(422, "Enter a filename.")
+    if not filename.strip() and not category and not without_location:
+        raise HTTPException(422, "Enter a filename or select a file filter.")
     # Select only directory metadata. Even one page of bodies can exceed 200 MiB.
     query = (
         select(
@@ -123,6 +149,8 @@ async def search_files(
             files.c.filename,
             files.c.created_at,
             files.c.size_bytes,
+            files.c.media_type,
+            has_location().label("has_location"),
         )
         .join(
             customers,
@@ -133,12 +161,12 @@ async def search_files(
             files.c.company_id == context.company.id,
             files.c.branch_id == branch_id,
             customers.c.archived_at.is_(None),
-            files.c.filename.icontains(term, autoescape=True),
         )
         .order_by(files.c.created_at.desc(), files.c.id.desc())
         .limit(PAGE + 1)
         .offset((page - 1) * PAGE)
     )
+    query = apply_file_filters(query, filename, category, without_location)
     rows = (await db.execute(query)).mappings().all()
     response.headers.update(PRIVATE)
     return FileMatches(
@@ -332,6 +360,7 @@ async def list_files(
     category: Literal["photos", "documents"] | None = None,
     location_id: UUID | None = None,
     file_id: UUID | None = None,
+    without_location: bool = False,
 ) -> FilePage:
     owner = scope(context, customer_id, branch_id)
     await require_customer(db, owner)
@@ -351,18 +380,16 @@ async def list_files(
                 select(links.c.file_id).filter_by(**owner, location_id=location_id)
             )
         )
-    if term := filename.strip():
-        query = query.where(files.c.filename.icontains(term, autoescape=True))
-    if category == "photos":
-        query = query.where(
-            files.c.media_type.in_(("image/jpeg", "image/png", "image/webp"))
-        )
-    elif category == "documents":
-        query = query.where(files.c.media_type == "application/pdf")
+    if location_id is not None and without_location:
+        raise HTTPException(422, "Choose a location or files without a location.")
+    query = apply_file_filters(query, filename, category, without_location)
     rows = (await db.execute(query)).mappings().all()
     response.headers.update(PRIVATE)
-    items = await located_files(
-        db, owner, [FileInfo.model_validate(row) for row in rows[:PAGE]]
+    metadata = [FileInfo.model_validate(row) for row in rows[:PAGE]]
+    # The anti-join already established the link state at this read snapshot.
+    items = (
+        [LocatedFile(**item.model_dump(), location_ids=()) for item in metadata]
+        if without_location else await located_files(db, owner, metadata)
     )
     return FilePage(items=items, has_more=len(rows) > PAGE)
 

@@ -98,7 +98,9 @@ function MoveFileLink({ file, source, sites, busy, move }: {
 
 function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, initialFile }: Props & { branch: string }) {
   const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
-  const [site, setSite] = useState(initialSite ?? "");
+  const [locationFilter, setLocationFilter] = useState(initialSite ?? "");
+  const withoutLocation = locationFilter === "without-location";
+  const site = withoutLocation ? "" : locationFilter;
   const [exactFile, setExactFile] = useState(initialFile);
   const [routeFile, setRouteFile] = useState(initialFile);
   const target = useRef<HTMLHeadingElement>(null);
@@ -137,7 +139,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void apiClient.get<Page>(url, { params: { branch_id: branch, page, file_id: exactFile, location_id: site || undefined, filename: filename || undefined, category: category || undefined }, signal }).then(({ data }) => {
+    void apiClient.get<Page>(url, { params: { branch_id: branch, page, file_id: exactFile, location_id: site || undefined, without_location: withoutLocation || undefined, filename: filename || undefined, category: category || undefined }, signal }).then(({ data }) => {
       if (signal.aborted) return;
       if (!Array.isArray(data?.items) || typeof data.has_more !== "boolean" || !data.items.every(file => file?.customer_id === customerId && file.branch_id === branch)) {
         setUploads([]);
@@ -145,6 +147,9 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
       }
       if (exactFile && (data.has_more || data.items.length > 1 || data.items.some(item => item.id !== exactFile))) {
         throw new Error("File identity unavailable");
+      }
+      if (withoutLocation && data.items.some(file => !Array.isArray(file.location_ids) || file.location_ids.length !== 0)) {
+        throw new Error("Unexpected file location");
       }
       if (site && data.items.some(file => !Array.isArray(file.location_ids) || !file.location_ids.includes(site))) {
         throw new Error("File location unavailable");
@@ -159,7 +164,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
       if (site && error?.response?.status === 404) {
         // Keep retry destinations private until the customer-level read succeeds.
         setResult(undefined);
-        setSite("");
+        setLocationFilter("");
         setPage(1);
         setMessage("File location unavailable. Checking all customer files.");
         return;
@@ -168,7 +173,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
       setFailed(true);
     });
     return () => controller.abort();
-  }, [url, customerId, branch, page, filename, category, site, exactFile, revision]);
+  }, [url, customerId, branch, page, filename, category, site, withoutLocation, exactFile, revision]);
 
   function loadFiles(nextPage = page, nextFilename = filename, notice = "") {
     setPage(nextPage);
@@ -188,7 +193,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
     setCategory("");
     setInput("");
     setRouteSite(initialSite);
-    setSite(initialSite ?? "");
+    setLocationFilter(initialSite ?? "");
     loadFiles(1, "");
   }
 
@@ -215,7 +220,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
       const status = (error as { response?: { status: number } })?.response?.status;
       if (options.locationChange && status !== 401 && status !== 403) {
         // A site can disappear independently of the customer's access.
-        if (status === 404) setSite("");
+        if (status === 404) setLocationFilter("");
         loadFiles(status === 404 ? 1 : page, filename, status === 409
           ? "The file location changed. Check its current links before trying again."
           : "Location change unconfirmed. Check the refreshed file list.");
@@ -294,7 +299,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
             setUploads([...outcomes, ...files.slice(index).map((retry, offset) => ({
               name: retry.file.name, retry, outcome: offset ? "Not sent." : "Check the original location before retrying.",
             }))]);
-            setSite("");
+            setLocationFilter("");
             loadFiles(1, filename, "Location upload unavailable. Checking all customer files.");
             return;
           }
@@ -380,20 +385,24 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
           loadFiles(1, "");
         }}>Show all customer files</Button>
       </div> : <>
-      {(sites.length > 0 || site) && <label className="mt-3 block text-sm">
+      {(sites.length > 0 || locationFilter) && <label className="mt-3 block text-sm">
         File location
         <select className="mt-1 block w-full rounded-lg border border-stroke bg-surface p-2"
-          value={site} disabled={busy} onChange={event => {
-            setSite(event.target.value);
+          value={locationFilter} disabled={busy} onChange={event => {
+            setLocationFilter(event.target.value);
             loadFiles(1, input.trim());
           }}>
           <option value="">All customer files</option>
+          <option value="without-location">No linked location</option>
           {site && !selected && <option value={site}>Location unavailable</option>}
           {sites.map(item => <option key={item.id} value={item.id}>
             {siteName(item)}{!writable(item) && " (inactive)"}
           </option>)}
         </select>
       </label>}
+      {canManage && withoutLocation && <p className="mt-2 text-sm">
+        Uploads here are saved to the customer. Use Manage links to assign a service location.
+      </p>}
       {canManage && selected && <p className="mt-2 text-sm">
         {writable(selected) ? "New uploads will be linked to this location." : "This location is inactive. You can remove links but cannot add new ones."}
       </p>}
@@ -476,7 +485,7 @@ function BranchFiles({ customerId, canManage, branch, sites = [], initialSite, i
       </section>}
       {failed ? <p role="alert">Could not load customer files. Refresh files to try again.</p> : !result ? <p>Loading files…</p> :
         <>
-          {!result.items.length && <p className="mt-3">{exactFile ? "The selected file is unavailable for this customer." : page > 1 ? "No more files." : category || site ? "No files match these filters." : filename ? "No files match this name." : "No files saved here yet."}</p>}
+          {!result.items.length && <p className="mt-3">{exactFile ? "The selected file is unavailable for this customer." : page > 1 ? "No more files." : category || locationFilter ? "No files match these filters." : filename ? "No files match this name." : "No files saved here yet."}</p>}
           {result.items.some(file => !validFile(file)) && <p role="alert">Some file details could not be verified. Refresh files to try again.</p>}
           {result.items.filter(validFile).map(file => <div key={file.id} className="mt-3 border-t border-stroke pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

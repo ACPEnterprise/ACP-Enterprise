@@ -538,3 +538,35 @@ it("rechecks saved links when a move is stopped before confirmation", async () =
   expect(screen.getByLabelText(/Unlink yard.jpg from 90 Pine/)).toBeEnabled();
   expect(put).toHaveBeenCalledTimes(1);
 });
+
+it("assigns a file without a location and removes it from the filtered results", async () => {
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({ data: { items: [unlinked], has_more: false } }).mockResolvedValueOnce(empty);
+  vi.mocked(apiClient.put).mockResolvedValueOnce({ data: linked });
+  render(<CustomerFiles customerId="customer" canManage sites={[east, west]} />);
+  await screen.findByText("yard.jpg");
+  fireEvent.change(screen.getByLabelText("File location"), { target: { value: "without-location" } });
+  fireEvent.click(await screen.findByText(/No linked locations/));
+  fireEvent.click(screen.getByRole("button", { name: /Link yard.jpg to 12 Elm/ }));
+  expect(await screen.findByText("No files match these filters.")).toBeVisible();
+  expect(screen.getByLabelText("File location")).toHaveValue("without-location");
+  for (const [, config] of get.mock.calls.slice(1)) {
+    expect(config?.params).toMatchObject({ without_location: true, location_id: undefined, page: 1 });
+  }
+  expect(apiClient.put).toHaveBeenCalledWith("/api/v1/customers/customer/files/photo/locations/east", null,
+    expect.objectContaining({ params: { branch_id: "branch" } }));
+});
+
+it("never treats a file filter as an upload destination or accepts linked files under it", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce(page).mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce({ data: { items: [linked], has_more: false } });
+  vi.mocked(apiClient.post).mockResolvedValueOnce({ data: unlinked, status: 201 });
+  render(<CustomerFiles customerId="customer" canManage sites={[east]} />);
+  await screen.findByText("yard.jpg");
+  fireEvent.change(screen.getByLabelText("File location"), { target: { value: "without-location" } });
+  await screen.findByText("No files match these filters.");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [photo("abc")] } });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
+  expect(vi.mocked(apiClient.post).mock.calls[0][2]?.params).toMatchObject({ location_id: undefined });
+  expect(screen.queryByText("View photo")).toBeNull();
+});

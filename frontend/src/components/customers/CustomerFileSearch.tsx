@@ -15,11 +15,15 @@ import { hasRecoveredMedia } from "./recoveredMedia";
 
 type Attachment = HcpCustomerSourceHistory["jobs"][number]["attachments"][number];
 type Match = { id: string; customer_id: string; display_name: string; filename: string };
-type Saved = Match & { branch_id: string; customer_number: string; created_at: string; size_bytes: number };
+type Saved = Match & { media_type?: string; has_location?: boolean; branch_id: string; customer_number: string; created_at: string; size_bytes: number };
 type Imported = Match & NativeBinding & { job_id: string; sha256: string; attachment?: Attachment };
 type Page<T> = { items: T[]; has_more: boolean };
 type Archive = Page<Imported> & { source_manifest_sha256: string; branch_id: string };
-export type FileSearchState = { term: string; saved: number; imported: number };
+const categories = { "": "All file types", photos: "Photos", documents: "PDF documents" };
+type Category = keyof typeof categories;
+export type FileSearchState = {
+  term: string; saved: number; imported: number; category: Category; withoutLocation: boolean;
+};
 type Props = {
   state: FileSearchState | null;
   change: (next: FileSearchState | null) => void;
@@ -28,7 +32,7 @@ type Props = {
 };
 
 const archiveUrl = "/api/v1/migration/source-history/files/search";
-const empty = { term: "", saved: 1, imported: 1 };
+const empty: FileSearchState = { term: "", saved: 1, imported: 1, category: "", withoutLocation: false };
 
 function valid(page: Page<Match>) {
   return Array.isArray(page?.items) && page.items.length <= 20 && typeof page.has_more === "boolean"
@@ -97,18 +101,27 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const canRead = useHasPermission("COMPANY_CUSTOMER_READ");
   const [input, setInput] = useState(state?.term ?? "");
-  const { term, saved, imported } = state ?? empty;
-  const enabled = Boolean(canRead && branch && term);
+  const [typeInput, setTypeInput] = useState<Category>(state?.category ?? "");
+  const [missingInput, setMissingInput] = useState(state?.withoutLocation ?? false);
+  const { term, saved, imported, category, withoutLocation } = state ?? empty;
+  const enabled = Boolean(canRead && branch && (term || category || withoutLocation));
+  const canSearch = Boolean(input.trim() || typeInput || missingInput);
   const native = useQuery({
-    queryKey: ["customer-file-directory", scope, branch, term, saved],
+    queryKey: ["customer-file-directory", scope, branch, term, saved, category, withoutLocation],
     enabled,
     retry: false,
     queryFn: async ({ signal }) => {
       const { data } = await apiClient.get<Page<Saved>>("/api/v1/customers/files/search", {
-        params: { filename: term, branch_id: branch, page: saved }, signal,
+        params: {
+          filename: term || undefined, branch_id: branch, page: saved,
+          category: category || undefined, without_location: withoutLocation || undefined,
+        }, signal,
       });
       if (!valid(data) || data.items.some(row => row.branch_id !== branch
         || !/^[a-zA-Z0-9_-]+$/.test(row.id) || !/^[a-zA-Z0-9_-]+$/.test(row.customer_id)
+        || (withoutLocation && row.has_location !== false)
+        || (category === "documents" && row.media_type !== "application/pdf")
+        || (category === "photos" && !["image/png", "image/jpeg", "image/webp"].includes(row.media_type ?? ""))
         || typeof row.customer_number !== "string" || !Number.isSafeInteger(row.size_bytes))) {
         throw new Error("Invalid branch file list");
       }
@@ -117,7 +130,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
   });
   const archive = useQuery({
     queryKey: ["imported-file-directory", scope, branch, term, imported],
-    enabled: enabled && canReadJobs,
+    enabled: enabled && canReadJobs && Boolean(term),
     retry: false,
     queryFn: async ({ signal }) => {
       const { data } = await apiClient.get<Archive>(archiveUrl, {
@@ -134,22 +147,30 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
   if (!state) return <Button type="button" variant="outline" onClick={() => change(empty)}>Find a customer file</Button>;
   return <Card className="space-y-3 p-ui-4">
     <h3 className="font-semibold">Find a customer file</h3>
-    <p className="text-sm">Search filenames across this branch, independent of the customer filters below.</p>
+    <p className="text-sm">Search this branch by filename or filter saved files by type and location.</p>
     <form className="flex flex-wrap gap-2" onSubmit={event => {
       event.preventDefault();
-      if (!input.trim()) return;
+      if (!canSearch) return;
       if (input.trim() === term) {
-        if (saved === 1) void native.refetch();
-        if (canReadJobs && imported === 1) void archive.refetch();
+        if (saved === 1 && typeInput === category && missingInput === withoutLocation) void native.refetch();
+        if (term && canReadJobs && imported === 1) void archive.refetch();
       }
-      change({ ...empty, term: input.trim() });
+      change({ ...empty, term: input.trim(), category: typeInput, withoutLocation: missingInput });
     }}>
-      <Input aria-label="Branch file name" value={input} maxLength={180} onChange={event => setInput(event.target.value)} />
-      <Button type="submit" disabled={!input.trim()}>Find files</Button>
-      <Button type="button" variant="ghost" onClick={() => { setInput(""); change(null); }}>Close file search</Button>
+      <Input placeholder="Filename" aria-label="Branch file name" value={input} maxLength={180} onChange={event => setInput(event.target.value)} />
+      <select aria-label="Saved file type" className="rounded border border-stroke bg-surface p-2"
+        value={typeInput} onChange={event => setTypeInput(event.target.value as Category)}>
+        {Object.entries(categories).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+      </select>
+      <label className="flex items-center gap-2 text-sm">
+        <input type="checkbox" checked={missingInput} onChange={event => setMissingInput(event.target.checked)} />
+        No linked location
+      </label>
+      <Button type="submit" disabled={!canSearch}>Find files</Button>
+      <Button type="button" variant="ghost" onClick={() => { setInput(""); setMissingInput(false); setTypeInput(""); change(null); }}>Close file search</Button>
     </form>
-    {term && <>
-      <h4 className="break-all font-medium">Saved customer files matching “{term}”</h4>
+    {enabled && <>
+      <h4 className="break-all font-medium">Saved customer files{term && ` matching “${term}”`}{category && ` · ${categories[category]}`}{withoutLocation && " · No linked location"}</h4>
       {native.isFetching ? <Spinner label="Finding saved files" /> : native.isError || !native.data ?
         <Alert variant="warning" title="Saved file search unavailable">
           <Button type="button" onClick={() => void native.refetch()}>Retry saved file search</Button>
@@ -158,12 +179,14 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
         <ul>{native.data.items.map(row => <li className="border-t border-stroke py-3" key={row.id}>
           <Link className="break-all font-medium text-action-primary underline" state={{ rosterKey }}
             to={customerDetailPath(row.customer_id) + "#file-" + row.id}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
-          <p className="text-sm text-content-muted">{new Date(row.created_at).toLocaleString()} · {Math.ceil(row.size_bytes / 1024)} KiB · File {row.id.slice(0, 8)}</p>
+          <p className="text-sm text-content-muted">{new Date(row.created_at).toLocaleString()} · {Math.ceil(row.size_bytes / 1024)} KiB · File {row.id.slice(0, 8)}
+            {row.has_location === false && " · No linked location"}</p>
         </li>)}</ul>
         <Paging page={saved} label="saved files" more={native.data.has_more} change={next => change({ ...state, saved: next })} />
       </>}
-      {canReadJobs && <>
+      {canReadJobs && term && <>
         <h4 className="font-medium">Imported job files</h4>
+        {(category || withoutLocation) && <p className="text-sm">Imported files match the filename only.</p>}
         {archive.isFetching ? <Spinner label="Finding imported files" /> : archive.isError || !archive.data ?
           <Alert variant="warning" title="Imported file search unavailable">
             <Button type="button" onClick={() => void archive.refetch()}>Retry imported file search</Button>

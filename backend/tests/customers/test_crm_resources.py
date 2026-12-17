@@ -630,3 +630,58 @@ async def test_site_file_move(fixture):
         assert (await move(destination=stale)).status_code == 409
         assert (await move(source=new, destination=retained)).json()["location_ids"] == [retained]
         assert (await client.get(path, params=f.params)).content == PDF
+
+
+@pytest.mark.asyncio
+async def test_files_without_location(fixture):
+    from base64 import b64decode
+
+    f = fixture
+    site = add_site(f, f.first)
+    png = b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+    )
+    async with f.client as client:
+        for url in (f.url, f.other):
+            saved = await client.post(url, params=f.params, headers=headers(), content=PDF)
+            assert saved.status_code == 201
+            if url == f.url:
+                document = saved.json()
+            else:
+                other = saved.json()
+        photo = (await client.post(
+            f.url, params=f.params, content=png, headers={**headers(png), "X-File-Name": "site.png"},
+        )).json()
+
+        async def matches(path="/files/search", **filters):
+            result = await client.get(path, params={**f.params, "without_location": True, **filters})
+            assert result.status_code == 200, result.text
+            return result.json()["items"]
+
+        assert {row["id"] for row in await matches()} == {document["id"], other["id"], photo["id"]}
+        assert await matches(f.url, category="documents") == [document]
+        assert await matches(f.url, category="photos") == [photo]
+        assert await matches(category="photos", filename="proposal") == []
+        assert (await matches(category="photos"))[0]["media_type"] == "image/png"
+        assert (await client.get(f.url, params={
+            **f.params, "location_id": site, "without_location": True,
+        })).status_code == 422
+        link = f.url + "/" + document["id"] + "/locations/" + site
+        assert (await client.put(link, params=f.params)).status_code == 200
+        f.conn.exec_driver_sql("UPDATE service_locations SET active=0")
+        f.conn.commit()
+        (item,) = await matches(category="documents")
+        assert item["id"] == other["id"] and item["has_location"] is False
+        assert await matches(f.url) == [photo]
+        assert {row["id"] for row in await matches(
+            category="documents", without_location=False
+        ) if row["has_location"]} == {document["id"]}
+        assert (await client.delete(link, params=f.params)).status_code == 200
+        assert await matches(f.url, category="documents") == [document]
+        assert (await client.get("/files/search", params={
+            "branch_id": str(uuid4()), "without_location": True,
+        })).status_code == 403
+        f.permissions.clear()
+        assert (await client.get("/files/search", params={
+            **f.params, "without_location": True,
+        })).status_code == 403
