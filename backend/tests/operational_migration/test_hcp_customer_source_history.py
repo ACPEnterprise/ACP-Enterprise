@@ -1842,7 +1842,7 @@ def _earlier_appointment_index(root: Path) -> tuple[Path, Path, Path]:
     return index, source_manifest, earlier_response
 
 
-def _earlier_job_index(root: Path) -> tuple[Path, Path, Path]:
+def _earlier_job_index(root: Path, *, snapshot=None) -> tuple[Path, Path, Path]:
     _seal_collection_pages(root, acquisition_completed_at="2026-10-03T00:00:00Z")
     reconciliation = root / "reconciliation"
     reconciliation.mkdir(exist_ok=True)
@@ -1851,7 +1851,7 @@ def _earlier_job_index(root: Path) -> tuple[Path, Path, Path]:
     body = earlier_root / "job-job-1.json"
     body.write_text(
         json.dumps(
-            {
+            snapshot or {
                 "id": "job-1",
                 "customer": {"id": "customer-1"},
                 "description": "Earlier leak description",
@@ -1940,6 +1940,7 @@ def test_exposes_changed_earlier_job_version_without_overwriting_current(
             "active_source_manifest_sha256": result["source_manifest_sha256"],
             "authority": "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT",
             "description": "Earlier leak description",
+            "source_location": None,
             "notes": [{"id": "note-1", "content": "Earlier field note"}],
             "work_timestamps": {"on_my_way_at": "2026-08-01T09:30:00Z"},
             "status": "scheduled",
@@ -1951,6 +1952,53 @@ def test_exposes_changed_earlier_job_version_without_overwriting_current(
         }
     ]
     assert result["held_earlier_job_versions"] == []
+
+
+@pytest.mark.parametrize("changed", ["address", "number", "both"])
+def test_service_identity_only_revision_preserves_original_site_and_number(tmp_path, changed):
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+        search_historical_jobs,
+    )
+
+    root = _source(tmp_path)
+    old = json.loads((root / "raw/jobs/page-0001.json").read_bytes())["jobs"][0]
+    if changed != "number":
+        old["address"] = {"id": "old-site", "street": "81 Bay St", "street_line_2": "Unit 2",
+                          "unused": "private provider data"}
+    if changed != "address":
+        old["job_number"] = "OLD-77"
+    _earlier_job_index(root, snapshot=old)
+    scope = {"expected_company_id": "company-1", "expected_branch_id": "branch-1"}
+    view = project_service_history(
+        root, source_customer_id="customer-1", attachment_root=None, scheduling=False, **scope,
+    )
+    prior = view["jobs"][0]["earlier"]
+    assert "private provider data" not in str(prior)
+    full = project_customer_source_history(root, source_customer_id="customer-1")["earlier_job_versions"][0]
+    assert "private provider data" not in str(full)
+    if changed != "number":
+        assert full["source_location"]["source_id"] == "old-site"
+    if changed != "address":
+        assert full["number"] == "OLD-77"
+
+    def find(term="", **filters):
+        return search_historical_jobs(root, term=term, page=1, **filters, **scope)["items"]
+
+    if changed != "number":
+        assert prior["address"]["source_id"] == "old-site"
+        (hit,) = find(location_id="old-site", location_query="81 Bay Street Unit 2")
+        assert hit["earlier_cutoff"] == prior["cutoff"]
+        assert hit["source_location_id"] == "old-site" and hit["service_address"] == "81 Bay St, Unit 2"
+        assert not find("job-1", location_id="old-site", location_query="Main")
+        assert not find("Bay", location_query="Main")
+        assert "earlier_cutoff" not in find("job-1")[0]
+    if changed != "address":
+        assert prior["number"] == "OLD-77"
+        assert find("OLD-77")[0]["earlier_cutoff"] == prior["cutoff"]
+    if changed == "both":
+        assert not find("OLD-77", location_query="Main")
+        assert find("OLD-77", location_id="old-site")[0]["job_number"] == "OLD-77"
 
 
 def test_service_revision_search_and_scoped_notes(tmp_path: Path) -> None:

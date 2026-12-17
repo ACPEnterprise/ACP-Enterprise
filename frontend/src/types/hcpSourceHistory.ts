@@ -181,6 +181,8 @@ export type HcpCustomerSourceHistory = {
     authority: "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT";
   }>;
   earlier_job_versions?: Array<{
+    number?: string | null;
+    source_location?: HcpCustomerSourceHistory["jobs"][number]["source_location"];
     source_id: string;
     source_customer_id: string;
     description: string | null;

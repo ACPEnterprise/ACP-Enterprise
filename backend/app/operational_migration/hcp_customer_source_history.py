@@ -1334,6 +1334,19 @@ def _held_appointment_attempts(
     return {key: tuple(values) for key, values in result.items()}
 
 
+def _service_address(value: object) -> dict[str, str | None] | None:
+    return _service_site(_site_snapshot(value))
+
+
+def _service_site(site):
+    if site is None:
+        return None
+    return {
+        "source_id": site["source_id"], "street": site["address"], "unit": site["address_line_2"],
+        "city": site["city"], "state": site["state"], "postal_code": site["postal_code"],
+    }
+
+
 def _earlier_job_versions(
     root: Path,
     *,
@@ -1516,14 +1529,20 @@ def _earlier_job_versions(
             if current is not None
             else None
         )
-        if earlier_content == current_content:
+        address = _site_snapshot(row.get("address"))
+        number = _job_number(row)
+        address_changed = current is not None and address != _site_snapshot(current.get("address"))
+        number_changed = current is not None and number != _job_number(current)
+        if earlier_content == current_content and not address_changed and not number_changed:
             continue
         visible.setdefault(customer_id, []).append(
             {
                 **evidence,
                 **earlier_content,
-                **({"address_changed": True} if current and row.get("address") != current.get("address") else {}),
-                **({"number_changed": True} if current and _job_number(row) != _job_number(current) else {}),
+                **({"address_changed": True} if address_changed else {}),
+                **({"source_location": address} if address_changed or current is None else {}),
+                **({"number_changed": True} if number_changed else {}),
+                **({"number": number} if number_changed or current is None else {}),
                 "version_disposition": (
                     "EARLIER_CHANGED_VERSION"
                     if current is not None
@@ -3429,6 +3448,8 @@ def _service_revisions(indexes, owner: str, pin: str, scheduling: bool) -> dict[
                 if isinstance(note, Mapping) and isinstance(note.get("content"), str) and note["content"].strip()
             ],
             "service_times": _service_times(prior, scheduling=scheduling),
+            **({"address": _service_site(prior["source_location"])} if "source_location" in prior else {}),
+            **({"number": prior["number"]} if "number" in prior else {}),
             "address_changed": bool(prior.get("address_changed")),
             "number_changed": bool(prior.get("number_changed")),
         }
@@ -3466,17 +3487,6 @@ def project_service_history(
         if isinstance(value, str) and value.strip():
             return value.strip()
         return str(value) if type(value) is int else None
-
-    def address(value: object) -> dict[str, str | None] | None:
-        if not isinstance(value, Mapping):
-            return None
-        return {
-            "source_id": _site_id(value),
-            "street": label(value.get("street")) or label(value.get("address")),
-            "unit": label(value.get("street_line_2")),
-            "city": label(value.get("city")), "state": label(value.get("state")),
-            "postal_code": label(value.get("zip")) or label(value.get("postal_code")),
-        }
 
     appointments: dict[str, list[dict[str, str | None]]] = {}
     if scheduling:
@@ -3520,7 +3530,7 @@ def project_service_history(
             "status": label(job.get("work_status")) or label(job.get("status")),
             "created_at": label(job.get("created_at")),
             "description": label(job.get("description")),
-            "address": address(job.get("address")),
+            "address": _service_address(job.get("address")),
             "notes": [
                 note["content"] for note in (notes if isinstance(notes, list) else [])
                 if isinstance(note, Mapping) and isinstance(note.get("content"), str)
@@ -3555,7 +3565,7 @@ def project_service_history(
         "branch_id": expected_branch_id, "source_customer_id": source_customer_id,
         "source_manifest_sha256": pin, "attachment_index_unavailable": unavailable,
         "customer_tags": _source_tags(customer),
-        "locations": [address(item) for item in (locations if isinstance(locations, list) else [])
+        "locations": [_service_address(item) for item in (locations if isinstance(locations, list) else [])
                       if isinstance(item, Mapping)],
         "jobs": rows,
     }
@@ -3863,6 +3873,12 @@ def search_historical_jobs(
     customer_matches: dict[str, bool] = {}
     items = []
     skip = (page - 1) * 20
+
+    def matches_site(address, label):
+        return _matches_source_location(address, location_id, missing_location_id) and (
+            not site_term or (label and _matches_directory_site(site_term, site_terms, _directory_text(label), address))
+        )
+
     for key in sorted(indexes["jobs_by_id"]):
         versions = indexes["jobs_by_id"][key]
         if len(versions) != 1:
@@ -3882,11 +3898,10 @@ def search_historical_jobs(
                 continue
         number = _job_number(job)
         address = job.get("address")
-        if not _matches_source_location(address, location_id, missing_location_id):
-            continue
         site_id = _site_id(address)
         site = _directory_address(address) if isinstance(address, Mapping) else ""
-        if site_term and (not site or not _matches_directory_site(site_term, site_terms, _directory_text(site), address)):
+        current_site = matches_site(address, site)
+        if not current_site and not indexes.get("earlier_job_versions", {}).get(customer_id):
             continue
         times = _service_times(job, scheduling=scheduling)
         values = [key, number, job.get("description"), site, job.get("work_status") or job.get("status")]
@@ -3913,19 +3928,25 @@ def search_historical_jobs(
                     break
         earlier_cutoff = None
         earlier_visit_id = None
-        if missing:
+        if missing or not current_site:
             if customer_id not in revisions:
                 revisions[customer_id] = _service_revisions(indexes, customer_id, pin, scheduling)
                 if scheduling:
                     prior_visits[customer_id] = _earlier_service_visits(indexes, customer_id, pin)
             prior = revisions[customer_id].get(key)
             if prior and prior["address_changed"]:
-                if site_term or scoped:
+                if "address" not in prior and (site_term or scoped):
                     continue
-                site_id = None
-                site = ""
+                old = prior.get("address") or {}
+                address = {**old, "id": old.get("source_id"), "street_line_2": old.get("unit")}
+                site_id = _site_id(address)
+                site = _directory_address(address)
+                if not matches_site(address, site):
+                    continue
+            elif not current_site:
+                continue
             if prior and prior["number_changed"]:
-                number = None
+                number = prior.get("number")
             fields = [key, number, site]
             if prior:
                 fields.extend([prior["description"], prior["status"], *prior["notes"]])
@@ -3936,6 +3957,8 @@ def search_historical_jobs(
                 times = prior["service_times"]
             else:
                 for visit in prior_visits.get(customer_id, {}).get(key, ()):
+                    if prior and (prior["address_changed"] or prior["number_changed"]) and visit["cutoff"] != prior["cutoff"]:
+                        continue
                     visit_text = _directory_text(" ".join([
                         key, number or "", site, visit["source_id"],
                         (visit["start"] or "")[:10], (visit["end"] or "")[:10],

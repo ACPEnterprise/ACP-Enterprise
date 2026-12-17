@@ -283,7 +283,7 @@ describe("HistoricalCustomerSearch", () => {
           { source_id: "appointment-held", source_job_id: "job-old", source_customer_id: "hcp-customer-1", current_source_customer_id: "other-customer", current_source_job_id: "job-other", disposition: "HELD_CUSTOMER_PARENT_CHANGED", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "b".repeat(64), original_source_manifest_sha256: "c".repeat(64), source_response_sha256: "f".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT" },
         ],
         earlier_job_versions: [
-          { source_id: "job-1", source_customer_id: "hcp-customer-1", description: "Earlier leak description", notes: [{ source_id: "earlier-note-1", content: "Earlier source Job note" }], work_timestamps: { on_my_way_at: "2025-12-01T09:30:00Z", started_at: "2025-12-01T10:15:00Z", completed_at: "2025-12-01T11:30:00Z" }, status: "completed", schedule: { scheduled_start: "2025-12-01T10:00:00Z", scheduled_end: "2025-12-01T12:00:00Z" }, assigned_employee_source_ids: ["employee-earlier"], deleted_at: null, canceled_at: "2025-12-02T12:00:00Z", version_disposition: "EARLIER_CHANGED_VERSION", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "1".repeat(64), original_source_manifest_sha256: "2".repeat(64), source_body_sha256: "3".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT" },
+          { source_id: "job-1", source_customer_id: "hcp-customer-1", number: "OLD-77", source_location: { source_id: "old-site", address: "81 Bay St" }, description: "Earlier leak description", notes: [{ source_id: "earlier-note-1", content: "Earlier source Job note" }], work_timestamps: { on_my_way_at: "2025-12-01T09:30:00Z", started_at: "2025-12-01T10:15:00Z", completed_at: "2025-12-01T11:30:00Z" }, status: "completed", schedule: { scheduled_start: "2025-12-01T10:00:00Z", scheduled_end: "2025-12-01T12:00:00Z" }, assigned_employee_source_ids: ["employee-earlier"], deleted_at: null, canceled_at: "2025-12-02T12:00:00Z", version_disposition: "EARLIER_CHANGED_VERSION", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "1".repeat(64), original_source_manifest_sha256: "2".repeat(64), source_body_sha256: "3".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT" },
           { source_id: "job-prior-only", source_customer_id: "hcp-customer-1", description: "Prior-only source Job", notes: [], work_timestamps: {}, status: "complete", schedule: {}, assigned_employee_source_ids: [], deleted_at: null, canceled_at: null, version_disposition: "EARLIER_PRIOR_ONLY", source_cutoff: "2026-08-31T23:59:59Z", source_manifest_sha256: "1".repeat(64), original_source_manifest_sha256: "2".repeat(64), source_body_sha256: "4".repeat(64), active_source_manifest_sha256: "a".repeat(64), authority: "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT" },
         ],
         held_earlier_job_versions: [
@@ -432,6 +432,19 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).queryByText("Job J-200")).toBeNull();
     fireEvent.click(within(journey).getByText("Clear job filter"));
     expect(within(journey).getByText("Job J-200")).toBeVisible();
+    const site = within(journey).getByLabelText("Historical service location");
+    fireEvent.change(site, { target: { value: "id:old-site" } });
+    expect(within(journey).getByText("Earlier leak description")).toBeVisible();
+    expect(within(journey).getByText("81 Bay St")).toBeVisible();
+    expect(within(journey).queryByText("Job J-100")).toBeNull();
+    fireEvent.change(site, { target: { value: "missing" } });
+    expect(within(journey).queryByText("Earlier leak description")).toBeNull();
+    fireEvent.change(site, { target: { value: "" } });
+    fireEvent.change(filter, { target: { value: "OLD-77 Oak" } });
+    expect(within(journey).queryByText("Earlier leak description")).toBeNull();
+    fireEvent.change(filter, { target: { value: "OLD-77 Bay" } });
+    expect(within(journey).getByText("Earlier leak description")).toBeVisible();
+    expect(within(journey).queryByText("Job J-100")).toBeNull();
   });
 
   it("labels separately sealed earlier metadata without making it current", () => {

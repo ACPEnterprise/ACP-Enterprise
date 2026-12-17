@@ -358,3 +358,36 @@ it("isolates broken revisions and keeps changed properties and scheduling data o
     expect(screen.getByText("No imported jobs match.")).toBeVisible();
   }
 });
+
+it.each([false, true])("separates changed job identity and files by earlier site (direct link %s)", async direct => {
+  permissions.add("COMPANY_SCHEDULING_READ");
+  const old = { source_id: "old-site", street: "81 Bay St" };
+  const current = { source_id: "current-site", street: "10 Maple" };
+  const job = { ...response.jobs[0], address: current, earlier_appointments: [earlierVisit],
+    attachments: [{ source_id: "file", file_name: "Maple.pdf", status: "HELD", body_available: false }],
+    earlier: { notes: ["Original valve"], number: "OLD-77", number_changed: true, address: old,
+      address_changed: true, cutoff: earlierVisit.cutoff, service_times: {} } };
+  get.mockResolvedValueOnce({ data: { ...response, locations: [old, current], jobs: [job] } });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ImportedServiceHistory sourceId="source" manifest={pin} locationId={direct ? old.source_id : undefined} />
+  </QueryClientProvider>);
+  const input = await screen.findByLabelText("Find an imported service job");
+  if (!direct) {
+    fireEvent.change(input, { target: { value: "OLD-77 Maple" } });
+    expect(screen.getByText("No imported jobs match.")).toBeVisible();
+    fireEvent.change(input, { target: { value: "OLD-77 Bay Original" } });
+    expect(screen.getByText("Earlier job number · OLD-77")).toBeVisible();
+    fireEvent.change(input, { target: { value: "" } });
+    const selector = screen.getByLabelText("Historical service location");
+    fireEvent.change(selector, { target: { value: "id:current-site" } });
+    expect(screen.queryByText(/Original valve|historic-1|OLD-77/)).toBeNull();
+    expect(screen.getByText("Visit 0")).toBeVisible();
+    fireEvent.change(selector, { target: { value: "id:old-site" } });
+  }
+  expect(screen.getByText("Earlier service address · 81 Bay St")).toBeVisible();
+  expect(screen.getByText("Earlier job note · Original valve")).toBeVisible();
+  expect(screen.getByText(/Earlier appointment historic-1/)).toBeVisible();
+  expect(screen.queryByText(/Visit 0|Maple.pdf|Appointment visit-0|Repair valve|Browse files across jobs/)).toBeNull();
+  fireEvent.change(input, { target: { value: "Maple" } });
+  expect(screen.getByText("No imported jobs match.")).toBeVisible();
+});
