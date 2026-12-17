@@ -26,6 +26,7 @@ from app.platform.permissions.codes import (
     InvoicePermission,
     JobPermission,
     PaymentPermission,
+    SchedulingPermission,
 )
 from app.platform.permissions.dependencies import require_permission
 from app.qbo_source.evidence import ProtectedFilesystemEvidenceStore
@@ -37,6 +38,7 @@ from app.qbo_source.runtime import (
 from .hcp_customer_source_history import (
     HcpCustomerSourceHistoryError,
     project_customer_source_history,
+    project_service_history,
     read_history_manifest,
     search_customer_source_history,
     search_historical_files,
@@ -236,47 +238,9 @@ def _history_bindings(company_id: UUID, branch_id: UUID):
     )
 
 
-@router.get(
-    "/source-history/customers/{customer_id}",
-    name="hcp-customer-source-history",
-)
-async def hcp_customer_source_history(
-    customer_id: UUID,
-    context: CustomerRead,
-    estimate_context: EstimateRead,
-    invoice_context: InvoiceRead,
-    payment_context: PaymentRead,
-    session: DatabaseSession,
-) -> JSONResponse:
-    """Expose sealed HCP evidence linked by an exact admitted Customer identity."""
-    if not settings.hcp_source4_evidence_root:
-        return JSONResponse(
-            status_code=status.HTTP_404_NOT_FOUND,
-            content={"detail": "Historical source evidence is not available."},
-            headers={"Cache-Control": "private, no-store"},
-        )
-    if not (
-        context.company.id
-        == estimate_context.company.id
-        == invoice_context.company.id
-        == payment_context.company.id
-    ):
-        return JSONResponse(
-            status_code=status.HTTP_403_FORBIDDEN,
-            content={"detail": "Historical source scope does not match."},
-            headers={"Cache-Control": "private, no-store"},
-        )
-    source_root = Path(settings.hcp_source4_evidence_root)
-    try:
-        source_branch_id = _history_source_branch(
-            source_root,
-            context,
-            estimate_context,
-            invoice_context,
-            payment_context,
-        )
-    except (OSError, ValueError, TypeError, PermissionError) as error:
-        return _history_scope_response(error)
+async def _native_history_identity(
+    customer_id: UUID, context: AuthorizationContext, source_branch_id: UUID, session: AsyncSession,
+) -> str | JSONResponse:
     source_ids = set(
         (
             await session.scalars(
@@ -319,12 +283,101 @@ async def hcp_customer_source_history(
             content={"detail": "Exact HCP Customer source identity is unavailable."},
             headers={"Cache-Control": "private, no-store"},
         )
+    return next(iter(source_ids))
+
+
+JobRead = Annotated[AuthorizationContext, Depends(require_permission(JobPermission.READ))]
+
+
+@router.get("/source-history/service")
+async def hcp_service_history(
+    context: CustomerRead,
+    job_context: JobRead,
+    session: DatabaseSession,
+    customer_id: UUID | None = None,
+    source_customer_id: Annotated[str | None, Query(min_length=1)] = None,
+) -> JSONResponse:
+    if (customer_id is None) == (source_customer_id is None):
+        return _history_unavailable(status.HTTP_422_UNPROCESSABLE_CONTENT)
+    if not settings.hcp_source4_evidence_root:
+        return _history_unavailable()
+    root = Path(settings.hcp_source4_evidence_root)
+    try:
+        branch = _history_source_branch(root, context, job_context)
+    except (OSError, ValueError, TypeError, PermissionError) as error:
+        return _history_scope_response(error)
+    if customer_id is not None:
+        identity = await _native_history_identity(customer_id, context, branch, session)
+        if isinstance(identity, JSONResponse):
+            return identity
+        source_customer_id = identity
+    if not source_customer_id:
+        return _history_unavailable()
+    try:
+        result = await run_in_threadpool(
+            project_service_history, root, source_customer_id=source_customer_id,
+            expected_company_id=str(context.company.id), expected_branch_id=str(branch),
+            scheduling=context.has_permission(SchedulingPermission.READ),
+            attachment_root=Path(settings.hcp_historical_attachment_root)
+            if settings.hcp_historical_attachment_root else None,
+        )
+    except (OSError, ValueError, TypeError):
+        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    if customer_id is not None:
+        result["native_customer_id"] = str(customer_id)
+    return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
+
+
+@router.get(
+    "/source-history/customers/{customer_id}",
+    name="hcp-customer-source-history",
+)
+async def hcp_customer_source_history(
+    customer_id: UUID,
+    context: CustomerRead,
+    estimate_context: EstimateRead,
+    invoice_context: InvoiceRead,
+    payment_context: PaymentRead,
+    session: DatabaseSession,
+) -> JSONResponse:
+    """Expose sealed HCP evidence linked by an exact admitted Customer identity."""
+    if not settings.hcp_source4_evidence_root:
+        return JSONResponse(
+            status_code=status.HTTP_404_NOT_FOUND,
+            content={"detail": "Historical source evidence is not available."},
+            headers={"Cache-Control": "private, no-store"},
+        )
+    if not (
+        context.company.id
+        == estimate_context.company.id
+        == invoice_context.company.id
+        == payment_context.company.id
+    ):
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={"detail": "Historical source scope does not match."},
+            headers={"Cache-Control": "private, no-store"},
+        )
+    source_root = Path(settings.hcp_source4_evidence_root)
+    try:
+        source_branch_id = _history_source_branch(
+            source_root,
+            context,
+            estimate_context,
+            invoice_context,
+            payment_context,
+        )
+    except (OSError, ValueError, TypeError, PermissionError) as error:
+        return _history_scope_response(error)
+    source_id = await _native_history_identity(customer_id, context, source_branch_id, session)
+    if isinstance(source_id, JSONResponse):
+        return source_id
     try:
         result = await run_in_threadpool(
             project_customer_source_history,
             source_root,
             allow_unavailable_media=True,
-            source_customer_id=next(iter(source_ids)),
+            source_customer_id=source_id,
             expected_company_id=str(context.company.id),
             attachment_root=(
                 Path(settings.hcp_historical_attachment_root)
@@ -338,7 +391,7 @@ async def hcp_customer_source_history(
             content={"detail": "Historical source evidence is unavailable."},
             headers={"Cache-Control": "private, no-store"},
         )
-    if result.get("source_customer_id") not in source_ids:
+    if result.get("source_customer_id") != source_id:
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
     result = {**result, "native_customer_id": str(customer_id)}
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
@@ -464,7 +517,7 @@ async def hcp_customer_history_by_source(
 @router.get("/source-history/files/search")
 async def hcp_file_search(
     context: CustomerRead,
-    job_context: Annotated[AuthorizationContext, Depends(require_permission(JobPermission.READ))],
+    job_context: JobRead,
     filename: Annotated[str, Query(min_length=1, max_length=180)],
     page: Annotated[int, Query(ge=1, le=100000)] = 1,
     verify_id: Annotated[str | None, Query(min_length=1)] = None,

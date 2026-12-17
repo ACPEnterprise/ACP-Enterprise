@@ -2659,3 +2659,45 @@ def test_file_directory_checks_only_selected_body(tmp_path: Path, monkeypatch) -
     (custody / "body.bin").write_bytes(b"tamper")
     assert not search(verify_id="doc-20")["items"]
     assert not search(verify_id="wrong")["items"]
+
+
+def test_service_projection_is_scoped_to_job_fields_and_optional_scheduling(tmp_path: Path) -> None:
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+    )
+
+    root = _source(tmp_path / "source")
+    path = root / "raw/jobs/page-0001.json"
+    jobs = json.loads(path.read_bytes())
+    jobs["jobs"][0].update(
+        job_number="J-17", invoice_number="private-number", total_amount=12345,
+        description="Replace valve", notes=[{"content":"Shut off water", "extra":"private"},
+                                            {"content":{"private":"invalid"}}],
+        schedule={"scheduled_start":"2026-06-01T10:00:00Z", "extra":"private"},
+        outstanding_balance=800, original_estimate_id="private-estimate",
+    )
+    path.write_text(json.dumps(jobs))
+    _seal_collection_pages(root)
+    path = root / "acquisition-package-manifest.json"
+    path.write_text(json.dumps({**json.loads(path.read_bytes()),"company_id":"company","branch_id":"branch"}))
+
+    def project(scheduling=False, branch="branch"):
+        return project_service_history(
+            root, source_customer_id="customer-1", expected_company_id="company",
+            expected_branch_id=branch, scheduling=scheduling, attachment_root=None,
+        )
+
+    result = project()
+    (job,) = result["jobs"]
+    assert job["number"] == "J-17" and job["description"] == "Replace valve"
+    assert job["address"]["unit"] == "Suite 100" and job["notes"] == ["Shut off water"]
+    assert job["deleted_at"] and job["canceled_at"]
+    assert result["locations"][0]["street"] == "123 Main St"
+    for token in ("invoice", "private", "estimate", "12345", "balance", "payment",
+                  "richard@", "job-other", "appointment", "scheduled_start"):
+        assert token not in json.dumps(result)
+    with_visits = project(True)
+    assert with_visits["jobs"][0]["scheduled_start"] == "2026-06-01T10:00:00Z"
+    assert "private" not in json.dumps(with_visits)
+    with pytest.raises(HcpCustomerSourceHistoryError, match="scope_mismatch"):
+        project(branch="other")

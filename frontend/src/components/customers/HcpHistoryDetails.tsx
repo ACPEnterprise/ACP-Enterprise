@@ -537,7 +537,7 @@ function CustomerJobFiles({ jobs, history, showJob }: {
   </section>;
 }
 
-function ImportedJobFiles({ files, scope, jobLabel, terms }: {
+export function ImportedJobFiles({ files, scope, jobLabel, terms }: {
   files: JobFile[];
   scope: string;
   jobLabel: string;

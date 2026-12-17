@@ -129,6 +129,7 @@ async def test_all_historical_source_endpoints_deny_wrong_active_branch(
     customer_id = UUID("00000000-0000-0000-0000-000000000004")
 
     responses = (
+        await product_router.hcp_service_history(denied, denied, SimpleNamespace(), customer_id=customer_id),
         await product_router.hcp_file_search(denied, denied, "permit"),
         await product_router.hcp_customer_source_history(
             customer_id,
@@ -154,7 +155,7 @@ async def test_all_historical_source_endpoints_deny_wrong_active_branch(
             denied,  # type: ignore[arg-type]
         ),
     )
-    assert [response.status_code for response in responses] == [403, 403, 403, 403, 403]
+    assert [response.status_code for response in responses] == [403] * 6
 
 
 @pytest.mark.asyncio
@@ -224,6 +225,12 @@ async def test_native_history_binding_outcomes(tmp_path: Path, monkeypatch: pyte
         assert response.headers["Cache-Control"] == "private, no-store"
         for customer in (prior, archived, foreign, UUID(int=100)):
             assert (await read(customer)).status_code == 409
+
+        for customer in (prior, archived, foreign, UUID(int=100)):
+            denied = await product_router.hcp_service_history(context, context, Session(), customer_id=customer)
+            assert denied.status_code == 409
+        unlinked = await product_router.hcp_service_history(context, context, Session(), customer_id=fresh)
+        assert unlinked.body == response.body
 
         for can_read_jobs in (False, True):
             context.has_permission = lambda code, allowed=can_read_jobs: (

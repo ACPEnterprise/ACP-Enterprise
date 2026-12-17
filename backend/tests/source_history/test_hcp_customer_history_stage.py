@@ -554,6 +554,7 @@ async def test_history_http_journey_with_scoped_permissions(
         InvoicePermission,
         JobPermission,
         PaymentPermission,
+        SchedulingPermission,
     )
     from app.platform.permissions.dependencies import get_authorization_context
     from fastapi import FastAPI
@@ -629,6 +630,30 @@ async def test_history_http_journey_with_scoped_permissions(
             linked = f"{base}/{native}"
             prior = f"{base}/by-source/absent"
             assert (await client.get(linked)).status_code == 403
+            service = "/api/v1/migration/source-history/service"
+            work = f"{service}?customer_id={native}"
+            assert (await client.get(work)).status_code == 403
+            grants.add(JobPermission.READ)
+            assert (await client.get(service)).status_code == 422
+            assert (await client.get(work + "&source_customer_id=known")).status_code == 422
+            response = await client.get(work)
+            assert response.status_code == 200
+            assert response.headers["cache-control"] == "private, no-store"
+            view = response.json()
+            assert view["native_customer_id"] == str(native)
+            assert view["source_customer_id"] == "known"
+            assert {row["source_id"] for row in view["jobs"]} == {"one", "three"}
+            assert all("appointments" not in row for row in view["jobs"])
+            assert "Original terms" not in response.text and "invoice" not in response.text
+            assert view["attachment_index_unavailable"]
+            grants.add(SchedulingPermission.READ)
+            other = await client.get(service, params={"source_customer_id": "absent"})
+            assert other.status_code == 200
+            assert "native_customer_id" not in other.json()
+            (job,) = other.json()["jobs"]
+            assert job["source_id"] == "two" and job["appointments"] == []
+            assert (await client.get(linked)).status_code == 403
+            grants.difference_update({JobPermission.READ, SchedulingPermission.READ})
             grants.update(
                 {
                     EstimatePermission.READ,
@@ -710,6 +735,9 @@ async def test_history_http_journey_with_scoped_permissions(
             file_search = "/api/v1/migration/source-history/files/search?filename=fixture"
             assert (await client.get(file_search)).status_code == 403
             grants.add(JobPermission.READ)
+            service_view = (await client.get(work)).json()
+            assert not service_view["attachment_index_unavailable"]
+            assert [item["view_url"] for job in service_view["jobs"] for item in job["attachments"]] == [download_path]
             result = await client.get(file_search)
             assert result.status_code == 200
             assert result.headers["cache-control"] == "private, no-store"
@@ -720,14 +748,14 @@ async def test_history_http_journey_with_scoped_permissions(
             assert verified.json()["items"][0]["attachment"]["view_url"] == download_path
             grants.add(PaymentPermission.READ)
             principal.active_branch.id = uuid4()
-            for path in (base, linked, prior, file_search):
+            for path in (base, linked, prior, file_search, work):
                 assert (await client.get(path)).status_code == 403
             principal.active_branch.id = branch
             principal.company.id = uuid4()
             assert (await client.get(linked)).status_code == 403
             principal.company.id = company
             monkeypatch.setattr(settings, "hcp_source4_manifest_sha256", "f" * 64)
-            for path in (base, linked, prior, file_search):
+            for path in (base, linked, prior, file_search, work):
                 failed = await client.get(path)
                 assert failed.status_code == 503
                 assert "7275550199" not in failed.text

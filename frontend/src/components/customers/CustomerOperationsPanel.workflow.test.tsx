@@ -1,4 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactElement } from "react";
+import { apiClient } from "../../api/client";
+import { fireEvent, render as renderPanel, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -19,11 +22,21 @@ vi.mock("../../hooks/useJobs");
 vi.mock("../../hooks/usePayments");
 vi.mock("../../hooks/useScheduling");
 
+function render(element: ReactElement) {
+  const client = new QueryClient();
+  return renderPanel(element, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+}
+
 const query = (data: unknown) => ({ data, isLoading: false, isError: false, isSuccess: true });
 const job = (id: string, status: string, appointmentCount = 0) => ({ id, job_number: id.toUpperCase(), status, appointment_count: appointmentCount, service_location_id: "location-1", service_location_label: "10 Main Street", created_at: "2026-09-11T00:00:00Z", completed_at: status === "completed" ? "2026-09-12T00:00:00Z" : null, updated_at: "2026-09-12T00:00:00Z" });
 
 describe("CustomerOperationsPanel office workflow", () => {
   beforeEach(() => {
+    vi.mocked(auth.useAuth).mockReturnValue({
+      activeCompany: { id: "company", default_branch_id: "branch" }, sessionId: "session",
+    } as never);
     vi.mocked(auth.useHasPermission).mockReturnValue(true);
     vi.mocked(jobHooks.useJobs).mockImplementation((filters) => query(filters.status?.includes("completed")
       ? { items: [job("job-history", "completed", 1)], total_count: 1 }
@@ -36,6 +49,22 @@ describe("CustomerOperationsPanel office workflow", () => {
     vi.mocked(sourceHistoryHooks.useHcpCustomerSourceHistory).mockReturnValue(
       query(undefined) as never,
     );
+  });
+
+  it("opens service jobs with customer and job access without requesting full history", async () => {
+    vi.mocked(auth.useHasPermission).mockImplementation(code => ["COMPANY_CUSTOMER_READ", "COMPANY_JOB_READ"].includes(code));
+    const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data: {
+      contract: "hcp-service-history/v1", mutation_authority: "none", native_customer_id: "customer-1",
+      branch_id: "branch", source_customer_id: "source", source_manifest_sha256: "b".repeat(64),
+      locations: [], jobs: [{ source_id: "old", description: "Older valve service", notes: [], attachments: [] }],
+    } });
+    try {
+      render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
+      expect(sourceHistoryHooks.useHcpCustomerSourceHistory).toHaveBeenLastCalledWith("customer-1", false);
+      fireEvent.click(screen.getByText("View imported service history"));
+      expect(await screen.findByText("Older valve service")).toBeVisible();
+      expect(get).toHaveBeenCalledTimes(1);
+    } finally { get.mockRestore(); }
   });
 
   it("withholds failed reads, keeps current jobs and retries only the selected history", () => {

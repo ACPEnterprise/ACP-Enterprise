@@ -2637,6 +2637,43 @@ def _phone_digits(value: str) -> str:
     return digits[1:] if len(digits) == 11 and digits.startswith("1") else digits
 
 
+def _customer_media(
+    root: Path, attachment_root: Path | None, indexes, jobs,
+    manifest: Mapping[str, Any], expected_company_id: str | None, *, allow_unavailable_media: bool,
+):
+    # Custody bodies can be removed or quarantined independently of the sealed
+    # source package. Never reuse their prior availability from the source cache.
+    indexed_jobs = {
+        key: value[0]
+        for key, value in indexes["jobs_by_id"].items()
+        if value
+    }
+    # Only the interactive history read may continue without media. Source
+    # integrity and customer scope have already been checked independently.
+    media_unavailable = False
+    try:
+        live_attachments, _ = _validated_attachment_index(
+            root,
+            attachment_root,
+            indexed_jobs,
+            source_manifest=manifest,
+            requested_jobs={str(job["id"]) for job in jobs},
+            allow_unreadable_files=allow_unavailable_media,
+            expected_company_id=expected_company_id,
+        )
+        if allow_unavailable_media:
+            media_unavailable = attachment_root is None or not (
+                attachment_root / "attachment-custody-manifest.json"
+            ).is_file()
+    except (OSError, ValueError, TypeError):
+        if not allow_unavailable_media:
+            raise
+        live_attachments = {}
+        media_unavailable = True
+
+    return live_attachments, media_unavailable
+
+
 def project_customer_source_history(
     root: Path,
     *,
@@ -2702,35 +2739,10 @@ def project_customer_source_history(
         and raw_customer_note.strip()
         else None
     )
-    # Custody bodies can be removed or quarantined independently of the sealed
-    # source package. Never reuse their prior availability from the source cache.
-    indexed_jobs = {
-        key: value[0]
-        for key, value in indexes["jobs_by_id"].items()
-        if value
-    }
-    # Only the interactive history read may continue without media. Source
-    # integrity and customer scope have already been checked independently.
-    media_unavailable = False
-    try:
-        live_attachments, _ = _validated_attachment_index(
-            root,
-            attachment_root,
-            indexed_jobs,
-            source_manifest=manifest,
-            requested_jobs={str(job["id"]) for job in jobs},
-            allow_unreadable_files=allow_unavailable_media,
-            expected_company_id=expected_company_id,
-        )
-        if allow_unavailable_media:
-            media_unavailable = attachment_root is None or not (
-                attachment_root / "attachment-custody-manifest.json"
-            ).is_file()
-    except (OSError, ValueError, TypeError):
-        if not allow_unavailable_media:
-            raise
-        live_attachments = {}
-        media_unavailable = True
+    live_attachments, media_unavailable = _customer_media(
+        root, attachment_root, indexes, jobs, manifest, expected_company_id,
+        allow_unavailable_media=allow_unavailable_media,
+    )
 
     location_items = [
         {
@@ -2925,6 +2937,112 @@ def _directory_indexes(root: Path, expected_company_id: str | None) -> tuple[
         expected_company_id is not None,
     )
     return hashlib.sha256(manifest_bytes).hexdigest(), indexes
+
+
+def project_service_history(
+    root: Path, *, source_customer_id: str, expected_company_id: str,
+    expected_branch_id: str, attachment_root: Path | None, scheduling: bool,
+) -> dict[str, Any]:
+    """Allowlist operational fields from sealed jobs without projecting other domains."""
+    pin, indexes = _directory_indexes(root, expected_company_id)
+    raw, manifest = read_history_manifest(root)
+    if not expected_branch_id or not expected_company_id or not source_customer_id or (
+        hashlib.sha256(raw).hexdigest() != pin or manifest.get("branch_id") != expected_branch_id
+    ):
+        raise HcpCustomerSourceHistoryError("service_history_scope_mismatch")
+    customers = indexes["customers"].get(source_customer_id, ())
+    if len(customers) != 1:
+        raise HcpCustomerSourceHistoryError("exact_source_customer_unavailable")
+    customer = customers[0]
+    jobs = [
+        job for job in indexes["jobs"].get(source_customer_id, ())
+        if isinstance(job.get("customer"), Mapping)
+        and job["customer"].get("id") == source_customer_id
+        and isinstance(job.get("id"), str) and job["id"]
+    ]
+    media, unavailable = _customer_media(
+        root, attachment_root, indexes, jobs, manifest, expected_company_id,
+        allow_unavailable_media=True,
+    )
+
+    def label(value: object) -> str | None:
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+        return str(value) if type(value) is int else None
+
+    def address(value: object) -> dict[str, str | None] | None:
+        if not isinstance(value, Mapping):
+            return None
+        return {
+            "source_id": label(value.get("id")),
+            "street": label(value.get("street")) or label(value.get("address")),
+            "unit": label(value.get("street_line_2")),
+            "city": label(value.get("city")), "state": label(value.get("state")),
+            "postal_code": label(value.get("zip")) or label(value.get("postal_code")),
+        }
+
+    appointments: dict[str, list[dict[str, str | None]]] = {}
+    if scheduling:
+        for visit in indexes["appointments"].get(source_customer_id, ()):
+            parent = visit.get("_parent_job_id")
+            if isinstance(parent, str) and label(visit.get("id")):
+                appointments.setdefault(parent, []).append({
+                    "source_id": label(visit["id"]),
+                    "start": label(visit.get("start_time")) or label(visit.get("start_date")),
+                    "end": label(visit.get("end_time")),
+                })
+    def attachment(item: Mapping[str, Any]) -> dict[str, Any]:
+        # Do not forward nested provider fields or free-form custody reasons.
+        return {
+            "source_id": item["source_id"], "file_name": item["file_name"],
+            "file_type": item["file_type"],
+            "size_bytes": item["size_bytes"] if type(item["size_bytes"]) is int else None,
+            "content_sha256": item["content_sha256"] if _valid_attachment_digest(item["content_sha256"]) else None,
+            "body_available": item["body_available"], "view_url": item["view_url"],
+            "status": "RECOVERED" if item["body_available"] else "UNRESOLVED",
+            "conflict_reason": None if item["body_available"] else "File unavailable",
+        }
+
+    rows = []
+    for job in jobs:
+        key = job["id"]
+        notes = job.get("notes")
+        row = {
+            "source_id": key,
+            "number": label(job.get("job_number")),
+            "status": label(job.get("work_status")) or label(job.get("status")),
+            "created_at": label(job.get("created_at")),
+            "description": label(job.get("description")),
+            "address": address(job.get("address")),
+            "notes": [
+                note["content"] for note in (notes if isinstance(notes, list) else [])
+                if isinstance(note, Mapping) and isinstance(note.get("content"), str)
+                and note["content"].strip()
+            ],
+            "attachments": [attachment(item) for item in media.get(key, ())],
+            "deleted_at": label(job.get("deleted_at")),
+            "canceled_at": label(job.get("canceled_at")),
+        }
+        if scheduling:
+            schedule = job.get("schedule")
+            schedule = schedule if isinstance(schedule, Mapping) else {}
+            retrieval = indexes["appointment_retrieval"].get(key, ())
+            row.update(
+                scheduled_start=label(schedule.get("scheduled_start")) or label(job.get("start_time")),
+                scheduled_end=label(schedule.get("scheduled_end")) or label(job.get("end_time")),
+                appointments=appointments.get(key, []),
+                appointment_evidence=label(retrieval[0].get("disposition")) if retrieval else None,
+            )
+        rows.append(row)
+    locations = customer.get("addresses")
+    return {
+        "contract": "hcp-service-history/v1", "mutation_authority": "none",
+        "branch_id": expected_branch_id, "source_customer_id": source_customer_id,
+        "source_manifest_sha256": pin, "attachment_index_unavailable": unavailable,
+        "locations": [address(item) for item in (locations if isinstance(locations, list) else [])
+                      if isinstance(item, Mapping)],
+        "jobs": rows,
+    }
 
 
 def search_historical_files(

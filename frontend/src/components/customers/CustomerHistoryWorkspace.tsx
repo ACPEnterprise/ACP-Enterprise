@@ -26,6 +26,7 @@ interface CustomerHistoryWorkspaceProps {
   readonly invoices: readonly InvoiceWorkspaceItem[];
   readonly payments: readonly PaymentReceipt[];
   readonly evidence: readonly CustomerEvidenceClassification[];
+  readonly serviceView?: boolean;
   readonly sourceHistory?: HcpCustomerSourceHistory;
   readonly appointmentWindow?: string;
   readonly loadingDomains?: readonly string[];
@@ -106,7 +107,10 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
         {completeness("Estimates", domainState("Estimates"), unavailable.has("Estimates") ? "Estimate evidence could not be loaded." : "Customer-linked Estimates are shown in the same workflow.")}
         {completeness("Invoices", invoiceState, "Use invoice paging to review earlier invoices.")}
         {completeness("Payments", domainState("Payments"), unavailable.has("Payments") ? "Payment history could not be loaded." : "Use payment paging to review earlier receipts.")}
-        {completeness(
+        {props.serviceView ? <div className="rounded-lg border border-stroke p-3">
+          <span className="font-medium">Imported photos &amp; attachments</span>
+          <p className="mt-1 text-xs text-content-muted">Open imported service history below to check each job’s files.</p>
+        </div> : completeness(
           "Imported photos & attachments",
           !available ? "UNAVAILABLE" : available < references.length ? "PARTIAL" : "SOURCE_BACKED",
           references.length

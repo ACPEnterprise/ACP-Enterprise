@@ -423,6 +423,9 @@ describe("HistoricalCustomerSearch", () => {
     view.rerender(page());
     expect(historyHook).toHaveBeenLastCalledWith(null);
     expect(screen.queryByRole("button", { name: /imported history for Alex/ })).toBeNull();
+    expect(screen.getByRole("button", { name: /Open imported service history for Alex/ })).toBeVisible();
+    hasPermission.mockImplementation(code => code === "COMPANY_CUSTOMER_READ");
+    view.rerender(page());
     expect(screen.getByText(/limited to directory information/)).toBeVisible();
     expect(screen.getByRole("link", { name: /Alex/ })).toBeVisible();
   });

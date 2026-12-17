@@ -1,3 +1,4 @@
+import { ImportedServiceHistory } from "./ImportedServiceHistory";
 import { useCustomerRosterState } from "../../hooks/useCustomerRosterState";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -202,6 +203,7 @@ export function CustomerOperationsPanel({
         payments={listedPayments}
         evidence={evidence}
         sourceHistory={visibleHistory}
+        serviceView={canReadJobs && (!canReadHistory || historyUnavailable)}
         unavailableDomains={unavailableDomains}
         timelineEntries={timelineEntries}
         timelinePage={timelinePage}
@@ -219,6 +221,7 @@ export function CustomerOperationsPanel({
       {historyUnavailable && (
         <Alert variant="warning" title="Older customer records unavailable" action={<Button onClick={() => void sourceHistory.refetch()}>Retry customer history</Button>}>The historical source could not be verified. Current customer records are still available.</Alert>
       )}
+      {canReadJobs && (!canReadHistory || historyUnavailable) && <ImportedServiceHistory customerId={customerId} />}
       {visibleHistory && (
         <HistoryBoundary key={JSON.stringify([customerId, visibleHistory.source_customer_id, visibleHistory.source_manifest_sha256])}>
           <HcpHistoryDetails history={visibleHistory} refreshing={sourceHistory.isFetching}

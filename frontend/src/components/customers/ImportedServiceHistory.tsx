@@ -1,0 +1,173 @@
+import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
+
+import { apiClient } from "../../api/client";
+import { useAuth, useHasPermission } from "../../auth";
+import { useCustomerScope } from "../../hooks/useCustomerScope";
+import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
+import { Alert, Button, Input, Spinner } from "../../ui";
+import { ImportedJobFiles } from "./HcpHistoryDetails";
+import { HistoryBoundary } from "./HistoryBoundary";
+
+type Location = {
+  source_id: string | null;
+  street: string | null;
+  unit: string | null;
+  city: string | null;
+  state: string | null;
+  postal_code: string | null;
+};
+type ServiceJob = {
+  source_id: string;
+  number: string | null;
+  description: string | null;
+  status: string | null;
+  created_at: string | null;
+  deleted_at: string | null;
+  canceled_at: string | null;
+  address: Location | null;
+  notes: string[];
+  scheduled_start?: string | null;
+  scheduled_end?: string | null;
+  appointments?: { source_id: string; start: string | null; end: string | null }[];
+  appointment_evidence?: string | null;
+  attachments: HcpCustomerSourceHistory["jobs"][number]["attachments"];
+};
+type ServiceHistory = {
+  contract: "hcp-service-history/v1";
+  mutation_authority: "none";
+  source_customer_id: string;
+  source_manifest_sha256: string;
+  native_customer_id?: string;
+  branch_id: string;
+  locations: Location[];
+  jobs: ServiceJob[];
+  attachment_index_unavailable: boolean;
+};
+type Selection = { customerId: string; sourceId?: never; manifest?: never } |
+  { sourceId: string; manifest: string; customerId?: never };
+type Unlinked = { contract: "hcp-customer-history-unlinked/v1"; native_customer_id: string; mutation_authority: "none" };
+
+function address(location: Location | null) {
+  return location && [location.street, location.unit, location.city, location.state, location.postal_code]
+    .filter(Boolean).join(", ") || "Address unavailable";
+}
+
+function date(value?: string | null) {
+  if (!value || !Number.isFinite(Date.parse(value))) return "Date unavailable";
+  return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : new Date(value).toLocaleString();
+}
+
+export function ImportedServiceHistory(props: Selection) {
+  const scope = useCustomerScope();
+  const jobs = useHasPermission("COMPANY_JOB_READ");
+  const customers = useHasPermission("COMPANY_CUSTOMER_READ");
+  const scheduling = useHasPermission("COMPANY_SCHEDULING_READ");
+  if (!jobs || !customers) return null;
+  return <HistoryBoundary key={JSON.stringify([scope, props, scheduling])}>
+    <ServiceRecords selection={props} scope={scope} scheduling={scheduling} />
+  </HistoryBoundary>;
+}
+
+function ServiceRecords({ selection, scope, scheduling }: { selection: Selection; scope: string; scheduling: boolean }) {
+  const { activeCompany } = useAuth();
+  const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
+  const [filter, setFilter] = useState({ query: "", page: 0 });
+  const [open, setOpen] = useState(Boolean(selection.sourceId));
+  const history = useQuery({
+    queryKey: ["hcp-service-history", scope, selection, scheduling],
+    enabled: open && Boolean(branch),
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<ServiceHistory | Unlinked>("/api/v1/migration/source-history/service", {
+        params: selection.customerId ? { customer_id: selection.customerId } : { source_customer_id: selection.sourceId },
+        timeout: 90000, signal,
+      });
+      if (data?.mutation_authority !== "none" || data.native_customer_id !== selection.customerId) {
+        throw new Error("Unexpected customer history");
+      }
+      if (data.contract === "hcp-customer-history-unlinked/v1" && selection.customerId) return null;
+      if (data.contract !== "hcp-service-history/v1" || data.branch_id !== branch
+        || !data.source_customer_id || !/^[a-f0-9]{64}$/.test(data.source_manifest_sha256)
+        || (selection.sourceId && (data.source_customer_id !== selection.sourceId || data.source_manifest_sha256 !== selection.manifest))
+        || !Array.isArray(data.locations) || !Array.isArray(data.jobs)) {
+        throw new Error("Unexpected service history");
+      }
+      return data;
+    },
+  });
+  if (!branch) return <p>Select a branch to view imported service history.</p>;
+  return <section className="my-4 space-y-3 rounded-xl border border-stroke p-4" aria-label="Imported service history">
+    {selection.customerId && <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? "Hide" : "View"} imported service history
+    </Button>}
+    {open && (history.isFetching ? <Spinner label="Loading imported service history" />
+      : history.isError || history.data === undefined ?
+        <Alert variant="warning" title="Imported service history unavailable"
+          action={<Button onClick={() => void history.refetch()}>Retry service history</Button>}>
+          Check the selected customer and refresh the directory if the source changed.
+        </Alert>
+      : history.data === null ? <p>No Housecall Pro history is linked to this customer in this branch.</p>
+      : <ServiceList key={history.data.source_manifest_sha256} history={history.data}
+          filter={filter} setFilter={setFilter} scheduling={scheduling} refresh={() => void history.refetch()} />)}
+  </section>;
+}
+
+type Filter = { query: string; page: number };
+function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
+  history: ServiceHistory; scheduling: boolean; refresh: () => void;
+  filter: Filter; setFilter: (next: Filter) => void;
+}) {
+  const { query } = filter;
+  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = history.jobs.filter(job => {
+    const text = [
+      job.source_id, job.number, job.description, job.status, job.created_at, address(job.address), ...job.notes,
+      ...job.attachments.map(file => file.file_name || file.source_id),
+      ...(scheduling ? [job.scheduled_start, ...(job.appointments ?? []).map(visit => visit.start)] : []),
+    ].join(" ").toLowerCase();
+    return terms.every(term => text.includes(term));
+  }).sort((a, b) => {
+    const time = (job: ServiceJob) => Date.parse((scheduling && job.scheduled_start) || job.created_at || "") || 0;
+    return time(b) - time(a) || a.source_id.localeCompare(b.source_id);
+  });
+  const page = Math.min(filter.page, Math.max(0, Math.ceil(matches.length / 10) - 1));
+  const start = page * 10;
+  return <>
+    <h4 className="font-semibold">Imported service history · HCP ID {history.source_customer_id}</h4>
+    <p className="text-sm text-content-muted">Read-only jobs and locations from Housecall Pro. Some historical records may be missing.</p>
+    {history.locations.length > 0 && <details>
+      <summary className="cursor-pointer">Imported locations ({history.locations.length})</summary>
+      <ul>{history.locations.map((site, i) => <li key={i}>{address(site)}</li>)}</ul>
+    </details>}
+    {history.attachment_index_unavailable && <Alert variant="warning" title="Imported file list unavailable"
+      action={<Button onClick={refresh}>Retry imported files</Button>}>Service records are still available.</Alert>}
+    <Input type="search" aria-label="Find an imported service job" placeholder="Job, address, description, note or filename"
+      value={query} onChange={event => setFilter({ query: event.target.value, page: 0 })} />
+    <div className="flex flex-wrap items-center gap-2">
+      <span role="status">{matches.length ? `${start + 1}–${Math.min(start + 10, matches.length)} of ${matches.length} imported jobs`
+        : terms.length ? "No imported jobs match." : "No jobs in this source record."}</span>
+      {page > 0 && <Button onClick={() => setFilter({ query, page: page - 1 })}>Previous imported jobs</Button>}
+      {start + 10 < matches.length && <Button onClick={() => setFilter({ query, page: page + 1 })}>More imported jobs</Button>}
+    </div>
+    {matches.slice(start, start + 10).map(job => <article key={job.source_id} className="space-y-2 break-words border-t border-stroke py-3">
+      <h5 className="font-medium">Job {job.number || job.source_id} · {job.status || "Status unavailable"}</h5>
+      <p>{address(job.address)}</p>
+      <p className="text-sm">Created {date(job.created_at)}{job.canceled_at && " · Canceled " + date(job.canceled_at)}
+        {job.deleted_at && " · Deleted in source " + date(job.deleted_at)}</p>
+      {job.description && <p className="whitespace-pre-wrap">{job.description}</p>}
+      {job.notes.map((note, i) => <p key={i} className="whitespace-pre-wrap">Job note · {note}</p>)}
+      {scheduling && <>
+        {job.scheduled_start && <p>Scheduled {date(job.scheduled_start)}{job.scheduled_end && " – " + date(job.scheduled_end)}</p>}
+        {job.appointments?.map(visit => <p key={visit.source_id}>Appointment {visit.source_id} · {date(visit.start)}{visit.end && " – " + date(visit.end)}</p>)}
+        {!job.appointments?.length && <p className="text-sm">No appointment details available in the source for this job.</p>}
+        {job.appointment_evidence && <p className="text-sm">Appointment evidence · {job.appointment_evidence.replaceAll("_", " ")}</p>}
+      </>}
+      {job.attachments.length > 0 && <details>
+        <summary className="cursor-pointer">Job photos and documents ({job.attachments.length})</summary>
+        <ImportedJobFiles files={job.attachments} scope={JSON.stringify([history.source_manifest_sha256, history.source_customer_id, job.source_id])}
+          terms={terms} jobLabel={job.number || job.source_id} />
+      </details>}
+    </article>)}
+  </>;
+}
