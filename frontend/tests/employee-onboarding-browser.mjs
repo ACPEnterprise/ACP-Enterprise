@@ -168,14 +168,19 @@ try {
   const roleId = (code) => roleRows.find((item) => item.code === code)?.id;
   const technicianRole = roleId("TECHNICIAN");
   const mobileRole = roleId("ACP_EMPLOYEE_MOBILE");
-  const payrollApproverRole = roleId("ADMIN");
-  if (!technicianRole || !mobileRole || !payrollApproverRole) throw new Error("canonical employee roles are unavailable");
+  if (!technicianRole || !mobileRole) throw new Error("canonical employee roles are unavailable");
+  const permissions = await api("GET", "/api/v1/company-admin/permissions", ownerToken, undefined, [200]);
+  const permissionRows = Array.isArray(permissions.value) ? permissions.value : [];
+  const permissionId = (code) => permissionRows.find((item) => item.code === code)?.id;
+  const payrollApprovalCodes = ["COMPANY_PAYROLL_POLICY_APPROVE", "COMPANY_PAYROLL_COMPENSATION_APPROVE", "COMPANY_PAYROLL_TAX_AUTHORITY_APPROVE"];
+  const payrollApprovalIds = payrollApprovalCodes.map((code) => permissionId(code));
+  if (payrollApprovalIds.some((id) => !id)) throw new Error("payroll approval permissions are unavailable");
   const payrollApproverEmail = `acceptance.payroll.approver.${unique}@example.invalid`;
   const payrollApproverPassword = `Payroll-Approver-${randomUUID()}!Aa9`;
   await api("POST", "/api/v1/identity-onboarding", ownerToken, {
     request_key: `payroll-approver-${randomUUID()}`, branch_id: branchId, first_name: "Acceptance", last_name: `PayrollApprover${unique}`,
     display_name: `Acceptance Payroll Approver${unique}`, employee_type: "employee", employee_number_prefix: "APR-", employee_number_width: 4,
-    role_ids: [payrollApproverRole], additional_permission_ids: [], login_email: payrollApproverEmail,
+    role_ids: [], additional_permission_ids: payrollApprovalIds, login_email: payrollApproverEmail,
     admin_password: payrollApproverPassword, require_password_change: false,
   }, [201]);
   payrollApproverToken = await login(payrollApproverEmail, payrollApproverPassword);
