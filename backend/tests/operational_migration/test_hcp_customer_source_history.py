@@ -3086,3 +3086,59 @@ def test_job_lookup_uses_local_service_dates_and_scoped_schedule(tmp_path):
         "schedule": {"time_zone": "Bad/Zone", "scheduled_start": "2026-03-03"},
         "work_timestamps": ["bad"],
     }, scheduling=True) == {"scheduled_start": "2026-03-03"}
+
+
+def test_provider_name_does_not_replace_customer_identity_and_job_labels_are_scoped(tmp_path):
+    from app.operational_migration import hcp_customer_source_history as source
+
+    root = _source(tmp_path)
+    path = root / "raw/customers/page-0001.json"
+    data = json.loads(path.read_bytes())
+    provider = {"company_name": "Provider Name", "company_id": "provider"}
+    data["customers"] = [
+        {**provider, "id": "customer-1", "first_name": "Ana", "last_name": "Soto",
+         "tags": [" Priority ", "Priority", "Extra", {"private": "secret"}]},
+        {**provider, "id": "business", "company": "Sample LLC", "first_name": "Owner"},
+        {**provider, "id": "unknown", "first_name": " ", "tags": {"private": "secret"}},
+    ]
+    path.write_text(json.dumps(data))
+    path = root / "raw/jobs/page-0001.json"
+    data = json.loads(path.read_bytes())
+    data["jobs"][0].update(
+        assigned_employees=[{"first_name": "José", "last_name": "Rivera", "email": "secret"},
+                            {"first_name": "Jo", "last_name": "Tran"}, {"last_name": ["secret"]}],
+        tags=[" Boiler ", "Boiler", "Other", {"internal": "secret"}],
+    )
+    path.write_text(json.dumps(data))
+    _seal_collection_pages(root)
+    path = root / "acquisition-package-manifest.json"
+    path.write_text(json.dumps({
+        **json.loads(path.read_bytes()), "company_id": "company", "branch_id": "branch",
+    }))
+    scope = {"expected_company_id": "company", "expected_branch_id": "branch"}
+    assert not search_customer_source_history(root, query="Provider Name")["items"]
+    labels = {r["source_customer_id"]: r["display_name"] for r in search_customer_source_history(root)["items"]}
+    assert labels == {"customer-1": "Ana Soto", "business": "Sample LLC", "customer-other": "Name unavailable", "unknown": "Name unavailable"}
+    (customer,) = search_customer_source_history(root, query="priority")["items"]
+    assert customer["matching_tags"] == ["Priority"]
+
+    def lookup(term, scheduling=False):
+        return source.search_historical_jobs(root, page=1, term=term, scheduling=scheduling, **scope)["items"]
+
+    assert not lookup("jose")
+    assert not lookup("secret", True)
+    assert lookup("boiler")[0]["matching_tags"] == ["Boiler"]
+    (hit,) = lookup("jose boiler Main", True)
+    assert hit["matching_technicians"] == ["José Rivera"] and hit["matching_tags"] == ["Boiler"]
+    assert hit["display_name"] == "Ana Soto"
+    for allowed in (True, False):
+        history = source.project_service_history(
+            root, source_customer_id="customer-1", attachment_root=None, scheduling=allowed, **scope,
+        )
+        assert history["customer_tags"] == ["Priority", "Extra"]
+        job = history["jobs"][0]
+        assert job["tags"] == ["Boiler", "Other"]
+        assert ("assigned_employee_names" in job) == allowed
+        assert "secret" not in json.dumps(history)
+        if allowed:
+            assert job["assigned_employee_names"] == ["José Rivera", "Jo Tran"]

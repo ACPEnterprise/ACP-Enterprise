@@ -503,6 +503,15 @@ def test_intelligence_exception_export_is_stable_private_and_separate(
     }
     assert "shared@example.org" not in json.dumps(cases)
 
+    names = export.Exceptions()
+    for key, label in (("unknown", " "), ("business", "Acme")):
+        names.observe(stage.CURRENT, "customers", "b" * 64, {
+            "id": key, "company_id": "provider", "company_name": "Provider Name", "company": label,
+        })
+    (missing,) = names.finish()
+    assert missing["reason"] == "CUSTOMER_NAME_MISSING" and not missing["blocks_ordinary_crm"]
+    assert "Provider Name" not in json.dumps(missing) and "unknown" not in json.dumps(missing)
+
     locations = export.Exceptions()
     for acq, owner, ids in (
         (stage.EARLIER, "before", ["transferred", "absent"]),

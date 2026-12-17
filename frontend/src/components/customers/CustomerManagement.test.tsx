@@ -162,6 +162,7 @@ describe("CustomerManagement", () => {
     const user = userEvent.setup();
     const pin = "a".repeat(64);
     const job = { id: "j2", job_number: "J-2", customer_id: "cust", display_name: "Ada",
+      matching_tags: ["Boiler"], matching_technicians: ["José Tran"],
       service_address: "Main St", completed_date: "2026-07-04", scheduled_date: "2026-01-05" };
     const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {
       items: [job], branch_id: "branch", source_manifest_sha256: pin, has_more: false,
@@ -182,6 +183,8 @@ describe("CustomerManagement", () => {
       await user.selectOptions(screen.getByLabelText("Search records"), "imported");
       await user.click(screen.getByText("Find records"));
       expect(await screen.findByText("Main St · Completed 2026-07-04")).toBeVisible();
+      expect(screen.getByText("Job tags · Boiler")).toBeVisible();
+      expect(screen.queryByText(/José Tran/)).toBeNull();
       expect(screen.queryByText(/Scheduled 2026-01-05/)).toBeNull();
       await user.click(await screen.findByText(/Imported job J-2/));
       expect(await screen.findByText("Imported service history unavailable")).toBeVisible();

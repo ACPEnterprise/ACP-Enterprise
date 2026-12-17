@@ -406,6 +406,20 @@ describe("HistoricalCustomerSearch", () => {
     expect(screen.getByRole("status")).toHaveTextContent(/at least two characters/);
   });
 
+  it("keeps imported tag matches when the native customer is already listed", () => {
+    searchHook.mockReturnValue({ data: {
+      source_manifest_sha256: "pin", match_count: 1, items: [{
+        source_customer_id: "matched", native_customer_id: "native", display_name: "Alex",
+        matching_tags: ["Priority"],
+      }],
+    } });
+    render(<MemoryRouter><HistoricalCustomerSearch query="priority"
+      nativeItems={[{ id: "native" } as import("../../types/customers").CustomerSummary]} /></MemoryRouter>);
+    expect(screen.getAllByText("Matching customer tags · Priority")[0]).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: /Open imported history for Alex/ }));
+    expect(historyHook).toHaveBeenLastCalledWith("matched");
+  });
+
   it("opens the exact matched source separately from the native record and drops detail on access loss", () => {
     searchHook.mockReturnValue({ data: {
       source_manifest_sha256: "pin", match_count: 1, items: [{

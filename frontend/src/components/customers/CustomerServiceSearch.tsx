@@ -1,3 +1,4 @@
+import { historicalLabels } from "./historicalSearchText";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -35,6 +36,7 @@ type Match = NativeBinding & {
   id: string; customer_id: string; display_name: string;
   customer_number?: string; created_at?: string; job_number?: string | null;
   site?: string; address?: string;
+  matching_tags?: string[]; matching_technicians?: string[];
   service_address?: string | null; completed_date?: string | null; scheduled_date?: string | null;
 };
 type Results = { items: Match[]; has_more: boolean; source_manifest_sha256?: string; branch_id?: string };
@@ -166,7 +168,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
             && <option key={value} value={value}>{label}</option>)}
         </select>
         <Input type="search" aria-label="Job or note text" value={draft} maxLength={200}
-          placeholder={source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : "Job, address, date (YYYY-MM-DD) or note"}
+          placeholder={source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, address, date, note, tag or technician" : "Job, address, date, note or tag"}
           onChange={event => setDraft(event.target.value)} />
         <Button type="submit" disabled={!allowed || !draft.trim()}>Find records</Button>
       </form>
@@ -207,6 +209,8 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
                     scheduling && typeof row.scheduled_date === "string" && `Scheduled ${row.scheduled_date}`,
                     typeof row.completed_date === "string" && `Completed ${row.completed_date}`,
                   ].filter(Boolean).join(" · ")}</p>
+                  {!!historicalLabels(row.matching_tags).length && <p>Job tags · {historicalLabels(row.matching_tags).join(", ")}</p>}
+                  {scheduling && !!historicalLabels(row.matching_technicians).length && <p>Technicians · {historicalLabels(row.matching_technicians).join(", ")}</p>}
                   {selected === row.id && <ImportedServiceHistory sourceId={row.customer_id} jobId={row.id} manifest={results.data.source_manifest_sha256!} />}
                 </>}
               </li>;

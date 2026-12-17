@@ -1,3 +1,4 @@
+import { historicalLabels } from "./historicalSearchText";
 import { ImportedServiceHistory } from "./ImportedServiceHistory";
 import { useState, type FormEvent } from "react";
 import { Search } from "lucide-react";
@@ -61,7 +62,7 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
   const sourceItems = (results?.items ?? []).map(item => ({
     ...item, native_customer_id: nativeCustomerTarget(item),
   })).filter(
-    (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id) || Boolean(item.matching_locations?.length),
+    (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id) || Boolean(item.matching_locations?.length || historicalLabels(item.matching_tags).length),
   );
   const selectedSourceId = canOpenHistory && selection && selection.full === full && selection.manifest === results?.source_manifest_sha256
     && sourceItems.some(item => item.source_customer_id === selection.id)
@@ -85,6 +86,7 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
       <span className="block break-all text-xs text-content-muted">
         {item.customer_number && `Customer #${item.customer_number} · `}HCP ID {item.source_customer_id}
       </span>
+      {!!historicalLabels(item.matching_tags).length && <span className="block">Matching customer tags · {historicalLabels(item.matching_tags).join(", ")}</span>}
       {item.matching_locations?.map(({ kind, label }) => (
         <span key={kind + label} className="block text-sm">
           {{ customer: "Matching service location", earlier_snapshot: "Earlier address", job: "Historical job address" }[kind]} · {label}
@@ -108,7 +110,7 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
       {controlledQuery === undefined && <form className="mt-4 flex flex-col gap-3 sm:flex-row" onSubmit={submit}>
         <label className="relative min-w-0 flex-1">
           <span className="sr-only">Search historical customers</span>
-          <Input aria-label="Search historical customers" className="pl-3" value={input} onChange={(event) => setInput(event.target.value)} placeholder="Name, phone, email, address, customer number, or source ID" />
+          <Input aria-label="Search historical customers" className="pl-3" value={input} onChange={(event) => setInput(event.target.value)} placeholder="Name, phone, email, address, tag, customer number, or source ID" />
         </label>
         <Button type="submit">Search history</Button>
         {query && <Button type="button" variant="ghost" onClick={() => { setInput(""); setLocalQuery(""); changePage(0); }}>Clear</Button>}

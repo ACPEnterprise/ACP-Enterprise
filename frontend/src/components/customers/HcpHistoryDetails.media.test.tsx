@@ -230,6 +230,7 @@ describe("RecoveredAttachment source evidence integrity", () => {
       appointments: [], estimates: [], invoices: [], locations: [{ source_id: null, address: "Unknown Road" }],
       jobs: [
         { source_id: "first", number: "J-1", source_customer_id: "owner", service_date: "2026-03-01",
+          tags: ["Permit"], assigned_employee_names: ["José Tran"],
           attachments: Array.from({ length: 9 }, (_, index) => ({
             source_id: "held-" + index, file_name: "yard-" + index + ".jpg", status: "HELD", body_available: false,
           })) },
@@ -241,6 +242,8 @@ describe("RecoveredAttachment source evidence integrity", () => {
     render(<HcpHistoryDetails history={history} compact />);
     expect(screen.getByText(/2 historical estimates are withheld/)).toBeVisible();
     expect(screen.getByText(/One job is withheld/)).toBeVisible();
+    fireEvent.change(screen.getByLabelText("Filter historical jobs"), { target: { value: "jose permit" } });
+    expect(screen.getByText("Job tags · Permit")).toBeVisible();
     fireEvent.change(screen.getByLabelText("Filter historical jobs"), { target: { value: "J-1" } });
     fireEvent.click(screen.getByText("Browse files across jobs"));
     const gallery = within(screen.getByRole("region", { name: "Files across historical jobs" }));

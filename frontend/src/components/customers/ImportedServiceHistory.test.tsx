@@ -92,6 +92,20 @@ it("flags disputed jobs without claiming that the customer had no work", async (
   expect(screen.queryByText("No jobs in this source record.")).toBeNull();
 });
 
+it.each([true, false])("filters tags and respects technician visibility (scheduling=%s)", async allowed => {
+  if (allowed) permissions.add("COMPANY_SCHEDULING_READ");
+  const job = { ...response.jobs[0], tags: ["Boiler"], assigned_employee_names: ["José Tran"] };
+  get.mockResolvedValue({ data: { ...response, customer_tags: ["Priority"], jobs: [job] } });
+  render(<QueryClientProvider client={new QueryClient()}><ImportedServiceHistory sourceId="source" manifest={pin} /></QueryClientProvider>);
+  const filter = await screen.findByRole("searchbox");
+  expect(screen.getByText("Customer tags · Priority")).toBeVisible();
+  fireEvent.change(filter, { target: { value: "boiler" } });
+  expect(screen.getByText("Job tags · Boiler")).toBeVisible();
+  expect(!!screen.queryByText(/José Tran/)).toBe(allowed);
+  fireEvent.change(filter, { target: { value: "jose, boiler" } });
+  expect(!!screen.queryByText("Job tags · Boiler")).toBe(allowed);
+});
+
 it.each([true, false])("uses the service day for work and permission-scoped visits (scheduling=%s)", async allowed => {
   if (allowed) permissions.add("COMPANY_SCHEDULING_READ");
   const job = {

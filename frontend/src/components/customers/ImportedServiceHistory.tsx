@@ -1,3 +1,4 @@
+import { historicalLabels, historicalSearchText } from "./historicalSearchText";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -19,6 +20,8 @@ type Location = {
   postal_code: string | null;
 };
 type ServiceJob = {
+  tags?: string[];
+  assigned_employee_names?: string[];
   source_id: string;
   number: string | null;
   description: string | null;
@@ -36,6 +39,7 @@ type ServiceJob = {
   attachments: HcpCustomerSourceHistory["jobs"][number]["attachments"];
 };
 type ServiceHistory = {
+  customer_tags?: string[];
   contract: "hcp-service-history/v1";
   mutation_authority: "none";
   source_customer_id: string;
@@ -127,15 +131,16 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
   filter: Filter; setFilter: (next: Filter) => void;
 }) {
   const { query } = filter;
-  const terms = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const terms = historicalSearchText(query).split(/\s+/).filter(Boolean);
   const matches = history.jobs.filter(job => {
-    const text = [
+    const text = historicalSearchText([
+      ...historicalLabels(job.tags), ...(scheduling ? historicalLabels(job.assigned_employee_names) : []),
       job.source_id, job.number, job.description, job.status, job.created_at, address(job.address), ...job.notes,
       job.service_times?.on_my_way_at, job.service_times?.started_at, job.service_times?.completed_at,
       ...job.attachments.map(file => file.file_name || file.source_id),
       ...(scheduling ? [job.service_times?.scheduled_start ?? job.scheduled_start, job.service_times?.scheduled_end ?? job.scheduled_end,
         ...(job.appointments ?? []).flatMap(visit => [visit.source_id, visit.service_start ?? visit.start, visit.service_end ?? visit.end])] : []),
-    ].join(" ").toLowerCase();
+    ].join(" "));
     return terms.every(term => text.includes(term));
   }).sort((a, b) => {
     const time = (job: ServiceJob) => Date.parse((scheduling && job.scheduled_start) || job.service_times?.completed_at || job.service_times?.started_at || job.created_at || "") || 0;
@@ -146,6 +151,7 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
   return <>
     <h4 className="font-semibold">Imported service history · HCP ID {history.source_customer_id}</h4>
     <p className="text-sm text-content-muted">Read-only jobs and locations from Housecall Pro. Some historical records may be missing.</p>
+    {!!historicalLabels(history.customer_tags).length && <p>Customer tags · {historicalLabels(history.customer_tags).join(", ")}</p>}
     <HeldJobNotice count={history.held_job_count} />
     {history.locations.length > 0 && <details>
       <summary className="cursor-pointer">Imported locations ({history.locations.length})</summary>
@@ -153,7 +159,7 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
     </details>}
     {history.attachment_index_unavailable && <Alert variant="warning" title="Imported file list unavailable"
       action={<Button onClick={refresh}>Retry imported files</Button>}>Service records are still available.</Alert>}
-    <Input type="search" aria-label="Find an imported service job" placeholder="Job, address, date (YYYY-MM-DD), note or filename"
+    <Input type="search" aria-label="Find an imported service job" placeholder={scheduling ? "Job, address, date, note, file, tag or technician" : "Job, address, date, note, file or tag"}
       value={query} onChange={event => setFilter({ query: event.target.value, page: 0 })} />
     <div className="flex flex-wrap items-center gap-2">
       <span role="status">{matches.length ? `${start + 1}–${Math.min(start + 10, matches.length)} of ${matches.length} imported jobs`
@@ -169,6 +175,8 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
       {job.service_times?.on_my_way_at && <p>On my way · {serviceTime(job.service_times.on_my_way_at)}</p>}
       {job.service_times?.started_at && <p>Work started · {serviceTime(job.service_times.started_at)}</p>}
       {job.service_times?.completed_at && <p>Work completed · {serviceTime(job.service_times.completed_at)}</p>}
+      {!!historicalLabels(job.tags).length && <p>Job tags · {historicalLabels(job.tags).join(", ")}</p>}
+      {scheduling && !!historicalLabels(job.assigned_employee_names).length && <p>Technicians · {historicalLabels(job.assigned_employee_names).join(", ")}</p>}
       {job.description && <p className="whitespace-pre-wrap">{job.description}</p>}
       {job.notes.map((note, i) => <p key={i} className="whitespace-pre-wrap">Job note · {note}</p>)}
       {scheduling && <>

@@ -106,6 +106,12 @@ class Exceptions:
                 if address.get("id"):
                     self.addresses[acq, address["id"]].setdefault(key, ref)
             if now:
+                # Provider company_name is shared across the whole HCP account.
+                if row.get("company_id") and not any(
+                    isinstance(row.get(field), str) and row[field].strip()
+                    for field in ("display_name", "first_name", "last_name", "company")
+                ):
+                    self.add("CUSTOMER_NAME_MISSING", [ref])
                 for field, value in self.contacts[acq, key].items():
                     value = str(value).strip().casefold()
                     if field == "email" and "@" in value:

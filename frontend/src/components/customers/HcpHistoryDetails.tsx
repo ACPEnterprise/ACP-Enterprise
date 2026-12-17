@@ -1,3 +1,4 @@
+import { historicalLabels, historicalSearchText } from "./historicalSearchText";
 import { serviceTime } from "./serviceTime";
 import { hasRecoveredMedia } from "./recoveredMedia";
 import { useEffect, useRef, useState } from "react";
@@ -613,7 +614,7 @@ function HistoryContact({ contact, sourceCustomerId, cutoff }: {
   readonly sourceCustomerId: string;
   readonly cutoff?: string;
 }) {
-  const company = contact?.company_name ?? contact?.company;
+  const company = contact?.company ?? contact?.company_name;
   const person = [contact?.first_name, contact?.last_name].filter(Boolean).join(" ");
   return (
         <section aria-label={cutoff ? "Earlier contact details" : "Historical customer contact"} className="mt-4 rounded-lg border border-stroke bg-surface p-3">
@@ -692,7 +693,7 @@ export function HcpHistoryDetails({
 
   // Resolve ownership and relationships against the full history before
   // filtering. A hidden job must never turn its children into orphan records.
-  const terms = filter.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const terms = historicalSearchText(filter).split(/\s+/).filter(Boolean);
   // Historical addresses may be shared or corrected. Match the provider identity only.
   const sites = new Map<string, string>();
   for (const job of jobs) {
@@ -702,7 +703,8 @@ export function HcpHistoryDetails({
   const siteJobs = locationFilter ? jobs.filter(job => locationFilter === "missing"
     ? !job.source_location_id : job.source_location_id === locationFilter.slice(3)) : jobs;
   const matchingJobs = terms.length === 0 ? siteJobs : siteJobs.filter(job => {
-    const text = [
+    const text = historicalSearchText([
+      ...historicalLabels(job.assigned_employee_names), ...historicalLabels(job.tags),
       job.number, job.source_id, jobDate(job), job.description, job.status,
       ...Object.values(job.service_times ?? {}),
       ...history.appointments.filter(visit => visit.source_job_id === job.source_id)
@@ -712,7 +714,7 @@ export function HcpHistoryDetails({
       ...(job.attachments ?? []).map(fileText),
       ...(invoicesByJob.get(job.source_id) ?? []).map(invoice => invoice.number),
       ...(estimateLinks.byJob.get(job.source_id) ?? []).map(estimate => estimate.number),
-    ].join(" ").toLowerCase();
+    ].join(" "));
     return terms.every(term => text.includes(term));
   });
 
@@ -730,6 +732,7 @@ export function HcpHistoryDetails({
         <Badge variant="information">SOURCE BACKED</Badge>
       </div>
 
+      {!!historicalLabels(history.customer_tags).length && <p>Customer tags · {historicalLabels(history.customer_tags).join(", ")}</p>}
       <HeldJobNotice count={history.held_job_count} />
       {Boolean(history.held_estimate_count) && <p role="status" className="text-sm">
         {history.held_estimate_count === 1 ? "One historical estimate is" : `${history.held_estimate_count} historical estimates are`} withheld for reconciliation. Other records remain available.
@@ -933,7 +936,7 @@ export function HcpHistoryDetails({
             <label className="block font-medium">
               Filter historical jobs
               <Input type="search" value={filter} onChange={event => setFilter(event.target.value)}
-                placeholder="Address, YYYY-MM-DD, note, file name, job, invoice or estimate number" />
+                placeholder="Address, date, note, tag, technician, file, job, invoice or estimate" />
             </label>
             {(sites.size > 0 || locationFilter) && <label className="block font-medium">
               Historical service location
@@ -1000,6 +1003,7 @@ export function HcpHistoryDetails({
                 <div><dt className="text-content-muted">Technicians</dt><dd>{assignedEmployeeNames.length ? assignedEmployeeNames.join(", ") : assignedEmployees.length ? assignedEmployees.join(", ") : "Technician assignment unavailable in source evidence"}</dd></div>
                 <div><dt className="text-content-muted">Original source ID</dt><dd className="break-all">{job.source_id}</dd></div>
               </dl>
+              {!!historicalLabels(job.tags).length && <p>Job tags · {historicalLabels(job.tags).join(", ")}</p>}
               <p className="mt-3 whitespace-pre-wrap text-sm">{job.description || "Job description unavailable in source evidence"}</p>
               {earlierJobVersions.map((earlierJob) => <EarlierJobVersion job={earlierJob} key={`${earlierJob.source_id}-${earlierJob.source_body_sha256}`} />)}
 

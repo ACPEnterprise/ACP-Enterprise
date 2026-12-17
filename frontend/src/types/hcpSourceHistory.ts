@@ -22,6 +22,7 @@ export type HcpCustomerSourceHistory = {
   mutation_authority: "none";
   source_customer_id: string;
   attachment_index_unavailable?: boolean;
+  customer_tags?: string[];
   held_job_count?: number;
   held_estimate_count?: number;
   earlier_contact?: HcpCustomerSourceHistory["historical_contact"];
@@ -123,6 +124,7 @@ export type HcpCustomerSourceHistory = {
     total_amount: number | string | null;
     outstanding_balance: number | string | null;
     assigned_employee_source_ids: string[];
+    tags?: string[];
     assigned_employee_names: string[];
     attachments: Array<{
       source_id: string;
@@ -336,6 +338,7 @@ export type HcpHistoricalCustomerSearch = {
     display_name: string;
     primary_location: string | null;
     customer_number?: string;
+    matching_tags?: string[];
     matching_locations?: Array<{ kind: "customer" | "earlier_snapshot" | "job"; label: string }>;
     authority: "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER";
     accepted_as_native: false;

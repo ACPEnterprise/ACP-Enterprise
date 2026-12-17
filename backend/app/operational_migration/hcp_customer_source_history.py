@@ -2774,6 +2774,32 @@ _PHONE_FIELDS = ("mobile_number", "home_number", "work_number", "phone")
 _ADDRESS_FIELDS = ("street", "address", "street_line_2", "city", "state", "zip", "postal_code")
 
 
+def _source_tags(record: Mapping[str, Any]) -> list[str]:
+    labels = record.get("tags")
+    if not isinstance(labels, list):
+        return []
+    return list(dict.fromkeys(
+        label.strip() for label in labels if isinstance(label, str) and label.strip()
+    ))
+
+
+def _technicians(job: Mapping[str, Any]) -> list[str]:
+    employees = job.get("assigned_employees")
+    if not isinstance(employees, list):
+        return []
+    names = []
+    for person in employees:
+        if not isinstance(person, Mapping):
+            continue
+        name = " ".join(
+            value.strip() for value in (person.get("first_name"), person.get("last_name"))
+            if isinstance(value, str) and value.strip()
+        )
+        if name:
+            names.append(name)
+    return names
+
+
 def _historical_contact(customer: Mapping[str, Any]) -> dict[str, str]:
     """Expose only directory fields, never the raw provider payload."""
     fields = (
@@ -2785,13 +2811,17 @@ def _historical_contact(customer: Mapping[str, Any]) -> dict[str, str]:
         for key in fields
         if isinstance(customer.get(key), str) and customer[key].strip()
     }
+    # On provider-scoped HCP rows company_name identifies the service provider.
+    # The customer's business is in company. Older flat exports lack company_id.
+    if customer.get("company_id"):
+        contact.pop("company_name", None)
     number = customer.get("customer_number")
     if isinstance(number, int) and not isinstance(number, bool):
         contact["customer_number"] = str(number)
     if "display_name" not in contact:
         name = " ".join(contact[key] for key in ("first_name", "last_name") if key in contact)
         contact["display_name"] = (
-            contact.get("company_name") or contact.get("company") or name or "Name unavailable"
+            contact.get("company") or name or contact.get("company_name") or "Name unavailable"
         )
     return contact
 
@@ -2995,6 +3025,7 @@ def project_customer_source_history(
             "source_location_id": (job.get("address") or {}).get("id"),
             "number": _job_number(job),
             "service_times": _service_times(job, scheduling=True),
+            "tags": _source_tags(job),
             "status": job.get("work_status") or job.get("status"),
             "created_at": job.get("created_at"),
             "updated_at": job.get("updated_at"),
@@ -3050,19 +3081,10 @@ def project_customer_source_history(
             "outstanding_balance": job.get("outstanding_balance"),
             "assigned_employee_source_ids": [
                 str(item.get("id"))
-                for item in job.get("assigned_employees") or []
+                for item in (job["assigned_employees"] if isinstance(job.get("assigned_employees"), list) else [])
                 if isinstance(item, Mapping) and item.get("id")
             ],
-            "assigned_employee_names": [
-                " ".join(
-                    str(value).strip()
-                    for value in (item.get("first_name"), item.get("last_name"))
-                    if value
-                )
-                for item in job.get("assigned_employees") or []
-                if isinstance(item, Mapping)
-                and (item.get("first_name") or item.get("last_name"))
-            ],
+            "assigned_employee_names": _technicians(job),
             "attachments": list(live_attachments.get(str(job.get("id")), ())),
             "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
         }
@@ -3105,6 +3127,7 @@ def project_customer_source_history(
             else _historical_contact(customer)
         ),
         "customer_note": customer_note,
+        "customer_tags": _source_tags(customer),
         "customer_evidence_disposition": customer.get(
             "_history_disposition", "EXACT_SOURCE_CUSTOMER_PAYLOAD"
         ),
@@ -3257,6 +3280,7 @@ def project_service_history(
             "source_id": key,
             "number": _job_number(job),
             "service_times": _service_times(job, scheduling=scheduling),
+            "tags": _source_tags(job),
             "status": label(job.get("work_status")) or label(job.get("status")),
             "created_at": label(job.get("created_at")),
             "description": label(job.get("description")),
@@ -3281,6 +3305,7 @@ def project_service_history(
                 scheduled_start=label(schedule.get("scheduled_start")) or label(job.get("start_time")),
                 scheduled_end=label(schedule.get("scheduled_end")) or label(job.get("end_time")),
                 appointments=appointments.get(key, []),
+                assigned_employee_names=_technicians(job),
                 appointment_evidence=label(retrieval[0].get("disposition")) if retrieval else None,
             )
         rows.append(row)
@@ -3290,6 +3315,7 @@ def project_service_history(
         **_held_job_notice(indexes, source_customer_id),
         "branch_id": expected_branch_id, "source_customer_id": source_customer_id,
         "source_manifest_sha256": pin, "attachment_index_unavailable": unavailable,
+        "customer_tags": _source_tags(customer),
         "locations": [address(item) for item in (locations if isinstance(locations, list) else [])
                       if isinstance(item, Mapping)],
         "jobs": rows,
@@ -3385,6 +3411,10 @@ def search_historical_jobs(
         times = _service_times(job, scheduling=scheduling)
         values = [key, number, job.get("description"), site, job.get("work_status") or job.get("status")]
         values.extend(value[:10] for value in times.values())
+        tags = _source_tags(job)
+        technicians = _technicians(job) if scheduling else []
+        values.extend(tags)
+        values.extend(technicians)
         notes = job.get("notes")
         if isinstance(notes, list):
             values.extend(note.get("content") for note in notes if isinstance(note, Mapping))
@@ -3400,7 +3430,13 @@ def search_historical_jobs(
         if skip:
             skip -= 1
             continue
+        def matched(labels: list[str]) -> list[str]:
+            return [label for label in labels if any(word in _directory_text(label) for word in terms)]
+
+        matched_tags, matched_staff = matched(tags), matched(technicians)
         items.append({
+            **({"matching_tags": matched_tags} if matched_tags else {}),
+            **({"matching_technicians": matched_staff} if matched_staff else {}),
             "id": key, "job_number": number or None, "customer_id": customer_id,
             "display_name": _historical_contact(customers[0])["display_name"],
             "service_address": site or None,
@@ -3594,7 +3630,9 @@ def search_customer_source_history(
         display_name = contact["display_name"]
         primary = _directory_address(addresses[0]) if addresses else ""
         locations = []
+        matched_tags = []
         if normalized:
+            matched_tags = [tag for tag in _source_tags(customer) if normalized in _directory_text(tag)]
             full_name = " ".join(contact.get(key, "") for key in ("first_name", "last_name"))
             labels = [str(customer["id"]), full_name, *contact.values()]
             prior_contact = {}
@@ -3623,7 +3661,7 @@ def search_customer_source_history(
                     seen.add(key)
                     if kind != "job" or include_job_addresses:
                         locations.append({"kind": kind, "label": label})
-            if not (name_match or phone_match or address_match):
+            if not (name_match or phone_match or address_match or matched_tags):
                 continue
         matches.append(
             {
@@ -3632,6 +3670,7 @@ def search_customer_source_history(
                 "primary_location": primary or None,
                 **({"customer_number": contact["customer_number"]} if "customer_number" in contact else {}),
                 **({"matching_locations": locations} if locations else {}),
+                **({"matching_tags": matched_tags} if matched_tags else {}),
                 "authority": "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER",
                 "accepted_as_native": False,
                 **(
