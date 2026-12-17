@@ -1131,6 +1131,57 @@
       ]
     },
     {
+      "sequence": 10.11,
+      "assignment": "OM2-ACCOUNTING-AUTHENTICATED-COGS-RETURN-FORM-57CE5882",
+      "assignment_id": "OM2-ACCOUNTING-AUTHENTICATED-COGS-RETURN-FORM-57CE5882",
+      "owner": "OM2_ENTERPRISE_ACCOUNTING",
+      "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "HEAVY_BOUNDED_BROWSER",
+      "status": "AUTHORIZED_NOT_STARTED",
+      "candidate": "57ce58823d500069663615751a7cc320449e941d",
+      "expected_migration_head": "h6j8l0n2p4r6",
+      "registration_authority": "OM2_ENTERPRISE_TO_CLOSE_AUTHENTICATED_COGS_RETURN_FORM_GAP",
+      "integration_owner": "LAPTOP_MASTER",
+      "qualification_boundary": "one authenticated synthetic return-form campaign for locked return evidence, linked reversal, distinct-actor approval and posting, exact zero readback and teardown; no protected data, deployment, provider access or real financial execution",
+      "runtime_contract": {
+        "postgres_version": "16",
+        "database_network": "private Unix socket only; no PostgreSQL TCP listener",
+        "application_network": "single same-origin loopback ephemeral port for native FastAPI and locally built SPA; no external connections",
+        "compose": false,
+        "workers": 1,
+        "browser": "one disposable headless browser",
+        "redis": "campaign-local only if authentication requires it; never use or mutate shared Redis",
+        "database": "fresh disposable synthetic database",
+        "concurrency": "sole authenticated accounting executor"
+      },
+      "preflight": [
+        "verify exact clean candidate 57ce58823d500069663615751a7cc320449e941d and migration head h6j8l0n2p4r6",
+        "verify no accounting campaign, browser, API, UI or reserved listener remains active",
+        "verify PostgreSQL binds only a private Unix socket and any application or browser listener binds loopback only",
+        "verify campaign-local synthetic users have distinct prepare, approve and post identities and no protected credentials"
+      ],
+      "acceptance": [
+        "authenticated rendered return form displays exact locked inventory and source evidence",
+        "form creates or selects only the linked governed reversal and denies changed evidence",
+        "distinct synthetic actors approve and post the linked inverse",
+        "rendered and API readback show exact zero inventory GL, expense GL and job material cost",
+        "logout denies further access and restart persistence retains the authorized synthetic state",
+        "exact serving-SHA application receipt, browser evidence, qualification and cleanup receipts are sealed for Laptop Reviewer"
+      ],
+      "return_procedure": [
+        "stop the campaign browser, FastAPI/SPA, optional campaign Redis and private PostgreSQL process",
+        "remove only the fresh disposable database, socket directory and campaign-owned browser/application artifacts",
+        "verify no loopback listeners remain and publish qualification and cleanup receipts"
+      ],
+      "stop_conditions": [
+        "candidate SHA or migration head differs from the reservation",
+        "non-loopback network, Compose, shared Redis, multiple browser workers or persistent shared service is required",
+        "protected data, external provider access, actual financial execution or deployment is required",
+        "Laptop Master publishes a conflicting reservation"
+      ]
+    },
+    {
       "sequence": 11,
       "assignment": "OM2-ENTERPRISE-SUCCESSOR-INTEGRATION-01",
       "owner": "OM2_ENTERPRISE",
