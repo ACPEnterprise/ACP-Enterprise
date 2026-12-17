@@ -700,6 +700,19 @@
           "post_restart_readback_sha256": "cfd82b14e1958c096f66a16ccf387174ed3b0c54dee37846a9dbc2062578423a",
           "independent_comparison": "pre- and post-restart readback files are byte-for-byte and JSON-identical; restart log shows the isolated PostgreSQL service became healthy again with 16MB shared buffers on reserved loopback port"
         },
+        "serialized_backend_regression": {
+          "state": "AUTHORIZED_AFTER_BOTH_PRIOR_RECEIPTS_ARE_SEALED_AND_ORIGINAL_SYNTHETIC_CLUSTER_IS_REMOVED",
+          "database": "accounting_qualification_auth103",
+          "project": "om2acct_q_0335224b",
+          "scope": "one fresh empty database for the four mutable-fixture qualification suites only",
+          "requirements": [
+            "no original synthetic data reuse, extra database or concurrent runtime",
+            "preserve the exact successor SHA and migration head",
+            "use the same network, worker, resource and synthetic-only boundaries",
+            "seal a separate exact-SHA backend regression receipt",
+            "perform final project, database, listener and browser cleanup and publish the cleanup receipt"
+          ]
+        },
         "requirements": [
           "stop the original API, UI and browser worker before starting the successor",
           "record original and successor SHAs and prove the successor contains only authorized corrections",
