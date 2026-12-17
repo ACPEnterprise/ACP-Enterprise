@@ -10,7 +10,7 @@ import { useCustomerRosterState } from "../../hooks/useCustomerRosterState";
 import { LocationWorkHistory } from "./LocationWorkHistory";
 
 const access = vi.fn();
-const auth = vi.hoisted(() => ({ sessionId: "session", permissionCodes: ["read"] }));
+const auth = vi.hoisted(() => ({ activeCompany: { id: "company", default_branch_id: "branch" }, sessionId: "session", permissionCodes: ["read"] }));
 const get = vi.mocked(apiClient.get);
 vi.mock("../../auth", () => ({ useAuth: () => auth, useHasPermission: (code: string) => access(code) }));
 vi.mock("../../api/client", () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }));
@@ -180,4 +180,37 @@ it("returns from an estimate to its property and offset without loading a differ
   expect(await screen.findByText(/11 estimates at this location · Page 2/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Estimates" })).toHaveAttribute("aria-pressed", "true");
   expect(get.mock.calls.every(([url]) => url.includes("estimates"))).toBe(true);
+});
+
+it("opens imported history for one saved property, rechecks on reopen and leaves native jobs available", async () => {
+  const address = { source_id: "source-site", street: "12 Main St" };
+  const job = { source_id: "job1", address, description: "Kitchen repair", notes: [], attachments: [] };
+  const sibling = { ...job, source_id: "job2", address: { ...address, source_id: "other" }, description: "Sibling" };
+  const data = {
+    contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: "branch",
+    native_customer_id: "customer", native_location_id: "site", source_location_id: "source-site",
+    source_customer_id: "source-owner", source_manifest_sha256: "a".repeat(64), locations: [],
+    jobs: [job, sibling, { ...sibling, source_id: "moved", earlier: { address, address_changed: true,
+      cutoff: "2026-01-01", notes: [], service_times: {}, description: "Former repair" } }],
+  };
+  get.mockResolvedValueOnce({ data: { items: [{ ...row, job_number: "SAVED" }], total_count: 1 } })
+    .mockRejectedValueOnce(new Error("Unavailable")).mockResolvedValueOnce({ data })
+    .mockResolvedValueOnce({ data: { ...data, native_location_id: "other" } });
+  mount();
+  fireEvent.click(screen.getByText("Show location history"));
+  await screen.findByRole("link", { name: /SAVED/ });
+  expect(get).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByText("View imported history for this location"));
+  await screen.findByText(/Saved records remain available/);
+  expect(get.mock.calls[1]).toMatchObject(["/api/v1/migration/source-history/service/locations/site",
+    { params: { customer_id: "customer" } }]);
+  fireEvent.click(screen.getByText("Retry service history"));
+  await screen.findByText(/Kitchen repair/);
+  expect(screen.getByText(/Former repair/)).toBeInTheDocument();
+  expect(screen.queryByText(/Sibling/)).toBeNull();
+  fireEvent.click(screen.getByText("Hide imported history for this location"));
+  fireEvent.click(screen.getByText("View imported history for this location"));
+  await screen.findByText(/Saved records remain available/);
+  expect(screen.queryByText(/Kitchen repair/)).toBeNull();
+  expect(screen.getByRole("link", { name: /SAVED/ })).toBeInTheDocument();
 });

@@ -315,6 +315,36 @@ async def _native_history_identity(
 JobRead = Annotated[AuthorizationContext, Depends(require_permission(JobPermission.READ))]
 
 
+def _ambiguous_history_target(company, branch, table, target, source):
+    other = table.alias()
+    return exists(select(1).select_from(other).where(
+        other.c.company_id == company,
+        other.c.branch_id == branch,
+        other.c.source_system.in_(("housecall_pro", "housecall_pro_source4")),
+        or_(
+            (other.c[target] == table.c[target]) & (other.c[source] != table.c[source]),
+            (other.c[source] == table.c[source]) & (other.c[target] != table.c[target]),
+        ),
+    ))
+
+
+def _saved_location_binding(company: UUID, branch: UUID, customer: UUID, location: UUID):
+    owner = CustomerSourceIdentity.__table__.c
+    site = ServiceLocationSourceIdentity.__table__.c
+    address = ServiceLocation.__table__.c
+    return _history_bindings(company, branch).add_columns(site.source_location_id).where(
+        owner.customer_id == customer, ~_binding_conflict(company, branch),
+        site.company_id == company, site.branch_id == branch, site.customer_id == customer,
+        site.customer_source_identity_id == owner.id, site.source_system == owner.source_system,
+        site.service_location_id == location,
+        address.id == site.service_location_id, address.customer_id == customer,
+        address.archived_at.is_(None),
+        ~_ambiguous_history_target(
+            company, branch, ServiceLocationSourceIdentity.__table__, "service_location_id", "source_location_id",
+        ),
+    )
+
+
 def _saved_job_binding(
     company: UUID, branch: UUID, customer: UUID, location: UUID, job: UUID, number: str,
     appointment_id: UUID | None = None,
@@ -324,38 +354,15 @@ def _saved_job_binding(
     work = JobSourceIdentity.__table__.c
     site = ServiceLocationSourceIdentity.__table__.c
     native = Job.__table__.c
-    address = ServiceLocation.__table__.c
-
-    def ambiguous(table, target, source):
-        other = table.alias()
-        return exists(select(1).select_from(other).where(
-            other.c.company_id == company,
-            other.c.branch_id == branch,
-            other.c.source_system.in_(("housecall_pro", "housecall_pro_source4")),
-            or_(
-                (other.c[target] == table.c[target]) & (other.c[source] != table.c[source]),
-                (other.c[source] == table.c[source]) & (other.c[target] != table.c[target]),
-            ),
-        ))
-
-    query = _history_bindings(company, branch).add_columns(
-        work.source_job_id, site.source_location_id,
-    ).where(
-        owner.customer_id == customer, ~_binding_conflict(company, branch),
+    query = _saved_location_binding(company, branch, customer, location).add_columns(work.source_job_id).where(
         work.company_id == company, work.branch_id == branch,
         work.customer_source_identity_id == owner.id, work.source_system == owner.source_system,
         work.customer_id == customer, work.job_id == job, work.service_location_id == location,
         site.id == work.service_location_source_identity_id,
-        site.company_id == company, site.branch_id == branch, site.customer_id == customer,
-        site.customer_source_identity_id == owner.id, site.source_system == owner.source_system,
-        site.service_location_id == location,
         native.id == work.job_id, native.company_id == company, native.branch_id == branch,
         native.customer_id == customer, native.service_location_id == location,
         native.job_number == number,
-        address.id == site.service_location_id, address.customer_id == customer,
-        address.archived_at.is_(None),
-        ~ambiguous(JobSourceIdentity.__table__, "job_id", "source_job_id"),
-        ~ambiguous(ServiceLocationSourceIdentity.__table__, "service_location_id", "source_location_id"),
+        ~_ambiguous_history_target(company, branch, JobSourceIdentity.__table__, "job_id", "source_job_id"),
     )
     if appointment_id is not None:
         visit = Appointment.__table__.c
@@ -377,6 +384,14 @@ def _saved_job_binding(
     return query.limit(2)
 
 
+@router.get("/source-history/service/locations/{location_id}")
+async def hcp_saved_location_history(
+    location_id: UUID, customer_id: UUID,
+    context: CustomerRead, job_context: JobRead, session: DatabaseSession,
+) -> JSONResponse:
+    return await _saved_service_history(context, job_context, session, customer_id, location_id)
+
+
 @router.get("/source-history/service/jobs/{job_id}")
 async def hcp_saved_job_history(
     job_id: UUID, customer_id: UUID, location_id: UUID,
@@ -386,6 +401,16 @@ async def hcp_saved_job_history(
 ) -> JSONResponse:
     if appointment_id is not None and not context.has_permission(SchedulingPermission.READ):
         return _history_unavailable(status.HTTP_403_FORBIDDEN)
+    return await _saved_service_history(
+        context, job_context, session, customer_id, location_id, job_id, job_number, appointment_id,
+    )
+
+
+async def _saved_service_history(
+    context: CustomerRead, job_context: JobRead, session: DatabaseSession,
+    customer_id: UUID, location_id: UUID, job_id: UUID | None = None, job_number: str = "",
+    appointment_id: UUID | None = None,
+) -> JSONResponse:
     if not settings.hcp_source4_evidence_root:
         return _history_unavailable()
     root = Path(settings.hcp_source4_evidence_root)
@@ -394,31 +419,38 @@ async def hcp_saved_job_history(
     except (OSError, ValueError, TypeError, PermissionError) as error:
         return _history_scope_response(error)
     try:
-        pairs = (await session.execute(_saved_job_binding(
-            context.company.id, branch, customer_id, location_id, job_id, job_number, appointment_id,
-        ))).all()
+        if job_id is None:
+            query = _saved_location_binding(context.company.id, branch, customer_id, location_id).limit(2)
+        else:
+            query = _saved_job_binding(
+                context.company.id, branch, customer_id, location_id, job_id, job_number, appointment_id,
+            )
+        pairs = (await session.execute(query)).all()
         if len(pairs) != 1:
             return _history_unavailable()
-        source_customer, _, source_job, source_location = pairs[0]
+        source_customer, _, source_location, *jobs = pairs[0]
         if not all(isinstance(key, str) and key.strip() and key == key.strip()
-                   for key in (source_customer, source_job, source_location)):
+                   for key in (source_customer, source_location, *jobs)):
             return _history_unavailable()
         result = await run_in_threadpool(
             project_service_history, root, source_customer_id=source_customer,
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),
             scheduling=context.has_permission(SchedulingPermission.READ),
-            selected_job=(source_job, source_location), defer_files=True,
+            selected_job=(jobs[0], source_location) if jobs else None,
+            selected_site=None if jobs else source_location, defer_files=True,
             attachment_root=Path(settings.hcp_historical_attachment_root)
             if settings.hcp_historical_attachment_root else None,
         )
     except (OSError, ValueError, TypeError, SQLAlchemyError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
     result.update(
-        **({"native_appointment_id": str(appointment_id)} if appointment_id is not None else {}),
-        native_customer_id=str(customer_id), native_job_id=str(job_id),
-        native_location_id=str(location_id), native_job_number=job_number,
-        source_job_id=source_job, source_location_id=source_location,
+        native_customer_id=str(customer_id), native_location_id=str(location_id),
+        source_location_id=source_location,
     )
+    if job_id is not None:
+        result.update(native_job_id=str(job_id), native_job_number=job_number, source_job_id=jobs[0])
+    if appointment_id is not None:
+        result["native_appointment_id"] = str(appointment_id)
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
 

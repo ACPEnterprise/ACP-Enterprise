@@ -1982,6 +1982,14 @@ def test_service_identity_only_revision_preserves_original_site_and_number(tmp_p
     assert "private provider data" not in str(full)
     if changed != "number":
         assert full["source_location"]["source_id"] == "old-site"
+        for scheduling in (False, True):
+            options = dict(scope, source_customer_id="customer-1", attachment_root=None, scheduling=scheduling)
+            previous, = project_service_history(root, selected_site="old-site", **options)["jobs"]
+            assert previous["earlier"]["address"]["source_id"] == "old-site"
+            assert not previous["attachments"] and not previous["notes"] and previous["address"] is None
+            assert not {"description", "appointments", "status", "scheduled_start"} & previous.keys()
+            latest, = project_service_history(root, selected_site="location-1", **options)["jobs"]
+            assert "earlier" not in latest and "earlier_appointments" not in latest
     if changed != "address":
         assert full["number"] == "OLD-77"
 
@@ -4241,7 +4249,8 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
     page = root / "raw/jobs/page-0001.json"
     jobs = json.loads(page.read_bytes())
     jobs["jobs"][0]["description"] = "Original repair"
-    jobs["jobs"].append({**jobs["jobs"][0], "id": "job-sibling", "description": "Private sibling"})
+    jobs["jobs"].append({**jobs["jobs"][0], "id": "job-sibling", "description": "Private sibling",
+                         "address": {**jobs["jobs"][0]["address"], "id": "location-2"}})
     page.write_text(json.dumps(jobs))
     _seal_collection_pages(root)
     package = root / "acquisition-package-manifest.json"
@@ -4308,7 +4317,31 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
         app.dependency_overrides[get_database_session] = database
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://fixture") as client:
             assert (await client.get(url, params=params)).status_code == 403
+            site_url = f"/api/v1/migration/source-history/service/locations/{site}"
+            site_query = {"customer_id": str(owner)}
+            assert (await client.get(site_url, params=site_query)).status_code == 403
             grants.add(JobPermission.READ)
+            exact = await client.get(site_url, params=site_query)
+            assert exact.status_code == 200 and exact.headers["cache-control"] == "private, no-store"
+            assert exact.json()["native_location_id"] == str(site)
+            assert exact.json()["source_location_id"] == "location-1"
+            assert not exact.json()["locations"] and "Private sibling" not in exact.text
+            record, = exact.json()["jobs"]
+            assert record["description"] == "Original repair" and "appointments" not in record
+            assert (await client.get(site_url, params={"customer_id": str(other)})).status_code == 404
+            for sql in (
+                "UPDATE service_locations SET archived_at=1",
+                "UPDATE service_location_source_identities SET branch_id='wrong'",
+                "UPDATE service_location_source_identities SET source_location_id='unknown'",
+                ("INSERT INTO service_location_source_identities SELECT 'other',company_id,branch_id,customer_id,"
+                 "'housecall_pro',source_location_id,customer_source_identity_id,'other' "
+                 "FROM service_location_source_identities"),
+            ):
+                with db.begin_nested() as transaction:
+                    db.exec_driver_sql(sql)
+                    denied = await client.get(site_url, params=site_query)
+                    assert denied.status_code in (404, 503) and "Original repair" not in denied.text
+                    transaction.rollback()
             result = await client.get(url, params=params)
             assert result.status_code == 200 and result.headers["cache-control"] == "private, no-store"
             view = result.json()
@@ -4346,6 +4379,7 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
             for change in ({"job_number": "JOB-001235"}, {"customer_id": str(other)}, {"location_id": str(other)}):
                 assert (await client.get(url, params={**params, **change})).status_code == 404
             principal.active_branch.id = other
+            assert (await client.get(site_url, params=site_query)).status_code == 403
             assert (await client.get(url, params=params)).status_code == 403
             principal.active_branch.id = branch
             for sql in (

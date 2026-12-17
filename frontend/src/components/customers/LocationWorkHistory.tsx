@@ -1,3 +1,4 @@
+import { ImportedServiceHistory } from "./ImportedServiceHistory";
 import { AppointmentHistory } from "./AppointmentHistory";
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
@@ -58,6 +59,8 @@ function LocationSession({ customerId, locationId, domains }: PanelProps) {
     </Button>
     {view && <LocationPages customerId={customerId} locationId={locationId} domains={domains}
       view={view} change={change} roster={navigation} />}
+    {view && domains.includes("Jobs") &&
+      <ImportedServiceHistory customerId={customerId} savedLocationId={locationId} />}
   </div>;
 }
 

@@ -3661,6 +3661,7 @@ def project_service_history(
     root: Path, *, source_customer_id: str, expected_company_id: str,
     expected_branch_id: str, attachment_root: Path | None, scheduling: bool,
     defer_files: bool = False, selected_job: tuple[str, str] | None = None,
+    selected_site: str | None = None,
 ) -> dict[str, Any]:
     """Allowlist operational fields from sealed jobs without projecting other domains."""
     pin, indexes = _directory_indexes(root, expected_company_id)
@@ -3684,6 +3685,37 @@ def project_service_history(
         jobs = [job for job in jobs if job["id"] == key]
         if len(jobs) != 1 or _site_id(jobs[0].get("address")) != site:
             raise HcpCustomerSourceHistoryError("saved_job_source_mismatch")
+    revisions = _service_revisions(indexes, source_customer_id, pin, scheduling)
+    rows = []
+    scoped = selected_job is not None or selected_site is not None
+    if selected_site is not None:
+        if (selected_job is not None or not selected_site or selected_site.strip() != selected_site
+                or hashlib.sha256(selected_site.encode()).hexdigest() in indexes.get("location_conflicts", {})):
+            raise HcpCustomerSourceHistoryError("saved_location_source_mismatch")
+        listed = any(_site_id(item) == selected_site for item in _address_rows(customer))
+        if not listed and any(
+            _site_id(item) == selected_site
+            for owner, profiles in indexes["customers"].items() if owner != source_customer_id
+            for profile in profiles for item in _address_rows(profile)
+        ):
+            raise HcpCustomerSourceHistoryError("saved_location_owner_mismatch")
+        current = []
+        for job in jobs:
+            key = job["id"]
+            prior = revisions.get(key)
+            if _site_id(job.get("address")) == selected_site:
+                current.append(job)
+            elif prior and prior["address_changed"] and (prior.get("address") or {}).get("source_id") == selected_site:
+                # The current job belongs elsewhere. Only its previous snapshot
+                # and visits proven at the same cutoff belong to this property.
+                rows.append({
+                    "source_id": key, "earlier": prior, "address": None,
+                    "number": prior.get("number") if prior.get("number_changed") else _job_number(job),
+                    "notes": [], "attachments": [],
+                })
+        jobs = current
+        if not rows and not jobs and not listed:
+            raise HcpCustomerSourceHistoryError("saved_location_source_mismatch")
     media, unavailable = _customer_media(
         root, attachment_root, indexes, jobs, manifest, expected_company_id,
         allow_unavailable_media=True, defer_files=defer_files,
@@ -3721,6 +3753,15 @@ def project_service_history(
                     "start": label(visit.get("start_time")) or label(visit.get("start_date")),
                     "end": label(visit.get("end_time")),
                 })
+        for previous_row in rows:
+            key = previous_row["source_id"]
+            cutoff = previous_row["earlier"]["cutoff"]
+            previous_row["earlier_appointments"] = [
+                visit for visit in prior_visits.get(key, ()) if visit["cutoff"] == cutoff
+            ]
+            if key in failed_lookups and failed_lookups[key]["cutoff"] == cutoff:
+                previous_row["earlier_lookup_failure"] = failed_lookups[key]
+
     def attachment(item: Mapping[str, Any]) -> dict[str, Any]:
         # Do not forward nested provider fields or free-form custody reasons.
         if item["source_id"] is None:
@@ -3738,8 +3779,6 @@ def project_service_history(
             result.update(status="VERIFICATION_PENDING", verification_key=item["verification_key"], conflict_reason=None)
         return result
 
-    revisions = _service_revisions(indexes, source_customer_id, pin, scheduling)
-    rows = []
     for job in jobs:
         key = job["id"]
         notes = job.get("notes")
@@ -3782,18 +3821,18 @@ def project_service_history(
                 assigned_employee_names=_technicians(job),
                 appointment_evidence=label(retrieval[0].get("disposition")) if retrieval else None,
             )
-        if selected_job and key in revisions and revisions[key]["address_changed"]:
+        if scoped and key in revisions and revisions[key]["address_changed"]:
             previous = revisions[key].get("address") or {}
-            if previous.get("source_id") != selected_job[1]:
+            if previous.get("source_id") != (selected_job[1] if selected_job else selected_site):
                 for field in ("earlier", "earlier_lookup_failure", "earlier_appointments", "incomplete_earlier_visits"):
                     row.pop(field, None)
         rows.append(row)
-    locations = [] if selected_job else customer.get("addresses")
+    locations = [] if scoped else customer.get("addresses")
     return {
         "contract": "hcp-service-history/v1", "mutation_authority": "none",
         **_missing_profile_notice(customer),
-        **({} if selected_job else _held_service_notice(indexes, source_customer_id)),
-        **({"unlinked_earlier_lookup_count": len(failed_lookups)} if failed_lookups and not selected_job else {}),
+        **({} if scoped else _held_service_notice(indexes, source_customer_id)),
+        **({"unlinked_earlier_lookup_count": len(failed_lookups)} if failed_lookups and not scoped else {}),
         "branch_id": expected_branch_id, "source_customer_id": source_customer_id,
         "source_manifest_sha256": pin, "attachment_index_unavailable": unavailable,
         "customer_tags": _source_tags(customer),
