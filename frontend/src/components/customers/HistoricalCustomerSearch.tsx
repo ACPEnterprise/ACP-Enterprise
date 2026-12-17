@@ -9,6 +9,7 @@ import { Link } from "react-router";
 import { useHcpCustomerSourceHistoryBySource, useHcpHistoricalCustomerSearch } from "../../hooks/useHcpSourceHistory";
 import { useHasPermission } from "../../auth";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
+import type { HcpHistoricalCustomerSearch } from "../../types/hcpSourceHistory";
 import type { CustomerSummary } from "../../types/customers";
 import { Alert, Badge, Button, EmptyState, Input, Spinner } from "../../ui";
 import { nativeCustomerTarget, nativeLinkNotice } from "./nativeCustomerTarget";
@@ -66,10 +67,11 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
     !ref || (ref.id === query.trim() && (ref.kind === "location" || (ref.kind === "job" && canReadJobs))),
   ).map(item => ({
     ...item, native_customer_id: nativeCustomerTarget(item),
+    matching_sites: validSites(item.matching_sites),
     sourceChannels: contactMatchText("imported", item.matching_channels),
     earlierChannels: contactMatchText("imported", item.earlier_matching_channels),
   })).filter(
-    (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id) || Boolean(item.matching_reference || item.sourceChannels || item.earlierChannels || item.matching_locations?.length || historicalLabels(item.matching_tags).length),
+    (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id) || Boolean(item.matching_reference || item.matching_sites.length || item.sourceChannels || item.earlierChannels || item.matching_locations?.length || historicalLabels(item.matching_tags).length),
   );
   const selectedSourceId = canOpenHistory && selection && selection.full === full && selection.manifest === results?.source_manifest_sha256
     && sourceItems.some(item => item.source_customer_id === selection.id)
@@ -159,6 +161,10 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
                     </> : resultLabel(item)}
                   </button>
                 )}
+                {item.matching_sites.length > 0 && <MatchedSites
+                  key={JSON.stringify([results.source_manifest_sha256, item.source_customer_id, item.matching_sites])}
+                  manifest={results.source_manifest_sha256} sourceId={item.source_customer_id}
+                  sites={item.matching_sites} canReadJobs={canReadJobs} />}
                 {canReadJobs && item.matching_reference && <MatchedReference
                   key={JSON.stringify([results.source_manifest_sha256, item.source_customer_id, item.matching_reference.kind, item.matching_reference.id])}
                   manifest={results.source_manifest_sha256} sourceId={item.source_customer_id} reference={item.matching_reference} />}
@@ -194,6 +200,35 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
       )}
     </div>
   );
+}
+
+type ListedSite = NonNullable<HcpHistoricalCustomerSearch["items"][number]["matching_sites"]>[number];
+
+function validSites(rows: ListedSite[] | undefined) {
+  if (!Array.isArray(rows)) return [];
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (typeof row?.id === "string") counts.set(row.id, (counts.get(row.id) ?? 0) + 1);
+  }
+  return rows.filter(row => typeof row?.id === "string" && row.id && row.id === row.id.trim()
+    && counts.get(row.id) === 1 && (row.address === null || typeof row.address === "string"));
+}
+
+function MatchedSites({ sites, sourceId, manifest, canReadJobs }: {
+  sites: ListedSite[]; sourceId: string; manifest: string; canReadJobs: boolean;
+}) {
+  const [selected, setSelected] = useState<string>();
+  return <div className="mt-2 space-y-2">
+    {sites.map(site => <div className="flex flex-wrap items-center gap-2 text-sm" key={site.id}>
+      <span className="break-all">{site.address || "Address unavailable"} · HCP location ID {site.id}</span>
+      {canReadJobs && <Button type="button" variant="outline" aria-expanded={selected === site.id}
+        aria-label={`${selected === site.id ? "Close" : "View"} location history for ${site.id}`}
+        onClick={() => setSelected(selected === site.id ? undefined : site.id)}>
+        {selected === site.id ? "Close" : "View"} location history
+      </Button>}
+    </div>)}
+    {canReadJobs && selected && <ImportedServiceHistory sourceId={sourceId} manifest={manifest} locationId={selected} />}
+  </div>;
 }
 
 function MatchedReference({ reference, ...props }: { sourceId: string; reference: { kind: "job" | "location"; id: string }; manifest: string }) {

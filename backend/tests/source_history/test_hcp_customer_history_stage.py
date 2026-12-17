@@ -155,7 +155,10 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     )
     families = {}
     for family, rows in (
-        ("customers", [{**listed, "notes": "Café stairwell"}]),
+        ("customers", [{**listed, "notes": "Café stairwell", "addresses": [
+            {"id": "Bay-A", "street": "81 Bay St", "city": "Largo"},
+            {"id": "Bay-B", "street": "81 Bay St", "city": "Largo"},
+        ]}]),
         ("jobs", jobs),
         (
             "estimates",
@@ -662,6 +665,13 @@ async def test_history_http_journey_with_scoped_permissions(
             (match,) = directory.json()["items"]
             assert match["native_customer_id"] == str(native)
             assert "7275550199" not in directory.text
+            for location, ids in (("Bay-A", ["Bay-A"]), ("81 Bay Street", ["Bay-A", "Bay-B"])):
+                response = await client.get(base, params={"query": "(727) 555-0199", "location_query": location})
+                assert response.status_code == 200 and "7275550199" not in response.text
+                (match,) = response.json()["items"]
+                assert match["native_customer_id"] == str(native)
+                assert match["matching_sites"] == [{"id": key, "address": "81 Bay St, Largo"} for key in ids]
+                assert match["earlier_matching_channels"] == ["home_number"]
             linked = f"{base}/{native}"
             prior = f"{base}/by-source/absent"
             assert (await client.get(linked)).status_code == 403

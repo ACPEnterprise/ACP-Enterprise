@@ -131,6 +131,50 @@ describe("HistoricalCustomerSearch", () => {
     }
   });
 
+  it("opens each matching HCP property independently when the street address is shared", async () => {
+    const pin = "b".repeat(64);
+    const sites = ["site-10", "site-11"].map(id => ({ id, address: "81 Bay St" }));
+    const item = { source_customer_id: "owner", display_name: "Name unavailable", primary_location: "81 Bay St",
+      matching_sites: sites, native_customer_id: "linked", native_link_status: "linked" };
+    searchHook.mockReturnValue({ data: { source_manifest_sha256: pin, match_count: 1, items: [item] } });
+    const get = vi.spyOn(apiClient, "get").mockResolvedValue({ data: {
+      contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: "branch-1",
+      source_customer_id: "owner", source_manifest_sha256: pin,
+      locations: sites.map(site => ({ source_id: site.id, street: site.address })),
+      jobs: sites.map(site => ({ source_id: "job-" + site.id, address: { source_id: site.id, street: site.address },
+        description: "Work at " + site.id, notes: [], attachments: [] })),
+    } } as never);
+    const client = new QueryClient();
+    try {
+      render(<MemoryRouter><QueryClientProvider client={client}>
+        <HistoricalCustomerSearch query="81 Bay St" nativeItems={[{ id: "linked" } as never]} />
+      </QueryClientProvider></MemoryRouter>);
+      const open = (id: string) => screen.getByRole("button", { name: "View location history for " + id });
+      fireEvent.click(open("site-11"));
+      expect(await screen.findByText("Work at site-11")).toBeVisible();
+      expect(screen.queryByText("Work at site-10")).toBeNull();
+      fireEvent.click(open("site-10"));
+      expect(await screen.findByText("Work at site-10")).toBeVisible();
+      expect(screen.queryByText("Work at site-11")).toBeNull();
+    } finally { get.mockRestore(); client.clear(); }
+  });
+
+  it("keeps usable sites when other claims conflict and hides job actions without permission", () => {
+    const item = { source_customer_id: "owner", display_name: "Customer", matching_sites: [
+      { id: "shared", address: "Conflicting address" }, { id: "shared", address: "Other address" },
+      { id: "good", address: null }, { id: "invalid", address: { private: "unknown" } },
+    ] };
+    searchHook.mockReturnValue({ data: { source_manifest_sha256: "b".repeat(64), match_count: 1, items: [item] } });
+    const view = () => <HistoricalCustomerSearch query="customer" locationQuery="good" />;
+    const result = render(view());
+    expect(screen.getByRole("button", { name: "View location history for good" })).toBeVisible();
+    expect(screen.queryByText(/Conflicting address|Other address|unknown/)).toBeNull();
+    hasPermission.mockImplementation(code => code === "COMPANY_CUSTOMER_READ");
+    result.rerender(view());
+    expect(screen.getByText("Address unavailable · HCP location ID good")).toBeVisible();
+    expect(screen.queryByText("View location history")).toBeNull();
+  });
+
   it("keeps matched property jobs scoped through filtering and permission changes", async () => {
     const pin = "a".repeat(64);
     const item = { source_customer_id: "owner", display_name: "Owner",

@@ -217,7 +217,7 @@ function CustomerDirectory({ scope }: { scope: string }) {
             </div>
           </details>
           {(filtered || sorted) && <p className="break-words text-xs text-content-muted">
-            Saved customers · {appliedFilters}. Imported history uses the search and service address fields only.
+            Saved customers · {appliedFilters}. Imported history uses the search and service location fields. Enter a service address or an exact HCP location ID.
           </p>}
           {(search || filtered || sorted) && <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button>}
         </div>

@@ -465,16 +465,10 @@ def _earlier_customer_snapshots(
                 or not _valid_sha256(entry.get("original_page_sha256"))
             ):
                 raise HcpCustomerSourceHistoryError("earlier_customer_snapshot_membership_mismatch")
+        contact = _historical_contact(exact[0])
         result[customer_id] = {
-            "_contact": _historical_contact(exact[0]),
-            "display_name": exact[0].get("display_name")
-            or exact[0].get("company")
-            or " ".join(
-                str(part).strip()
-                for part in (exact[0].get("first_name"), exact[0].get("last_name"))
-                if part
-            )
-            or "Name unavailable",
+            "_contact": contact,
+            "display_name": contact["display_name"],
             "addresses": [
                 {
                     key: str(address[key])
@@ -3033,13 +3027,13 @@ def _matched_channels(record, phone_query, normalized):
 
 def _identity_matches(customer, contact, normalized, phone_query):
     earlier_snapshot = customer.get("_earlier_snapshot")
-    labels = [str(customer["id"]), *_directory_names(contact), *contact.values()]
-    prior_contact = {}
-    if isinstance(earlier_snapshot, Mapping):
-        prior_contact = earlier_snapshot["_contact"]
-        labels.append(str(earlier_snapshot.get("display_name") or ""))
-        labels.extend(prior_contact.values())
-        labels.extend(_directory_names(prior_contact))
+    prior_contact = earlier_snapshot["_contact"] if isinstance(earlier_snapshot, Mapping) else {}
+    labels = [str(customer["id"])]
+    for record in (contact, prior_contact):
+        labels.extend(_directory_names(record))
+        # A display fallback is not provider evidence of a customer's name.
+        labels.extend(value for field, value in record.items()
+                      if field != "display_name" or value != "Name unavailable")
     name_match = any(normalized in _directory_text(label) for label in labels)
     channels = _matched_channels(contact, phone_query, normalized)
     earlier_channels = _matched_channels(prior_contact, phone_query, normalized)
@@ -4243,6 +4237,7 @@ def search_customer_source_history(
 
     manifest_pin, indexes = _directory_indexes(root, expected_company_id)
     matches: list[dict[str, object]] = []
+    exact_ids = set()
     for customer_rows in indexes["customers"].values():
         if len(customer_rows) != 1:
             raise HcpCustomerSourceHistoryError("conflicting_customer_identity")
@@ -4266,6 +4261,7 @@ def search_customer_source_history(
         display_name = contact["display_name"]
         primary = _directory_address(addresses[0]) if addresses else ""
         locations = []
+        matched_sites = []
         matched_tags = []
         channels = []
         earlier_channels = []
@@ -4285,6 +4281,8 @@ def search_customer_source_history(
             jobs = indexes["jobs"].get(str(customer["id"]), ()) if include_job_addresses else ()
             # IDs are opaque. Match the exact current location or an authorized
             # job, and apply an address filter to that same record.
+            site_id = location_query.strip() if site else ""
+            exact_site = next((row for row in addresses if site_id and _site_id(row) == site_id), None)
             exact = query.strip()
             if exact:
                 candidates_by_id = [
@@ -4295,7 +4293,10 @@ def search_customer_source_history(
                 )
                 for source_kind, address in candidates_by_id:
                     label = _directory_address(address) if isinstance(address, Mapping) else ""
-                    if site and (not label or not _matches_directory_site(
+                    if exact_site is not None:
+                        if _site_id(address) != site_id:
+                            continue
+                    elif site and (not label or not _matches_directory_site(
                         site, site_terms, _directory_text(label), address
                     )):
                         continue
@@ -4306,26 +4307,34 @@ def search_customer_source_history(
                 for address in candidates:
                     if not isinstance(address, Mapping):
                         continue
+                    if exact_site is not None and (kind != "customer" or _site_id(address) != site_id):
+                        continue
                     label = _directory_address(address)
                     key = _directory_text(label)
-                    if not key:
-                        continue
-                    main_site = bool(normalized) and _matches_directory_site(normalized, terms, key, address)
+                    main_site = bool(normalized and key) and _matches_directory_site(normalized, terms, key, address)
                     main_match = main_match or main_site
-                    if key in seen:
-                        continue
                     if site:
-                        if not _matches_directory_site(site, site_terms, key, address):
+                        if exact_site is None and (
+                            not key or not _matches_directory_site(site, site_terms, key, address)
+                        ):
                             continue
-                    elif not main_site or key == primary_key:
+                    elif not main_site:
+                        continue
+                    # Keep separate listed properties even if their display text
+                    # is identical. Job snapshots never establish a current site.
+                    if kind == "customer" and (source_id := _site_id(address)) and not reference:
+                        matched_sites.append({"id": source_id, "address": label or None})
+                    if not key or key in seen or (not site and key == primary_key):
                         continue
                     seen.add(key)
                     locations.append({"kind": kind, "label": label})
-            if reference and not main_match:
+            if reference:
                 # A different property may share this street or city.
                 locations = []
-            elif not main_match or (site and not locations):
+            elif not main_match or (site and not locations and not matched_sites):
                 continue
+            if exact == customer["id"] or reference or exact_site is not None:
+                exact_ids.add(str(customer["id"]))
         matches.append(
             {
                 "source_customer_id": str(customer["id"]),
@@ -4336,6 +4345,7 @@ def search_customer_source_history(
                 **({"earlier_matching_channels": earlier_channels} if earlier_channels else {}),
                 **({"matching_locations": locations} if locations else {}),
                 **({"matching_reference": reference} if reference else {}),
+                **({"matching_sites": matched_sites} if matched_sites else {}),
                 **({"matching_tags": matched_tags} if matched_tags else {}),
                 "authority": "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER",
                 "accepted_as_native": False,
@@ -4354,6 +4364,7 @@ def search_customer_source_history(
     ordered = sorted(
         matches,
         key=lambda item: (
+            item["source_customer_id"] not in exact_ids,
             str(item["display_name"]).casefold(),
             str(item["source_customer_id"]),
         ),

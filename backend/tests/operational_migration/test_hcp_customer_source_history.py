@@ -677,7 +677,10 @@ def test_searches_historical_customer_and_location_without_native_identity(
     root = _source(tmp_path)
     by_name = search_customer_source_history(root, query="richard")
     by_location = search_customer_source_history(root, query="clearwater")
-    assert by_name["items"] == by_location["items"]
+    assert by_location["items"] == [{
+        **by_name["items"][0],
+        "matching_sites": [{"id": "location-1", "address": "123 Main St, Suite 100, Clearwater, FL, 33755"}],
+    }]
     assert by_name["items"][0] == {
         "source_customer_id": "customer-1",
         "display_name": "Richard Example",
@@ -1434,7 +1437,7 @@ def test_holds_child_referenced_customer_without_substituting_earlier_payload(
     )
 
 
-def _earlier_snapshot_index(root: Path) -> tuple[Path, Path]:
+def _earlier_snapshot_index(root: Path, *, display_name="Earlier Family Name") -> tuple[Path, Path]:
     manifest_path = root / "acquisition-package-manifest.json"
     manifest = json.loads(manifest_path.read_text())
     manifest.update({
@@ -1448,7 +1451,7 @@ def _earlier_snapshot_index(root: Path) -> tuple[Path, Path]:
     detail_path.write_text(json.dumps({
         "id": "customer-other",
         "company_id": "provider-company-1",
-        "display_name": "Earlier Family Name",
+        "display_name": display_name,
         "addresses": [{
             "street": "44 Earlier Way",
             "notes": "private entry instructions",
@@ -3842,3 +3845,60 @@ def test_directory_exact_reference_for_unnamed_customer_keeps_job_and_site_scope
     assert "location-1" not in json.dumps(job)
     assert not search("job-", jobs=True)
     assert search("job-other", jobs=True)[0]["matching_reference"]["address"] is None
+
+
+def test_directory_narrows_by_exact_location_id_and_keeps_same_address_sites_distinct(tmp_path):
+    root = _source(tmp_path)
+    path = root / "raw/customers/page-0001.json"
+    data = json.loads(path.read_bytes())
+    data["customers"][0] = {"id": "customer-1", "email": "service@example.com", "addresses": [
+        {"id": "loc-A", "street": "81 Bay St"},
+        {"id": "loc-B", "street": "81 Bay St"},
+        {"id": "loc-C", "street": "19 Main Rd"},
+        {"id": "loc-empty"},
+    ]}
+    path.write_text(json.dumps(data))
+
+    def search(query="", site="", jobs=False):
+        return search_customer_source_history(root, query=query, location_query=site, include_job_addresses=jobs)["items"]
+
+    assert not search("unavailable")
+    assert not search("name", "loc-A")
+    assert not search("service@", "loc-a")
+    assert not search("service@", "loc-")
+    assert not search("wrong@", "loc-A")
+    assert not search("loc-B", "loc-A")
+    assert not search("Main", "loc-A", jobs=True)
+    assert not search("job-1", "loc-A", jobs=True)
+    for query in ("", "customer-1", "service@", "81 Bay Street"):
+        (match,) = search(query, " loc-A ")
+        assert match["display_name"] == "Name unavailable"
+        assert match["matching_sites"] == [{"id": "loc-A", "address": "81 Bay St"}]
+    assert search("service@", "loc-empty")[0]["matching_sites"] == [{"id": "loc-empty", "address": None}]
+    assert search("loc-B", "loc-B")[0]["matching_reference"]["id"] == "loc-B"
+    for query, site in [("81 Bay St", ""), ("service@", "Bay Street")]:
+        (match,) = search(query, site)
+        assert match["matching_sites"] == [{"id": key, "address": "81 Bay St"} for key in ("loc-A", "loc-B")]
+
+def test_directory_retains_earlier_site_when_contact_name_is_malformed(tmp_path):
+    root = _source(tmp_path)
+    _earlier_snapshot_index(root, display_name={"private": "unsupported"})
+    (match,) = search_customer_source_history(root, query="44 Earlier Way")["items"]
+    assert match["earlier_customer_snapshot"]["display_name"] == "Name unavailable"
+    assert "private" not in json.dumps(match)
+    assert not search_customer_source_history(root, query="unavailable")["items"]
+
+
+def test_directory_ranks_exact_site_and_customer_ahead_of_text_before_paging(tmp_path):
+    root = _source(tmp_path)
+    path = root / "raw/customers/page-0001.json"
+    data = json.loads(path.read_bytes())
+    data["customers"].extend(
+        {"id": f"extra-{n}", "display_name": f"A customer-1 {n}", "addresses": [{"street": "location-1"}]}
+        for n in range(22)
+    )
+    path.write_text(json.dumps(data))
+    for filters in ({"query": "customer-1"}, {"query": "location-1"}, {"location_query": "location-1"}):
+        page = search_customer_source_history(root, limit=1, **filters)
+        assert page["limited"] and page["items"][0]["source_customer_id"] == "customer-1"
+        assert search_customer_source_history(root, limit=1, offset=1, **filters)["items"][0]["source_customer_id"] != "customer-1"
