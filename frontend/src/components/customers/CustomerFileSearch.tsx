@@ -23,7 +23,7 @@ type Match = { matching_locations?: string[]; id: string; customer_id: string; d
 type Saved = Match & { matching_job_id?: string; matching_location_ids?: string[]; caption?: string; media_type?: string; has_location?: boolean; branch_id: string; customer_number: string; created_at: string; size_bytes: number };
 type Imported = Match & NativeBinding & { source_location_id?: string | null; job_address?: string; job_id: string; job_number?: string | null; category?: Category; unavailable?: boolean; sha256?: string; verification_key?: string; attachment?: Attachment };
 type Page<T> = { archived_only?: boolean; withheld?: number; customer_query?: string; items: T[]; has_more: boolean };
-type Archive = Page<Imported> & { unavailable_only?: boolean; source_manifest_sha256: string; branch_id: string };
+type Archive = Page<Imported> & { unavailable_count?: number; unavailable_only?: boolean; source_manifest_sha256: string; branch_id: string };
 const categories = { "": "All file types", photos: "Photos", documents: "PDF documents", other: "Other imported files" };
 type Category = keyof typeof categories;
 type SiteMode = "all" | "exact" | "missing";
@@ -35,6 +35,7 @@ function siteParams({ siteMode, siteId }: SourceSite) {
 }
 
 export type FileSearchState = SourceSite & {
+  unavailablePage?: number;
   customer: string; location: string; term: string; saved: number; imported: number; category: Category; withoutLocation: boolean; archivedOnly?: boolean; unavailableOnly: boolean;
 };
 type Props = {
@@ -181,6 +182,57 @@ function Paging({ page, more, change, label }: {
   </div>;
 }
 
+function useImportedFiles(filters: FileSearchState, scope: string, branch: string | undefined, enabled: boolean, pin?: string) {
+  const { customer, term, location, imported, category, siteMode, siteId, unavailableOnly } = filters;
+  return useQuery({
+    queryKey: ["imported-file-directory", scope, branch, customer, term, location, imported, category, siteMode, siteId, unavailableOnly, pin],
+    enabled,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.get<Archive>(archiveUrl, {
+        params: { ...(unavailableOnly && { unavailable_only: true }), ...siteParams({ siteMode, siteId }), customer_query: customer || undefined, filename: term || undefined, location: location || undefined, category: category || undefined, page: imported }, signal,
+      });
+      if (!valid(data, customer) || data.branch_id !== branch || !validMediaDigest(data.source_manifest_sha256)
+        || (pin && data.source_manifest_sha256 !== pin)
+        || (data.unavailable_only ?? false) !== unavailableOnly
+      ) throw new Error("Invalid imported file list");
+      const checked = searchRows(data.items, row => validFileMatch(row, location) && !((row.unavailable ?? false) !== unavailableOnly
+          || (unavailableOnly && (row.verification_key !== undefined || row.sha256 !== undefined || row.attachment !== undefined))
+          || (location && row.matching_locations?.length !== 1)
+          || (category && row.category !== category)
+          || (row.job_address !== undefined && typeof row.job_address !== "string")
+          || (location && row.job_address !== undefined && row.job_address !== row.matching_locations?.[0])
+          || (row.source_location_id != null && (typeof row.source_location_id !== "string" || !row.source_location_id.trim()))
+          || (siteMode === "exact" && row.source_location_id !== siteId)
+          || (siteMode === "missing" && row.source_location_id !== null)
+          || (row.job_number != null && typeof row.job_number !== "string")
+          || typeof row.job_id !== "string" || !row.job_id.trim()));
+      const unavailableCount = !unavailableOnly && Number.isSafeInteger(data.unavailable_count)
+        && (data.unavailable_count ?? 0) > 0 ? data.unavailable_count : undefined;
+      return { unavailableCount, items: checked.items, withheld: checked.withheld + (data.withheld ?? 0), has_more: data.has_more, source_manifest_sha256: data.source_manifest_sha256 };
+    },
+  });
+}
+
+function ImportedResults({ archive, state, scope, branch, rosterKey, page, onPage, supplemental }: {
+  archive: ReturnType<typeof useImportedFiles>; state: FileSearchState; scope: string; branch: string;
+  rosterKey: string; page: number; onPage: (next: number) => void; supplemental?: boolean;
+}) {
+  const { customer, term, location, category, siteMode, siteId } = state;
+  return <>
+    {archive.isFetching ? <Spinner label="Finding imported files" /> : archive.isError || !archive.data ?
+      <Alert variant="warning" title={supplemental ? "Unavailable file list could not be loaded" : "Imported file search unavailable"}>
+        <Button type="button" onClick={() => void archive.refetch()}>Retry imported file search</Button>
+      </Alert> : <>
+      <SearchWarning count={archive.data.withheld} empty={!archive.data.items.length} label="Imported file search" retry={() => void archive.refetch()} />
+      {!archive.data.withheld && !archive.data.items.length && !archive.data.unavailableCount && <p>No matching imported declarations on this page.</p>}
+      <ul>{archive.data.items.map(match => <ImportedFile refresh={() => void archive.refetch()} customer={customer} key={JSON.stringify([customer, term, location, category, siteMode, siteId, match, archive.data.source_manifest_sha256])}
+        site={state} location={location} match={match} rosterKey={rosterKey} category={category} pin={archive.data.source_manifest_sha256} branch={branch} term={term} scope={scope} />)}</ul>
+      <Paging page={page} label={supplemental ? "unavailable files" : "imported files"} more={archive.data.has_more} change={onPage} />
+    </>}
+  </>;
+}
+
 export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
   const { activeCompany } = useAuth();
   const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
@@ -232,31 +284,11 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
       return { items: checked.items, withheld: checked.withheld + (data.withheld ?? 0), has_more: data.has_more };
     },
   });
-  const archive = useQuery({
-    queryKey: ["imported-file-directory", scope, branch, customer, term, location, imported, category, siteMode, siteId, unavailableOnly],
-    enabled: importedEnabled,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const { data } = await apiClient.get<Archive>(archiveUrl, {
-        params: { ...(unavailableOnly && { unavailable_only: true }), ...siteParams({ siteMode, siteId }), customer_query: customer || undefined, filename: term || undefined, location: location || undefined, category: category || undefined, page: imported }, signal,
-      });
-      if (!valid(data, customer) || data.branch_id !== branch || !validMediaDigest(data.source_manifest_sha256)
-        || (data.unavailable_only ?? false) !== unavailableOnly
-      ) throw new Error("Invalid imported file list");
-      const checked = searchRows(data.items, row => validFileMatch(row, location) && !((row.unavailable ?? false) !== unavailableOnly
-          || (unavailableOnly && (row.verification_key !== undefined || row.sha256 !== undefined || row.attachment !== undefined))
-          || (location && row.matching_locations?.length !== 1)
-          || (category && row.category !== category)
-          || (row.job_address !== undefined && typeof row.job_address !== "string")
-          || (location && row.job_address !== undefined && row.job_address !== row.matching_locations?.[0])
-          || (row.source_location_id != null && (typeof row.source_location_id !== "string" || !row.source_location_id.trim()))
-          || (siteMode === "exact" && row.source_location_id !== siteId)
-          || (siteMode === "missing" && row.source_location_id !== null)
-          || (row.job_number != null && typeof row.job_number !== "string")
-          || typeof row.job_id !== "string" || !row.job_id.trim()));
-      return { items: checked.items, withheld: checked.withheld + (data.withheld ?? 0), has_more: data.has_more, source_manifest_sha256: data.source_manifest_sha256 };
-    },
-  });
+  const archive = useImportedFiles(state ?? empty, scope, branch, importedEnabled);
+  const unavailablePage = state?.unavailablePage;
+  const showUnavailable = !!unavailablePage && !!archive.data?.unavailableCount && !archive.isError && !archive.isFetching;
+  const unavailable = useImportedFiles({ ...(state ?? empty), unavailableOnly: true, imported: unavailablePage ?? 1 },
+    scope, branch, importedEnabled && showUnavailable, archive.data?.source_manifest_sha256);
   if (!canRead || !branch) return null;
   if (!state) return <Button type="button" variant="outline" onClick={() => change(empty)}>Find a customer file</Button>;
   return <Card className="space-y-3 p-ui-4">
@@ -332,15 +364,18 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
     {importedEnabled && <>
         <h4 className="break-all font-medium">{unavailableOnly ? "Unavailable imported files" : "Imported job files"}{customer && ` for “${customer}”`}{siteMode === "exact" && " · HCP location " + siteId}{siteMode === "missing" && " · No location ID in source"}{term && ` matching “${term}”`}{location && ` at “${location}”`}{category && ` · ${categories[category]}`}</h4>
         {unavailableOnly && <p className="text-sm">Includes files marked unavailable in the import with a confirmed parent job. This search does not check stored file contents.</p>}
-        {archive.isFetching ? <Spinner label="Finding imported files" /> : archive.isError || !archive.data ?
-          <Alert variant="warning" title="Imported file search unavailable">
-            <Button type="button" onClick={() => void archive.refetch()}>Retry imported file search</Button>
-          </Alert> : <>
-          <SearchWarning count={archive.data.withheld} empty={!archive.data.items.length} label="Imported file search" retry={() => void archive.refetch()} />
-          {!archive.data.withheld && !archive.data.items.length && <p>No matching imported declarations on this page.</p>}
-          <ul>{archive.data.items.map(match => <ImportedFile refresh={() => void archive.refetch()} customer={customer} key={JSON.stringify([customer, term, location, category, siteMode, siteId, match, archive.data.source_manifest_sha256])}
-            site={state} location={location} match={match} rosterKey={rosterKey} category={category} pin={archive.data.source_manifest_sha256} branch={branch} term={term} scope={scope} />)}</ul>
-          <Paging page={imported} label="imported files" more={archive.data.has_more} change={next => change({ ...state, imported: next })} />
+        <ImportedResults archive={archive} state={state} scope={scope} branch={branch} rosterKey={rosterKey}
+          page={imported} onPage={next => change({ ...state, imported: next })} />
+        {!archive.isError && !archive.isFetching && !!archive.data?.unavailableCount && <>
+          <Button type="button" variant="outline" aria-expanded={showUnavailable}
+            onClick={() => change({ ...state, unavailablePage: showUnavailable ? undefined : 1 })}>
+            {showUnavailable ? "Hide" : "Show"} unavailable imported files ({archive.data.unavailableCount})
+          </Button>
+          {showUnavailable && <section className="space-y-2" aria-label="Matching unavailable imported files">
+            <p className="text-sm">These files were marked unavailable in the import. You can still view their parent jobs.</p>
+            <ImportedResults archive={unavailable} state={state} scope={scope} branch={branch} rosterKey={rosterKey}
+              page={unavailablePage ?? 1} onPage={next => change({ ...state, unavailablePage: next })} supplemental />
+          </section>}
         </>}
     </>}
   </Card>;

@@ -2494,7 +2494,6 @@ def _validated_attachment_index(
     *,
     source_manifest: Mapping[str, Any],
     metadata_only: bool = False,
-    unavailable_only: bool = False,
     defer_files: bool = False,
     verification_key: str | None = None,
     requested_jobs: set[str] | None = None,
@@ -2727,9 +2726,7 @@ def _validated_attachment_index(
         body = None
         # Directory searches only list scoped custody declarations with an
         # unambiguous owner. Held relationships never become searchable.
-        if metadata_only and (
-            custody_item is None or source_id in disputed or (conflict is not None) != unavailable_only
-        ):
+        if metadata_only and (custody_item is None or source_id in disputed):
             continue
         # A history listing can advertise a verification action, never availability.
         # Bind that action to the exact source generation, job, owner and declarations.
@@ -4320,9 +4317,10 @@ def search_historical_files(
     by_job, _ = _validated_attachment_index(
         root, custody, jobs, source_manifest=manifest, expected_company_id=expected_company_id,
         requested_jobs=set(selected_sites), requested_id=verify_id, verification_key=verification_key,
-        metadata_only=verify_id is None, unavailable_only=unavailable_only, allow_unreadable_files=True,
+        metadata_only=verify_id is None, allow_unreadable_files=True,
     )
     matches = []
+    unavailable_count = 0
     for job_id, rows in by_job.items():
         if job_id not in selected_sites:
             continue
@@ -4336,7 +4334,10 @@ def search_historical_files(
             job_term in _directory_text(job_id) or job_term in _directory_text(number or "")
         ))
         for row in rows:
-            if not unavailable_only and (row["conflict_reason"] or not row.get("verification_key")):
+            if verify_id is not None and (row["source_id"] != verify_id or not row["body_available"]):
+                continue
+            unavailable = bool(row["conflict_reason"])
+            if not unavailable and not row.get("verification_key"):
                 continue
             name = row["file_name"] or row["source_id"]
             kind = _attachment_category(name, row["file_type"])
@@ -4344,7 +4345,11 @@ def search_historical_files(
                 continue
             if not job_match and term not in _directory_text(name) and term not in _directory_text(row["source_id"]):
                 continue
-            if verify_id is not None and (row["source_id"] != verify_id or not row["body_available"]):
+            # Count only undisputed declarations that satisfy every active
+            # filter. No body reads or identifiers from the other result set.
+            if unavailable != unavailable_only:
+                if unavailable and verify_id is None:
+                    unavailable_count += 1
                 continue
             matches.append({
                 "id": row["source_id"], "filename": name, "job_id": job_id,
@@ -4377,6 +4382,7 @@ def search_historical_files(
         **({"customer_query": customer_query} if customer_term else {}),
         "source_manifest_sha256": pin, "branch_id": expected_branch_id,
         **({"unavailable_only": True} if unavailable_only else {}),
+        **({"unavailable_count": unavailable_count} if unavailable_count else {}),
         "items": matches[offset:offset + 20], "has_more": len(matches) > offset + 20,
     }
 

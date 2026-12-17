@@ -537,6 +537,54 @@ describe("CustomerManagement", () => {
     } finally { get.mockRestore(); }
   });
 
+  it("discovers unavailable documents with the same filters while keeping saved results open", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { id: "file", customer_id: "customer", branch_id: "branch", display_name: "Ada", customer_number: "123",
+      filename: "permit.pdf", media_type: "application/pdf", created_at: "2026-01-01", size_bytes: 123 };
+    let changed = true;
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async (url, config) => {
+      const { unavailable_only, page } = config?.params as { unavailable_only?: boolean; page: number };
+      const data = { customer_query: "Ada", has_more: false, branch_id: "branch", source_manifest_sha256: "a".repeat(64) };
+      if (url === "/api/v1/customers/files/search") return { data: { ...data, items: [row] } } as never;
+      if (!unavailable_only) return { data: { ...data, items: [], unavailable_count: 21 } } as never;
+      return { data: { ...data, unavailable_only: true, has_more: page === 1,
+        source_manifest_sha256: changed ? "b".repeat(64) : data.source_manifest_sha256,
+        items: [{ ...row, filename: "permit-old-" + page + ".pdf", job_id: "job", category: "documents", unavailable: true }],
+      } } as never;
+    });
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.type(screen.getByLabelText("File customer"), "Ada");
+      await user.type(screen.getByLabelText("Branch file name"), "permit");
+      await user.selectOptions(screen.getByLabelText("Branch file type"), "documents");
+      await user.click(screen.getByText("Find files"));
+      const open = await screen.findByText("Show unavailable imported files (21)");
+      expect(screen.queryByText("No matching imported declarations on this page.")).toBeNull();
+      expect(get).toHaveBeenCalledTimes(2);
+      await user.click(open);
+      expect(await screen.findByText("Unavailable file list could not be loaded")).toBeVisible();
+      expect(screen.queryByText("permit-old-1.pdf")).toBeNull();
+      changed = false;
+      await user.click(screen.getByText("Retry imported file search"));
+      expect(await screen.findByText("permit-old-1.pdf")).toBeVisible();
+      await user.click(screen.getByText("More unavailable files"));
+      expect(await screen.findByText("permit-old-2.pdf")).toBeVisible();
+      expect(screen.getByText("View parent job")).toBeVisible();
+      expect(screen.queryByText("Verify imported file")).toBeNull();
+      expect(screen.getByRole("link", { name: /permit.pdf.*Ada/ })).toBeVisible();
+      expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({
+        customer_query: "Ada", filename: "permit", category: "documents", unavailable_only: true, page: 2,
+      });
+      await user.click(screen.getByText("Hide unavailable imported files (21)"));
+      expect(screen.queryByText("permit-old-2.pdf")).toBeNull();
+      expect(screen.getByLabelText("Unavailable imported files only")).not.toBeChecked();
+    } finally { get.mockRestore(); }
+  });
+
   it("keeps saved files usable when imported results ignore the customer filter", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     permissions.add("COMPANY_JOB_READ");

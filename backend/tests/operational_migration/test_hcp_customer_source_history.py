@@ -3608,6 +3608,16 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
         absent = {**params, "unavailable_only": True, "category": "documents"}
         missing_page = (await client.get(url, params=absent)).json()
         assert missing_page["unavailable_only"] is True
+        assert "unavailable_count" not in missing_page
+        find = {**params, "filename": "permit", "category": "documents"}
+        for page in (1, 2):
+            discovery = (await client.get(url, params={**find, "page": page})).json()
+            assert discovery["items"] == [] and discovery["unavailable_count"] == 1
+            assert "permit.pdf" not in json.dumps(discovery)
+        for changed in ({"category": "photos"}, {"filename": "plan"}, {"customer_query": "Other"},
+                        {"location": "Other Street"}, {"location_id": "site-B", "missing_location_id": False}):
+            filtered = (await client.get(url, params={**find, **changed})).json()
+            assert "unavailable_count" not in filtered
         (held,) = missing_page["items"]
         assert held["id"] == "missing" and held["filename"] == "permit.pdf" and held["unavailable"]
         assert held["source_location_id"] == site and held["job_id"] == "job-1"
@@ -3621,6 +3631,7 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
         assert rejected.json()["items"] == [] and reads == ["doc"]
         listing = await client.get(url, params=params)
         assert listing.json()["customer_query"] == "Richard"
+        assert listing.json()["unavailable_count"] == 1
         assert listing.status_code == 200 and "no-store" in listing.headers["cache-control"]
         (item,) = listing.json()["items"]
         assert item["source_location_id"] == site and "attachment" not in item
@@ -3632,6 +3643,7 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
         assert (await client.get(url, params={"location_id": "site-A", "missing_location_id": "true"})).status_code == 422
         selected = {**params, "verify_id": item["id"], "verification_key": item["verification_key"]}
         verified = await client.get(url, params=selected)
+        assert "unavailable_count" not in verified.json()
         (match,) = verified.json()["items"]
         assert match["source_location_id"] == site and match["job_address"] == item["job_address"]
         assert match["verification_key"] == match["attachment"]["verification_key"] == key
@@ -3721,6 +3733,11 @@ def test_disputed_file_details_never_cross_customer_history(tmp_path, monkeypatc
         assert any(f["file_name"] == "missing.pdf" and not f["body_available"] for f in files)
     results = search_historical_files(root, custody, filename=".pdf", **scope, expected_branch_id="branch")
     assert [f["id"] for f in results["items"]] == ["good"]
+    assert results["unavailable_count"] == 3
+    for key in ("private-duplicate", "private-wrong", "private-company", "missing"):
+        lookup = search_historical_files(root, custody, filename=key, verify_id=key, **scope,
+                                         expected_branch_id="branch")
+        assert not lookup["items"] and "unavailable_count" not in lookup
     held = search_historical_files(root, custody, filename="", **scope, expected_branch_id="branch",
                                    unavailable_only=True)
     assert {f["id"] for f in held["items"]} == {"bad-size", "bad-path", "missing"}
@@ -4150,3 +4167,48 @@ def test_document_declaration_scope_and_version_isolation(tmp_path, monkeypatch)
                                    attachment_root=custody, defer_files=True, **auth)
     assert view["attachment_index_unavailable"] and view["jobs"][0]["source_id"] == "job-1"
     assert not view["jobs"][0]["attachments"]
+
+
+def test_unavailable_file_count_tracks_filtered_pages_without_opening_bodies(tmp_path, monkeypatch):
+    from app.operational_migration import hcp_customer_source_history as source
+
+    root = _source(tmp_path / "source")
+    _seal_collection_pages(root)
+    manifest = root / "acquisition-package-manifest.json"
+    manifest.write_text(json.dumps({
+        **json.loads(manifest.read_bytes()), "company_id": "company", "branch_id": "branch",
+    }))
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    base = {"job_id": "job-1", "customer_id": "customer-1", "status": "UNAVAILABLE"}
+    rows = [
+        {**base, "source_id": f"permit-{i:02}", "file_name": f"permit-{i:02}.pdf"}
+        for i in range(21)
+    ]
+    value = _sealed_custody_manifest(rows + [
+        {**base, "source_id": "picture", "file_name": "permit-photo.jpg"},
+        {**base, "source_id": "other", "file_name": "other.pdf"},
+        {**base, "source_id": "disputed", "customer_id": "other", "file_name": "permit-other.pdf"},
+        {**base, "source_id": "ready", "file_name": "permit-active.pdf", "status": "RECOVERED",
+         "artifact": "private.bin", "size_bytes": 10, "content_sha256": "a" * 64},
+    ], company_id="company")
+    value["branch_id"] = "branch"
+    del value["digest"]
+    value["digest"] = hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(value))
+    monkeypatch.setattr(source, "verified_attachment_path", lambda *_: pytest.fail("unexpected body read"))
+
+    def find(page, unavailable=False):
+        return source.search_historical_files(
+            root, custody, filename="permit", category="documents", location="Main",
+            customer_query="Richard", expected_company_id="company", expected_branch_id="branch",
+            page=page, unavailable_only=unavailable,
+        )
+
+    regular = find(1)
+    assert [item["id"] for item in regular["items"]] == ["ready"]
+    assert regular["unavailable_count"] == find(2)["unavailable_count"] == 21
+    assert not regular["has_more"]
+    first, second = find(1, True), find(2, True)
+    assert first["has_more"] and not second["has_more"] and len(second["items"]) == 1
+    assert [item["id"] for item in first["items"] + second["items"]] == [row["source_id"] for row in rows]
