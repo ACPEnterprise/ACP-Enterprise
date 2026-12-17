@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-17T14:41:52Z",
+  "generated_at": "2026-12-17T14:43:49Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "d7c90508fc897010c5460d4f2fab9949d772a0a539a2f03eb047d1fc64252677",
@@ -44,7 +44,7 @@
     "memory_gib": 16,
     "disk_free_tib": 1.5,
     "heavyweight_limit": 1,
-    "heavyweight_launch_state": "AVAILABLE_AWAITING_NEXT_AUTHORIZED_RESERVATION_AFTER_CRM_PASS_AND_CLEANUP",
+    "heavyweight_launch_state": "ADMITTED_ACCOUNTING_AR_SOURCE_RECEIPT_PG16_0335224B_ONLY",
     "last_observed_at": "2026-12-17T14:22:21Z",
     "last_observed_load_average": [2.67, 2.73, 3.53],
     "memory_admission_observation": "three sustained samples: free percentage 63->63->64; compressor pages 606879->614393->590273; swap-in delta fell from 22444 to 10241 pages; swapouts flat; throttled pages zero",
@@ -520,6 +520,54 @@
     },
     {
       "sequence": 9,
+      "assignment": "OM2-ACCOUNTING-AR-SOURCE-RECEIPT-PG16-0335224B",
+      "assignment_id": "OM2-ACCOUNTING-AR-SOURCE-RECEIPT-PG16-0335224B",
+      "owner": "OM2_ENTERPRISE_ACCOUNTING",
+      "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "HEAVY",
+      "status": "ADMITTED_AFTER_CRM_PASS_CLEANUP_AND_SLOT_RETURN",
+      "candidate": "0335224b7754b6c24e951525d2e45cad03a28e4f",
+      "branch": "work/om2-native-accounting-completion-20261216",
+      "expected_migration_head": "g5i7k9m1o3q5",
+      "registration_authority": "OWNER_DIRECTIVE_RELAYED_2026-12-17_AFTER_CRM_SLOT_RETURN",
+      "integration_owner": "LAPTOP_MASTER",
+      "qualification_boundary": "changed A/R source-receipt posting-history scenario in disposable local PostgreSQL 16 only; no protected source, actual financial execution, deployment or integration authority",
+      "runtime_contract": {
+        "database": "accounting_qualification_v84",
+        "socket_directory": "/tmp/acc-gov.Z1kajp",
+        "tcp_listening": false,
+        "compose": false,
+        "workers": 1,
+        "shared_buffers": "16MB"
+      },
+      "preflight": [
+        "verify exact clean candidate 0335224b7754b6c24e951525d2e45cad03a28e4f and migration head g5i7k9m1o3q5",
+        "verify no other heavyweight reservation is active and preserve payroll services",
+        "verify PostgreSQL listens only on the reserved Unix socket and owns a new disposable database",
+        "use synthetic accounting data and no protected credentials or source evidence"
+      ],
+      "acceptance": [
+        "clean migration to g5i7k9m1o3q5",
+        "changed A/R source receipt and posting-history scenario passes with exact journal status evidence",
+        "replay, authorization, tenant isolation and failure-path controls pass",
+        "exact-SHA qualification and cleanup receipts are published"
+      ],
+      "return_procedure": [
+        "stop only the reserved Unix-socket PostgreSQL process",
+        "remove only accounting_qualification_v84 and /tmp/acc-gov.Z1kajp artifacts owned by this campaign",
+        "do not stop, recreate or mutate payroll services",
+        "publish qualification and cleanup receipts and notify OM2 Enterprise of slot return"
+      ],
+      "stop_conditions": [
+        "candidate SHA or migration head differs from the reservation",
+        "TCP listening, Compose, multiple workers or an unrelated database is required",
+        "protected source access, actual financial posting or deployment is required",
+        "Laptop Master publishes a conflicting reservation"
+      ]
+    },
+    {
+      "sequence": 10,
       "assignment": "OM2-ENTERPRISE-SUCCESSOR-INTEGRATION-01",
       "owner": "OM2_ENTERPRISE",
       "weight": "HEAVY",
