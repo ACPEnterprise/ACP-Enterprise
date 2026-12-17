@@ -283,6 +283,33 @@ async def test_execution_is_idempotent_and_replay_skips_completed_phase() -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "operation_type",
+    [
+        "PROPOSE_CREDIT_CARD_PAYMENT_JOURNAL",
+        "PROPOSE_TAX_PAYMENT_JOURNAL",
+        "VERIFY_EXISTING_ITEM",
+        "VERIFY_EXISTING_CLASS",
+        "VERIFY_EXISTING_DEPARTMENT",
+        "VERIFY_EXISTING_TERM",
+        "VERIFY_EXISTING_PAYMENT_METHOD",
+        "VERIFY_EXISTING_TAX_AGENCY",
+    ],
+)
+async def test_extended_plan_operations_have_explicit_executor_dispositions(
+    operation_type: str,
+) -> None:
+    receipt = await _run(
+        _plan([operation_type]),
+        gateway=FakeGateway(),
+        ledger=InMemoryExecutionLedger(),
+    )
+
+    assert receipt["state"] == "EXECUTION_COMPLETED"
+    assert receipt["financial_posting"] is False
+
+
+@pytest.mark.asyncio
 async def test_failure_halts_without_rollback_and_resume_keeps_prior_commit() -> None:
     plan = _plan(["VERIFY_EXISTING_INVOICE", "VERIFY_EXISTING_INVOICE"])
     ledger = InMemoryExecutionLedger()

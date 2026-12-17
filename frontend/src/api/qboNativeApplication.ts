@@ -60,6 +60,13 @@ export interface QboApplicationLedger {
         | "NATIVE_APPLICATION_VERIFIED";
       state_counts: Record<string, number>;
       family_plan_disposition: string;
+      native_application_disposition:
+        | "NATIVE_FINANCIAL_APPLICATION"
+        | "NATIVE_MASTER_IDENTITY_VERIFICATION"
+        | "EVIDENCE_ONLY_NO_GOVERNED_NATIVE_TARGET";
+      maximum_readiness_state:
+        | "EVIDENCE_ADMISSION_READY"
+        | "NATIVE_APPLICATION_VERIFIED";
       family_readiness_digest: string;
     }[];
   };

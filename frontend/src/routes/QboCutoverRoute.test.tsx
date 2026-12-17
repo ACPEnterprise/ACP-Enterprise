@@ -122,6 +122,9 @@ describe("QboCutoverRoute", () => {
               state_counts: { EVIDENCE_ADMISSION_READY: 3 },
               family_plan_disposition:
                 "HOLD_PENDING_NATIVE_TRANSACTION_CONTRACT",
+              native_application_disposition:
+                "NATIVE_FINANCIAL_APPLICATION",
+              maximum_readiness_state: "NATIVE_APPLICATION_VERIFIED",
               family_readiness_digest: "b".repeat(64),
             },
           ],

@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 from app.qbo_source.native_application_plan import (
+    EVIDENCE_ONLY_FAMILIES,
+    FAMILY_OPERATION,
     NativeApplicationPlanError,
     canonical_digest,
     compile_native_application_plan,
@@ -261,6 +263,171 @@ def test_compiles_dependency_ordered_reviewed_no_write_plan() -> None:
     assert receipt["provider_write_authority"] == "none"
     assert receipt["external_mutation"] is False
     assert len({phase["idempotency_key"] for phase in receipt["phases"]}) == 3
+
+
+@pytest.mark.parametrize(
+    ("family", "operation_type"),
+    [
+        ("credit_card_payment", "PROPOSE_CREDIT_CARD_PAYMENT_JOURNAL"),
+        ("tax_payment", "PROPOSE_TAX_PAYMENT_JOURNAL"),
+    ],
+)
+def test_card_and_tax_operations_require_balanced_mapped_entries(
+    family: str, operation_type: str
+) -> None:
+    value = _input()
+    operation = _operation(operation_type, "25.00")
+    operation["account_entries"] = [
+        {
+            "account_id": "liability-account",
+            "debit": "25.00",
+            "credit": "0.00",
+            "line_evidence_digest": "6" * 64,
+        },
+        {
+            "account_id": "cash-account",
+            "debit": "0.00",
+            "credit": "25.00",
+            "line_evidence_digest": "7" * 64,
+        },
+    ]
+    receipt_digest = "8" * 64
+    record_digest = "9" * 64
+    value["evidence_receipts"].append(
+        _receipt(family, f"qbo-{family}-1", receipt_digest, record_digest)
+    )
+    value["readiness_records"].append(
+        _record(
+            family,
+            f"qbo-{family}-1",
+            receipt_digest,
+            record_digest,
+            operation,
+        )
+    )
+    _sync_readiness(value)
+
+    compiled = compile_native_application_plan(_approve(value))
+
+    phase = next(
+        item
+        for item in compiled["phases"]
+        if item["record_key"] == f"{family}:qbo-{family}-1"
+    )
+    assert phase["operation"]["operation_type"] == operation_type
+    assert phase["operation"]["account_entries"][0]["debit"] == "25.00"
+
+    value = _input()
+    operation["account_entries"][1]["credit"] = "24.00"
+    value["evidence_receipts"].append(
+        _receipt(family, f"qbo-{family}-1", receipt_digest, record_digest)
+    )
+    value["readiness_records"].append(
+        _record(
+            family,
+            f"qbo-{family}-1",
+            receipt_digest,
+            record_digest,
+            operation,
+        )
+    )
+    _sync_readiness(value)
+    compiled = compile_native_application_plan(_approve(value))
+    assert any(
+        item["record_key"] == f"{family}:qbo-{family}-1"
+        and "BALANCED" in item["reasons"][0]
+        for item in compiled["holds"]
+    )
+
+
+@pytest.mark.parametrize(
+    ("family", "operation_type"),
+    [
+        ("item", "VERIFY_EXISTING_ITEM"),
+        ("class", "VERIFY_EXISTING_CLASS"),
+        ("department", "VERIFY_EXISTING_DEPARTMENT"),
+        ("term", "VERIFY_EXISTING_TERM"),
+        ("payment_method", "VERIFY_EXISTING_PAYMENT_METHOD"),
+        ("tax_agency", "VERIFY_EXISTING_TAX_AGENCY"),
+    ],
+)
+def test_master_families_compile_identity_verification_only(
+    family: str, operation_type: str
+) -> None:
+    value = _input()
+    operation = _operation(operation_type, "0.00")
+    operation["native_entity"] = {
+        "entity_type": family,
+        "entity_id": f"native-{family}-1",
+        "version": "2",
+    }
+    receipt_digest = "8" * 64
+    record_digest = "9" * 64
+    value["evidence_receipts"].append(
+        _receipt(family, f"qbo-{family}-1", receipt_digest, record_digest)
+    )
+    value["readiness_records"].append(
+        _record(
+            family,
+            f"qbo-{family}-1",
+            receipt_digest,
+            record_digest,
+            operation,
+        )
+    )
+    _sync_readiness(value)
+
+    compiled = compile_native_application_plan(_approve(value))
+
+    phase = next(
+        item
+        for item in compiled["phases"]
+        if item["record_key"] == f"{family}:qbo-{family}-1"
+    )
+    assert phase["operation"]["operation_type"] == operation_type
+    assert phase["operation"]["amount"] == "0.00"
+    assert phase["operation"]["native_entity"]["entity_id"] == f"native-{family}-1"
+
+
+@pytest.mark.parametrize("family", sorted(EVIDENCE_ONLY_FAMILIES))
+def test_evidence_only_families_are_explicit_holds_not_unsupported(
+    family: str,
+) -> None:
+    value = _input()
+    receipt_digest = "8" * 64
+    record_digest = "9" * 64
+    value["evidence_receipts"].append(
+        _receipt(family, f"qbo-{family}-1", receipt_digest, record_digest)
+    )
+    value["readiness_records"].append(
+        _record(
+            family,
+            f"qbo-{family}-1",
+            receipt_digest,
+            record_digest,
+            {},
+        )
+    )
+    _sync_readiness(value)
+    readiness_record = value["readiness_register"]["records"][-1]
+    readiness_record["readiness_state"] = "EVIDENCE_ADMISSION_READY"
+    readiness_record["record_readiness_digest"] = canonical_digest(
+        {key: item for key, item in readiness_record.items() if key != "record_readiness_digest"}
+    )
+    value["readiness_records"][-1]["readiness_record_digest"] = readiness_record[
+        "record_readiness_digest"
+    ]
+    value["readiness_digest"] = canonical_digest(value["readiness_records"])
+    register = value["readiness_register"]
+    register["readiness_digest"] = canonical_digest(
+        {key: item for key, item in register.items() if key != "readiness_digest"}
+    )
+
+    compiled = compile_native_application_plan(_approve(value))
+
+    hold = next(item for item in compiled["holds"] if item["record_key"].startswith(family))
+    assert hold["reasons"] == ["EVIDENCE_ONLY_NO_GOVERNED_NATIVE_TARGET"]
+    assert family not in FAMILY_OPERATION
 
 
 def test_missing_dependency_holds_only_affected_record() -> None:

@@ -37,7 +37,20 @@ FAMILY_OPERATION = {
     "bill_payment": "APPLY_AP_PAYMENT",
     "check": "APPLY_AP_CHECK",
     "sales_receipt": "PROPOSE_SALES_RECEIPT_JOURNAL",
+    "credit_card_payment": "PROPOSE_CREDIT_CARD_PAYMENT_JOURNAL",
+    "tax_payment": "PROPOSE_TAX_PAYMENT_JOURNAL",
+    "item": "VERIFY_EXISTING_ITEM",
+    "class": "VERIFY_EXISTING_CLASS",
+    "department": "VERIFY_EXISTING_DEPARTMENT",
+    "term": "VERIFY_EXISTING_TERM",
+    "payment_method": "VERIFY_EXISTING_PAYMENT_METHOD",
+    "tax_agency": "VERIFY_EXISTING_TAX_AGENCY",
 }
+
+EVIDENCE_ONLY_FAMILIES = frozenset(
+    {"employee", "purchase_order", "time_activity"}
+)
+SUPPORTED_PLAN_FAMILIES = frozenset(FAMILY_OPERATION) | EVIDENCE_ONLY_FAMILIES
 
 _APPLICATION_OPERATIONS = {
     "APPLY_AR_PAYMENT",
@@ -50,8 +63,20 @@ _JOURNAL_OPERATIONS = {
     "PROPOSE_PURCHASE_JOURNAL",
     "PROPOSE_GENERAL_JOURNAL",
     "PROPOSE_SALES_RECEIPT_JOURNAL",
+    "PROPOSE_CREDIT_CARD_PAYMENT_JOURNAL",
+    "PROPOSE_TAX_PAYMENT_JOURNAL",
 }
 _BANK_OPERATIONS = {"LINK_BANK_DEPOSIT", "LINK_BANK_TRANSFER"}
+_VERIFY_OPERATIONS = {
+    "VERIFY_EXISTING_INVOICE",
+    "VERIFY_EXISTING_BILL",
+    "VERIFY_EXISTING_ITEM",
+    "VERIFY_EXISTING_CLASS",
+    "VERIFY_EXISTING_DEPARTMENT",
+    "VERIFY_EXISTING_TERM",
+    "VERIFY_EXISTING_PAYMENT_METHOD",
+    "VERIFY_EXISTING_TAX_AGENCY",
+}
 
 
 def canonical_digest(value: object) -> str:
@@ -191,7 +216,7 @@ def _evidence_registry(values: Sequence[object]) -> dict[str, dict[str, object]]
     for raw in values:
         value = _mapping(raw, "evidence_receipt")
         family = _text(value.get("family_id"), "evidence_family_id")
-        if family not in FAMILY_OPERATION:
+        if family not in SUPPORTED_PLAN_FAMILIES:
             raise NativeApplicationPlanError("evidence_family_unsupported")
         receipt = _digest(value.get("receipt_digest"), "evidence_receipt_digest")
         if receipt in seen_receipts:
@@ -308,7 +333,7 @@ def _normalize_operation(
     amount = _money(
         value.get("amount"),
         "operation_amount",
-        allow_zero=family in {"invoice", "bill"},
+        allow_zero=expected_type in _VERIFY_OPERATIONS,
     )
     native_entity = value.get("native_entity")
     normalized_entity: dict[str, str] | None = None
@@ -365,7 +390,7 @@ def _normalize_operation(
                 "link_digest": _digest(link.get("link_digest"), "bank_link_digest"),
             }
         )
-    if expected_type in {"VERIFY_EXISTING_INVOICE", "VERIFY_EXISTING_BILL"}:
+    if expected_type in _VERIFY_OPERATIONS:
         if normalized_entity is None or entries or application or links:
             raise NativeApplicationPlanError("invoice_verification_operation_invalid")
     elif expected_type in _APPLICATION_OPERATIONS:
@@ -418,13 +443,31 @@ def _normalize_records(
         key = f"{family}:{source_id}"
         if key in ready or any(item["record_key"] == key for item in held):
             raise NativeApplicationPlanError("readiness_record_duplicate")
-        if family not in FAMILY_OPERATION:
+        if family not in SUPPORTED_PLAN_FAMILIES:
             held.append({"record_key": key, "reasons": ["UNSUPPORTED_FAMILY"]})
             continue
         readiness_record = readiness.get(key)
         declared_readiness_record_digest = _digest(
             value.get("readiness_record_digest"), "readiness_record_digest"
         )
+        if family in EVIDENCE_ONLY_FAMILIES:
+            if (
+                readiness_record is None
+                or readiness_record["record_readiness_digest"]
+                != declared_readiness_record_digest
+                or readiness_record["state"] != "EVIDENCE_ADMISSION_READY"
+            ):
+                held.append(
+                    {"record_key": key, "reasons": ["RECORD_NOT_EVIDENCE_READY"]}
+                )
+            else:
+                held.append(
+                    {
+                        "record_key": key,
+                        "reasons": ["EVIDENCE_ONLY_NO_GOVERNED_NATIVE_TARGET"],
+                    }
+                )
+            continue
         if (
             readiness_record is None
             or readiness_record["record_readiness_digest"]

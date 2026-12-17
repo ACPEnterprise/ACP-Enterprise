@@ -32,7 +32,7 @@ _HEX64 = re.compile(r"[0-9a-f]{64}")
 
 # A receipt can cover more than one source family (for example CreditMemo and
 # RefundReceipt), but every record still has its own source identity and state.
-SUPPORTED_EVIDENCE_FAMILIES = frozenset(
+NATIVE_FINANCIAL_APPLICATION_FAMILIES = frozenset(
     {
         "invoice",
         "payment",
@@ -45,8 +45,51 @@ SUPPORTED_EVIDENCE_FAMILIES = frozenset(
         "bill_payment",
         "check",
         "sales_receipt",
+        "credit_card_payment",
+        "tax_payment",
     }
 )
+
+# These master records have governed native identities, but their readiness
+# only authorizes a later exact-identity verification operation.  It does not
+# authorize creating or changing the master record.
+NATIVE_MASTER_VERIFICATION_FAMILIES = frozenset(
+    {
+        "item",
+        "class",
+        "department",
+        "term",
+        "payment_method",
+        "tax_agency",
+    }
+)
+
+# No governed native target contract exists for these source families in this
+# candidate.  Exact evidence is still valuable and must be represented, but it
+# may never advance beyond evidence admission readiness.
+EVIDENCE_ONLY_FAMILIES = frozenset(
+    {
+        "employee",
+        "purchase_order",
+        "time_activity",
+    }
+)
+
+SUPPORTED_EVIDENCE_FAMILIES = frozenset(
+    NATIVE_FINANCIAL_APPLICATION_FAMILIES
+    | NATIVE_MASTER_VERIFICATION_FAMILIES
+    | EVIDENCE_ONLY_FAMILIES
+)
+
+
+def family_application_disposition(family: str) -> tuple[str, str]:
+    if family in NATIVE_FINANCIAL_APPLICATION_FAMILIES:
+        return "NATIVE_FINANCIAL_APPLICATION", "NATIVE_APPLICATION_VERIFIED"
+    if family in NATIVE_MASTER_VERIFICATION_FAMILIES:
+        return "NATIVE_MASTER_IDENTITY_VERIFICATION", "NATIVE_APPLICATION_VERIFIED"
+    if family in EVIDENCE_ONLY_FAMILIES:
+        return "EVIDENCE_ONLY_NO_GOVERNED_NATIVE_TARGET", "EVIDENCE_ADMISSION_READY"
+    return "UNSUPPORTED", "HOLD"
 
 
 def canonical_digest(value: object) -> str:
@@ -160,9 +203,17 @@ def _record_state(
     if not exact_evidence:
         issues.append("EXACT_EVIDENCE_RECEIPT_REQUIRED")
     state = "HOLD"
+    application_disposition, maximum_readiness_state = family_application_disposition(
+        family
+    )
     if not issues:
         state = "EVIDENCE_ADMISSION_READY"
-        if evidence_admission_digest and native_contract_digest and native_approval_digest:
+        if (
+            family not in EVIDENCE_ONLY_FAMILIES
+            and evidence_admission_digest
+            and native_contract_digest
+            and native_approval_digest
+        ):
             state = "NATIVE_APPLICATION_READY"
             if native_receipt_digest and native_verification_digest:
                 state = "NATIVE_APPLICATION_VERIFIED"
@@ -171,6 +222,8 @@ def _record_state(
         "provider_id": provider_id,
         "source_digest": source_digest,
         "readiness_state": state,
+        "native_application_disposition": application_disposition,
+        "maximum_readiness_state": maximum_readiness_state,
         "hold_codes": sorted(set(issues)),
         "receipt_id": str(receipt_id) if receipt is not None else None,
         "evidence_receipt_digest": receipt["receipt_digest"] if receipt else None,
@@ -255,6 +308,8 @@ def build_transaction_family_readiness(
             "readiness_state": family_state,
             "state_counts": state_counts,
             "family_plan_disposition": family_authorities[family].disposition,
+            "native_application_disposition": family_application_disposition(family)[0],
+            "maximum_readiness_state": family_application_disposition(family)[1],
         }
         family_result["family_readiness_digest"] = canonical_digest(family_result)
         families.append(family_result)

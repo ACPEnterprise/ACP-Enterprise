@@ -320,6 +320,10 @@ function SourceReview({
                     {family.source_count} source record(s) · receipt-bound
                     summary {family.family_readiness_digest.slice(0, 12)}
                   </p>
+                  <p className="mt-1 text-xs text-content-muted">
+                    {label(family.native_application_disposition)} · maximum{" "}
+                    {label(family.maximum_readiness_state)}
+                  </p>
                 </li>
               ))}
             </ul>

@@ -1,5 +1,6 @@
 import hashlib
 import json
+from dataclasses import replace
 
 import pytest
 from app.qbo_source.admission_authority import (
@@ -7,6 +8,10 @@ from app.qbo_source.admission_authority import (
     QboFamilyAuthority,
 )
 from app.qbo_source.transaction_family_readiness import (
+    EVIDENCE_ONLY_FAMILIES,
+    NATIVE_FINANCIAL_APPLICATION_FAMILIES,
+    NATIVE_MASTER_VERIFICATION_FAMILIES,
+    SUPPORTED_EVIDENCE_FAMILIES,
     QboTransactionFamilyReadinessError,
     build_transaction_family_readiness,
 )
@@ -90,6 +95,30 @@ def _record(identity: str, **updates: object) -> dict[str, object]:
     return value
 
 
+def _family_authority(family: str) -> QboAdmissionAuthority:
+    authority = _authority(source_count=1)
+    return replace(
+        authority,
+        family_authorities=(
+            QboFamilyAuthority(
+                family=family,
+                source_count=1,
+                disposition="HOLD_PENDING_NATIVE_TRANSACTION_CONTRACT",
+                integrity_rule="exact evidence required",
+            ),
+        ),
+    )
+
+
+def _family_manifest(family: str, **record_updates: object) -> dict[str, object]:
+    value = _manifest([_record(f"{family}-1", family=family, **record_updates)])
+    value["evidence_receipts"][0]["families"] = [family]  # type: ignore[index]
+    value["manifest_digest"] = _digest(
+        {key: item for key, item in value.items() if key != "manifest_digest"}
+    )
+    return value
+
+
 def test_readiness_advances_only_with_exact_successor_evidence() -> None:
     manifest = _manifest(
         [
@@ -149,6 +178,77 @@ def test_rejects_scope_or_manifest_digest_change() -> None:
     manifest["scope"]["family_plan_digest"] = "f" * 64  # type: ignore[index]
     with pytest.raises(QboTransactionFamilyReadinessError, match="scope_mismatch"):
         build_transaction_family_readiness(manifest, authority=_authority(source_count=1))
+
+
+def test_every_extended_family_has_an_explicit_application_disposition() -> None:
+    assert SUPPORTED_EVIDENCE_FAMILIES == (
+        NATIVE_FINANCIAL_APPLICATION_FAMILIES
+        | NATIVE_MASTER_VERIFICATION_FAMILIES
+        | EVIDENCE_ONLY_FAMILIES
+    )
+    assert {"credit_card_payment", "tax_payment"} <= (
+        NATIVE_FINANCIAL_APPLICATION_FAMILIES
+    )
+    assert {
+        "item",
+        "class",
+        "department",
+        "term",
+        "payment_method",
+        "tax_agency",
+    } <= NATIVE_MASTER_VERIFICATION_FAMILIES
+    assert {"employee", "purchase_order", "time_activity"} == EVIDENCE_ONLY_FAMILIES
+
+
+@pytest.mark.parametrize("family", sorted(EVIDENCE_ONLY_FAMILIES))
+def test_evidence_only_families_cannot_advance_to_native_application(
+    family: str,
+) -> None:
+    register = build_transaction_family_readiness(
+        _family_manifest(
+            family,
+            evidence_admission_receipt_digest="d" * 64,
+            native_application_contract_digest="e" * 64,
+            native_application_approval_digest="f" * 64,
+            native_application_receipt_digest="0" * 64,
+            native_application_verification_digest="1" * 64,
+        ),
+        authority=_family_authority(family),
+    )
+
+    record = register["records"][0]
+    summary = register["families"][0]
+    assert record["readiness_state"] == "EVIDENCE_ADMISSION_READY"
+    assert record["native_application_disposition"] == (
+        "EVIDENCE_ONLY_NO_GOVERNED_NATIVE_TARGET"
+    )
+    assert summary["maximum_readiness_state"] == "EVIDENCE_ADMISSION_READY"
+
+
+@pytest.mark.parametrize(
+    ("family", "disposition"),
+    [
+        ("credit_card_payment", "NATIVE_FINANCIAL_APPLICATION"),
+        ("tax_payment", "NATIVE_FINANCIAL_APPLICATION"),
+        ("item", "NATIVE_MASTER_IDENTITY_VERIFICATION"),
+        ("tax_agency", "NATIVE_MASTER_IDENTITY_VERIFICATION"),
+    ],
+)
+def test_extended_application_families_advance_only_with_exact_authority(
+    family: str, disposition: str
+) -> None:
+    register = build_transaction_family_readiness(
+        _family_manifest(
+            family,
+            evidence_admission_receipt_digest="d" * 64,
+            native_application_contract_digest="e" * 64,
+            native_application_approval_digest="f" * 64,
+        ),
+        authority=_family_authority(family),
+    )
+
+    assert register["records"][0]["readiness_state"] == "NATIVE_APPLICATION_READY"
+    assert register["families"][0]["native_application_disposition"] == disposition
 
     manifest = _manifest([_record("invoice-1")])
     manifest["source_records"][0]["provider_id"] = "changed"  # type: ignore[index]
