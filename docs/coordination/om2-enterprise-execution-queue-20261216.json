@@ -1078,7 +1078,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "BOUNDED_DATABASE",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "BOUNDED_POST_RETURN_REPLAY_PASS_ROLLBACK_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER_AND_AUTHENTICATED_FORM",
       "candidate": "57ce58823d500069663615751a7cc320449e941d",
       "predecessor_candidate": "8c7d267e786e65598edcf90aee942c2f46730f74",
       "expected_migration_head": "h6j8l0n2p4r6",
@@ -1108,6 +1108,16 @@
         "outer rollback and final teardown leave no campaign state",
         "exact-SHA qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/57ce5882",
+        "manifest_sha256": "0d0df681daa4b4cbaed30d149addae90b6d04bbe2f264e9acb0c2efe0569896a",
+        "manifest_verification": "all files listed by SHA256SUMS pass",
+        "source_restore": "PASS: candidate 57ce58823d500069663615751a7cc320449e941d, base 1a20e1284e4f5df348783b1f83a98ac159bfdb8b, checkpoint 5614f08097be8f1901abc64ca2ff69283cd3d34f, tree baef4047df01454d933803bf6a90f3e598da4e07, 155 commits, verifier digest aa932d8b60c449c16da94c8782be716446d4247627ce613e2af8292401b0ccab",
+        "result": "both admitted sequences pass: original receipt and journal identities persist across issued-unit reads 240, 240, 0; delayed first finalization succeeds at 0, 0 from exact evidence; new preparation is denied; each linked inverse is 320.00 and net inventory GL, expense GL and job material cost are zero",
+        "rollback": "zero journals, source receipts and inventory movements remain after outer-transaction rollback",
+        "cleanup": "campaign process stopped and database and /tmp/acreturn.XZfjY8 removed; no TCP or Compose used",
+        "open_acceptance": "authenticated browser form reproduction, protected comparison and independent Laptop Reviewer runtime remain required"
+      },
       "return_procedure": [
         "rollback all synthetic fixture state and stop only the reserved Unix-socket PostgreSQL process",
         "remove only the fresh disposable database and campaign-owned socket artifacts",
