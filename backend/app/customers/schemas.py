@@ -110,6 +110,13 @@ class CustomerUpdateRequest(StrictSchema):
     email: str | None = Field(default=None, max_length=320)
     is_vip: bool | None = None
 
+    @field_validator("display_name", "customer_type", "status", "preferred_contact_method", "is_vip")
+    @classmethod
+    def required_when_supplied(cls, value: Any) -> Any:
+        if value is None:
+            raise ValueError("This customer field cannot be cleared.")
+        return value
+
     @field_validator("display_name")
     @classmethod
     def clean_display_name(cls, value: str | None) -> str | None:

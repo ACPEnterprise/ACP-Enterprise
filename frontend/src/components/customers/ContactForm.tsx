@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 
-import type { CustomerContact, CustomerContactInput } from "../../types/customers";
+import { validCustomerEmail, validCustomerPhone, type CustomerContact, type CustomerContactInput } from "../../types/customers";
 
 const inputClass = "mt-1 min-h-11 w-full rounded-lg border border-stroke-strong bg-surface px-3 py-2 text-sm text-content outline-none focus:border-action-primary";
 
@@ -45,12 +45,12 @@ export function ContactForm({ contact, isSaving, onSubmit, onCancel }: ContactFo
     }
     for (const field of ["phone", "office_phone"] as const) {
       const phone = form[field];
-      if (validate(field) && phone?.trim() && !/^\d{7,15}$/.test(phone.replace(/\D/g, ""))) {
+      if (validate(field) && phone?.trim() && !validCustomerPhone(phone)) {
         setError("Enter 7 to 15 digits for each phone number.");
         return;
       }
     }
-    if (validate("email") && form.email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+    if (validate("email") && form.email?.trim() && !validCustomerEmail(form.email)) {
       setError("Enter a valid email address.");
       return;
     }

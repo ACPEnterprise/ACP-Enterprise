@@ -110,3 +110,13 @@ def test_long_stored_note_does_not_relax_customer_write_limits():
         "customer_number": "CUS-000001", "created_at": now, "updated_at": now, "archived_at": None,
     })
     assert response.notes == note
+
+
+@pytest.mark.parametrize("field", ["display_name", "customer_type", "status", "preferred_contact_method", "is_vip"])
+def test_customer_patch_rejects_null_required_columns_but_preserves_omissions(field):
+    from app.customers.schemas import CustomerUpdateRequest
+
+    with pytest.raises(ValidationError):
+        CustomerUpdateRequest.model_validate({field: None})
+    patch = CustomerUpdateRequest(email=None, is_vip=False)
+    assert patch.model_dump(exclude_unset=True) == {"email": None, "is_vip": False}

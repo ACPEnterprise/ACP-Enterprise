@@ -178,6 +178,44 @@ describe("CustomerDetailView", () => {
     expect(update).toHaveBeenCalledWith({ internal_notes: "Authoritative customer context updated" }, expect.anything());
   });
 
+  it.each(["invalid address", null])("edits a record with preferred email %s and compares only usable channels", async email => {
+    const user = userEvent.setup();
+    const update = vi.fn();
+    const duplicateCheck = vi.fn();
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, email, primary_phone: "  ext 12 ", secondary_phone: "555-0188",
+        first_name: "  Alex ", internal_notes: "  Unchanged source note  " },
+    } as never);
+    vi.mocked(customerHooks.useCustomerConsents).mockReturnValue({
+      data: [{ id: "grant", channel: "sms", decision: "granted", recorded_at: "2026-01-01", source: "staff" }],
+    } as never);
+    const hooks = vi.mocked(customerHooks.useCustomerMutations);
+    hooks.mockReturnValue({ ...hooks(customer.id), update: mutation(update), duplicateCheck: mutation(duplicateCheck) } as never);
+    render(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
+    expect(screen.getAllByText("Recipient needs correction")).toHaveLength(email ? 2 : 1);
+    expect(screen.queryByText("Recipient and recorded preference available")).toBeNull();
+    expect(screen.getByText(/Excluded from comparison until corrected · primary phone/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Check for possible duplicates" }));
+    expect(duplicateCheck).toHaveBeenCalledWith(expect.objectContaining({
+      first_name: "  Alex ", phone: null, email: null, secondary_phone: "555-0188",
+    }), expect.anything());
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    const save = screen.getByRole("button", { name: "Save customer" });
+    await user.click(screen.getByLabelText("VIP customer"));
+    await user.click(save);
+    expect(update).toHaveBeenCalledWith({ is_vip: true }, expect.anything());
+    await user.selectOptions(screen.getByLabelText("Preferred contact"), "sms");
+    await user.click(save);
+    expect(screen.getByText(/Enter 7 to 15 digits for the primary phone/)).toBeVisible();
+    expect(update).toHaveBeenCalledTimes(1);
+    await user.clear(screen.getByLabelText("Primary phone"));
+    await user.type(screen.getByLabelText("Primary phone"), "7275550100");
+    await user.click(save);
+    expect(update).toHaveBeenLastCalledWith({
+      is_vip: true, primary_phone: "7275550100", preferred_contact_method: "sms",
+    }, expect.anything());
+  });
+
   it("opens the exact contact and saves only the edited notes", async () => {
     const updateContact = vi.fn();
     const contact = { customer_id: customer.id, id: "lead", first_name: "Jess", last_name: "Smith",

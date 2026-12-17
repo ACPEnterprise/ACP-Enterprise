@@ -11,6 +11,8 @@ import { useHasPermission } from "../../auth";
 import { useCustomerConsents, useCustomerDetail, useCustomerMutations, useCustomerTimeline } from "../../hooks/useCustomers";
 import {
   formatCustomerSource,
+  validCustomerEmail,
+  validCustomerPhone,
   serviceLocationsForWork,
   type CustomerInput,
   type CustomerContact,
@@ -128,8 +130,15 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
   const duplicateMatches = comparison?.record === customer ? comparison.matches : null;
   const locations = serviceLocationsForWork(customer, customerId);
   const workLocations = new Set(locations);
+  const invalidPrimary = !!customer.primary_phone && !validCustomerPhone(customer.primary_phone);
+  const invalidSecondary = !!customer.secondary_phone && !validCustomerPhone(customer.secondary_phone);
+  const invalidEmail = !!customer.email && !validCustomerEmail(customer.email);
+  const excludedChannels = [
+    invalidPrimary && "primary phone", invalidSecondary && "secondary phone", invalidEmail && "email",
+  ].filter(Boolean);
   const readiness = (channel: "sms" | "email", recipient: string | null) => {
     if (!recipient) return "Missing recipient";
+    if (channel === "email" ? invalidEmail : invalidPrimary) return "Recipient needs correction";
     if (consents.isLoading || consents.isRefetching) return "Loading preference…";
     if (consents.isError || mutations.recordConsent.isError) return "Preference unavailable";
     if (mutations.recordConsent.isPending) return "Updating preference…";
@@ -267,6 +276,9 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
       <Card className="p-ui-4 sm:p-ui-6">
         <p className="text-sm text-action-primary">Identity quality</p>
         <h3 className="mt-1 text-xl font-semibold">Duplicate review</h3>
+        {!!excludedChannels.length && <p className="text-sm text-status-warning">
+          Excluded from comparison until corrected · {excludedChannels.join(", ")}
+        </p>}
         <p className="mt-2 text-sm text-content-muted">Compare normalized identity evidence. A match is a review candidate, never an automatic merge.</p>
         <Button
           type="button"
@@ -281,9 +293,9 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
               first_name: customer.first_name,
               last_name: customer.last_name,
               business_name: customer.business_name,
-              phone: customer.primary_phone || null,
-              secondary_phone: customer.secondary_phone,
-              email: customer.email,
+              phone: invalidPrimary ? null : customer.primary_phone || null,
+              secondary_phone: invalidSecondary ? null : customer.secondary_phone,
+              email: invalidEmail ? null : customer.email,
               address_line_1: primaryProperty?.address_line_1,
               address_line_2: primaryProperty?.address_line_2,
               city: primaryProperty?.city,

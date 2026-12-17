@@ -7,6 +7,8 @@ import { AlertTriangle, Search } from "lucide-react";
 import { getOperatorApiError } from "../../api/errors";
 import {
   normalizeCustomerSource,
+  validCustomerEmail,
+  validCustomerPhone,
   type CustomerDetail,
   type CustomerInput,
   type CustomerIntakeInput,
@@ -96,6 +98,9 @@ export function CustomerForm({
 
   const residential = form.customer_type === "individual" || form.customer_type === "residential";
   const identityRequired = !customer || form.customer_type !== customer.customer_type;
+  const changed = (key: keyof CustomerInput) => !customer || (form[key] ?? "") !== (customer[key] ?? "");
+  const checkEmail = changed("email") || (changed("preferred_contact_method") && form.preferred_contact_method === "email");
+  const checkPrimary = changed("primary_phone") || (changed("preferred_contact_method") && form.preferred_contact_method !== "email");
   const validate = () => {
     if (identityRequired && residential && (!form.first_name?.trim() || !form.last_name?.trim())) {
       return "Individual customers require first and last name.";
@@ -103,10 +108,15 @@ export function CustomerForm({
     if (identityRequired && !residential && !form.business_name?.trim()) {
       return "Business customers require a business name.";
     }
-    if ((!customer || customer.primary_phone) && !form.primary_phone.trim()) return "Primary phone is required.";
-    if (form.preferred_contact_method === "email" && !form.email) {
+    if (checkPrimary && !form.primary_phone.trim()) return "Primary phone is required.";
+    if (checkPrimary && !validCustomerPhone(form.primary_phone)) return "Enter 7 to 15 digits for the primary phone.";
+    if (changed("secondary_phone") && form.secondary_phone?.trim() && !validCustomerPhone(form.secondary_phone)) {
+      return "Enter 7 to 15 digits for the secondary phone.";
+    }
+    if (checkEmail && form.preferred_contact_method === "email" && !form.email?.trim()) {
       return "Email is required when email is preferred.";
     }
+    if (checkEmail && form.email?.trim() && !validCustomerEmail(form.email)) return "Enter a valid email address.";
     if (includeSite && (!site.address.trim() || !site.city.trim() || !site.state.trim()
       || !site.postal_code.trim() || !/^[a-z]{2}$/i.test(site.country))) {
       return "Enter a complete service address and two-letter country code.";
@@ -114,6 +124,10 @@ export function CustomerForm({
     return null;
   };
 
+  // Preserve untouched text exactly so a partial edit cannot become a repair
+  // of a legacy value, or overwrite a concurrently corrected channel.
+  const text = (key: "first_name" | "last_name" | "business_name" | "secondary_phone" | "email" | "internal_notes") =>
+    customer && !changed(key) ? customer[key] : nullable(form[key]);
   const normalizedInput = (): CustomerIntakeInput => ({
     ...(includeSite ? { initial_location: {
       address: site.address.trim(), address_line_2: nullable(site.address_line_2),
@@ -121,13 +135,13 @@ export function CustomerForm({
       country: site.country.toUpperCase(), nickname: nullable(site.nickname),
     } } : {}),
     ...form,
-    first_name: nullable(form.first_name),
-    last_name: nullable(form.last_name),
-    business_name: nullable(form.business_name),
-    secondary_phone: nullable(form.secondary_phone),
-    email: nullable(form.email),
-    internal_notes: nullable(form.internal_notes),
-    primary_phone: form.primary_phone.trim(),
+    first_name: text("first_name"),
+    last_name: text("last_name"),
+    business_name: text("business_name"),
+    secondary_phone: text("secondary_phone"),
+    email: text("email"),
+    internal_notes: text("internal_notes"),
+    primary_phone: changed("primary_phone") ? form.primary_phone.trim() : form.primary_phone,
     source: normalizeCustomerSource(form.source),
   });
 
@@ -140,7 +154,7 @@ export function CustomerForm({
   };
 
   return (
-    <form onSubmit={submit}>
+    <form noValidate={!checkEmail} onSubmit={submit}>
       <fieldset disabled={isSaving || isCheckingDuplicates} className="min-w-0 space-y-6">
       <div className="grid gap-4 md:grid-cols-2">
         <label className={labelClass}>
@@ -198,7 +212,7 @@ export function CustomerForm({
             type="tel"
             value={form.primary_phone}
             onChange={(event) => update("primary_phone", event.target.value)}
-            required={!customer || Boolean(customer.primary_phone)}
+            required={checkPrimary}
             maxLength={30}
           />
         </label>
@@ -219,7 +233,7 @@ export function CustomerForm({
             type="email"
             value={form.email ?? ""}
             onChange={(event) => update("email", event.target.value)}
-            required={form.preferred_contact_method === "email"}
+            required={checkEmail && form.preferred_contact_method === "email"}
             maxLength={320}
           />
         </label>

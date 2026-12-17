@@ -34,6 +34,14 @@ export function normalizeCustomerSource(value: unknown): string {
   return normalized || "unknown";
 }
 
+export function validCustomerPhone(value: string | null | undefined) {
+  return !!value && value.length <= 30 && /^\d{7,15}$/.test(value.replace(/\D/g, ""));
+}
+
+export function validCustomerEmail(value: string | null | undefined) {
+  return !!value && value.length <= 320 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim());
+}
+
 export function formatCustomerSource(value: unknown): string {
   return normalizeCustomerSource(value).replaceAll("_", " ");
 }
