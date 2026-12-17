@@ -1071,6 +1071,56 @@
       ]
     },
     {
+      "sequence": 10.10,
+      "assignment": "OM2-ACCOUNTING-COGS-RETURN-REPLAY-57CE5882",
+      "assignment_id": "OM2-ACCOUNTING-COGS-RETURN-REPLAY-57CE5882",
+      "owner": "OM2_ENTERPRISE_ACCOUNTING",
+      "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "BOUNDED_DATABASE",
+      "status": "AUTHORIZED_NOT_STARTED",
+      "candidate": "57ce58823d500069663615751a7cc320449e941d",
+      "predecessor_candidate": "8c7d267e786e65598edcf90aee942c2f46730f74",
+      "expected_migration_head": "h6j8l0n2p4r6",
+      "registration_authority": "OM2_ENTERPRISE_TO_CLOSE_POST_RETURN_SOURCE_FINALIZATION_ORDERING_GAP",
+      "integration_owner": "LAPTOP_MASTER",
+      "qualification_boundary": "two rollback-scoped synthetic sequences only: posted source-receipt replay after stock return and delayed first finalization after issued quantity falls to zero; retains prepare denial, exact inverse, net GL/job zero, isolation and teardown controls; no protected data, deployment, provider access or real financial execution",
+      "runtime_contract": {
+        "postgres_version": "16",
+        "network": "private Unix socket only; no TCP listener",
+        "compose": false,
+        "workers": 1,
+        "database": "fresh disposable synthetic database",
+        "transactions": "rollback-scoped synthetic sequences",
+        "concurrency": "sole bounded accounting executor; no API, UI runtime, browser, Redis or heavyweight campaign"
+      },
+      "preflight": [
+        "verify exact clean candidate 57ce58823d500069663615751a7cc320449e941d and migration head h6j8l0n2p4r6",
+        "verify /tmp/acreturn.DgBgwG and the prior campaign process and database remain absent",
+        "verify PostgreSQL binds only a new private Unix socket and owns a fresh disposable database",
+        "capture source receipt identity before return for exact post-return comparison"
+      ],
+      "acceptance": [
+        "posted source receipt replay after stock return preserves the unchanged identity and does not depend on current issued quantity",
+        "delayed first finalization after return succeeds only from exact authorized source evidence despite current issued quantity zero",
+        "new prepare without source evidence remains denied",
+        "linked posted reversal remains an exact inverse and net GL and job cost are zero",
+        "outer rollback and final teardown leave no campaign state",
+        "exact-SHA qualification and cleanup receipts are sealed for Laptop Reviewer"
+      ],
+      "return_procedure": [
+        "rollback all synthetic fixture state and stop only the reserved Unix-socket PostgreSQL process",
+        "remove only the fresh disposable database and campaign-owned socket artifacts",
+        "publish qualification and cleanup receipts and notify OM2 Enterprise of slot return"
+      ],
+      "stop_conditions": [
+        "candidate SHA or migration head differs from the reservation",
+        "TCP, Compose, API, UI runtime, browser, shared persistent service or more than one worker is required",
+        "protected data, external provider access, non-rollback financial state or deployment is required",
+        "Laptop Master publishes a conflicting reservation"
+      ]
+    },
+    {
       "sequence": 11,
       "assignment": "OM2-ENTERPRISE-SUCCESSOR-INTEGRATION-01",
       "owner": "OM2_ENTERPRISE",
