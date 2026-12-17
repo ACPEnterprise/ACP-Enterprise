@@ -302,3 +302,48 @@ def test_protected_host_refuses_conflicting_replay(
     (controls / "opening-qbo-package-1.json").write_text("{}\n")
     with pytest.raises(ValueError, match="conflicts"):
         build_package(input_path, tmp_path)
+
+
+def test_authenticated_opening_requires_exact_company_and_branch(tmp_path, monkeypatch):
+    from uuid import uuid4
+
+    from app.accounting.errors import AccountingNotFound, AccountingValidation
+
+    company, branch = uuid4(), uuid4()
+    document = build_opening_control_authority(_request())
+    document.update(company_id=str(company), branch_id=str(branch))
+    document.pop("authority_digest")
+    document["authority_digest"] = canonical_digest(document)
+    packet = SimpleNamespace(
+        manifest={"run_id": "qbo-package-1"},
+        bounded_manifest={"realm_id": "qbo-realm"},
+        manifest_sha256="1" * 64,
+    )
+    monkeypatch.setattr(
+        "app.accounting.opening_source_adapter.latest_bounded_evidence",
+        lambda root: packet,
+    )
+    (tmp_path / "controls").mkdir()
+    path = tmp_path / "controls" / "opening-qbo-package-1.json"
+    path.write_text(json.dumps(document))
+    adapter = SealedOpeningPackageAdapter(tmp_path)
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=company),
+        authorized_branches=(SimpleNamespace(id=branch, company_id=company),),
+        membership=SimpleNamespace(has_all_branch_access=False),
+    )
+    resolved = adapter.resolve("qbo-package-1", context=context)
+    assert resolved.custody.authority_digest == document["authority_digest"]
+    assert resolved.custody.company_id == company
+    assert resolved.custody.branch_id == branch
+    context.company.id = uuid4()
+    with pytest.raises(AccountingNotFound):
+        adapter.resolve("qbo-package-1", context=context)
+    context.company.id = company
+    context.authorized_branches = ()
+    with pytest.raises(AccountingNotFound):
+        adapter.resolve("qbo-package-1", context=context)
+    document.pop("contract")
+    path.write_text(json.dumps(document))
+    with pytest.raises(AccountingValidation, match="versioned"):
+        adapter.resolve("qbo-package-1", context=context)

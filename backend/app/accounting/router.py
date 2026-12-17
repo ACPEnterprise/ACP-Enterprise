@@ -1133,13 +1133,12 @@ async def preview_sealed_opening_state_controls(
     context: ReconcileContext,
 ) -> OpeningControlPreview:
     """Preview server-owned sealed evidence; accepts no client calculations."""
-    del context
     if not settings.qbo_production_evidence_root:
         raise translate(AccountingNotFound("QBO source custody is not configured"))
     try:
         request = SealedOpeningPackageAdapter(
             Path(settings.qbo_production_evidence_root)
-        ).resolve(data.package_identity)
+        ).resolve(data.package_identity, context=context)
         return preview_opening_controls(request)
     except (AccountingNotFound, AccountingValidation) as error:
         raise translate(error) from error
@@ -1160,7 +1159,7 @@ async def submit_sealed_opening_state_controls(
     try:
         request = SealedOpeningPackageAdapter(
             Path(settings.qbo_production_evidence_root)
-        ).resolve(data.package_identity)
+        ).resolve(data.package_identity, context=context)
         preview = preview_opening_controls(request)
         async with session.begin():
             row = await opening_control_service.submit(

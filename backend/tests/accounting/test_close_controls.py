@@ -237,6 +237,10 @@ class PayrollProvider:
 async def test_period_is_ready_only_from_complete_server_owned_controls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(
+        "app.accounting.close_controls.opening_control_service.verified_posted_journal",
+        AsyncMock(return_value=SimpleNamespace(effective_date=date(2026, 5, 1))),
+    )
     period = SimpleNamespace(
         id=UUID("33333333-3333-4333-8333-333333333333"),
         start_date=date(2026, 5, 1),
@@ -250,6 +254,8 @@ async def test_period_is_ready_only_from_complete_server_owned_controls(
     session.scalar.return_value = SimpleNamespace(
         id=UUID("44444444-4444-4444-8444-444444444444"),
         status="APPLIED",
+        applied_journal_id=UUID("55555555-5555-4555-8555-555555555555"),
+        applied_at=datetime(2026, 5, 1, tzinfo=timezone.utc),
         evidence_digest="c" * 64,
     )
     context = SimpleNamespace(
@@ -275,6 +281,10 @@ async def test_period_is_ready_only_from_complete_server_owned_controls(
 async def test_period_close_digest_binds_payroll_currency_and_lifecycle(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setattr(
+        "app.accounting.close_controls.opening_control_service.verified_posted_journal",
+        AsyncMock(return_value=SimpleNamespace(effective_date=date(2026, 5, 1))),
+    )
     period = SimpleNamespace(
         id=UUID("33333333-3333-4333-8333-333333333333"),
         start_date=date(2026, 5, 1),
@@ -299,6 +309,8 @@ async def test_period_close_digest_binds_payroll_currency_and_lifecycle(
         session.scalar.return_value = SimpleNamespace(
             id=UUID("44444444-4444-4444-8444-444444444444"),
             status="APPLIED",
+            applied_journal_id=UUID("55555555-5555-4555-8555-555555555555"),
+            applied_at=datetime(2026, 5, 1, tzinfo=timezone.utc),
             evidence_digest="c" * 64,
             cutoff_at=datetime(2026, 5, 31, 23, 59, tzinfo=timezone.utc),
         )

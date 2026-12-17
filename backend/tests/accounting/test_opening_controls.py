@@ -152,3 +152,20 @@ def test_preview_digest_is_reproducible_and_preview_has_no_mutation_surface() ->
     second = preview_opening_controls(request())
     assert first.evidence_digest == second.evidence_digest
     assert len(first.evidence_digest) == 64
+
+
+def test_native_duplicates_and_wrong_party_never_pass_an_equal_amount_tie():
+    exact = item("invoice-1", "25", native="native-invoice-1")
+    for native in (
+        (exact, exact),
+        (exact.model_copy(update={"party_identity": "someone-else"}),),
+        (exact.model_copy(update={"document_identity": "another-invoice"}),),
+        (exact.model_copy(update={"native_identity": None}),),
+    ):
+        preview = preview_opening_controls(request(native_ar=native))
+        assert preview.ar_difference == 0
+        assert preview.status == "REVIEW_REQUIRED"
+        assert preview.exceptions[0].disposition in {
+            Disposition.DUPLICATE,
+            Disposition.MISSING_LINK,
+        }

@@ -575,6 +575,7 @@ class NativeOpeningStateService:
                 journal = await self.accounting.post_journal(
                     session,
                     context=poster,
+                    migration_opening=data,
                     journal_id=journal.id,
                     expected_version=journal.version,
                 )

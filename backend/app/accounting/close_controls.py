@@ -20,7 +20,7 @@ from app.accounting.banking_operator import (
     BankingOperatorService,
     banking_operator_service,
 )
-from app.accounting.errors import AccountingConflict
+from app.accounting.errors import AccountingConflict, AccountingNotFound
 from app.accounting.models import (
     AccountingOperationalException,
     AccountingPeriod,
@@ -31,6 +31,7 @@ from app.accounting.models import (
     OpeningControlException,
     OpeningControlPackage,
 )
+from app.accounting.opening_controls import opening_control_service
 from app.core.config import settings
 from app.financial_reporting.errors import ReportingIntegrityError, ReportingNotFound
 from app.financial_reporting.repository import financial_reporting_repository
@@ -1296,13 +1297,27 @@ class AccountingCloseControlService:
             company_id=context.company.id,
             period_id=period.id,
         )
-        if opening is None or opening.status not in {"APPROVED", "APPLIED"}:
+        opening_ready = False
+        if (
+            opening is not None
+            and opening.status == "APPLIED"
+            and opening.applied_journal_id is not None
+            and opening.applied_at is not None
+        ):
+            try:
+                journal = await opening_control_service.verified_posted_journal(
+                    session, opening, opening.applied_journal_id, through=period.end_date
+                )
+                opening_ready = journal.effective_date <= period.end_date
+            except (AccountingConflict, AccountingNotFound):
+                opening_ready = False
+        if not opening_ready:
             blockers.append(
                 CloseBlocker(
                     code="OPENING_EQUITY_NOT_APPROVED",
                     family="opening_equity",
                     state="UNAVAILABLE" if opening is None else opening.status,
-                    explanation="Approved opening and equity control evidence is required.",
+                    explanation="Opening controls must tie to the approved snapshot and a posted, unreversed opening journal through this period.",
                 )
             )
         for result in comparisons:
@@ -1416,6 +1431,7 @@ class AccountingCloseControlService:
                         "status": opening.status,
                         "evidence_digest": opening.evidence_digest,
                         "cutoff_at": getattr(opening, "cutoff_at", None),
+                        "journal_id": getattr(opening, "applied_journal_id", None),
                     }
                     if opening
                     else None
@@ -1438,7 +1454,7 @@ class AccountingCloseControlService:
             accounting_basis="accrual",
             currency=currency,
             opening_equity_readiness="READY"
-            if opening and opening.status in {"APPROVED", "APPLIED"}
+            if opening_ready
             else "NOT_READY",
             trial_balance_readiness=next(
                 item.review_state

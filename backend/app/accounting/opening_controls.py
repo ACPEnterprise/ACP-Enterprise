@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from collections.abc import Mapping
-from datetime import datetime, timezone
+from collections import Counter
+from collections.abc import Mapping, Sequence
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from enum import StrEnum
 from uuid import UUID
@@ -20,6 +21,7 @@ from app.accounting.errors import (
 )
 from app.accounting.models import (
     Journal,
+    JournalLine,
     OpeningControlException,
     OpeningControlPackage,
 )
@@ -70,7 +72,17 @@ class SubledgerItem(OpeningControlSchema):
     evidence_chain: tuple[str, ...] = ()
 
 
+class OpeningCustody(OpeningControlSchema):
+    company_id: UUID
+    branch_id: UUID | None
+    currency: str = Field(pattern=r"^[A-Z]{3}$")
+    authority_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 class OpeningControlPreviewRequest(OpeningControlSchema):
+    custody: OpeningCustody | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
     realm_id: str = Field(min_length=1, max_length=160)
     package_identity: str = Field(min_length=1, max_length=200)
     source_version: str = Field(min_length=1, max_length=80)
@@ -202,8 +214,10 @@ def _subledger(
 ) -> tuple[Decimal, tuple[ControlExceptionView, ...]]:
     exceptions: list[ControlExceptionView] = []
     native_by_link = {item.source_identity: item for item in native}
+    links = Counter(item.source_identity for item in native)
+    native_ids = Counter(item.native_identity for item in native)
     source_ids: set[str] = set()
-    for item in source:
+    for index, item in enumerate(source):
         disposition = Disposition.MATCHED
         matched = native_by_link.get(item.source_identity)
         explanation = "Source and native open obligation agree at cutoff."
@@ -222,6 +236,28 @@ def _subledger(
                 Disposition.SOURCE_ONLY,
                 "No native successor link.",
             )
+        elif (
+            matched.duplicate
+            or links[item.source_identity] != 1
+            or (matched.native_identity and native_ids[matched.native_identity] != 1)
+        ):
+            disposition, explanation = (
+                Disposition.DUPLICATE,
+                "Ambiguous native obligation.",
+            )
+        elif (
+            not (matched.native_identity or "").strip()
+            or matched.party_identity != item.party_identity
+            or matched.document_identity != item.document_identity
+            or (
+                item.native_identity is not None
+                and item.native_identity != matched.native_identity
+            )
+        ):
+            disposition, explanation = (
+                Disposition.MISSING_LINK,
+                "Native obligation identity differs.",
+            )
         elif matched.as_of != cutoff:
             disposition, explanation = (
                 Disposition.DATE_CUTOFF_DIFFERENCE,
@@ -237,7 +273,7 @@ def _subledger(
             exceptions.append(
                 ControlExceptionView(
                     exception_identity=_digest(
-                        [family, item.source_identity, disposition.value]
+                        [family, item.source_identity, disposition.value, index]
                     ),
                     control_family=family,
                     disposition=disposition,
@@ -249,12 +285,12 @@ def _subledger(
                     explanation=explanation,
                 )
             )
-    for item in native:
+    for index, item in enumerate(native):
         if item.source_identity not in source_ids:
             exceptions.append(
                 ControlExceptionView(
                     exception_identity=_digest(
-                        [family, item.native_identity, "ACP_ONLY"]
+                        [family, item.native_identity, "ACP_ONLY", index]
                     ),
                     control_family=family,
                     disposition=Disposition.ACP_ONLY,
@@ -313,7 +349,9 @@ def preview_opening_controls(
         line.equity_category == "opening_equity" and (line.debit or line.credit)
         for line in request.trial_balance
     )
-    unexplained_equity = opening_equity and not request.opening_equity_review_reference
+    unexplained_equity = (
+        opening_equity and not (request.opening_equity_review_reference or "").strip()
+    )
     if debits != credits or unexplained_equity:
         exceptions.append(
             ControlExceptionView(
@@ -361,6 +399,65 @@ def preview_opening_controls(
         evidence_digest=evidence_digest,
         exceptions=tuple(exceptions),
     )
+
+
+def verified_opening_snapshot(
+    row: OpeningControlPackage,
+) -> OpeningControlPreviewRequest:
+    """Rebuild controls from the exact submitted snapshot before advancing it."""
+    try:
+        request = OpeningControlPreviewRequest.model_validate(row.evidence_snapshot)
+    except ValueError as error:
+        raise AccountingConflict("Opening control snapshot is invalid") from error
+    preview = preview_opening_controls(request)
+    if (
+        preview.status != "READY_FOR_APPROVAL"
+        or preview.evidence_digest != row.evidence_digest
+        or request.custody is None
+        or request.custody.company_id != row.company_id
+        or request.realm_id != row.realm_id
+        or request.package_identity != row.package_identity
+        or request.source_version != row.source_version
+        or request.source_manifest_digest != row.source_manifest_digest
+        or request.cutoff_at != row.cutoff_at
+        or request.cutoff_timezone != row.cutoff_timezone
+        or request.acquired_at != row.acquired_at
+        or request.source_as_of != row.source_as_of
+        or preview.total_debits != row.total_debits
+        or preview.total_credits != row.total_credits
+        or preview.ar_control_balance != row.ar_control_balance
+        or preview.ar_subledger_balance != row.ar_subledger_balance
+        or preview.ap_control_balance != row.ap_control_balance
+        or preview.ap_subledger_balance != row.ap_subledger_balance
+    ):
+        raise AccountingConflict("Opening control snapshot does not tie to the package")
+    return request
+
+
+def verify_opening_journal(
+    row: OpeningControlPackage, journal: Journal, lines: Sequence[JournalLine]
+) -> None:
+    request = verified_opening_snapshot(row)
+    expected = Counter(
+        (line.source_identity, line.debit, line.credit)
+        for line in request.trial_balance
+    )
+    actual = Counter((str(line.account_id), line.debit, line.credit) for line in lines)
+    if (
+        request.custody is None
+        or journal.company_id != row.company_id
+        or journal.journal_type != "opening"
+        or journal.source_digest != row.evidence_digest
+        or journal.currency != request.custody.currency
+        or journal.total_debits != row.total_debits
+        or journal.total_credits != row.total_credits
+        or actual != expected
+        or any(line.branch_id != request.custody.branch_id for line in lines)
+        or row.approved_by_user_id is None
+        or row.approved_by_user_id == row.prepared_by_user_id
+        or row.approved_at is None
+    ):
+        raise AccountingConflict("Opening journal differs from the approved package")
 
 
 class OpeningControlService:
@@ -433,7 +530,15 @@ class OpeningControlService:
         transition: OpeningControlTransition,
     ) -> OpeningControlPackage:
         row = await self._locked(session, context.company.id, package_id)
+        verified_opening_snapshot(row)
         if row.status == "APPROVED":
+            if (
+                row.evidence_digest != transition.evidence_digest
+                or row.approved_by_user_id != context.user.id
+            ):
+                raise AccountingConflict(
+                    "Opening approval replay conflicts with prior evidence"
+                )
             return row
         if row.status != "READY_FOR_APPROVAL":
             raise AccountingConflict("Opening control exceptions require resolution")
@@ -462,15 +567,38 @@ class OpeningControlService:
         transition: OpeningControlTransition,
     ) -> OpeningControlPackage:
         row = await self._locked(session, context.company.id, package_id)
-        if row.status == "APPLIED":
-            return row
-        if row.status != "APPROVED" or row.version != transition.expected_version:
+        if row.status == "APPLIED" and row.applied_journal_id != journal_id:
+            raise AccountingConflict(
+                "Opening package was applied to a different journal"
+            )
+        if row.status != "APPLIED" and (
+            row.status != "APPROVED" or row.version != transition.expected_version
+        ):
             raise AccountingConflict("Approved current opening controls are required")
         if row.evidence_digest != transition.evidence_digest:
             raise AccountingConflict("Opening application digest differs from approval")
+        journal = await self.verified_posted_journal(session, row, journal_id)
+        if row.status == "APPLIED":
+            return row
+        row.status = "APPLIED"
+        row.applied_journal_id = journal.id
+        row.applied_at = datetime.now(timezone.utc)
+        row.version += 1
+        await session.flush()
+        self._audit(session, context, "accounting.opening_controls.applied", row.id)
+        return row
+
+    @staticmethod
+    async def verified_posted_journal(
+        session: AsyncSession,
+        row: OpeningControlPackage,
+        journal_id: UUID,
+        *,
+        through: date | None = None,
+    ) -> Journal:
         journal = await session.scalar(
             select(Journal).where(
-                Journal.company_id == context.company.id,
+                Journal.company_id == row.company_id,
                 Journal.id == journal_id,
                 Journal.journal_type == "opening",
                 Journal.status == "posted",
@@ -479,13 +607,26 @@ class OpeningControlService:
         )
         if journal is None:
             raise AccountingNotFound("Governed posted opening journal was not found")
-        row.status = "APPLIED"
-        row.applied_journal_id = journal.id
-        row.applied_at = datetime.now(timezone.utc)
-        row.version += 1
-        await session.flush()
-        self._audit(session, context, "accounting.opening_controls.applied", row.id)
-        return row
+        lines = (
+            await session.scalars(
+                select(JournalLine).where(
+                    JournalLine.company_id == row.company_id,
+                    JournalLine.journal_id == journal.id,
+                )
+            )
+        ).all()
+        verify_opening_journal(row, journal, lines)
+        reversals = select(Journal.id).where(
+            Journal.company_id == row.company_id,
+            Journal.reversal_of_id == journal.id,
+            Journal.status == "posted",
+        )
+        if through is not None:
+            reversals = reversals.where(Journal.effective_date <= through)
+        reversed_id = await session.scalar(reversals)
+        if reversed_id is not None:
+            raise AccountingConflict("Opening journal has been reversed")
+        return journal
 
     @staticmethod
     async def _locked(

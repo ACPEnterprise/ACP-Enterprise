@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Protocol
@@ -23,6 +24,7 @@ from app.accounting.models import (
     Journal,
     JournalApproval,
     JournalLine,
+    OpeningControlPackage,
     PeriodTransition,
     PostingFailure,
     PostingSource,
@@ -672,6 +674,7 @@ class AccountingService:
         context: AuthorizationContext,
         journal_id: UUID,
         expected_version: int,
+        migration_opening: JournalCreate | None = None,
     ) -> Journal:
         async with session.begin():
             journal = await self._locked_journal(
@@ -696,6 +699,57 @@ class AccountingService:
             debits, credits = self.validate_lines(lines)
             if debits != journal.total_debits or credits != journal.total_credits:
                 raise AccountingConflict("Journal evidence changed after preparation")
+            if journal.journal_type == "opening":
+                from app.accounting.opening_controls import verify_opening_journal
+
+                # A linked opening requires matching account movements before
+                # posting. The migration service has its own reconciliation digest.
+                package = await session.scalar(
+                    select(OpeningControlPackage)
+                    .where(
+                        OpeningControlPackage.company_id == journal.company_id,
+                        OpeningControlPackage.evidence_digest == journal.source_digest,
+                    )
+                    .with_for_update()
+                )
+                if package is not None:
+                    if package.status != "APPROVED":
+                        raise AccountingConflict(
+                            "Opening controls must be approved before posting"
+                        )
+                    verify_opening_journal(package, journal, lines)
+                elif (
+                    migration_opening is None
+                    or migration_opening.journal_type != "opening"
+                    or journal.source_system != "accounting_migration"
+                    or journal.source_type != "opening_state"
+                    or journal.source_identity != migration_opening.source_identity
+                    or journal.source_digest != migration_opening.source_digest
+                    or journal.period_id != migration_opening.period_id
+                    or journal.effective_date != migration_opening.effective_date
+                    or journal.currency != migration_opening.currency
+                    or Counter(
+                        (line.account_id, line.branch_id, line.debit, line.credit)
+                        for line in lines
+                    )
+                    != Counter(
+                        (line.account_id, line.branch_id, line.debit, line.credit)
+                        for line in migration_opening.lines
+                    )
+                ):
+                    raise AccountingConflict(
+                        "Opening journal requires verified opening authority"
+                    )
+                prior = await session.scalar(
+                    select(Journal.id).where(
+                        Journal.company_id == journal.company_id,
+                        Journal.journal_type == "opening",
+                        Journal.source_digest == journal.source_digest,
+                        Journal.status == "posted",
+                    )
+                )
+                if prior is not None:
+                    raise AccountingConflict("Opening package has already posted")
             journal.status = "posted"
             journal.posted_at = datetime.now(timezone.utc)
             journal.version += 1
