@@ -2,7 +2,7 @@
 
 Status: `INTELLIGENCE_OPERATIONAL_GOVERNED_EXCEPTIONS_ACCOUNTING_ADMISSION_PENDING`
 
-Branch: `work/qbo-intelligence-reconciliation-workspace-20261216`
+Branch: `work/intelligence-successor-laptop-master-20261217`
 
 This successor is read-only. It does not apply payments, change A/R, post
 Accounting, write QuickBooks, move money, or create native identity bindings.
@@ -206,6 +206,14 @@ reconciliation.
 
 The combined Beacon → Luminary → LIA behavior is operationally qualified on
 authorized synthetic evidence without requiring accountant decisions:
+
+The clean Laptop Master successor was requalified after the historical archive
+integration: the focused backend QBO/HCP/Beacon set passed `38` tests with `7`
+environment-gated skips; the complete frontend suite passed `169` files and
+`784` tests; and the TypeScript/Vite build, Python compilation, and whitespace
+checks passed. These checks include the read-only historical catalog, report,
+record-search routes, and archive UI. No protected runtime was restarted or
+mutated.
 
 - backend intelligence qualification: `471 passed`; seven host-only setup
   errors were database-backed tests unable to resolve the unavailable Docker

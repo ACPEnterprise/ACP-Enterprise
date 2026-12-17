@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -57,6 +58,14 @@ ReconciliationRead = Annotated[
     Depends(require_permission(AccountingPermission.RECONCILE)),
 ]
 DatabaseSession = Annotated[AsyncSession, Depends(get_database_session)]
+
+
+def _history_unavailable(status_code: int = status.HTTP_404_NOT_FOUND) -> JSONResponse:
+    return JSONResponse(
+        status_code=status_code,
+        content={"detail": "Historical source evidence is not available."},
+        headers={"Cache-Control": "private, no-store"},
+    )
 
 
 @router.get("/readiness", name="migration-readiness-review")

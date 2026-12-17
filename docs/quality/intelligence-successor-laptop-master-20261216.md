@@ -11,11 +11,12 @@ restarting Master's heavyweight runtime.
 
 | Field | Value |
 |---|---|
-| Worktree | `/Users/michaelfouse/Development/ACP-Enterprise-QBO-Intelligence-Reconciliation-20261216` |
-| Branch | `work/qbo-intelligence-reconciliation-workspace-20261216` |
-| Candidate implementation baseline | `f169d2f1103bb0a9f0398bb94fb77b203a4c88a6` |
+| Candidate worktree | `/private/tmp/intelligence-successor-yQNWzi` |
+| Branch | `work/intelligence-successor-laptop-master-20261217` |
+| Laptop Master base | `f373eac212e18b8dc09495a7b7068b02c9479a6e` |
+| Source implementation branch tip | `3f91695c0cfff2377921d14e8337d1acb9172fca` |
 | Checkpoint recovered | `8352db84997f6d0ed732e8b32c0e5402259bd411` |
-| Commits after checkpoint at baseline | `19` |
+| Selected QBO/Intelligence commits | `25` including final successor integration |
 | Laptop Master working ref | `f373eac212e18b8dc09495a7b7068b02c9479a6e` |
 | Laptop Master published origin ref | `3d415c07f4438bbb0cdd93bbf7c6a78f3798457c` |
 | Laptop Master consolidated published ref | `14f7171da8d77f36255c0019c89bc1c65a5da5c0` |
@@ -48,10 +49,14 @@ merge or deployment is authorized.
 
 ## Qualification evidence
 
-- Backend Intelligence/QBO focused run: `471 passed`; seven errors were
-  database setup failures caused by the host-only shell being unable to resolve
-  Docker hostname `postgres`, not failed assertions.
-- Configured frontend Intelligence/route suite: `13 files, 112 tests passed`.
+- Clean successor backend QBO/HCP/Beacon focused run: `38 passed, 7 skipped`;
+  skips are environment-gated cases and no assertion failed.
+- Clean successor frontend suite: `169 files, 784 tests passed`.
+- TypeScript/Vite production build, Python compilation, and `git diff --check`
+  passed.
+- The source implementation lineage also carries the previously recorded
+  broader Intelligence qualification; the clean successor qualification above
+  is the admission evidence for this narrow branch.
 - Synthetic receipt contract: `3/3 passed` (exact SHA, navigation permission
   metadata, and fail-closed rejection cases).
 - Disposable assembled application acceptance: `PASS` for authentication,

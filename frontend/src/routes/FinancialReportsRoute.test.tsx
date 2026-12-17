@@ -60,6 +60,24 @@ vi.mock("../hooks/useQboAccountingEvidence", () => ({
     data: undefined,
     refetch: vi.fn(),
   })),
+  useQboHistoricalCatalog: vi.fn(() => ({
+    isPending: false,
+    isLoading: false,
+    isError: true,
+    data: undefined,
+  })),
+  useQboHistoricalReport: vi.fn(() => ({
+    isPending: false,
+    isLoading: false,
+    isError: true,
+    data: undefined,
+  })),
+  useQboHistoricalRecords: vi.fn(() => ({
+    isPending: false,
+    isLoading: false,
+    isError: true,
+    data: undefined,
+  })),
 }));
 
 describe("FinancialReportsRoute", () => {

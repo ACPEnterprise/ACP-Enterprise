@@ -296,6 +296,20 @@ class Settings(BaseSettings):
                 raise ValueError("QBO sandbox and Production roots must be isolated")
             if not 1 <= self.qbo_production_api_minor_version <= 999:
                 raise ValueError("QBO Production API minor version is invalid")
+        if self.qbo_manual_archive_root:
+            if not Path(self.qbo_manual_archive_root).is_absolute():
+                raise ValueError("QBO manual archive root must be absolute")
+            if self.qbo_manual_archive_company_code:
+                normalized_code = self.qbo_manual_archive_company_code.strip().upper()
+                if (
+                    not normalized_code
+                    or normalized_code != self.qbo_manual_archive_company_code
+                ):
+                    raise ValueError(
+                        "QBO manual archive Company code must be normalized uppercase"
+                    )
+        elif self.qbo_manual_archive_company_code:
+            raise ValueError("QBO manual archive Company code requires an archive root")
         if (
             self.hcp_source4_evidence_root
             and not Path(self.hcp_source4_evidence_root).is_absolute()
