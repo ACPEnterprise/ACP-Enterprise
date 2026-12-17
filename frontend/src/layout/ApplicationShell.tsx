@@ -147,7 +147,14 @@ export function ApplicationShell() {
       )
     : null;
 
-  if (agreementRequired && location.pathname !== "/access-agreement") {
+  // Keep the agreement screen outside the shell outlet.  The shell itself is
+  // the enforcement boundary; rendering the same route through the outlet
+  // while that boundary is active can leave only the navigation frame visible
+  // during the lazy-route transition.
+  if (location.pathname === "/access-agreement") {
+    return <AccessAgreementRoute />;
+  }
+  if (agreementRequired) {
     return <AccessAgreementRoute />;
   }
 
