@@ -61,11 +61,13 @@ describe("JobDetailRoute", () => {
       vi.unstubAllGlobals();
     }
   });
-  it.each([{ company_id: "other" }, { branch_id: "other" }, { customer_id: "other" }, { id: "other" }])(
+  it.each([{ service_location_id: "other" }, { company_id: "other" }, { branch_id: "other" }, { customer_id: "other" }, { id: "other" }])(
     "withholds files when the job context differs %j", override => {
       permissions.add("COMPANY_CUSTOMER_READ");
       vi.mocked(useJob).mockReturnValue({ data: { ...job, ...override } } as never);
       renderRoute();
+      expect(screen.getByText("Job details unavailable")).toBeVisible();
+      expect(screen.queryByText("Taylor Home")).toBeNull();
       expect(screen.queryByText("Customer photos and documents")).toBeNull();
     },
   );
@@ -119,10 +121,12 @@ describe("JobDetailRoute", () => {
     renderRoute("/jobs/job-1?returnTo=%2Fscheduling%3Fdate%3D2026-08-13%26view%3Dweek");
     expect(screen.getByRole("link", { name: "Back to Schedule" })).toHaveAttribute("href", "/scheduling?date=2026-08-13&view=week");
     expect(screen.getByRole("link", { name: "Open Customer" })).toHaveAttribute("href", "/customers/customer-1?returnTo=%2Fscheduling%3Fdate%3D2026-08-13%26view%3Dweek");
+    expect(screen.getByRole("link", { name: "Open Location" })).toHaveAttribute("href", "/customers/customer-1?returnTo=%2Fscheduling%3Fdate%3D2026-08-13%26view%3Dweek#service-location-location-1");
     expect(screen.getByRole("link", { name: "APT-000001" })).toHaveAttribute("href", "/appointments/appointment-1?returnTo=%2Fscheduling%3Fdate%3D2026-08-13%26view%3Dweek");
   });
   it("returns a Customer-opened historical Job to the same Customer", () => {
     vi.mocked(useJob).mockReturnValue({ isLoading: false, isError: false, data: job } as never);
+    permissions.add("COMPANY_CUSTOMER_READ");
     renderRoute("/jobs/job-1?returnTo=%2Fcustomers%2Fcustomer-1");
     expect(screen.getByRole("link", { name: "Back to Customer" })).toHaveAttribute("href", "/customers/customer-1");
   });
@@ -132,6 +136,7 @@ describe("JobDetailRoute", () => {
     ["customer-2#service-location-location-1", "/jobs"],
   ])("checks the requested customer and site against the job %s", (target, expected) => {
     vi.mocked(useJob).mockReturnValue({ isLoading: false, isError: false, data: job } as never);
+    permissions.add("COMPANY_CUSTOMER_READ");
     renderRoute(`/jobs/job-1?returnTo=${encodeURIComponent("/customers/" + target)}`);
     expect(screen.getByRole("link", { name: /^Back to/ })).toHaveAttribute("href", expected);
   });

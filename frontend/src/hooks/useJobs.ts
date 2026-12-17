@@ -1,3 +1,4 @@
+import { useCustomerScope } from "./useCustomerScope";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as jobsApi from "../api/jobs";
 import type {
@@ -15,8 +16,9 @@ export const jobKeys = {
   detail: (id: string) => ["jobs", "detail", id] as const,
 };
 export function useJobs(query: JobListParams, enabled = true) {
+  const scope = useCustomerScope();
   return useQuery({
-    queryKey: jobKeys.list(query),
+    queryKey: [...jobKeys.list(query), scope],
     queryFn: () => jobsApi.listJobs(query),
     retry: shouldRetryApiQuery,
     enabled,
@@ -46,8 +48,9 @@ export function useCompletedJobTrend(
   });
 }
 export function useJob(jobId: string | undefined, enabled = true) {
+  const scope = useCustomerScope();
   return useQuery({
-    queryKey: jobKeys.detail(jobId ?? ""),
+    queryKey: [...jobKeys.detail(jobId ?? ""), scope],
     queryFn: () => jobsApi.getJob(jobId as string),
     enabled: enabled && Boolean(jobId),
     retry: shouldRetryApiQuery,
@@ -73,8 +76,9 @@ export function useJobForAppointment(
   enabled = true,
 ) {
   const query = { appointmentId, page: 1, pageSize: 1 };
+  const scope = useCustomerScope();
   return useQuery({
-    queryKey: jobKeys.list(query),
+    queryKey: [...jobKeys.list(query), scope],
     queryFn: () => jobsApi.listJobs(query),
     enabled: enabled && Boolean(appointmentId),
     retry: shouldRetryApiQuery,

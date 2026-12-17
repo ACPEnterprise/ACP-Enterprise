@@ -1,3 +1,4 @@
+import { useCustomerScope } from "./useCustomerScope";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { shouldRetryApiQuery } from "../api/errors";
@@ -62,8 +63,9 @@ export function useAppointment(
   appointmentId: string | undefined,
   enabled = true,
 ) {
+  const scope = useCustomerScope();
   return useQuery({
-    queryKey: appointmentKeys.detail(appointmentId ?? ""),
+    queryKey: [...appointmentKeys.detail(appointmentId ?? ""), scope],
     queryFn: () => getAppointment(appointmentId as string),
     enabled: enabled && Boolean(appointmentId),
     retry: shouldRetryApiQuery,
@@ -71,8 +73,9 @@ export function useAppointment(
 }
 
 export function useAppointments(query: AppointmentListParams, enabled = true) {
+  const scope = useCustomerScope();
   return useQuery({
-    queryKey: appointmentKeys.list(query),
+    queryKey: [...appointmentKeys.list(query), scope],
     queryFn: () => listAppointments(query),
     enabled,
     retry: shouldRetryApiQuery,

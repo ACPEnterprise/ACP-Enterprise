@@ -1,7 +1,7 @@
 from typing import cast
 from uuid import UUID
 
-from sqlalchemy import case, exists, func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql.elements import ColumnElement
@@ -82,41 +82,74 @@ class JobQueryRepository:
         return (await session.execute(statement)).mappings().one_or_none()
 
     @staticmethod
-    async def get_job_appointment_summaries(
-        session: AsyncSession, *, scope: JobQueryScope, job_id: UUID
-    ) -> tuple[JobAppointmentSummary, ...]:
-        rows = (
-            (
-                await session.execute(
-                    select(
-                        JobAppointmentLink.appointment_id,
-                        JobAppointmentLink.visit_sequence,
-                        Appointment.appointment_number,
-                        Appointment.status,
-                        Appointment.arrival_window_start_at,
-                        Appointment.arrival_window_end_at,
-                        Appointment.expected_duration_minutes,
-                    )
-                    .join(
-                        Appointment,
-                        (Appointment.id == JobAppointmentLink.appointment_id)
-                        & (Appointment.company_id == JobAppointmentLink.company_id)
-                        & (Appointment.branch_id == JobAppointmentLink.branch_id),
-                    )
-                    .where(
-                        JobAppointmentLink.company_id == scope.company_id,
-                        JobAppointmentLink.branch_id.in_(scope.authorized_branch_ids),
-                        JobAppointmentLink.job_id == job_id,
-                    )
-                    .order_by(
-                        JobAppointmentLink.visit_sequence,
-                        JobAppointmentLink.appointment_id,
-                    )
-                )
+    def _visits():
+        # Apply the same ownership rule as JobService._require_matching_appointment
+        # to projections, search, counts and date sorting.
+        return (
+            select(1)
+            .select_from(JobAppointmentLink)
+            .join(Appointment, Appointment.id == JobAppointmentLink.appointment_id)
+            .where(
+                JobAppointmentLink.job_id == Job.id,
+                JobAppointmentLink.company_id == Job.company_id,
+                JobAppointmentLink.branch_id == Job.branch_id,
+                Appointment.company_id == Job.company_id,
+                Appointment.branch_id == Job.branch_id,
+                Appointment.customer_id == Job.customer_id,
+                Appointment.service_location_id == Job.service_location_id,
             )
-            .mappings()
-            .all()
+            .correlate(Job)
         )
+
+    @classmethod
+    async def unresolved_visit(
+        cls, session: AsyncSession, *, scope: JobQueryScope, appointment_id: UUID
+    ) -> bool:
+        # A disputed link must not turn into an invitation to create a second job.
+        owner = (
+            cls._base().with_only_columns(Job.id)
+            .where(
+                Job.id == JobAppointmentLink.job_id,
+                Job.company_id == Appointment.company_id,
+                Job.branch_id == Appointment.branch_id,
+                Job.customer_id == Appointment.customer_id,
+                Job.service_location_id == Appointment.service_location_id,
+            )
+            .correlate(Appointment, JobAppointmentLink)
+        )
+        disputed = (
+            select(1).select_from(Appointment)
+            .join(JobAppointmentLink, JobAppointmentLink.appointment_id == Appointment.id)
+            .where(
+                Appointment.id == appointment_id,
+                Appointment.company_id == scope.company_id,
+                Appointment.branch_id.in_(scope.authorized_branch_ids),
+                JobAppointmentLink.company_id == Appointment.company_id,
+                JobAppointmentLink.branch_id == Appointment.branch_id,
+                ~owner.exists(),
+            )
+        )
+        return bool(await session.scalar(select(disputed.exists())))
+
+    @classmethod
+    async def get_job_appointment_summaries(
+        cls, session: AsyncSession, *, scope: JobQueryScope, job_id: UUID
+    ) -> tuple[JobAppointmentSummary, ...]:
+        statement = (
+            cls._visits().with_only_columns(
+                JobAppointmentLink.appointment_id,
+                JobAppointmentLink.visit_sequence,
+                Appointment.appointment_number,
+                Appointment.status,
+                Appointment.arrival_window_start_at,
+                Appointment.arrival_window_end_at,
+                Appointment.expected_duration_minutes,
+            )
+            .join_from(JobAppointmentLink, Job, Job.id == JobAppointmentLink.job_id)
+            .where(*cls._scope(scope), Job.id == job_id)
+            .order_by(JobAppointmentLink.visit_sequence, JobAppointmentLink.appointment_id)
+        )
+        rows = (await session.execute(statement)).mappings().all()
         return tuple(
             JobAppointmentSummary(
                 appointment_id=row["appointment_id"],
@@ -201,23 +234,10 @@ class JobQueryRepository:
             filters.append(Job.customer_id == query.customer_id)
         if query.service_location_id:
             filters.append(Job.service_location_id == query.service_location_id)
-        link_exists = exists(
-            select(1).where(
-                JobAppointmentLink.job_id == Job.id,
-                JobAppointmentLink.company_id == Job.company_id,
-            )
-        )
         if query.appointment_id:
-            filters.append(
-                exists(
-                    select(1).where(
-                        JobAppointmentLink.job_id == Job.id,
-                        JobAppointmentLink.company_id == Job.company_id,
-                        JobAppointmentLink.appointment_id == query.appointment_id,
-                    )
-                )
-            )
+            filters.append(cls._visits().where(Appointment.id == query.appointment_id).exists())
         if query.has_appointment is not None:
+            link_exists = cls._visits().exists()
             filters.append(link_exists if query.has_appointment else ~link_exists)
         if query.has_historical_completion is not None:
             filters.append(
@@ -242,18 +262,9 @@ class JobQueryRepository:
             if value:
                 filters.extend((field >= value.start_at, field < value.end_at))
         if query.search_text:
-            appointment_match = exists(
-                select(1)
-                .select_from(JobAppointmentLink)
-                .join(Appointment, Appointment.id == JobAppointmentLink.appointment_id)
-                .where(
-                    JobAppointmentLink.job_id == Job.id,
-                    JobAppointmentLink.company_id == Job.company_id,
-                    Appointment.company_id == Job.company_id,
-                    Appointment.branch_id == Job.branch_id,
-                    Appointment.appointment_number.icontains(query.search_text, autoescape=True),
-                )
-            )
+            appointment_match = cls._visits().where(
+                Appointment.appointment_number.icontains(query.search_text, autoescape=True),
+            ).exists()
             filters.append(
                 or_(
                     Job.job_number.icontains(query.search_text, autoescape=True),
@@ -301,27 +312,10 @@ class JobQueryRepository:
     ) -> tuple[JobListItem, ...]:
         if not scope.authorized_branch_ids:
             return ()
-        appointment_count = (
-            select(func.count())
-            .select_from(JobAppointmentLink)
-            .where(
-                JobAppointmentLink.job_id == Job.id,
-                JobAppointmentLink.company_id == Job.company_id,
-            )
-            .correlate(Job)
-            .scalar_subquery()
-        )
-        earliest = (
-            select(func.min(Appointment.arrival_window_start_at))
-            .select_from(JobAppointmentLink)
-            .join(Appointment, Appointment.id == JobAppointmentLink.appointment_id)
-            .where(
-                JobAppointmentLink.job_id == Job.id,
-                JobAppointmentLink.company_id == Job.company_id,
-            )
-            .correlate(Job)
-            .scalar_subquery()
-        )
+        appointment_count = cls._visits().with_only_columns(func.count()).scalar_subquery()
+        earliest = cls._visits().with_only_columns(
+            func.min(Appointment.arrival_window_start_at)
+        ).scalar_subquery()
         label = func.concat_ws(
             ", ",
             func.coalesce(ServiceLocation.nickname, ServiceLocation.address),

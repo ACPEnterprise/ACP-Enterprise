@@ -7,6 +7,7 @@ export function useCustomerScope() {
     sessionId,
     activeCompany?.id,
     activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id,
+    activeCompany?.branches?.map(branch => branch.id).sort(),
     [...(permissionCodes ?? [])].sort(),
   ]);
 }

@@ -7,6 +7,8 @@ import * as schedulingApi from "../api/scheduling";
 import { appointmentKeys, useAppointment, useAppointments, useCancelAppointment, useRescheduleAppointment } from "./useScheduling";
 
 vi.mock("../api/scheduling");
+let sessionId = "session";
+vi.mock("../auth", () => ({ useAuth: () => ({ sessionId }) }));
 
 describe("Scheduling hooks", () => {
   it("uses a stable Appointment-owned detail key", async () => {
@@ -91,4 +93,20 @@ describe("Scheduling hooks", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: appointmentKeys.detail("appointment-1") });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["dispatch"] });
   });
+});
+
+it("isolates appointment detail and site history across session changes", async () => {
+  const client = new QueryClient();
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  vi.mocked(schedulingApi.getAppointment).mockResolvedValue({ id: "visit" } as never);
+  vi.mocked(schedulingApi.listAppointments).mockResolvedValue({ items: [{ id: "visit" }] } as never);
+  const hooks = renderHook(() => [
+    useAppointment("visit").data,
+    useAppointments({ customerId: "customer", serviceLocationId: "site", startAt: "start", endAt: "end" }).data,
+  ], { wrapper });
+  await waitFor(() => expect(hooks.result.current.every(Boolean)).toBe(true));
+  sessionId = "next";
+  hooks.rerender();
+  expect(hooks.result.current).toEqual([undefined, undefined]);
+  await waitFor(() => expect(hooks.result.current.every(Boolean)).toBe(true));
 });

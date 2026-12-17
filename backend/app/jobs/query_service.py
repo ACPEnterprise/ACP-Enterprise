@@ -4,7 +4,11 @@ from math import ceil
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.jobs.errors import JobNotFoundError, JobQueryValidationError
+from app.jobs.errors import (
+    JobNotFoundError,
+    JobQueryValidationError,
+    JobReferenceNotFoundError,
+)
 from app.jobs.query import JobDateRange, JobDetailQuery, JobQueryScope, JobSearchQuery
 from app.jobs.query_repository import JobQueryRepository, job_query_repository
 from app.jobs.query_types import JobDetail, PaginatedJobs
@@ -46,6 +50,10 @@ class JobsQueryService:
     ) -> PaginatedJobs:
         scope = self._scope(context)
         normalized = self._validate(context, query)
+        if normalized.appointment_id and await self._repository.unresolved_visit(
+            session, scope=scope, appointment_id=normalized.appointment_id
+        ):
+            raise JobReferenceNotFoundError("Appointment relationship unavailable.")
         total = await self._repository.count_jobs(
             session, scope=scope, query=normalized
         )

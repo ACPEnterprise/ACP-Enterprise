@@ -5,9 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as jobsApi from "../api/jobs";
 import { appointmentKeys } from "./useScheduling";
-import { jobKeys, useActivateJob, useCreateJobFromAppointment, useJobs } from "./useJobs";
+import { jobKeys, useActivateJob, useCreateJobFromAppointment, useJob, useJobForAppointment, useJobs } from "./useJobs";
 
 vi.mock("../api/jobs");
+let sessionId = "session";
+let branches = [{ id: "main" }, { id: "secondary" }];
+vi.mock("../auth", () => ({ useAuth: () => ({ sessionId, activeCompany: {
+  id: "company", default_branch_id: "main", branches,
+} }) }));
 
 function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -42,4 +47,24 @@ describe("Jobs React Query hooks", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: jobKeys.lists() });
     expect(invalidate).toHaveBeenCalledWith({ queryKey: jobKeys.detail("job-1") });
   });
+});
+
+it("isolates job detail, customer history and appointment links across session changes", async () => {
+  const { wrapper } = setup();
+  vi.mocked(jobsApi.getJob).mockResolvedValue({ id: "job" } as never);
+  vi.mocked(jobsApi.listJobs).mockResolvedValue({ items: [{ id: "job" }] } as never);
+  const hooks = renderHook(() => [
+    useJob("job").data,
+    useJobs({ page: 1, pageSize: 20, customerId: "customer" }).data,
+    useJobForAppointment("visit").data,
+  ], { wrapper });
+  await waitFor(() => expect(hooks.result.current.every(Boolean)).toBe(true));
+  branches = [{ id: "main" }];
+  hooks.rerender();
+  expect(hooks.result.current).toEqual([undefined, undefined, undefined]);
+  await waitFor(() => expect(hooks.result.current.every(Boolean)).toBe(true));
+  sessionId = "next";
+  hooks.rerender();
+  expect(hooks.result.current).toEqual([undefined, undefined, undefined]);
+  await waitFor(() => expect(hooks.result.current.every(Boolean)).toBe(true));
 });

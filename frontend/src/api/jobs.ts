@@ -37,8 +37,9 @@ export async function listJobs(query: JobListParams): Promise<PaginatedJobs> {
       completed_end_at: query.completedEndAt,
     },
   });
-  if ((query.customerId || query.serviceLocationId) && !response.data.items.every(job =>
-    (!query.customerId || job.customer_id === query.customerId)
+  if ((query.branchId || query.customerId || query.serviceLocationId) && !response.data.items.every(job =>
+    (!query.branchId || job.branch_id === query.branchId)
+    && (!query.customerId || job.customer_id === query.customerId)
     && (!query.serviceLocationId || job.service_location_id === query.serviceLocationId))) {
     throw new Error("Job history ownership mismatch");
   }

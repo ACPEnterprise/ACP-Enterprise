@@ -220,11 +220,15 @@ async def test_invalid_address_stops_before_new_job_or_capacity_writes(
     reserve.assert_not_awaited()
 
 
-def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
+@pytest.mark.asyncio
+async def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
     from app.jobs.models import Job, JobAppointmentLink
     from app.jobs.query import JobQueryScope, JobSearchQuery
     from app.jobs.query_repository import JobQueryRepository
+    from app.jobs.query_service import JobsQueryService
     from app.scheduling.models import Appointment
+    from sqlalchemy import event
+    from sqlalchemy.dialects import postgresql
 
     db, customer, site = sites
     for model in (Job, Appointment, JobAppointmentLink):
@@ -235,13 +239,20 @@ def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
         company_id=company, branch_id=branch, customer_id=customer.id, service_location_id=site.id,
         id=job, job_number="JOB-812", internal_description="Valve_% replacement",
     ))
-    for code, owner in [("ABC", branch), ("DEF", uuid4())]:
-        visit = uuid4()
+    visits = {}
+    when = datetime(2026, 9, 3, 12, tzinfo=UTC)
+    for sequence, code in enumerate(("ABC", "DEF", "WRONGPERSON", "WRONGSITE", "WRONGLINK"), 1):
+        owner = branch if code != "DEF" else uuid4()
+        visit = visits[code] = uuid4()
         db.execute(Appointment.__table__.insert().values(
             company_id=company, branch_id=owner, id=visit, appointment_number=code,
+            customer_id=uuid4() if code == "WRONGPERSON" else customer.id,
+            service_location_id=uuid4() if code == "WRONGSITE" else site.id,
+            status="scheduled", arrival_window_start_at=when - timedelta(days=sequence - 1),
         ))
         db.execute(JobAppointmentLink.__table__.insert().values(
-            company_id=company, job_id=job, appointment_id=visit,
+            company_id=company, job_id=job, appointment_id=visit, visit_sequence=sequence,
+            branch_id=uuid4() if code == "WRONGLINK" else owner,
         ))
     scope = JobQueryScope(company_id=company, authorized_branch_ids=frozenset({branch}))
 
@@ -251,5 +262,41 @@ def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
 
     for term in ("job-812", "valve_%", "abc"):
         assert matches(term) == [job]
-    for term in ("DEF", "job_812", "valve__"):
+    for term in ("DEF", "WRONGPERSON", "WRONGSITE", "WRONGLINK", "job_812", "valve__"):
         assert not matches(term)
+
+    # SQLite treats LEFT as a join keyword. Adapt only this text projection.
+    connection = db.connection()
+    connection.connection.create_function("concat_ws", -1, lambda sep, *parts: sep.join(p for p in parts if p))
+    connection.connection.create_function("first_chars", 2, lambda value, n: value[:n] if value else value)
+
+    @event.listens_for(connection, "before_cursor_execute", retval=True)
+    def adapt_left(conn, cursor, statement, parameters, context, many):
+        return statement.replace("left(", "first_chars("), parameters
+
+    async def execute(statement):
+        statement.compile(dialect=postgresql.dialect())
+        return db.execute(statement)
+
+    session = SimpleNamespace(execute=execute, scalar=AsyncMock(side_effect=db.scalar))
+    context = SimpleNamespace(company=SimpleNamespace(id=company), authorized_branch_ids={branch})
+    service = JobsQueryService()
+
+    async def find(**filters):
+        return await service.search_jobs(session, context=context, query=JobSearchQuery(**filters))
+
+    for key in ("WRONGPERSON", "WRONGSITE"):
+        with pytest.raises(JobReferenceNotFoundError):
+            await find(appointment_id=visits[key])
+    assert not (await find(appointment_id=visits["DEF"])).items
+    assert not (await find(appointment_id=uuid4())).items
+    assert (await find(appointment_id=visits["ABC"])).items[0].id == job
+    (item,) = (await find(has_appointment=True)).items
+    assert item.appointment_count == 1
+    assert item.earliest_appointment_start_at.replace(tzinfo=UTC) == when
+    (visit,) = await JobQueryRepository.get_job_appointment_summaries(session, scope=scope, job_id=job)
+    assert visit.appointment_id == visits["ABC"]
+    db.execute(JobAppointmentLink.__table__.delete().where(JobAppointmentLink.appointment_id == visits["ABC"]))
+    assert not (await find(has_appointment=True)).items
+    (item,) = (await find(has_appointment=False)).items
+    assert item.appointment_count == 0 and item.earliest_appointment_start_at is None

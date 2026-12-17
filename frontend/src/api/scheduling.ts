@@ -89,8 +89,9 @@ export async function listAppointments(
       include_unscheduled: query.includeUnscheduled,
     },
   });
-  if ((query.customerId || query.serviceLocationId) && !data.items.every(item =>
-    (!query.customerId || item.customer_id === query.customerId)
+  if ((query.branchId || query.customerId || query.serviceLocationId) && !data.items.every(item =>
+    (!query.branchId || item.branch_id === query.branchId)
+    && (!query.customerId || item.customer_id === query.customerId)
     && (!query.serviceLocationId || item.service_location_id === query.serviceLocationId))) {
     throw new Error("Appointment history ownership mismatch");
   }

@@ -27,6 +27,7 @@ let permissions = new Set([
 ]);
 vi.mock("../auth", () => ({
   useAuth: () => ({
+    permissionCodes: [...permissions],
     activeCompany: {
       id: "company",
       branches: [{ id: "branch-1", name: "Main Branch", code: "MAIN" }],
@@ -52,6 +53,10 @@ const appointment = {
   expected_duration_minutes: 90,
   concurrency_version: 4,
 } as AppointmentDetail;
+
+const relatedJob = { id: "job-1", job_number: "JOB-000001", status: "ready",
+  customer_id: appointment.customer_id, service_location_id: appointment.service_location_id,
+  branch_id: appointment.branch_id };
 
 function renderRoute(entry = "/appointments/appointment-1") {
   return render(
@@ -126,7 +131,7 @@ describe("AppointmentDetailRoute", () => {
     } as never);
   });
   it("keeps customer files read-only for scheduling managers and retries without losing the appointment", async () => {
-    vi.mocked(useJobForAppointment).mockReturnValue({ data: { items: [] } } as never);
+    vi.mocked(useJobForAppointment).mockReturnValue({ data: { items: [], total_count: 0 } } as never);
     const get = vi.spyOn(apiClient, "get").mockRejectedValueOnce(new Error("offline"))
       .mockResolvedValue({ data: { items: [], has_more: false } });
     try {
@@ -145,7 +150,7 @@ describe("AppointmentDetailRoute", () => {
     }
   });
   it("requires confirmation and submits the controlled cancellation reason", async () => {
-    vi.mocked(useJobForAppointment).mockReturnValue({ isLoading: false, isError: false, data: { items: [] } } as never);
+    vi.mocked(useJobForAppointment).mockReturnValue({ isLoading: false, isError: false, data: { items: [], total_count: 0 } } as never);
     renderRoute();
     await userEvent.selectOptions(screen.getByLabelText("Cancellation reason"), "scheduling_conflict");
     await userEvent.click(screen.getByRole("button", { name: "Cancel appointment" }));
@@ -172,7 +177,7 @@ describe("AppointmentDetailRoute", () => {
       isLoading: false,
       isError: false,
       data: {
-        items: [{ id: "job-1", job_number: "JOB-000001", status: "ready" }],
+        items: [relatedJob], total_count: 1,
       },
     } as never);
     renderRoute();
@@ -203,7 +208,7 @@ describe("AppointmentDetailRoute", () => {
       isLoading: false,
       isError: false,
       data: {
-        items: [{ id: "job-1", job_number: "JOB-000001", status: "ready" }],
+        items: [relatedJob], total_count: 1,
       },
     } as never);
     renderRoute(
@@ -226,7 +231,7 @@ describe("AppointmentDetailRoute", () => {
     vi.mocked(useJobForAppointment).mockReturnValue({
       isLoading: false,
       isError: false,
-      data: { items: [] },
+      data: { items: [], total_count: 0 },
     } as never);
     vi.mocked(useDispatchAssignment).mockReturnValue({
       isLoading: false,
@@ -278,7 +283,7 @@ describe("AppointmentDetailRoute", () => {
     vi.mocked(useJobForAppointment).mockReturnValue({
       isLoading: false,
       isError: false,
-      data: { items: [] },
+      data: { items: [], total_count: 0 },
     } as never);
     vi.mocked(useDispatchAssignment).mockReturnValue({
       isLoading: false,
@@ -307,7 +312,7 @@ describe("AppointmentDetailRoute", () => {
       isLoading: false,
       isError: false,
       data: {
-        items: [{ id: "job-1", job_number: "JOB-000001", status: "ready" }],
+        items: [relatedJob], total_count: 1,
       },
     } as never);
     renderRoute(
@@ -328,7 +333,7 @@ describe("AppointmentDetailRoute", () => {
     ["customer-1%23service-location-other", "Back to Customer", "/customers/customer-1"],
   ])("checks the appointment owner for a return to %s", (id, label, href) => {
     vi.mocked(useJobForAppointment).mockReturnValue({
-      isLoading: false, isError: false, data: { items: [] },
+      isLoading: false, isError: false, data: { items: [], total_count: 0 },
     } as never);
     renderRoute(`/appointments/appointment-1?returnTo=%2Fcustomers%2F${id}`);
     expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);
@@ -338,7 +343,7 @@ describe("AppointmentDetailRoute", () => {
     vi.mocked(useJobForAppointment).mockReturnValue({
       isLoading: false,
       isError: false,
-      data: { items: [] },
+      data: { items: [], total_count: 0 },
     } as never);
     renderRoute(
       "/appointments/appointment-1?returnTo=https%3A%2F%2Fevil.example%2Fsteal",
@@ -347,11 +352,65 @@ describe("AppointmentDetailRoute", () => {
       screen.getByRole("link", { name: "Back to Scheduling" }),
     ).toHaveAttribute("href", "/scheduling");
   });
+  it.each([{ company_id: "other" }, { branch_id: "other" }, { id: "other" }])(
+    "withholds a different appointment and its linked records %j", override => {
+      vi.mocked(useAppointment).mockReturnValue({ data: { ...appointment, ...override } } as never);
+      vi.mocked(useJobForAppointment).mockReturnValue({ data: { items: [relatedJob], total_count: 1 } } as never);
+      renderRoute();
+      expect(screen.getByText("Appointment details unavailable")).toBeVisible();
+      expect(screen.queryByText("Alex Taylor")).toBeNull();
+      expect(screen.queryByText("Customer photos and documents")).toBeNull();
+      expect(useCustomerDetail).toHaveBeenCalledWith("customer-1", false);
+      expect(useJobForAppointment).toHaveBeenCalledWith("appointment-1", false);
+    },
+  );
+  it.each([{ customer_id: "other" }, { branch_id: "other" }, { service_location_id: "other" }, { total_count: 2 }])(
+    "keeps the appointment usable while a disputed link is rechecked %j", async override => {
+      const refetch = vi.fn();
+      vi.mocked(useJobForAppointment).mockReturnValue({ refetch, data: {
+        items: [{ ...relatedJob, ...override }], total_count: override.total_count ?? 1,
+      } } as never);
+      renderRoute();
+      expect(screen.queryByText("JOB-000001")).toBeNull();
+      expect(screen.queryByRole("button", { name: "Create Job" })).toBeNull();
+      expect(screen.getByRole("link", { name: "Open Location" })).toBeVisible();
+      await userEvent.click(screen.getByText("Retry related job"));
+      expect(refetch).toHaveBeenCalledOnce();
+    },
+  );
+  it("ignores cached customer and job data when access is lost", () => {
+    permissions = new Set(["COMPANY_SCHEDULING_READ", "COMPANY_JOB_MANAGE"]);
+    vi.mocked(useJobForAppointment).mockReturnValue({ data: { items: [relatedJob], total_count: 1 } } as never);
+    renderRoute();
+    expect(screen.queryByText("Alex Taylor")).toBeNull();
+    expect(screen.queryByText(/10 Main Street/)).toBeNull();
+    expect(screen.queryByText("JOB-000001")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Create Job" })).toBeNull();
+    expect(screen.getByText("Customer details unavailable")).toBeVisible();
+  });
+  it("never reuses an open creation draft after access changes", async () => {
+    vi.mocked(useJobForAppointment).mockReturnValue({ data: { items: [], total_count: 0 } } as never);
+    const page = () => <MemoryRouter initialEntries={["/appointments/appointment-1"]}>
+      <Routes><Route path="/appointments/:appointmentId" element={<AppointmentDetailRoute />} /></Routes>
+    </MemoryRouter>;
+    const view = render(page());
+    await userEvent.click(screen.getByRole("button", { name: "Create Job" }));
+    expect(screen.getByText("Create Job from APT-000001")).toBeVisible();
+    vi.mocked(useJobForAppointment).mockReturnValue({ data: { items: [], total_count: 0 }, isFetching: true } as never);
+    view.rerender(page());
+    expect(screen.getByText("Create Job from APT-000001").closest("fieldset")).toBeDisabled();
+    permissions.delete("COMPANY_JOB_MANAGE");
+    view.rerender(page());
+    permissions.add("COMPANY_JOB_MANAGE");
+    vi.mocked(useJobForAppointment).mockReturnValue({ data: { items: [], total_count: 0 } } as never);
+    view.rerender(page());
+    expect(screen.queryByText("Create Job from APT-000001")).toBeNull();
+  });
   it("offers creation for an eligible unlinked Appointment", async () => {
     vi.mocked(useJobForAppointment).mockReturnValue({
       isLoading: false,
       isError: false,
-      data: { items: [] },
+      data: { items: [], total_count: 0 },
     } as never);
     renderRoute();
     expect(
@@ -372,6 +431,7 @@ describe("AppointmentDetailRoute", () => {
     expect(
       screen.getByRole("heading", { name: "APT-000001" }),
     ).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create Job" })).toBeNull();
     expect(
       screen.getByText(
         "Related Job information is unavailable with your current access.",

@@ -39,6 +39,8 @@ describe("Jobs API", () => {
       get.mockResolvedValueOnce({ data: { items: [{ customer_id, service_location_id }] } });
       await expect(listJobs(query)).rejects.toThrow("ownership mismatch");
     }
+    get.mockResolvedValueOnce({ data: { items: [{ branch_id: "other" }] } });
+    await expect(listJobs({ branchId: "main", page: 1, pageSize: 20 })).rejects.toThrow("ownership mismatch");
     get.mockResolvedValueOnce({ data: { id: "other" } });
     await expect(getJob("job-1")).rejects.toThrow("identity mismatch");
   });

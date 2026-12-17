@@ -15,13 +15,14 @@ import { LifecycleActionButtons } from "../components/jobs/LifecycleActionButton
 import { JobCompletionStatus } from "../components/jobs/JobCompletionStatus";
 import { ScheduleJobPanel } from "../components/jobs/ScheduleJobPanel";
 import { JobMaterialsCard } from "../components/jobs/JobMaterialsCard";
-import { useHasPermission } from "../auth";
+import { useAuth, useHasPermission } from "../auth";
 import { useJob } from "../hooks/useJobs";
 import { useJobMaterials } from "../hooks/useInventory";
 import { customerReturnPath, schedulingReturnPath } from "../routing/paths";
 import { Alert, Button } from "../ui";
 
 export function JobDetailRoute() {
+  const { activeCompany } = useAuth();
   const { jobId } = useParams();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -52,7 +53,17 @@ export function JobDetailRoute() {
     );
   }
   const job = query.data;
-  const customerReturn = customerReturnPath(searchParams.get("returnTo"), job.customer.id, job.service_location.id);
+  if (!activeCompany || job.company_id !== activeCompany.id || job.id !== jobId
+    || !activeCompany.branches.some(branch => branch.id === job.branch_id)
+    || !job.customer_id || job.customer_id !== job.customer?.id
+    || !job.service_location_id || job.service_location_id !== job.service_location?.id) {
+    return <Alert variant="warning" title="Job details unavailable"
+      action={<Button onClick={() => void query.refetch()}>Retry</Button>}>
+      The customer, location or branch could not be confirmed.
+    </Alert>;
+  }
+  const customerReturn = canReadCustomer
+    ? customerReturnPath(searchParams.get("returnTo"), job.customer.id, job.service_location.id) : null;
   const backPath = customerReturn ?? (hasSchedulingReturn ? returnTo : "/jobs");
   const backLabel = customerReturn ? "Back to Customer" : hasSchedulingReturn ? "Back to Schedule" : "Back to Jobs";
   return (
@@ -95,9 +106,9 @@ export function JobDetailRoute() {
       </header>
       <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         <CustomerSummaryCard job={job} canOpenCustomer={canReadCustomer} returnTo={hasSchedulingReturn ? returnTo : undefined} />
-        <ServiceLocationCard job={job} />
+        <ServiceLocationCard job={job} canOpenCustomer={canReadCustomer} returnTo={hasSchedulingReturn ? returnTo : undefined} />
       </div>
-      {canReadCustomer && job.id === jobId && job.customer_id === job.customer.id && (
+      {canReadCustomer && (
         <WorkCustomerFiles work={job} location={job.service_location} />
       )}
       <JobOperationalDetails job={job} />

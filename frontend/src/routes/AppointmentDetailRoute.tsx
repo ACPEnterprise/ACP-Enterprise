@@ -1,3 +1,4 @@
+import { useCustomerScope } from "../hooks/useCustomerScope";
 import { WorkCustomerFiles } from "../components/customers/WorkCustomerFiles";
 import { useCustomerRosterState } from "../hooks/useCustomerRosterState";
 import { ArrowLeft } from "lucide-react";
@@ -40,6 +41,11 @@ const timestamp = (value: string | null) =>
 
 export function AppointmentDetailRoute() {
   const { appointmentId } = useParams();
+  const scope = useCustomerScope();
+  return <AppointmentRecord key={JSON.stringify([scope, appointmentId])} appointmentId={appointmentId} />;
+}
+
+function AppointmentRecord({ appointmentId }: { appointmentId: string | undefined }) {
   const [searchParams] = useSearchParams();
   const rosterState = useCustomerRosterState();
   const canRead = useHasPermission("COMPANY_SCHEDULING_READ");
@@ -49,30 +55,33 @@ export function AppointmentDetailRoute() {
   const canReadCustomers = useHasPermission("COMPANY_CUSTOMER_READ");
   const canReadDispatch = useHasPermission("COMPANY_DISPATCH_READ");
   const appointmentQuery = useAppointment(appointmentId, canRead);
+  const { activeCompany } = useAuth();
+  const appointment = appointmentQuery.data;
+  const inScope = Boolean(appointment && !appointmentQuery.isError && appointment.id === appointmentId
+    && activeCompany && appointment.company_id === activeCompany.id
+    && activeCompany.branches.some(branch => branch.id === appointment.branch_id));
   const relatedQuery = useJobForAppointment(
     appointmentId,
-    canRead && canReadJobs,
+    canRead && inScope && canReadJobs,
   );
   const [creating, setCreating] = useState(false);
   const [cancelReason, setCancelReason] = useState<AppointmentCancellationReason>("customer_request");
   const [confirmCancellation, setConfirmCancellation] = useState(false);
   const cancelMutation = useCancelAppointment();
-  const { activeCompany } = useAuth();
-  const appointment = appointmentQuery.data;
   const assignmentQuery = useDispatchAssignment(
     appointmentId,
-    canRead && canReadDispatch,
+    canRead && inScope && canReadDispatch,
   );
   const assignmentHistoryQuery = useDispatchAssignmentHistory(
     appointmentId,
-    canRead && canReadDispatch,
+    canRead && inScope && canReadDispatch,
   );
   const eligibilityQuery = useEligibleTechnicians(
-    canRead && canReadDispatch ? appointmentId : undefined,
+    canRead && inScope && canReadDispatch ? appointmentId : undefined,
   );
   const customerQuery = useCustomerDetail(
     appointment?.customer_id ?? null,
-    canRead && canReadCustomers,
+    canRead && inScope && canReadCustomers,
   );
   if (!canRead)
     return (
@@ -104,6 +113,10 @@ export function AppointmentDetailRoute() {
       </Alert>
     );
   }
+  if (!inScope) return <Alert variant="warning" title="Appointment details unavailable"
+    action={<Button onClick={() => void appointmentQuery.refetch()}>Retry</Button>}>
+    The appointment or branch could not be confirmed.
+  </Alert>;
   const requestedReturn = searchParams.get("returnTo");
   const backToCustomer = canReadCustomers
     ? customerReturnPath(requestedReturn, appointment.customer_id, appointment.service_location_id) : null;
@@ -112,13 +125,20 @@ export function AppointmentDetailRoute() {
     requestedReturn ? withSchedulingReturn(jobDetailPath(jobId), returnTo) : jobDetailPath(jobId);
   const contextPath = (path: string) =>
     requestedReturn && !backToCustomer ? withSchedulingReturn(path, returnTo) : path;
-  const relatedJob = relatedQuery.data?.items[0];
+  const linked = canReadJobs && !relatedQuery.isError ? relatedQuery.data : undefined;
+  const candidate = linked?.items[0];
+  const relatedJob = candidate && linked?.items.length === 1 && linked.total_count === 1
+    && candidate.customer_id === appointment.customer_id && candidate.branch_id === appointment.branch_id
+    && candidate.service_location_id === appointment.service_location_id ? candidate : undefined;
+  const unlinked = linked?.total_count === 0 && linked.items.length === 0;
   const branch = activeCompany?.branches.find(
     (item) => item.id === appointment.branch_id,
   );
-  const customer = customerQuery.data;
+  const record = canReadCustomers && !customerQuery.isError ? customerQuery.data : undefined;
+  const customer = record && record.id === appointment.customer_id
+    && (!record.company_id || record.company_id === appointment.company_id) ? record : undefined;
   const location = customer?.properties.find(
-    (item) => item.id === appointment.service_location_id,
+    (item) => item.id === appointment.service_location_id && item.customer_id === appointment.customer_id,
   );
   const eligible = jobEligibleStatuses.has(appointment.status);
   const assignment = isActiveDispatchAssignment(assignmentQuery.data)
@@ -206,8 +226,8 @@ export function AppointmentDetailRoute() {
           <h3 className="font-semibold">Customer and Service Location</h3>
           <p className="mt-3 break-words">
             {customer
-              ? customer.business_name ||
-                `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim()
+              ? customer.display_name || customer.business_name ||
+                `${customer.first_name ?? ""} ${customer.last_name ?? ""}`.trim() || customer.customer_number || "Name unavailable"
               : "Customer details unavailable"}
           </p>
           <address className="mt-2 break-words not-italic text-sm text-content-muted">
@@ -250,8 +270,8 @@ export function AppointmentDetailRoute() {
           )}
         </Card>
       </div>
-      {canReadCustomers && appointment.id === appointmentId && (!customer || (customer.id === appointment.customer_id && (!customer.company_id || customer.company_id === appointment.company_id))) && (
-        <WorkCustomerFiles work={appointment} location={location?.customer_id === appointment.customer_id ? location : undefined} />
+      {canReadCustomers && (!record || customer) && (
+        <WorkCustomerFiles work={appointment} location={location} />
       )}
       {canCancel && (
         <Card className="p-ui-4 sm:p-ui-6">
@@ -475,7 +495,7 @@ export function AppointmentDetailRoute() {
               Open Job
             </Link>
           </div>
-        ) : relatedQuery.isLoading ? (
+        ) : canReadJobs && (relatedQuery.isLoading || relatedQuery.isFetching) ? (
           <p className="mt-3 text-sm text-content-muted">
             Checking for a related Job…
           </p>
@@ -483,12 +503,15 @@ export function AppointmentDetailRoute() {
           <div className="mt-3">
             <p className="text-sm text-content-muted">
               {canReadJobs
-                ? relatedQuery.isError
+                ? !unlinked
                   ? "Related Job information is unavailable with your current access."
                   : "No Job has been created from this Appointment."
                 : "Job details require Job read authority."}
             </p>
-            {eligible && canManageJobs && (
+            {canReadJobs && !unlinked && (
+              <Button variant="outline" onClick={() => void relatedQuery.refetch()}>Retry related job</Button>
+            )}
+            {unlinked && eligible && canManageJobs && (
               <Button
                 className="mt-4 sm:w-auto"
                 fullWidth
@@ -505,13 +528,15 @@ export function AppointmentDetailRoute() {
           </div>
         )}
       </Card>
-      {creating && canManageJobs && !relatedJob && (
-        <CreateJobFromAppointmentPanel
-          appointment={appointment}
-          onCancel={() => setCreating(false)}
-        />
+      {creating && eligible && canManageJobs && unlinked && (
+        <fieldset className="min-w-0" disabled={relatedQuery.isFetching}>
+          <CreateJobFromAppointmentPanel
+            appointment={appointment}
+            onCancel={() => setCreating(false)}
+          />
+        </fieldset>
       )}
-      {confirmCancellation && (
+      {canCancel && confirmCancellation && (
         <ConfirmationDialog
           title="Cancel this appointment?"
           description={`${appointment.appointment_number} will be canceled for ${displayStatus(cancelReason)}. Appointment history is preserved, and the related job is not canceled.`}

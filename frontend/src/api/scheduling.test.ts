@@ -31,6 +31,10 @@ describe("Scheduling API", () => {
       customerId: "customer-1", page: 1, pageSize: 20,
     })).rejects.toThrow("ownership mismatch");
     await expect(getAppointment("appointment-1")).rejects.toThrow("identity mismatch");
+    vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [{ branch_id: "other" }] } });
+    await expect(listAppointments({
+      startAt: "2026-07-23T04:00:00Z", endAt: "2026-07-24T04:00:00Z", branchId: "main",
+    })).rejects.toThrow("ownership mismatch");
   });
 
   it("reschedules through the versioned Scheduling mutation", async () => {
