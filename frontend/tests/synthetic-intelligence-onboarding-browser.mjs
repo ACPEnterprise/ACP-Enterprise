@@ -298,7 +298,7 @@ try {
   if ((await bodyText()).includes("Analyze accepted evidence")) await clickButton("Analyze accepted evidence");
   await eventually(async () => {
     const text = await bodyText();
-    if (!text.includes("Evidence ") && !text.includes("No accepted briefing for this period")) throw new Error("Luminary analysis did not settle");
+    if (!text.includes("Evidence ")) throw new Error("Luminary analysis did not settle");
   });
   const luminaryBriefing = parseJsonResponse(
     await authenticatedFetch(`/api/v1/luminary/briefing?start=${monthStart}&end=${today}`, demoCompanyId),
