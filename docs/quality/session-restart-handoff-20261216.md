@@ -40,6 +40,9 @@ in Financial Reports and QuickBooks Cutover, while retaining mutation authority
 Local continuation evidence: backend reconciliation tests `4 passed`; focused
 frontend QBO tests `11 passed`; TypeScript/Vite production build passed; full
 frontend ESLint passed; Python compilation and `git diff --check` passed.
+The standalone read-only register qualification command and its missing-source
+test also pass (`5` focused QBO tests total); it correctly exits closed when no
+bounded production packet is present.
 
 Exact runtime dependency:
 
