@@ -473,6 +473,7 @@ async def update_customer_status(
     data: CustomerStatusUpdate,
     context: CustomerManageContext,
     session: DatabaseSession,
+    expected_updated_at: AwareDatetime | None = None,
 ) -> CustomerDetailResponse:
     try:
         return await customer_update_service.update(
@@ -480,6 +481,7 @@ async def update_customer_status(
             context=context,
             customer_id=customer_id,
             data=CustomerUpdateRequest(status=data.status),
+            expected_updated_at=expected_updated_at,
         )
     except CustomerError as error:
         raise update_error(error) from error
@@ -490,13 +492,15 @@ async def archive_customer(
     customer_id: UUID,
     context: CustomerManageContext,
     session: DatabaseSession,
+    expected_updated_at: AwareDatetime | None = None,
 ) -> CustomerLifecycleResponse:
     try:
         return await customer_lifecycle_service.archive(
-            session, context=context, customer_id=customer_id
+            session, context=context, customer_id=customer_id,
+            expected_updated_at=expected_updated_at,
         )
     except CustomerError as error:
-        raise not_found(error) from error
+        raise update_error(error) from error
 
 
 @router.post("/{customer_id}/restore", response_model=CustomerLifecycleResponse)
@@ -504,13 +508,15 @@ async def restore_customer(
     customer_id: UUID,
     context: CustomerManageContext,
     session: DatabaseSession,
+    expected_updated_at: AwareDatetime | None = None,
 ) -> CustomerLifecycleResponse:
     try:
         return await customer_lifecycle_service.restore(
-            session, context=context, customer_id=customer_id
+            session, context=context, customer_id=customer_id,
+            expected_updated_at=expected_updated_at,
         )
     except CustomerError as error:
-        raise not_found(error) from error
+        raise update_error(error) from error
 
 
 @router.get("/{customer_id}/contacts", response_model=list[ContactResponse])

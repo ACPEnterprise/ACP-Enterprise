@@ -1298,3 +1298,45 @@ async def test_archived_upload_retry_destinations(fixture):
         assert (await client.get(f.url, params=only)).json()["items"] == [item]
         assert len((await client.get(f.url, params=f.params)).json()["items"]) == 1
         assert (await client.get(path, params=f.params)).content == PDF
+
+
+@pytest.mark.asyncio
+async def test_customer_lifecycle_versions(fixture):
+    f = fixture
+    path = f"/api/v1/customers/{f.first}"
+    original = {"expected_updated_at": "2026-01-01T12:00:00.123456Z"}
+    stale = {"expected_updated_at": "2026-01-01T12:00:00.123455Z"}
+    f.conn.exec_driver_sql(
+        "UPDATE customers SET updated_at=?,status='active' WHERE id=?",
+        ("2026-01-01 12:00:00.123456", f.first.hex),
+    )
+    f.conn.commit()
+    async with f.client as client:
+        upload = await client.post(f.url, params=f.params, headers=headers(), content=PDF)
+        file_path = f.url + "/" + upload.json()["id"]
+        status = await client.patch(path + "/status", params=stale, json={"status": "inactive"})
+        assert status.status_code == 409
+        conflict = await client.post(path + "/archive", params=stale)
+        assert conflict.status_code == 409
+        assert (await client.get(file_path, params=f.params)).content == PDF
+        archived = await client.post(path + "/archive", params=original)
+        assert archived.status_code == 200, archived.text
+        assert archived.json()["archived"] and archived.json()["customer_id"] == str(f.first)
+        assert archived.json()["company_id"] == str(f.context.company.id)
+        assert (await client.post(path + "/archive", params=original)).json() == archived.json()
+        assert (await client.post(path + "/restore", params=original)).status_code == 409
+        assert (await client.get(file_path, params=f.params)).status_code == 404
+        # SQLite returns a naive UTC value after the session expires on commit.
+        current = {"expected_updated_at": archived.json()["updated_at"].removesuffix("Z") + "Z"}
+        restored = await client.post(path + "/restore", params=current)
+        assert restored.status_code == 200, restored.text
+        assert not restored.json()["archived"] and restored.json()["archived_at"] is None
+        assert (await client.post(path + "/restore", params=current)).json() == restored.json()
+        assert (await client.post(path + "/archive", params=original)).status_code == 409
+        assert (await client.get(file_path, params=f.params)).content == PDF
+        f.permissions.remove(CustomerPermission.MANAGE)
+        assert (await client.post(path + "/restore", params=current)).status_code == 403
+    events = f.conn.exec_driver_sql(
+        "SELECT event_type FROM business_events WHERE entity_type='customer' ORDER BY occurred_at"
+    ).scalars().all()
+    assert events == ["customer.archived", "customer.restored"]

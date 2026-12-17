@@ -1,3 +1,4 @@
+import { CustomerLifecycleDialog } from "./CustomerLifecycleDialog";
 import { DuplicateComparison } from "./DuplicateComparison";
 import { LocationWorkHistory } from "./LocationWorkHistory";
 import { useRef, useState, type FormEvent } from "react";
@@ -108,7 +109,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
   const [savedNote, setSavedNote] = useState<{ route: string; id: string }>();
   const selectedNote = savedNote?.route === routeKey ? savedNote.id : noteId;
   const [actionError, setActionError] = useState<unknown>(null);
-  const [confirmArchive, setConfirmArchive] = useState(false);
+  const [visibilityAction, setVisibilityAction] = useState<"archive" | "restore">();
   const [consentChannel, setConsentChannel] = useState<"sms" | "email">("sms");
   const [comparison, setComparison] = useState<{
     record: typeof detail.data;
@@ -127,6 +128,11 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
         action={error.retryable ? <Button type="button" variant="outline" onClick={() => void detail.refetch()}>Retry</Button> : undefined}
       >
         {error.message}
+        {(detail.error as { response?: { status?: number } })?.response?.status === 404 &&
+          /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(customerId) &&
+          <Link className="mt-3 block underline" to={`/customers?reviewCustomer=${encodeURIComponent(customerId)}`}>
+            Check current and archived customers for this ID
+          </Link>}
         <Button type="button" variant="ghost" onClick={onBack} className="mt-ui-4">Return to customer list</Button>
       </Alert>
     );
@@ -284,7 +290,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
                 type="button"
                 variant="destructive"
                 disabled={mutations.archive.isPending}
-                onClick={() => { setActionError(null); setConfirmArchive(true); }}
+                onClick={() => { setActionError(null); setVisibilityAction("archive"); }}
               >Archive</Button>
             </div>
           ) : (
@@ -292,7 +298,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
               type="button"
               variant="outline"
               disabled={mutations.restore.isPending}
-              onClick={() => mutations.restore.mutate(undefined, { onError: setActionError })}
+              onClick={() => { setActionError(null); setVisibilityAction("restore"); }}
               leadingIcon={<RotateCcw size={16} />}
             >Restore customer</Button>
           ))}
@@ -447,7 +453,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
         </div>
       </Card>
 
-      {!confirmArchive && Boolean(actionError) && <Alert variant="danger" title="Customer update failed">{getOperatorApiError(actionError, "Customer").message}</Alert>}
+      {!visibilityAction && Boolean(actionError) && <Alert variant="danger" title="Customer update failed">{getOperatorApiError(actionError, "Customer").message}</Alert>}
 
       <Card className="p-ui-4 sm:p-ui-6">
         <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm text-action-primary">Service locations</p><h3 className="mt-1 text-xl font-semibold">Where we do the work</h3></div>{canManage && !archived && <Button type="button" disabled={!!editingProperty} onClick={() => setEditingProperty("new")} leadingIcon={<Plus size={16} />}>Add service location</Button>}</div>
@@ -542,28 +548,13 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
           </div>)}
         </dl>
       </ConfirmationDialog>}
-      {canManage && confirmArchive && (
-        <ConfirmationDialog
-          title="Archive this customer?"
-          description="They will be removed from normal search and cannot be edited."
-          confirmLabel="Archive customer"
-          destructive
-          pending={mutations.archive.isPending}
-          onCancel={() => { setActionError(null); setConfirmArchive(false); }}
-          onConfirm={() => {
-            setActionError(null);
-            mutations.archive.mutate(undefined, {
-              onSuccess: () => { setConfirmArchive(false); onBack(); },
-              onError: setActionError,
-            });
-          }}
-        >
-          <p className="break-words font-semibold">{displayName(customer)}</p>
-          {Boolean(actionError) && <Alert variant="danger" title="Archive failed">
-            {getOperatorApiError(actionError, "Customer").message}
-          </Alert>}
-        </ConfirmationDialog>
-      )}
+      {canManage && visibilityAction && <CustomerLifecycleDialog customer={customer}
+        restoring={visibilityAction === "restore"} mutation={mutations[visibilityAction]}
+        close={() => setVisibilityAction(undefined)}
+        confirmed={() => {
+          setVisibilityAction(undefined);
+          if (visibilityAction === "archive") onBack();
+        }} />}
     </div>
   );
 }

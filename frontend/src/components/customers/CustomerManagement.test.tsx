@@ -929,7 +929,7 @@ describe("CustomerManagement", () => {
     const id = "5e758d1c-0ab7-466a-b611-9f81c97a8c13";
     const restore = vi.fn();
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ data: {
-      items: [{ id, display_name: "Prior", customer_number: "CUS-000001", archived_at: "2026-01-01" }],
+      items: [{ id, display_name: "Prior", customer_number: "CUS-000001", updated_at: "2026-01-02T12:00:00.123456Z", archived_at: "2026-01-01" }],
       total_count: 1, total_pages: 1, page: 1, page_size: 20,
     } } as never);
     vi.mocked(customerHooks.useCustomerMutations).mockReturnValue({ create: mutation, duplicateCheck: mutation,
@@ -942,7 +942,7 @@ describe("CustomerManagement", () => {
     await userEvent.click(screen.getByRole("button", { name: "Restore customer" }));
     expect(restore).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Confirm restore" }));
-    expect(restore).toHaveBeenCalledOnce();
+    expect(restore).toHaveBeenCalledWith("2026-01-02T12:00:00.123456Z", expect.anything());
   });
 
   it("checks the initial site and replays the same unconfirmed customer and location", async () => {
@@ -991,7 +991,7 @@ describe("CustomerManagement", () => {
     const user = userEvent.setup();
     const restore = vi.fn();
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({
-      data: { items: [{ id: "prior", customer_number: "CUS-1", display_name: "Archived Name", archived_at: "2026-01-01",
+      data: { items: [{ id: "prior", customer_number: "CUS-1", display_name: "Archived Name", updated_at: "2026-01-02T12:00:00Z", archived_at: "2026-01-01",
         matching_channels: ["secondary_phone"], matching_contacts: [{ id: "old", first_name: "Alex", matching_channels: ["office_phone"] }],
       }], page: 1, total_count: 1, total_pages: 1, page_size: 20 },
     } as never);

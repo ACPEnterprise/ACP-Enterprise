@@ -439,6 +439,39 @@ describe("CustomerDetailView", () => {
     expect(customerHooks.useCustomerTimeline).toHaveBeenLastCalledWith(customer.id, 1, 25, "contact");
   });
 
+  it("requires a fresh archive confirmation after the reviewed customer changes", async () => {
+    const user = userEvent.setup();
+    const archive = vi.fn();
+    const hooks = vi.mocked(customerHooks.useCustomerMutations);
+    hooks.mockReturnValue({ ...hooks(customer.id), archive: mutation(archive) } as never);
+    const view = () => <CustomerDetailView customerId={customer.id} onBack={vi.fn()} />;
+    const { rerender } = render(view());
+    await user.click(screen.getByRole("button", { name: "Archive" }));
+    const updated_at = "2026-01-02T00:00:00.000001Z";
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, updated_at, display_name: "Updated customer" },
+    } as never);
+    rerender(view());
+    expect(screen.queryByRole("button", { name: "Archive customer" })).toBeNull();
+    expect(archive).not.toHaveBeenCalled();
+    await user.click(screen.getByText("Review record"));
+    await user.click(screen.getByRole("button", { name: "Archive" }));
+    expect(within(screen.getByRole("dialog")).getByText(/Updated customer/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Archive customer" }));
+    expect(archive).toHaveBeenCalledWith(updated_at, expect.anything());
+  });
+
+  it("offers an exact directory check after a formerly active record disappears", () => {
+    const id = "5e758d1c-0ab7-466a-b611-9f81c97a8c13";
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      isError: true, error: { isAxiosError: true, response: { status: 404 } },
+    } as never);
+    render(<MemoryRouter><CustomerDetailView customerId={id} onBack={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: /current and archived customers/ }))
+      .toHaveAttribute("href", "/customers?reviewCustomer=" + id);
+    expect(screen.queryByText("Restore customer")).toBeNull();
+  });
+
   it("uses the shared accessible confirmation before archiving", async () => {
     const archive = vi.fn((_input, options) => options.onError(new Error("private canary")));
     vi.mocked(customerHooks.useCustomerMutations).mockReturnValue({
@@ -466,7 +499,7 @@ describe("CustomerDetailView", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Archive customer" }),
     );
-    expect(archive).toHaveBeenCalledOnce();
+    expect(archive).toHaveBeenCalledWith(customer.updated_at, expect.anything());
     expect(within(screen.getByRole("dialog")).getByText("Archive failed")).toBeVisible();
     expect(screen.queryByText(/private canary/)).toBeNull();
   });
@@ -754,7 +787,9 @@ describe("CustomerDetailView", () => {
 
     render(<CustomerDetailView customerId={customer.id} onBack={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "Restore customer" }));
-    expect(restore).toHaveBeenCalledOnce();
+    expect(restore).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Confirm restore" }));
+    expect(restore).toHaveBeenCalledWith(customer.updated_at, expect.anything());
     expect(screen.queryByRole("button", { name: "Archive" })).not.toBeInTheDocument();
   });
 

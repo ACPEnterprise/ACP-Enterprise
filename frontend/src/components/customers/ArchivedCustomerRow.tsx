@@ -1,3 +1,4 @@
+import { CustomerLifecycleDialog } from "./CustomerLifecycleDialog";
 import { contactMatchText } from "./contactMatchText";
 import { useState } from "react";
 import { useNavigate } from "react-router";
@@ -6,7 +7,7 @@ import { useHasPermission } from "../../auth";
 import { useCustomerMutations, useCustomerTimeline } from "../../hooks/useCustomers";
 import { customerDetailPath } from "../../routing/paths";
 import type { CustomerSummary } from "../../types/customers";
-import { Alert, Button, ConfirmationDialog } from "../../ui";
+import { Alert, Button } from "../../ui";
 
 export function ArchivedActivity({ id }: { id: string }) {
   const [page, setPage] = useState(1);
@@ -57,18 +58,9 @@ export function ArchivedCustomerRow({ customer, rosterKey }: { customer: Custome
         </p>;
       })}
       {open && <ArchivedActivity id={customer.id} />}
-      {canManage && confirm && <ConfirmationDialog
-        title="Restore this customer?"
-        description="The customer will return to the current directory with their existing history."
-        confirmLabel="Confirm restore"
-        pending={restore.isPending}
-        onCancel={() => setConfirm(false)}
-        onConfirm={() => restore.mutate(undefined, {
-          onSuccess: () => navigate(customerDetailPath(customer.id), { state: { rosterKey } }),
-          onError: () => setConfirm(false),
-        })}
-      ><p>{name} · {customer.customer_number}</p></ConfirmationDialog>}
-      {canManage && restore.isError && <Alert variant="danger">Restore could not be confirmed. Refresh the directory before retrying.</Alert>}
+      {canManage && confirm && <CustomerLifecycleDialog customer={customer} mutation={restore} restoring
+        close={() => setConfirm(false)}
+        confirmed={() => navigate(customerDetailPath(customer.id), { state: { rosterKey } })} />}
     </article>
   );
 }

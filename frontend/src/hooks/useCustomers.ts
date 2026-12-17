@@ -158,6 +158,7 @@ function useChildCreate<Input, Result>(
 }
 
 export function useCustomerMutations(customerId?: string) {
+  const companyId = useAuth().activeCompany?.id;
   const scope = useCustomerScope();
   const addContact = useChildCreate(customerId, scope, addCustomerContact);
   const addProperty = useChildCreate(customerId, scope, addCustomerProperty);
@@ -184,12 +185,12 @@ export function useCustomerMutations(customerId?: string) {
       onSuccess: () => refresh(customerId),
     }),
     archive: useMutation({
-      mutationFn: () => archiveCustomer(customerId as string),
-      onSuccess: () => refresh(customerId),
+      mutationFn: (version: string) => archiveCustomer(customerId ?? "", companyId ?? "", version),
+      onSettled: () => { void refresh(customerId); },
     }),
     restore: useMutation({
-      mutationFn: () => restoreCustomer(customerId as string),
-      onSuccess: () => refresh(customerId),
+      mutationFn: (version: string) => restoreCustomer(customerId ?? "", companyId ?? "", version),
+      onSettled: () => { void refresh(customerId); },
     }),
     duplicateCheck: useMutation({ mutationFn: checkCustomerDuplicates }),
     addProperty: useMutation({

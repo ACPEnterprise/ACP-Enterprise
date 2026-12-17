@@ -13,6 +13,7 @@ import {
 
 vi.mock("../api/customers", async (original) => ({
   ...await original<typeof import("../api/customers")>(),
+  restoreCustomer: vi.fn(),
   addCustomerContact: vi.fn(),
   addCustomerProperty: vi.fn(),
   addCustomerNote: vi.fn().mockResolvedValue({ id: "note-1" }),
@@ -32,6 +33,23 @@ vi.mock("../auth", () => ({
 }));
 
 describe("useCustomerMutations activity consistency", () => {
+  it("confirms the restored customer before a directory refresh can remove its archived row", async () => {
+    const client = new QueryClient();
+    let finish!: () => void;
+    const refresh = new Promise<void>(resolve => { finish = resolve; });
+    const invalidate = vi.spyOn(client, "invalidateQueries").mockReturnValueOnce(refresh);
+    const version = "2026-01-03T12:00:00Z";
+    const confirmed = vi.fn();
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const { result } = renderHook(() => useCustomerMutations("customer"), { wrapper });
+    act(() => result.current.restore.mutate(version, { onSuccess: confirmed }));
+    await waitFor(() => expect(confirmed).toHaveBeenCalledOnce());
+    expect(customerApi.restoreCustomer).toHaveBeenCalledWith("customer", "company-1", version);
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["customers"] });
+    finish();
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["customer", "customer"] }));
+  });
+
   it("admits the deterministic HCP majority and refreshes native rosters", async () => {
     const admit = vi.mocked(customerApi.admitCustomerCleanMajority);
     admit.mockResolvedValue({

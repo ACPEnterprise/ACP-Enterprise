@@ -5,7 +5,7 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.customers.errors import CustomerNotFoundError
+from app.customers.errors import CustomerNotFoundError, check_edit_version
 from app.customers.models import Customer
 from app.customers.repository import CustomerRepository
 from app.customers.schemas import CustomerLifecycleResponse
@@ -37,10 +37,13 @@ class CustomerLifecycleService:
         *,
         context: AuthorizationContext,
         customer_id: UUID,
+        expected_updated_at: datetime | None = None,
     ) -> CustomerLifecycleResponse:
         async with session.begin():
             customer = await self._locked_customer(session, context, customer_id)
             if customer.archived_at is None:
+                if expected_updated_at is not None:
+                    check_edit_version(customer.updated_at, expected_updated_at)
                 for guard in self._archive_guards:
                     await guard.validate_archive(
                         session,
@@ -65,10 +68,13 @@ class CustomerLifecycleService:
         *,
         context: AuthorizationContext,
         customer_id: UUID,
+        expected_updated_at: datetime | None = None,
     ) -> CustomerLifecycleResponse:
         async with session.begin():
             customer = await self._locked_customer(session, context, customer_id)
             if customer.archived_at is not None:
+                if expected_updated_at is not None:
+                    check_edit_version(customer.updated_at, expected_updated_at)
                 now = datetime.now(timezone.utc)
                 CustomerRepository.set_archive_state(
                     customer, archived_at=None, updated_at=now

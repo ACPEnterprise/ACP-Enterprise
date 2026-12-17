@@ -461,12 +461,27 @@ export async function updateCustomer(
   return normalizeCustomerDetail(response.data, customerId);
 }
 
-export async function archiveCustomer(customerId: string): Promise<void> {
-  await apiClient.post(`/api/v1/customers/${customerId}/archive`);
+async function changeCustomerArchive(customerId: string, companyId: string, version: string, archived: boolean) {
+  if (!customerId || !companyId || !version || !Number.isFinite(Date.parse(version))) {
+    throw new Error("Customer version unavailable");
+  }
+  const action = archived ? "archive" : "restore";
+  const { data } = await apiClient.post<CustomerResponseRecord>(
+    `/api/v1/customers/${encodeURIComponent(customerId)}/${action}` + editVersion({ expected_updated_at: version }),
+  );
+  const timestamp = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
+  if (data?.customer_id !== customerId || data.company_id !== companyId || data.archived !== archived
+    || !timestamp(data.updated_at) || (archived ? !timestamp(data.archived_at) : data.archived_at !== null)) {
+    throw new Error("Customer visibility confirmation mismatch");
+  }
 }
 
-export async function restoreCustomer(customerId: string): Promise<void> {
-  await apiClient.post(`/api/v1/customers/${customerId}/restore`);
+export function archiveCustomer(customerId: string, companyId: string, version: string) {
+  return changeCustomerArchive(customerId, companyId, version, true);
+}
+
+export function restoreCustomer(customerId: string, companyId: string, version: string) {
+  return changeCustomerArchive(customerId, companyId, version, false);
 }
 
 export async function getCustomerTimeline(

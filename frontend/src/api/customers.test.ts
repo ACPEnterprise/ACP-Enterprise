@@ -3,6 +3,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { normalizeCustomerSource } from "../types/customers";
 import { apiClient } from "./client";
 import {
+  archiveCustomer,
+  restoreCustomer,
   addCustomerContact,
   addCustomerNote,
   updateCustomerContact,
@@ -539,5 +541,33 @@ describe("customer ownership", () => {
     const detail = await getCustomer("customer-1");
     expect(detail.primary_phone).toBe("");
     expect(detail.contacts).toHaveLength(2);
+  });
+});
+
+describe("customer visibility confirmations", () => {
+  const version = "2026-01-01T08:00:00.123456+00:00";
+  const receipt = { customer_id: "customer", company_id: "company", archived: true, archived_at: version, updated_at: version };
+
+  it("sends the reviewed version and checks both archive and restore", async () => {
+    const post = vi.spyOn(apiClient, "post").mockResolvedValueOnce({ data: receipt } as never)
+      .mockResolvedValueOnce({ data: { ...receipt, archived: false, archived_at: null } } as never);
+    await archiveCustomer("customer", "company", version);
+    await restoreCustomer("customer", "company", version);
+    expect(post.mock.calls.map(call => call[0])).toEqual(["archive", "restore"].map(action =>
+      "/api/v1/customers/customer/" + action + "?expected_updated_at=" + encodeURIComponent(version)));
+  });
+
+  it.each([{ customer_id: "other" }, { company_id: "other" }, { archived: false }, { archived_at: null }, { updated_at: "" }])(
+    "rejects a mismatched archive confirmation %o", async mismatch => {
+      vi.spyOn(apiClient, "post").mockResolvedValueOnce({ data: { ...receipt, ...mismatch } } as never);
+      await expect(archiveCustomer("customer", "company", version)).rejects.toThrow(/confirmation mismatch/);
+    },
+  );
+
+  it("never attempts an unscoped or unversioned restoration", async () => {
+    const post = vi.spyOn(apiClient, "post");
+    await expect(restoreCustomer("customer", "", version)).rejects.toThrow(/unavailable/);
+    await expect(restoreCustomer("customer", "company", "")).rejects.toThrow(/unavailable/);
+    expect(post).not.toHaveBeenCalled();
   });
 });
