@@ -18,7 +18,7 @@ from app.accounting.errors import (
     AccountingNotFound,
     AccountingValidation,
 )
-from app.accounting.models import AccountingSourcePostingReceipt
+from app.accounting.models import AccountingSourcePostingReceipt, Journal
 from app.accounting.posting.contracts import PostingFact, PostingOutcome, PostingReceipt
 from app.accounts_payable.models import (
     APPostingReceipt,
@@ -336,7 +336,7 @@ def approved_bill_fact(
         or entry.actor_user_id != bill.approved_by_user_id
     ):
         raise AccountingConflict("Bill approval actors do not match source evidence")
-    if bill.status not in {"approved", "posted", "partially_paid", "paid"}:
+    if bill.status not in {"approved", "posted", "partially_paid", "paid", "credited"}:
         raise AccountingValidation("Only an approved bill can produce a posting fact")
     if revision.revision != bill.current_revision or revision.frozen_at is None:
         raise AccountingConflict("Bill posting requires its frozen current revision")
@@ -1221,6 +1221,26 @@ async def derive_invoice_issued_fact(
     return invoice_issued_fact(invoice=invoice, event=event)
 
 
+async def _unique_ap_entry(
+    session: AsyncSession, company_id: UUID, entry_type: str, source_id: UUID
+) -> APSubledgerEntry | None:
+    # A matching digest on one row cannot excuse contradictory duplicate evidence.
+    entries = (
+        await session.scalars(
+            select(APSubledgerEntry)
+            .where(
+                APSubledgerEntry.company_id == company_id,
+                APSubledgerEntry.entry_type == entry_type,
+                APSubledgerEntry.source_id == source_id,
+            )
+            .limit(2)
+        )
+    ).all()
+    if len(entries) > 1:
+        raise AccountingConflict("Multiple AP subledger entries for one posting source")
+    return entries[0] if entries else None
+
+
 async def derive_approved_bill_fact(
     session: AsyncSession, *, company_id: UUID, bill_id: UUID, source_event_id: UUID
 ) -> PostingFact:
@@ -1259,14 +1279,7 @@ async def derive_approved_bill_fact(
             )
         ).all()
     )
-    entry = await session.scalar(
-        select(APSubledgerEntry).where(
-            APSubledgerEntry.company_id == company_id,
-            APSubledgerEntry.entry_type == "bill",
-            APSubledgerEntry.source_id == bill.id,
-            APSubledgerEntry.evidence_digest == revision.canonical_digest,
-        )
-    )
+    entry = await _unique_ap_entry(session, company_id, "bill", bill.id)
     if entry is None:
         raise AccountingNotFound("Authoritative bill subledger evidence was not found")
     return approved_bill_fact(
@@ -1287,13 +1300,7 @@ async def derive_vendor_credit_fact(
             BusinessEvent.company_id == company_id, BusinessEvent.id == source_event_id
         )
     )
-    entry = await session.scalar(
-        select(APSubledgerEntry).where(
-            APSubledgerEntry.company_id == company_id,
-            APSubledgerEntry.entry_type == "credit",
-            APSubledgerEntry.source_id == credit_id,
-        )
-    )
+    entry = await _unique_ap_entry(session, company_id, "credit", credit_id)
     if credit is None or event is None or entry is None:
         raise AccountingNotFound("Authoritative vendor credit evidence was not found")
     return vendor_credit_fact(credit=credit, entry=entry, event=event)
@@ -1317,13 +1324,7 @@ async def derive_disbursement_application_fact(
             BusinessEvent.company_id == company_id, BusinessEvent.id == source_event_id
         )
     )
-    entry = await session.scalar(
-        select(APSubledgerEntry).where(
-            APSubledgerEntry.company_id == company_id,
-            APSubledgerEntry.entry_type == "disbursement",
-            APSubledgerEntry.source_id == application_id,
-        )
-    )
+    entry = await _unique_ap_entry(session, company_id, "disbursement", application_id)
     if application is None or event is None or entry is None:
         raise AccountingNotFound("Authoritative disbursement application was not found")
     disbursement = await session.scalar(
@@ -1386,13 +1387,7 @@ async def derive_bill_reversal_fact(
         if revision is not None
         else ()
     )
-    entry = await session.scalar(
-        select(APSubledgerEntry).where(
-            APSubledgerEntry.company_id == company_id,
-            APSubledgerEntry.entry_type == "bill_reversal",
-            APSubledgerEntry.source_id == bill.id,
-        )
-    )
+    entry = await _unique_ap_entry(session, company_id, "bill_reversal", bill.id)
     receipt = await session.scalar(
         select(APPostingReceipt).where(
             APPostingReceipt.company_id == company_id,
@@ -1430,13 +1425,7 @@ async def derive_disbursement_reversal_fact(
             BusinessEvent.company_id == company_id, BusinessEvent.id == source_event_id
         )
     )
-    entry = await session.scalar(
-        select(APSubledgerEntry).where(
-            APSubledgerEntry.company_id == company_id,
-            APSubledgerEntry.entry_type == "disbursement_reversal",
-            APSubledgerEntry.source_id == disbursement_id,
-        )
-    )
+    entry = await _unique_ap_entry(session, company_id, "disbursement_reversal", disbursement_id)
     if disbursement is None or event is None or entry is None:
         raise AccountingNotFound("Authoritative disbursement reversal was not found")
     applications = tuple(
@@ -1809,6 +1798,29 @@ async def record_posted_source_receipt(
     ):
         raise AccountingConflict("Posted receipt does not match the source fact")
     async with session.begin():
+        # Serialize receipt retries on the journal, then verify its committed
+        # authority within the same transaction as the append-only receipt.
+        journal = await session.scalar(
+            select(Journal)
+            .where(Journal.company_id == fact.company_id, Journal.id == receipt.journal_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if (
+            journal is None
+            or journal.status != "posted"
+            or journal.journal_type != "automated"
+            or journal.source_system != "acp_enterprise"
+            or journal.source_type != fact.source_type
+            or journal.source_identity != fact.source_identity
+            or journal.source_digest != fact.canonical_digest()
+            or journal.currency != fact.currency
+            or journal.effective_date != fact.effective_date
+            or journal.posting_rule_version != receipt.policy_version
+            or journal.version != receipt.journal_version
+            or journal.posted_at != receipt.posted_at
+        ):
+            raise AccountingConflict("Receipt conflicts with the posted source journal")
         existing = await session.scalar(
             select(AccountingSourcePostingReceipt).where(
                 AccountingSourcePostingReceipt.company_id == fact.company_id,
@@ -1818,6 +1830,12 @@ async def record_posted_source_receipt(
         if existing is not None:
             if (
                 existing.fact_digest != fact.canonical_digest()
+                or existing.source_digest != fact.evidence_digest
+                or existing.branch_id != fact.branch_id
+                or existing.posting_rule_version != receipt.policy_version
+                or existing.status != receipt.status.value
+                or existing.posted_at != receipt.posted_at
+                or existing.effective_date != receipt.effective_date
                 or existing.journal_id != receipt.journal_id
                 or existing.journal_version != receipt.journal_version
             ):

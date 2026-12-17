@@ -22,6 +22,11 @@ const emptyLeg = (side: "debit" | "credit"): SourcePostingRuleLegInput => ({
 });
 
 export function AccountingSourcePostingRoute() {
+  const { activeCompany, user } = useAuth();
+  return <SourcePostingWorkspace key={`${activeCompany?.id}:${user?.id}`} />;
+}
+
+function SourcePostingWorkspace() {
   const { activeCompany } = useAuth();
   const today = accountingDate(activeCompany?.timezone);
   const canRead = useHasPermission("COMPANY_ACCOUNTING_READ");
@@ -56,6 +61,8 @@ export function AccountingSourcePostingRoute() {
     period_id: "",
   });
   const [authorityConfirmed, setAuthorityConfirmed] = useState(false);
+  const [reviewed, setReviewed] = useState(false);
+  const [posting, setPosting] = useState(false);
   const [prepared, setPrepared] = useState<AccountingJournal | null>(null);
   const [receipt, setReceipt] = useState<SourcePostingReceipt | null>(null);
   const [approvalReason, setApprovalReason] = useState("");
@@ -67,6 +74,9 @@ export function AccountingSourcePostingRoute() {
   const updateAuthority = (next: Partial<typeof authority>) => {
     setAuthority((current) => ({ ...current, ...next }));
     setAuthorityConfirmed(false);
+    setReviewed(false);
+    setApprovalReason("");
+    setError("");
     setPrepared(null);
     setReceipt(null);
     setNotice("");
@@ -90,18 +100,28 @@ export function AccountingSourcePostingRoute() {
     } catch (cause) { fail(cause); }
   };
 
-  const prepare = async () => {
+  const busy = posting || actions.prepare.isPending || actions.approve.isPending ||
+    actions.readJournal.isPending || actions.readReceipt.isPending || actions.finalize.isPending;
+  const identified = authorityConfirmed && authority.source_id && authority.source_event_id && authority.period_id;
+
+  const loadJournal = async (prepare: boolean) => {
     setError("");
+    setNotice("");
+    setPrepared(null);
+    setApprovalReason("");
+    setReceipt(null);
+    setReviewed(false);
+    setAuthorityConfirmed(false);
     try {
-      const value = await actions.prepare.mutateAsync(authority);
+      const value = await (prepare ? actions.prepare : actions.readJournal).mutateAsync(authority);
       setPrepared(value);
-      setAuthorityConfirmed(false);
-      setNotice("Source fact prepared. Finance approval is still required.");
+      setNotice(`Loaded ${value.status} journal for review.`);
     } catch (cause) { fail(cause); }
   };
 
   const approve = async () => {
-    if (!prepared) return;
+    if (prepared?.status !== "prepared" || !reviewed) return;
+    setReviewed(false);
     setError("");
     try {
       const value = await actions.approve.mutateAsync({
@@ -118,22 +138,42 @@ export function AccountingSourcePostingRoute() {
     } catch (cause) { fail(cause); }
   };
 
-  const post = async () => {
-    if (!prepared) return;
+  const finalize = async (journal: AccountingJournal) => {
+    if (journal.status !== "posted") return;
+    setReviewed(false);
+    setNotice("");
     setError("");
     try {
-      const posted = await postAccountingJournal(prepared);
       const value = await actions.finalize.mutateAsync({
         source_type: authority.source_type,
         source_id: authority.source_id,
         source_event_id: authority.source_event_id,
-        journal_id: posted.id,
+        journal_id: journal.id,
       });
-      setPrepared(posted);
       setReceipt(value);
-      setAuthorityConfirmed(false);
       setNotice("Journal posted and immutable source receipt recorded.");
-    } catch (cause) { fail(cause); }
+    } catch {
+      setError("Journal posted. Receipt delivery is unconfirmed. Retry the receipt only.");
+    }
+  };
+
+  const post = async () => {
+    if (prepared?.status !== "approved" || !reviewed || busy) return;
+    setPosting(true);
+    setReviewed(false);
+    setNotice("");
+    setError("");
+    setAuthorityConfirmed(false);
+    try {
+      const posted = await postAccountingJournal(prepared);
+      setPrepared(posted);
+      await finalize(posted);
+    } catch {
+      setPrepared(null);
+      setError("Posting outcome unknown. Load the existing journal to verify its status before continuing.");
+    } finally {
+      setPosting(false);
+    }
   };
 
   return <div className="space-y-6">
@@ -166,6 +206,7 @@ export function AccountingSourcePostingRoute() {
 
     <Card><CardHeader><CardTitle>Explicit authoritative source posting</CardTitle></CardHeader><CardContent className="space-y-4">
       <Alert variant="warning">No automatic posting occurs. Changing any source authority field clears confirmation and prepared state.</Alert>
+      <fieldset disabled={busy} className="space-y-4">
       <div className="grid gap-3 md:grid-cols-2">
         <label className="text-sm">Source type<Select value={authority.source_type} onChange={(e) => updateAuthority({ source_type: e.target.value as SourcePostingType })}>{SOURCE_POSTING_PAIRS.map(([source, event]) => <option key={source} value={source}>{source} — {event}</option>)}</Select></label>
         <label className="text-sm">Accounting period<Select value={authority.period_id} onChange={(e) => updateAuthority({ period_id: e.target.value })}><option value="">Select period</option>{periods.data?.map((period) => <option key={period.id} value={period.id}>{period.name} ({period.status})</option>)}</Select></label>
@@ -174,10 +215,39 @@ export function AccountingSourcePostingRoute() {
       </div>
       <label className="flex gap-2 text-sm"><input type="checkbox" checked={authorityConfirmed} onChange={(e) => setAuthorityConfirmed(e.target.checked)} />I verified this exact source ID, event ID, type, and accounting period.</label>
       <Button type="button" variant="secondary" disabled={!authorityConfirmed || !authority.source_id || !authority.source_event_id || actions.readReceipt.isPending} onClick={async () => { try { const value = await actions.readReceipt.mutateAsync({ source_type: authority.source_type, source_id: authority.source_id, source_event_id: authority.source_event_id }); setReceipt(value); setNotice("Immutable posting receipt loaded."); } catch (cause) { fail(cause); } }}>Read existing receipt</Button>
-      {canPrepare && !prepared && <Button disabled={!authorityConfirmed || !authority.source_id || !authority.source_event_id || !authority.period_id || actions.prepare.isPending} onClick={prepare}>Prepare selected source fact</Button>}
-      {prepared && <div className="rounded border p-3 text-sm"><p><strong>Journal {prepared.id}</strong> <Badge>{prepared.status}</Badge> version {prepared.version}</p><p>{prepared.total_debits} debit / {prepared.total_credits} credit · rule {prepared.posting_rule_version}</p><code className="break-all">{prepared.source_digest}</code></div>}
-      {prepared?.status === "prepared" && canApprove && <div className="space-y-2"><label className="text-sm">Finance approval reason<Input value={approvalReason} onChange={(e) => { setApprovalReason(e.target.value); setAuthorityConfirmed(false); }} /></label><label className="flex gap-2 text-sm"><input type="checkbox" checked={authorityConfirmed} onChange={(e) => setAuthorityConfirmed(e.target.checked)} />I independently reviewed the prepared journal and source authority.</label><Button disabled={!authorityConfirmed || !approvalReason || actions.approve.isPending} onClick={approve}>Approve source journal</Button></div>}
-      {prepared?.status === "approved" && canPost && <div className="space-y-2"><label className="flex gap-2 text-sm"><input type="checkbox" checked={authorityConfirmed} onChange={(e) => setAuthorityConfirmed(e.target.checked)} />I explicitly authorize posting this exact approved journal and recording its receipt.</label><Button disabled={!authorityConfirmed || actions.finalize.isPending} onClick={post}>Post journal and record receipt</Button></div>}
+      <Button type="button" variant="secondary" disabled={!identified} onClick={() => loadJournal(false)}>Load existing journal</Button>
+      {canPrepare && (!prepared || prepared.status === "draft") &&
+        <Button disabled={!identified} onClick={() => loadJournal(true)}>Prepare selected source fact</Button>}
+      {prepared && <div className="rounded border p-3 text-sm">
+        <p><strong>Journal {prepared.id}</strong> <Badge>{prepared.status}</Badge> version {prepared.version}</p>
+        <p>{prepared.effective_date} · {prepared.currency} · {prepared.total_debits} debit / {prepared.total_credits} credit · rule {prepared.posting_rule_version}</p>
+        <table className="w-full text-left">
+          <thead><tr><th>Account</th><th>Branch</th><th>Description</th><th>Debit</th><th>Credit</th></tr></thead>
+          <tbody>{prepared.lines.map((line) => {
+            const account = accounts.data?.find((item) => item.id === line.account_id);
+            return <tr key={line.id}>
+              <td>{account ? `${account.code} · ${account.name}` : line.account_id}</td>
+              <td>{line.branch_id ?? "Company"}</td><td>{line.description}</td>
+              <td>{line.debit}</td><td>{line.credit}</td>
+            </tr>;
+          })}</tbody>
+        </table>
+        <code className="break-all">{prepared.source_digest}</code>
+      </div>}
+      {prepared?.status === "prepared" && canApprove && <div className="space-y-2">
+        <label>Finance approval reason<Input value={approvalReason} onChange={(e) => { setApprovalReason(e.target.value); setReviewed(false); }} /></label>
+        <label><input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />I independently reviewed the prepared journal and source authority.</label>
+        <Button disabled={!reviewed || !approvalReason.trim()} onClick={approve}>Approve source journal</Button>
+      </div>}
+      {prepared?.status === "approved" && canPost && <div className="space-y-2">
+        <label><input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />I explicitly authorize posting this exact approved journal and recording its receipt.</label>
+        <Button disabled={!reviewed} onClick={post}>Post journal and record receipt</Button>
+      </div>}
+      {prepared?.status === "posted" && canPost && <div className="space-y-2">
+        <label><input type="checkbox" checked={reviewed} onChange={(e) => setReviewed(e.target.checked)} />I verified the posted journal and authorize receipt delivery only.</label>
+        <Button disabled={!reviewed} onClick={() => finalize(prepared)}>Record or redeliver receipt only</Button>
+      </div>}
+      </fieldset>
       {receipt && <Alert variant="success" title="Immutable posting receipt"><p>Status: {receipt.status} · posted {receipt.posted_at}</p><p>Source: {receipt.source_identity}</p><p>Journal: {receipt.journal_id} version {receipt.journal_version} · policy {receipt.policy_version}</p><code className="break-all">Receipt {receipt.id}</code></Alert>}
     </CardContent></Card>
   </div>;

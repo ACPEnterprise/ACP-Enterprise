@@ -456,6 +456,36 @@ class AccountingService:
             raise AccountingValidation("Journal type is invalid") from error
         debits, credits = self.validate_lines(data.lines)
 
+        async def replay(existing: Journal) -> Journal:
+            lines = await self.repository.lines(session, context.company.id, existing.id)
+            if not self.journal_lines_visible(context, lines):
+                raise AccountingNotFound("Accounting journal was not found")
+            if (
+                existing.source_digest != data.source_digest
+                or existing.period_id != data.period_id
+                or existing.journal_type != data.journal_type
+                or existing.effective_date != data.effective_date
+                or existing.currency != data.currency
+                or existing.description != data.description.strip()
+                or existing.source_system != data.source_system.strip()
+                or existing.source_type != data.source_type.strip()
+                or existing.source_identity != data.source_identity.strip()
+                or existing.posting_rule_version != data.posting_rule_version.strip()
+                or existing.total_debits != debits
+                or existing.total_credits != credits
+                or len(lines) != len(data.lines)
+                or any(
+                    actual.account_id != requested.account_id
+                    or actual.branch_id != requested.branch_id
+                    or actual.debit != requested.debit
+                    or actual.credit != requested.credit
+                    or actual.description != requested.description.strip()
+                    for actual, requested in zip(lines, data.lines, strict=True)
+                )
+            ):
+                raise AccountingConflict("Journal replay conflicts with prior evidence")
+            return existing
+
         async def create() -> Journal:
             await self._lock_identities(
                 session,
@@ -472,11 +502,7 @@ class AccountingService:
                 session, context.company.id, data.client_idempotency_key.strip()
             )
             if existing is not None:
-                if existing.source_digest != data.source_digest:
-                    raise AccountingConflict(
-                        "Idempotency key was reused with different evidence"
-                    )
-                return existing
+                return await replay(existing)
             source = await self.repository.posting_source(
                 session,
                 company_id=context.company.id,
@@ -495,7 +521,7 @@ class AccountingService:
                 )
                 if existing_source_journal is None:
                     raise AccountingConflict("Posting source has no journal")
-                return existing_source_journal
+                return await replay(existing_source_journal)
             chart = await self.repository.active_chart(session, context.company.id)
             if chart is None:
                 raise AccountingValidation("An active Company chart is required")
@@ -525,11 +551,8 @@ class AccountingService:
                     raise AccountingValidation(
                         "Every journal account must be active in the Company"
                     )
-            for line in data.lines:
-                if line.branch_id is not None and not context.can_access_branch(
-                    line.branch_id
-                ):
-                    raise AccountingNotFound("Accounting Branch was not found")
+            if not self.journal_lines_visible(context, data.lines):
+                raise AccountingNotFound("Accounting Branch was not found")
             protected = account_ids & await self.repository.control_account_ids(
                 session, context.company.id, data.effective_date
             )
@@ -635,7 +658,7 @@ class AccountingService:
     ) -> Journal:
         async with session.begin():
             journal = await self._locked_journal(
-                session, context.company.id, journal_id, expected_version
+                session, context, journal_id, expected_version
             )
             if journal.status != "prepared":
                 raise AccountingConflict("Only a prepared journal can be approved")
@@ -678,7 +701,7 @@ class AccountingService:
     ) -> Journal:
         async with session.begin():
             journal = await self._locked_journal(
-                session, context.company.id, journal_id, expected_version
+                session, context, journal_id, expected_version
             )
             if journal.status != "approved" or journal.approved_by_user_id is None:
                 raise AccountingConflict("Only an approved journal can post")
@@ -811,6 +834,11 @@ class AccountingService:
             )
             if original is None or original.status != "posted":
                 raise AccountingNotFound("Posted journal was not found")
+            lines = await self.repository.lines(
+                session, context.company.id, original.id
+            )
+            if not self.journal_lines_visible(context, lines):
+                raise AccountingNotFound("Posted journal was not found")
             replay = await self.repository.journal_by_client_key(
                 session, context.company.id, data.client_idempotency_key.strip()
             )
@@ -846,9 +874,6 @@ class AccountingService:
                 or not (period.start_date <= data.effective_date <= period.end_date)
             ):
                 raise AccountingConflict("Reversal requires an open period")
-            lines = await self.repository.lines(
-                session, context.company.id, original.id
-            )
             reversal = Journal(
                 company_id=context.company.id,
                 period_id=period.id,
@@ -1176,7 +1201,7 @@ class AccountingService:
     ) -> Journal:
         async with session.begin():
             journal = await self._locked_journal(
-                session, context.company.id, journal_id, expected_version
+                session, context, journal_id, expected_version
             )
             if journal.status != source:
                 raise AccountingConflict(f"Only a {source} journal can become {target}")
@@ -1188,14 +1213,16 @@ class AccountingService:
     async def _locked_journal(
         self,
         session: AsyncSession,
-        company_id: UUID,
+        context: AuthorizationContext,
         journal_id: UUID,
         expected_version: int,
     ) -> Journal:
         journal = await self.repository.journal(
-            session, company_id, journal_id, lock=True
+            session, context.company.id, journal_id, lock=True
         )
-        if journal is None:
+        if journal is None or not self.journal_lines_visible(
+            context, await self.repository.lines(session, context.company.id, journal_id)
+        ):
             raise AccountingNotFound("Accounting journal was not found")
         if journal.version != expected_version:
             raise AccountingConflict("Accounting journal version is stale")

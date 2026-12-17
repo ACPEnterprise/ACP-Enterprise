@@ -93,6 +93,7 @@ def test_accounting_api_is_company_authenticated_and_bounded() -> None:
         "/api/v1/accounting/source-posting-rules/{rule_id}/approve",
         "/api/v1/accounting/source-postings/prepare",
         "/api/v1/accounting/source-postings/receipt",
+        "/api/v1/accounting/source-postings/journal",
         "/api/v1/accounting/source-postings/finalize",
         "/api/v1/accounting/source-postings/approve",
         "/api/v1/accounting/journals/{journal_id}/prepare",

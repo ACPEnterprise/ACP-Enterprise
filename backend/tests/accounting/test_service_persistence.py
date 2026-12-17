@@ -125,6 +125,8 @@ async def accounting_fixture():
         return SimpleNamespace(
             company=company,
             user=user,
+            active_branch=None,
+            authorized_branch_ids=frozenset({branch.id}),
             can_access_branch=lambda branch_id: branch_id == branch.id,
         )
 

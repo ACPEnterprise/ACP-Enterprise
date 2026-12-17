@@ -98,14 +98,15 @@ def test_disbursement_fact_requires_applied_relationship_and_evidence() -> None:
     }
 
 
-def test_approved_bill_fact_reconciles_frozen_lines_to_payable_control() -> None:
+@pytest.mark.parametrize("status", ["approved", "credited", "partially_paid", "paid"])
+def test_approved_bill_fact_reconciles_frozen_lines_to_payable_control(status) -> None:
     company_id, branch_id, bill_id, revision_id, mapping_id = (
         uuid4(), uuid4(), uuid4(), uuid4(), uuid4()
     )
     approver_id = uuid4()
     bill = SimpleNamespace(
         id=bill_id, company_id=company_id, branch_id=branch_id,
-        status="approved", current_revision=2, currency="USD",
+        status=status, current_revision=2, currency="USD",
         bill_date=date(2026, 12, 14), total_amount=Decimal("125.00"),
         approved_by_user_id=approver_id,
     )

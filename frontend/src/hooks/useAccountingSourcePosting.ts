@@ -4,6 +4,7 @@ import {
   approveSourcePostingRule,
   createSourcePostingRule,
   finalizeSourcePosting,
+  getSourcePostingJournal,
   getSourcePostingReceipt,
   listSourcePostingRules,
   prepareSourcePosting,
@@ -24,6 +25,7 @@ export function useSourcePostingMutations() {
     prepare: useMutation({ mutationFn: prepareSourcePosting, onSuccess: refresh }),
     approve: useMutation({ mutationFn: approveSourcePosting, onSuccess: refresh }),
     finalize: useMutation({ mutationFn: finalizeSourcePosting, onSuccess: refresh }),
+    readJournal: useMutation({ mutationFn: getSourcePostingJournal }),
     readReceipt: useMutation({ mutationFn: getSourcePostingReceipt }),
   };
 }

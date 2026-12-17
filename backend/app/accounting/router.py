@@ -841,6 +841,10 @@ async def approve_reopen(
 async def create_journal(
     data: JournalCreate, context: PrepareContext, session: DatabaseSession
 ) -> JournalResponse:
+    if data.journal_type in {"automated", "reversal"}:
+        raise translate(
+            AccountingValidation("Use the governed source posting or journal reversal workflow")
+        )
     allow_override = context.has_permission(AccountingPermission.RECONCILE) or (
         data.journal_type == "opening"
         and context.has_permission(AccountingPermission.OPENING_STATE_APPROVE)
@@ -855,6 +859,31 @@ async def create_journal(
         )
     except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:
         raise translate(error) from error
+
+
+@router.get("/source-postings/journal", response_model=JournalResponse)
+async def source_posting_journal(
+    data: Annotated[SourcePostingPrepareRequest, Query()],
+    context: ReadContext,
+    session: DatabaseSession,
+) -> JournalResponse:
+    """Resume an exact source journal without creating or transitioning it."""
+    identity = f"{data.source_type}:{data.source_id}:{data.source_event_id}"
+    journal = await session.scalar(
+        select(Journal).where(
+            Journal.company_id == context.company.id,
+            Journal.period_id == data.period_id,
+            Journal.journal_type == "automated",
+            Journal.source_system == "acp_enterprise",
+            Journal.source_type == data.source_type,
+            Journal.source_identity == identity,
+        )
+    )
+    if journal is not None:
+        lines = await accounting_repository.lines(session, context.company.id, journal.id)
+        if accounting_service.journal_lines_visible(context, lines):
+            return response(journal, lines)
+    raise translate(AccountingNotFound("Source posting journal was not found"))
 
 
 @router.get("/source-postings/receipt")

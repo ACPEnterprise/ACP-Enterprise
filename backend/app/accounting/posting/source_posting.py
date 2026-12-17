@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.accounting.errors import (
     AccountingConflict,
+    AccountingNotFound,
     AccountingPermissionDenied,
     AccountingValidation,
 )
@@ -613,6 +614,16 @@ class SourcePostingAuthority:
             )
         )
         if existing is not None:
+            if (
+                existing.period_id != period_id
+                or existing.journal_type != "automated"
+                or existing.source_system != "acp_enterprise"
+                or existing.source_type != fact.source_type
+            ):
+                raise AccountingConflict("Existing journal conflicts with the requested source or period")
+            lines = await accounting_repository.lines(session, fact.company_id, existing.id)
+            if not accounting_service.journal_lines_visible(context, lines):
+                raise AccountingNotFound("Source posting journal was not found")
             if existing.source_digest != fact.canonical_digest():
                 raise AccountingConflict(
                     "Existing source journal conflicts with the source fact"

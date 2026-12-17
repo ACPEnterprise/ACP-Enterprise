@@ -5,6 +5,7 @@ import {
   approveSourcePostingRule,
   createSourcePostingRule,
   finalizeSourcePosting,
+  getSourcePostingJournal,
   getSourcePostingReceipt,
   prepareSourcePosting,
 } from "./accountingSourcePosting";
@@ -40,6 +41,10 @@ describe("governed source posting API", () => {
 
   it("uses exact source identities through prepare, approval, and receipt finalization", async () => {
     const source = { source_type: "payment_refund" as const, source_id: "refund-1", source_event_id: "event-1" };
+    const lookup = { ...source, period_id: "period-1" };
+    await getSourcePostingJournal(lookup);
+    expect(apiClient.get).toHaveBeenCalledWith("/api/v1/accounting/source-postings/journal", { params: lookup });
+    expect(apiClient.post).not.toHaveBeenCalled();
     await prepareSourcePosting({ ...source, period_id: "period-1" });
     await approveSourcePosting({ ...source, journal_id: "journal-1", expected_version: 2, reason: "Exact refund evidence reviewed." });
     await finalizeSourcePosting({ ...source, journal_id: "journal-1" });

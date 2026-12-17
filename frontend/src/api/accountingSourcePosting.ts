@@ -86,6 +86,11 @@ export const prepareSourcePosting = async (
 ) =>
   (await apiClient.post<AccountingJournal>("/api/v1/accounting/source-postings/prepare", data)).data;
 
+export const getSourcePostingJournal = async (
+  data: SourcePostingAuthority & { period_id: string },
+) =>
+  (await apiClient.get<AccountingJournal>("/api/v1/accounting/source-postings/journal", { params: data })).data;
+
 export const getSourcePostingReceipt = async (data: SourcePostingAuthority) =>
   (
     await apiClient.get<SourcePostingReceipt>(

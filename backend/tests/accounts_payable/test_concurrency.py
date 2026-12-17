@@ -6,7 +6,9 @@ from uuid import uuid4
 
 import pytest
 import pytest_asyncio
+from app.accounting.errors import AccountingConflict
 from app.accounting.models import AccountingPeriod
+from app.accounting.posting.source_facts import derive_disbursement_application_fact
 from app.accounts_payable.contracts import DisbursementSpec, PostingReceiptSpec
 from app.accounts_payable.errors import APConflict, APNotFound, APValidation
 from app.accounts_payable.models import (
@@ -25,6 +27,7 @@ from app.database.tenant_context import (
     clear_database_tenant_context,
     set_database_tenant_context,
 )
+from app.events.models import BusinessEvent
 from app.platform.audit import models as audit_models  # noqa: F401
 from app.platform.branch.models import Branch
 from app.platform.company import membership_models  # noqa: F401
@@ -391,7 +394,26 @@ async def test_aging_uses_payment_business_date_and_flags_duplicate_evidence(
     result = await report()
     assert result["completeness"] == "complete"
     assert result["items"][0]["open_amount"] == Decimal(40)
+
+    async def posting_fact():
+        async with factory() as session:
+            event_id = await session.scalar(
+                select(BusinessEvent.id).where(
+                    BusinessEvent.company_id == company,
+                    BusinessEvent.entity_id == application.id,
+                )
+            )
+            return await derive_disbursement_application_fact(
+                session,
+                company_id=company,
+                application_id=application.id,
+                source_event_id=event_id,
+            )
+
+    assert (await posting_fact()).source_id == application.id
     await evidence("disbursement", application.id, "-59.99")
+    with pytest.raises(AccountingConflict, match="Multiple AP subledger"):
+        await posting_fact()
     held = await report()
     assert held["completeness"] == "partial"
     assert "disbursement_application_evidence_conflict" in held["issues"]
