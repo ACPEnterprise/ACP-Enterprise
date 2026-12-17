@@ -95,10 +95,11 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
         company_id: str,
         plans: dict[int, CyclePlan],
         reviewer: AuthenticatedPayrollClient,
+        approver: AuthenticatedPayrollClient,
         browser_evidence_directory: Path,
         **kwargs: Any,
     ) -> None:
-        super().__init__(**kwargs)
+        super().__init__(reviewer=reviewer, approver=approver, **kwargs)
         self._candidate_sha = candidate_sha
         self._frontend_base_url = frontend_base_url
         self._browser_workflow = browser_workflow
@@ -529,6 +530,7 @@ async def execute(args: argparse.Namespace) -> None:
                 company_id=company_id,
                 plans={plan.sequence: plan for plan in environment.plans},
                 reviewer=actors.reviewer,
+                approver=actors.approver,
                 browser_evidence_directory=args.browser_evidence_directory,
                 clients=clients,
                 operator=actors.operator,

@@ -1411,15 +1411,29 @@ class HttpEnvironmentQualificationProbe:
         clients: Mapping[str, AuthenticatedPayrollClient],
         operator: AuthenticatedPayrollClient,
         control_results: Mapping[tuple[str, int], ControlProbeResult],
+        reviewer: AuthenticatedPayrollClient | None = None,
+        approver: AuthenticatedPayrollClient | None = None,
     ) -> None:
         self._clients = dict(clients)
         self._operator = operator
         self._controls = dict(control_results)
-        remaining = sorted(
-            actor_id for actor_id in self._clients if actor_id != operator.actor_id
-        )
-        self._reviewer_actor_id = remaining[0] if len(remaining) > 0 else None
-        self._approver_actor_id = remaining[1] if len(remaining) > 1 else None
+        if (reviewer is None) != (approver is None):
+            raise ExecutionFailure(
+                "reviewer and approver probe clients must be supplied together"
+            )
+        if reviewer is not None and approver is not None:
+            if reviewer.actor_id not in self._clients or approver.actor_id not in self._clients:
+                raise ExecutionFailure("explicit probe actor is not an authenticated client")
+            self._reviewer_actor_id = reviewer.actor_id
+            self._approver_actor_id = approver.actor_id
+        else:
+            # Compatibility path for older test doubles that only provide a
+            # client mapping. Runtime qualification supplies explicit roles.
+            remaining = sorted(
+                actor_id for actor_id in self._clients if actor_id != operator.actor_id
+            )
+            self._reviewer_actor_id = remaining[0] if len(remaining) > 0 else None
+            self._approver_actor_id = remaining[1] if len(remaining) > 1 else None
 
     async def capabilities(self, *, actor_id: str) -> CapabilitySnapshot:
         client = self._clients.get(actor_id)
