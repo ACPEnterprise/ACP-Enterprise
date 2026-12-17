@@ -1,6 +1,7 @@
 import hashlib
 import json
 import re
+from collections import defaultdict
 from collections.abc import Collection
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -1390,6 +1391,37 @@ class AccountsPayableService:
         offset: int = 0,
     ) -> dict[str, object]:
         self._validate_page(limit, offset)
+        items, page_issues = await self.payables_as_of(
+            session,
+            company_id,
+            as_of,
+            branch_ids,
+            current_date=datetime.now(timezone.utc).date(),
+        )
+        total = len(items)
+        page = items[offset : offset + limit]
+        next_offset = offset + limit if offset + limit < total else None
+        return {
+            "as_of": as_of,
+            "items": page,
+            "total": total,
+            "limit": limit,
+            "offset": offset,
+            "next_offset": next_offset,
+            "completeness": "partial" if page_issues else "complete",
+            "issues": sorted(page_issues),
+        }
+
+    async def payables_as_of(
+        self,
+        session: AsyncSession,
+        company_id: UUID,
+        as_of: date,
+        branch_ids: frozenset[UUID],
+        *,
+        current_date: date,
+    ) -> tuple[list[dict[str, object]], set[str]]:
+        """Return the complete reconstruction before any operator pagination."""
         bills = tuple(
             await session.scalars(
                 select(VendorBill)
@@ -1411,19 +1443,7 @@ class AccountsPayableService:
                 .order_by(VendorBill.due_date, VendorBill.bill_number, VendorBill.id)
             )
         )
-        if not bills:
-            return {
-                "as_of": as_of,
-                "items": [],
-                "total": 0,
-                "limit": limit,
-                "offset": offset,
-                "next_offset": None,
-                "completeness": "complete",
-                "issues": [],
-            }
-
-        bill_ids = tuple(bill.id for bill in bills)
+        bill_ids = {bill.id for bill in bills}
         entries = tuple(
             (
                 await session.scalars(
@@ -1470,21 +1490,60 @@ class AccountsPayableService:
             ).all()
         )
 
-        entry_facts = tuple(
-            AgingEntryFact(
-                entry_type=row.entry_type,
-                source_id=row.source_id,
-                effective_date=row.effective_date,
-                amount=row.amount,
-                vendor_id=row.vendor_id,
-                branch_id=row.branch_id,
-                currency=row.currency,
+        # Resolve each application to its bill before iterating. A payment may
+        # cover several bills, and one bill's correction cannot affect its peers.
+        credits: dict[UUID, list[AgingApplicationFact]] = defaultdict(list)
+        payments: dict[UUID, list[AgingApplicationFact]] = defaultdict(list)
+        targets: dict[UUID, set[UUID]] = defaultdict(set)
+        for credit in credit_apps:
+            credits[credit.bill_id].append(
+                AgingApplicationFact(
+                    id=credit.id,
+                    bill_id=credit.bill_id,
+                    amount=credit.amount,
+                    occurred_date=credit.occurred_at.date(),
+                )
             )
-            for row in entries
-        )
-        today = datetime.now(timezone.utc).date()
+            targets[credit.id].add(credit.bill_id)
+        for payment in disbursement_apps:
+            payments[payment.bill_id].append(
+                AgingApplicationFact(
+                    id=payment.id,
+                    bill_id=payment.bill_id,
+                    amount=payment.amount,
+                    occurred_date=payment.occurred_at.date(),
+                    disbursement_id=payment.disbursement_id,
+                )
+            )
+            targets[payment.id].add(payment.bill_id)
+            targets[payment.disbursement_id].add(payment.bill_id)
+
         items: list[dict[str, object]] = []
         page_issues: set[str] = set()
+        entries_by_bill: dict[UUID, list[AgingEntryFact]] = defaultdict(list)
+        for entry in entries:
+            if entry.entry_type in {"bill", "bill_reversal", "correction"}:
+                if entry.source_id not in bill_ids:
+                    if entry.branch_id in branch_ids:
+                        page_issues.add("unallocated_bill_evidence")
+                    continue
+                related = {entry.source_id}
+            else:
+                related = targets.get(entry.source_id, set())
+                if not related and entry.branch_id in branch_ids and entry.amount != 0:
+                    page_issues.add("unallocated_application_evidence")
+            fact = AgingEntryFact(
+                entry_type=entry.entry_type,
+                source_id=entry.source_id,
+                effective_date=entry.effective_date,
+                amount=entry.amount,
+                vendor_id=entry.vendor_id,
+                branch_id=entry.branch_id,
+                currency=entry.currency,
+            )
+            for target in related:
+                entries_by_bill[target].append(fact)
+
         for bill in bills:
             balance = reconstruct_bill_open_amount(
                 bill=AgingBillFact(
@@ -1493,34 +1552,15 @@ class AccountsPayableService:
                     current_open_amount=bill.open_amount,
                 ),
                 entries=entries_for_bill_scope(
-                    entry_facts,
+                    tuple(entries_by_bill[bill.id]),
                     vendor_id=bill.vendor_id,
                     branch_id=bill.branch_id,
                     currency=bill.currency,
                 ),
-                credit_applications=tuple(
-                    AgingApplicationFact(
-                        id=row.id,
-                        bill_id=row.bill_id,
-                        amount=row.amount,
-                        occurred_date=row.occurred_at.date(),
-                    )
-                    for row in credit_apps
-                    if row.bill_id == bill.id
-                ),
-                disbursement_applications=tuple(
-                    AgingApplicationFact(
-                        id=row.id,
-                        bill_id=row.bill_id,
-                        amount=row.amount,
-                        occurred_date=row.occurred_at.date(),
-                        disbursement_id=row.disbursement_id,
-                    )
-                    for row in disbursement_apps
-                    if row.bill_id == bill.id
-                ),
+                credit_applications=tuple(credits[bill.id]),
+                disbursement_applications=tuple(payments[bill.id]),
                 as_of=as_of,
-                current_date=today,
+                current_date=current_date,
             )
             # A zero balance with complete evidence is not an open item.  Held or
             # unavailable evidence remains visible instead of being reported as zero.
@@ -1543,19 +1583,7 @@ class AccountsPayableService:
                     "evidence_issues": list(balance.evidence_issues),
                 }
             )
-        total = len(items)
-        page = items[offset : offset + limit]
-        next_offset = offset + limit if offset + limit < total else None
-        return {
-            "as_of": as_of,
-            "items": page,
-            "total": total,
-            "limit": limit,
-            "offset": offset,
-            "next_offset": next_offset,
-            "completeness": "partial" if page_issues else "complete",
-            "issues": sorted(page_issues),
-        }
+        return items, page_issues
 
     async def _transition(
         self,

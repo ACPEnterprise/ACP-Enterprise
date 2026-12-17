@@ -41,6 +41,7 @@ from app.payroll.models import (
     PayrollRunRecord,
 )
 from app.platform.permissions.authorization import AuthorizationContext
+from app.platform.permissions.codes import AccountingPermission
 from app.qbo_source.application_models import QboNativeReviewItem
 from app.qbo_source.control_report_projection import (
     project_registered_general_ledger_period,
@@ -468,11 +469,119 @@ class CanonicalCloseReportEvidenceProvider:
                     for row in report_gl.rows
                 ),
             )
+        if family in {ReportFamily.AR_AGING, ReportFamily.AP_AGING}:
+            return await self._native_aging(
+                session, context=context, family=family, period=period, common=common
+            )
         if family is ReportFamily.CASH_FLOW:
             return await self._native_cash_flow(
                 session, context=context, period=period, common=common
             )
         return None
+
+    async def _native_aging(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        family: ReportFamily,
+        period: AccountingPeriod,
+        common: dict[str, object],
+    ) -> CanonicalReportEvidence | None:
+        from app.accounts_payable.schemas import AgingItem
+        from app.accounts_payable.service import accounts_payable_service
+        from app.invoicing.service import aging_bucket, invoice_service
+
+        if (
+            not context.membership.has_all_branch_access
+            or not context.has_permission(AccountingPermission.REPORT_READ)
+            or not context.authorized_branch_ids
+        ):
+            return None
+        company_id = context.company.id
+        branches = context.authorized_branch_ids
+        chart = await financial_reporting_repository.context(session, company_id)
+        if (
+            chart is None
+            or chart.accounting_basis != "accrual"
+            or chart.company_timezone != context.company.timezone
+        ):
+            return None
+        as_of = period.end_date
+        today = datetime.now(ZoneInfo(chart.company_timezone)).date()
+        if family is ReportFamily.AR_AGING:
+            documents, holds = await invoice_service.receivables_as_of(
+                session, company_id, branches, as_of=as_of, current_date=today
+            )
+            if holds:
+                return None
+        else:
+            items, issues = await accounts_payable_service.payables_as_of(
+                session, company_id, as_of, branches, current_date=today
+            )
+            if issues:
+                return None
+            documents = []
+            for item in items:
+                bill = AgingItem.model_validate(item)
+                if bill.evidence_status != "complete" or bill.open_amount is None:
+                    return None
+                documents.append(
+                    (bill.bill_id, bill.due_date, bill.open_amount, bill.currency)
+                )
+
+        lines = []
+        seen: set[UUID] = set()
+        for identity, due, amount, currency in sorted(documents):
+            if identity in seen or currency != chart.currency or amount <= 0:
+                return None
+            seen.add(identity)
+            _, bucket = aging_bucket(due, as_of, amount)
+            lines.append(
+                ReportLine(
+                    identity=str(identity),
+                    label=f"{identity} · due {due.isoformat()}",
+                    amount=amount,
+                    classification=bucket,
+                    evidence_reference=f"native:{family.value}:{identity}:{due.isoformat()}",
+                )
+            )
+        # A complete scan with no open items has measured zero in every bucket.
+        # Missing evidence, partial scope and mixed currencies returned above.
+        if not lines:
+            for bucket in ("current", "1_30", "31_60", "61_90", "91_plus"):
+                lines.append(
+                    ReportLine(
+                        identity=f"empty:{bucket}",
+                        label=bucket,
+                        amount=Decimal(0),
+                        classification=bucket,
+                        evidence_reference=f"native:{family.value}:empty:{bucket}",
+                    )
+                )
+        semantics = "due-date-current-30-60-90-v1"
+        digest = _digest(
+            {
+                "family": family.value,
+                "company_id": company_id,
+                "chart_version_id": chart.chart_version_id,
+                "currency": chart.currency,
+                "as_of": as_of,
+                "timezone": chart.company_timezone,
+                "branches": sorted(branches),
+                "bucket_semantics": semantics,
+                "lines": [line.model_dump(mode="json") for line in lines],
+            }
+        )
+        return CanonicalReportEvidence(
+            **{**common, "start_date": None},
+            currency=chart.currency,
+            manifest_digest=digest,
+            provenance=(f"native:{family.value}:{digest}",),
+            total=sum((amount for _, _, amount, _ in documents), Decimal(0)),
+            lines=tuple(lines),
+            bucket_semantics_version=semantics,
+        )
 
     async def _native_cash_flow(
         self,
@@ -856,7 +965,14 @@ def _digest(value: object) -> str:
     ).hexdigest()
 
 
-def _ledger_ties(report: CanonicalReportEvidence) -> bool:
+def _detail_ties(report: CanonicalReportEvidence) -> bool:
+    if report.family in {ReportFamily.AR_AGING, ReportFamily.AP_AGING}:
+        total = Decimal(0)
+        for line in report.lines:
+            if line.amount is None or line.amount < 0 or not line.classification:
+                return False
+            total += line.amount
+        return total == report.total
     if report.family not in {ReportFamily.TRIAL_BALANCE, ReportFamily.GENERAL_LEDGER}:
         return True
     if report.total != 0 or report.total_debits != report.total_credits:
@@ -1019,8 +1135,8 @@ def compare_reports(
         and bool(lines)
         and acp.total_debits == qbo.total_debits
         and acp.total_credits == qbo.total_credits
-        and _ledger_ties(acp)
-        and _ledger_ties(qbo)
+        and _detail_ties(acp)
+        and _detail_ties(qbo)
         and all(row.disposition == "MATCHED" for row in lines)
         else "REVIEW_REQUIRED",
         evidence_digest=_digest(payload),

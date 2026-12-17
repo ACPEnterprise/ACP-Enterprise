@@ -86,12 +86,19 @@ def reconstruct_ar_balance(
     when the requested cutoff is current or future.
     """
 
-    if invoice.status == "draft" or invoice.issued_at is None:
+    if invoice.status in {"draft", "cancelled"}:
         return ARAsOfBalance(
             invoice.invoice_id,
             ARReconstructionDisposition.EXCLUDED_UNISSUED,
             None,
             "INVOICE_NOT_ISSUED",
+        )
+    if invoice.issued_at is None:
+        return ARAsOfBalance(
+            invoice.invoice_id,
+            ARReconstructionDisposition.REVIEW_REQUIRED,
+            None,
+            "MISSING_ISSUE_TIMESTAMP",
         )
     if invoice.issue_date > as_of or _date(invoice.issued_at) > as_of:
         return ARAsOfBalance(

@@ -393,20 +393,16 @@ class InvoiceService:
             await session.flush()
             return invoice
 
-    async def receivables_summary(
+    async def receivables_as_of(
         self,
         session: AsyncSession,
         company_id: UUID,
-        branches: frozenset[UUID],
+        scoped_branches: frozenset[UUID],
         *,
         as_of: date,
-        branch_id: UUID | None = None,
-    ) -> dict[str, object]:
-        scoped_branches = branches
-        if branch_id is not None:
-            scoped_branches = (
-                frozenset({branch_id}) if branch_id in branches else frozenset()
-            )
+        current_date: date,
+    ) -> tuple[list[tuple[UUID, date, Decimal, str]], list[dict[str, object]]]:
+        """Reconstruct the complete scope once for summary and period close."""
         invoices = tuple(
             (
                 await session.scalars(
@@ -419,7 +415,6 @@ class InvoiceService:
                         Invoice.status.in_(
                             ("issued", "partially_paid", "adjusted", "paid", "voided")
                         ),
-                        Invoice.issued_at.is_not(None),
                         Invoice.issue_date <= as_of,
                     )
                 )
@@ -444,18 +439,7 @@ class InvoiceService:
         entries_by_invoice: dict[UUID, list[ARLedgerEntry]] = {}
         for entry in ledger_entries:
             entries_by_invoice.setdefault(entry.invoice_id, []).append(entry)
-        keys = (
-            ("not_due", "Current / Not Due"),
-            ("due_today", "Due Today"),
-            ("past_due_1_15", "1–15 Days Past Due"),
-            ("past_due_16_30", "16–30 Days Past Due"),
-            ("past_due_31_plus", "31+ Days Past Due"),
-        )
-        counts = {key: 0 for key, _ in keys}
-        amounts = {key: Decimal("0.00") for key, _ in keys}
-        currencies: set[str] = set()
-        generated_at = datetime.now(timezone.utc)
-        available_rows: list[tuple[date, Decimal, str]] = []
+        available_rows: list[tuple[UUID, date, Decimal, str]] = []
         reconstruction_holds: list[dict[str, object]] = []
         for invoice in invoices:
             result = reconstruct_ar_balance(
@@ -486,7 +470,7 @@ class InvoiceService:
                     for entry in entries_by_invoice.get(invoice.id, ())
                 ),
                 as_of=as_of,
-                current_date=generated_at.date(),
+                current_date=current_date,
             )
             if result.disposition == ARReconstructionDisposition.REVIEW_REQUIRED:
                 reconstruction_holds.append(
@@ -503,10 +487,44 @@ class InvoiceService:
             ):
                 continue
             available_rows.append(
-                (invoice.due_date, result.open_amount, invoice.currency)
+                (invoice.id, invoice.due_date, result.open_amount, invoice.currency)
             )
 
-        for due_date, open_amount, currency in available_rows:
+        return available_rows, reconstruction_holds
+
+    async def receivables_summary(
+        self,
+        session: AsyncSession,
+        company_id: UUID,
+        branches: frozenset[UUID],
+        *,
+        as_of: date,
+        branch_id: UUID | None = None,
+    ) -> dict[str, object]:
+        scoped_branches = branches
+        if branch_id is not None:
+            scoped_branches = (
+                frozenset({branch_id}) if branch_id in branches else frozenset()
+            )
+        keys = (
+            ("not_due", "Current / Not Due"),
+            ("due_today", "Due Today"),
+            ("past_due_1_15", "1–15 Days Past Due"),
+            ("past_due_16_30", "16–30 Days Past Due"),
+            ("past_due_31_plus", "31+ Days Past Due"),
+        )
+        counts = {key: 0 for key, _ in keys}
+        amounts = {key: Decimal("0.00") for key, _ in keys}
+        currencies: set[str] = set()
+        generated_at = datetime.now(timezone.utc)
+        available_rows, reconstruction_holds = await self.receivables_as_of(
+            session,
+            company_id,
+            scoped_branches,
+            as_of=as_of,
+            current_date=generated_at.date(),
+        )
+        for _, due_date, open_amount, currency in available_rows:
             key = command_center_aging_bucket(due_date, as_of)
             counts[key] += 1
             amounts[key] += open_amount
