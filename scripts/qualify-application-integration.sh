@@ -147,6 +147,26 @@ compose run --rm bootstrap
 # Re-running supported bootstrap must be a safe no-op; it must not duplicate
 # permissions, roles, memberships, or the initial company.
 compose run --rm bootstrap
+if [[ "${SYNTHETIC_DEMO_ACCEPTANCE:-false}" == "true" ]]; then
+  demo_seed_output="$({
+    compose run --rm --no-deps \
+      --volume "$ROOT_DIR/docs/legal/TwelveHats_NDA_v1.0_Approved_Source.md:/app/docs/legal/TwelveHats_NDA_v1.0_Approved_Source.md:ro" \
+      backend python /app/scripts/seed_synthetic_demo_acceptance.py
+  })"
+  if ! jq -e '.status == "PASS"' >/dev/null <<<"$demo_seed_output"; then
+    echo "synthetic Demo acceptance fixture did not PASS" >&2
+    echo "$demo_seed_output" >&2
+    exit 1
+  fi
+  demo_company_id="$(jq -r '.demo_company_id' <<<"$demo_seed_output")"
+  foreign_company_id="$(jq -r '.foreign_company_id' <<<"$demo_seed_output")"
+  if [[ ! "$demo_company_id" =~ ^[0-9a-f-]{36}$ || ! "$foreign_company_id" =~ ^[0-9a-f-]{36}$ ]]; then
+    echo "synthetic Demo acceptance fixture returned invalid tenant identities" >&2
+    exit 1
+  fi
+  export SYNTHETIC_DEMO_COMPANY_ID="$demo_company_id"
+  export SYNTHETIC_DEMO_FOREIGN_COMPANY_ID="$foreign_company_id"
+fi
 compose up --detach --wait backend frontend
 
 published_frontend_port="$frontend_port"
@@ -170,6 +190,23 @@ for attempt in {1..30}; do
   sleep 1
 done
 curl --fail --silent --show-error "http://127.0.0.1:${published_frontend_port}/health/ready" >/dev/null
+
+if [[ "${SYNTHETIC_INTELLIGENCE_BROWSER_ACCEPTANCE:-false}" == "true" ]]; then
+  intelligence_output="${SYNTHETIC_INTELLIGENCE_OUTPUT:-$WORK_DIR/synthetic-intelligence-browser-acceptance.json}"
+  secure_browser_output_parent "$(dirname "$intelligence_output")"
+  OM2B_SERVING_SHA="$QUALIFICATION_CANDIDATE" \
+    node "$ROOT_DIR/frontend/tests/synthetic-intelligence-onboarding-browser.mjs" \
+      "http://127.0.0.1:${published_frontend_port}" \
+      "$CREDENTIAL_FILE" \
+      "$intelligence_output" \
+      "$SYNTHETIC_DEMO_COMPANY_ID" \
+      "$SYNTHETIC_DEMO_FOREIGN_COMPANY_ID" \
+      "TwelveHats Demo Services"
+  node "$ROOT_DIR/frontend/tests/verify-synthetic-intelligence-receipt.mjs" \
+    "$intelligence_output" "$QUALIFICATION_CANDIDATE"
+  chmod 600 "$intelligence_output"
+  echo "Synthetic intelligence authenticated browser acceptance: PASS ($intelligence_output)"
+fi
 
 acceptance_args=()
 if [[ "${REVENUE_CYCLE_ACCEPTANCE:-false}" == "true" \

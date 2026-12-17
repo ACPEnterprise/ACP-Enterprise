@@ -63,6 +63,7 @@ services:
       DATABASE_URL: postgresql+asyncpg://acp_migrate:${ACCEPTANCE_MIGRATE_PASSWORD:?Set a disposable migration password}@postgres:5432/acp_application_acceptance
       REDIS_URL: redis://redis:6379/0
       REDIS_REQUIRED_FOR_READINESS: "true"
+      SALES_DEMO_ENABLED: ${SYNTHETIC_DEMO_ACCEPTANCE:-false}
       ACCESS_TOKEN_KEYS: '{"acceptance":"acceptance-disposable-signing-key-32-bytes-long"}'
       ACCESS_TOKEN_ACTIVE_KID: acceptance
       SECURITY_TOKEN_HMAC_KEY: acceptance-disposable-security-hmac-key-32-bytes
@@ -84,15 +85,15 @@ services:
     environment:
       <<: *application-environment
       DATABASE_URL: postgresql+asyncpg://acp_app:${ACCEPTANCE_APP_PASSWORD:?Set a disposable application password}@postgres:5432/acp_application_acceptance
-      BOOTSTRAP_COMPANY_NAME: TwelveHats Isolated Acceptance
-      BOOTSTRAP_COMPANY_CODE: ACCEPTANCE
+      BOOTSTRAP_COMPANY_NAME: ${ACCEPTANCE_COMPANY_NAME:-TwelveHats Isolated Acceptance}
+      BOOTSTRAP_COMPANY_CODE: ${ACCEPTANCE_COMPANY_CODE:-ACCEPTANCE}
       BOOTSTRAP_COMPANY_TIMEZONE: America/New_York
       BOOTSTRAP_BRANCH_NAME: Main Branch
       BOOTSTRAP_BRANCH_CODE: MAIN
-      BOOTSTRAP_ADMINISTRATOR_EMAIL: acceptance-owner@example.invalid
-      BOOTSTRAP_ADMINISTRATOR_FIRST_NAME: Acceptance
-      BOOTSTRAP_ADMINISTRATOR_LAST_NAME: Owner
-      BOOTSTRAP_ADMINISTRATOR_DISPLAY_NAME: Acceptance Owner
+      BOOTSTRAP_ADMINISTRATOR_EMAIL: ${ACCEPTANCE_OWNER_EMAIL:-acceptance-owner@example.invalid}
+      BOOTSTRAP_ADMINISTRATOR_FIRST_NAME: ${ACCEPTANCE_OWNER_FIRST_NAME:-Acceptance}
+      BOOTSTRAP_ADMINISTRATOR_LAST_NAME: ${ACCEPTANCE_OWNER_LAST_NAME:-Owner}
+      BOOTSTRAP_ADMINISTRATOR_DISPLAY_NAME: ${ACCEPTANCE_OWNER_DISPLAY_NAME:-Acceptance Owner}
       BOOTSTRAP_ADMINISTRATOR_ROLE_CODE: OWNER
       BOOTSTRAP_ADMINISTRATOR_PASSWORD: ${ACCEPTANCE_OWNER_PASSWORD:?Set a disposable owner password}
     command: ["python", "-m", "app.platform.bootstrap"]
