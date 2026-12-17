@@ -19,18 +19,19 @@ type HistorySearchProps = {
   readonly rosterKey?: string;
   readonly nativeItems?: readonly CustomerSummary[];
   readonly query?: string;
+  readonly locationQuery?: string;
 };
 
 export function HistoricalCustomerSearch(props: HistorySearchProps) {
   const scope = useCustomerScope();
   return (
-    <HistoryBoundary key={JSON.stringify([scope, props.query])}>
+    <HistoryBoundary key={JSON.stringify([scope, props.query, props.locationQuery])}>
       <HistorySearch {...props} />
     </HistoryBoundary>
   );
 }
 
-function HistorySearch({ pagination, rosterKey, nativeItems = [], query: controlledQuery }: HistorySearchProps) {
+function HistorySearch({ pagination, rosterKey, nativeItems = [], query: controlledQuery, locationQuery = "" }: HistorySearchProps) {
   const canReadEstimates = useHasPermission("COMPANY_ESTIMATE_READ");
   const canReadInvoices = useHasPermission("COMPANY_INVOICE_READ");
   const canReadPayments = useHasPermission("COMPANY_PAYMENT_READ");
@@ -43,7 +44,7 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
   const [selection, setSelection] = useState<{ id: string; manifest: string; full: boolean } | null>(null);
   const query = controlledQuery ?? localQuery;
   const offset = pagination?.offset ?? localOffset;
-  const search = useHcpHistoricalCustomerSearch(query, offset);
+  const search = useHcpHistoricalCustomerSearch(query, offset, locationQuery);
 
 
   const changePage = (nextOffset: number) => {
@@ -121,7 +122,7 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
         {query && <Button type="button" variant="ghost" onClick={() => { setInput(""); setLocalQuery(""); changePage(0); }}>Clear</Button>}
       </form>}
 
-      {query.trim().length === 1 && <p role="status">Enter at least two characters to search history.</p>}
+      {[query, locationQuery].some(value => value.trim().length === 1) && <p role="status">Enter at least two characters in each filled search field to search history.</p>}
       {!!results?.held_customer_count && <p role="status" className="mt-3 text-sm text-status-warning">
         Conflicting customer records withheld for reconciliation · {results.held_customer_count.toLocaleString()}
       </p>}

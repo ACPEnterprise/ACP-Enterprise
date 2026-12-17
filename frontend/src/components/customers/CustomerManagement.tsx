@@ -216,7 +216,7 @@ function CustomerDirectory({ scope }: { scope: string }) {
             </div>
           </details>
           {(filtered || sorted) && <p className="break-words text-xs text-content-muted">
-            Saved customers · {appliedFilters}. Imported history uses the main search term only.
+            Saved customers · {appliedFilters}. Imported history uses the search and service address fields only.
           </p>}
           {(search || filtered || sorted) && <Button type="button" variant="ghost" onClick={clearFilters}>Clear filters</Button>}
         </div>
@@ -265,7 +265,7 @@ function CustomerDirectory({ scope }: { scope: string }) {
       )}
       </div>)}</div>}
       {customers.data && customers.data.items.length > 0 && customers.data.total_count > 0 && <div className="flex flex-col gap-3 border-t border-stroke p-ui-4 text-sm text-content-muted sm:flex-row sm:items-center sm:justify-between"><span>Showing {(customers.data.page - 1) * customers.data.page_size + 1}–{Math.min(customers.data.page * customers.data.page_size, customers.data.total_count)} of {customers.data.total_count} Customers · page {customers.data.page} of {customers.data.total_pages}</span><div className="flex gap-2"><Button type="button" variant="outline" disabled={page === 1} onClick={() => setPage((value) => Math.max(1, value - 1))} leadingIcon={<ChevronLeft size={16} />}>Previous</Button><Button type="button" variant="outline" disabled={page >= customers.data.total_pages} onClick={() => setPage((value) => value + 1)} trailingIcon={<ChevronRight size={16} />}>Next</Button></div></div>}
-      {!(reviewCustomer && search === reviewId) && <HistoricalCustomerSearch rosterKey={location.key} pagination={{ offset: historyOffset, onChange: setHistoryOffset }} query={search} nativeItems={customers.data?.items ?? []} />}
+      {!(reviewCustomer && search === reviewId) && <HistoricalCustomerSearch rosterKey={location.key} pagination={{ offset: historyOffset, onChange: setHistoryOffset }} query={search} locationQuery={filters.location} nativeItems={customers.data?.items ?? []} />}
     </Card>
   </div>;
 }

@@ -22,12 +22,12 @@ export function useHcpCustomerSourceHistory(customerId: string, enabled = true) 
   });
 }
 
-export function useHcpHistoricalCustomerSearch(query: string, offset = 0) {
+export function useHcpHistoricalCustomerSearch(query: string, offset = 0, locationQuery = "") {
   const scope = useHcpSourceScope();
   return useQuery({
-    queryKey: ["hcp-source-history", scope.key, "historical-customer-search", query, offset],
-    queryFn: ({ signal }) => searchHcpHistoricalCustomers(query, offset, signal),
-    enabled: scope.enabled && (query.trim().length === 0 || query.trim().length >= 2),
+    queryKey: ["hcp-source-history", scope.key, "historical-customer-search", query, offset, locationQuery],
+    queryFn: ({ signal }) => searchHcpHistoricalCustomers(query, offset, signal, locationQuery),
+    enabled: scope.enabled && [query, locationQuery].every(value => value.trim().length !== 1),
     retry: false,
   });
 }

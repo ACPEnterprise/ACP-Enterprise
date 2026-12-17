@@ -426,6 +426,7 @@ async def hcp_historical_customer_search(
     query: str = "",
     limit: int = 20,
     offset: int = 0,
+    location_query: Annotated[str, Query(max_length=300)] = "",
 ) -> JSONResponse:
     """Search sealed HCP history independently of native Customer admission."""
     if not settings.hcp_source4_evidence_root:
@@ -440,6 +441,7 @@ async def hcp_historical_customer_search(
             search_customer_source_history,
             source_root,
             query=query,
+            location_query=location_query,
             include_job_addresses=context.has_permission(JobPermission.READ),
             limit=limit,
             offset=offset,

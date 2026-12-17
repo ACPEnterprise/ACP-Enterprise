@@ -1489,6 +1489,10 @@ def test_searches_separately_sealed_earlier_snapshot_without_substitution(
 
     search = search_customer_source_history(root, query="Earlier Family")
     address_search = search_customer_source_history(root, query="Unit 7")
+    earlier = search_customer_source_history(root, query="Earlier Family", location_query="Unit 7")
+    assert earlier["items"][0]["matching_locations"][0]["kind"] == "earlier_snapshot"
+    assert "private entry instructions" not in json.dumps(earlier)
+    assert not search_customer_source_history(root, query="customer-1", location_query="Unit 7")["items"]
     result = project_customer_source_history(root, source_customer_id="customer-other")
 
     assert search["match_count"] == 1
@@ -3198,6 +3202,17 @@ def test_directory_personal_name_order_and_partial_sites_stay_scoped(tmp_path: P
     for query in ("de leon, jose", "jose de leon", "44 Pine Tampa"):
         (row,) = search_customer_source_history(root, query=query)["items"]
         assert row["source_customer_id"] == "customer-1"
+    narrowed = search_customer_source_history(root, query="de leon, jose", location_query="Elm 33770")
+    assert narrowed["location_query"] == "Elm 33770" and narrowed["match_count"] == 1
+    assert narrowed["items"][0]["matching_locations"] == [
+        {"kind": "customer", "label": "145 Elm Court, Unit 2, Largo, 33770"}
+    ]
+    primary = search_customer_source_history(root, location_query="44 Pine Tampa")
+    assert primary["items"][0]["matching_locations"] == [{"kind": "customer", "label": "44 Pine Lane, Tampa"}]
+    assert not search_customer_source_history(root, query="jose", location_query="44 Pine Largo")["items"]
+    assert not search_customer_source_history(root, query="missing", location_query="Elm 33770")["items"]
+    with pytest.raises(HcpCustomerSourceHistoryError, match="search_query_too_short"):
+        search_customer_source_history(root, location_query="x")
     (bay,) = search_customer_source_history(root, query="89 Bay Drive Bay City")["items"]
     assert bay["matching_locations"][0]["label"] == "89 Bay Drive, Unit 4, Bay City"
     for query in ("145 Elm Largo", "Elm 33770", "Largo, Elm Court"):
@@ -3495,3 +3510,22 @@ def test_large_history_defers_bodies_and_keeps_missing_files_independent(tmp_pat
     selected = resolve("doc-620", files["doc-620"]["verification_key"])
     assert selected is not None and selected[1].read_bytes() == b"fixture-620"
     assert checked == ["doc-619", "doc-620"]
+
+
+def test_directory_site_filters_before_count_and_page(tmp_path: Path) -> None:
+    root = _source(tmp_path)
+    path = root / "raw/customers/page-0001.json"
+    data = json.loads(path.read_bytes())
+    for name, city in (("Aaron", "Dallas"), ("Beth", "Largo"), ("Cara", "Largo")):
+        data["customers"].append({
+            "id": f"customer-{name}",
+            "display_name": f"{name} Example",
+            "addresses": [{"street": "7 Bay St", "city": city}, {"street": "8 Bay St", "city": city}],
+        })
+    path.write_text(json.dumps(data))
+    for offset, name in enumerate(("Beth", "Cara")):
+        page = search_customer_source_history(root, query="Example", location_query="Bay Largo", offset=offset, limit=1)
+        assert page["match_count"] == 2 and page["limited"] == (offset == 0)
+        (row,) = page["items"]
+        assert row["source_customer_id"] == f"customer-{name}"
+        assert len(row["matching_locations"]) == 2

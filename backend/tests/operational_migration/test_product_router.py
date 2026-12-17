@@ -241,6 +241,13 @@ async def test_native_history_binding_outcomes(tmp_path: Path, monkeypatch: pyte
             )
             assert search.status_code == 200
             directory = json.loads(search.body)
+            filtered = await product_router.hcp_historical_customer_search(
+                context, Session(), query="customer-1", location_query="123 Main",
+            )
+            narrowed = json.loads(filtered.body)
+            assert narrowed["items"] == directory["items"]
+            assert narrowed["match_count"] == int(can_read_jobs)
+            assert not narrowed["limited"]
             if not can_read_jobs:
                 assert directory["items"] == [] and directory["match_count"] == 0
                 assert not directory["limited"]

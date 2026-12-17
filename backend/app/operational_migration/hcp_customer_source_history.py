@@ -3700,6 +3700,7 @@ def search_customer_source_history(
     root: Path,
     *,
     query: str = "",
+    location_query: str = "",
     include_job_addresses: bool = False,
     limit: int = 20,
     offset: int = 0,
@@ -3711,7 +3712,8 @@ def search_customer_source_history(
         _phone_digits(query)
         if all(char.isdecimal() or char in " +().-" for char in query) else ""
     )
-    if query.strip() and len(normalized) < 2:
+    site = _directory_text(location_query)
+    if (query.strip() and len(normalized) < 2) or (location_query.strip() and len(site) < 2):
         raise HcpCustomerSourceHistoryError("search_query_too_short")
     if not 1 <= limit <= 50:
         raise HcpCustomerSourceHistoryError("search_limit_invalid")
@@ -3719,6 +3721,7 @@ def search_customer_source_history(
         raise HcpCustomerSourceHistoryError("search_offset_invalid")
 
     terms = set(address_search_terms(query))
+    site_terms = set(address_search_terms(location_query)) if site else set()
 
     manifest_pin, indexes = _directory_indexes(root, expected_company_id)
     matches: list[dict[str, object]] = []
@@ -3748,6 +3751,7 @@ def search_customer_source_history(
         matched_tags = []
         channels = []
         earlier_channels = []
+        main_match = not normalized
         if normalized:
             matched_tags = [tag for tag in _source_tags(customer) if normalized in _directory_text(tag)]
             labels = [str(customer["id"]), *_directory_names(contact), *contact.values()]
@@ -3760,25 +3764,34 @@ def search_customer_source_history(
             name_match = any(normalized in _directory_text(label) for label in labels)
             channels = _matched_channels(contact, phone_query, normalized)
             earlier_channels = _matched_channels(prior_contact, phone_query, normalized)
+            main_match = bool(name_match or channels or earlier_channels or matched_tags)
+        if normalized or site:
+            # Match the two inputs independently on the same customer. Each
+            # address must satisfy all its own terms, even across snapshots.
             primary_key = _directory_text(primary)
-            seen = {primary_key}
-            address_match = bool(addresses) and _matches_directory_site(normalized, terms, primary_key, addresses[0])
-            # A job-only address must not affect directory membership or counts
-            # for users who cannot read the underlying job.
+            seen = set()
             jobs = indexes["jobs"].get(str(customer["id"]), ()) if include_job_addresses else ()
             job_addresses = (job.get("address") for job in jobs)
-            for kind, candidates in (("customer", addresses[1:]), ("earlier_snapshot", earlier_addresses), ("job", job_addresses)):
+            for kind, candidates in (("customer", addresses), ("earlier_snapshot", earlier_addresses), ("job", job_addresses)):
                 for address in candidates:
                     if not isinstance(address, Mapping):
                         continue
                     label = _directory_address(address)
                     key = _directory_text(label)
-                    if key in seen or not _matches_directory_site(normalized, terms, key, address):
+                    if not key:
                         continue
-                    address_match = True
+                    main_site = bool(normalized) and _matches_directory_site(normalized, terms, key, address)
+                    main_match = main_match or main_site
+                    if key in seen:
+                        continue
+                    if site:
+                        if not _matches_directory_site(site, site_terms, key, address):
+                            continue
+                    elif not main_site or key == primary_key:
+                        continue
                     seen.add(key)
                     locations.append({"kind": kind, "label": label})
-            if not (name_match or channels or earlier_channels or address_match or matched_tags):
+            if not main_match or (site and not locations):
                 continue
         matches.append(
             {
@@ -3816,6 +3829,7 @@ def search_customer_source_history(
         "authority": "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER",
         "mutation_authority": "none",
         "query": query,
+        **({"location_query": location_query} if site else {}),
         "items": ordered[offset : offset + limit],
         "match_count": len(ordered),
         "held_customer_count": len(indexes["customer_conflicts"]),

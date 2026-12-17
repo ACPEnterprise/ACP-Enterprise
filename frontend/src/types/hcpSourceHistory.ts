@@ -333,6 +333,7 @@ export type HcpHistoricalCustomerSearch = {
   authority: "HCP_SOURCE_BACKED_HISTORICAL_CUSTOMER";
   mutation_authority: "none";
   query: string;
+  location_query?: string;
   items: Array<{
     source_customer_id: string;
     native_customer_id?: string | null;

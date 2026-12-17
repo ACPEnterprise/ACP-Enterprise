@@ -899,6 +899,7 @@ describe("CustomerManagement", () => {
     await user.click(screen.getByText("Return to results"));
     expect(screen.getByLabelText("Search customers")).toHaveValue("7275551212");
     expect(screen.getByTestId("navigation")).not.toHaveTextContent("7275551212");
+    expect(historySearch).toHaveBeenLastCalledWith("7275551212", 0, "Main unit 5");
     expect(screen.getByText(/Saved customers · active/)).toHaveTextContent(
       "no preferred contact assigned · with active service location · non-VIP · sorted by last updated descending",
     );
@@ -935,11 +936,11 @@ describe("CustomerManagement", () => {
     await user.click(screen.getByRole("button", { name: "More customers" }));
     await user.click(screen.getByRole("link", { name: /Linked customer/ }));
     await user.click(screen.getByText("Return to results"));
-    expect(historySearch).toHaveBeenLastCalledWith("Main Street", 20);
+    expect(historySearch).toHaveBeenLastCalledWith("Main Street", 20, "");
     await user.click(screen.getByRole("link", { name: /Linked customer/ }));
     permissions.delete("COMPANY_CUSTOMER_MANAGE");
     await user.click(screen.getByText("Return to results"));
-    expect(historySearch).toHaveBeenLastCalledWith("", 0);
+    expect(historySearch).toHaveBeenLastCalledWith("", 0, "");
     expect(screen.getByLabelText("Search customers")).toHaveValue("");
   });
 

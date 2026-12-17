@@ -71,3 +71,32 @@ it("accepts only exact native history and explicit customer-scoped unlinked resp
   get.mockRejectedValueOnce(new Error("conflict"));
   await expect(getHcpCustomerSourceHistory("one")).rejects.toThrow("conflict");
 });
+
+it("scopes imported search by site, cancels old results and rejects ignored criteria", async () => {
+  const client = new QueryClient();
+  const get = vi.mocked(apiClient.get);
+  get.mockClear();
+  get.mockImplementation(() => new Promise(() => {}));
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
+  const view = renderHook((site: string) => useHcpHistoricalCustomerSearch("Alex", 20, site),
+    { initialProps: "Pine", wrapper });
+  expect(get.mock.calls[0][1]?.params).toEqual({ query: "Alex", location_query: "Pine", limit: 20, offset: 20 });
+  view.rerender("Elm");
+  expect(get.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  expect(get.mock.calls[1][1]?.params).toMatchObject({ location_query: "Elm" });
+  view.rerender("E");
+  expect(get).toHaveBeenCalledTimes(2);
+  view.unmount();
+  client.clear();
+
+  const { searchHcpHistoricalCustomers } = await import("../api/hcpSourceHistory");
+  const result = { query: "Alex", offset: 20, location_query: "Elm", items: [] };
+  for (const data of [{ ...result, location_query: undefined }, { ...result, offset: 0 }, { ...result, query: "Other" }]) {
+    get.mockResolvedValueOnce({ data });
+    await expect(searchHcpHistoricalCustomers("Alex", 20, undefined, "Elm")).rejects.toThrow(/different search/);
+  }
+  get.mockResolvedValueOnce({ data: result });
+  await expect(searchHcpHistoricalCustomers("Alex", 20, undefined, "Elm")).resolves.toEqual(result);
+});

@@ -24,13 +24,17 @@ export async function getHcpCustomerSourceHistory(customerId: string, signal?: A
   return data;
 }
 
-export async function searchHcpHistoricalCustomers(query: string, offset = 0, signal?: AbortSignal) {
-  return (
+export async function searchHcpHistoricalCustomers(query: string, offset = 0, signal?: AbortSignal, locationQuery = "") {
+  const result = (
     await apiClient.get<HcpHistoricalCustomerSearch>(
       "/api/v1/migration/source-history/customers",
-      { params: { query, limit: 20, offset }, signal, timeout: historyTimeout },
+      { params: { query, limit: 20, offset, location_query: locationQuery || undefined }, signal, timeout: historyTimeout },
     )
   ).data;
+  if ((result.location_query ?? "") !== locationQuery || result.query !== query || result.offset !== offset) {
+    throw new Error("The history directory returned a different search.");
+  }
+  return result;
 }
 
 export async function getHcpCustomerSourceHistoryBySource(sourceCustomerId: string, signal?: AbortSignal) {

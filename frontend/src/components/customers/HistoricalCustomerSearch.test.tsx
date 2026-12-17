@@ -377,12 +377,17 @@ describe("HistoricalCustomerSearch", () => {
           matching_locations: [{ kind: "job", label: "7 Side Street" }] },
       ],
     } });
-    render(<HistoricalCustomerSearch query="Side" />);
+    const view = render(<HistoricalCustomerSearch query="Side" locationQuery="7 Side" />);
     expect(screen.getByRole("status")).toHaveTextContent(/withheld for reconciliation · 1/);
     const row = screen.getByRole("button", { name: /Customer #12 · HCP ID second.*Historical job address · 7 Side Street/ });
     fireEvent.click(row);
     expect(historyHook).toHaveBeenLastCalledWith("second");
-    fireEvent.click(row);
+    view.rerender(<HistoricalCustomerSearch query="Side" locationQuery="Street" />);
+    expect(historyHook).toHaveBeenLastCalledWith(null);
+    const replacement = screen.getByRole("button", { name: /HCP ID second/ });
+    fireEvent.click(replacement);
+    expect(historyHook).toHaveBeenLastCalledWith("second");
+    fireEvent.click(replacement);
     expect(historyHook).toHaveBeenLastCalledWith(null);
   });
 
