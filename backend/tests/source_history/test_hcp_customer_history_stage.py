@@ -577,7 +577,7 @@ async def test_history_http_journey_with_scoped_permissions(
 
     import httpx
     from app.core.config import settings
-    from app.customers.files import captions, files, links
+    from app.customers.files import archives, captions, files, links
     from app.customers.files import router as files_router
     from app.database.session import get_database_session
     from app.operational_migration.product_router import router
@@ -626,6 +626,7 @@ async def test_history_http_journey_with_scoped_permissions(
         files.create(conn)
         links.create(conn)
         captions.create(conn)
+        archives.create(conn)
         conn.exec_driver_sql(
             "CREATE TABLE customer_source_identities "
             "(customer_id,company_id,branch_id,source_system,source_customer_id)"

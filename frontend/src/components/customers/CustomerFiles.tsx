@@ -13,6 +13,8 @@ type CustomerFile = {
   filename: string;
   caption?: string;
   caption_version?: number;
+  archived?: boolean;
+  archive_version?: number;
   media_type: string;
   size_bytes: number;
   created_at: string;
@@ -31,6 +33,7 @@ type UploadResult = {
   retry?: PendingFile;
   repair?: { stem: string; extension: string };
   saved?: CustomerFile;
+  archivedId?: string;
 };
 type Page = { items: CustomerFile[]; has_more: boolean; location_id?: string; location_active?: boolean };
 type PendingFile = { file: File; site: string; review?: boolean; uploadName?: string };
@@ -112,6 +115,8 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
   const [locationFilter, setLocationFilter] = useState(initialSite ?? "");
   const withoutLocation = locationFilter === "without-location";
   const site = withoutLocation ? "" : locationFilter;
+  const [archived, setArchived] = useState(false);
+  const [confirmFile, setConfirmFile] = useState<string>();
   const [exactFile, setExactFile] = useState(initialFile);
   const [routeFile, setRouteFile] = useState(initialFile);
   const target = useRef<HTMLHeadingElement>(null);
@@ -154,12 +159,15 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void apiClient.get<Page>(url, { params: { branch_id: branch, page, file_id: exactFile, location_id: site || undefined, without_location: withoutLocation || undefined, filename: filename || undefined, category: category || undefined }, signal }).then(({ data }) => {
+    void apiClient.get<Page>(url, { params: { ...(archived ? { archived_only: true } : {}), branch_id: branch, page, file_id: exactFile, location_id: site || undefined, without_location: withoutLocation || undefined, filename: filename || undefined, category: category || undefined }, signal }).then(({ data }) => {
       if (signal.aborted) return;
       if (!Array.isArray(data?.items) || typeof data.has_more !== "boolean" || !data.items.every(file => file?.customer_id === customerId && file.branch_id === branch)) {
         setEditor(undefined);
         setUploads([]);
         throw new Error();
+      }
+      if (data.items.some(file => archived ? file.archived !== true : file.archived !== undefined && file.archived !== false)) {
+        throw new Error("Wrong archive state");
       }
       if (exactFile && (data.has_more || data.items.length > 1 || data.items.some(item => item.id !== exactFile))) {
         throw new Error("File identity unavailable");
@@ -200,9 +208,10 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
       setFailed(true);
     });
     return () => controller.abort();
-  }, [url, customerId, branch, page, filename, category, site, withoutLocation, exactFile, revision]);
+  }, [url, customerId, branch, page, filename, category, site, withoutLocation, exactFile, archived, revision]);
 
   function loadFiles(nextPage = page, nextFilename = filename, notice = "") {
+    setConfirmFile(undefined);
     setPage(nextPage);
     setFilename(nextFilename);
     setMessage(notice);
@@ -216,6 +225,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
   // uploads bound to their original sites and reset only the visible list.
   if ((routeSite !== initialSite || routeFile !== initialFile) && !busy) {
     setEditor(undefined);
+    setArchived(false);
     setRouteFile(initialFile);
     setExactFile(initialFile);
     setCategory("");
@@ -340,6 +350,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
         } catch (error) {
           if (signal.aborted) return;
           const status = (error as { response?: { status: number } })?.response?.status;
+          const detail = (error as { response?: { data?: { detail?: { code?: string; file_id?: string } } } }).response?.data?.detail;
           if (status === 404 && destination) {
             setInactive(ids => [...new Set([...ids, destination])]);
             // A retired site can reject a link. Recheck customer access before
@@ -354,6 +365,9 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
           if (status === 401 || status === 403 || status === 404) throw error;
           if (status === 415 || status === 413) {
             outcomes.push({ name, outcome: "Check the file name, size and format. Choose a JPEG, PNG, WebP or PDF up to 10 MiB." });
+          } else if (status === 409 && detail?.code === "FILE_ARCHIVED" && typeof detail.file_id === "string"
+            && /^[a-zA-Z0-9_-]+$/.test(detail.file_id)) {
+            outcomes.push({ name, archivedId: detail.file_id, outcome: "Already archived. Restore it before adding location links." });
           } else if (status === 409) {
             outcomes.push({ name, outcome: "File integrity check failed. This file cannot be opened." });
           } else {
@@ -447,6 +461,32 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
     }, { locationChange: true, onStop: () => loadFiles(page, filename, "Location change interrupted. Check the refreshed file list.") });
   }
 
+  function changeArchive(file: CustomerFile) {
+    if (!canManage || busy || !result || confirmFile !== file.id || file.archived !== archived) return;
+    const unconfirmed = () => loadFiles(page, filename, "File change unconfirmed. Check active and archived files before retrying.");
+    void transfer(async signal => {
+      try {
+        const { data } = await apiClient.put<CustomerFile>(url + "/" + encodeURIComponent(file.id) + "/archive",
+          { archived: !archived, version: file.archive_version, sha256: file.sha256 }, { params: { branch_id: branch }, signal });
+        if (signal.aborted) return;
+        if (data?.id !== file.id || data.customer_id !== customerId || data.branch_id !== branch || !validFile(data)
+          || data.sha256 !== file.sha256 || data.archived !== !archived
+          || !Number.isSafeInteger(data.archive_version) || data.archive_version! !== file.archive_version! + 1) {
+          unconfirmed();
+          return;
+        }
+        setUploads(items => items.filter(item => item.saved?.id !== file.id && item.archivedId !== file.id));
+        if (exactFile) setExactFile(undefined);
+        loadFiles(1, filename, archived ? `Restored ${file.filename} to active files.` : `Archived ${file.filename}.`);
+      } catch (error) {
+        if (signal.aborted) return;
+        const status = (error as { response?: { status: number } })?.response?.status;
+        if (status === 401 || status === 403) throw error;
+        unconfirmed();
+      }
+    }, { onStop: unconfirmed });
+  }
+
   function view(file: CustomerFile) {
     void transfer(async signal => {
       const { data } = await apiClient.get<Blob>(`${url}/${encodeURIComponent(file.id)}`, {
@@ -471,15 +511,24 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
         <h3 tabIndex={-1} ref={target} className="text-xl font-semibold">Photos &amp; attachments</h3>
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" disabled={busy} onClick={() => loadFiles()}>Refresh files</Button>
-          {!exactFile && canManage && canUpload && <>
+          {canManage && !exactFile && <Button type="button" variant="outline" disabled={busy || !!editor}
+            onClick={() => {
+              setArchived(!archived);
+              setLocationFilter("");
+              setCategory("");
+              setInput("");
+              loadFiles(1, "");
+            }}>{archived ? "Active files" : "Archived files"}</Button>}
+          {!archived && !exactFile && canManage && canUpload && <>
             <input ref={picker} type="file" multiple hidden disabled={busy || !result} aria-label="Choose customer file" accept="image/jpeg,image/png,image/webp,application/pdf"
               onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ""; upload(files.map(file => ({ file, site }))); }} />
             <Button type="button" disabled={busy || !result} onClick={() => picker.current?.click()}>Add photo or document</Button>
           </>}
         </div>
       </div>
-      <p className="mt-2 text-sm text-content-muted">Files saved for this customer at this branch. {canManage && "Select one or more JPEG, PNG, WebP or PDF files up to 10 MiB each."}</p>
-      {!exactFile && canManage && canUpload && <details className="mt-2 text-sm">
+      {archived ? <p className="mt-2 text-sm">Archived files are hidden from ordinary searches and downloads. Restore a file to make it available again with its caption and location links.</p> :
+      <p className="mt-2 text-sm text-content-muted">Files saved for this customer at this branch. {canManage && "Select one or more JPEG, PNG, WebP or PDF files up to 10 MiB each."}</p>}
+      {!archived && !exactFile && canManage && canUpload && <details className="mt-2 text-sm">
         <summary className="cursor-pointer text-action-primary">File missing from the picker or named incorrectly?</summary>
         <p className="my-2">Choose files of any name to check on this device. Confirm each supported photo or PDF before uploading.</p>
         <input type="file" className="max-w-full" multiple disabled={busy || !result}
@@ -490,11 +539,11 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
           }} />
       </details>}
       {exactFile ? <div className="mt-3">
-        <p>Showing the file selected in the directory.</p>
+        <p>{archived ? "Showing the archived file matching your upload." : "Showing the file selected in the directory."}</p>
         <Button type="button" disabled={busy} variant="outline" onClick={() => {
           setExactFile(undefined);
           loadFiles(1, "");
-        }}>Show all customer files</Button>
+        }}>{archived ? "Show all archived files" : "Show all customer files"}</Button>
       </div> : <>
       {(sites.length > 0 || locationFilter) && <label className="mt-3 block text-sm">
         File location
@@ -511,13 +560,13 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
           </option>)}
         </select>
       </label>}
-      {canManage && site && !selected && <p className="mt-2 text-sm">
+      {!archived && canManage && site && !selected && <p className="mt-2 text-sm">
         Location details unavailable. Choose All customer files to upload without a location link.
       </p>}
-      {canManage && withoutLocation && <p className="mt-2 text-sm">
+      {!archived && canManage && withoutLocation && <p className="mt-2 text-sm">
         Uploads here are saved to the customer. Use Manage links to assign a service location.
       </p>}
-      {canManage && selected && <p className="mt-2 text-sm">
+      {!archived && canManage && selected && <p className="mt-2 text-sm">
         {writable(selected) ? "New uploads will be linked to this location." : "This location is inactive. You can remove links but cannot add new ones."}
       </p>}
       <form className="my-3 flex flex-wrap gap-2" onSubmit={event => {
@@ -578,10 +627,19 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
         {previewFailed ? <p role="status">Photo preview unavailable. You can still download the verified file.</p> :
           open.file.media_type.startsWith("image/") && <img onError={() => setPreviewFailed(true)} src={open.url} alt={open.file.filename} className="mt-3 max-h-96 max-w-full object-contain" />}
       </section>}
-      {canManage && result && uploads.length > 0 && <section aria-label="Upload results" className="my-3 text-sm">
+      {!archived && canManage && result && uploads.length > 0 && <section aria-label="Upload results" className="my-3 text-sm">
         <ul className="max-h-56 space-y-1 overflow-auto">
-          {uploads.map(({ name, outcome, saved, retry, repair }, index) => <li key={index} className="break-all">
+          {uploads.map(({ name, outcome, saved, retry, repair, archivedId }, index) => <li key={index} className="break-all">
             <bdi>{name} · </bdi><span>{outcome}</span>
+            {archivedId && <Button type="button" variant="ghost" disabled={busy || !!editor}
+              onClick={() => {
+                setArchived(true);
+                setExactFile(archivedId);
+                setLocationFilter("");
+                setCategory("");
+                setInput("");
+                loadFiles(1, "");
+              }}>Find archived copy</Button>}
             {saved && <span className="text-content-muted"> · {fileDetails(saved)}</span>}
             {saved && <Button type="button" variant="ghost" disabled={busy || !result}
               aria-label={`Open saved file ${saved.filename}`} onClick={() => view(saved)}>Open saved file</Button>}
@@ -643,39 +701,51 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
       </section>}
       {failed ? <p role="alert">Could not load customer files. Refresh files to try again.</p> : !result ? <p>Loading files…</p> :
         <>
-          {!result.items.length && <p className="mt-3">{exactFile ? "The selected file is unavailable for this customer." : page > 1 ? "No more files." : category || locationFilter ? "No files match these filters." : filename ? "No files match this name." : "No files saved here yet."}</p>}
+          {!result.items.length && <p className="mt-3">{exactFile ? "The selected file is unavailable for this customer." : page > 1 ? "No more files." : category || locationFilter ? "No files match these filters." : filename ? "No files match this name." : archived ? "No archived files." : "No files saved here yet."}</p>}
           {result.items.some(file => !validFile(file)) && <p role="alert">Some file details could not be verified. Refresh files to try again.</p>}
           {result.items.filter(validFile).map(file => <div key={file.id} className="mt-3 border-t border-stroke pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0"><p className="break-all font-medium">{file.filename}</p>
                 <p className="text-sm text-content-muted">{fileDetails(file)}</p></div>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => view(file)}>
+              {!archived && <Button type="button" variant="outline" disabled={busy} onClick={() => view(file)}>
                 {file.media_type === "application/pdf" ? "View PDF" : "View photo"}
-              </Button>
+              </Button>}
             </div>
             {hasCaptionMetadata(file) && file.caption && <p className="break-words">{file.caption}</p>}
-            {canManage && hasCaptionMetadata(file) && <Button type="button" variant="ghost"
+            {!archived && canManage && hasCaptionMetadata(file) && <Button type="button" variant="ghost"
               aria-label={(file.caption ? "Edit caption for " : "Add caption for ") + file.filename}
               disabled={busy || !!editor} onClick={() => setEditor({ file, draft: file.caption ?? "" })}>
               {file.caption ? "Edit caption" : "Add caption"}
             </Button>}
+            {canManage && file.archived === archived && Number.isSafeInteger(file.archive_version) &&
+              (confirmFile === file.id ? <div className="my-2 space-y-2 rounded border border-stroke p-3">
+                <p className="break-words">{archived ? "Restore" : "Archive"} {file.filename}?
+                  {archived ? " Staff with customer file access will be able to download it again." :
+                    " This hides it from searches and downloads for every linked location. You can restore it later."}</p>
+                <Button type="button" disabled={busy || !!editor} onClick={() => changeArchive(file)}>
+                  {archived ? "Confirm restore" : "Confirm archive"}
+                </Button>
+                <Button type="button" variant="ghost" disabled={busy} onClick={() => setConfirmFile(undefined)}>Cancel</Button>
+              </div> : <Button type="button" variant="ghost" disabled={busy || !!editor}
+                aria-label={(archived ? "Restore " : "Archive ") + file.filename}
+                onClick={() => setConfirmFile(file.id)}>{archived ? "Restore file" : "Archive file"}</Button>)}
             {file.location_ids && (sites.length > 0 || file.location_ids.length > 0) && (
               <details className="mt-2 text-sm">
                 <summary className="cursor-pointer text-action-primary">
                   {file.location_ids.length ? `Linked locations (${file.location_ids.length})` : "No linked locations"}
-                  {canManage && " · Manage links"}
+                  {!archived && canManage && " · Manage links"}
                 </summary>
                 {file.location_ids.some(id => !sites.some(location => location.id === id)) &&
                   <p>Open the customer record for other linked locations.</p>}
                 {sites.map(location => {
                   const linked = file.location_ids!.includes(location.id);
-                  if (!linked && (!canManage || !writable(location))) return null;
+                  if (!linked && (archived || !canManage || !writable(location))) return null;
                   return <div key={location.id} className="mt-2 flex flex-wrap items-center justify-between gap-2">
                     <span>{siteName(location)}{linked && " · Linked"}</span>
-                    {canManage && <Button type="button" variant="outline" disabled={busy}
+                    {!archived && canManage && <Button type="button" variant="outline" disabled={busy}
                       aria-label={`${linked ? "Unlink" : "Link"} ${file.filename} ${linked ? "from" : "to"} ${siteName(location)}`}
                       onClick={() => changeSite(file, location, !linked)}>{linked ? "Unlink location" : "Link location"}</Button>}
-                    {linked && canManage && <MoveFileLink file={file} source={location} sites={sites}
+                    {!archived && linked && canManage && <MoveFileLink file={file} source={location} sites={sites}
                       busy={busy} move={destination => changeSite(file, destination, true, location)} />}
                   </div>;
                 })}

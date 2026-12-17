@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.customers.models import (
     Customer,
     CustomerFile,
+    CustomerFileArchive,
     CustomerFileCaption,
     CustomerFileLocation,
     ServiceLocation,
@@ -41,13 +42,21 @@ PRIVATE = {
 files = CustomerFile.__table__
 links = CustomerFileLocation.__table__
 captions = CustomerFileCaption.__table__
+archives = CustomerFileArchive.__table__
+archive_join = (
+    (archives.c.file_id == files.c.id)
+    & (archives.c.company_id == files.c.company_id)
+    & (archives.c.branch_id == files.c.branch_id)
+    & (archives.c.customer_id == files.c.customer_id)
+)
+archived = func.coalesce(archives.c.archived, False)
 described_files = files.outerjoin(
     captions,
     (captions.c.file_id == files.c.id)
     & (captions.c.company_id == files.c.company_id)
     & (captions.c.branch_id == files.c.branch_id)
     & (captions.c.customer_id == files.c.customer_id),
-)
+).outerjoin(archives, archive_join)
 caption_text = func.coalesce(captions.c.caption, "").label("caption")
 sites = ServiceLocation.__table__
 customers = Customer.__table__
@@ -64,6 +73,8 @@ class FileInfo(BaseModel):
     created_at: datetime
     caption: str = ""
     caption_version: int = 0
+    archived: bool = False
+    archive_version: int = 0
 
 
 class LocatedFile(FileInfo):
@@ -193,6 +204,7 @@ async def search_files(
             files.c.company_id == context.company.id,
             files.c.branch_id == branch_id,
             customers.c.archived_at.is_(None),
+            archived.is_(False),
         )
         .order_by(files.c.created_at.desc(), files.c.id.desc())
         .limit(PAGE + 1)
@@ -350,19 +362,61 @@ def file_metadata(owner):
             *(files.c[key] for key in FileInfo.model_fields if key in files.c),
             caption_text,
             func.coalesce(captions.c.version, 0).label("caption_version"),
+            archived.label("archived"),
+            func.coalesce(archives.c.version, 0).label("archive_version"),
         )
         .select_from(described_files)
         .where(*(files.c[key] == value for key, value in owner.items()))
     )
 
 
-async def require_file(db, owner, file_id) -> FileInfo:
+async def require_file(db, owner, file_id, *, include_archived=False) -> FileInfo:
     row = (await db.execute(
         file_metadata(owner).where(files.c.id == file_id)
     )).mappings().first()
-    if row is None:
+    if row is None or (row["archived"] and not include_archived):
         raise HTTPException(404, "File unavailable.")
     return FileInfo.model_validate(row)
+
+
+class ArchiveChange(BaseModel, extra="forbid"):
+    archived: bool = Field(strict=True)
+    version: int = Field(ge=0, strict=True)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.put(
+    "/{customer_id}/files/{file_id}/archive",
+    dependencies=[Depends(require_permission(CustomerPermission.MANAGE))],
+)
+async def change_archive(
+    customer_id: UUID, branch_id: UUID, file_id: UUID, change: ArchiveChange,
+    context: Reader, db: Database, response: Response,
+) -> LocatedFile:
+    owner = scope(context, customer_id, branch_id)
+    response.headers.update(PRIVATE)
+    async with db.begin():
+        await require_customer(db, owner, lock=True)
+        current = await require_file(db, owner, file_id, include_archived=True)
+        if change.sha256 != current.sha256:
+            raise HTTPException(409, "File identity changed.")
+        if current.archived != change.archived:
+            if change.version != current.archive_version:
+                raise HTTPException(409, "File visibility changed. Refresh before retrying.")
+            if not change.archived:
+                # A restore must never republish a damaged upload.
+                verified((await db.execute(select(files).filter_by(**owner, id=file_id))).one())
+            key = dict(owner, file_id=file_id)
+            values = {
+                "archived": change.archived, "version": change.version + 1,
+                "updated_at": utc_now(), "author_user_id": context.user.id,
+            }
+            if change.version:
+                await db.execute(update(archives).filter_by(**key).values(**values))
+            else:
+                await db.execute(insert(archives).values(**key, **values))
+            current = await require_file(db, owner, file_id, include_archived=True)
+        return (await located_files(db, owner, [current]))[0]
 
 
 class CaptionChange(BaseModel, extra="forbid"):
@@ -494,11 +548,14 @@ async def list_files(
     location_id: UUID | None = None,
     file_id: UUID | None = None,
     without_location: bool = False,
+    archived_only: bool = False,
 ) -> FilePage:
     owner = scope(context, customer_id, branch_id)
+    if archived_only and not context.has_permission(CustomerPermission.MANAGE):
+        raise HTTPException(403, "Managing customer files is required.")
     await require_customer(db, owner)
     query = (
-        file_metadata(owner)
+        file_metadata(owner).where(archived.is_(archived_only))
         .order_by(files.c.created_at.desc(), files.c.id.desc())
         .limit(PAGE + 1)
         .offset((page - 1) * PAGE)
@@ -577,7 +634,9 @@ async def upload_file(
         ).first()
         if previous is not None:
             original = verified(previous)
-            item = await require_file(db, owner, original.id)
+            item = await require_file(db, owner, original.id, include_archived=True)
+            if item.archived:
+                raise HTTPException(409, {"code": "FILE_ARCHIVED", "file_id": str(item.id)}, headers=PRIVATE)
         else:
             result = await db.execute(
                 insert(files)
@@ -605,7 +664,10 @@ async def download_file(
 ) -> Response:
     owner = scope(context, customer_id, branch_id)
     await require_customer(db, owner)
-    row = (await db.execute(select(files).filter_by(**owner, id=file_id))).first()
+    query = select(files).filter_by(**owner, id=file_id).where(
+        ~select(1).select_from(archives).where(archive_join, archives.c.archived.is_(True)).exists()
+    )
+    row = (await db.execute(query)).first()
     if row is None:
         raise HTTPException(404, "File unavailable.")
     info = verified(row)

@@ -5,7 +5,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from app.customers.files import LIMIT, captions, files, links, router
+from app.customers.files import LIMIT, archives, captions, files, links, router
 from app.database.session import get_database_session
 from app.platform.permissions.codes import CustomerPermission
 from app.platform.permissions.dependencies import get_authorization_context
@@ -75,6 +75,7 @@ def fixture():
         files.create(conn)
         links.create(conn)
         captions.create(conn)
+        archives.create(conn)
     with engine.connect() as conn:
         yield SimpleNamespace(
             client=httpx.AsyncClient(
@@ -262,6 +263,12 @@ def test_postgres_migration_offline():
         )
         assert caption_migration["down_revision"] == location_migration["revision"]
         caption_migration["upgrade"]()
+        archive_migration = run_path(
+            str(path.with_name("713f84cd5e62_customer_file_archives.py"))
+        )
+        assert archive_migration["down_revision"] == caption_migration["revision"]
+        archive_migration["upgrade"]()
+        archive_migration["downgrade"]()
         caption_migration["downgrade"]()
         location_migration["downgrade"]()
     sql = out.getvalue()
@@ -270,11 +277,14 @@ def test_postgres_migration_offline():
     assert "REFERENCES customer_files (company_id, branch_id, customer_id, id)" in sql
     assert "ALTER TABLE customer_file_captions FORCE ROW LEVEL SECURITY" in sql
     assert "DROP TABLE customer_file_captions" in sql
+    assert "ALTER TABLE customer_file_archives FORCE ROW LEVEL SECURITY" in sql
+    assert "set_config('row_security', 'off', true)" in sql
+    assert sql.index("IF EXISTS (SELECT 1 FROM customer_file_archives)") < sql.index("DROP TABLE customer_file_archives")
     assert "DROP TABLE customer_file_locations" in sql
     assert "DROP TABLE customer_files" not in sql
     assert "FORCE ROW LEVEL SECURITY" in sql
-    assert sql.count("acp_rls_branch_allowed(branch_id)") == 6
-    assert sql.count("company_id = acp_rls_company_id()") == 6
+    assert sql.count("acp_rls_branch_allowed(branch_id)") == 8
+    assert sql.count("company_id = acp_rls_company_id()") == 8
     assert "content BYTEA NOT NULL" in sql
     assert (
         "FOREIGN KEY(company_id, customer_id) REFERENCES customers (company_id, id)"
@@ -827,3 +837,57 @@ async def test_caption_scope(fixture):
         f.conn.exec_driver_sql("UPDATE customers SET archived_at=1")
         f.conn.commit()
         assert (await save()).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_archive_file(fixture):
+    f = fixture
+    site = add_site(f, f.first)
+    other_site = add_site(f, f.first)
+    async with f.client as client:
+        original = (await client.post(
+            f.url, params={**f.params, "location_id": site}, headers=headers(), content=PDF,
+        )).json()
+        path = f.url + "/" + original["id"]
+        assert original["archived"] is False and original["archive_version"] == 0
+        caption = {"sha256": original["sha256"], "version": 0, "caption": "Pool permit"}
+        assert (await client.put(path + "/caption", params=f.params, json=caption)).status_code == 200
+        params = {**f.params, "archived_only": True}
+
+        async def change(state, version, base=path, digest=original["sha256"]):
+            return await client.put(base + "/archive", params=f.params, json={
+                "sha256": digest, "version": version, "archived": state,
+            })
+
+        assert (await change(True, 0, f.other + "/" + original["id"])).status_code == 404
+        assert (await change(True, 0, digest="b" * 64)).status_code == 409
+        saved = await change(True, 0)
+        assert saved.status_code == 200 and saved.headers["cache-control"] == "private, no-store"
+        assert saved.json()["archived"] and saved.json()["archive_version"] == 1
+        assert (await change(True, 0)).json() == saved.json()
+        assert (await client.get(path, params=f.params)).status_code == 404
+        assert (await client.get(f.url, params={**f.params, "file_id": original["id"]})).json()["items"] == []
+        assert (await client.get("/files/search", params={**f.params, "filename": "permit"})).json()["items"] == []
+        assert (await client.get(f.url, params={**params, "filename": "permit"})).json()["items"] == [saved.json()]
+        assert (await client.put(path + "/caption", params=f.params, json=caption)).status_code == 404
+        assert (await client.delete(path + "/locations/" + site, params=f.params)).status_code == 404
+        duplicate = await client.post(
+            f.url, params={**f.params, "location_id": other_site}, headers=headers(), content=PDF,
+        )
+        assert duplicate.status_code == 409
+        assert duplicate.json()["detail"] == {"code": "FILE_ARCHIVED", "file_id": original["id"]}
+        f.permissions.remove(CustomerPermission.MANAGE)
+        assert (await client.get(f.url, params=params)).status_code == 403
+        assert (await change(False, 1)).status_code == 403
+        f.permissions.add(CustomerPermission.MANAGE)
+        assert (await change(False, 0)).status_code == 409
+        restored = await change(False, 1)
+        assert restored.json() == {**original, "archive_version": 2, "caption": "Pool permit", "caption_version": 1}
+        assert (await change(True, 0)).status_code == 409
+        assert (await client.get(path, params=f.params)).content == PDF
+        assert (await client.get(f.url, params=params)).json()["items"] == []
+        assert (await change(True, 2)).status_code == 200
+        f.conn.execute(update(files).values(content=PDF.replace(b"fixture", b"altered")))
+        f.conn.commit()
+        assert (await change(False, 3)).status_code == 409
+        assert (await client.get(path, params=f.params)).status_code == 404

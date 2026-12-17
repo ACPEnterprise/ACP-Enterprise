@@ -788,3 +788,80 @@ it("checks unfiltered picker selections locally and sends only the document expl
   expect(post.mock.calls[0][1]).toBe(pdf);
   expect(post.mock.calls[0][2]?.headers).toMatchObject({ "X-File-Name": "New%20name.PDF" });
 });
+
+const activeFile = { ...file, caption: "Gate", caption_version: 2, archived: false, archive_version: 0, location_ids: ["east"] };
+const archivedFile = { ...activeFile, archived: true, archive_version: 1 };
+
+it("confirms visibility changes and restores the same file with its caption and links", async () => {
+  const restored = { ...activeFile, archive_version: 2 };
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { ...page.data, items: [activeFile] } })
+    .mockResolvedValueOnce(empty).mockResolvedValueOnce({ data: { ...page.data, items: [archivedFile] } })
+    .mockResolvedValueOnce(empty).mockResolvedValueOnce({ data: { ...page.data, items: [restored] } });
+  const put = vi.mocked(apiClient.put).mockResolvedValueOnce({ data: archivedFile }).mockResolvedValueOnce({ data: restored });
+  render(<CustomerFiles customerId="customer" canManage sites={[east, west]} />);
+  fireEvent.click(await screen.findByLabelText("Archive yard.jpg"));
+  fireEvent.click(screen.getByText("Cancel"));
+  expect(put).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText("Archive yard.jpg"));
+  fireEvent.click(screen.getByText("Confirm archive"));
+  expect(await screen.findByText("No files saved here yet.")).toBeVisible();
+  expect(put).toHaveBeenCalledWith("/api/v1/customers/customer/files/photo/archive",
+    { archived: true, version: 0, sha256: file.sha256 }, expect.objectContaining({ params: { branch_id: "branch" } }));
+  fireEvent.click(screen.getByText("Archived files"));
+  expect(await screen.findByText("Gate")).toBeVisible();
+  expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ archived_only: true, branch_id: "branch" });
+  fireEvent.click(screen.getByText(/Linked locations/));
+  expect(screen.getByText(/12 Elm.*Linked/)).toBeVisible();
+  for (const action of ["Edit caption", "View photo", "Unlink location", "Add photo or document"]) {
+    expect(screen.queryByText(action)).toBeNull();
+  }
+  fireEvent.click(screen.getByLabelText("Restore yard.jpg"));
+  fireEvent.click(screen.getByText("Confirm restore"));
+  expect(await screen.findByText("No archived files.")).toBeVisible();
+  expect(put.mock.calls.at(-1)?.[1]).toEqual({ archived: false, version: 1, sha256: file.sha256 });
+  fireEvent.click(screen.getByText("Active files"));
+  expect(await screen.findByText("View photo")).toBeVisible();
+  expect(screen.getByText("Gate")).toBeVisible();
+  expect(apiClient.delete).not.toHaveBeenCalled();
+});
+
+it("refuses archive results on an active list and hides archive controls from readers", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { ...page.data, items: [archivedFile] } })
+    .mockResolvedValueOnce({ data: { ...page.data, items: [activeFile] } });
+  render(<CustomerFiles customerId="customer" canManage={false} />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load");
+  expect(screen.queryByText("yard.jpg")).toBeNull();
+  fireEvent.click(screen.getByText("Refresh files"));
+  expect(await screen.findByText("View photo")).toBeVisible();
+  expect(screen.queryByText("Archived files")).toBeNull();
+  expect(screen.queryByText("Archive file")).toBeNull();
+});
+
+it.each(["stop", "stale", "wrong file"])("rechecks the active list after an unconfirmed archive (%s)", async reason => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { ...page.data, items: [activeFile] } }).mockResolvedValueOnce(empty);
+  if (reason === "stop") vi.mocked(apiClient.put).mockImplementationOnce(() => new Promise(() => {}));
+  if (reason === "stale") vi.mocked(apiClient.put).mockRejectedValueOnce({ response: { status: 409 } });
+  if (reason === "wrong file") vi.mocked(apiClient.put).mockResolvedValueOnce({ data: { ...archivedFile, id: "other" } });
+  render(<CustomerFiles customerId="customer" canManage />);
+  fireEvent.click(await screen.findByLabelText("Archive yard.jpg"));
+  fireEvent.click(screen.getByText("Confirm archive"));
+  if (reason === "stop") fireEvent.click(screen.getByText("Stop transfer"));
+  expect(await screen.findByText("No files saved here yet.")).toBeVisible();
+  expect(screen.getByText(/File change unconfirmed/)).toBeVisible();
+  expect(screen.queryByText("Archived yard.jpg.")).toBeNull();
+});
+
+it("locates the archived original of a renamed upload without silently restoring or linking it", async () => {
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce({ data: { ...page.data, items: [archivedFile] } });
+  vi.mocked(apiClient.post).mockRejectedValueOnce({
+    response: { status: 409, data: { detail: { code: "FILE_ARCHIVED", file_id: "photo" } } },
+  });
+  render(<CustomerFiles customerId="customer" canManage sites={[west]} initialSite="west" />);
+  await screen.findByText("No files match these filters.");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [photo("abc", "renamed.jpg")] } });
+  fireEvent.click(await screen.findByText("Find archived copy"));
+  expect(await screen.findByLabelText("Restore yard.jpg")).toBeVisible();
+  expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ archived_only: true, file_id: "photo", location_id: undefined });
+  expect(apiClient.put).not.toHaveBeenCalled();
+});
