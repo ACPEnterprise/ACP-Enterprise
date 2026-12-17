@@ -100,6 +100,9 @@ from app.procurement_matching import models as procurement_matching_models  # no
 from app.purchasing import models as purchasing_models  # noqa: F401
 from app.qbo_source import application_models as qbo_application_models  # noqa: F401
 from app.qbo_source import (  # noqa: F401
+    billpayment_check_admission_models as qbo_billpayment_check_admission_models,
+)
+from app.qbo_source import (  # noqa: F401
     credit_refund_admission_models as qbo_credit_refund_admission_models,
 )
 from app.qbo_source import (  # noqa: F401

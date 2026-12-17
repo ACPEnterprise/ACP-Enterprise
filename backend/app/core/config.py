@@ -65,6 +65,9 @@ class Settings(BaseSettings):
     qbo_historical_purchase_journal_receipt_sha256: str | None = Field(
         default=None, pattern=r"^[0-9a-f]{64}$"
     )
+    qbo_historical_billpayment_check_register_sha256: str | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$"
+    )
     qbo_manual_archive_root: str | None = None
     qbo_manual_archive_company_code: str | None = None
     qbo_production_acp_company_id: UUID | None = None
