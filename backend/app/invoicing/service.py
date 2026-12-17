@@ -5,11 +5,13 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import cast as type_cast
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import String, and_, cast, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.business_calendar import company_zone
 from app.accounting.operational_holds import active_operational_hold
 from app.customer_migration.models import CustomerMigrationRun, CustomerSourceIdentity
 from app.customers.models import Customer, ServiceLocation
@@ -204,7 +206,9 @@ class InvoiceService:
                 for line in spec.lines
             ):
                 raise InvoiceValidation("Direct Invoice line authority is invalid.")
-            issue_date = datetime.now(timezone.utc).date()
+            zone = await company_zone(session, spec.company_id, InvoiceValidation)
+            effective_at = datetime.now(timezone.utc)
+            issue_date = effective_at.astimezone(zone).date()
             expected_days = {
                 "due_on_receipt": 0,
                 "net_15": 15,
@@ -221,7 +225,6 @@ class InvoiceService:
                 )
             resolved_policies: list[OperationalTaxPolicy | None] = []
             pricing_lines: list[PricingLine] = []
-            effective_at = datetime.now(timezone.utc)
             for position, line in enumerate(spec.lines, start=1):
                 policy: OperationalTaxPolicy | None = None
                 if line.taxable and line.tax_classification_id is not None:
@@ -401,6 +404,7 @@ class InvoiceService:
         *,
         as_of: date,
         current_date: date,
+        zone: ZoneInfo,
     ) -> tuple[list[tuple[UUID, date, Decimal, str]], list[dict[str, object]]]:
         """Reconstruct the complete scope once for summary and period close."""
         invoices = tuple(
@@ -450,7 +454,9 @@ class InvoiceService:
                     status=invoice.status,
                     issue_date=invoice.issue_date,
                     due_date=invoice.due_date,
-                    issued_at=invoice.issued_at,
+                    issued_at=invoice.issued_at.astimezone(zone)
+                    if invoice.issued_at
+                    else None,
                     total_amount=invoice.total_amount,
                     current_open_amount=invoice.open_amount,
                     currency=invoice.currency,
@@ -465,7 +471,7 @@ class InvoiceService:
                         amount=entry.amount,
                         currency=entry.currency,
                         source_version=entry.source_version,
-                        occurred_at=entry.occurred_at,
+                        occurred_at=entry.occurred_at.astimezone(zone),
                     )
                     for entry in entries_by_invoice.get(invoice.id, ())
                 ),
@@ -516,13 +522,15 @@ class InvoiceService:
         counts = {key: 0 for key, _ in keys}
         amounts = {key: Decimal("0.00") for key, _ in keys}
         currencies: set[str] = set()
+        zone = await company_zone(session, company_id, InvoiceValidation)
         generated_at = datetime.now(timezone.utc)
         available_rows, reconstruction_holds = await self.receivables_as_of(
             session,
             company_id,
             scoped_branches,
             as_of=as_of,
-            current_date=generated_at.date(),
+            current_date=generated_at.astimezone(zone).date(),
+            zone=zone,
         )
         for _, due_date, open_amount, currency in available_rows:
             key = command_center_aging_bucket(due_date, as_of)
@@ -745,7 +753,9 @@ class InvoiceService:
             )
             if revision is None:
                 raise InvoiceNotFound("Accepted Estimate revision was not found.")
-            if spec.due_date < datetime.now(timezone.utc).date():
+            zone = await company_zone(session, spec.company_id, InvoiceValidation)
+            issue_date = datetime.now(zone).date()
+            if spec.due_date < issue_date:
                 raise InvoiceValidation("Due date cannot precede the issue date.")
             rows = (
                 await session.execute(
@@ -790,7 +800,7 @@ class InvoiceService:
                 status="draft",
                 accounting_status="pending",
                 currency=revision.currency,
-                issue_date=datetime.now(timezone.utc).date(),
+                issue_date=issue_date,
                 due_date=spec.due_date,
                 terms=spec.terms.strip(),
                 subtotal_amount=revision.subtotal_amount,
@@ -850,6 +860,15 @@ class InvoiceService:
             self._version(invoice, spec.expected_version)
             if invoice.status != "draft" or invoice.total_amount <= 0:
                 raise InvoiceConflict("Invoice cannot be issued in its current state.")
+            zone = await company_zone(session, invoice.company_id, InvoiceValidation)
+            if spec.occurred_at.tzinfo is None:
+                raise InvoiceValidation("Invoice issue time requires a timezone.")
+            issue_date = spec.occurred_at.astimezone(zone).date()
+            if invoice.payment_terms_code != "custom":
+                invoice.due_date = issue_date + (invoice.due_date - invoice.issue_date)
+            elif invoice.due_date < issue_date:
+                raise InvoiceValidation("Custom due date precedes issuance.")
+            invoice.issue_date = issue_date
             invoice.status = "issued"
             invoice.open_amount = invoice.total_amount
             invoice.issued_at = spec.occurred_at

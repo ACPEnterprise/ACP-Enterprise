@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 
 class InvoiceSchema(BaseModel):
@@ -58,7 +58,7 @@ class MutationInput(InvoiceSchema):
     branch_id: UUID
     expected_version: int = Field(ge=1)
     idempotency_key: str = Field(min_length=1, max_length=160)
-    occurred_at: datetime
+    occurred_at: AwareDatetime
 
 
 class AmountInput(MutationInput):

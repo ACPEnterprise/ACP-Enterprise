@@ -1,7 +1,8 @@
 from dataclasses import replace
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from app.events.models import BusinessEvent
@@ -23,7 +24,7 @@ from tests.estimates.test_estimate_foundation import (
 
 
 def direct_spec(company, branch, actor, customer, location) -> CreateDirectInvoice:
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(ZoneInfo(company.timezone)).date()
     return CreateDirectInvoice(
         company_id=company.id,
         branch_id=branch.id,
@@ -431,3 +432,40 @@ async def test_direct_invoice_idempotency_conflict(
                 session,
                 replace(base_spec, terms="Contradictory replay"),
             )
+
+
+@pytest.mark.asyncio
+async def test_issue_and_reconstruct_on_local_day_across_utc_year_boundary(
+    estimate_foundation_fixture,  # noqa: F811
+):
+    factory, company, branch, actor, customer, location, _ = estimate_foundation_fixture
+    service = InvoiceService()
+    spec = direct_spec(company, branch, actor, customer, location)
+    async with factory() as session:
+        draft = await service.create_direct(session, spec)
+    # Use an instant after draft creation, in the last evening of the company year.
+    year = draft.issue_date.year + 1
+    occurred = datetime(year, 1, 1, 3, tzinfo=timezone.utc)
+    expected = date(year - 1, 12, 31)
+    assert occurred.astimezone(ZoneInfo(company.timezone)).date() == expected
+    async with factory() as session:
+        issued = await service.issue(
+            session,
+            InvoiceMutation(
+                company_id=company.id,
+                branch_id=branch.id,
+                invoice_id=draft.id,
+                expected_version=draft.version,
+                actor_user_id=actor.id,
+                idempotency_key="invoice-company-local-year-end",
+                occurred_at=occurred,
+            ),
+        )
+    assert issued.issue_date == expected
+    assert issued.due_date == expected + timedelta(days=30)
+    async with factory() as session:
+        summary = await service.receivables_summary(
+            session, company.id, frozenset({branch.id}), as_of=expected
+        )
+    assert summary["reconstruction_hold_count"] == 0
+    assert summary["total_open_amount"] == issued.total_amount

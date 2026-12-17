@@ -707,16 +707,22 @@ class CanonicalCloseReportEvidenceProvider:
         ):
             return None
         as_of = period.end_date
-        today = datetime.now(ZoneInfo(chart.company_timezone)).date()
+        zone = ZoneInfo(chart.company_timezone)
+        today = datetime.now(zone).date()
         if family is ReportFamily.AR_AGING:
             documents, holds = await invoice_service.receivables_as_of(
-                session, company_id, branches, as_of=as_of, current_date=today
+                session,
+                company_id,
+                branches,
+                as_of=as_of,
+                current_date=today,
+                zone=zone,
             )
             if holds:
                 return None
         else:
             items, issues = await accounts_payable_service.payables_as_of(
-                session, company_id, as_of, branches, current_date=today
+                session, company_id, as_of, branches, current_date=today, zone=zone
             )
             if issues:
                 return None

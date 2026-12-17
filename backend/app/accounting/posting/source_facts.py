@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import timezone, tzinfo
 from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from typing import Any
@@ -11,6 +12,7 @@ from uuid import UUID
 from sqlalchemy import desc, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.business_calendar import company_zone
 from app.accounting.errors import (
     AccountingConflict,
     AccountingNotFound,
@@ -145,7 +147,7 @@ def _payment_event_match(
 
 
 def payment_capture_fact(
-    *, receipt: PaymentReceipt, event: BusinessEvent
+    *, receipt: PaymentReceipt, event: BusinessEvent, zone: tzinfo = timezone.utc
 ) -> PostingFact:
     _payment_event_match(
         event=event,
@@ -165,7 +167,7 @@ def payment_capture_fact(
         source_type=PAYMENT_CAPTURE_SOURCE_TYPE,
         source_id=receipt.id,
         event_type=event.event_type,
-        effective_date=receipt.captured_at.date(),
+        effective_date=receipt.captured_at.astimezone(zone).date(),
         occurred_at=event.occurred_at,
         currency=receipt.currency,
         components={
@@ -176,7 +178,9 @@ def payment_capture_fact(
     )
 
 
-def payment_refund_fact(*, refund: Refund, event: BusinessEvent) -> PostingFact:
+def payment_refund_fact(
+    *, refund: Refund, event: BusinessEvent, zone: tzinfo = timezone.utc
+) -> PostingFact:
     _payment_event_match(
         event=event,
         record=refund,
@@ -195,7 +199,7 @@ def payment_refund_fact(*, refund: Refund, event: BusinessEvent) -> PostingFact:
         source_type=PAYMENT_REFUND_SOURCE_TYPE,
         source_id=refund.id,
         event_type=event.event_type,
-        effective_date=event.occurred_at.date(),
+        effective_date=event.occurred_at.astimezone(zone).date(),
         occurred_at=event.occurred_at,
         currency=refund.currency,
         components={
@@ -749,7 +753,11 @@ def invoice_issued_fact(*, invoice: Invoice, event: BusinessEvent) -> PostingFac
 
 
 def manual_payment_fact(
-    *, invoice: Invoice, payment: ManualPaymentReceipt, event: BusinessEvent
+    *,
+    invoice: Invoice,
+    payment: ManualPaymentReceipt,
+    event: BusinessEvent,
+    zone: tzinfo = timezone.utc,
 ) -> PostingFact:
     """Derive payment evidence from the receipt and its explicit business event link."""
     if event.event_type != EventType.INVOICE_MANUAL_PAYMENT_RECORDED.value:
@@ -796,7 +804,7 @@ def manual_payment_fact(
         source_type=MANUAL_PAYMENT_SOURCE_TYPE,
         source_id=payment.id,
         event_type=event.event_type,
-        effective_date=payment.occurred_at.date(),
+        effective_date=payment.occurred_at.astimezone(zone).date(),
         occurred_at=event.occurred_at,
         currency=payment.currency,
         components={
@@ -1512,7 +1520,12 @@ async def derive_manual_payment_fact(
         raise AccountingConflict(
             "Manual payment requires exactly one authoritative source event"
         )
-    return manual_payment_fact(invoice=invoice, payment=payment, event=matches[0])
+    return manual_payment_fact(
+        invoice=invoice,
+        payment=payment,
+        event=matches[0],
+        zone=await company_zone(session, company_id),
+    )
 
 
 async def derive_material_issue_fact(
@@ -1726,7 +1739,9 @@ async def derive_payment_capture_fact(
     )
     if receipt is None or event is None:
         raise AccountingNotFound("Authoritative payment capture evidence was not found")
-    return payment_capture_fact(receipt=receipt, event=event)
+    return payment_capture_fact(
+        receipt=receipt, event=event, zone=await company_zone(session, company_id)
+    )
 
 
 async def derive_payment_refund_fact(
@@ -1742,7 +1757,9 @@ async def derive_payment_refund_fact(
     )
     if refund is None or event is None:
         raise AccountingNotFound("Authoritative payment refund evidence was not found")
-    return payment_refund_fact(refund=refund, event=event)
+    return payment_refund_fact(
+        refund=refund, event=event, zone=await company_zone(session, company_id)
+    )
 
 
 async def derive_payment_settlement_fact(

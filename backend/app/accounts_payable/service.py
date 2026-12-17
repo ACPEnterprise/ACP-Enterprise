@@ -6,10 +6,12 @@ from collections.abc import Collection
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, or_, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.accounting.business_calendar import company_zone
 from app.accounting.models import (
     Account,
     AccountingPeriod,
@@ -887,7 +889,9 @@ class AccountsPayableService:
                     currency=bill.currency,
                     entry_type="credit_application",
                     source_id=app.id,
-                    effective_date=datetime.now(timezone.utc).date(),
+                    effective_date=datetime.now(
+                        await company_zone(session, company_id, APValidation)
+                    ).date(),
                     amount=Decimal(0),
                     idempotency_key=f"credit-application:{app.id}",
                     evidence_digest=_digest(app.id),
@@ -976,7 +980,9 @@ class AccountsPayableService:
                     currency=bill.currency,
                     entry_type="credit_unapplication",
                     source_id=application.id,
-                    effective_date=datetime.now(timezone.utc).date(),
+                    effective_date=datetime.now(
+                        await company_zone(session, company_id, APValidation)
+                    ).date(),
                     amount=Decimal(0),
                     idempotency_key=idempotency_key,
                     evidence_digest=_digest(application.id),
@@ -1246,7 +1252,9 @@ class AccountsPayableService:
                     currency=row.currency,
                     entry_type="disbursement_reversal",
                     source_id=row.id,
-                    effective_date=datetime.now(timezone.utc).date(),
+                    effective_date=datetime.now(
+                        await company_zone(session, company_id, APValidation)
+                    ).date(),
                     amount=applied,
                     idempotency_key=f"disbursement-reversal:{row.id}",
                     evidence_digest=_digest(reason),
@@ -1391,12 +1399,14 @@ class AccountsPayableService:
         offset: int = 0,
     ) -> dict[str, object]:
         self._validate_page(limit, offset)
+        zone = await company_zone(session, company_id, APValidation)
         items, page_issues = await self.payables_as_of(
             session,
             company_id,
             as_of,
             branch_ids,
-            current_date=datetime.now(timezone.utc).date(),
+            current_date=datetime.now(zone).date(),
+            zone=zone,
         )
         total = len(items)
         page = items[offset : offset + limit]
@@ -1420,6 +1430,7 @@ class AccountsPayableService:
         branch_ids: frozenset[UUID],
         *,
         current_date: date,
+        zone: ZoneInfo,
     ) -> tuple[list[dict[str, object]], set[str]]:
         """Return the complete reconstruction before any operator pagination."""
         bills = tuple(
@@ -1501,7 +1512,7 @@ class AccountsPayableService:
                     id=credit.id,
                     bill_id=credit.bill_id,
                     amount=credit.amount,
-                    occurred_date=credit.occurred_at.date(),
+                    occurred_date=credit.occurred_at.astimezone(zone).date(),
                 )
             )
             targets[credit.id].add(credit.bill_id)
@@ -1511,7 +1522,7 @@ class AccountsPayableService:
                     id=payment.id,
                     bill_id=payment.bill_id,
                     amount=payment.amount,
-                    occurred_date=payment.occurred_at.date(),
+                    occurred_date=payment.occurred_at.astimezone(zone).date(),
                     disbursement_id=payment.disbursement_id,
                 )
             )

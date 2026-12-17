@@ -67,8 +67,8 @@ _ENTRY_TYPES = frozenset(
 
 def _date(value: datetime) -> date:
     # ``occurred_at`` and ``issued_at`` are authoritative timezone-aware facts.
-    # The Invoice's business effective date is a date, so compare their stored
-    # calendar date rather than the time at which the report happens to run.
+    # The service projects both instants into the company timezone before
+    # reconstruction. The original UTC instants remain stored unchanged.
     return value.date()
 
 

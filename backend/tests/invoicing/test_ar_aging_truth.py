@@ -143,6 +143,9 @@ class _Session:
     def __init__(self, invoices, entries):
         self._results = iter((invoices, entries))
 
+    async def scalar(self, _statement):
+        return "America/New_York"
+
     async def scalars(self, _statement):
         return _ScalarRows(next(self._results))
 

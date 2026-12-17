@@ -1,6 +1,7 @@
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from app.accounting.errors import AccountingConflict, AccountingValidation
@@ -70,6 +71,15 @@ def test_capture_fact_is_tenant_branch_currency_bound():
     assert fact.branch_id == receipt.branch_id
     assert fact.currency == "USD"
 
+    receipt.captured_at = datetime(2027, 1, 1, 3, tzinfo=timezone.utc)
+    local = payment_capture_fact(
+        receipt=receipt,
+        event=event(
+            receipt, EventType.PAYMENT_RECEIPT_CAPTURED, amount=receipt.captured_amount
+        ),
+        zone=ZoneInfo("America/New_York"),
+    )
+    assert local.effective_date == date(2026, 12, 31)
     crossed = event(
         receipt, EventType.PAYMENT_RECEIPT_CAPTURED, amount=receipt.captured_amount
     )

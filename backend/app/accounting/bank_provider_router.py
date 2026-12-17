@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta, timezone
 from typing import Annotated
 from urllib.parse import urlencode
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from fastapi.responses import RedirectResponse
@@ -298,7 +299,7 @@ async def historical_coverage(
             )
         )
     ).all()
-    today = datetime.now(timezone.utc).date()
+    today = datetime.now(ZoneInfo(context.company.timezone)).date()
     requested_start = today - timedelta(
         days=settings.banking_transactions_days_requested - 1
     )

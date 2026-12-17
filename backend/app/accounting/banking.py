@@ -15,6 +15,7 @@ from decimal import Decimal
 from enum import StrEnum
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -597,15 +598,18 @@ class BankAuthorityService:
         )
         if ledger is None:
             raise AccountingNotFound("Mapped bank/cash account was not found")
+        if source_as_of.tzinfo is None:
+            raise AccountingValidation("Bank source cutoff requires a timezone")
+        source_date = source_as_of.astimezone(ZoneInfo(context.company.timezone)).date()
         control = await session.scalar(
             select(ControlAccountAssignment.id).where(
                 ControlAccountAssignment.company_id == context.company.id,
                 ControlAccountAssignment.account_id == ledger_account_id,
                 ControlAccountAssignment.control_role == "bank_cash",
-                ControlAccountAssignment.effective_from <= source_as_of.date(),
+                ControlAccountAssignment.effective_from <= source_date,
                 (
                     ControlAccountAssignment.effective_to.is_(None)
-                    | (ControlAccountAssignment.effective_to >= source_as_of.date())
+                    | (ControlAccountAssignment.effective_to >= source_date)
                 ),
             )
         )
