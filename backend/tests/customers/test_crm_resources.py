@@ -200,6 +200,17 @@ async def test_photo_and_pagination(fixture):
         last = (await client.get(f.url, params={**f.params, "page": 2})).json()
         assert last == {"items": [result.json()], "has_more": False}
 
+        # Filter the whole collection, including files beyond the first page.
+        match = await client.get(f.url, params={**f.params, "filename": " CAFé.PNG "})
+        assert match.json() == last
+        for value in ("%", "_", "absent"):
+            empty = await client.get(f.url, params={**f.params, "filename": value})
+            assert empty.json() == {"items": [], "has_more": False}
+        other = await client.get(f.other, params={**f.params, "filename": "proposal"})
+        assert other.json() == {"items": [], "has_more": False}
+        too_long = await client.get(f.url, params={**f.params, "filename": "x" * 181})
+        assert too_long.status_code == 422
+
 
 def test_postgres_migration_offline():
     from io import StringIO

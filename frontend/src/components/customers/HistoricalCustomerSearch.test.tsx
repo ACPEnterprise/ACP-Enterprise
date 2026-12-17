@@ -118,7 +118,8 @@ describe("HistoricalCustomerSearch", () => {
         locations: [{ source_id: "location-1", address: "123 Main St", address_line_2: "Suite 100", city: "Clearwater", state: "FL", postal_code: "33755" }],
         jobs: [
           { source_id: "job-1", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: { source_id: null, address: "456 Oak St", address_line_2: "Unit B", city: "Clearwater", state: "FL", postal_code: "33755", authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY" }, number: "J-100", status: "completed", scheduled_start: "2026-01-01T12:00:00Z", deleted_at: "2026-01-03T15:00:00Z", canceled_at: "2026-01-02T14:00:00Z", notes: [{ source_id: "note-1", content: "Payment recorded by office" }], work_timestamps: { on_my_way_at: "2026-01-01T11:30:00Z", started_at: "2026-01-01T12:10:00Z", completed_at: "2026-01-01T13:20:00Z" }, appointment_retrieval: { source_job_id: "job-1", disposition: "RETRIEVAL_FAILED", http_status: 400, request_timestamp: null, response_sha256: "b".repeat(64), authority: "HCP_SOURCE_BACKED_APPOINTMENT_RETRIEVAL_EVIDENCE" }, assigned_employee_source_ids: [], original_estimate_id: "option-1", original_estimate_ids: ["option-1"] },
-          { source_id: "job-2", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: null, number: "J-200", status: "completed", notes: [{ source_id: "note-2", content: "Inspect each fixture" }], work_timestamps: {}, assigned_employee_source_ids: [], original_estimate_id: null, original_estimate_ids: [] },
+          { source_id: "foreign", source_customer_id: "other", number: "FOREIGN", description: "Private job" },
+          { source_id: "job-2", attachments: [{ source_id: "doc", file_name: "Warranty.pdf", status: "HELD", body_available: false }], source_customer_id: "hcp-customer-1", source_location_id: null, source_location: null, number: "J-200", status: "completed", notes: [{ source_id: "note-2", content: "Inspect each fixture" }], work_timestamps: {}, assigned_employee_source_ids: [], original_estimate_id: null, original_estimate_ids: [] },
           { source_id: "job-3", source_customer_id: "hcp-customer-1", source_location_id: null, source_location: null, number: "J-300", status: "completed", notes: [{ source_id: "note-3", content: "Payment attempt failed" }], work_timestamps: {}, assigned_employee_source_ids: [], original_estimate_id: null, original_estimate_ids: [] },
         ],
         appointments: [
@@ -260,6 +261,18 @@ describe("HistoricalCustomerSearch", () => {
     expect(within(journey).getByText(/This note is not transaction authority/)).toBeVisible();
     expect(within(journey).getAllByText("No work activity timestamps are present in source evidence.")).toHaveLength(2);
     expect(screen.queryByRole("button", { name: /edit|admit|import|create/i })).not.toBeInTheDocument();
+    expect(within(journey).queryByText("Private job")).toBeNull();
+    const filter = within(journey).getByLabelText("Filter historical jobs");
+    fireEvent.change(filter, { target: { value: "fixture WARRANTY.pdf" } });
+    expect(within(journey).getByText("1 of 3 historical jobs")).toBeVisible();
+    expect(within(journey).getByText("Job J-200")).toBeVisible();
+    expect(within(journey).queryByText("Job J-100")).toBeNull();
+    expect(within(journey).getByText(/Warranty.pdf · HELD/)).toBeVisible();
+    fireEvent.change(filter, { target: { value: "Oak 2026-01-01" } });
+    expect(within(journey).getByText("Job J-100")).toBeVisible();
+    expect(within(journey).queryByText("Job J-200")).toBeNull();
+    fireEvent.click(within(journey).getByText("Clear job filter"));
+    expect(within(journey).getByText("Job J-200")).toBeVisible();
   });
 
   it("labels separately sealed earlier metadata without making it current", () => {

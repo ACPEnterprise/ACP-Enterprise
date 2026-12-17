@@ -50,7 +50,10 @@ function completeness(
 }
 
 export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
-  const references = props.sourceHistory?.jobs.flatMap(job => job?.attachments ?? []) ?? [];
+  const source = props.sourceHistory;
+  const references = source?.jobs
+    .filter(job => job?.source_customer_id && job.source_customer_id === source.source_customer_id)
+    .flatMap(job => job.attachments ?? []) ?? [];
   const available = references.filter(file => file && hasRecoveredMedia(file)).length;
   const allJobs = [...props.currentJobs, ...props.historicalJobs];
   const history = buildCustomerHistoryItems(props);

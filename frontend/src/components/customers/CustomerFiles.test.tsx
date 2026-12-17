@@ -70,3 +70,23 @@ it("pages files and clears the listing when permission expires", async () => {
   await waitFor(() => expect(screen.queryByText("yard.jpg")).toBeNull());
   expect(screen.getByRole("button", { name: "Add photo or document" })).toBeDisabled();
 });
+
+it("searches all file pages, resets pagination and clears an empty match", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [file], has_more: true } })
+    .mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({ data: { items: [], has_more: false } })
+    .mockResolvedValueOnce(page);
+  render(<CustomerFiles customerId="customer" canManage={false} />);
+  fireEvent.click(await screen.findByText("More files"));
+  await screen.findByText("Previous files");
+  fireEvent.change(screen.getByLabelText("File name"), { target: { value: " Permit " } });
+  fireEvent.click(screen.getByText("Search files"));
+  expect(await screen.findByText("No files match this name.")).toBeVisible();
+  expect(apiClient.get).toHaveBeenLastCalledWith("/api/v1/customers/customer/files", expect.objectContaining({
+    params: { branch_id: "branch", filename: "Permit", page: 1 },
+  }));
+  expect(screen.queryByText("Previous files")).toBeNull();
+  fireEvent.click(screen.getByText("Clear file search"));
+  expect(await screen.findByText("yard.jpg")).toBeVisible();
+  expect(screen.getByLabelText("File name")).toHaveValue("");
+});

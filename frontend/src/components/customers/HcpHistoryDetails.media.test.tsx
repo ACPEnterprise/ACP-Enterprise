@@ -71,6 +71,23 @@ describe("RecoveredAttachment source evidence integrity", () => {
     Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
   });
 
+  it("retries an interrupted transfer and rechecks bytes before enabling download", async () => {
+    const body = bytes(4, 5, 6);
+    const record = await attachment(body);
+    get.mockRejectedValueOnce(new Error("timeout"))
+      .mockResolvedValueOnce({ data: bytes(4, 5, 7) } as never)
+      .mockResolvedValueOnce({ data: body } as never);
+    vi.mocked(URL.createObjectURL).mockReturnValue("blob:retry");
+    render(<RecoveredAttachment attachment={record} scopeIdentity="manifest:customer:job" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Retry fixture.jpg" }));
+    const retry = await screen.findByRole("button", { name: "Retry fixture.jpg" });
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    fireEvent.click(retry);
+    expect(await screen.findByRole("link")).toHaveAttribute("href", "blob:retry");
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(URL.createObjectURL).toHaveBeenCalledOnce();
+  });
+
   it("revokes and refetches when the digest changes at the same URL", async () => {
     const firstBody = bytes(1, 2, 3);
     const replacementBody = bytes(4, 5, 6);

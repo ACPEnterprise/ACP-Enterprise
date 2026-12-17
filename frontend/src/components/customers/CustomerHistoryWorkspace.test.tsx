@@ -41,7 +41,13 @@ describe("CustomerHistoryWorkspace", () => {
   });
 
   it("does not count held import references as available files", () => {
-    const sourceHistory = { jobs: [{ attachments: [{ status: "HELD", body_available: false }] }] } as unknown as import("../../types/hcpSourceHistory").HcpCustomerSourceHistory;
+    const sourceHistory = {
+      source_customer_id: "owner",
+      jobs: [
+        { source_customer_id: "owner", attachments: [{ status: "HELD", body_available: false }] },
+        { source_customer_id: "another", attachments: [{ status: "HELD", body_available: false }] },
+      ],
+    } as unknown as import("../../types/hcpSourceHistory").HcpCustomerSourceHistory;
     render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} sourceHistory={sourceHistory} /></MemoryRouter>);
     expect(screen.getByRole("region", { name: "History completeness" })).toHaveTextContent("Imported photos & attachmentsUNAVAILABLE0 of 1");
   });

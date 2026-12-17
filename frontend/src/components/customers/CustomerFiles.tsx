@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { apiClient } from "../../api/client";
 import { useAuth } from "../../auth";
-import { Button, Card } from "../../ui";
+import { Button, Card, Input } from "../../ui";
 
 type CustomerFile = {
   id: string;
@@ -32,6 +32,8 @@ export function CustomerFiles(props: Props) {
 
 function BranchFiles({ customerId, canManage, branch }: Props & { branch: string }) {
   const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
+  const [input, setInput] = useState("");
+  const [filename, setFilename] = useState("");
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<Page>();
@@ -47,16 +49,23 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setFailed(false);
-    setResult(undefined);
-    setOpen(undefined);
-    void apiClient.get<Page>(url, { params: { branch_id: branch, page }, signal }).then(({ data }) => {
+    void apiClient.get<Page>(url, { params: { branch_id: branch, page, filename: filename || undefined }, signal }).then(({ data }) => {
       if (signal.aborted) return;
       if (!data.items.every(file => file.customer_id === customerId && file.branch_id === branch)) throw new Error();
       setResult(data);
     }).catch(() => { if (!signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [url, customerId, branch, page, revision]);
+  }, [url, customerId, branch, page, filename, revision]);
+
+  function loadFiles(nextPage = page, nextFilename = filename, notice = "") {
+    setPage(nextPage);
+    setFilename(nextFilename);
+    setMessage(notice);
+    setFailed(false);
+    setResult(undefined);
+    setOpen(undefined);
+    setRevision(n => n + 1);
+  }
 
   async function transfer(action: (signal: AbortSignal) => Promise<void>) {
     if (operation.current) return;
@@ -99,9 +108,8 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
       if (signal.aborted) return;
       const saved = response.data;
       if (saved.customer_id !== customerId || saved.branch_id !== branch || saved.size_bytes !== file.size || saved.sha256 !== hash) throw new Error();
-      setMessage(response.status === 201 ? `Saved ${saved.filename}.` : `Already saved as ${saved.filename}.`);
-      setPage(1);
-      setRevision(n => n + 1);
+      setInput("");
+      loadFiles(1, "", response.status === 201 ? `Saved ${saved.filename}.` : `Already saved as ${saved.filename}.`);
     });
   }
 
@@ -125,7 +133,7 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-xl font-semibold">Photos &amp; attachments</h3>
         <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="outline" disabled={busy} onClick={() => { setMessage(""); setRevision(n => n + 1); }}>Refresh files</Button>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => loadFiles()}>Refresh files</Button>
           {canManage && <>
             <input ref={picker} type="file" hidden aria-label="Choose customer file" accept="image/jpeg,image/png,image/webp,application/pdf"
               onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) upload(file); }} />
@@ -134,10 +142,23 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
         </div>
       </div>
       <p className="mt-2 text-sm text-content-muted">Files saved for this customer at this branch. {canManage && "JPEG, PNG, WebP or PDF up to 10 MiB."}</p>
+      <form className="my-3 flex flex-wrap gap-2" onSubmit={event => {
+        event.preventDefault();
+        if (busy) return;
+        loadFiles(1, input.trim());
+      }}>
+        <Input aria-label="File name" placeholder="Search by file name" maxLength={180}
+          value={input} onChange={event => setInput(event.target.value)} />
+        <Button type="submit" variant="outline" disabled={busy}>Search files</Button>
+        {filename && <Button type="button" variant="ghost" disabled={busy} onClick={() => {
+          setInput("");
+          loadFiles(1, "");
+        }}>Clear file search</Button>}
+      </form>
       <p role="status">{busy ? "Checking file…" : message}</p>
       {failed ? <p role="alert">Could not load customer files. Refresh files to try again.</p> : !result ? <p>Loading files…</p> :
         <>
-          {!result.items.length && <p className="mt-3">{page === 1 ? "No files saved here yet." : "No more files."}</p>}
+          {!result.items.length && <p className="mt-3">{page > 1 ? "No more files." : filename ? "No files match this name." : "No files saved here yet."}</p>}
           {result.items.map(file => <div key={file.id} className="mt-3 border-t border-stroke pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0"><p className="break-all font-medium">{file.filename}</p>
@@ -151,8 +172,8 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
               <img src={open.url} alt={file.filename} className="mt-3 max-h-96 max-w-full object-contain" />}
           </div>)}
           <div className="mt-2 flex gap-3">
-            {page > 1 && <Button type="button" variant="outline" disabled={busy} onClick={() => setPage(page - 1)}>Previous files</Button>}
-            {result.has_more && <Button type="button" variant="outline" disabled={busy} onClick={() => setPage(page + 1)}>More files</Button>}
+            {page > 1 && <Button type="button" variant="outline" disabled={busy} onClick={() => loadFiles(page - 1)}>Previous files</Button>}
+            {result.has_more && <Button type="button" variant="outline" disabled={busy} onClick={() => loadFiles(page + 1)}>More files</Button>}
           </div>
         </>}
     </section>

@@ -132,6 +132,7 @@ async def list_files(
     db: Database,
     response: Response,
     page: Annotated[int, Query(ge=1, le=100000)] = 1,
+    filename: Annotated[str, Query(max_length=180)] = "",
 ) -> FilePage:
     owner = scope(context, customer_id, branch_id)
     await require_customer(db, owner)
@@ -142,6 +143,8 @@ async def list_files(
         .limit(PAGE + 1)
         .offset((page - 1) * PAGE)
     )
+    if term := filename.strip():
+        query = query.where(files.c.filename.icontains(term, autoescape=True))
     rows = (await db.execute(query)).mappings().all()
     response.headers.update(PRIVATE)
     return FilePage(items=rows[:PAGE], has_more=len(rows) > PAGE)

@@ -2,7 +2,7 @@ import { hasRecoveredMedia } from "./recoveredMedia";
 import { useEffect, useRef, useState } from "react";
 import { apiClient } from "../../api/client";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
-import { Badge } from "../../ui";
+import { Badge, Button, Input } from "../../ui";
 
 function money(cents: number | null | undefined) {
   return typeof cents === "number" && Number.isSafeInteger(cents)
@@ -323,11 +323,13 @@ export function RecoveredAttachment({
   readonly scopeIdentity: string;
 }) {
   const host = useRef<HTMLDivElement>(null);
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
   const [loaded, setLoaded] = useState<{ version: string; objectUrl: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const [failedVersion, setFailedVersion] = useState<string | null>(null);
   const version = JSON.stringify({
     scopeIdentity,
+    attempt,
     sourceId: attachment.source_id,
     viewUrl: attachment.view_url,
     fileType: attachment.file_type,
@@ -351,7 +353,7 @@ export function RecoveredAttachment({
   useEffect(() => {
     const node = host.current;
     if (!node || !attachment.view_url) return;
-    if (typeof IntersectionObserver === "undefined") { setVisible(true); return; }
+    if (typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(([entry]) => {
       if (entry.isIntersecting) {
         setVisible(true);
@@ -368,7 +370,7 @@ export function RecoveredAttachment({
     const controller = new AbortController();
     let disposed = false;
     let createdObjectUrl: string | null = null;
-    void apiClient.get<Blob>(attachment.view_url, { responseType: "blob", signal: controller.signal })
+    void apiClient.get<Blob>(attachment.view_url, { responseType: "blob", signal: controller.signal, timeout: 90000 })
       .then(async (response) => {
         const body = response.data;
         if (body.size !== expectedSize || !globalThis.crypto?.subtle) {
@@ -431,7 +433,11 @@ export function RecoveredAttachment({
           </button>
         </>
       ) : error ? (
-        <p className="p-2 text-sm text-status-danger">Recovered media could not be opened in this authenticated session.</p>
+        <>
+          <p className="break-all p-2 text-sm text-status-danger">{fileName} could not be opened in this authenticated session.</p>
+          {validEvidence && <button type="button" className="min-h-11 break-all text-action-primary underline"
+            onClick={() => setAttempt(value => value + 1)}>Retry {fileName}</button>}
+        </>
       ) : (
         <p className="p-2 text-sm text-content-muted">Loading recovered media…</p>
       )}
@@ -497,9 +503,15 @@ export function HcpHistoryDetails({
   readonly history: HcpCustomerSourceHistory;
   readonly compact?: boolean;
 }) {
-  const jobs = [...history.jobs].sort((left, right) =>
+  const [filter, setFilter] = useState("");
+  const belongsToCustomer = (row: { source_customer_id: string }) =>
+    Boolean(history.source_customer_id) && row.source_customer_id === history.source_customer_id;
+  const jobs = history.jobs.filter(belongsToCustomer).sort((left, right) =>
     jobDate(right).localeCompare(jobDate(left)),
   );
+  const heldAttempts = history.held_appointment_attempts?.filter(belongsToCustomer);
+  const priorJobs = (history.earlier_job_versions ?? []).filter(belongsToCustomer);
+  const priorAppointments = (history.earlier_appointment_versions ?? []).filter(belongsToCustomer);
   const priorEstimates = history.earlier_estimate_versions?.filter(
     (version) => version.source_customer_id === history.source_customer_id,
   );
@@ -521,6 +533,21 @@ export function HcpHistoryDetails({
     existing.push(invoice);
     invoicesByJob.set(invoice.source_job_id, existing);
   }
+
+  // Resolve ownership and relationships against the full history before
+  // filtering. A hidden job must never turn its children into orphan records.
+  const terms = filter.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matchingJobs = terms.length === 0 ? jobs : jobs.filter(job => {
+    const text = [
+      job.number, job.source_id, jobDate(job), job.description,
+      sourceLocationLabel(history, job.source_location_id, job.source_location),
+      ...(job.notes ?? []).map(note => note.content),
+      ...(job.attachments ?? []).map(file => file.file_name ?? file.source_id),
+      ...(invoicesByJob.get(job.source_id) ?? []).map(invoice => invoice.number),
+      ...(estimateLinks.byJob.get(job.source_id) ?? []).map(estimate => estimate.number),
+    ].join(" ").toLowerCase();
+    return terms.every(term => text.includes(term));
+  });
 
   const contact = history.customer_evidence_disposition === "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE"
     ? null : history.historical_contact;
@@ -549,19 +576,19 @@ export function HcpHistoryDetails({
           cutoff={history.earlier_customer_snapshot.acquisition_cutoff} />
       )}
 
-      {!!history.held_appointment_attempts?.length && (
+      {!!heldAttempts?.length && (
         <section aria-label="Earlier appointment lookup gaps" className="mt-4 rounded-lg border border-status-warning p-3">
           <h5 className="font-medium">Earlier appointment history is incomplete</h5>
           <p className="text-sm">The earlier lookup failed. An appointment may still have existed. The original request time is unavailable.</p>
           <ul className="mt-2 text-sm">
-            {history.held_appointment_attempts.map((attempt) => (
+            {heldAttempts.map((attempt) => (
               <li key={attempt.source_job_id}>Job {attempt.source_job_id} · {dateValue(attempt.source_cutoff)} acquisition · {attempt.retry_response_sha256 ? "Retry returned HTTP 400" : "HTTP 400"}</li>
             ))}
           </ul>
         </section>
       )}
 
-      {history.customer_note && (
+      {history.customer_note && belongsToCustomer(history.customer_note) && (
         <section aria-label="Source-backed customer note" className="mt-4 rounded-lg border border-stroke bg-surface p-3">
           <h5 className="font-medium">Customer note</h5>
           <p className="mt-1 whitespace-pre-wrap text-sm">{history.customer_note.content}</p>
@@ -644,7 +671,7 @@ export function HcpHistoryDetails({
 
       {(() => {
         const currentJobIds = new Set(jobs.map((job) => job.source_id));
-        const unlinkedEarlier = (history.earlier_appointment_versions ?? []).filter(
+        const unlinkedEarlier = priorAppointments.filter(
           (appointment) => !currentJobIds.has(appointment.source_job_id),
         );
         return unlinkedEarlier.length > 0 ? <section aria-label="Earlier appointment versions without a current job" className="mt-5 rounded-lg border border-stroke bg-surface p-3">
@@ -664,7 +691,7 @@ export function HcpHistoryDetails({
 
       {(() => {
         const currentJobIds = new Set(jobs.map((job) => job.source_id));
-        const priorOnlyJobs = (history.earlier_job_versions ?? []).filter(
+        const priorOnlyJobs = priorJobs.filter(
           (job) => !currentJobIds.has(job.source_id),
         );
         return priorOnlyJobs.length > 0 ? <section aria-label="Earlier Job versions without a current Job" className="mt-5 rounded-lg border border-stroke bg-surface p-3">
@@ -683,7 +710,23 @@ export function HcpHistoryDetails({
       )}
 
       <div className="mt-5 space-y-3">
-        {jobs.map((job) => {
+        {history.jobs.length > jobs.length && (
+          <p role="status">Some jobs are held for customer ownership verification.</p>
+        )}
+        {jobs.length > 0 && (
+          <div className="space-y-2">
+            <label className="block font-medium">
+              Filter historical jobs
+              <Input type="search" value={filter} onChange={event => setFilter(event.target.value)}
+                placeholder="Address, YYYY-MM-DD, note, file name, job, invoice or estimate number" />
+            </label>
+            {filter && <div className="flex items-center gap-3">
+              <span role="status">{matchingJobs.length} of {jobs.length} historical jobs</span>
+              <Button type="button" variant="ghost" onClick={() => setFilter("")}>Clear job filter</Button>
+            </div>}
+          </div>
+        )}
+        {matchingJobs.map((job) => {
           const invoices = invoicesByJob.get(job.source_id) ?? [];
           const notes = job.notes ?? [];
           const attachments = job.attachments ?? [];
@@ -694,10 +737,10 @@ export function HcpHistoryDetails({
           const appointments = history.appointments.filter(
             (appointment) => appointment.source_job_id === job.source_id,
           );
-          const earlierAppointmentVersions = (history.earlier_appointment_versions ?? []).filter(
+          const earlierAppointmentVersions = priorAppointments.filter(
             (appointment) => appointment.source_job_id === job.source_id,
           );
-          const earlierJobVersions = (history.earlier_job_versions ?? []).filter(
+          const earlierJobVersions = priorJobs.filter(
             (earlierJob) => earlierJob.source_id === job.source_id,
           );
           const workActivity = [
@@ -778,7 +821,7 @@ export function HcpHistoryDetails({
             </article>
           );
         })}
-        {jobs.length === 0 && <p className="text-sm text-content-muted">No historical jobs are available in source evidence.</p>}
+        {history.jobs.length === 0 && <p className="text-sm text-content-muted">No historical jobs are available in source evidence.</p>}
       </div>
     </section>
   );
