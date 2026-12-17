@@ -5,7 +5,9 @@
   "candidate_implementation_baseline": "f169d2f1103bb0a9f0398bb94fb77b203a4c88a6",
   "checkpoint": "8352db84997f6d0ed732e8b32c0e5402259bd411",
   "commits_after_checkpoint_at_baseline": 19,
-  "master_ref": "3d415c07f4438bbb0cdd93bbf7c6a78f3798457c",
+  "master_working_ref": "f373eac212e18b8dc09495a7b7068b02c9479a6e",
+  "master_published_origin_ref": "3d415c07f4438bbb0cdd93bbf7c6a78f3798457c",
+  "master_consolidated_published_ref": "14f7171da8d77f36255c0019c89bc1c65a5da5c0",
   "protected_customer_management_ref": "48f3911f20f8945f0fc183844363999e6d6c9d00",
   "reviewer_ref": "28a1abe7c5b715812d19d71538155fe6e7d237bf",
   "intelligence": {

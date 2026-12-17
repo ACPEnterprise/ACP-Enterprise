@@ -1,10 +1,16 @@
 # Beacon / Luminary / LIA Qualification Handoff
 
-Status: `READY_FOR_REVIEWER_RUNTIME_ADMISSION`
+Status: `SUPERSEDED_BY_CURRENT_QBO_INTELLIGENCE_SUCCESSOR`
 
 This packet is documentation-only and is based on the preserved published
 implementation line. It does not deploy, start a qualification campaign, stop
 containers, mutate data, or claim owner acceptance.
+
+The canonical current handoff is
+`docs/quality/intelligence-successor-laptop-master-20261216.md` at the current
+QBO Intelligence successor branch tip. This older packet remains preserved for
+historical qualification context; its candidate SHA, runtime instructions,
+and pending claims must not be treated as current admission evidence.
 
 ## Exact candidate and authority
 
