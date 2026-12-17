@@ -433,12 +433,20 @@ try {
         const apiRegister = registerResponse.body.find((item) => item.run_id === expected.run_id);
         if (!apiRegister) throw new Error(`cycle ${expected.sequence} authenticated register is unavailable`);
         const normalizedRenderedText = rendered.text.replace(/[,$]/g, '');
-        const requiredRendered = [periodLabel, String(expected.gross), String(expected.net), String(expected.employer_taxes)];
-        const missing = requiredRendered.filter((value) => !normalizedRenderedText.includes(String(value).replace(/[,$]/g, '')));
+        const renderedMemberValues = apiRegister.members.flatMap((member) => [
+          member.employee_name,
+          member.employee_number,
+          member.gross,
+          member.net_pay,
+          member.employer_liabilities,
+        ]).filter((value) => value !== null && value !== undefined && String(value).length > 0);
+        const missing = [periodLabel, ...renderedMemberValues]
+          .filter((value) => !normalizedRenderedText.includes(String(value).replace(/[,$]/g, '')));
         if (missing.length) throw new Error(`cycle ${expected.sequence} rendered register is missing ${missing.join(', ')}`);
         const apiMemberGross = apiRegister.members.reduce((sum, member) => sum + Number(member.gross ?? 0), 0).toFixed(2);
         const apiMemberNet = apiRegister.members.reduce((sum, member) => sum + Number(member.net_pay ?? 0), 0).toFixed(2);
-        if (apiMemberGross !== String(expected.gross) || apiMemberNet !== String(expected.net)) {
+        const apiEmployerTaxes = apiRegister.members.reduce((sum, member) => sum + Number(member.employer_liabilities ?? 0), 0).toFixed(2);
+        if (apiMemberGross !== String(expected.gross) || apiMemberNet !== String(expected.net) || apiEmployerTaxes !== String(expected.employer_taxes)) {
           throw new Error(`cycle ${expected.sequence} authenticated register totals conflict`);
         }
         const paperChecks = paperCheckResponse.body.filter((item) => expected.paper_check_ids.includes(item.id));
