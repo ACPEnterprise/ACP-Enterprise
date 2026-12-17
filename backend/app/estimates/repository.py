@@ -5,7 +5,8 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.customers.models import Customer, ServiceLocation
+from app.customers.models import Customer
+from app.customers.reference import customer_reference_service
 from app.estimates.contracts import (
     EstimateConversionRecord,
     EstimateCustomerDecisionRecord,
@@ -142,18 +143,22 @@ class EstimateRepository:
 
     @staticmethod
     async def location_belongs_to_customer(
-        session: AsyncSession, *, customer_id: UUID, location_id: UUID
+        session: AsyncSession,
+        *,
+        company_id: UUID,
+        customer_id: UUID,
+        location_id: UUID,
+        for_job: bool = False,
     ) -> bool:
-        return bool(
-            await session.scalar(
-                select(ServiceLocation.id).where(
-                    ServiceLocation.id == location_id,
-                    ServiceLocation.customer_id == customer_id,
-                    ServiceLocation.active.is_(True),
-                    ServiceLocation.archived_at.is_(None),
-                )
-            )
+        reference = await customer_reference_service.get_service_location_reference(
+            session,
+            company_id=company_id,
+            customer_id=customer_id,
+            service_location_id=location_id,
+            for_update=True,
+            purpose="work" if for_job else "estimate",
         )
+        return reference is not None
 
     @staticmethod
     async def get_snapshots(

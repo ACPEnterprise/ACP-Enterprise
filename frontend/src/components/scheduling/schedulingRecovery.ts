@@ -1,5 +1,6 @@
 import axios from "axios";
 
+import { BookingConfirmationError } from "../../types/operations";
 import { getOperatorApiError } from "../../api/errors";
 
 export type SchedulingRecoveryState =
@@ -36,6 +37,14 @@ export function schedulingMutationRecovery(
   error: unknown,
   resource: "booking" | "Job scheduling" | "appointment move" | "Dispatch assignment",
 ): SchedulingRecovery {
+  if (error instanceof BookingConfirmationError) {
+    return {
+      state: "UNKNOWN_REQUIRES_REFRESH",
+      title: "Booking confirmation mismatch",
+      message: "The returned records do not match the request. Check the customer’s appointments and jobs before retrying.",
+      retryLabel: "Retry same request",
+    };
+  }
   const safe = getOperatorApiError(error, resource);
   const code = detailValue(error, "code");
   const recovery = detailValue(error, "recovery");

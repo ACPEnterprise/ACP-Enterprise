@@ -9,7 +9,7 @@ from sqlalchemy.engine import RowMapping
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.customers.models import Customer, ServiceLocation
+from app.customers.reference import customer_reference_service
 from app.platform.branch.models import Branch
 from app.scheduling.models import (
     Appointment,
@@ -304,27 +304,17 @@ class SchedulingRepository:
         company_id: UUID,
         customer_id: UUID,
         service_location_id: UUID,
+        migration: bool = False,
     ) -> bool:
-        """Validate active external references without mutating their domains."""
-        return bool(
-            await session.scalar(
-                select(
-                    select(ServiceLocation.id)
-                    .join(Customer, Customer.id == ServiceLocation.customer_id)
-                    .where(
-                        Customer.id == customer_id,
-                        Customer.company_id == company_id,
-                        Customer.status == "active",
-                        Customer.archived_at.is_(None),
-                        ServiceLocation.id == service_location_id,
-                        ServiceLocation.customer_id == customer_id,
-                        ServiceLocation.active.is_(True),
-                        ServiceLocation.archived_at.is_(None),
-                    )
-                    .exists()
-                )
-            )
+        reference = await customer_reference_service.get_service_location_reference(
+            session,
+            company_id=company_id,
+            customer_id=customer_id,
+            service_location_id=service_location_id,
+            for_update=not migration,
+            purpose="migration" if migration else "work",
         )
+        return reference is not None
 
     @staticmethod
     async def create_capacity_reservation(

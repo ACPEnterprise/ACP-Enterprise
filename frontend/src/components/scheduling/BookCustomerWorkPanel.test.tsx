@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { useCustomerDetail, useCustomerList } from "../../hooks/useCustomers";
+import { useCustomerDetail, useCustomerSearch } from "../../hooks/useCustomers";
 import { useCreateServiceRequest } from "../../hooks/useOperations";
 import { addCustomerProperty, checkCustomerDuplicates, createCustomer } from "../../api/customers";
 import { BookCustomerWorkPanel } from "./BookCustomerWorkPanel";
@@ -22,8 +22,8 @@ describe("BookCustomerWorkPanel", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     vi.mocked(checkCustomerDuplicates).mockResolvedValue([]);
-    vi.mocked(useCustomerList).mockReturnValue({
-      data: { items: [{ id: "customer-1", first_name: "Alex", last_name: "County", business_name: null }] },
+    vi.mocked(useCustomerSearch).mockReturnValue({
+      data: { total_count: 1, total_pages: 1, items: [{ id: "customer-1", first_name: "Alex", last_name: "County", business_name: null }] },
       isError: false,
     } as never);
     vi.mocked(useCustomerDetail).mockImplementation((id) => ({
@@ -36,6 +36,53 @@ describe("BookCustomerWorkPanel", () => {
       error: null,
       data: null,
     } as never);
+  });
+
+  it("finds an active customer beyond the first page and confirms the selected identity", async () => {
+    const user = userEvent.setup();
+    const later = { id: "customer-26", display_name: "West Annex", customer_number: "CUS-026" };
+    vi.mocked(useCustomerSearch).mockImplementation(({ page }) => ({
+      data: { items: page === 2 ? [later] : [], page, total_count: 26, total_pages: 2 },
+    }) as never);
+    vi.mocked(useCustomerDetail).mockImplementation(id => ({
+      data: id ? { ...later, status: "active", properties: [
+        { customer_id: id, id: "site", address_line_1: "10 Main", city: "Albany", state: "NY", postal_code: "12207" },
+      ] } : undefined,
+    }) as never);
+    render(<MemoryRouter><BookCustomerWorkPanel onClose={vi.fn()} /></MemoryRouter>);
+    const search = screen.getByRole("textbox", { name: /Find Customer/ });
+    await user.type(search, "Main{Enter}");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await user.click(screen.getByText("Next customers"));
+    expect(useCustomerSearch).toHaveBeenLastCalledWith(expect.objectContaining({
+      query: "Main", status: "active", record_state: "current", page: 2, page_size: 25,
+    }), true);
+    await user.selectOptions(screen.getByRole("combobox", { name: /Customer/ }), later.id);
+    await user.selectOptions(screen.getByRole("combobox", { name: /Service Location/ }), "site");
+    await user.click(screen.getByText("Previous customers"));
+    expect(screen.getByRole("option", { name: "West Annex · CUS-026" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Review booking" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("West Annex · CUS-026 · 10 Main");
+    await user.click(screen.getByText("Confirm booking"));
+    expect(mutate).toHaveBeenCalledWith(expect.objectContaining({
+      customer_id: later.id, service_location_id: "site",
+    }), expect.anything());
+  });
+
+  it("cannot book a hidden selection while entering a new customer or changing the search", async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><BookCustomerWorkPanel onClose={vi.fn()} /></MemoryRouter>);
+    await user.selectOptions(screen.getByRole("combobox", { name: /Customer/ }), "customer-1");
+    await user.selectOptions(screen.getByRole("combobox", { name: /Service Location/ }), "location-1");
+    expect(screen.getByRole("button", { name: "Review booking" })).toBeEnabled();
+    await user.click(screen.getByText("New Customer intake"));
+    expect(screen.getByRole("button", { name: "Review booking" })).toBeDisabled();
+    await user.click(screen.getByText("Existing Customer"));
+    await user.type(screen.getByRole("textbox", { name: /Find Customer/ }), "different{Enter}");
+    expect(screen.getByRole("combobox", { name: /Customer/ })).toHaveValue("");
+    expect(screen.getByRole("button", { name: "Review booking" })).toBeDisabled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(mutate).not.toHaveBeenCalled();
   });
 
   it("requires a separate human confirmation before atomic Appointment and Job booking", async () => {
@@ -73,7 +120,7 @@ describe("BookCustomerWorkPanel", () => {
       duplicate_warnings: [],
     } as never);
     vi.mocked(addCustomerProperty).mockResolvedValue({ id: "location-new", customer_id: "customer-new" } as never);
-    vi.mocked(checkCustomerDuplicates).mockResolvedValue([{ id: "match", display_name: "Existing address", reasons: ["address"] }] as never);
+    vi.mocked(checkCustomerDuplicates).mockResolvedValue([{ id: "match", display_name: "Existing address", status: "active", reasons: ["address"] }] as never);
     render(<MemoryRouter><BookCustomerWorkPanel onClose={vi.fn()} /></MemoryRouter>);
     await userEvent.click(screen.getByRole("button", { name: "New Customer intake" }));
     await userEvent.type(screen.getByRole("textbox", { name: /Customer name/ }), "Jamie New");
@@ -85,6 +132,10 @@ describe("BookCustomerWorkPanel", () => {
     expect(createCustomer).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "Confirm Customer and Location" }));
     expect(await screen.findByRole("link", { name: "Existing address" })).toHaveAttribute("href", "/customers/match");
+    expect(createCustomer).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Use existing customer" }));
+    expect(screen.getByRole("combobox", { name: /Customer/ })).toHaveValue("match");
+    expect(screen.getByRole("combobox", { name: /Service Location/ })).toHaveValue("");
     expect(createCustomer).not.toHaveBeenCalled();
     expect(addCustomerProperty).not.toHaveBeenCalled();
   });
@@ -188,5 +239,17 @@ describe("BookCustomerWorkPanel", () => {
     expect(screen.getByText(/UNKNOWN REQUIRES REFRESH/)).toBeVisible();
     expect(mutate.mock.calls[1][0]).toEqual(mutate.mock.calls[0][0]);
     expect(mutate.mock.calls[1][0].request_id).toBe(mutate.mock.calls[0][0].request_id);
+    await userEvent.type(screen.getByRole("textbox", { name: "Customer-reported problem" }), "New scope");
+    expect(screen.queryByText("Retry same request")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Review booking" }));
+    expect(screen.getByRole("dialog")).toHaveTextContent("This is a different request");
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    await userEvent.clear(screen.getByRole("textbox", { name: "Customer-reported problem" }));
+    expect(screen.getByText("Retry same request")).toBeVisible();
+    await userEvent.type(screen.getByRole("textbox", { name: "Customer-reported problem" }), "New scope");
+    await userEvent.click(screen.getByRole("button", { name: "Review booking" }));
+    await userEvent.click(screen.getByText("Confirm booking"));
+    expect(mutate.mock.calls[2][0].request_id).not.toBe(mutate.mock.calls[0][0].request_id);
+    expect(mutate.mock.calls[2][0].customer_reported_problem).toBe("New scope");
   });
 });

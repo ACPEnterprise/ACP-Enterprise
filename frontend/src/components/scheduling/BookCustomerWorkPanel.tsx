@@ -1,9 +1,10 @@
-import { serviceLocationLabel, serviceLocationsForWork, type DuplicateMatch } from "../../types/customers";
-import { useState, type FormEvent } from "react";
+import { serviceLocationLabel, serviceLocationsForWork, type CustomerSummary, type DuplicateMatch } from "../../types/customers";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link } from "react-router";
 
 import { useAuth } from "../../auth";
-import { useCustomerDetail, useCustomerList } from "../../hooks/useCustomers";
+import { useCustomerDetail, useCustomerSearch } from "../../hooks/useCustomers";
+import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { useCreateServiceRequest } from "../../hooks/useOperations";
 import { addCustomerProperty, checkCustomerDuplicates, createCustomer } from "../../api/customers";
 import { appointmentDetailPath, jobDetailPath, schedulingReturnPath, withSchedulingReturn } from "../../routing/paths";
@@ -31,14 +32,38 @@ const nextOfficeSlot = (date: Date) => {
   return slot;
 };
 
-export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose: () => void; readonly returnTo?: string }) {
+type BookingRequest = { fingerprint: string; input: ServiceRequestCreateInput };
+type BookingProps = { readonly onClose: () => void; readonly returnTo?: string };
+const emptyIntake = { name: "", phone: "", email: "", address: "", city: "", state: "", postalCode: "" };
+
+function customerLabel(item?: CustomerSummary) {
+  if (!item) return "";
+  const name = item.display_name || item.business_name || [item.first_name, item.last_name].filter(Boolean).join(" ");
+  return [name, item.customer_number].filter(Boolean).join(" · ");
+}
+
+export function BookCustomerWorkPanel(props: BookingProps) {
+  const scope = useCustomerScope();
+  return <ScopedBooking key={scope} {...props} />;
+}
+
+function ScopedBooking({ onClose, returnTo }: BookingProps) {
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const { activeCompany } = useAuth();
   const create = useCreateServiceRequest();
   const [customerSearch, setCustomerSearch] = useState("");
   const [customerMode, setCustomerMode] = useState<"existing" | "new">("existing");
   const [customerId, setCustomerId] = useState("");
   const customer = useCustomerDetail(customerId || null);
-  const customers = useCustomerList(customerSearch, 25, 0);
+  const [page, setPage] = useState(1);
+  const customers = useCustomerSearch({
+    query: customerSearch.trim() || undefined, status: "active", record_state: "current",
+    sort_by: "display_name", sort_direction: "asc", page, page_size: 25,
+  }, customerMode === "existing");
   const [branchId, setBranchId] = useState(
     activeCompany?.default_branch_id ?? activeCompany?.branches[0]?.id ?? "",
   );
@@ -48,9 +73,9 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
   const [duration, setDuration] = useState(120);
   const [priority, setPriority] = useState<JobPriority>("normal");
   const [problem, setProblem] = useState("");
-  const [confirmation, setConfirmation] = useState<string | null>(null);
-  const [pendingRequest, setPendingRequest] = useState<{ fingerprint: string; input: ServiceRequestCreateInput } | null>(null);
-  const [newCustomer, setNewCustomer] = useState({ name: "", phone: "", email: "", address: "", city: "", state: "", postalCode: "" });
+  const [confirmation, setConfirmation] = useState<BookingRequest | null>(null);
+  const [pendingRequest, setPendingRequest] = useState<BookingRequest | null>(null);
+  const [newCustomer, setNewCustomer] = useState(emptyIntake);
   const [intakePending, setIntakePending] = useState(false);
   const [intakeError, setIntakeError] = useState<string | null>(null);
   const [reviewed, setReviewed] = useState<DuplicateMatch[]>([]);
@@ -67,6 +92,7 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
           email: newCustomer.email.trim() || null, address_line_1: newCustomer.address.trim(),
           city: newCustomer.city.trim(), state: newCustomer.state.trim(), postal_code: newCustomer.postalCode.trim(),
         });
+        if (!mounted.current) return;
         setReviewed(matches);
         if (matches.some((match) => !reviewed.some((row) => row.id === match.id))) return;
       }
@@ -85,6 +111,7 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
         is_vip: false,
         internal_notes: null,
       });
+      if (!mounted.current) return;
       const resolvedCustomer = created
         ? { id: created.customer.id, displayName: created.customer.display_name ?? newCustomer.name }
         : createdCustomer;
@@ -106,19 +133,22 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
         property_notes: null,
         is_primary: true,
       });
+      if (!mounted.current) return;
       if (location.customer_id !== resolvedCustomer.id || location.active === false || location.archived_at) {
         throw new Error("Location ownership or availability could not be confirmed.");
       }
       setCustomerId(resolvedCustomer.id);
+      setPage(1);
       setCustomerSearch(resolvedCustomer.displayName);
       setLocationId(location.id);
       setRecentIntake({
         customerId: resolvedCustomer.id,
         customerName: resolvedCustomer.displayName,
         locationId: location.id,
-        locationLabel: `${newCustomer.address.trim()}, ${newCustomer.city.trim()}`,
+        locationLabel: serviceLocationLabel(location) || `${newCustomer.address.trim()}, ${newCustomer.city.trim()}`,
       });
       setCreatedCustomer(null);
+      setNewCustomer(emptyIntake);
       setCustomerMode("existing");
     } catch (error) {
       setIntakeError(error instanceof Error ? error.message : "Customer intake failed.");
@@ -128,6 +158,8 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
   };
 
   const selectedCustomer = customers.data?.items.find((item) => item.id === customerId);
+  const selectedLabel = customerLabel(customer.data?.id === customerId ? customer.data : undefined)
+    || customerLabel(selectedCustomer) || (recentIntake?.customerId === customerId && recentIntake.customerName) || customerId;
   const locations = customer.data?.status === "active" ? serviceLocationsForWork(customer.data, customerId) : [];
   const freshLocation = recentIntake?.customerId === customerId
     && !customer.isError && !customer.data?.archived_at
@@ -142,39 +174,37 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
     (value) => !Number.isNaN(value.getTime()) && value.getMinutes() % 15 === 0,
   ) && duration >= 15 && duration % 15 === 0;
   const ready = Boolean(
-    branchId && customerId && locationId && (selectedLocation || freshLocation?.locationId === locationId) && startAt && endAt && validWindow && officeSlotValid,
+    customerMode === "existing" && !intakePending && !customer.isError && branchId && customerId
+    && locationId && (selectedLocation || freshLocation?.locationId === locationId)
+    && startAt && endAt && validWindow && officeSlotValid,
   );
   const error = create.error ? schedulingMutationRecovery(create.error, "booking") : null;
 
+  const intent = ready ? {
+    branch_id: branchId,
+    customer_id: customerId,
+    service_location_id: locationId,
+    arrival_window_start_at: start.toISOString(),
+    arrival_window_end_at: end.toISOString(),
+    expected_duration_minutes: duration,
+    capacity_units: "1.00",
+    job_type_code: null,
+    priority,
+    customer_reported_problem: problem.trim() || null,
+    internal_description: null,
+  } satisfies Omit<ServiceRequestCreateInput, "request_id"> : null;
+  const fingerprint = JSON.stringify(intent);
+  const currentRequest = intent && pendingRequest?.fingerprint === fingerprint ? pendingRequest : null;
+  const changedAfterUncertainSave = error?.state === "UNKNOWN_REQUIRES_REFRESH" && pendingRequest && !currentRequest;
   const review = (event: FormEvent) => {
     event.preventDefault();
-    if (!ready) return;
-    const intent = {
-      branch_id: branchId,
-      customer_id: customerId,
-      service_location_id: locationId,
-      arrival_window_start_at: start.toISOString(),
-      arrival_window_end_at: end.toISOString(),
-      expected_duration_minutes: duration,
-      capacity_units: "1.00",
-      job_type_code: null,
-      priority,
-      customer_reported_problem: problem.trim() || null,
-      internal_description: null,
-    } satisfies Omit<ServiceRequestCreateInput, "request_id">;
-    const fingerprint = JSON.stringify(intent);
-    const input = pendingRequest?.fingerprint === fingerprint
-      ? pendingRequest.input
-      : { ...intent, request_id: crypto.randomUUID() };
-    setPendingRequest({ fingerprint, input });
-    setConfirmation(input.request_id);
+    if (!intent || create.isPending) return;
+    setConfirmation(currentRequest ?? { fingerprint, input: { ...intent, request_id: crypto.randomUUID() } });
   };
   const confirm = () => {
-    if (!confirmation || !pendingRequest || !ready
-      || pendingRequest.input.customer_id !== customerId
-      || pendingRequest.input.service_location_id !== locationId
-      || pendingRequest.input.branch_id !== branchId) return;
-    create.mutate(pendingRequest.input, {
+    if (!intent || !confirmation || confirmation.fingerprint !== fingerprint || create.isPending) return;
+    setPendingRequest(confirmation);
+    create.mutate(confirmation.input, {
       onSuccess: () => { setConfirmation(null); setPendingRequest(null); },
       onError: () => setConfirmation(null),
     });
@@ -190,7 +220,12 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
         </div>
         <Button variant="ghost" onClick={onClose}>Close</Button>
       </div>
-      {error && <Alert className="mt-4" variant="danger" title={error.title} action={error.retryLabel && pendingRequest ? <Button variant="outline" onClick={() => setConfirmation(pendingRequest.input.request_id)} disabled={create.isPending}>{error.retryLabel}</Button> : undefined}><strong>{error.state.replaceAll("_", " ")}</strong> — {error.message}</Alert>}
+      {error && <Alert className="mt-4" variant="danger" title={error.title} action={error.retryLabel && currentRequest ? <Button variant="outline" onClick={() => setConfirmation(currentRequest)} disabled={create.isPending}>{error.retryLabel}</Button> : undefined}><strong>{error.state.replaceAll("_", " ")}</strong> — {error.message}</Alert>}
+      {changedAfterUncertainSave && <p className="mt-2 text-sm">
+        <Link className="underline" to={`/customers/${encodeURIComponent(pendingRequest.input.customer_id)}`}>
+          Check the previous customer’s activity
+        </Link> before sending a different request.
+      </p>}
       {create.data && (
         <Alert className="mt-4" variant="success" title="Work booked">
           Appointment {create.data.appointment.appointment_number} and draft job {create.data.job.job_number} were saved. Choose Assign in Dispatch when you are ready to select a technician.
@@ -204,8 +239,8 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
       )}
       <form className="mt-5 grid gap-4 md:grid-cols-2" onSubmit={review}>
         <div className="flex gap-2 md:col-span-2" aria-label="Customer resolution state">
-          <Button type="button" variant={customerMode === "existing" ? "primary" : "outline"} onClick={() => setCustomerMode("existing")}>Existing Customer</Button>
-          <Button type="button" variant={customerMode === "new" ? "primary" : "outline"} onClick={() => setCustomerMode("new")}>New Customer intake</Button>
+          <Button type="button" disabled={intakePending || create.isPending} variant={customerMode === "existing" ? "primary" : "outline"} onClick={() => setCustomerMode("existing")}>Existing Customer</Button>
+          <Button type="button" disabled={intakePending || create.isPending} variant={customerMode === "new" ? "primary" : "outline"} onClick={() => setCustomerMode("new")}>New Customer intake</Button>
         </div>
         {customerMode === "new" && (
           <section className="grid gap-4 rounded-lg border border-stroke bg-surface-subtle p-4 md:col-span-2 md:grid-cols-2" aria-label="Compact Customer intake">
@@ -226,20 +261,44 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
             {reviewed.length > 0 && <Alert className="md:col-span-2" variant="warning" title="Possible duplicate customers">
               {reviewed.map((match) => <p key={match.id}>
                 <Link className="underline" to={`/customers/${encodeURIComponent(match.id)}`}>{match.display_name || match.customer_number}</Link> · {match.reasons.join(", ")}
+                {match.status === "active" && !match.archived_at && <Button type="button" variant="outline" disabled={intakePending}
+                  onClick={() => {
+                    setPage(1);
+                    setCustomerSearch(match.customer_number || match.display_name || "");
+                    setCustomerId(match.id);
+                    setLocationId("");
+                    setCustomerMode("existing");
+                  }}>Use existing customer</Button>}
               </p>)}
               Review these matches before creating a separate customer.
             </Alert>}
           </section>
         )}
         {customerMode === "existing" && <>
-        <Field label="Find Customer" helperText={customers.isError ? "Customer search is unavailable." : "Shows up to 25 matching customers you can access."}>
-          <Input value={customerSearch} onChange={(event) => setCustomerSearch(event.target.value)} placeholder="Name or customer number" />
-        </Field>
+        <div>
+          <Field label="Find Customer" helperText={customers.isError ? "Customer search is unavailable." : customers.data
+            ? `${customers.data.total_count} active customers · page ${page} of ${customers.data.total_pages || 1}` : "Searching…"}>
+            <Input value={customerSearch} maxLength={300} placeholder="Name, number, phone, email or address"
+              onKeyDown={event => { if (event.key === "Enter") event.preventDefault(); }}
+              onChange={event => {
+                setPage(1);
+                setCustomerSearch(event.target.value);
+                setCustomerId("");
+                setLocationId("");
+              }} />
+          </Field>
+          <div className="mt-2 flex gap-2">
+            <Button type="button" variant="ghost" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous customers</Button>
+            <Button type="button" variant="ghost" disabled={!customers.data || page >= customers.data.total_pages}
+              onClick={() => setPage(page + 1)}>Next customers</Button>
+            {customers.isError && <Button type="button" variant="outline" onClick={() => void customers.refetch()}>Retry search</Button>}
+          </div>
+        </div>
         <Field label="Customer" required>
           <Select value={customerId} onChange={(event) => { setCustomerId(event.target.value); setLocationId(""); }} required>
             <option value="">Select Customer</option>
-            {(customers.data?.items ?? []).map((item) => <option value={item.id} key={item.id}>{item.business_name || `${item.first_name ?? ""} ${item.last_name ?? ""}`.trim()}</option>)}
-            {recentIntake && !(customers.data?.items ?? []).some((item) => item.id === recentIntake.customerId) ? <option value={recentIntake.customerId}>{recentIntake.customerName}</option> : null}
+            {customerId && !selectedCustomer && <option value={customerId}>{selectedLabel}</option>}
+            {customers.data?.items.map(item => <option value={item.id} key={item.id}>{customerLabel(item) || item.id}</option>)}
           </Select>
         </Field>
         <Field label="Service Location" required helperText={customerId && customer.data && !freshLocation && locations.length === 0 ? "This Customer has no authorized Service Locations." : undefined}>
@@ -267,10 +326,10 @@ export function BookCustomerWorkPanel({ onClose, returnTo }: { readonly onClose:
           <Button type="submit" disabled={!ready || create.isPending}>Review booking</Button>
         </div>
       </form>
-      {confirmation && (
+      {confirmation && confirmation.fingerprint === fingerprint && (
         <ConfirmationDialog
           title="Book this customer work?"
-          description={`${selectedCustomer?.business_name || `${selectedCustomer?.first_name ?? ""} ${selectedCustomer?.last_name ?? ""}`.trim() || customerSearch.trim() || "Selected Customer"} · ${selectedLocation ? serviceLocationLabel(selectedLocation) : (newCustomer.address.trim() || "Selected Location")} · ${start.toLocaleString()}–${end.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. No technician will be assigned automatically.`}
+          description={`${changedAfterUncertainSave ? "This is a different request. Check whether the previous appointment was saved to avoid a duplicate. " : ""}${selectedLabel} · ${selectedLocation ? serviceLocationLabel(selectedLocation) : freshLocation?.locationLabel} · ${start.toLocaleString()}–${end.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}. No technician will be assigned automatically.`}
           confirmLabel="Confirm booking"
           pending={create.isPending}
           onConfirm={confirm}

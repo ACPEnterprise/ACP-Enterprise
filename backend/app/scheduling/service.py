@@ -358,6 +358,7 @@ class SchedulingService:
             company_id=context.company.id,
             customer_id=command.customer_id,
             service_location_id=command.service_location_id,
+            migration=True,
         ):
             raise SchedulingNotFoundError(
                 "Customer or Service Location", command.customer_id

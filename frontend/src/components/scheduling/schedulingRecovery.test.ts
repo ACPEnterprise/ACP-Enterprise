@@ -1,4 +1,5 @@
 import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from "axios";
+import { BookingConfirmationError } from "../../types/operations";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -13,6 +14,12 @@ const failure = (status?: number, detail?: unknown) => {
 };
 
 describe("Scheduling mutation recovery", () => {
+  it("preserves the request identity after an unverified booking response", () => {
+    expect(schedulingMutationRecovery(new BookingConfirmationError(), "booking")).toMatchObject({
+      state: "UNKNOWN_REQUIRES_REFRESH", retryLabel: "Retry same request",
+    });
+  });
+
   it("treats a timeout or lost response as unknown and requires authoritative review", () => {
     expect(schedulingMutationRecovery(failure(), "booking")).toMatchObject({
       state: "UNKNOWN_REQUIRES_REFRESH",

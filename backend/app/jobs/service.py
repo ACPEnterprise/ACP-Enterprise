@@ -283,6 +283,7 @@ class JobService:
             context=context,
             customer_id=command.customer_id,
             service_location_id=command.service_location_id,
+            migration=True,
         )
         now = self._clock()
         metadata = self._validate_creation_metadata(
@@ -937,6 +938,7 @@ class JobService:
         context: AuthorizationContext,
         customer_id: UUID,
         service_location_id: UUID,
+        migration: bool = False,
     ) -> None:
         reference = await self._customer_references.get_service_location_reference(
             session,
@@ -944,6 +946,7 @@ class JobService:
             customer_id=customer_id,
             service_location_id=service_location_id,
             for_update=True,
+            purpose="migration" if migration else "work",
         )
         if reference is None:
             raise JobReferenceNotFoundError(

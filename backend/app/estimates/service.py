@@ -144,6 +144,16 @@ class EstimateService:
                         "Only an active or prepared Job can receive an approved Estimate."
                     )
             else:
+                if not await self.repository.location_belongs_to_customer(
+                    session,
+                    company_id=estimate.company_id,
+                    customer_id=estimate.customer_id,
+                    location_id=estimate.service_location_id,
+                    for_job=True,
+                ):
+                    raise EstimateValidationError(
+                        "Check the active Customer and Service Location address before creating a Job."
+                    )
                 job = await JobService().stage_estimate_conversion_job(
                     session,
                     company_id=estimate.company_id,
@@ -208,12 +218,13 @@ class EstimateService:
                 spec.service_location_id is not None
                 and not await self.repository.location_belongs_to_customer(
                     session,
+                    company_id=spec.company_id,
                     customer_id=spec.customer_id,
                     location_id=spec.service_location_id,
                 )
             ):
                 raise EstimateValidationError(
-                    "Service Location is outside the Estimate Customer scope."
+                    "Check the Service Location and its address for this Customer."
                 )
             snapshots = await self.repository.get_snapshots(
                 session,

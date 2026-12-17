@@ -25,10 +25,29 @@ export interface ServiceRequestCreateInput {
   internal_description: string | null;
 }
 
+interface BookingReference {
+  id: string;
+  company_id: string;
+  branch_id: string;
+  customer_id: string;
+  service_location_id: string;
+}
+
 export interface ServiceRequestResult {
   request_id: string;
-  appointment: { id: string; appointment_number: string };
-  job: { id: string; job_number: string };
+  appointment: BookingReference & {
+    appointment_number: string;
+    arrival_window_start_at: string;
+    arrival_window_end_at: string;
+    expected_duration_minutes: number;
+  };
+  job: BookingReference & { job_number: string };
+}
+
+export class BookingConfirmationError extends Error {
+  constructor() {
+    super("Booking confirmation did not match the submitted request.");
+  }
 }
 
 export interface ExistingJobScheduleInput {
