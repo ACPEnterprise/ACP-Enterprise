@@ -610,9 +610,9 @@ class CustomerSearchItem(CustomerWithChildren):
     """Roster projection with authoritative effective-contact context."""
 
     preferred_contact: ContactResponse | None
-    primary_phone: str | None
-    secondary_phone: str | None
-    email: str | None
+    primary_phone: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    secondary_phone: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    email: str | None = Field(default=None, exclude_if=lambda value: value is None)
     is_vip: bool
     primary_location: CustomerSearchLocationResponse | None = None
     matching_channels: list[Literal["primary_phone", "secondary_phone", "email"]] = Field(default_factory=list)

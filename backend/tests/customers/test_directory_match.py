@@ -307,6 +307,24 @@ async def test_directory_returns_only_matching_sites_without_changing_primary():
             invalid = await client.get(path, params={"location_query": "x" * 301})
             assert invalid.status_code == 422
 
+            assert row["primary_phone"] == "7275550123"
+            assert row["secondary_phone"] == "(321) 555-0934"
+            assert row["email"] == "office@example.com"
+            # A preferred contact is not a customer-level channel. Preserve
+            # its own contact details while omitting unset roster fields.
+            customer.primary_phone = customer.secondary_phone = customer.email = None
+            preferred.active = True
+            preferred.is_preferred = True
+            preferred.email = "dispatch.team@example.com"
+            db.commit()
+            roster = await client.get(path, params={"query": "West"})
+            assert roster.status_code == 200, roster.text
+            (contact_only,) = roster.json()["items"]
+            assert not {"primary_phone", "secondary_phone", "email"} & contact_only.keys()
+            assert contact_only["preferred_contact"]["mobile_phone"] == "(813) 555.8765"
+            assert contact_only["preferred_contact"]["email"] == "dispatch.team@example.com"
+            preferred.active = False
+            preferred.is_preferred = False
             customer.archived_at = datetime.now(UTC)
             db.commit()
             assert (await client.get(path, params=params)).json()["items"] == []

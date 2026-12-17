@@ -606,7 +606,7 @@ function CustomerWorkspace({ customerId, locationId, contactId, noteId, focusCon
 
       <Card className="p-ui-4 sm:p-ui-6">
         <p className="text-sm text-action-primary">Internal history</p><h3 className="mt-1 text-xl font-semibold">Notes</h3>
-        {canManage && !archived && <form onSubmit={addNote} className="mt-5"><Textarea aria-label="Internal customer note" value={noteBody} onChange={(event) => setNoteBody(event.target.value)} required maxLength={4000} placeholder="Add operational context for internal staff…" /><div className="mt-2"><Button fullWidth disabled={stale || mutations.addNote.isPending || !noteBody.trim()} loading={mutations.addNote.isPending}>{mutations.addNote.isPending ? "Adding…" : "Add note"}</Button></div></form>}
+        {canManage && !archived && <form onSubmit={addNote} className="mt-5"><Textarea aria-label="Internal customer note" value={noteBody} onChange={(event) => setNoteBody(event.target.value)} required maxLength={4000} placeholder="Add operational context for internal staff…" /><div className="mt-2"><Button type="submit" fullWidth disabled={stale || mutations.addNote.isPending || !noteBody.trim()} loading={mutations.addNote.isPending}>{mutations.addNote.isPending ? "Adding…" : "Add note"}</Button></div></form>}
         {mutations.addNote.isError && <Alert variant="warning" title="Note save unconfirmed">
           Check the notes below. Retry with the same text to avoid saving it twice.
         </Alert>}

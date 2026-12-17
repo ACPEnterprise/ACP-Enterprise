@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { fireEvent, render as renderView, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route } from "react-router";
@@ -6,6 +6,7 @@ import { webcrypto } from "node:crypto";
 import { apiClient } from "../../api/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { useCustomerScope } from "../../hooks/useCustomerScope";
 import * as customerHooks from "../../hooks/useCustomers";
 import type { CustomerDetail } from "../../types/customers";
 import { CustomerDetailRoute } from "../../routes/CustomerDetailRoute";
@@ -105,6 +106,33 @@ describe("CustomerDetailView", () => {
         page: 1, page_size: 50, total_count: 1, total_pages: 1,
       },
     } as never);
+  });
+
+  it("submits an internal note by clicking Add note and displays the confirmed record", async () => {
+    const user = userEvent.setup();
+    vi.stubGlobal("crypto", webcrypto);
+    const real = await vi.importActual<typeof customerHooks>("../../hooks/useCustomers");
+    vi.mocked(customerHooks.useCustomerMutations).mockImplementation(real.useCustomerMutations);
+    vi.mocked(customerHooks.useCustomerDetail).mockImplementation(function useCachedDetail() {
+      const scope = useCustomerScope();
+      return useQuery({ queryKey: ["customer", customer.id, scope], initialData: customer, enabled: false }) as never;
+    });
+    const post = vi.mocked(apiClient.post).mockResolvedValueOnce({ data: {
+      id: "note-1", customer_id: customer.id, body: "Gate access", created_at: "2026-12-01T12:00:00Z",
+    } });
+    render(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
+    const field = screen.getByLabelText("Internal customer note");
+    const submit = screen.getByRole("button", { name: "Add note" });
+    expect(submit).toBeDisabled();
+    await user.type(field, "  Gate access  ");
+    await user.click(submit);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post).toHaveBeenCalledWith("/api/v1/customers/customer-1/notes", {
+      body: "Gate access", request_id: expect.any(String),
+    });
+    expect(await screen.findByText("Gate access")).toBeVisible();
+    expect(field).toHaveValue("");
+    expect(submit).toBeDisabled();
   });
 
   it("distinguishes unavailable rows from empty sections and keeps customer actions available", async () => {
