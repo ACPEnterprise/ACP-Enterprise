@@ -1,7 +1,7 @@
 # Golden Workflow #001 evidence quarantine
 
-Date: 2026-12-16  
-Baseline under review: `8b7791d9c5ff7237423b3c242d7982e25e2e3062`  
+Date: 2026-12-16
+Baseline under review: `8b7791d9c5ff7237423b3c242d7982e25e2e3062`
 Authority: Laptop Master retains remediation and integration authority.
 
 ## Independent finding
@@ -29,7 +29,7 @@ to baseline `8b7791d9...`.
   secrets, commit only secret-free receipts, and include the governing manifest.
 
 This quarantine does not invalidate unrelated exact-baseline application code or
-block fresh isolated payroll qualification. It does prevent independent acceptance
-of the affected Golden #001 evidence packet until security and manifest defects are
+block fresh isolated payroll qualification. It does prevent independent acceptance of
+the affected Golden #001 evidence packet until security and manifest defects are
 resolved.
 

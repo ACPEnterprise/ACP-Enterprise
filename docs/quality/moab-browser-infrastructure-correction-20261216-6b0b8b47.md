@@ -48,4 +48,3 @@ Evidence:
 ## Remaining gates
 
 This correction does not by itself establish enterprise completion. Independent exact-SHA review, six complete payroll cycles, authenticated Beacon/Luminary/LIA demonstration, hosted authenticated desktop/mobile acceptance and exhaustive enterprise browser coverage remain open in the durable queue. No result is credited from a skipped test, timeout, synthetic shell-only check or unperformed independent review.
-

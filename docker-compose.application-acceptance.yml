@@ -15,7 +15,7 @@ services:
       # Override only for parallel disposable qualification; the default remains
       # loopback-only and unchanged for existing acceptance automation.
       - "127.0.0.1:${ACCEPTANCE_POSTGRES_PORT:-15432}:5432"
-    networks: [acceptance]
+    networks: [acceptance, edge]
     volumes:
       - acceptance-postgres:/var/lib/postgresql/data
 
@@ -143,7 +143,7 @@ services:
       - sed -i 's/proxy_set_header X-Forwarded-For .*/proxy_set_header X-Forwarded-For "";/' /etc/nginx/conf.d/default.conf
         && sed -i 's/proxy_set_header X-Forwarded-Proto .*/proxy_set_header X-Forwarded-Proto "";/' /etc/nginx/conf.d/default.conf
         && exec nginx -g 'daemon off;'
-    networks: [acceptance]
+    networks: [acceptance, edge]
 
 networks:
   # The disposable frontend is exercised through its published loopback port.
@@ -152,6 +152,11 @@ networks:
   # the supported Docker Desktop runtime.
   acceptance:
     internal: true
+  # Docker Desktop does not publish ports for services attached only to an
+  # internal bridge. Keep application traffic on the internal network and
+  # attach only the loopback-published edge services here.
+  edge:
+    internal: false
 
 volumes:
   acceptance-postgres:

@@ -1,9 +1,9 @@
 # OM2-B banking currency successor provenance
 
-Date: 2026-12-16  
-Branch: `work/moab-om2-enterprise-browser-20261216`  
-Required baseline: `8b7791d9c5ff7237423b3c242d7982e25e2e3062`  
-Successor: `466e1069bd4abbebc0e81f59e98c6cb61b28c94c`  
+Date: 2026-12-16
+Branch: `work/moab-om2-enterprise-browser-20261216`
+Required baseline: `8b7791d9c5ff7237423b3c242d7982e25e2e3062`
+Successor: `466e1069bd4abbebc0e81f59e98c6cb61b28c94c`
 Parent: `a143973693a98c28e4166d879ec49875db09ef2b`
 
 ## Scope and provenance
@@ -33,4 +33,3 @@ until the single-heavyweight capacity gate reopens and the successor is tested i
 the supported disposable PostgreSQL/Redis topology. Banking-provider activation,
 financial posting, money movement, protected mutation, and production deployment
 remain disabled and unauthorized.
-

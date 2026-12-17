@@ -11,6 +11,11 @@ if [[ ! "$QUALIFICATION_CANDIDATE" =~ ^[0-9a-f]{40}$ ]]; then
   echo "qualification candidate must be a full lowercase Git SHA" >&2
   exit 1
 fi
+if [[ -n "${ACCEPTANCE_APP_VERSION:-}" && "$ACCEPTANCE_APP_VERSION" != "$QUALIFICATION_CANDIDATE" ]]; then
+  echo "ACCEPTANCE_APP_VERSION must match the exact qualification candidate" >&2
+  exit 1
+fi
+export ACCEPTANCE_APP_VERSION="$QUALIFICATION_CANDIDATE"
 COMPOSE_FILES=(--file "$COMPOSE_FILE")
 if [[ -n "${ACCEPTANCE_COMPOSE_OVERRIDE:-}" ]]; then
   if [[ ! -f "$ACCEPTANCE_COMPOSE_OVERRIDE" ]]; then
@@ -90,6 +95,10 @@ fi
 if [[ -z "${ACCEPTANCE_FRONTEND_PORT:-}" || "${ACCEPTANCE_FRONTEND_PORT}" == "0" ]]; then
   ACCEPTANCE_FRONTEND_PORT="$(reserve_loopback_port)"
 fi
+# Compose interpolation reads the process environment before it reads the
+# private credentials file.  Export both dynamically selected ports so the
+# published bindings are present even when the caller did not provide them.
+export ACCEPTANCE_FRONTEND_PORT ACCEPTANCE_POSTGRES_PORT
 
 docker volume create --label "com.twelvehats.acceptance.project=$PROJECT" \
   "$SMOKE_CUSTODY_VOLUME" >/dev/null
@@ -111,6 +120,7 @@ printf '%s\n' \
   "ACCEPTANCE_MIGRATE_PASSWORD=$migrate_password" \
   "ACCEPTANCE_BACKUP_PASSWORD=$backup_password" \
   "ACCEPTANCE_OWNER_PASSWORD=$owner_password" \
+  "ACCEPTANCE_APP_VERSION=$ACCEPTANCE_APP_VERSION" \
   "ACCEPTANCE_OWNER_EMAIL=$owner_email" \
   "ACCEPTANCE_COMPANY_NAME=${ACCEPTANCE_COMPANY_NAME:-TwelveHats Isolated Acceptance}" \
   "ACCEPTANCE_COMPANY_CODE=${ACCEPTANCE_COMPANY_CODE:-ACCEPTANCE}" \
