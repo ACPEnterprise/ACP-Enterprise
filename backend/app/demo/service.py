@@ -19,6 +19,8 @@ from app.accounting.models import (
 from app.accounts_payable.models import AccountingVendor, VendorBill
 from app.core.config import Settings, settings
 from app.customers.models import Customer, ServiceLocation
+from app.database.session import apply_database_tenant_context
+from app.database.tenant_context import set_database_tenant_context
 from app.demo.models import DemoEnvironment, DemoFeedback, DemoScenario
 from app.dispatch.models import DispatchAssignment
 from app.estimates.models import Estimate
@@ -418,6 +420,8 @@ class SalesDemoService:
         await session.flush()
         session.add(branch)
         await session.flush()
+        set_database_tenant_context(company.id, (branch.id,))
+        await apply_database_tenant_context(session)
         session.add(environment)
         await session.flush()
         await self._seed_access(session, context, company.id, branch.id, environment, 1)
