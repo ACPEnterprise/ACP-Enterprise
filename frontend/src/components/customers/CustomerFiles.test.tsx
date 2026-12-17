@@ -49,7 +49,8 @@ it("uploads exact bytes for the current customer, handles retries and refreshes 
   render(<CustomerFiles customerId="customer" canManage />);
   await screen.findByText("No files saved here yet.");
   const picker = screen.getByLabelText("Choose customer file");
-  fireEvent.change(picker, {target:{files:[new File(["data"], "bad.html")]}});
+  fireEvent.change(picker, {target:{files:[photo("data", "bad.html", "text/html")]}});
+  await screen.findByText(/non-empty JPEG/);
   expect(apiClient.post).not.toHaveBeenCalled();
   const body = photo("abc");
   fireEvent.change(picker, {target:{files:[body]}});
@@ -699,4 +700,90 @@ it("keeps a caption draft on an interrupted response and removes it on lost perm
   view.rerender(<CustomerFiles customerId="customer" canManage={false} />);
   await screen.findByText("yard.jpg");
   expect(screen.queryByText("Add caption")).toBeNull();
+});
+
+it("holds a corrected name for confirmation while other files retry and keeps the original location", async () => {
+  const body = "%PDF-1.4\npermit\n%%EOF\n";
+  const damaged = photo(body, "Site:permit.jpg", "image/jpeg");
+  const other = photo("abc");
+  const saved = { ...linked, id: "permit", filename: "Café plan.pdf", media_type: "application/pdf",
+    size_bytes: damaged.size, sha256: createHash("sha256").update(body).digest("hex") };
+  vi.mocked(apiClient.get).mockResolvedValue(empty);
+  const post = vi.mocked(apiClient.post)
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ data: linked, status: 201 })
+    .mockRejectedValueOnce(new Error("lost receipt"))
+    .mockResolvedValueOnce({ data: saved, status: 200 });
+  render(<CustomerFiles customerId="customer" canManage sites={[east, west]} initialSite="east" />);
+  await screen.findByText("No files match these filters.");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [damaged, other] } });
+  const retry = await screen.findByRole("button", { name: "Retry unverified files" });
+  await waitFor(() => expect(retry).toBeEnabled());
+  const input = screen.getByLabelText("Upload name for Site:permit.jpg");
+  expect(input).toHaveValue("Site-permit");
+  expect(screen.getByText(".pdf")).toBeVisible();
+  expect(post.mock.calls.map(call => call[1])).toEqual([other]);
+  for (const bad of ["", ".hidden", "../name", "x".repeat(177), "bad:plan"]) {
+    fireEvent.change(input, { target: { value: bad } });
+    expect(screen.getByRole("button", { name: /^Upload Site:permit/ })).toBeDisabled();
+  }
+  fireEvent.change(input, { target: { value: "Café plan" } });
+  fireEvent.click(retry);
+  await screen.findByText(/Saved yard.jpg/);
+  expect(post.mock.calls.map(call => call[1])).toEqual([other, other]);
+  fireEvent.change(screen.getByLabelText("File location"), { target: { value: "west" } });
+  fireEvent.click(await screen.findByLabelText("Upload Site:permit.jpg as Café plan.pdf"));
+  await screen.findByText("Could not verify the transfer.");
+  fireEvent.click(screen.getByText("Retry unverified files"));
+  expect(await screen.findByText(/Already saved as Café plan.pdf. Linked to 12 Elm/)).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(4);
+  for (const [, data, config] of post.mock.calls.slice(2)) {
+    expect(data).toBe(damaged);
+    expect(config).toMatchObject({ params: { location_id: "east", branch_id: "branch" },
+      headers: { "X-File-Name": "Caf%C3%A9%20plan.pdf", "X-Content-SHA256": saved.sha256 } });
+  }
+  expect(screen.getByLabelText("File location")).toHaveValue("west");
+});
+
+it("keeps an extensionless document local until confirmed and discards it on customer change", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue(empty);
+  const view = render(<CustomerFiles customerId="customer" canManage />);
+  await screen.findByText("No files saved here yet.");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), {
+    target: { files: [photo("%PDF-1.4\npermit\n%%EOF", "Private permit", "")] },
+  });
+  expect(await screen.findByLabelText("Upload name for Private permit")).toHaveValue("Private permit");
+  expect(screen.queryByText("Retry unverified files")).toBeNull();
+  view.rerender(<CustomerFiles customerId="other" canManage />);
+  await screen.findByText("No files saved here yet.");
+  expect(screen.queryByLabelText("Upload results")).toBeNull();
+  expect(apiClient.post).not.toHaveBeenCalled();
+});
+
+it("checks unfiltered picker selections locally and sends only the document explicitly confirmed", async () => {
+  const body = "%PDF-1.4\npermit\n%%EOF";
+  const pdf = photo(body, "Plan.PDF", "application/pdf");
+  const missing = photo(body, "drawing", "");
+  vi.mocked(apiClient.get).mockResolvedValue(empty);
+  const post = vi.mocked(apiClient.post).mockResolvedValueOnce({ status: 201, data: {
+    ...unlinked, id: "permit", filename: "New name.PDF", media_type: "application/pdf",
+    size_bytes: pdf.size, sha256: createHash("sha256").update(body).digest("hex"),
+  } });
+  render(<CustomerFiles customerId="customer" canManage />);
+  await screen.findByText("No files saved here yet.");
+  fireEvent.click(screen.getByText(/missing from the picker/));
+  const picker = screen.getByLabelText("Choose files to check before upload");
+  expect(picker).not.toHaveAttribute("accept");
+  fireEvent.change(picker, { target: { files: [missing, pdf, photo("not a PDF", "wrong.pdf")] } });
+  expect(await screen.findByText(/non-empty JPEG/)).toBeVisible();
+  expect(post).not.toHaveBeenCalled();
+  expect(screen.queryByText("Retry unverified files")).toBeNull();
+  expect(screen.queryByLabelText("Upload name for wrong.pdf")).toBeNull();
+  fireEvent.change(screen.getByLabelText("Upload name for Plan.PDF"), { target: { value: "New name" } });
+  fireEvent.click(screen.getByLabelText("Upload Plan.PDF as New name.PDF"));
+  expect(await screen.findByText("Saved New name.PDF.")).toBeVisible();
+  expect(screen.getByLabelText("Upload name for drawing")).toHaveValue("drawing");
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(post.mock.calls[0][1]).toBe(pdf);
+  expect(post.mock.calls[0][2]?.headers).toMatchObject({ "X-File-Name": "New%20name.PDF" });
 });

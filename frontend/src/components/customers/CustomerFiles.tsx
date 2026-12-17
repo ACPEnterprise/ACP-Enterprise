@@ -4,6 +4,7 @@ import { apiClient } from "../../api/client";
 import { useAuth } from "../../auth";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { Button, Card, Input } from "../../ui";
+import { proposeUploadName, validUploadName } from "./customerUploadName";
 
 type CustomerFile = {
   id: string;
@@ -28,10 +29,12 @@ type UploadResult = {
   name: string;
   outcome: string;
   retry?: PendingFile;
+  repair?: { stem: string; extension: string };
   saved?: CustomerFile;
 };
 type Page = { items: CustomerFile[]; has_more: boolean; location_id?: string; location_active?: boolean };
-type PendingFile = { file: File; site: string };
+type PendingFile = { file: File; site: string; review?: boolean; uploadName?: string };
+const pendingName = (item: PendingFile) => item.uploadName ?? item.file.name;
 export type FileSite = {
   id: string;
   nickname?: string | null;
@@ -70,8 +73,8 @@ function fileDetails(file: CustomerFile) {
   return `${saved} · ${Math.ceil(file.size_bytes / 1024)} KiB · File ${file.id.slice(0, 8)}`;
 }
 
-async function digest(file: Blob) {
-  const hash = await globalThis.crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+async function digest(buffer: ArrayBuffer) {
+  const hash = await globalThis.crypto.subtle.digest("SHA-256", buffer);
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
 }
 
@@ -129,7 +132,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
   const [busy, setBusy] = useState(false);
   const [editor, setEditor] = useState<CaptionEditor>();
   const [uploads, setUploads] = useState<UploadResult[]>([]);
-  const pending = uploads.flatMap(item => item.retry ? [item.retry] : []);
+  const pending = uploads.flatMap(item => item.retry && !item.repair ? [item.retry] : []);
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState<{ url: string; file: CustomerFile }>();
   const [previewFailed, setPreviewFailed] = useState(false);
@@ -279,12 +282,13 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
     if (!canManage || !result || !selection.length || operation.current) return;
     const outcomes = [...previous];
     const files = selection.filter(pending => {
-      const { file: { name, size } } = pending;
+      const { size } = pending.file;
+      const name = pendingName(pending);
       if (pending.site && !sites.some(item => item.id === pending.site && writable(item))) {
         outcomes.push({ name, retry: pending, outcome: "Choose a different destination or refresh the original location." });
         return false;
       }
-      if (size && size <= limit && /\.(png|jpe?g|webp|pdf)$/i.test(name)) return true;
+      if (size && size <= limit) return true;
       outcomes.push({ name, outcome: "Choose a non-empty JPEG, PNG, WebP or PDF up to 10 MiB." });
       return false;
     });
@@ -297,10 +301,20 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
         if (signal.aborted) return;
         const { file, site: destination } = pending;
         current = index;
-        setMessage(`Checking file ${index + 1} of ${files.length} · ${file.name}`);
-        const name = file.name;
+        const name = pendingName(pending);
+        setMessage(`Checking file ${index + 1} of ${files.length} · ${name}`);
         try {
-          const hash = await digest(file);
+          const buffer = await file.arrayBuffer();
+          if (signal.aborted) return;
+          const repair = proposeUploadName(name, buffer, pending.review);
+          if (repair || pending.review || !validUploadName(name)) {
+            outcomes.push(repair
+              ? { name, repair, retry: pending, outcome: "Review the filename before uploading. The file contents will stay the same." }
+              : { name, outcome: "Choose a non-empty JPEG, PNG, WebP or PDF up to 10 MiB." });
+            setUploads([...outcomes]);
+            continue;
+          }
+          const hash = await digest(buffer);
           if (signal.aborted) return;
           const response = await apiClient.post<CustomerFile>(url, file, {
             params: { branch_id: branch, location_id: destination || undefined }, signal, timeout: 90000,
@@ -317,6 +331,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
             return;
           }
           if (!validFile(saved) || (destination && !saved.location_ids?.includes(destination)) || saved.size_bytes !== file.size || saved.sha256 !== hash
+            || (response.status === 201 && pending.uploadName && saved.filename !== name)
             || (response.status !== 200 && response.status !== 201)) throw new Error();
           const receipt = response.status === 201 ? `Saved ${saved.filename}.` : `Already saved as ${saved.filename}.`;
           outcomes.push({ name, saved, outcome: destination
@@ -330,7 +345,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
             // A retired site can reject a link. Recheck customer access before
             // showing receipts and keep unrelated pending selections intact.
             setUploads([...outcomes, ...files.slice(index).map((retry, offset) => ({
-              name: retry.file.name, retry, outcome: offset ? "Not sent." : "Check the original location before retrying.",
+              name: pendingName(retry), retry, outcome: offset ? "Not sent." : "Check the original location before retrying.",
             }))]);
             setLocationFilter("");
             loadFiles(1, filename, "Location upload unavailable. Checking all customer files.");
@@ -351,7 +366,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
       else setMessage("");
     }, { onStop: () => {
       const remaining = files.slice(current).map((retry, index) => ({
-        name: retry.file.name, retry, outcome: index ? "Not sent." : "Stopped before confirmation.",
+        name: pendingName(retry), retry, outcome: index ? "Not sent." : "Stopped before confirmation.",
       }));
       setUploads([...outcomes, ...remaining]);
       loadFiles(page, filename, "Uploads stopped. Retry the remaining files to verify what was saved.");
@@ -437,7 +452,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
       const { data } = await apiClient.get<Blob>(`${url}/${encodeURIComponent(file.id)}`, {
         params: { branch_id: branch }, responseType: "blob", signal, timeout: 90000,
       });
-      if (data.size > limit || data.size !== file.size_bytes || await digest(data) !== file.sha256) {
+      if (data.size > limit || data.size !== file.size_bytes || await digest(await data.arrayBuffer()) !== file.sha256) {
         if (!signal.aborted) setMessage("File integrity check failed. This file cannot be opened.");
         return;
       }
@@ -464,6 +479,16 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
         </div>
       </div>
       <p className="mt-2 text-sm text-content-muted">Files saved for this customer at this branch. {canManage && "Select one or more JPEG, PNG, WebP or PDF files up to 10 MiB each."}</p>
+      {!exactFile && canManage && canUpload && <details className="mt-2 text-sm">
+        <summary className="cursor-pointer text-action-primary">File missing from the picker or named incorrectly?</summary>
+        <p className="my-2">Choose files of any name to check on this device. Confirm each supported photo or PDF before uploading.</p>
+        <input type="file" className="max-w-full" multiple disabled={busy || !result}
+          aria-label="Choose files to check before upload" onChange={event => {
+            const files = Array.from(event.target.files ?? []);
+            event.target.value = "";
+            upload(files.map(file => ({ file, site, review: true })));
+          }} />
+      </details>}
       {exactFile ? <div className="mt-3">
         <p>Showing the file selected in the directory.</p>
         <Button type="button" disabled={busy} variant="outline" onClick={() => {
@@ -555,8 +580,8 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
       </section>}
       {canManage && result && uploads.length > 0 && <section aria-label="Upload results" className="my-3 text-sm">
         <ul className="max-h-56 space-y-1 overflow-auto">
-          {uploads.map(({ name, outcome, saved, retry }, index) => <li key={index} className="break-all">
-            <span>{name} · </span><span>{outcome}</span>
+          {uploads.map(({ name, outcome, saved, retry, repair }, index) => <li key={index} className="break-all">
+            <bdi>{name} · </bdi><span>{outcome}</span>
             {saved && <span className="text-content-muted"> · {fileDetails(saved)}</span>}
             {saved && <Button type="button" variant="ghost" disabled={busy || !result}
               aria-label={`Open saved file ${saved.filename}`} onClick={() => view(saved)}>Open saved file</Button>}
@@ -584,7 +609,25 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
                 {sites.filter(writable).map(item => <option key={item.id} value={item.id}>{siteName(item)}</option>)}
               </select>
             </label>}
-            {retry && pending.length > 1 &&
+            {retry && repair && <div className="my-2 space-y-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Input aria-label={`Upload name for ${name}`} disabled={busy} value={repair.stem}
+                  onChange={event => {
+                    const stem = event.target.value;
+                    setUploads(uploads.map((item, i) => i === index ? { ...item, repair: { ...repair, stem } } : item));
+                  }} />
+                <span>{repair.extension}</span>
+              </div>
+              {!validUploadName(repair.stem + repair.extension) && <p role="alert">
+                Use a printable name up to 180 characters including the extension. Avoid a leading dot, slashes and special punctuation.
+              </p>}
+              <Button type="button" variant="outline" disabled={busy || !validUploadName(repair.stem + repair.extension)}
+                aria-label={`Upload ${name} as ${repair.stem}${repair.extension}`}
+                onClick={() => upload([{ ...retry, review: false, uploadName: repair.stem + repair.extension }], uploads.filter((_, i) => i !== index))}>
+                Upload with this name
+              </Button>
+            </div>}
+            {retry && !repair && pending.length > 1 &&
               <Button type="button" variant="outline" disabled={busy}
                 aria-label={`Retry only ${name}`}
                 onClick={() => upload([retry], uploads.filter((_, i) => i !== index))}>Retry this file</Button>}
@@ -594,7 +637,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
         </ul>
         <div className="mt-2 flex flex-wrap gap-2">
           {pending.length > 0 && <Button type="button" variant="outline" disabled={busy || !result}
-            onClick={() => upload(pending, uploads.filter(item => !item.retry))}>Retry unverified files</Button>}
+            onClick={() => upload(pending, uploads.filter(item => !item.retry || item.repair))}>Retry unverified files</Button>}
           <Button type="button" variant="ghost" disabled={busy} onClick={() => setUploads([])}>Dismiss results</Button>
         </div>
       </section>}
