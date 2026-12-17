@@ -114,6 +114,13 @@ def scope_authority(path: Path, pin: str) -> dict[str, Any]:
     return authority
 
 
+def work_customer_id(row: dict[str, Any]) -> str | None:
+    """Read only an explicit customer edge. Never infer it from a prior version or site."""
+    parent = row.get("customer")
+    key = parent.get("id") if isinstance(parent, dict) else None
+    return key if isinstance(key, str) and key and key == key.strip() else None
+
+
 def estimate_signature(row: dict[str, Any]) -> tuple:
     options = {}
     # Preserve malformed revisions as opaque evidence for the reader to isolate.
@@ -205,8 +212,8 @@ def stage(
 
     parents: set[str] = set()
     current_jobs: set[str] = set()
-    estimates: dict[str, tuple[str, str, tuple]] = {}
-    owners: dict[str, str] = {}
+    estimates: dict[str, tuple[str | None, str, tuple]] = {}
+    owners: dict[str, str | None] = {}
     invoices: dict[str, tuple[str, str]] = {}
     unresolved: list[dict[str, str]] = []
     for family in ("customers", "jobs", "estimates", "invoices"):
@@ -238,15 +245,13 @@ def stage(
                 if family != "invoices":
                     providers.add(row["company_id"])
                 if family in ("jobs", "estimates"):
-                    parents.add(row["customer"]["id"])
-                if family == "estimates":
-                    estimates[key] = (
-                        row["customer"]["id"],
-                        sha(encode(row)),
-                        estimate_signature(row),
-                    )
-                if family == "jobs":
-                    owners[key] = row["customer"]["id"]
+                    owner = work_customer_id(row)
+                    if owner is not None:
+                        parents.add(owner)
+                    if family == "estimates":
+                        estimates[key] = (owner, sha(encode(row)), estimate_signature(row))
+                    else:
+                        owners[key] = owner
                 if family == "invoices":
                     job = row["job_id"]
                     invoices[key] = (job, sha(encode(row)))
@@ -322,6 +327,7 @@ def stage(
     )
     customer_entries = []
     outstanding = parents - listed
+    unlisted: set[str] = set()
     for item in closure["results"]:
         digest = item["customer_native_id_sha256"]
         require(
@@ -337,10 +343,13 @@ def stage(
             observe(EARLIER, "unlisted", item["response_sha256"], detail)
         customer_id = detail["id"]
         require(
-            customer_id in outstanding and sha(customer_id.encode()) == digest,
+            isinstance(customer_id, str) and customer_id and customer_id == customer_id.strip()
+            and customer_id not in listed and customer_id not in unlisted
+            and sha(customer_id.encode()) == digest,
             "customer parent",
         )
-        outstanding.remove(customer_id)
+        unlisted.add(customer_id)
+        outstanding.discard(customer_id)
         providers.add(detail["company_id"])
         customer_entries.append(
             {
@@ -352,6 +361,9 @@ def stage(
         )
     require(not outstanding, "missing prior customer")
     counts["earlier_unlisted_details"] = len(customer_entries)
+    # The current import may have lost a job or estimate's customer edge. An older
+    # detail still needs an exact sealed parent before it can be retained.
+    detached = unlisted - parents
     earlier_listed = set()
     for n, pin in enumerate(collection["collections"]["customers"]["page_sha256s"], 1):
         page, _ = read(old / f"raw/customers/page-{n:04d}.json", pin)
@@ -360,7 +372,7 @@ def stage(
                 observe(EARLIER, "customers", pin, row)
             customer_id = row["id"]
             require(
-                customer_id and customer_id not in earlier_listed,
+                customer_id and customer_id not in earlier_listed and customer_id not in detached,
                 "earlier listed customer identity",
             )
             earlier_listed.add(customer_id)
@@ -393,7 +405,7 @@ def stage(
             )
     counts["earlier_listed"] = len(earlier_listed)
     counts["earlier_customers"] = len(customer_entries) - counts["changed_contacts"]
-    directory = listed | parents | earlier_listed
+    directory = listed | parents | earlier_listed | unlisted
 
     jobs = {}
     for n, pin in enumerate(collection["collections"]["jobs"]["page_sha256s"], 1):
@@ -401,10 +413,12 @@ def stage(
         for row in page["jobs"]:
             if observe:
                 observe(EARLIER, "jobs", pin, row)
-            job_id, customer_id = row["id"], row["customer"]["id"]
+            job_id, customer_id = row["id"], work_customer_id(row)
+            if customer_id in detached and job_id in owners and owners[job_id] is None:
+                detached.remove(customer_id)
             key = sha(job_id.encode())
             require(
-                key not in jobs and customer_id in directory, "earlier job identity"
+                key not in jobs and customer_id is not None and customer_id in directory, "earlier job identity"
             )
             providers.add(row["company_id"])
             name = key + ".json"
@@ -434,8 +448,10 @@ def stage(
             )
             seen_estimates.add(key)
             current_owner, current_pin, signature = estimates[key]
-            owner = row["customer"]["id"]
-            require(owner in directory, "unresolved earlier estimate owner")
+            owner = work_customer_id(row)
+            require(owner is not None and owner in directory, "unresolved earlier estimate owner")
+            if current_owner is None:
+                detached.discard(owner)
             if owner != current_owner:
                 counts["held_estimate_parents"] += 1
             elif signature != estimate_signature(row):
@@ -443,6 +459,7 @@ def stage(
             else:
                 continue
             prior_estimates.append({"row": row, "current_sha256": current_pin})
+    require(not detached, "customer parent")
     counts["earlier_estimates"] = len(seen_estimates)
     versions = []
     seen_invoices: set[str] = set()

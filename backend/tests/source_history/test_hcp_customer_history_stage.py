@@ -1311,3 +1311,128 @@ def test_malformed_prior_option_notes_hold_only_the_revision(tmp_path, inputs):
     (claims,) = directory_conflict_evidence(root, expected_company_id=company)[4].values()
     assert claims[0]["reason"] == "INVALID_EARLIER_ESTIMATE_OPTION_NOTES"
     assert "Private" not in json.dumps([claims, view])
+
+
+@pytest.mark.parametrize("broken", [None, {}, {"id": "  "}, {"id": " known "}, {"id": ["private"]}, "private"])
+def test_unassigned_current_work_keeps_verified_history_and_exact_case_positions(
+    inputs, case_index_source, tmp_path, monkeypatch, broken,
+):
+    old, current, authority = inputs
+    index = case_index_source[0]
+    manifest = current / "current-source-manifest.json"
+    data = json.loads(manifest.read_bytes())
+    positions = {"jobs": 2, "estimates": 1}
+    for family, offset in positions.items():
+        page = current / f"raw/{family}/page-0001.json"
+        rows = json.loads(page.read_bytes())
+        rows[family][offset]["customer"] = broken
+        data["families"][family]["pages"][0]["sha256"] = put(page, rows)
+    monkeypatch.setattr(stage, "CURRENT", put(manifest, data))
+    root = tmp_path / "projection"
+    receipt = stage.stage(old, current, root, authority)
+    assert receipt["counts"] == stage.EXPECTED
+    scope = {"expected_company_id": authority["company_id"], "isolate_record_conflicts": True}
+    view = project_customer_source_history(root, source_customer_id="known", **scope)
+    assert [job["source_id"] for job in view["jobs"]] == ["one"]
+    assert [row["source_id"] for row in view["estimates"]] == ["est"]
+    prior = project_customer_source_history(root, source_customer_id="previous", **scope)
+    assert not prior["earlier_job_versions"] and not prior["earlier_estimate_versions"]
+    packet = index.export.build(old, current)
+    assert not packet["counts"].get("CUSTOMER_PARENT_CHANGED")
+    path = tmp_path / "unassigned.json"
+    pin = index.export.publish(packet, path)
+    locator = index.build(old, current, path, pin, include_current_work=True)
+    cases = [case for case in packet["cases"] if case["reason"] == "MISSING_WORK_CUSTOMER_IDENTITY"]
+    assert len(cases) == 2 and "private" not in json.dumps([packet, locator])
+    for case in cases:
+        assert case["authority"] == "REVIEW_ONLY" and not case["blocks_ordinary_crm"]
+        (ref,) = case["evidence"]
+        (key,) = locator["cases"][case["case_id"]]["references"]
+        position = locator["references"][key]
+        assert position["row"] == positions[ref["record_type"]]
+        assert position["acquisition_sha256"] == stage.CURRENT and position["manifest_entry"] == 0
+        assert all(link["digest"] != ref["digest"] for links in locator["current_work_by_case"].values() for link in links)
+    assert sum(map(len, locator["current_work_by_case"].values())) == 1
+    without = [case for case in packet["cases"] if case not in cases]
+    with pytest.raises(ValueError, match="unassigned work evidence"):
+        index.current_work(current, data, without, {"provider"}, single=False)
+
+
+@pytest.mark.parametrize("same_job", [True, False])
+def test_unassigned_current_job_requires_a_proven_earlier_link_for_unlisted_detail(
+    inputs, case_index_source, tmp_path, monkeypatch, same_job,
+):
+    old, current, authority = inputs
+    index = case_index_source[0]
+    manifest = current / "current-source-manifest.json"
+    data = json.loads(manifest.read_bytes())
+    page = current / "raw/jobs/page-0001.json"
+    rows = json.loads(page.read_bytes())
+    missing = rows["jobs"][1]
+    del missing["customer"]
+    if not same_job:
+        missing["id"] = "unrelated"
+    data["families"]["jobs"]["pages"][0]["sha256"] = put(page, rows)
+    monkeypatch.setattr(stage, "CURRENT", put(manifest, data))
+    if not same_job:
+        with pytest.raises(ValueError, match="customer parent"):
+            stage.stage(old, current)
+        return
+    root = tmp_path / "projection"
+    stage.stage(old, current, root, authority)
+    company = authority["company_id"]
+    assert search_customer_source_history(root, query="", expected_company_id=company)["match_count"] == 3
+    prior = project_customer_source_history(
+        root, expected_company_id=company, source_customer_id="absent", isolate_record_conflicts=True,
+    )
+    assert not prior["jobs"] and not prior["earlier_job_versions"]
+    assert prior["held_earlier_job_versions"][0]["disposition"] == "HELD_DISPUTED_CURRENT_JOB"
+    assert prior["historical_contact"] is None
+    packet = index.export.build(old, current)
+    path = tmp_path / "detached.json"
+    pin = index.export.publish(packet, path)
+    locator = index.build(old, current, path, pin, include_current_work=True)
+    assert packet["counts"]["MISSING_WORK_CUSTOMER_IDENTITY"] == 1
+    assert all(not links for links in locator["current_work_by_case"].values())
+
+
+def test_unassigned_current_estimate_does_not_transfer_work_to_an_unlisted_earlier_owner(
+    inputs, tmp_path, monkeypatch,
+):
+    old, current, authority = inputs
+    old_manifest = old / "acquisition-package-manifest.json"
+    earlier = json.loads(old_manifest.read_bytes())
+    collection = old / "collection-manifest.json"
+    inventory = json.loads(collection.read_bytes())
+    new_manifest = current / "current-source-manifest.json"
+    latest = json.loads(new_manifest.read_bytes())
+    for root in (old, current):
+        for family in ("jobs", "estimates"):
+            page = root / f"raw/{family}/page-0001.json"
+            data = json.loads(page.read_bytes())
+            # The only evidence for this earlier customer is now the earlier estimate.
+            row = data[family][1]
+            if family == "jobs":
+                row["customer"] = {"id": "known"}
+            elif root == old:
+                row["customer"] = {"id": "absent"}
+            else:
+                del row["customer"]
+            pin = put(page, data)
+            if root == old:
+                inventory["collections"][family]["page_sha256s"] = [pin]
+            else:
+                latest["families"][family]["pages"][0]["sha256"] = pin
+    earlier["collection_manifest_sha256"] = put(collection, inventory)
+    monkeypatch.setattr(stage, "EARLIER", put(old_manifest, earlier))
+    monkeypatch.setattr(stage, "CURRENT", put(new_manifest, latest))
+    root = tmp_path / "projection"
+    stage.stage(old, current, root, authority)
+    company = authority["company_id"]
+    assert search_customer_source_history(root, query="", expected_company_id=company)["match_count"] == 3
+    view = project_customer_source_history(
+        root, source_customer_id="absent", expected_company_id=company, isolate_record_conflicts=True,
+    )
+    assert view["historical_contact"] is None and not view["jobs"] and not view["estimates"]
+    assert not view["earlier_estimate_versions"] and "Previous private scope" not in json.dumps(view)
+    assert view["held_estimate_count"] == 1

@@ -289,7 +289,8 @@ def _job_records(root: Path, *, isolate: bool, incomplete: dict[str, set[str]]):
             reason = "invalid_job_relationship"
         owner = merged.get("customer")
         if reason is None and (
-            not isinstance(owner, Mapping) or not isinstance(owner.get("id"), str) or not owner["id"].strip()
+            not isinstance(owner, Mapping) or not isinstance(owner.get("id"), str)
+            or not owner["id"] or owner["id"] != owner["id"].strip()
         ):
             reason = "missing_job_customer_identity"
         if reason is not None:
@@ -1181,7 +1182,7 @@ def _estimate_records(root: Path, *, isolate: bool):
         elif any(row != first for row in claims[1:]):
             reason = "CONFLICTING_ESTIMATE_IDENTITY"
         elif (not isinstance(parent, Mapping) or not isinstance(parent.get("id"), str)
-              or not parent["id"].strip()):
+              or not parent["id"] or parent["id"] != parent["id"].strip()):
             reason = "MISSING_ESTIMATE_CUSTOMER_IDENTITY"
         elif issue := _estimate_shape_error(first):
             reason = f"INVALID_ESTIMATE_{issue}"
@@ -1205,6 +1206,7 @@ def _earlier_estimate_versions(
     estimates: list[dict[str, Any]],
     held: dict[str, tuple[dict[str, str], ...]],
     affected: dict[str, set[str]] | None = None,
+    earlier_owners: set[str] | None = None,
 ) -> dict[str, tuple[dict[str, Any], ...]]:
     pair = _earlier_index(root, active, "estimate")
     if pair is None:
@@ -1221,12 +1223,21 @@ def _earlier_estimate_versions(
         ):
             raise HcpCustomerSourceHistoryError("earlier_estimate_scope_mismatch")
         key = row.get("id")
+        parent = row.get("customer")
+        owner = parent.get("id") if isinstance(parent, Mapping) else None
         if isinstance(key, str) and key not in seen:
-            claims = held.get(hashlib.sha256(f"id:{key}".encode()).hexdigest(), ())
+            token = hashlib.sha256(f"id:{key}".encode()).hexdigest()
+            claims = held.get(token, ())
             if any(item["digest"] == entry.get("current_sha256") for item in claims):
+                # Only a pinned, unassigned current row can explain a lost
+                # earlier customer edge. Never expose either estimate body.
+                if (earlier_owners is not None and affected is not None and len(claims) == 1
+                        and claims[0].get("reason") == "MISSING_ESTIMATE_CUSTOMER_IDENTITY"
+                        and isinstance(owner, str) and owner and owner == owner.strip()):
+                    earlier_owners.add(owner)
+                    affected.setdefault(owner, set()).add(token)
                 seen.add(key)
                 continue
-        owner = (row.get("customer") or {}).get("id")
         if (
             not isinstance(key, str)
             or key in seen
@@ -2859,9 +2870,10 @@ def _source_indexes(
         incomplete=incomplete, disputed_jobs=held_jobs,
         list_conflicts=invalid_jobs if isolate_record_conflicts else None,
     )
+    held_prior_owners: set[str] = set()
     prior_estimates = _earlier_estimate_versions(
         root, active_manifest, estimate_rows, held_estimates,
-        estimate_owners if isolate_record_conflicts else None,
+        estimate_owners if isolate_record_conflicts else None, held_prior_owners,
     )
     held_attempts = _held_appointment_attempts(root, active_manifest)
     # A current acquisition can contain exact child rows whose Customer is not
@@ -2892,6 +2904,8 @@ def _source_indexes(
         if customer_id not in customers_by_id and customer_id not in referenced_customer_domains:
             referenced_customer_domains[customer_id] = {"earlier_job"}
     earlier_snapshots = _earlier_customer_snapshots(root, customers_by_id, conflicts)
+    for key in held_prior_owners.intersection(earlier_snapshots).difference(customers_by_id):
+        referenced_customer_domains.setdefault(key, set()).add("earlier_estimate_held")
     for key in set(earlier_snapshots).intersection(customers_by_id):
         customers_by_id[key] = {**customers_by_id[key], "_earlier_snapshot": earlier_snapshots.pop(key)}
     # A withheld job cannot authorize a prior customer's profile. It can explain

@@ -112,7 +112,9 @@ class Exceptions:
         key = row["id"]
         ref = self.ref(acq, family, key, pin, row)
         if family in ("jobs", "estimates"):
-            owner = row["customer"]["id"]
+            owner = source.work_customer_id(row)
+            if owner is None:
+                self.add("MISSING_WORK_CUSTOMER_IDENTITY", [ref])
             self.owners[acq, family, key] = (owner, ref)
             if family == "jobs":
                 self.jobs[acq, source.sha(key.encode())] = ref
@@ -123,7 +125,8 @@ class Exceptions:
                 self.address_gap("JOB_ADDRESS_INCOMPLETE", address, ref)
             loc = address.get("id")
             if isinstance(loc, str) and loc and loc == loc.strip():
-                self.addresses[acq, loc].setdefault(owner, ref)
+                if owner is not None:
+                    self.addresses[acq, loc].setdefault(owner, ref)
             elif family == "jobs":
                 self.missing_job_sites[key].append(ref)
         elif family == "invoices":
@@ -231,7 +234,7 @@ class Exceptions:
             current = self.owners.get((new, family, key))
             if not current:
                 self.add("MISSING_CURRENT_PARENT", [ref])
-            elif current[0] != owner:
+            elif current[0] is not None and owner is not None and current[0] != owner:
                 self.add("CUSTOMER_PARENT_CHANGED", [ref, current[1]])
         for (acq, key), (job, ref) in self.invoices.items():
             parent = self.owners.get((acq, "jobs", job))

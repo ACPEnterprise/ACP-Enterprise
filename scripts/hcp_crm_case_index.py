@@ -34,6 +34,7 @@ REASONS = {
     "LOCATION_PARENT_CHANGED",
     "MISSING_CURRENT_CUSTOMER",
     "MISSING_CURRENT_PARENT",
+    "MISSING_WORK_CUSTOMER_IDENTITY",
     "SHARED_CONTACT_REVIEW",
 }
 OTHER = {"INVOICE_JOB_MISSING", "INVOICE_PARENT_CHANGED"}
@@ -81,7 +82,13 @@ def crm_cases(path, pin):
 def current_work(current, latest, cases, providers, *, single):
     """Link only explicit current customer IDs to verified missing-profile cases."""
     owners = {}
+    unassigned = set()
     for case in cases:
+        if case["reason"] == "MISSING_WORK_CUSTOMER_IDENTITY":
+            (ref,) = case["evidence"]
+            if ref["acquisition_sha256"] == source.CURRENT:
+                unassigned.add(export.digest(ref))
+            continue
         if case["reason"] != "MISSING_CURRENT_CUSTOMER":
             continue
         (ref,) = case["evidence"]
@@ -126,8 +133,13 @@ def current_work(current, latest, cases, providers, *, single):
                 if family == "customers":
                     listed.add(source.sha(key.encode()))
                     continue
-                parent = row["customer"]["id"]
-                require(isinstance(parent, str) and parent.strip(), "missing work parent")
+                parent = source.work_customer_id(row)
+                if parent is None:
+                    if not single:
+                        evidence = export.digest(resolver.ref(source.CURRENT, family, key, artifact, row))
+                        require(evidence in unassigned, "missing unassigned work evidence")
+                        unassigned.remove(evidence)
+                    continue
                 owner = source.sha(parent.encode())
                 if owner in listed:
                     continue
@@ -144,6 +156,7 @@ def current_work(current, latest, cases, providers, *, single):
             len(seen) == info["object_count"] == source.EXPECTED[family],
             "current work inventory mismatch",
         )
+    require(single or not unassigned, "unexpected unassigned work evidence")
     require(not listed.intersection(owners), "missing customer is listed")
     require(len(providers) == 1 and all(providers), "provider mismatch")
     return links
