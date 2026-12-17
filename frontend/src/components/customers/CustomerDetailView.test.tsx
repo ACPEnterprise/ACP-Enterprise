@@ -107,6 +107,14 @@ describe("CustomerDetailView", () => {
     expect(screen.getByLabelText("Internal customer note")).toHaveValue("");
   });
 
+  it("focuses the matching internal context on entry from the directory", () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    render(<MemoryRouter initialEntries={["/customers/customer-1#internal-context"]}>
+      <Routes><Route path="/customers/:customerId" element={<CustomerDetailRoute />} /></Routes>
+    </MemoryRouter>);
+    expect(screen.getByText("Authoritative customer context")).toHaveFocus();
+  });
+
   it("opens the exact older note and searches the whole history within this customer", async () => {
     const user = userEvent.setup();
     const notes = Array.from({ length: 21 }, (_, i) => ({

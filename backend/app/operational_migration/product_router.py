@@ -42,6 +42,7 @@ from .hcp_customer_source_history import (
     project_service_history,
     read_history_manifest,
     search_customer_source_history,
+    search_historical_customer_notes,
     search_historical_files,
     search_historical_jobs,
     verified_source_attachment,
@@ -440,9 +441,14 @@ async def hcp_historical_customer_search(
         return _history_unavailable(code)
     except (OSError, ValueError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    await _attach_native_links(result, "source_customer_id", session, context, source_branch_id)
+    return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
+
+
+async def _attach_native_links(result, field, session, context, source_branch_id):
     items = cast(list[dict[str, object]], result["items"])
     if items:
-        source_ids = [str(item["source_customer_id"]) for item in items]
+        source_ids = [str(item[field]) for item in items]
         identities = (
             await session.execute(
                 _history_bindings(context.company.id, source_branch_id).where(
@@ -456,10 +462,42 @@ async def hcp_historical_customer_search(
         for source_id, customer_id in identities:
             native_by_source.setdefault(source_id, set()).add(str(customer_id))
         for item in items:
-            targets = native_by_source.get(str(item["source_customer_id"]), set())
+            targets = native_by_source.get(str(item[field]), set())
             item["native_customer_id"] = (
                 next(iter(targets)) if len(targets) == 1 else None
             )
+
+
+class ImportedNoteLookup(CustomerServiceLookup):
+    selected: str | None = None
+    expected_pin: str | None = None
+
+
+@router.post("/source-history/notes/search")
+async def hcp_customer_note_search(
+    context: CustomerRead, estimate_context: EstimateRead,
+    invoice_context: InvoiceRead, payment_context: PaymentRead,
+    session: DatabaseSession, query: ImportedNoteLookup,
+) -> JSONResponse:
+    if not settings.hcp_source4_evidence_root:
+        return _history_unavailable()
+    root = Path(settings.hcp_source4_evidence_root)
+    try:
+        branch = _history_source_branch(
+            root, context, estimate_context, invoice_context, payment_context,
+        )
+    except (OSError, ValueError, TypeError, PermissionError) as error:
+        return _history_scope_response(error)
+    try:
+        result = await run_in_threadpool(
+            search_historical_customer_notes, root, term=query.term, page=query.page,
+            selected=query.selected, expected_pin=query.expected_pin,
+            expected_company_id=str(context.company.id), expected_branch_id=str(branch),
+        )
+    except (HcpCustomerSourceHistoryError, OSError, ValueError, TypeError):
+        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    if query.selected is None:
+        await _attach_native_links(result, "customer_id", session, context, branch)
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
 

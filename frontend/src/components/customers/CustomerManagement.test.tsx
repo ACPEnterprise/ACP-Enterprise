@@ -92,7 +92,9 @@ describe("CustomerManagement", () => {
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
     const user = userEvent.setup();
     const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {
-      items: [{ id: "n2", customer_id: "customer", customer_number: "CUS-2", display_name: "Ada", created_at: "2026-05-01" }],
+      items: ["note", "contact", "context", "location"].map(kind => ({
+        kind, id: "n2", customer_id: "customer", customer_number: "CUS-2", display_name: "Ada", created_at: "2026-05-01",
+      })),
       has_more: false,
     } } as never);
     try {
@@ -102,17 +104,54 @@ describe("CustomerManagement", () => {
       </Routes></MemoryRouter>);
       await user.click(screen.getByText("Find a customer by note"));
       expect(screen.queryByText("Imported jobs")).toBeNull();
+      expect(screen.queryByText("Imported customer notes")).toBeNull();
       await user.type(screen.getByLabelText("Job or note text"), "valve");
       await user.click(screen.getByText("Find records"));
-      const link = await screen.findByRole("link", { name: /Ada.*CUS-2/ });
+      const link = await screen.findByRole("link", { name: /Ada.*CUS-2.*Note ·/ });
       expect(post).toHaveBeenCalledWith("/api/v1/customers/notes/search", { term: "valve", page: 1 }, expect.anything());
       expect(link).toHaveAttribute("href", "/customers/customer#note-n2");
+      for (const [label, hash] of [["Contact notes", "contact-n2"], ["Property notes", "service-location-n2"], ["Internal context", "internal-context"]]) {
+        expect(screen.getByRole("link", { name: new RegExp(label) })).toHaveAttribute("href", "/customers/customer#" + hash);
+      }
       await user.click(link);
       const back = screen.getByText("Return to results");
       expect(back).toHaveAttribute("data-note", "n2");
       await user.click(back);
       expect(screen.getByLabelText("Job or note text")).toHaveValue("valve");
-      expect(await screen.findByRole("link", { name: /Ada.*CUS-2/ })).toBeVisible();
+      expect(await screen.findByRole("link", { name: /Ada.*CUS-2.*Note ·/ })).toBeVisible();
+    } finally { post.mockRestore(); }
+  });
+
+  it("opens an imported note only for the exact source customer and manifest", async () => {
+    for (const domain of ["CUSTOMER", "ESTIMATE", "INVOICE", "PAYMENT"]) permissions.add("COMPANY_" + domain + "_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { id: "hcp1", customer_id: "hcp1", native_customer_id: "cust", display_name: "Ada" };
+    const pin = "a".repeat(64);
+    const page = { source_manifest_sha256: pin, branch_id: "branch", has_more: false };
+    const post = vi.spyOn(apiClient, "post")
+      .mockResolvedValueOnce({ data: { ...page, items: [row] } } as never)
+      .mockResolvedValueOnce({ data: { ...page, source_manifest_sha256: "b".repeat(64),
+        items: [{ ...row, content: "Superseded" }] } } as never)
+      .mockResolvedValueOnce({ data: { ...page, items: [{ ...row, customer_id: "other", content: "Private" }] } } as never)
+      .mockResolvedValueOnce({ data: { ...page, items: [{ ...row, content: "Garden entry" }] } } as never);
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer by note"));
+      await user.selectOptions(screen.getByLabelText("Search records"), "archiveNotes");
+      await user.type(screen.getByLabelText("Job or note text"), "garden");
+      await user.click(screen.getByText("Find records"));
+      expect(await screen.findByText("Open linked customer")).toHaveAttribute("href", "/customers/cust");
+      await user.click(screen.getByText(/Ada · Imported note/));
+      expect(await screen.findByText("Imported note unavailable")).toBeVisible();
+      expect(screen.queryByText("Superseded")).toBeNull();
+      await user.click(screen.getByText("Retry imported note"));
+      expect(await screen.findByText("Imported note unavailable")).toBeVisible();
+      expect(screen.queryByText("Private")).toBeNull();
+      await user.click(screen.getByText("Retry imported note"));
+      expect(await screen.findByText("Garden entry")).toBeVisible();
+      expect(post).toHaveBeenLastCalledWith("/api/v1/migration/source-history/notes/search",
+        { selected: "hcp1", term: "garden", page: 1, expected_pin: pin }, expect.anything());
     } finally { post.mockRestore(); }
   });
 

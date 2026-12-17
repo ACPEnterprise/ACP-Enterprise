@@ -8,7 +8,12 @@ from uuid import uuid4
 import httpx
 import pytest
 from app.customers.launch import customer_launch_service
-from app.customers.models import Customer, CustomerNote
+from app.customers.models import (
+    Customer,
+    CustomerContact,
+    CustomerNote,
+    ServiceLocation,
+)
 from app.customers.router import router
 from app.database.session import get_database_session
 from app.platform.permissions.dependencies import get_authorization_context
@@ -118,7 +123,7 @@ async def test_find_customer_by_note():
     app.include_router(router)
     app.dependency_overrides[get_authorization_context] = lambda: context
     with Session(create_engine("sqlite://")) as db:
-        for model in (Customer, CustomerNote):
+        for model in (Customer, CustomerNote, CustomerContact, ServiceLocation):
             columns = ", ".join(f'"{col.name}"' for col in model.__table__.columns)
             db.connection().exec_driver_sql(f'CREATE TABLE "{model.__tablename__}" ({columns})')
         expected = set()
@@ -127,8 +132,12 @@ async def test_find_customer_by_note():
             db.add(Customer(
                 id=customer, company_id=owner, customer_type="residential",
                 customer_number="CUS-1", display_name="Test", normalized_name="test",
-                archived_at=datetime.now(UTC) if archived else None,
+                notes="Context private", archived_at=datetime.now(UTC) if archived else None,
             ))
+            for removed in (False, True):
+                parent = {"customer_id": customer, "archived_at": datetime.now(UTC) if removed else None}
+                db.add(CustomerContact(**parent, notes="Context private"))
+                db.add(ServiceLocation(**parent, property_notes="Context private"))
             for _ in range(count):
                 key = uuid4()
                 if count == 21:
@@ -150,6 +159,11 @@ async def test_find_customer_by_note():
                 for row in response.json()["items"]:
                     expected.remove(row["id"])
             assert not expected
+            matches = await client.post(path, json={"term": "context"})
+            assert "private" not in matches.text
+            results = matches.json()["items"]
+            assert sorted(row["kind"] for row in results) == ["contact", "context", "location"]
+            assert len({row["customer_id"] for row in results}) == 1
             assert (await client.post(path, json={"term": " "})).status_code == 422
             context.has_permission = lambda _: False
             assert (await client.post(path, json={"term": "valve"})).status_code == 403

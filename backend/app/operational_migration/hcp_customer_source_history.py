@@ -3237,6 +3237,54 @@ def project_service_history(
     }
 
 
+def search_historical_customer_notes(
+    root: Path, *, term: str, page: int, expected_company_id: str, expected_branch_id: str,
+    selected: str | None = None, expected_pin: str | None = None,
+) -> dict[str, Any]:
+    """Only reveal a selected note from the same sealed search result."""
+    needle = _directory_text(term)
+    if not needle or len(term) > 200 or not 1 <= page <= 100000:
+        raise HcpCustomerSourceHistoryError("invalid_note_search")
+    pin, indexes = _directory_indexes(root, expected_company_id)
+    raw, manifest = read_history_manifest(root)
+    if not expected_company_id or not expected_branch_id or (
+        hashlib.sha256(raw).hexdigest() != pin or manifest.get("branch_id") != expected_branch_id
+        or (selected is not None and expected_pin != pin)
+    ):
+        raise HcpCustomerSourceHistoryError("note_search_scope_mismatch")
+    items = []
+    skip = (page - 1) * 20
+    for key in sorted(indexes["customers"]):
+        rows = indexes["customers"][key]
+        if len(rows) != 1 or rows[0].get("id") != key:
+            continue
+        customer = rows[0]
+        if customer.get("_history_disposition") == "HELD_CURRENT_CUSTOMER_PAYLOAD_UNAVAILABLE":
+            continue
+        note = customer.get("notes")
+        if not isinstance(note, str) or needle not in _directory_text(note):
+            continue
+        if skip:
+            skip -= 1
+            continue
+        items.append({
+            "id": key, "customer_id": key,
+            "display_name": _historical_contact(customer)["display_name"],
+            **({"content": note} if selected == key else {}),
+        })
+        if len(items) == 21:
+            break
+    matches = items[:20]
+    if selected is not None:
+        matches = [row for row in matches if row["id"] == selected]
+        if len(matches) != 1:
+            raise HcpCustomerSourceHistoryError("selected_note_unavailable")
+    return {
+        "source_manifest_sha256": pin, "branch_id": expected_branch_id,
+        "items": matches, "has_more": selected is None and len(items) > 20,
+    }
+
+
 def search_historical_jobs(
     root: Path, *, term: str, page: int, expected_company_id: str, expected_branch_id: str,
 ) -> dict[str, Any]:

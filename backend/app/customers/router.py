@@ -3,7 +3,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.detail import customer_detail_service
@@ -16,7 +16,12 @@ from app.customers.errors import (
 from app.customers.files import router as files_router
 from app.customers.launch import customer_launch_service
 from app.customers.lifecycle import customer_lifecycle_service
-from app.customers.models import Customer, CustomerNote
+from app.customers.models import (
+    Customer,
+    CustomerContact,
+    CustomerNote,
+    ServiceLocation,
+)
 from app.customers.payment_activity import router as activity_router
 from app.customers.schemas import (
     ConsentChannel,
@@ -300,18 +305,38 @@ async def find_customer_notes(
     response: Response,
 ):
     response.headers["Cache-Control"] = "private, no-store"
-    rows = (await session.execute(
+    # Only return pointers. The detail view reads the current text on selection.
+    scope = (Customer.company_id == context.company.id, Customer.archived_at.is_(None))
+    fields = (Customer.customer_number, Customer.display_name)
+    entries = union_all(
         select(
             CustomerNote.id, CustomerNote.customer_id, CustomerNote.created_at,
-            Customer.customer_number, Customer.display_name,
-        )
-        .join(Customer, Customer.id == CustomerNote.customer_id)
-        .where(
-            Customer.company_id == context.company.id,
-            Customer.archived_at.is_(None),
-            CustomerNote.body.icontains(query.term, autoescape=True),
-        )
-        .order_by(CustomerNote.created_at.desc(), CustomerNote.id.desc())
+            *fields, literal("note").label("kind"),
+        ).join(Customer, Customer.id == CustomerNote.customer_id).where(
+            *scope, CustomerNote.body.icontains(query.term, autoescape=True),
+        ),
+        select(
+            Customer.id, Customer.id.label("customer_id"), Customer.updated_at,
+            *fields, literal("context"),
+        ).where(*scope, Customer.notes.icontains(query.term, autoescape=True)),
+        select(
+            CustomerContact.id, CustomerContact.customer_id, CustomerContact.updated_at,
+            *fields, literal("contact"),
+        ).join(Customer, Customer.id == CustomerContact.customer_id).where(
+            *scope, CustomerContact.archived_at.is_(None),
+            CustomerContact.notes.icontains(query.term, autoescape=True),
+        ),
+        select(
+            ServiceLocation.id, ServiceLocation.customer_id, ServiceLocation.updated_at,
+            *fields, literal("location"),
+        ).join(Customer, Customer.id == ServiceLocation.customer_id).where(
+            *scope, ServiceLocation.archived_at.is_(None),
+            ServiceLocation.property_notes.icontains(query.term, autoescape=True),
+        ),
+    ).subquery()
+    rows = (await session.execute(
+        select(entries)
+        .order_by(entries.c.created_at.desc(), entries.c.id.desc(), entries.c.kind)
         .offset((query.page - 1) * 20)
         .limit(21)
     )).mappings().all()

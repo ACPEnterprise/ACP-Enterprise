@@ -155,7 +155,7 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     )
     families = {}
     for family, rows in (
-        ("customers", [listed]),
+        ("customers", [{**listed, "notes": "Café stairwell"}]),
         ("jobs", jobs),
         (
             "estimates",
@@ -633,6 +633,8 @@ async def test_history_http_journey_with_scoped_permissions(
             service = "/api/v1/migration/source-history/service"
             work = f"{service}?customer_id={native}"
             assert (await client.get(work)).status_code == 403
+            notes = "/api/v1/migration/source-history/notes/search"
+            assert (await client.post(notes, json={"term": "cafe"})).status_code == 403
             lookup = f"{service}/search"
             assert (await client.post(lookup, json={"term": "one"})).status_code == 403
             grants.add(JobPermission.READ)
@@ -668,6 +670,18 @@ async def test_history_http_journey_with_scoped_permissions(
                     PaymentPermission.READ,
                 }
             )
+            result = await client.post(notes, json={"term": "cafe"})
+            assert result.headers["cache-control"] == "private, no-store"
+            assert "stairwell" not in result.text
+            (hit,) = result.json()["items"]
+            assert hit["id"] == "known" and hit["native_customer_id"] == str(native)
+            pick = {"selected": "known", "expected_pin": result.json()["source_manifest_sha256"],
+                    "term": "cafe"}
+            for override in ({"expected_pin": "f" * 64}, {"page": 2}, {"selected": "absent"}):
+                denied = await client.post(notes, json={**pick, **override})
+                assert denied.status_code == 503 and "stairwell" not in denied.text
+            note = await client.post(notes, json=pick)
+            assert note.json()["items"][0]["content"] == "Café stairwell"
             detail = await client.get(linked)
             assert detail.status_code == 200
             assert detail.json()["source_customer_id"] == "known"

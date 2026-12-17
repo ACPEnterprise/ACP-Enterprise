@@ -37,6 +37,7 @@ interface CustomerDetailViewProps {
   locationId?: string;
   contactId?: string;
   noteId?: string;
+  focusContext?: boolean;
   fileId?: string;
   routeKey?: string;
   rosterKey?: string;
@@ -72,7 +73,7 @@ function focusRecord(element: HTMLElement | null) {
   element.scrollIntoView?.({ block: "center" });
 }
 
-function CustomerRecord({ customerId, locationId, contactId, noteId, fileId, routeKey = "", rosterKey, onBack }: CustomerDetailViewProps) {
+function CustomerRecord({ customerId, locationId, contactId, noteId, focusContext, fileId, routeKey = "", rosterKey, onBack }: CustomerDetailViewProps) {
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const canManageJobs = useHasPermission("COMPANY_JOB_MANAGE");
@@ -211,7 +212,8 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, fileId, rou
             >Restore customer</Button>
           ))}
         </div>
-        {customer.internal_notes && <div className="mt-5 rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm text-content-secondary"><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-content-muted">Internal context</p>{customer.internal_notes}</div>}
+        {focusContext && !customer.internal_notes && <p role="status">The selected internal context is unavailable.</p>}
+        {customer.internal_notes && <div id="internal-context" tabIndex={-1} ref={focusContext ? focusRecord : undefined} className="mt-5 whitespace-pre-wrap break-words rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm text-content-secondary"><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-content-muted">Internal context</p>{customer.internal_notes}</div>}
         {canManage && !archived && isEditingCustomer && (
           <div className="mt-6 border-t border-slate-800 pt-6">
             <CustomerForm

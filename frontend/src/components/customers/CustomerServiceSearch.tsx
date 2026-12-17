@@ -13,6 +13,7 @@ const sources = {
   notes: "Customer notes",
   jobs: "Saved jobs",
   imported: "Imported jobs",
+  archiveNotes: "Imported customer notes",
 };
 type Source = keyof typeof sources;
 export type ServiceSearchState = { source: Source; term: string; page: number };
@@ -22,7 +23,13 @@ type Props = {
   rosterKey: string;
   scope: string;
 };
+const noteLabels = {
+  note: "Note", context: "Internal context", location: "Property notes", contact: "Contact notes",
+};
+const importedNotesUrl = "/api/v1/migration/source-history/notes/search";
+
 type Match = {
+  kind?: keyof typeof noteLabels; content?: string; native_customer_id?: string | null;
   id: string; customer_id: string; display_name: string;
   customer_number?: string; created_at?: string; job_number?: string | null;
   site?: string; address?: string;
@@ -31,6 +38,46 @@ type Results = { items: Match[]; has_more: boolean; source_manifest_sha256?: str
 
 const nativeId = (value: unknown) => typeof value === "string" && /^[a-zA-Z0-9_-]+$/.test(value);
 const nonempty = (value: unknown) => typeof value === "string" && value.trim().length > 0;
+
+function notePath(row: Match) {
+  const path = customerDetailPath(row.customer_id);
+  switch (row.kind) {
+    case "location": return customerLocationPath(row.customer_id, row.id);
+    case "context": return path + "#internal-context";
+    case "contact": return path + "#contact-" + row.id;
+    default: return path + "#note-" + row.id;
+  }
+}
+
+function ImportedNote({ row, state, pin, branch, scope }: {
+  row: Match; state: ServiceSearchState; pin: string; branch: string; scope: string;
+}) {
+  const note = useQuery({
+    queryKey: ["imported-customer-note", scope, pin, row.id, state],
+    retry: false,
+    gcTime: 0,
+    queryFn: async ({ signal }) => {
+      const { data } = await apiClient.post<Results>(importedNotesUrl, {
+        term: state.term, page: state.page, selected: row.id, expected_pin: pin,
+      }, { signal, timeout: 90000 });
+      const selected = data.items?.[0];
+      if (data.branch_id !== branch || data.source_manifest_sha256 !== pin || data.items.length !== 1
+        || selected.id !== row.id || selected.customer_id !== row.customer_id || !nonempty(selected.content)) {
+        throw new Error("Unexpected imported customer note");
+      }
+      return selected.content!;
+    },
+  });
+  if (note.isFetching) return <Spinner label="Opening imported note" />;
+  if (note.isError || !note.data) return <Alert variant="warning" title="Imported note unavailable"
+    action={<Button onClick={() => void note.refetch()}>Retry imported note</Button>}>
+    Run the search again if the source changed.
+  </Alert>;
+  return <div className="rounded border border-stroke p-3">
+    <p className="text-xs text-content-muted">Read-only Housecall Pro note · Customer {row.id}</p>
+    <p className="whitespace-pre-wrap break-words">{note.data}</p>
+  </div>;
+}
 
 async function search({ source, term, page }: ServiceSearchState, branch: string | undefined, signal: AbortSignal) {
   let results: Results;
@@ -49,16 +96,19 @@ async function search({ source, term, page }: ServiceSearchState, branch: string
       has_more: page < data.total_pages,
     };
   } else {
-    const url = source === "notes" ? "/api/v1/customers/notes/search" : "/api/v1/migration/source-history/service/search";
+    const url = source === "archiveNotes" ? importedNotesUrl : source === "notes" ? "/api/v1/customers/notes/search" : "/api/v1/migration/source-history/service/search";
     results = (await apiClient.post<Results>(url, { term, page }, { signal, timeout: 90000 })).data;
-    if (source === "imported" && (results.branch_id !== branch || !/^[a-f0-9]{64}$/.test(results.source_manifest_sha256 ?? ""))) {
+    if (source !== "notes" && (results.branch_id !== branch || !/^[a-f0-9]{64}$/.test(results.source_manifest_sha256 ?? ""))) {
       throw new Error("Unexpected source");
     }
   }
-  const validId = source === "imported" ? nonempty : nativeId;
+  const validId = source === "imported" || source === "archiveNotes" ? nonempty : nativeId;
   if (!Array.isArray(results.items) || results.items.length > 20 || typeof results.has_more !== "boolean"
     || results.items.some(row => !validId(row.id) || !validId(row.customer_id) || !nonempty(row.display_name)
-      || (source === "notes" && (!nonempty(row.customer_number) || !Number.isFinite(Date.parse(row.created_at ?? ""))))
+      || (source === "archiveNotes" && (row.customer_id !== row.id || row.content !== undefined
+        || (row.native_customer_id != null && !nativeId(row.native_customer_id))))
+      || (source === "notes" && ((row.kind !== undefined && !Object.hasOwn(noteLabels, row.kind))
+        || !nonempty(row.customer_number) || !Number.isFinite(Date.parse(row.created_at ?? ""))))
       || (source === "imported" && row.job_number != null && !nonempty(row.job_number)))) {
     throw new Error("Unexpected service results");
   }
@@ -70,10 +120,14 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
   const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
   const customers = useHasPermission("COMPANY_CUSTOMER_READ");
   const jobs = useHasPermission("COMPANY_JOB_READ");
+  const estimates = useHasPermission("COMPANY_ESTIMATE_READ");
+  const invoices = useHasPermission("COMPANY_INVOICE_READ");
+  const payments = useHasPermission("COMPANY_PAYMENT_READ");
+  const history = estimates && invoices && payments;
   const [draft, setDraft] = useState(state?.term ?? "");
   const [selected, setSelected] = useState("");
   const source = state?.source ?? "notes";
-  const allowed = customers && (source === "notes" || (jobs && Boolean(branch)));
+  const allowed = customers && (source === "notes" || (Boolean(branch) && (source === "archiveNotes" ? history : jobs)));
   const results = useQuery({
     queryKey: ["customer-service-search", scope, state],
     enabled: allowed && Boolean(state?.term),
@@ -105,15 +159,15 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
             setSelected("");
             change({ source: event.target.value as Source, term: "", page: 1 });
           }}>
-          {Object.entries(sources).map(([value, label]) => (value === "notes" || jobs)
+          {Object.entries(sources).map(([value, label]) => (value === "archiveNotes" ? history : value === "notes" || jobs)
             && <option key={value} value={value}>{label}</option>)}
         </select>
         <Input type="search" aria-label="Job or note text" value={draft} maxLength={200}
-          placeholder={source === "notes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : "Job number, ID, description or note"}
+          placeholder={source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : "Job number, ID, description or note"}
           onChange={event => setDraft(event.target.value)} />
         <Button type="submit" disabled={!allowed || !draft.trim()}>Find records</Button>
       </form>
-      {!allowed ? <p>Select a branch to search jobs.</p> : state.term && <>
+      {!allowed ? <p>Select a branch to search these records.</p> : state.term && <>
         <p className="break-words text-sm">{sources[source]} matching “{state.term}” · Page {state.page}</p>
         {results.isFetching ? <Spinner label="Finding service records" />
           : results.isError || !results.data ? <Alert variant="warning" title="Service search unavailable"
@@ -122,10 +176,21 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
             {!results.data.items.length && <p>No matching records on this page.</p>}
             <ul>{results.data.items.map(row => {
               const site = customerLocationPath(row.customer_id, row.site ?? "");
-              return <li key={row.id} className="space-y-2 break-words border-t border-stroke py-3">
-                {source === "notes" ? <Link className="underline" state={{ rosterKey }} to={customerDetailPath(row.customer_id) + "#note-" + row.id}>
-                  {row.display_name} · {row.customer_number} · Note from {new Date(row.created_at!).toLocaleString()}
-                </Link> : source === "jobs" ? <div className="flex flex-wrap gap-3">
+              return <li key={JSON.stringify([row.kind, row.id])} className="space-y-2 break-words border-t border-stroke py-3">
+                {source === "notes" ? <Link className="underline" state={{ rosterKey }} to={notePath(row)}>
+                  {row.display_name} · {row.customer_number} · {noteLabels[row.kind ?? "note"]} · {new Date(row.created_at!).toLocaleString()}
+                </Link> : source === "archiveNotes" ? <>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button variant="outline" aria-expanded={selected === row.id}
+                      onClick={() => setSelected(selected === row.id ? "" : row.id)}>
+                      {row.display_name} · Imported note · {row.id}
+                    </Button>
+                    {row.native_customer_id && <Link className="underline" state={{ rosterKey }}
+                      to={customerDetailPath(row.native_customer_id)}>Open linked customer</Link>}
+                  </div>
+                  {selected === row.id && <ImportedNote row={row} state={state} pin={results.data.source_manifest_sha256!}
+                    branch={branch!} scope={scope} />}
+                </> : source === "jobs" ? <div className="flex flex-wrap gap-3">
                   <Link className="underline" state={{ rosterKey }} to={site}>{row.display_name} · {row.address}</Link>
                   <Link className="underline" state={{ rosterKey }} to={jobDetailPath(row.id) + "?returnTo=" + encodeURIComponent(site)}>{row.job_number}</Link>
                 </div> : <>

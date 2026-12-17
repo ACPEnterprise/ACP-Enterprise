@@ -2929,3 +2929,42 @@ def test_disputed_estimate_never_revives_prior_claim(tmp_path, monkeypatch):
     entry["current_sha256"] = "0" * 64
     with pytest.raises(HcpCustomerSourceHistoryError, match="earlier_estimate_membership_mismatch"):
         history._earlier_estimate_versions(tmp_path, active, [], held)
+
+
+def test_imported_notes_hold_disputed_customers_and_require_exact_selection(tmp_path):
+    from app.operational_migration.hcp_customer_source_history import (
+        search_historical_customer_notes,
+    )
+
+    root = _source(tmp_path)
+    path = root / "raw/customers/page-0001.json"
+    data = json.loads(path.read_bytes())
+    data["customers"].extend([
+        {"id": "ambiguous", "notes": "entry private"},
+        {"id": "ambiguous", "notes": "entry disputed"},
+        {"id": "invalid", "notes": ["entry malformed"]},
+        *({"id": f"person-{i:02}", "notes": f"Entry gate {i}"} for i in range(21)),
+    ])
+    path.write_text(json.dumps(data))
+    _seal_collection_pages(root)
+    path = root / "acquisition-package-manifest.json"
+    path.write_text(json.dumps({
+        **json.loads(path.read_bytes()), "company_id": "company", "branch_id": "branch",
+    }))
+
+    def lookup(page, branch="branch", **kwargs):
+        return search_historical_customer_notes(
+            root, expected_company_id="company", expected_branch_id=branch,
+            term="entry", page=page, **kwargs,
+        )
+
+    first, last = lookup(1), lookup(2)
+    assert first["has_more"] and not last["has_more"]
+    assert len(first["items"]) == 20 and len(last["items"]) == 1
+    assert "Entry" not in json.dumps([first, last])
+    selected = {"selected": "person-20", "expected_pin": last["source_manifest_sha256"]}
+    assert lookup(2, **selected)["items"][0]["content"] == "Entry gate 20"
+    with pytest.raises(HcpCustomerSourceHistoryError, match="selected_note_unavailable"):
+        lookup(1, **selected)
+    with pytest.raises(HcpCustomerSourceHistoryError, match="note_search_scope_mismatch"):
+        lookup(2, branch="other", **selected)

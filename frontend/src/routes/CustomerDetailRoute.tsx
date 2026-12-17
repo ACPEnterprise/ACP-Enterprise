@@ -50,6 +50,7 @@ export function CustomerDetailRoute() {
         locationId={locationId}
         contactId={contactId}
         noteId={noteId}
+        focusContext={hash === "#internal-context"}
         fileId={fileId}
         routeKey={key}
         rosterKey={typeof rosterKey === "string" ? rosterKey : undefined}
