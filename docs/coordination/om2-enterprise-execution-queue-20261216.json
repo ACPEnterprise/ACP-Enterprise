@@ -630,7 +630,7 @@
       "implementation_support_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY",
-      "status": "TRANSFERRED_BEFORE_RUNTIME_LAUNCH_TO_OWNER_APPOINTED_SOLE_EXECUTOR",
+      "status": "SYNTHETIC_OPERATIONAL_PASS_SLOT_RELEASED_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER",
       "candidate": "0335224b7754b6c24e951525d2e45cad03a28e4f",
       "branch": "work/om2-native-accounting-completion-20261216",
       "detached_worktree": "/Users/michaelfouse/Development/om2-accounting-qualification-20261217",
@@ -685,7 +685,7 @@
         "limits": "synthetic close fixture only; permits authenticated close, reopen and reclose qualification by dedicated synthetic users; grants no protected-source completeness, All County close, external posting or deployment authority"
       },
       "frontend_successor_procedure": {
-        "state": "SCOPED_SUCCESSOR_API_BROWSER_AND_RESTART_READBACK_VERIFIED_AWAITING_FINAL_RECEIPT_AND_CLEANUP",
+        "state": "SCOPED_SUCCESSOR_API_BROWSER_RESTART_AND_BACKEND_REGRESSION_PASS_FINAL_CLEANUP_VERIFIED",
         "authorized_successor": "31f093d9ec6c5deb0b04d977348fdb467b7736b0",
         "admission_timing": "only after the current close campaign and immutable original receipt are sealed and the original API, UI and browser worker are stopped",
         "receipt_classification": "scoped successor readback attestation; does not replace or rewrite the original candidate qualification",
@@ -701,7 +701,7 @@
           "independent_comparison": "pre- and post-restart readback files are byte-for-byte and JSON-identical; restart log shows the isolated PostgreSQL service became healthy again with 16MB shared buffers on reserved loopback port"
         },
         "serialized_backend_regression": {
-          "state": "AUTHORIZED_AFTER_BOTH_PRIOR_RECEIPTS_ARE_SEALED_AND_ORIGINAL_SYNTHETIC_CLUSTER_IS_REMOVED",
+          "state": "PASS_ON_FRESH_EMPTY_DATABASE_RECEIPT_SEALED",
           "database": "accounting_qualification_auth103",
           "project": "om2acct_q_0335224b",
           "scope": "one fresh empty database for the four mutable-fixture qualification suites only",
@@ -712,6 +712,21 @@
             "seal a separate exact-SHA backend regression receipt",
             "perform final project, database, listener and browser cleanup and publish the cleanup receipt"
           ]
+        },
+        "final_receipts": {
+          "root": "/Users/michaelfouse/Development/om2-acct-qualification-receipts-20261217",
+          "original_candidate_manifest_sha256": "7ae5ad12046c98e2146c0eecc562b01f22f640a5d680c373ba4e1535e3e4ce08",
+          "successor_manifest_sha256": "8d459e7d969f6f407a289c253d2b6fea500fa7f9b11ee6fcf1ac0b64fbafb0b7",
+          "successor_backend_manifest_sha256": "6014e4ae80fd8a8b8481586fa50f1993f8c962b0e4bcb9b9b0fd592f4f9abe55",
+          "cleanup_manifest_sha256": "fd4535a7c7bd39e7b0c39abf191758cd55912176bf5f25d3bc387aedcf490202",
+          "verification": "all four SHA256SUMS manifests pass; cleanup verifier reports PASS for receipt linkage, file integrity, rendered results and preserved balances",
+          "result": "successor 17/17 authenticated checks twice, 19 focused UI checks, AR and close retention, and 1091 backend passes with 11 explicit historical-custody skips and zero failures",
+          "claim_boundary": "synthetic isolated qualification only; protected source comparison, independent reproduction, deployment and real financial execution remain outside this receipt"
+        },
+        "cleanup": {
+          "state": "VERIFIED_RELEASED",
+          "evidence": "accounting containers, project network, volumes, Redis transfer path, API, UI, browser and reserved listeners absent; preserved payroll services remained healthy",
+          "heavyweight_slot": "RETURNED"
         },
         "requirements": [
           "stop the original API, UI and browser worker before starting the successor",
