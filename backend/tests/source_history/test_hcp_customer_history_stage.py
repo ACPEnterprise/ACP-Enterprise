@@ -796,7 +796,14 @@ async def test_history_http_journey_with_scoped_permissions(
             assert "scheduled_date" not in result.text
             visits = await client.post(lookup, json={"term": "current"})
             assert visits.json()["items"] == []
+            restricted = await client.get(service, params={"source_customer_id": "absent"})
+            assert restricted.status_code == 200 and "earlier_lookup" not in restricted.text
             grants.add(SchedulingPermission.READ)
+            scoped = await client.get(work)
+            assert "earlier_lookup" not in scoped.text
+            previous = await client.get(service, params={"source_customer_id": "previous"})
+            assert previous.json()["unlinked_earlier_lookup_count"] == 1
+            assert "three" not in previous.text and "retry_failed" not in previous.text
             visits = await client.post(lookup, json={"term": "current"})
             (hit,) = visits.json()["items"]
             assert hit["id"] == "one" and hit["native_customer_id"] == str(native)
@@ -807,6 +814,10 @@ async def test_history_http_journey_with_scoped_permissions(
             assert "Earlier Only" not in other.text
             (job,) = other.json()["jobs"]
             assert job["source_id"] == "two" and job["appointments"] == []
+            failure = job["earlier_lookup_failure"]
+            assert set(failure) == {"cutoff", "retry_failed"}
+            assert failure["retry_failed"] and failure["cutoff"]
+            assert "response_sha256" not in other.text and "request_timestamp" not in other.text
             assert (await client.get(linked)).status_code == 403
             grants.difference_update({JobPermission.READ, SchedulingPermission.READ})
             grants.update(

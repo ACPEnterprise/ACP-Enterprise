@@ -3642,7 +3642,18 @@ def project_service_history(
         return str(value) if type(value) is int else None
 
     appointments: dict[str, list[dict[str, str | None]]] = {}
+    failed_lookups = {}
     if scheduling:
+        # Failed earlier requests belong to the earlier owner. Never attach a
+        # transferred job's lookup to its new customer or expose raw evidence.
+        failed_lookups = {
+            item["source_job_id"]: {
+                "cutoff": item["source_cutoff"],
+                "retry_failed": item["retry_response_sha256"] is not None,
+            }
+            for item in indexes.get("held_appointment_attempts", {}).get(source_customer_id, ())
+            if item["source_customer_id"] == source_customer_id
+        }
         held_visits = {
             item["source_job_id"]
             for item in indexes.get("held_earlier_appointment_versions", {}).get(source_customer_id, ())
@@ -3704,6 +3715,8 @@ def project_service_history(
             for visit in appointments.get(key, []):
                 visit["service_start"] = _service_time(visit["start"], zone)
                 visit["service_end"] = _service_time(visit["end"], zone)
+            if key in failed_lookups:
+                row["earlier_lookup_failure"] = failed_lookups.pop(key)
             if key in held_visits:
                 row["incomplete_earlier_visits"] = True
             if key in prior_visits:
@@ -3722,6 +3735,7 @@ def project_service_history(
         "contract": "hcp-service-history/v1", "mutation_authority": "none",
         **_missing_profile_notice(customer),
         **_held_service_notice(indexes, source_customer_id),
+        **({"unlinked_earlier_lookup_count": len(failed_lookups)} if failed_lookups else {}),
         "branch_id": expected_branch_id, "source_customer_id": source_customer_id,
         "source_manifest_sha256": pin, "attachment_index_unavailable": unavailable,
         "customer_tags": _source_tags(customer),

@@ -41,6 +41,7 @@ type EarlierVisit = {
 };
 type ServiceJob = {
   earlier_appointments?: EarlierVisit[];
+  earlier_lookup_failure?: { cutoff: string; retry_failed: boolean };
   incomplete_earlier_visits?: boolean;
   incompleteEarlier?: boolean;
   invalidRevision?: boolean;
@@ -79,6 +80,7 @@ type ServiceHistory = {
   locations: Location[];
   jobs: ServiceJob[];
   attachment_index_unavailable: boolean;
+  unlinked_earlier_lookup_count?: number;
   held_job_count?: number;
   incomplete_job_count?: number;
   held_location_count?: number;
@@ -177,14 +179,18 @@ function readableRevision(job: ServiceJob, scheduling: boolean): ServiceJob {
     && [prior.description, prior.status, prior.number].every(value => value == null || typeof value === "string")
     && prior.service_times && typeof prior.service_times === "object"
     && Object.values(prior.service_times).every(value => value == null || typeof value === "string"));
+  const failure = scheduling ? job.earlier_lookup_failure : undefined;
+  const validFailure = failure && typeof failure.cutoff === "string" && Number.isFinite(Date.parse(failure.cutoff))
+    && typeof failure.retry_failed === "boolean" ? failure : undefined;
   const earlier = scheduling ? job.earlier_appointments : undefined;
   const visits = Array.isArray(earlier) ? uniqueClaims(earlier).filter(visit =>
     typeof visit.prior_only === "boolean"
     && typeof visit.cutoff === "string" && Number.isFinite(Date.parse(visit.cutoff))
     && [visit.start, visit.end].every(value => value === null || (typeof value === "string" && Number.isFinite(Date.parse(value))))) : [];
   return { ...job, earlier: validPrior ? prior : undefined, earlier_appointments: visits,
+    earlier_lookup_failure: validFailure,
     invalidRevision: !validPrior,
-    incompleteEarlier: !validPrior || (scheduling && job.incomplete_earlier_visits === true) || (earlier !== undefined && (!Array.isArray(earlier) || visits.length !== earlier.length)) };
+    incompleteEarlier: !validPrior || failure !== validFailure || (scheduling && job.incomplete_earlier_visits === true) || (earlier !== undefined && (!Array.isArray(earlier) || visits.length !== earlier.length)) };
 }
 
 function scopedJob(job: ServiceJob, selection: string): ServiceJob[] {
@@ -193,18 +199,19 @@ function scopedJob(job: ServiceJob, selection: string): ServiceJob[] {
   const currentMatches = matchesHistoricalSite(selection, job.address?.source_id);
   if (job.invalidRevision) {
     // Without a readable revision the earlier visit cannot be assigned to this site.
-    return currentMatches ? [{ ...job, earlier_appointments: [] }] : [];
+    return currentMatches ? [{ ...job, earlier_lookup_failure: undefined, earlier_appointments: [] }] : [];
   }
   if (!prior?.address_changed) return currentMatches ? [job] : [];
   const previousMatches = prior.address !== undefined && matchesHistoricalSite(selection, prior.address?.source_id);
   if (currentMatches) return previousMatches ? [job]
-    : [{ ...job, earlier: undefined, earlier_appointments: [], incompleteEarlier: true }];
+    : [{ ...job, earlier: undefined, earlier_lookup_failure: undefined, earlier_appointments: [], incompleteEarlier: true }];
   if (!previousMatches) return [];
   // A moved job's current files, visits and notes have no proven link to the old site.
   return [{
     source_id: job.source_id, number: prior.number_changed ? prior.number ?? null : job.number,
     address: prior.address ?? null, description: null, status: null, notes: [], attachments: [],
     created_at: null, deleted_at: null, canceled_at: null, earlierOnly: true, earlier: prior,
+    earlier_lookup_failure: job.earlier_lookup_failure?.cutoff === prior.cutoff ? job.earlier_lookup_failure : undefined,
     earlier_appointments: job.earlier_appointments?.filter(visit => visit.cutoff === prior.cutoff),
   }];
 }
@@ -368,6 +375,11 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
       action={<Button onClick={refresh}>Retry service records</Button>}>
       Some records were incomplete or had duplicate IDs. Search covers the available records.
     </Alert>}
+    {scheduling && !selection && !singleJob && Number.isSafeInteger(history.unlinked_earlier_lookup_count)
+      && (history.unlinked_earlier_lookup_count ?? 0) > 0 &&
+      <Alert variant="warning" title="Earlier appointment history is incomplete">
+        Failed lookups without a verified current job for this customer · {history.unlinked_earlier_lookup_count}
+      </Alert>}
     <HeldJobNotice count={history.held_job_count} incomplete={history.incomplete_job_count} />
     <HeldLocationNotice count={history.held_location_count} />
     {locationId ? <div className="space-y-1">
@@ -444,19 +456,38 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
           {job.scheduled_end && " – " + (job.service_times?.scheduled_end ? serviceTime(job.service_times.scheduled_end) : date(job.scheduled_end))}</p>}
         {job.appointments?.map(visit => <p key={visit.source_id}>Appointment {visit.source_id} · {visit.service_start ? serviceTime(visit.service_start) : date(visit.start)}
           {visit.end && " – " + (visit.service_end ? serviceTime(visit.service_end) : date(visit.end))}</p>)}
-        {!job.earlierOnly && !job.appointments?.length && <p className="text-sm">{job.earlier_appointments?.length
-          ? "No appointments in the current import." : "No appointment details available in the source for this job."}</p>}
+        {!job.earlierOnly && <CurrentAppointmentNotice job={job} />}
+        {job.earlier_lookup_failure && <p role="status" className="text-sm">
+          Earlier appointment lookup failed{job.earlier_lookup_failure.retry_failed ? " after a retry" : ""}.
+          An appointment may still have existed. Import cutoff {job.earlier_lookup_failure.cutoff}
+        </p>}
         {job.earlier_appointments?.map(visit => <div key={visit.source_id} className="border-l-2 border-stroke pl-3 text-sm">
           <p>Earlier appointment {visit.source_id} · {visit.prior_only ? "Earlier import only" : "Earlier version"}</p>
           <p>{visit.start ? serviceTime(visit.start) : "Start unavailable"}{visit.end && " – " + serviceTime(visit.end)}</p>
           <p>Source cutoff {visit.cutoff}</p>
         </div>)}
-        {job.appointment_evidence && <p className="text-sm">Appointment evidence · {job.appointment_evidence.replaceAll("_", " ")}</p>}
       </>}
       {!job.earlierOnly && (!browseFiles || !hasFiles) && <ServiceFiles job={job} target={target} terms={terms} history={history}
         choice={choice?.job === job ? choice.file : undefined} />}
     </article>)}
   </>;
+}
+
+function CurrentAppointmentNotice({ job }: { job: ServiceJob }) {
+  const hasVisits = !!job.appointments?.length;
+  switch (job.appointment_evidence) {
+    case "RETRY_EXHAUSTED":
+      return <p role="status">The current appointment lookup failed after a retry. The schedule may be incomplete.</p>;
+    case "RETRIEVAL_FAILED":
+      return <p role="status">The current appointment lookup failed. The schedule may be incomplete.</p>;
+    case "HELD_INVALID_EVIDENCE":
+      return <p role="status">Some current appointment records could not be verified. The schedule may be incomplete.</p>;
+    case "EMPTY_SUCCESS":
+      if (!hasVisits) return <p>The current lookup returned no appointments.</p>;
+      return <p role="status">The appointment list conflicts with the lookup result.</p>;
+    default:
+      return hasVisits ? null : <p>Current appointment details are unavailable. The schedule is unconfirmed.</p>;
+  }
 }
 
 function ServiceFiles({ job, target, terms, history, choice }: {

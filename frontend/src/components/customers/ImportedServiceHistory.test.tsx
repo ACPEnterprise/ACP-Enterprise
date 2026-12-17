@@ -366,6 +366,7 @@ it.each([false, true])("separates changed job identity and files by earlier site
   const old = { source_id: "old-site", street: "81 Bay St" };
   const current = { source_id: "current-site", street: "10 Maple" };
   const job = { ...response.jobs[0], address: current, earlier_appointments: [earlierVisit],
+    earlier_lookup_failure: { cutoff: earlierVisit.cutoff, retry_failed: false },
     attachments: [{ source_id: "file", file_name: "Maple.pdf", status: "HELD", body_available: false }],
     earlier: { notes: ["Original valve"], number: "OLD-77", number_changed: true, address: old,
       address_changed: true, cutoff: earlierVisit.cutoff, service_times: {} } };
@@ -382,10 +383,11 @@ it.each([false, true])("separates changed job identity and files by earlier site
     fireEvent.change(input, { target: { value: "" } });
     const selector = screen.getByLabelText("Historical service location");
     fireEvent.change(selector, { target: { value: "id:current-site" } });
-    expect(screen.queryByText(/Original valve|historic-1|OLD-77/)).toBeNull();
+    expect(screen.queryByText(/Original valve|historic-1|OLD-77|Earlier appointment lookup failed/)).toBeNull();
     expect(screen.getByText("Visit 0")).toBeVisible();
     fireEvent.change(selector, { target: { value: "id:old-site" } });
   }
+  expect(screen.getByText(/Earlier appointment lookup failed/)).toBeVisible();
   expect(screen.getByText("Earlier service address · 81 Bay St")).toBeVisible();
   expect(screen.getByText("Earlier job note · Original valve")).toBeVisible();
   expect(screen.getByText(/Earlier appointment historic-1/)).toBeVisible();
@@ -429,4 +431,29 @@ it("rejects an exact disputed job even if only one claim has readable details", 
   expect(await screen.findByText("Retry service history")).toBeVisible();
   expect(screen.queryByText("Visit 0")).toBeNull();
   expect(screen.queryByText("Visit 1")).toBeNull();
+});
+
+it.each([false, true])("distinguishes failed and empty appointment lookups (scheduling=%s)", async allowed => {
+  if (allowed) permissions.add("COMPANY_SCHEDULING_READ");
+  const jobs = ["RETRY_EXHAUSTED", "RETRIEVAL_FAILED", "EMPTY_SUCCESS", "HELD_INVALID_EVIDENCE", "NOT_REQUESTED"]
+    .map((appointment_evidence, i) => ({ ...response.jobs[i], appointment_evidence,
+      appointments: i === 3 ? response.jobs[i].appointments : [],
+      earlier_lookup_failure: i === 0 ? { cutoff: earlierVisit.cutoff, retry_failed: true } : undefined }));
+  get.mockResolvedValueOnce({ data: { ...response, jobs, unlinked_earlier_lookup_count: 2 } });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ImportedServiceHistory sourceId="source" manifest={pin} />
+  </QueryClientProvider>);
+  expect(await screen.findByText("Visit 0")).toBeVisible();
+  if (!allowed) {
+    expect(screen.queryByText(/lookup|appointment|unconfirmed/i)).toBeNull();
+    return;
+  }
+  expect(screen.getByText(/Failed lookups without a verified current job for this customer · 2/)).toBeVisible();
+  expect(screen.getByText(/Earlier appointment lookup failed after a retry/)).toBeVisible();
+  expect(screen.getByText(/current appointment lookup failed after a retry/)).toBeVisible();
+  expect(screen.getByText(/current appointment lookup failed\. The schedule/)).toBeVisible();
+  expect(screen.getByText(/current lookup returned no appointments/)).toBeVisible();
+  expect(screen.getByText(/current appointment records could not be verified/)).toBeVisible();
+  expect(screen.getByText(/Appointment visit-3/)).toBeVisible();
+  expect(screen.getByText(/schedule is unconfirmed/)).toBeVisible();
 });
