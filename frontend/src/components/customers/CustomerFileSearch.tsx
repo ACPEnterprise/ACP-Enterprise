@@ -6,7 +6,7 @@ import { Link } from "react-router";
 
 import { apiClient } from "../../api/client";
 import { useAuth, useHasPermission } from "../../auth";
-import { customerDetailPath, jobDetailPath } from "../../routing/paths";
+import { customerFileJobPath, customerFilePath } from "../../routing/paths";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
 import { Alert, Button, Card, Input, Spinner } from "../../ui";
 import { NativeCustomerLink } from "./NativeCustomerLink";
@@ -63,9 +63,9 @@ function SavedResults({ archivedOnly, items, location, rosterKey, refresh, term 
   const [selected, select] = useState<string>();
   return <ul>{items.map(row => <li className="border-t border-stroke py-3" key={row.id}>
     <Link className="break-all font-medium text-action-primary underline" state={{ rosterKey }}
-      to={customerDetailPath(row.customer_id) + (archivedOnly ? "#archived-file-" : "#file-") + row.id}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
+      to={customerFilePath(row.customer_id, row.id, archivedOnly)}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
     {row.matching_job_id && <p><Link className="text-sm text-action-primary underline" state={{ rosterKey }}
-      to={jobDetailPath(row.matching_job_id)}>Open linked job {term.toUpperCase()}</Link></p>}
+      to={customerFileJobPath(row.matching_job_id, row.customer_id, row.id, archivedOnly)}>Open linked job {term.toUpperCase()}</Link></p>}
     {row.caption && <p className="break-words text-sm">{row.caption}</p>}
     {location && row.matching_locations?.map((label, index) => (
       <p key={index} className="break-words text-sm">Linked location · {label}</p>

@@ -579,7 +579,8 @@ describe("CustomerManagement", () => {
       await user.click(screen.getByText("Find a customer file"));
       await user.type(screen.getByLabelText("Branch file name"), "job-000123");
       await user.click(screen.getByText("Find files"));
-      expect(await screen.findByText("Open linked job JOB-000123")).toHaveAttribute("href", "/jobs/job-1");
+      expect(await screen.findByText("Open linked job JOB-000123"))
+        .toHaveAttribute("href", "/jobs/job-1?returnTo=%2Fcustomers%2Fcustomer%23file-doc");
       await user.click(screen.getByRole("button", { name: /Open saved file permit/ }));
       expect(await screen.findByText(/saved file changed/)).toBeVisible();
       expect(get).toHaveBeenCalledWith("/api/v1/customers/customer/files", expect.objectContaining({
@@ -655,7 +656,7 @@ describe("CustomerManagement", () => {
     permissions.add("COMPANY_JOB_READ");
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
     const user = userEvent.setup();
-    const row = { id: "record", branch_id: "branch", customer_id: "customer", customer_number: "CUS-123456",
+    const row = { id: "record", matching_job_id: "job-2", branch_id: "branch", customer_id: "customer", customer_number: "CUS-123456",
       display_name: "Sample", filename: "permit.pdf", caption: "Front yard", size_bytes: 200, created_at: "2026-01-01" };
     const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data: { items: [row], has_more: false } } as never)
       .mockResolvedValue({ data: { items: [row], archived_only: true, has_more: false } } as never);
@@ -667,11 +668,14 @@ describe("CustomerManagement", () => {
       await user.click(screen.getByText("Find a customer file"));
       await user.click(screen.getByLabelText("Unavailable imported files only"));
       await user.click(screen.getByLabelText("Archived saved files only"));
+      await user.type(screen.getByLabelText("Branch file name"), "JOB-000321");
       await user.click(screen.getByText("Find files"));
       await user.click(await screen.findByText("Retry saved file search"));
       const link = await screen.findByRole("link", { name: /permit.pdf.*Sample/ });
       expect(link).toHaveAttribute("href", "/customers/customer#archived-file-record");
       expect(screen.queryByText("Open saved file")).toBeNull();
+      expect(screen.getByText("Open linked job JOB-000321"))
+        .toHaveAttribute("href", "/jobs/job-2?returnTo=%2Fcustomers%2Fcustomer%23archived-file-record");
       await user.click(link);
       const back = screen.getByText("Return to results");
       expect(back).toHaveAttribute("data-file", "record");

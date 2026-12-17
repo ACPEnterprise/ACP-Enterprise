@@ -1231,3 +1231,14 @@ it("opens archived directory links directly and checks the exact active file aft
   expect(get.mock.calls[1][1]?.params).toMatchObject({ file_id: file.id, branch_id: "branch" });
   expect(get.mock.calls[1][1]?.params).not.toHaveProperty("archived_only");
 });
+
+it("keeps the archived file selected when reviewing its linked jobs before restore", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [archivedFile], has_more: false } })
+    .mockResolvedValueOnce({ data: { ...fileJobPage, archived: true, archive_version: 1 } });
+  render(<MemoryRouter><CustomerFiles customerId="customer" canManage canReadJobs initialFile="photo" initialArchived /></MemoryRouter>);
+  fireEvent.click(await screen.findByLabelText("Restore yard.jpg"));
+  expect(await screen.findByRole("link", { name: "JOB-000001" }))
+    .toHaveAttribute("href", "/jobs/j1?returnTo=%2Fcustomers%2Fcustomer%23archived-file-photo");
+  expect(screen.queryByText("Remove job link")).toBeNull();
+  expect(apiClient.put).not.toHaveBeenCalled();
+});

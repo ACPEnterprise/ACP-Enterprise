@@ -3,7 +3,7 @@ import { Link } from "react-router";
 
 import { apiClient } from "../../api/client";
 import { useCustomerRosterState } from "../../hooks/useCustomerRosterState";
-import { customerDetailPath, jobDetailPath } from "../../routing/paths";
+import { customerFileJobPath } from "../../routing/paths";
 import { Button, Input } from "../../ui";
 
 type FileIdentity = {
@@ -64,8 +64,6 @@ function JobPage({ file, page, setPage, number, retry, confirming, canManage, bu
 }) {
   const state = useCustomerRosterState();
   const [result, setResult] = useState<Page | null>();
-  const customer = customerDetailPath(encodeURIComponent(file.customer_id));
-  const back = customer + (file.archived ? "" : "#file-" + file.id);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -97,7 +95,7 @@ function JobPage({ file, page, setPage, number, retry, confirming, canManage, bu
       : page > 1 ? "No more job links." : "No linked jobs."}</p>}
     <ul>{result.items.map(job => <li key={job.id} className="flex flex-wrap items-center gap-3">
       <Link className="text-action-primary underline" state={state}
-        to={jobDetailPath(job.id) + "?returnTo=" + encodeURIComponent(back)}>{job.job_number}</Link>
+        to={customerFileJobPath(job.id, file.customer_id, file.id, file.archived)}>{job.job_number}</Link>
       {number && <span>{job.linked ? "Already linked" : "Not linked"}</span>}
       {!confirming && canManage && !file.archived && <Button type="button" variant="outline" disabled={busy}
         aria-label={`${job.linked ? "Unlink" : "Link"} ${file.filename} ${job.linked ? "from" : "to"} ${job.job_number}`}

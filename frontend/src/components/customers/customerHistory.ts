@@ -4,6 +4,7 @@ import type { JobListItem } from "../../types/jobs";
 import type { PaymentReceipt } from "../../types/payments";
 import type { AppointmentDetail } from "../../types/scheduling";
 import type { CustomerTimelineEntry } from "../../types/customers";
+import { customerFileHash } from "../../routing/paths";
 import { humanizeCommercialState } from "../../presentation/commercialLabels";
 
 export interface CustomerHistorySources {
@@ -28,8 +29,8 @@ export interface CustomerHistoryItem {
   readonly kind: "job" | "appointment" | "estimate" | "invoice" | "payment" | "activity";
 }
 
-function activityTarget(type: string, id: string) {
-  if (type === "customer_file") return `#file-${id}`;
+function activityTarget(type: string, id: string, eventType: string) {
+  if (type === "customer_file") return customerFileHash(id, eventType === "customer_file.archived");
   if (type === "customer_note") return `#note-${id}`;
   if (type === "contact") return `#contact-${id}`;
   if (type === "service_location") return `#service-location-${id}`;
@@ -100,7 +101,7 @@ export function buildCustomerHistoryItems(props: CustomerHistorySources): Custom
   }));
   const activity = (props.timelineEntries ?? []).filter(item => item.customer_id === props.customerId).map((item) => ({
     target: item.entity.id && /^[a-zA-Z0-9_-]+$/.test(item.entity.id)
-      ? activityTarget(item.entity.type, item.entity.id) : undefined,
+      ? activityTarget(item.entity.type, item.entity.id, item.event_type) : undefined,
     id: `activity:${item.id}`,
     occurredAt: item.timestamp,
     title: item.summary,

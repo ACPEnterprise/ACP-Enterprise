@@ -35,13 +35,15 @@ describe("CustomerHistoryWorkspace", () => {
       entity: { type, id: `record-${index}` }, actor: null, metadata: {}, branch_id: null, company_id: "company",
       customer_id: index === 4 ? "foreign" : baseProps.customerId, correlation_id: "corr",
     }));
+    entries.push({ ...entries[3], id: "archived", event_type: "customer_file.archived", summary: "Archived permit" });
     const path = "/customers/customer-1?returnTo=%2Fscheduling";
     render(<MemoryRouter initialEntries={[path]}><CustomerHistoryWorkspace {...baseProps} timelineEntries={entries} /></MemoryRouter>);
     const timeline = within(screen.getByRole("region", { name: "Activity timeline" }));
     for (const [index, fragment] of ["note", "contact", "service-location", "file"].entries()) {
       expect(timeline.getByRole("link", { name: entries[index].summary })).toHaveAttribute("href", `${path}#${fragment}-record-${index}`);
     }
-    expect(timeline.getByText(/File record-3/)).toBeVisible();
+    expect(timeline.getAllByText(/File record-3/)).toHaveLength(2);
+    expect(timeline.getByRole("link", { name: "Archived permit" })).toHaveAttribute("href", path + "#archived-file-record-3");
     expect(timeline.queryByText("other")).toBeNull();
   });
 

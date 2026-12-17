@@ -1037,8 +1037,19 @@ async def test_job_file_links(fixture):
             })
             assert changed.status_code == 200
             assert bool((await client.get(f.url, params=other)).json()["items"]) == bool(version)
+            directory = {**search, "archived_only": True}
+            archived_matches = await client.get("/files/search", params=directory)
+            assert archived_matches.status_code == 200 and archived_matches.json()["archived_only"]
             if not version:
+                assert archived_matches.json()["items"] == [hit]
+                assert (await client.get(path, params=f.params)).status_code == 404
+                f.permissions.remove(JobPermission.READ)
+                assert not (await client.get("/files/search", params=directory)).json()["items"]
+                f.permissions.add(JobPermission.READ)
                 assert (await client.put(association, params=f.params)).status_code == 404
+            else:
+                assert not archived_matches.json()["items"]
+                assert (await client.get("/files/search", params=search)).json()["items"] == [hit]
         for _ in range(2):
             assert (await client.delete(association, params=f.params)).status_code == 200
         assert not (await client.get(f.url, params=other)).json()["items"]
