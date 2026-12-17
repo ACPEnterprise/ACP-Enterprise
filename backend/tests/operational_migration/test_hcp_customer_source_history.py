@@ -3020,9 +3020,9 @@ def test_imported_file_discovery_without_names(tmp_path, monkeypatch):
 
     monkeypatch.setattr(source, "verified_attachment_path", verify)
 
-    def search(term="", category=None, verify_id=None):
+    def search(term="", category=None, verify_id=None, location=""):
         return source.search_historical_files(
-            root, custody, filename=term, category=category, verify_id=verify_id,
+            root, custody, filename=term, category=category, verify_id=verify_id, location=location,
             expected_company_id="company", expected_branch_id="branch",
         )["items"]
 
@@ -3030,6 +3030,12 @@ def test_imported_file_discovery_without_names(tmp_path, monkeypatch):
     assert {item["id"] for item in search(category="documents")} == {"scan", "letter"}
     assert {item["id"] for item in search(category="other")} == {"unknown", "other"}
     assert search("letter")[0]["filename"] == "plan.PDF"
+    assert len(search(location="123 Main Clearwater")) == 6
+    (plan,) = search("plan", category="documents", location="Suite 100")
+    assert plan["matching_locations"] == ["123 Main St, Suite 100, Clearwater, FL, 33755"]
+    assert not search(category="photos", location="Unknown Road")
+    with pytest.raises(HcpCustomerSourceHistoryError, match="invalid_file_search"):
+        search(location=",,,")
     assert not search("private")
     rows = search("91827")
     assert len(rows) == 6 and all(item["job_number"] == "91827" for item in rows)
@@ -3038,6 +3044,8 @@ def test_imported_file_discovery_without_names(tmp_path, monkeypatch):
     assert search(category="photos", verify_id="photo")[0]["attachment"]["file_name"] == "photo"
     assert reads == ["photo"]
     assert not search(category="documents", verify_id="photo")
+    assert not search(location="Unknown Road", verify_id="photo")
+    assert search(location="123 Main", verify_id="photo")[0]["matching_locations"] == plan["matching_locations"]
 
 
 def test_job_lookup_uses_local_service_dates_and_scoped_schedule(tmp_path):

@@ -8,7 +8,7 @@ from urllib.parse import quote, unquote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import delete, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -18,6 +18,7 @@ from app.customers.models import (
     CustomerFileLocation,
     ServiceLocation,
 )
+from app.customers.repository import location_match
 from app.database.session import get_database_session
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import CustomerPermission
@@ -94,6 +95,7 @@ class FileMatch(BaseModel):
     size_bytes: int
     media_type: str
     has_location: bool
+    matching_locations: list[str] = Field(default_factory=list)
 
 
 class FileMatches(BaseModel):
@@ -134,9 +136,13 @@ async def search_files(
     filename: Annotated[str, Query(max_length=180)] = "",
     category: Literal["photos", "documents"] | None = None,
     without_location: bool = False,
+    location: Annotated[str, Query(max_length=300)] = "",
 ) -> FileMatches:
     require_branch(context, branch_id)
-    if not filename.strip() and not category and not without_location:
+    location = location.strip()
+    if location and (without_location or not location.replace(",", "").strip()):
+        raise HTTPException(422, "Choose a service location or files without a link.")
+    if not location and not filename.strip() and not category and not without_location:
         raise HTTPException(422, "Enter a filename or select a file filter.")
     # Select only directory metadata. Even one page of bodies can exceed 200 MiB.
     query = (
@@ -167,12 +173,54 @@ async def search_files(
         .offset((page - 1) * PAGE)
     )
     query = apply_file_filters(query, filename, category, without_location)
-    rows = (await db.execute(query)).mappings().all()
+    if location:
+        # Apply the site predicate before pagination. Join the labels afterwards
+        # so a file linked at two matching sites still occupies one page slot.
+        matches = (
+            select(
+                links.c.file_id, links.c.customer_id, sites.c.id.label("site_id"),
+                sites.c.nickname, sites.c.address_line_1, sites.c.address_line_2,
+                sites.c.city, sites.c.state, sites.c.postal_code,
+            )
+            .join_from(
+                links, sites,
+                (sites.c.id == links.c.location_id)
+                & (sites.c.customer_id == links.c.customer_id),
+            )
+            .where(
+                links.c.company_id == context.company.id,
+                links.c.branch_id == branch_id,
+                location_match(location),
+            )
+            .cte("matching_file_sites")
+        )
+        page_files = query.where(
+            select(1).select_from(matches).where(
+                matches.c.file_id == files.c.id,
+                matches.c.customer_id == files.c.customer_id,
+            ).exists()
+        ).subquery()
+        query = (
+            select(page_files, matches)
+            .join_from(
+                page_files, matches,
+                (matches.c.file_id == page_files.c.id)
+                & (matches.c.customer_id == page_files.c.customer_id),
+            )
+            .order_by(page_files.c.created_at.desc(), page_files.c.id.desc(), matches.c.site_id)
+        )
+    found: dict[UUID, FileMatch] = {}
+    for row in (await db.execute(query)).mappings():
+        if row["id"] not in found:
+            found[row["id"]] = FileMatch.model_validate(row)
+        if location:
+            label = ", ".join(
+                row[key] for key in ("nickname", "address_line_1", "address_line_2", "city", "state", "postal_code")
+                if row[key]
+            )
+            found[row["id"]].matching_locations.append(label)
     response.headers.update(PRIVATE)
-    return FileMatches(
-        items=[FileMatch.model_validate(row) for row in rows[:PAGE]],
-        has_more=len(rows) > PAGE,
-    )
+    return FileMatches(items=list(found.values())[:PAGE], has_more=len(found) > PAGE)
 
 
 def kind(name: str, data: bytes):

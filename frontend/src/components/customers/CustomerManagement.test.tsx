@@ -234,6 +234,53 @@ describe("CustomerManagement", () => {
     } finally { post.mockRestore(); }
   });
 
+  it("filters by linked site and original job address, preserves the filter and rejects changed evidence", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { id: "plan", branch_id: "branch", customer_id: "cust", customer_number: "CUS-2",
+      display_name: "Ada", filename: "plan.pdf", size_bytes: 123, created_at: "2026-01-01",
+      media_type: "application/pdf", has_location: true, sha256: "a".repeat(64), job_id: "job" };
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async (url, config) => {
+      const { verify_id } = config?.params as { verify_id?: string };
+      const imported = url.startsWith("/api/v1/migration/");
+      const labels = imported ? [verify_id ? "19 Elm Road" : "22 Oak Road"] : ["Pump, 14 Oak Road", "Depot, 19 Oak Road"];
+      return { data: { branch_id: "branch", has_more: false, source_manifest_sha256: "b".repeat(64),
+        items: [{ ...row, matching_locations: labels, ...(verify_id && { attachment: {
+          source_id: row.id, file_name: row.filename, status: "RECOVERED", file_type: "application/pdf",
+          size_bytes: 123, body_available: true, content_sha256: row.sha256,
+          view_url: "/api/v1/migration/source-history/attachments/plan",
+        } }) }],
+      } } as never;
+    });
+    try {
+      render(<MemoryRouter initialEntries={["/customers"]}><Routes>
+        <Route path="/customers" element={<CustomerManagement />} />
+        <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+      </Routes></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.type(screen.getByLabelText("File service location"), "Oak");
+      expect(screen.getByLabelText("No linked location")).toBeDisabled();
+      await user.click(screen.getByText("Find files"));
+      expect(await screen.findByText("Linked location · Pump, 14 Oak Road")).toBeVisible();
+      expect(screen.getByText("Linked location · Depot, 19 Oak Road")).toBeVisible();
+      expect(await screen.findByText("Job address · 22 Oak Road")).toBeVisible();
+      await user.click(screen.getByText("Verify imported file"));
+      expect(await screen.findByText("Imported file could not be verified")).toBeVisible();
+      expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ verify_id: "plan", location: "Oak" });
+      expect(get.mock.calls.every(([url, config]) => url.endsWith("/files/search")
+        && (config?.params as { location: string }).location === "Oak")).toBe(true);
+      await user.click(screen.getByRole("link", { name: /plan.pdf.*Ada/ }));
+      await user.click(screen.getByText("Return to results"));
+      expect(screen.getByLabelText("File service location")).toHaveValue("Oak");
+      expect(await screen.findByText("Job address · 22 Oak Road")).toBeVisible();
+      await user.click(screen.getByText("Close file search"));
+      await user.click(screen.getByText("Find a customer file"));
+      expect(screen.getByLabelText("File service location")).toHaveValue("");
+    } finally { get.mockRestore(); }
+  });
+
   it("finds unlinked PDFs without a filename and refreshes the same filter on return", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     permissions.add("COMPANY_JOB_READ");

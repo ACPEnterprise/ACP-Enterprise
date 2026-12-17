@@ -512,6 +512,26 @@ def test_intelligence_exception_export_is_stable_private_and_separate(
     assert missing["reason"] == "CUSTOMER_NAME_MISSING" and not missing["blocks_ordinary_crm"]
     assert "Provider Name" not in json.dumps(missing) and "unknown" not in json.dumps(missing)
 
+    gaps = export.Exceptions()
+    for acq in (stage.EARLIER, stage.CURRENT):
+        gaps.observe(acq, "jobs", "b" * 64, {
+            "id": "private-job", "customer": {"id": "private-owner"}, "address": {"type": "service"},
+        })
+        gaps.observe(acq, "customers", "a" * 64, {
+            "id": "private-owner", "addresses": [
+                {"id": "private-site", "street": "private-street", "city": " "},
+                {"id": "complete", "address": "private-street", "city": "Largo"},
+            ],
+        })
+    cases = {case["reason"]: case for case in gaps.finish()}
+    assert set(cases) == {"JOB_ADDRESS_INCOMPLETE", "CUSTOMER_ADDRESS_INCOMPLETE"}
+    assert cases["JOB_ADDRESS_INCOMPLETE"]["facts"] == {"missing": ["street", "city"]}
+    assert cases["CUSTOMER_ADDRESS_INCOMPLETE"]["facts"] == {
+        "missing": ["city"], "location_sha256": stage.sha(b"private-site"),
+    }
+    assert "private-" not in json.dumps(cases)
+    assert all(not case["blocks_ordinary_crm"] for case in cases.values())
+
     locations = export.Exceptions()
     for acq, owner, ids in (
         (stage.EARLIER, "before", ["transferred", "absent"]),

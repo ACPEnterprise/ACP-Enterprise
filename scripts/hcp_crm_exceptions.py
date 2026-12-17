@@ -63,6 +63,21 @@ class Exceptions:
             "blocks_ordinary_crm": False,
         }
 
+    def address_gap(self, code, address, ref):
+        # An incomplete service address is review evidence only. Do not infer
+        # the original job site from the customer's other properties.
+        missing = [
+            field for field, value in (
+                ("street", address.get("street") or address.get("address")),
+                ("city", address.get("city")),
+            )
+            if not isinstance(value, str) or not value.strip()
+        ]
+        if missing:
+            location = address.get("id")
+            facts = {"location_sha256": source.sha(str(location).encode())} if location else {}
+            self.add(code, [ref], missing=missing, **facts)
+
     def observe(self, acq, family, pin, row):
         now = acq == self.current
         if family == "lookup":
@@ -81,7 +96,12 @@ class Exceptions:
             self.owners[acq, family, key] = (owner, ref)
             if family == "jobs":
                 self.jobs[acq, source.sha(key.encode())] = ref
-            loc = (row.get("address") or {}).get("id")
+            address = row.get("address")
+            if not isinstance(address, dict):
+                address = {}
+            if now and family == "jobs":
+                self.address_gap("JOB_ADDRESS_INCOMPLETE", address, ref)
+            loc = address.get("id")
             if loc:
                 self.addresses[acq, loc].setdefault(owner, ref)
         elif family == "invoices":
@@ -103,6 +123,10 @@ class Exceptions:
             )
             self.contacts[acq, key] = {k: row[k] for k in fields if row.get(k)}
             for address in row.get("addresses") or []:
+                if not isinstance(address, dict):
+                    continue
+                if now:
+                    self.address_gap("CUSTOMER_ADDRESS_INCOMPLETE", address, ref)
                 if address.get("id"):
                     self.addresses[acq, address["id"]].setdefault(key, ref)
             if now:

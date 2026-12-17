@@ -685,3 +685,59 @@ async def test_files_without_location(fixture):
         assert (await client.get("/files/search", params={
             **f.params, "without_location": True,
         })).status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_branch_file_location_search(fixture):
+    f = fixture
+    primary, second, unrelated = [add_site(f, f.first) for _ in range(3)]
+    f.conn.connection.create_function("concat_ws", -1, lambda sep, *xs: sep.join(x for x in xs if x))
+    for column in ("nickname", "address_line_1", "address_line_2", "city", "state", "postal_code", "normalized_address"):
+        f.conn.exec_driver_sql(f"ALTER TABLE service_locations ADD COLUMN {column} TEXT")
+    for site, number, name in [(primary, 14, "Pump"), (second, 19, "Depot"), (unrelated, 42, "Office")]:
+        f.conn.exec_driver_sql(
+            "UPDATE service_locations SET nickname=?,address_line_1=?,address_line_2='Unit 2',"
+            "city='Largo',state='FL',postal_code='33770',normalized_address=? WHERE id=?",
+            (name, f"{number} Oak Rd", f"{number} oak rd unit 2 largo fl 33770", site.replace("-", "")),
+        )
+    f.conn.commit()
+    async with f.client as client:
+        async def search(location, **filters):
+            response = await client.get("/files/search", params={**f.params, "location": location, **filters})
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        for i in range(21):
+            data = PDF.replace(b"fixture", str(i).encode())
+            response = await client.post(
+                f.url, params={**f.params, "location_id": primary}, headers=headers(data), content=data,
+            )
+            assert response.status_code == 201
+            if not i:
+                first = response.json()["id"]
+        newest = response.json()["id"]
+        path = f"{f.url}/{newest}/locations/{second}"
+        assert (await client.put(path, params=f.params)).status_code == 200
+        f.conn.exec_driver_sql("UPDATE service_locations SET active=0 WHERE nickname='Depot'")
+        f.conn.commit()
+        page = await search("oak", category="documents", filename="proposal")
+        assert page["has_more"] and len(page["items"]) == 20
+        assert len({item["id"] for item in page["items"]}) == 20
+        assert sorted(page["items"][0]["matching_locations"]) == [
+            "Depot, 19 Oak Rd, Unit 2, Largo, FL, 33770", "Pump, 14 Oak Rd, Unit 2, Largo, FL, 33770",
+        ]
+        last = await search("14 Oak Largo", page=2)
+        assert not last["has_more"] and [item["id"] for item in last["items"]] == [first]
+        (item,) = (await search("depot"))["items"]
+        assert item["id"] == newest and len(item["matching_locations"]) == 1
+        assert not (await search("office"))["items"]
+        assert not (await search("Oak", category="photos"))["items"]
+        assert not (await search("Oak", filename="missing"))["items"]
+        assert (await client.get("/files/search", params={
+            **f.params, "location": "Oak", "without_location": True,
+        })).status_code == 422
+        assert (await client.delete(path, params=f.params)).status_code == 200
+        assert not (await search("Depot"))["items"]
+        f.conn.exec_driver_sql("UPDATE service_locations SET customer_id=?", (f.second.hex,))
+        f.conn.commit()
+        assert not (await search("oak"))["items"]

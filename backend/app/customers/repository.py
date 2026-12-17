@@ -25,7 +25,7 @@ from app.customers.schemas import (
 )
 
 
-def _location_match(query: str):
+def location_match(query: str):
     raw = query.strip()
     locations = [
         column.icontains(raw, autoescape=True)
@@ -144,7 +144,7 @@ def _directory_match(query: str):
         ),
         exists(
             select(1).where(
-                ServiceLocation.customer_id == Customer.id, _location_match(raw)
+                ServiceLocation.customer_id == Customer.id, location_match(raw)
             )
         ),
     )
@@ -363,7 +363,7 @@ class CustomerRepository:
                 CustomerContact.matches_directory_query, _contact_match(criteria.query)
             )
             locations = locations.with_expression(
-                ServiceLocation.matches_directory_query, _location_match(criteria.query)
+                ServiceLocation.matches_directory_query, location_match(criteria.query)
             )
         if criteria.status is not None:
             filters.append(Customer.status == criteria.status.value)

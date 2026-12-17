@@ -2853,6 +2853,17 @@ def _directory_address(address: Mapping[str, Any], *, include_unit: bool = True)
     )))
 
 
+def _matches_directory_site(
+    normalized: str, terms: set[str], label: str, address: Mapping[str, Any]
+) -> bool:
+    if normalized in label or (terms and terms.issubset(normalize_search_text(label).split())):
+        return True
+    # Street and city can repeat words. Keep both occurrences when skipping a unit.
+    return bool(address.get("street_line_2")) and normalized in _directory_text(
+        _directory_address(address, include_unit=False)
+    )
+
+
 def _phone_digits(value: str) -> str:
     digits = "".join(char for char in value if char.isdecimal())
     return digits[1:] if len(digits) == 11 and digits.startswith("1") else digits
@@ -3480,12 +3491,15 @@ def _attachment_category(name: str, media_type: str | None) -> str:
 def search_historical_files(
     root: Path, custody: Path, *, filename: str, expected_company_id: str,
     expected_branch_id: str, page: int = 1, verify_id: str | None = None,
-    category: str | None = None,
+    category: str | None = None, location: str = "",
 ) -> dict[str, Any]:
     """Find sealed declarations first, then verify just the operator's selection."""
     term = _directory_text(filename)
+    site_term = _directory_text(location)
+    site_terms = set(address_search_terms(location))
     if (
-        (not term and (filename.strip() or not category))
+        (not term and (filename.strip() or not (category or site_term)))
+        or (location.strip() and not site_term) or len(location) > 300
         or category not in (None, "photos", "documents", "other")
         or len(filename) > 180 or not 1 <= page <= 100000
     ):
@@ -3514,6 +3528,13 @@ def search_historical_files(
         customers = indexes["customers"][customer_id]
         if len(customers) != 1:
             continue
+        if site_term:
+            address = jobs[job_id].get("address")
+            if not isinstance(address, Mapping):
+                continue
+            site = _directory_address(address)
+            if not _matches_directory_site(site_term, site_terms, _directory_text(site), address):
+                continue
         number = _job_number(jobs[job_id])
         job_match = term in _directory_text(job_id) or term in _directory_text(number or "")
         for row in rows:
@@ -3532,6 +3553,7 @@ def search_historical_files(
             matches.append({
                 "id": row["source_id"], "filename": name, "job_id": job_id,
                 "job_number": number or None, "category": kind,
+                **({"matching_locations": [site]} if site_term else {}),
                 "customer_id": customer_id,
                 "display_name": _historical_contact(customers[0])["display_name"],
                 "sha256": row["content_sha256"],
@@ -3617,14 +3639,6 @@ def search_customer_source_history(
 
     terms = set(address_search_terms(query))
 
-    def matches_site(label: str, address: Mapping[str, Any]) -> bool:
-        if normalized in label or (terms and terms.issubset(normalize_search_text(label).split())):
-            return True
-        # Street and city can repeat words. Keep both occurrences when skipping a unit.
-        return bool(address.get("street_line_2")) and normalized in _directory_text(
-            _directory_address(address, include_unit=False)
-        )
-
     manifest_pin, indexes = _directory_indexes(root, expected_company_id)
     matches: list[dict[str, object]] = []
     for customer_rows in indexes["customers"].values():
@@ -3667,7 +3681,7 @@ def search_customer_source_history(
             )
             primary_key = _directory_text(primary)
             seen = {primary_key}
-            address_match = bool(addresses) and matches_site(primary_key, addresses[0])
+            address_match = bool(addresses) and _matches_directory_site(normalized, terms, primary_key, addresses[0])
             # A job-only address must not affect directory membership or counts
             # for users who cannot read the underlying job.
             jobs = indexes["jobs"].get(str(customer["id"]), ()) if include_job_addresses else ()
@@ -3678,7 +3692,7 @@ def search_customer_source_history(
                         continue
                     label = _directory_address(address)
                     key = _directory_text(label)
-                    if key in seen or not matches_site(key, address):
+                    if key in seen or not _matches_directory_site(normalized, terms, key, address):
                         continue
                     address_match = True
                     seen.add(key)
