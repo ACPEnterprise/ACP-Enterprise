@@ -4,8 +4,8 @@ import { DuplicateComparison } from "./DuplicateComparison";
 import { LocationWorkHistory } from "./LocationWorkHistory";
 import { useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, Edit3, MapPin, Plus, RotateCcw, Star, UserRound } from "lucide-react";
-import { customerReviewPath, customerLocationPath } from "../../routing/paths";
-import { Link } from "react-router";
+import { customerReviewPath, customerLocationPath, customerLocationFilesPath } from "../../routing/paths";
+import { Link, useInRouterContext } from "react-router";
 
 import { getApiErrorMessage, getOperatorApiError } from "../../api/errors";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
@@ -48,6 +48,7 @@ interface CustomerDetailViewProps {
   focusContext?: boolean;
   fileId?: string;
   archivedFile?: boolean;
+  filesLocationId?: string;
   routeKey?: string;
   rosterKey?: string;
   onBack: () => void;
@@ -126,13 +127,14 @@ function CustomerRecord(props: CustomerDetailViewProps) {
   return <CustomerWorkspace {...props} customer={customer} stale={stale} detail={detail} />;
 }
 
-function CustomerWorkspace({ customerId, locationId, contactId, noteId, focusContext, fileId, archivedFile, routeKey = "", rosterKey, onBack,
+function CustomerWorkspace({ customerId, locationId, contactId, noteId, focusContext, fileId, archivedFile, filesLocationId, routeKey = "", rosterKey, onBack,
   customer, stale, detail }: CustomerDetailViewProps & {
     customer: CustomerDetail;
     stale: boolean;
     detail: ReturnType<typeof useCustomerDetail>;
   }) {
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
+  const routed = useInRouterContext();
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const canManageJobs = useHasPermission("COMPANY_JOB_MANAGE");
   const canManageEstimates = useHasPermission("COMPANY_ESTIMATE_MANAGE");
@@ -378,7 +380,8 @@ function CustomerWorkspace({ customerId, locationId, contactId, noteId, focusCon
 
       {!archived && <CustomerFiles onActivity={id => showActivity("customer_file:" + id)} canReadJobs={canReadJobs} customerId={customerId} canManage={canManage}
         sites={customer.properties.filter(site => site.customer_id === customerId)}
-        initialFile={fileId} initialArchived={archivedFile} initialSite={target ? target.id : undefined} />}
+        initialFile={fileId} initialArchived={archivedFile} initialSite={filesLocationId ?? locationId}
+        requireKnownSite siteRouteKey={filesLocationId ? routeKey : undefined} />}
       <CustomerOperationsPanel
         customerId={customerId}
         locations={customer.properties}
@@ -532,6 +535,11 @@ function CustomerWorkspace({ customerId, locationId, contactId, noteId, focusCon
               )}
               {(property.active === false || property.archived_at) && <p>Inactive service location</p>}
               {canManage && !archived && !property.archived_at && <button type="button" disabled={!!editingProperty} onClick={() => setEditingProperty(property)} className="mt-3 text-sm text-action-primary">Edit property</button>}
+              {routed && !archived && property.customer_id === customerId &&
+                <Link className="mt-3 ml-4 inline-block text-sm font-semibold text-action-primary"
+                  state={rosterKey ? { rosterKey } : undefined} to={customerLocationFilesPath(customerId, property.id)}>
+                  View photos and documents for this location
+                </Link>}
               {canReadJobs && <Link className="mt-3 ml-4 inline-block text-sm font-semibold text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/jobs?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>View Jobs for this Location</Link>}
               {!stale && canManageEstimates && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/estimates?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}&returnTo=${encodeURIComponent(customerLocationPath(customer.id, property.id))}`}>Create Estimate for this Location</Link>}
               {!stale && canManageJobs && customer.status === "active" && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/jobs?create=1&customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>Create Job for this Location</Link>}

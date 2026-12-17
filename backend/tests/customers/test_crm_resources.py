@@ -800,6 +800,23 @@ async def test_branch_file_location_search(fixture):
         assert details["archived"] is False and second in details["location_ids"]
         body = await client.get(f"{f.url}/{newest}", params=f.params)
         assert body.status_code == 200 and sha256(body.content).hexdigest() == details["sha256"]
+        version = details["archive_version"]
+        for archived in (True, False):
+            change = await client.put(f"{f.url}/{newest}/archive", params=f.params, json={
+                "archived": archived, "version": version, "sha256": details["sha256"],
+            })
+            assert change.status_code == 200
+            version = change.json()["archive_version"]
+            (match,) = (await search("oak", archived_only=archived, filename=newest))["items"]
+            labels = dict(zip(match["matching_location_ids"], match["matching_locations"], strict=True))
+            assert set(labels) == {primary, second}
+            assert labels[primary].startswith("Pump, ") and labels[second].startswith("Depot, ")
+            for site_id in (primary, second, unrelated):
+                scoped = {**exact, "location_id": site_id, "archived_only": archived}
+                listing = (await client.get(f.url, params=scoped)).json()
+                assert listing["location_id"] == site_id and listing["location_active"] == (site_id != second)
+                assert [row["id"] for row in listing["items"]] == ([] if site_id == unrelated else [newest])
+                assert not (await client.get(f.url, params={**scoped, "archived_only": not archived})).json()["items"]
         # Twenty newer partial matches cannot move the exact file to page two.
         f.conn.exec_driver_sql("UPDATE customer_files SET filename = 'old-proposal copy.pdf' WHERE id <> ?",
                                (first.replace("-", ""),))

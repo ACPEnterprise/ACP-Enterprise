@@ -457,7 +457,7 @@ describe("CustomerManagement", () => {
       const imported = url.startsWith("/api/v1/migration/");
       const labels = imported ? [verify_id ? "19 Elm Road" : "22 Oak Road"] : ["Pump, 14 Oak Road", "Depot, 19 Oak Road"];
       return { data: { customer_query: "Ada", branch_id: "branch", has_more: false, source_manifest_sha256: "b".repeat(64),
-        items: [{ ...row, matching_locations: labels, ...(verify_id && { attachment: {
+        items: [{ ...row, matching_locations: labels, ...(!imported && { matching_location_ids: ["pump", "depot"] }), ...(verify_id && { attachment: {
           source_id: row.id, file_name: row.filename, status: "RECOVERED", file_type: "application/pdf",
           size_bytes: 123, body_available: true, verification_key: row.verification_key, content_sha256: row.sha256,
           view_url: "/api/v1/migration/source-history/attachments/plan",
@@ -476,6 +476,10 @@ describe("CustomerManagement", () => {
       await user.click(screen.getByText("Find files"));
       expect(await screen.findByText("Linked location · Pump, 14 Oak Road")).toBeVisible();
       expect(screen.getByText("Linked location · Depot, 19 Oak Road")).toBeVisible();
+      expect(screen.getByRole("link", { name: "View files at Pump, 14 Oak Road" }))
+        .toHaveAttribute("href", "/customers/cust#location-files-pump");
+      expect(screen.getByRole("link", { name: "View files at Depot, 19 Oak Road" }))
+        .toHaveAttribute("href", "/customers/cust#location-files-depot");
       expect(await screen.findByText("Job address · 22 Oak Road")).toBeVisible();
       await user.click(screen.getByText("Verify imported file"));
       expect(await screen.findByText("Imported file could not be verified")).toBeVisible();

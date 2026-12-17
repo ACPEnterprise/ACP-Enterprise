@@ -3,6 +3,9 @@ export const customerReviewPath = (customer: { id: string; archived_at: string |
   customer.archived_at ? `/customers?reviewCustomer=${encodeURIComponent(customer.id)}` : customerDetailPath(encodeURIComponent(customer.id));
 export const customerDetailPath = (customerId: string) =>
   `/customers/${customerId}`;
+export const customerLocationFilesPath = (customerId: string, locationId: string, archived = false) =>
+  customerDetailPath(encodeURIComponent(customerId)) + (archived ? "#archived-location-files-" : "#location-files-")
+    + encodeURIComponent(locationId);
 export const customerFileHash = (fileId: string, archived = false) =>
   (archived ? "#archived-file-" : "#file-") + encodeURIComponent(fileId);
 export const customerFilePath = (customerId: string, fileId: string, archived = false) =>

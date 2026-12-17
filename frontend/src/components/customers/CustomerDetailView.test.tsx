@@ -451,6 +451,32 @@ describe("CustomerDetailView", () => {
       "/jobs?create=1&customerId=customer-1&locationId=good");
   });
 
+  it("opens the exact property's files and preserves the site across archive and active views", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    branch = "branch-1";
+    const get = vi.mocked(apiClient.get).mockResolvedValue({ data: { items: [], has_more: false } });
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, properties: ["home", "shop"].map(id => ({
+        customer_id: customer.id, id, nickname: id, property_type: "single_family", active: true,
+      })) },
+    } as never);
+    render(<MemoryRouter initialEntries={["/customers/customer-1"]}><Routes>
+      <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+    </Routes></MemoryRouter>);
+    const shop = within(screen.getByRole("article", { name: "shop" }));
+    await userEvent.click(shop.getByRole("link", { name: "View photos and documents for this location" }));
+    expect(await screen.findByText("No files match these filters.")).toBeVisible();
+    expect(screen.getByText("Photos & attachments")).toHaveFocus();
+    expect(screen.getByLabelText("File location")).toHaveValue("shop");
+    await userEvent.click(screen.getByText("Archived files"));
+    await screen.findByText("No files match these filters.");
+    expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ location_id: "shop", archived_only: true });
+    await userEvent.click(screen.getByText("Active files"));
+    await screen.findByText("No files match these filters.");
+    expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ location_id: "shop" });
+    expect(get.mock.calls.at(-1)?.[1]?.params).not.toHaveProperty("archived_only");
+  });
+
   it("focuses the requested site after loading and reports a missing target without hiding the record", () => {
     const view = (locationId: string) => <CustomerDetailView customerId={customer.id} locationId={locationId} onBack={vi.fn()} />;
     vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({ isLoading: true } as never);

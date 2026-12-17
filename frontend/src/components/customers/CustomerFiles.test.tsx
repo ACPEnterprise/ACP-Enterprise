@@ -1242,3 +1242,27 @@ it("keeps the archived file selected when reviewing its linked jobs before resto
   expect(screen.queryByText("Remove job link")).toBeNull();
   expect(apiClient.put).not.toHaveBeenCalled();
 });
+
+it.each(["absent", "without-location"])("never broadens a missing property file link (%s)", async initialSite => {
+  const get = vi.mocked(apiClient.get).mockResolvedValue(empty);
+  render(<CustomerFiles customerId="customer" canManage initialArchived initialSite={initialSite}
+    requireKnownSite siteRouteKey="landing" sites={[east, west]} />);
+  expect(screen.getByText(/selected file location is missing/)).toBeVisible();
+  expect(get).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("File location"), { target: { value: "west" } });
+  expect(await screen.findByText("No files match these filters.")).toBeVisible();
+  expect(get).toHaveBeenCalledOnce();
+  expect(get.mock.calls[0][1]?.params).toMatchObject({ location_id: "west", archived_only: true });
+});
+
+it("retains a removed location after a 404 until the operator changes the scope", async () => {
+  const get = vi.mocked(apiClient.get).mockRejectedValueOnce({ response: { status: 404 } }).mockResolvedValueOnce(empty);
+  render(<CustomerFiles customerId="customer" canManage initialSite="east" requireKnownSite sites={[east, west]} />);
+  expect(await screen.findByText(/This file location is unavailable/)).toBeVisible();
+  expect(screen.getByLabelText("File location")).toHaveValue("east");
+  expect(get).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("Choose customer file")).toBeDisabled();
+  fireEvent.change(screen.getByLabelText("File location"), { target: { value: "" } });
+  expect(await screen.findByText("No files saved here yet.")).toBeVisible();
+  expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ location_id: undefined });
+});

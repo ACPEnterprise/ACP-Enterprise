@@ -6,7 +6,7 @@ import { Link } from "react-router";
 
 import { apiClient } from "../../api/client";
 import { useAuth, useHasPermission } from "../../auth";
-import { customerFileJobPath, customerFilePath } from "../../routing/paths";
+import { customerFileJobPath, customerFilePath, customerLocationFilesPath } from "../../routing/paths";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
 import { Alert, Button, Card, Input, Spinner } from "../../ui";
 import { NativeCustomerLink } from "./NativeCustomerLink";
@@ -57,18 +57,32 @@ function validFileMatch(item: Match, location: string) {
       .every(value => typeof value === "string" && value.trim());
 }
 
+function locationLinks(row: Saved) {
+  const ids = row.matching_location_ids;
+  if (!Array.isArray(ids) || ids.length !== row.matching_locations?.length
+    || new Set(ids).size !== ids.length || !ids.every(id => typeof id === "string" && /^[a-zA-Z0-9_-]+$/.test(id)
+      && id !== "without-location")) return [];
+  return ids;
+}
+
 function SavedResults({ archivedOnly, items, location, rosterKey, refresh, term }: {
   archivedOnly: boolean; items: Saved[]; term: string; location: string; rosterKey: string; refresh: () => void;
 }) {
   const [selected, select] = useState<string>();
-  return <ul>{items.map(row => <li className="border-t border-stroke py-3" key={row.id}>
+  return <ul>{items.map(row => {
+    const linkedSites = locationLinks(row);
+    return <li className="border-t border-stroke py-3" key={row.id}>
     <Link className="break-all font-medium text-action-primary underline" state={{ rosterKey }}
       to={customerFilePath(row.customer_id, row.id, archivedOnly)}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
     {row.matching_job_id && <p><Link className="text-sm text-action-primary underline" state={{ rosterKey }}
       to={customerFileJobPath(row.matching_job_id, row.customer_id, row.id, archivedOnly)}>Open linked job {term.toUpperCase()}</Link></p>}
     {row.caption && <p className="break-words text-sm">{row.caption}</p>}
     {location && row.matching_locations?.map((label, index) => (
-      <p key={index} className="break-words text-sm">Linked location · {label}</p>
+      <p key={index} className="break-words text-sm">Linked location · {label}
+        {linkedSites[index] && <Link state={{ rosterKey }} className="ml-2 text-action-primary underline"
+          to={customerLocationFilesPath(row.customer_id, linkedSites[index], archivedOnly)}
+          aria-label={`View ${archivedOnly ? "archived " : ""}files at ${label}`}>View location files</Link>}
+      </p>
     ))}
     <p className="text-sm text-content-muted">{new Date(row.created_at).toLocaleString()} · {Math.ceil(row.size_bytes / 1024)} KiB · File {row.id.slice(0, 8)}
       {row.has_location === false && " · No linked location"}</p>
@@ -78,7 +92,8 @@ function SavedResults({ archivedOnly, items, location, rosterKey, refresh, term 
           aria-label={`Open saved file ${row.filename} for ${row.display_name} · ${row.id.slice(0, 8)}`}>
           Open saved file
         </Button>}
-  </li>)}</ul>;
+    </li>;
+  })}</ul>;
 }
 
 function ImportedFile({ refresh, customer, match, pin, branch, term, scope, rosterKey, category, location, site }: {

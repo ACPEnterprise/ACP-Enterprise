@@ -54,7 +54,7 @@ export type FileSite = {
   active?: boolean;
   archived_at?: string | null;
 };
-type Props = { onActivity?: (id: string) => void; canReadJobs?: boolean; jobId?: string; customerId: string; canManage: boolean; sites?: FileSite[]; initialSite?: string; initialFile?: string; initialArchived?: boolean };
+type Props = { onActivity?: (id: string) => void; canReadJobs?: boolean; jobId?: string; customerId: string; canManage: boolean; sites?: FileSite[]; initialSite?: string; initialFile?: string; initialArchived?: boolean; siteRouteKey?: string; requireKnownSite?: boolean };
 
 function siteName(site: FileSite) {
   return [site.nickname, site.address_line_1, site.address_line_2, site.city, site.state, site.postal_code]
@@ -234,16 +234,19 @@ function MoveFileLink({ file, source, sites, busy, move }: {
   </div>;
 }
 
-function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, branch, sites: knownSites = [], initialSite, initialFile, initialArchived }: Props & { branch: string }) {
+function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, branch, sites: knownSites = [], initialSite, initialFile, initialArchived, siteRouteKey, requireKnownSite }: Props & { branch: string }) {
   const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
   const client = useContext(QueryClientContext);
   const [jobMode, setJobMode] = useState("customer");
   const linkedJob = jobMode === "customer" ? undefined : jobId;
   const jobOnly = jobMode === "linked";
-  const [locationFilter, setLocationFilter] = useState(initialSite ?? "");
+  // A route ID cannot select the unlinked-files option.
+  const startingLocation = initialSite === "without-location" ? ":missing" : initialSite ?? "";
+  const [locationFilter, setLocationFilter] = useState(startingLocation);
   const withoutLocation = locationFilter === "without-location";
   const site = withoutLocation ? "" : locationFilter;
-  const openArchived = Boolean(canManage && initialFile && initialArchived);
+  const openArchived = Boolean(canManage && (initialFile || initialSite) && initialArchived);
+  const [routeKey, setRouteKey] = useState(siteRouteKey);
   const [routeArchived, setRouteArchived] = useState(openArchived);
   const [archived, setArchived] = useState(openArchived);
   const [confirmFile, setConfirmFile] = useState<string>();
@@ -256,6 +259,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
   const sites = knownSites.map(item => inactive.includes(item.id) ? { ...item, active: false } : item);
   const selected = sites.find(item => item.id === site);
   const siteLabels = new Map(sites.map(item => [item.id, siteName(item)]));
+  const missingSite = Boolean(site && !selected && (siteRouteKey !== undefined || requireKnownSite));
   const canUpload = !site || (selected && writable(selected));
   const [input, setInput] = useState("");
   const [filename, setFilename] = useState("");
@@ -277,12 +281,13 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
   const picker = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!exactFile) return;
+    if (!exactFile && siteRouteKey === undefined) return;
     target.current?.focus();
     target.current?.scrollIntoView?.({ block: "center" });
-  }, [exactFile]);
+  }, [exactFile, siteRouteKey]);
   useLayoutEffect(() => () => { operation.current?.controller.abort(); }, []);
   useEffect(() => {
+    if (missingSite) return;
     const controller = new AbortController();
     const { signal } = controller;
     void apiClient.get<Page>(url, { params: { ...(linkedJob && { job_id: linkedJob, job_only: jobOnly }), ...(archived ? { archived_only: true } : {}), branch_id: branch, page, file_id: exactFile, location_id: site || undefined, without_location: withoutLocation || undefined, filename: filename || undefined, category: category || undefined }, signal }).then(({ data }) => {
@@ -332,6 +337,12 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
         setMessage("Job file view unavailable. Checking customer files.");
         return;
       }
+      if (site && (requireKnownSite || siteRouteKey !== undefined) && error?.response?.status === 404) {
+        setResult(undefined);
+        setFailed(true);
+        setMessage("This file location is unavailable. Choose another location or refresh the customer.");
+        return;
+      }
       if (site && error?.response?.status === 404) {
         // Keep retry destinations private until the customer-level read succeeds.
         setInactive(ids => [...new Set([...ids, site])]);
@@ -348,7 +359,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
       setFailed(true);
     });
     return () => controller.abort();
-  }, [url, customerId, branch, page, filename, category, site, withoutLocation, exactFile, expectedDigest, archived, revision, linkedJob, jobOnly]);
+  }, [url, customerId, branch, page, filename, category, site, withoutLocation, exactFile, expectedDigest, archived, revision, linkedJob, jobOnly, missingSite, siteRouteKey, requireKnownSite]);
 
   function loadFiles(nextPage = page, nextFilename = filename, notice = "") {
     setConfirmFile(undefined);
@@ -363,8 +374,9 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
 
   // A new location deep link can reuse the same mounted customer. Keep pending
   // uploads bound to their original sites and reset only the visible list.
-  if ((routeSite !== initialSite || routeFile !== initialFile || routeArchived !== openArchived) && !busy) {
+  if ((routeSite !== initialSite || routeFile !== initialFile || routeArchived !== openArchived || routeKey !== siteRouteKey) && !busy) {
     setEditor(undefined);
+    setRouteKey(siteRouteKey);
     setRouteArchived(openArchived);
     setArchived(openArchived);
     setJobMode("customer");
@@ -373,7 +385,10 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
     setCategory("");
     setInput("");
     setRouteSite(initialSite);
-    setLocationFilter(initialSite ?? "");
+    setLocationFilter(startingLocation);
+    loadFiles(1, "");
+  } else if (missingSite && (listing || open || editor)) {
+    setEditor(undefined);
     loadFiles(1, "");
   }
 
@@ -404,7 +419,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
       const status = (error as { response?: { status: number } })?.response?.status;
       if (options.locationChange && status !== 401 && status !== 403) {
         // A site can disappear independently of the customer's access.
-        if (status === 404) setLocationFilter("");
+        if (status === 404 && !requireKnownSite) setLocationFilter("");
         loadFiles(status === 404 ? 1 : page, filename, status === 409
           ? "The file location changed. Check its current links before trying again."
           : "Location change unconfirmed. Check the refreshed file list.");
@@ -509,7 +524,7 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
                 ? "Check the original job and location before retrying." : "Check the original location before retrying.",
             }))]);
             setJobMode("customer");
-            setLocationFilter("");
+            if (!requireKnownSite) setLocationFilter("");
             loadFiles(1, filename, "Upload destination unavailable. Checking customer files.");
             return;
           }
@@ -699,7 +714,6 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
           {canManage && !exactFile && <Button type="button" variant="outline" disabled={busy || !!editor}
             onClick={() => {
               setArchived(!archived);
-              setLocationFilter("");
               setCategory("");
               setInput("");
               loadFiles(1, "");
@@ -904,7 +918,8 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
           <Button type="button" variant="ghost" disabled={busy} onClick={() => setUploads([])}>Dismiss results</Button>
         </div>
       </section>}
-      {withheldOnly && listing ?
+      {missingSite ? <p role="alert">The selected file location is missing from this customer. Choose another location or All customer files.</p>
+        : withheldOnly && listing ?
         <p role="alert">Could not load customer files on this page. {listing.withheld} withheld. Refresh files to try again.</p> : failed ? <p role="alert">Could not load customer files. Refresh files to try again.</p> : !result ? <p>Loading files…</p> :
         <>
           {!result.items.length && <p className="mt-3">{exactFile ? "The selected file is unavailable for this customer." : page > 1 ? "No more files." : category || locationFilter ? "No files match these filters." : filename ? "No files match this name." : jobOnly ? "No matching files linked to this job." : archived ? "No archived files." : "No files saved here yet."}</p>}
