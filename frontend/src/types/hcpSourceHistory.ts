@@ -22,6 +22,7 @@ export type HcpCustomerSourceHistory = {
   mutation_authority: "none";
   source_customer_id: string;
   attachment_index_unavailable?: boolean;
+  held_job_count?: number;
   earlier_contact?: HcpCustomerSourceHistory["historical_contact"];
   historical_contact?: {
     display_name: string;
@@ -163,7 +164,7 @@ export type HcpCustomerSourceHistory = {
     source_customer_id: string;
     current_source_customer_id: string | null;
     current_source_job_id: string | null;
-    disposition: "HELD_JOB_PARENT_CHANGED" | "HELD_CUSTOMER_PARENT_CHANGED";
+    disposition: "HELD_JOB_PARENT_CHANGED" | "HELD_CUSTOMER_PARENT_CHANGED" | "HELD_CONFLICTING_VISIT";
     source_cutoff: string;
     source_manifest_sha256: string;
     original_source_manifest_sha256: string;

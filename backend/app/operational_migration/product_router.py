@@ -377,6 +377,7 @@ async def hcp_customer_source_history(
             project_customer_source_history,
             source_root,
             allow_unavailable_media=True,
+            isolate_record_conflicts=True,
             source_customer_id=source_id,
             expected_company_id=str(context.company.id),
             attachment_root=(
@@ -501,6 +502,7 @@ async def hcp_customer_history_by_source(
             project_customer_source_history,
             source_root,
             allow_unavailable_media=True,
+            isolate_record_conflicts=True,
             source_customer_id=source_customer_id,
             expected_company_id=str(context.company.id),
             attachment_root=(

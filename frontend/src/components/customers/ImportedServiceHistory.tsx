@@ -6,7 +6,7 @@ import { useAuth, useHasPermission } from "../../auth";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
 import { Alert, Button, Input, Spinner } from "../../ui";
-import { ImportedJobFiles } from "./HcpHistoryDetails";
+import { HeldJobNotice, ImportedJobFiles } from "./HcpHistoryDetails";
 import { HistoryBoundary } from "./HistoryBoundary";
 
 type Location = {
@@ -43,6 +43,7 @@ type ServiceHistory = {
   locations: Location[];
   jobs: ServiceJob[];
   attachment_index_unavailable: boolean;
+  held_job_count?: number;
 };
 type Selection = { customerId: string; sourceId?: never; manifest?: never } |
   { sourceId: string; manifest: string; customerId?: never };
@@ -136,6 +137,7 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
   return <>
     <h4 className="font-semibold">Imported service history · HCP ID {history.source_customer_id}</h4>
     <p className="text-sm text-content-muted">Read-only jobs and locations from Housecall Pro. Some historical records may be missing.</p>
+    <HeldJobNotice count={history.held_job_count} />
     {history.locations.length > 0 && <details>
       <summary className="cursor-pointer">Imported locations ({history.locations.length})</summary>
       <ul>{history.locations.map((site, i) => <li key={i}>{address(site)}</li>)}</ul>
@@ -146,7 +148,7 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
       value={query} onChange={event => setFilter({ query: event.target.value, page: 0 })} />
     <div className="flex flex-wrap items-center gap-2">
       <span role="status">{matches.length ? `${start + 1}–${Math.min(start + 10, matches.length)} of ${matches.length} imported jobs`
-        : terms.length ? "No imported jobs match." : "No jobs in this source record."}</span>
+        : terms.length ? "No imported jobs match." : history.held_job_count ? "No verified jobs to display." : "No jobs in this source record."}</span>
       {page > 0 && <Button onClick={() => setFilter({ query, page: page - 1 })}>Previous imported jobs</Button>}
       {start + 10 < matches.length && <Button onClick={() => setFilter({ query, page: page + 1 })}>More imported jobs</Button>}
     </div>

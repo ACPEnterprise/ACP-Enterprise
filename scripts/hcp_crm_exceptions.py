@@ -246,22 +246,23 @@ def build(earlier, current):
 def directory_conflicts(root, company_id):
     """Use PYTHONPATH=backend for this separate, sealed-directory export."""
     from app.operational_migration.hcp_customer_source_history import (
-        customer_conflict_evidence,
+        directory_conflict_evidence,
     )
 
-    pin, conflicts = customer_conflict_evidence(root, expected_company_id=company_id)
+    pin, conflicts, jobs, visits = directory_conflict_evidence(root, expected_company_id=company_id)
     queue = Exceptions()
-    for identity, rows in conflicts.items():
-        queue.add("CONFLICTING_CUSTOMER_PAYLOAD", [
-            {
-                "source_domain": "housecall_pro",
-                "record_type": "customers",
-                "record_id": identity,
-                "digest": row["digest"],
-                "acquisition_sha256": pin,
-            }
-            for row in rows
-        ])
+    for family, records in (("customers", conflicts), ("jobs", jobs), ("appointments", visits)):
+        for identity, rows in records.items():
+            queue.add(rows[0].get("reason", "CONFLICTING_CUSTOMER_PAYLOAD"), [
+                {
+                    "source_domain": "housecall_pro",
+                    "record_type": family,
+                    "record_id": identity,
+                    "digest": row["digest"],
+                    "acquisition_sha256": pin,
+                }
+                for row in rows
+            ])
     cases = sorted(queue.rows.values(), key=lambda row: row["case_id"])
     return {
         "contract": "twelvehats.crm.directory-conflicts/v1",
@@ -269,7 +270,7 @@ def directory_conflicts(root, company_id):
         "recipients": ["Beacon", "Luminary", "LIA"],
         "scope": {"company_id": company_id},
         "mutation_authority": "none",
-        "counts": {"CONFLICTING_CUSTOMER_PAYLOAD": len(cases)},
+        "counts": dict(Counter(row["reason"] for row in cases)),
         "cases": cases,
     }
 
@@ -327,7 +328,7 @@ def main():
     parser = argparse.ArgumentParser()
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--earlier", type=Path)
-    mode.add_argument("--directory-company-id", help="Only export sealed directory identity conflicts")
+    mode.add_argument("--directory-company-id", help="Export sealed customer, job and appointment conflicts")
     mode.add_argument("--attachment-company-id", help="Verify custody and export held file references")
     parser.add_argument("--custody", type=Path)
     parser.add_argument("--custody-sha256")

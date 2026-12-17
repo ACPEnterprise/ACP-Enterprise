@@ -226,7 +226,7 @@ describe("RecoveredAttachment source evidence integrity", () => {
     get.mockResolvedValue({ data: body } as never);
     vi.mocked(URL.createObjectURL).mockReturnValue("blob:doc");
     const history = {
-      source_customer_id: "owner", source_manifest_sha256: "pin", counts: {},
+      source_customer_id: "owner", source_manifest_sha256: "pin", counts: {}, held_job_count: 1,
       appointments: [], estimates: [], invoices: [], locations: [{ source_id: null, address: "Unknown Road" }],
       jobs: [
         { source_id: "first", number: "J-1", source_customer_id: "owner", service_date: "2026-03-01",
@@ -239,6 +239,7 @@ describe("RecoveredAttachment source evidence integrity", () => {
       ],
     } as unknown as HcpCustomerSourceHistory;
     render(<HcpHistoryDetails history={history} compact />);
+    expect(screen.getByText(/One job is withheld/)).toBeVisible();
     fireEvent.change(screen.getByLabelText("Filter historical jobs"), { target: { value: "J-1" } });
     fireEvent.click(screen.getByText("Browse files across jobs"));
     const gallery = within(screen.getByRole("region", { name: "Files across historical jobs" }));

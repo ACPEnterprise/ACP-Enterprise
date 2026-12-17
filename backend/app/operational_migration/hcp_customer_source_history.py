@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
@@ -184,8 +184,8 @@ def _validate_manifest_scope(
         raise HcpCustomerSourceHistoryError("source_package_company_mismatch")
 
 
-def _job_details(root: Path) -> dict[str, dict[str, Any]]:
-    details: dict[str, dict[str, Any]] = {}
+def _job_details(root: Path) -> list[dict[str, Any]]:
+    details: list[dict[str, Any]] = []
     artifacts = _custody_artifacts(root)
     for path in sorted((root / "raw" / "job-details").glob("*.json")):
         artifact = artifacts.get(path.relative_to(root).as_posix())
@@ -196,12 +196,88 @@ def _job_details(root: Path) -> dict[str, dict[str, Any]]:
         if path.is_symlink() or hashlib.sha256(body).hexdigest() != artifact.get("sha256"):
             raise HcpCustomerSourceHistoryError("job_detail_custody_mismatch")
         value = json.loads(body)
-        if not isinstance(value, dict) or not isinstance(value.get("id"), str) or not value["id"]:
+        if not isinstance(value, dict):
             raise HcpCustomerSourceHistoryError("missing_job_detail_identity")
-        prior = details.setdefault(value["id"], value)
-        if prior != value:
-            raise HcpCustomerSourceHistoryError("conflicting_job_detail_identity")
+        details.append(value)
     return details
+
+
+def _job_records(root: Path, *, isolate: bool):
+    """Resolve one exact job or hold all claims, including detail-only claims."""
+    listings: dict[str, list[dict[str, Any]]] = {}
+    expansions: dict[str, list[dict[str, Any]]] = {}
+    jobs = {}
+    details = {}
+    held = {}
+    affected: dict[str, set[str]] = {}
+    invalid = {}
+    for rows, groups, family in (
+        (_job_details(root), expansions, "job_detail"),
+        (_rows(root, "jobs"), listings, "job"),
+    ):
+        for row in rows:
+            identity = row.get("id")
+            if isinstance(identity, str) and identity.strip():
+                groups.setdefault(identity, []).append(row)
+                continue
+            reason = f"missing_{family}_identity"
+            if not isolate:
+                raise HcpCustomerSourceHistoryError(reason)
+            digest = _row_digest(row)
+            token = hashlib.sha256(f"{family}:{digest}".encode()).hexdigest()
+            invalid[token] = ({"digest": digest, "reason": reason.upper()},)
+            owner = row.get("customer")
+            if isinstance(owner, Mapping) and isinstance(owner.get("id"), str):
+                affected.setdefault(owner["id"], set()).add(token)
+
+    for key in dict.fromkeys([*listings, *expansions]):
+        listed = listings.get(key, [])
+        expanded = expansions.get(key, [])
+        original = listed[0] if listed else {}
+        detail = expanded[0] if expanded else {}
+        reason = None
+        if any(item != original for item in listed[1:]):
+            reason = "conflicting_job_identity"
+        elif any(item != detail for item in expanded[1:]):
+            reason = "conflicting_job_detail_identity"
+        else:
+            for field in ("customer", "address"):
+                prior = original.get(field)
+                if field not in detail or not isinstance(prior, Mapping) or not prior.get("id"):
+                    continue
+                candidate = detail[field]
+                if not isinstance(candidate, Mapping) or candidate.get("id") != prior["id"]:
+                    reason = f"conflicting_job_{field}_identity"
+                    break
+        merged = {**original, **detail}
+        if reason is None and any(
+            merged.get(field) is not None and not isinstance(merged[field], Mapping)
+            for field in ("customer", "address")
+        ):
+            reason = "invalid_job_relationship"
+        owner = merged.get("customer")
+        if reason is None and isinstance(owner, Mapping) and (
+            not isinstance(owner.get("id"), str) or not owner["id"].strip()
+        ):
+            reason = "missing_job_customer_identity"
+        if reason is not None:
+            if not isolate:
+                raise HcpCustomerSourceHistoryError(reason)
+            claims = [*listed, *expanded]
+            held[key] = tuple(
+                {"digest": digest, "reason": reason.upper()}
+                for digest in sorted({_row_digest(claim) for claim in claims})
+            )
+            for claim in claims:
+                owner = claim.get("customer")
+                if isinstance(owner, Mapping) and isinstance(owner.get("id"), str):
+                    affected.setdefault(owner["id"], set()).add(key)
+            continue
+        if expanded:
+            details[key] = detail
+        if listed or isinstance(owner, Mapping):
+            jobs[key] = merged
+    return jobs, details, held, affected, invalid
 
 
 def _file_sha256(path: Path) -> str:
@@ -413,6 +489,7 @@ def _earlier_appointment_versions(
     active_manifest_sha256: str,
     jobs_by_id: Mapping[str, Mapping[str, Any]],
     current_appointments: list[dict[str, Any]],
+    disputed_visits: Collection[str] = (),
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
     """Load explicitly sealed prior Visit versions without making them current.
 
@@ -631,7 +708,7 @@ def _earlier_appointment_versions(
             current_parent_job_id = (
                 current.get("_parent_job_id") if current is not None else None
             )
-            if not stable_edge or (
+            if appointment_id in disputed_visits or not stable_edge or (
                 current is not None and current_parent_job_id != job_id
             ):
                 held_by_customer.setdefault(customer_id, []).append(
@@ -640,6 +717,7 @@ def _earlier_appointment_versions(
                         "current_source_customer_id": current_customer_id,
                         "current_source_job_id": current_parent_job_id,
                         "disposition": (
+                            "HELD_CONFLICTING_VISIT" if appointment_id in disputed_visits else
                             "HELD_JOB_PARENT_CHANGED"
                             if current is not None and current_parent_job_id != job_id
                             else "HELD_CUSTOMER_PARENT_CHANGED"
@@ -1581,7 +1659,7 @@ def _customers_with_job_snapshots(
 
 
 def _appointment_rows(
-    root: Path, jobs_by_id: Mapping[str, Mapping[str, Any]]
+    root: Path, jobs_by_id: Collection[str], *, isolate: bool = False
 ) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
     """Load manifest-bound visits and preserve per-Job retrieval disposition."""
     result: list[dict[str, Any]] = []
@@ -1824,7 +1902,7 @@ def _appointment_rows(
             rows = value.get("appointments")
             if not isinstance(rows, list):
                 raise HcpCustomerSourceHistoryError("invalid_appointments_page")
-            if any(
+            if not isolate and any(
                 row.get("job_id") not in (None, job_id)
                 for row in rows
                 if isinstance(row, Mapping)
@@ -1950,11 +2028,11 @@ def _appointment_rows(
             rows = value.get("appointments")
             if not isinstance(rows, list) or len(rows) != row.get("count"):
                 raise HcpCustomerSourceHistoryError("invalid_appointments_page")
-            if job_id not in jobs_by_id or any(
+            if job_id not in jobs_by_id or (not isolate and any(
                 item.get("job_id") not in (None, job_id)
                 for item in rows
                 if isinstance(item, Mapping)
-            ):
+            )):
                 raise HcpCustomerSourceHistoryError("appointment_parent_evidence_missing")
             result.extend(
                 {**item, "_parent_job_id": job_id}
@@ -2003,7 +2081,52 @@ def _appointment_rows(
             http_status=200,
             response_sha256=_file_sha256(path),
         )
-    return _unique_source_rows(result, "appointment"), retrieval
+    return (result if isolate else _unique_source_rows(result, "appointment")), retrieval
+
+
+def _resolve_visits(rows, jobs, retrieval):
+    """Reconcile all parent claims before projecting any scheduling evidence."""
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for visit in rows:
+        key = visit.get("id")
+        if isinstance(key, str) and key.strip():
+            token = hashlib.sha256(key.encode()).hexdigest()
+        else:
+            token = hashlib.sha256(("missing:" + _row_digest(visit)).encode()).hexdigest()
+        groups.setdefault(token, []).append(visit)
+    valid = []
+    conflicts = {}
+    disputed: set[str] = set()
+    for token, claims in groups.items():
+        first = claims[0]
+        identity = first.get("id")
+        parent = first["_parent_job_id"]
+        owner = (jobs.get(parent, {}).get("customer") or {}).get("id")
+        reason = None
+        if not isinstance(identity, str) or not identity.strip():
+            reason = "MISSING_APPOINTMENT_IDENTITY"
+        elif any(claim != first for claim in claims[1:]):
+            reason = "CONFLICTING_APPOINTMENT_IDENTITY"
+        elif first.get("job_id") not in (None, parent) or first.get("customer_id") not in (None, owner):
+            reason = "CONFLICTING_APPOINTMENT_PARENT"
+        elif parent not in jobs:
+            # The Job hold already covers this visit. Do not expose prior versions.
+            disputed.add(identity)
+            continue
+        if reason is None:
+            valid.append(first)
+            continue
+        if isinstance(identity, str):
+            disputed.add(identity)
+        conflicts[token] = tuple(
+            {"digest": digest, "reason": reason}
+            for digest in sorted({_row_digest(claim) for claim in claims})
+        )
+        for claim in claims:
+            key = claim["_parent_job_id"]
+            if key in retrieval:
+                retrieval[key] = {**retrieval[key], "disposition": "HELD_INVALID_EVIDENCE"}
+    return valid, conflicts, disputed
 
 
 def _valid_attachment_digest(value: object) -> bool:
@@ -2380,6 +2503,7 @@ def verified_source_attachment(
         str(root.resolve()),
         hashlib.sha256(manifest_bytes).hexdigest(),
         True,
+        isolate_record_conflicts=True,
     )
     jobs_by_id = {
         key: value[0]
@@ -2421,12 +2545,13 @@ def _source_indexes(
     root_text: str,
     manifest_sha256: str,
     require_page_seal: bool,
+    isolate_record_conflicts: bool = False,
 ) -> dict[str, dict[str, tuple[dict[str, Any], ...]]]:
     # The manifest digest is intentionally part of the cache key. Deployments mount
     # this evidence read-only; a newly sealed package receives a new digest.
     root = Path(root_text)
     _validate_source_page_integrity(root, require_seal=require_page_seal)
-    details = _job_details(root)
+    jobs_by_id, details, held_jobs, affected, invalid_jobs = _job_records(root, isolate=isolate_record_conflicts)
     conflicts: dict[str, dict[str, dict[str, Any]]] = {}
     customers_by_id = {
         str(row["id"]): row
@@ -2435,29 +2560,10 @@ def _source_indexes(
         )
     }
     jobs_by_customer: dict[str, list[dict[str, Any]]] = {}
-    jobs_by_id: dict[str, dict[str, Any]] = {}
-    for source_job in _unique_source_rows(_rows(root, "jobs"), "job"):
-        job_id = str(source_job["id"])
-        detail = details.get(job_id, {})
-        merged_job = {**source_job, **detail}
-        for key in ("customer", "address"):
-            original = source_job.get(key)
-            if key not in detail or not isinstance(original, Mapping) or not original.get("id"):
-                continue
-            expanded = detail[key]
-            if not isinstance(expanded, Mapping) or expanded.get("id") != original["id"]:
-                raise HcpCustomerSourceHistoryError(f"conflicting_job_{key}_identity")
-        jobs_by_id[job_id] = merged_job
-        customer_id = (merged_job.get("customer") or {}).get("id")
+    for job in jobs_by_id.values():
+        customer_id = (job.get("customer") or {}).get("id")
         if isinstance(customer_id, str):
-            jobs_by_customer.setdefault(customer_id, []).append(merged_job)
-    for job_id, detail in details.items():
-        if job_id in jobs_by_id:
-            continue
-        customer_id = (detail.get("customer") or {}).get("id")
-        if isinstance(customer_id, str):
-            jobs_by_id[job_id] = detail
-            jobs_by_customer.setdefault(customer_id, []).append(detail)
+            jobs_by_customer.setdefault(customer_id, []).append(job)
     estimates_by_customer: dict[str, list[dict[str, Any]]] = {}
     estimate_rows = _unique_source_rows(_rows(root, "estimates"), "estimate")
     for estimate in estimate_rows:
@@ -2465,7 +2571,16 @@ def _source_indexes(
         if isinstance(customer_id, str):
             estimates_by_customer.setdefault(customer_id, []).append(estimate)
     appointments_by_customer: dict[str, list[dict[str, Any]]] = {}
-    appointment_rows, appointment_retrieval = _appointment_rows(root, jobs_by_id)
+    # Verify even held parents against the package, but never assign their visits.
+    appointment_rows, appointment_retrieval = _appointment_rows(
+        root, jobs_by_id.keys() | held_jobs.keys(), isolate=isolate_record_conflicts,
+    )
+    visit_conflicts = {}
+    disputed_visits: set[str] = set()
+    if isolate_record_conflicts:
+        appointment_rows, visit_conflicts, disputed_visits = _resolve_visits(
+            appointment_rows, jobs_by_id, appointment_retrieval,
+        )
     for appointment in appointment_rows:
         parent_job_id = appointment.get("_parent_job_id")
         parent_job = jobs_by_id.get(str(parent_job_id))
@@ -2486,6 +2601,7 @@ def _source_indexes(
         active_manifest_sha256=manifest_sha256,
         jobs_by_id=jobs_by_id,
         current_appointments=appointment_rows,
+        disputed_visits=disputed_visits,
     )
     earlier_jobs_by_customer, held_earlier_jobs_by_customer = _earlier_job_versions(
         root,
@@ -2525,7 +2641,9 @@ def _source_indexes(
     earlier_snapshots = _earlier_customer_snapshots(root, customers_by_id, conflicts)
     for key in set(earlier_snapshots).intersection(customers_by_id):
         customers_by_id[key] = {**customers_by_id[key], "_earlier_snapshot": earlier_snapshots.pop(key)}
-    if set(earlier_snapshots) - set(referenced_customer_domains):
+    # A withheld job cannot authorize a prior customer's profile. It can explain
+    # membership in the sealed snapshot index without making that profile visible.
+    if set(earlier_snapshots) - set(referenced_customer_domains) - set(affected):
         raise HcpCustomerSourceHistoryError(
             "earlier_customer_snapshot_membership_mismatch"
         )
@@ -2556,6 +2674,12 @@ def _source_indexes(
         "earlier_invoice_versions": _earlier_invoice_versions(root, active_manifest, jobs_by_id, invoice_rows),
         "held_appointment_attempts": held_attempts,
         "customers": {key: (value,) for key, value in customers_by_id.items() if key not in conflicts},
+        "visit_conflicts": visit_conflicts,
+        "job_conflicts": {
+            **invalid_jobs,
+            **{hashlib.sha256(key.encode()).hexdigest(): rows for key, rows in held_jobs.items()},
+        },
+        "held_job_counts": {key: ({"count": len(ids)},) for key, ids in affected.items()},
         "customer_conflicts": {
             hashlib.sha256(key.encode()).hexdigest(): tuple({"digest": pin} for pin in sorted(pins))
             for key, pins in conflicts.items()
@@ -2681,6 +2805,7 @@ def project_customer_source_history(
     attachment_root: Path | None = None,
     expected_company_id: str | None = None,
     allow_unavailable_media: bool = False,
+    isolate_record_conflicts: bool = False,
 ) -> dict[str, object]:
     """Project exact provider-linked history without creating Accounting truth."""
     manifest_bytes, manifest = read_history_manifest(root)
@@ -2701,6 +2826,7 @@ def project_customer_source_history(
         str(root.resolve()),
         manifest_sha256,
         expected_company_id is not None,
+        isolate_record_conflicts=isolate_record_conflicts,
     )
     customer_rows = indexes["customers"].get(source_customer_id, ())
     jobs = indexes["jobs"].get(source_customer_id, ())
@@ -2855,6 +2981,7 @@ def project_customer_source_history(
 
     return {
         "contract": CONTRACT,
+        **_held_job_notice(indexes, source_customer_id),
         **({"attachment_index_unavailable": True} if media_unavailable else {}),
         "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
         "accepted_as_acp_accounting": False,
@@ -2935,8 +3062,14 @@ def _directory_indexes(root: Path, expected_company_id: str | None) -> tuple[
         str(root.resolve()),
         hashlib.sha256(manifest_bytes).hexdigest(),
         expected_company_id is not None,
+        isolate_record_conflicts=True,
     )
     return hashlib.sha256(manifest_bytes).hexdigest(), indexes
+
+
+def _held_job_notice(indexes, customer_id: str) -> dict[str, int]:
+    rows = indexes["held_job_counts"].get(customer_id)
+    return {"held_job_count": rows[0]["count"]} if rows else {}
 
 
 def project_service_history(
@@ -3037,6 +3170,7 @@ def project_service_history(
     locations = customer.get("addresses")
     return {
         "contract": "hcp-service-history/v1", "mutation_authority": "none",
+        **_held_job_notice(indexes, source_customer_id),
         "branch_id": expected_branch_id, "source_customer_id": source_customer_id,
         "source_manifest_sha256": pin, "attachment_index_unavailable": unavailable,
         "locations": [address(item) for item in (locations if isinstance(locations, list) else [])
@@ -3098,17 +3232,26 @@ def search_historical_files(
     }
 
 
-def customer_conflict_evidence(root: Path, *, expected_company_id: str) -> tuple[
-    str, dict[str, tuple[dict[str, Any], ...]]
-]:
-    """Private offline reconciliation only. Never include row digests in search responses."""
+def directory_conflict_evidence(root: Path, *, expected_company_id: str):
+    """Private offline reconciliation only. Keep identifiers and payloads out of exports."""
     if not expected_company_id:
         raise HcpCustomerSourceHistoryError("source_package_company_mismatch")
     pin, indexes = _directory_indexes(root, expected_company_id)
-    return pin, {
-        identity: tuple(dict(row) for row in rows)
-        for identity, rows in indexes["customer_conflicts"].items()
-    }
+
+    def evidence(key: str):
+        return {
+            identity: tuple(dict(row) for row in rows)
+            for identity, rows in indexes[key].items()
+        }
+
+    return pin, evidence("customer_conflicts"), evidence("job_conflicts"), evidence("visit_conflicts")
+
+
+def customer_conflict_evidence(root: Path, *, expected_company_id: str) -> tuple[
+    str, dict[str, tuple[dict[str, Any], ...]]
+]:
+    pin, customers, _, _ = directory_conflict_evidence(root, expected_company_id=expected_company_id)
+    return pin, customers
 
 
 def attachment_conflict_evidence(

@@ -2701,3 +2701,148 @@ def test_service_projection_is_scoped_to_job_fields_and_optional_scheduling(tmp_
     assert "private" not in json.dumps(with_visits)
     with pytest.raises(HcpCustomerSourceHistoryError, match="scope_mismatch"):
         project(branch="other")
+
+
+@pytest.mark.parametrize("kind", ["customer", "address", "listing", "detail", "missing"])
+def test_job_conflict_isolated_from_other_reads_and_exported(
+    tmp_path: Path, monkeypatch, kind: str
+) -> None:
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+        search_historical_files,
+    )
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from hcp_crm_exceptions import directory_conflicts
+
+    root = _source(tmp_path / "source")
+    jobs = root / "raw/jobs/page-0001.json"
+    page = json.loads(jobs.read_bytes())
+    contested = {
+        "id": "contested", "description": "Private field work",
+        "customer": {"id": "customer-1"}, "address": {"id": "site", "street": "Private street"},
+    }
+    page["jobs"].append(contested if kind != "missing" else {**contested, "id": ""})
+    artifacts = []
+
+    def seal(name, value):
+        path = root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(value))
+        artifacts.append({"artifact": name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+
+    if kind == "listing":
+        page["jobs"].append({**contested, "customer": {"id": "other"}})
+    elif kind == "detail":
+        seal("raw/job-details/first.json", contested)
+        seal("raw/job-details/second.json", {**contested, "description": "Private alternative"})
+    elif kind != "missing":
+        seal("raw/job-details/detail.json", {**contested, kind: {"id": "other", "display_name": "Private"}})
+    if kind != "missing":
+        seal("raw/appointments/job-contested.json", {"appointments": [{"id": "Private visit"}]})
+    seal("raw/appointments/job-job-1.json", {"appointments": [{"id": "visit-good"}]})
+    jobs.write_text(json.dumps(page))
+    _seal_collection_pages(root)
+    package = root / "acquisition-package-manifest.json"
+    package.write_text(json.dumps({
+        **json.loads(package.read_bytes()), "artifacts": artifacts, "company_id": "company-1",
+        "branch_id": "branch",
+    }))
+    custody = tmp_path / "custody"
+    custody.mkdir()
+    body = b"permit"
+    (custody / "body.bin").write_bytes(body)
+    manifest = _sealed_custody_manifest([
+        {"source_id": name, "job_id": job, "customer_id": "customer-1", "status": "RECOVERED",
+         "size_bytes": len(body), "content_sha256": hashlib.sha256(body).hexdigest(),
+         "file_name": name + ".pdf", "artifact": "body.bin"}
+        for name, job in (("held", "contested"), ("good", "job-1"))
+    ], company_id="company-1")
+    manifest["branch_id"] = "branch"
+    del manifest["digest"]
+    manifest["digest"] = hashlib.sha256(
+        json.dumps(manifest, sort_keys=True, separators=(",", ":")).encode()
+    ).hexdigest()
+    (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
+    scope = {"expected_company_id": "company-1"}
+    owner = {"source_customer_id": "customer-1", "attachment_root": custody}
+    with pytest.raises(HcpCustomerSourceHistoryError, match="missing_job_identity|conflicting_job"):
+        project_customer_source_history(root, **owner, **scope)
+    result = project_customer_source_history(root, **owner, **scope, isolate_record_conflicts=True)
+    service = project_service_history(root, **owner, **scope, expected_branch_id="branch", scheduling=True)
+    for view in (result, service):
+        assert view["held_job_count"] == 1
+        assert [job["source_id"] for job in view["jobs"]] == ["job-1"]
+        assert "Private" not in json.dumps(view) and "contested" not in json.dumps(view)
+        assert "visit-good" in json.dumps(view)
+    assert search_customer_source_history(root, query="Richard", **scope)["match_count"] == 1
+    assert not search_customer_source_history(root, query="Private", include_job_addresses=True, **scope)["items"]
+    matches = search_historical_files(root, custody, filename=".pdf", expected_branch_id="branch", **scope)
+    assert [row["id"] for row in matches["items"]] == ["good"]
+    assert verified_source_attachment(root, custody, attachment_id="held", **scope) is None
+    assert verified_source_attachment(root, custody, attachment_id="good", **scope) is not None
+    packet = directory_conflicts(root, "company-1")
+    assert packet == directory_conflicts(root, "company-1")
+    (case,) = packet["cases"]
+    assert case["reason"] == {
+        "listing": "CONFLICTING_JOB_IDENTITY", "detail": "CONFLICTING_JOB_DETAIL_IDENTITY",
+        "customer": "CONFLICTING_JOB_CUSTOMER_IDENTITY", "address": "CONFLICTING_JOB_ADDRESS_IDENTITY",
+        "missing": "MISSING_JOB_IDENTITY",
+    }[kind]
+    assert not case["blocks_ordinary_crm"] and case["authority"] == "REVIEW_ONLY"
+    assert len(case["evidence"]) == (1 if kind == "missing" else 2)
+    assert not any(token in json.dumps(packet) for token in ("Private", "contested", "customer-1"))
+
+
+def test_conflicting_appointments_hold_only_uncertain_visits(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from hcp_crm_exceptions import directory_conflicts
+
+    root = _source(tmp_path)
+    _seal_collection_pages(root)
+    package = root / "acquisition-package-manifest.json"
+    folder = root / "raw/appointments"
+    folder.mkdir()
+    artifacts = []
+    for job, appointments in (
+        ("job-1", [
+            {"id": "private-shared", "start_time": "Private date"},
+            {"id": "wrong-parent", "job_id": "job-other"},
+            {"id": "wrong-customer", "customer_id": "private-owner"},
+            {"start_time": "Private date"},
+            {"id": "safe", "job_id": "job-1"},
+            {"id": "safe", "job_id": "job-1"},
+        ]),
+        ("job-other", [{"id": "private-shared", "start_time": "Private date"}]),
+    ):
+        path = folder / f"job-{job}.json"
+        path.write_text(json.dumps({"appointments": appointments}))
+        artifacts.append({"artifact": path.relative_to(root).as_posix(),
+                          "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
+    package.write_text(json.dumps({
+        **json.loads(package.read_bytes()), "company_id":"company", "artifacts":artifacts,
+    }))
+    with pytest.raises(HcpCustomerSourceHistoryError, match="missing_appointment_identity"):
+        project_customer_source_history(root, source_customer_id="customer-1", expected_company_id="company")
+    view = project_customer_source_history(
+        root, source_customer_id="customer-1", expected_company_id="company", isolate_record_conflicts=True,
+    )
+    assert [visit["source_id"] for visit in view["appointments"]] == ["safe"]
+    assert view["jobs"][0]["appointment_retrieval"]["disposition"] == "HELD_INVALID_EVIDENCE"
+    other = project_customer_source_history(
+        root, source_customer_id="customer-other", expected_company_id="company", isolate_record_conflicts=True,
+    )
+    assert other["appointments"] == []
+    packet = directory_conflicts(root, "company")
+    assert packet["counts"] == {
+        "CONFLICTING_APPOINTMENT_IDENTITY": 1, "CONFLICTING_APPOINTMENT_PARENT": 2,
+        "MISSING_APPOINTMENT_IDENTITY": 1,
+    }
+    assert all(not case["blocks_ordinary_crm"] for case in packet["cases"])
+    for value in (view, other, packet):
+        assert "private" not in json.dumps(value).lower()
+    # A damaged artifact is a custody failure, not a row-level discrepancy.
+    jobs = root / "raw/jobs/page-0001.json"
+    jobs.write_bytes(jobs.read_bytes() + b" ")
+    with pytest.raises(HcpCustomerSourceHistoryError, match="source_page_digest_mismatch"):
+        directory_conflicts(root, "company")

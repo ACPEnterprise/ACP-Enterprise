@@ -537,6 +537,14 @@ function CustomerJobFiles({ jobs, history, showJob }: {
   </section>;
 }
 
+export function HeldJobNotice({ count }: { count?: number }) {
+  if (!count || !Number.isSafeInteger(count) || count < 1) return null;
+  return <Alert variant="warning" title="Imported jobs need reconciliation">
+    {count === 1 ? "One job is" : `${count} jobs are`} withheld because the source records disagree or lack identifying information.
+    Related visits and files are withheld too. Counts below cover available records.
+  </Alert>;
+}
+
 export function ImportedJobFiles({ files, scope, jobLabel, terms }: {
   files: JobFile[];
   scope: string;
@@ -717,6 +725,7 @@ export function HcpHistoryDetails({
         <Badge variant="information">SOURCE BACKED</Badge>
       </div>
 
+      <HeldJobNotice count={history.held_job_count} />
       {hasFiles && <Button type="button" variant="outline" aria-expanded={browseFiles}
         onClick={() => setBrowseFiles(!browseFiles)}>
         {browseFiles ? "Show files with each job" : "Browse files across jobs"}
@@ -882,7 +891,7 @@ export function HcpHistoryDetails({
       {(history.held_earlier_appointment_versions ?? []).length > 0 && (
         <section aria-label="Held earlier appointment relationships" className="mt-5 rounded-lg border border-status-warning bg-surface p-3">
           <h5 className="font-medium">Held earlier appointment relationships</h5>
-          <p className="mt-1 text-sm text-content-muted">{history.held_earlier_appointment_versions!.length} earlier appointment version(s) have a changed Customer or Job parent. Schedule and unrelated current identities are withheld.</p>
+          <p className="mt-1 text-sm text-content-muted">{history.held_earlier_appointment_versions!.length} earlier appointment version(s) have a disputed identity or a changed Customer or Job parent. Schedule and unrelated current identities are withheld.</p>
           <ul className="mt-2 space-y-2 text-xs text-content-muted">{history.held_earlier_appointment_versions!.map((appointment) => <li className="break-all" key={`${appointment.source_id}-${appointment.source_response_sha256}`}><strong>{appointment.disposition}</strong> · Earlier source cutoff: {appointmentTimestamp(appointment.source_cutoff)} · Earlier source manifest: {appointment.source_manifest_sha256} · Original source manifest: {appointment.original_source_manifest_sha256} · Response: {appointment.source_response_sha256} · {appointment.authority}</li>)}</ul>
         </section>
       )}
@@ -1036,7 +1045,7 @@ export function HcpHistoryDetails({
             </article>
           );
         })}
-        {history.jobs.length === 0 && <p className="text-sm text-content-muted">No historical jobs are available in source evidence.</p>}
+        {history.jobs.length === 0 && !history.held_job_count && <p className="text-sm text-content-muted">No historical jobs are available in source evidence.</p>}
       </div>
     </section>
   );

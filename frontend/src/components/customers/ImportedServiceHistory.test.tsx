@@ -83,3 +83,11 @@ it("distinguishes a missing binding from a response for another customer", async
   expect(await screen.findByText(/No Housecall Pro history is linked/)).toBeVisible();
   expect(screen.queryByText("Visit 10")).toBeNull();
 });
+
+it("flags disputed jobs without claiming that the customer had no work", async () => {
+  get.mockResolvedValueOnce({ data: { ...response, held_job_count: 2, jobs: [] } });
+  render(<QueryClientProvider client={new QueryClient()}><ImportedServiceHistory sourceId="source" manifest={pin} /></QueryClientProvider>);
+  expect(await screen.findByText(/2 jobs are withheld/)).toBeVisible();
+  expect(screen.getByText("No verified jobs to display.")).toBeVisible();
+  expect(screen.queryByText("No jobs in this source record.")).toBeNull();
+});
