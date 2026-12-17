@@ -13,6 +13,7 @@ restarting Master's heavyweight runtime.
 |---|---|
 | Candidate worktree | `/private/tmp/intelligence-successor-yQNWzi` |
 | Branch | `work/intelligence-successor-laptop-master-20261217` |
+| Final successor branch tip | `b086c92f5c76213c938989e313cbfacdd8bed61b` (`Register access agreement models for Alembic`) |
 | Laptop Master base | `f373eac212e18b8dc09495a7b7068b02c9479a6e` |
 | Source implementation branch tip | `3f91695c0cfff2377921d14e8337d1acb9172fca` |
 | Checkpoint recovered | `8352db84997f6d0ed732e8b32c0e5402259bd411` |
@@ -22,7 +23,7 @@ restarting Master's heavyweight runtime.
 | Laptop Master consolidated published ref | `14f7171da8d77f36255c0019c89bc1c65a5da5c0` |
 | Protected customer-management ref | `48f3911f20f8945f0fc183844363999e6d6c9d00` |
 | Reviewer ref | `28a1abe7c5b715812d19d71538155fe6e7d237bf` |
-| Admission PR | `#578` draft — `https://github.com/ACPEnterprise/ACP-Enterprise/pull/578` |
+| Admission PR | `#578` ready for review — `https://github.com/ACPEnterprise/ACP-Enterprise/pull/578` |
 | Superseded oversized PR | `#577` closed; no merge |
 
 The working Master ref is three commits ahead of its published origin ref.
@@ -59,6 +60,9 @@ merge or deployment is authorized.
 - QBO Intelligence adapter regression: `48 passed, 7 skipped`, including
   digest-bound Beacon reuse, Luminary governed-exception output, and LIA
   permission-scoped evidence retrieval.
+- Final Alembic metadata correction: access-agreement models are registered in
+  the migration environment; the targeted QBO/Beacon/Luminary/LIA suite is
+  `14 passed` on the final successor tip.
 - Direct Beacon/Luminary/LIA sweep: `442 passed`; seven database-backed setup
   cases remain host-environment errors because Docker service `postgres` is not
   resolvable from the host shell.

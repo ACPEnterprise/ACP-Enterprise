@@ -7,8 +7,8 @@ Status: CONTINUED — INTELLIGENCE OPERATIONAL; QBO ACCOUNTING ADMISSION REMAINS
 - Source workspace: `/Users/michaelfouse/Development/ACP-Enterprise-QBO-Intelligence-Reconciliation-20261216`
 - Clean successor worktree: `/private/tmp/intelligence-successor-yQNWzi`
 - Branch: `work/intelligence-successor-laptop-master-20261217`
-- Current branch tip: verify locally and against origin with the restart
-  commands below.
+- Current branch tip: `b086c92f5c76213c938989e313cbfacdd8bed61b`, verified
+  locally and against origin.
 - Published branch: `origin/work/intelligence-successor-laptop-master-20261217`
 - Existing implementation worktree was clean before this handoff record.
 
