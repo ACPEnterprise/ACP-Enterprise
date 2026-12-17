@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import stat
@@ -35,45 +36,139 @@ def _input() -> dict[str, object]:
         "captured_at": "2026-12-16T15:00:00Z",
         "authenticated_session_receipt_digest": "e" * 64,
         "runtime_identity_digest": "f" * 64,
+        "collector_receipt_digest": "2" * 64,
     }
-    controls = [
-        {
+    report_receipts = []
+    controls = []
+    for identity in REQUIRED_CONTROL_IDS:
+        source_bytes = f"authoritative-source:{identity}:100.00".encode()
+        source_manifest = {
+            "company_id": scope["company_id"],
+            "branch_id": scope["branch_id"],
             "control_id": identity,
             "authoritative_source_total": "100.00",
+            "source_bytes_sha256": hashlib.sha256(source_bytes).hexdigest(),
+        }
+        report_manifest = {
+            "company_id": scope["company_id"],
+            "branch_id": scope["branch_id"],
+            "control_id": identity,
             "native_total": "100.00",
-            "variance": "0.00",
             "unexplained_variance": "0.00",
             "quality_state": "COMPLETE_RECONCILED",
-            "report_checksum": hashlib.sha256(f"report:{identity}".encode()).hexdigest(),
-            "source_evidence_digest": hashlib.sha256(
-                f"source:{identity}".encode()
-            ).hexdigest(),
             "cutoff": scope["accounting_date_cutoff"],
             "currency": scope["currency"],
-            "branch_id": scope["branch_id"],
         }
-        for identity in REQUIRED_CONTROL_IDS
-    ]
+        report = _seal_receipt(
+            "twelvehats.native-report-readback.v1",
+            "PINNED_AUTHENTICATED",
+            {
+                "control_id": identity,
+                "collector_receipt_digest": authentication["collector_receipt_digest"],
+                "report_manifest": report_manifest,
+                "report_checksum": canonical_digest(report_manifest),
+                "source_manifest": source_manifest,
+                "source_evidence_digest": canonical_digest(source_manifest),
+                "source_bytes_b64": base64.b64encode(source_bytes).decode(),
+            },
+        )
+        report_receipts.append(report)
+        controls.append(
+            {
+                "control_id": identity,
+                "report_receipt_digest": report["receipt_digest"],
+            }
+        )
     families = [
         {
             "family_id": identity,
             "source_count": 2,
-            "admitted_count": 1,
-            "held_count": 1,
-            "explained_hold_count": 1,
+            "native_applied_count": 1,
+            "verified_existing_bound_count": 1,
+            "approved_non_admissible_count": 0,
+            "held_count": 0,
+            "explained_hold_count": 0,
             "approved_exception_count": 0,
             "unexplained_hold_count": 0,
-            "disposition_digest": hashlib.sha256(
-                f"family:{identity}".encode()
-            ).hexdigest(),
+            "record_dispositions": [
+                {
+                    "record_key": f"{identity}:1",
+                    "disposition": "NATIVE_APPLIED",
+                    "evidence_receipt_digest": hashlib.sha256(
+                        f"family:{identity}:1".encode()
+                    ).hexdigest(),
+                },
+                {
+                    "record_key": f"{identity}:2",
+                    "disposition": "VERIFIED_EXISTING_BOUND",
+                    "evidence_receipt_digest": hashlib.sha256(
+                        f"family:{identity}:2".encode()
+                    ).hexdigest(),
+                },
+            ],
         }
         for identity in REQUIRED_FAMILY_IDS
     ]
+    for family in families:
+        family["disposition_digest"] = canonical_digest(
+            sorted(family["record_dispositions"], key=lambda row: row["record_key"])
+        )
+    family_digests = {
+        str(row["family_id"]): str(row["disposition_digest"]) for row in families
+    }
+    receipt_scope = {
+        "company_id": scope["company_id"],
+        "branch_id": scope["branch_id"],
+        "package_receipt_sha256": scope["package_receipt_sha256"],
+        "admission_run_id": scope["admission_run_id"],
+        "population_authority_digest": scope["population_authority_digest"],
+    }
+    admission = _seal_receipt(
+        "twelvehats.qbo-admission-completion.v1", "COMPLETED", receipt_scope
+    )
+    scope["admission_completion_receipt_digest"] = admission["receipt_digest"]
+    readiness = _seal_receipt(
+        "twelvehats.qbo-family-readiness.v1",
+        "COMPLETE",
+        receipt_scope
+        | {
+            "admission_completion_receipt_digest": admission["receipt_digest"],
+            "family_disposition_digests": family_digests,
+        },
+    )
+    plan = _seal_receipt(
+        "twelvehats.qbo-native-application-plan.v1",
+        "REVIEWED",
+        receipt_scope
+        | {
+            "family_readiness_receipt_digest": readiness["receipt_digest"],
+            "family_disposition_digests": family_digests,
+        },
+    )
+    execution = _seal_receipt(
+        "twelvehats.qbo-native-application-execution.v1",
+        "COMPLETED",
+        receipt_scope
+        | {
+            "native_application_plan_receipt_digest": plan["receipt_digest"],
+            "family_disposition_digests": family_digests,
+        },
+    )
+    authority_receipts = {
+        "admission_completion": admission,
+        "family_readiness": readiness,
+        "native_application_plan": plan,
+        "native_application_execution": execution,
+    }
     subject = {
         "contract": "twelvehats.qbo-native-migration-verification-input.v1",
         "state": "AUTHENTICATED_NATIVE_READBACK",
         "scope": scope,
         "authentication": authentication,
+        "authority_receipts": authority_receipts,
+        "report_receipts": sorted(
+            report_receipts, key=lambda item: item["subject"]["control_id"]
+        ),
         "required_families": sorted(REQUIRED_FAMILY_IDS),
         "controls": sorted(controls, key=lambda item: item["control_id"]),
         "family_dispositions": sorted(families, key=lambda item: item["family_id"]),
@@ -98,6 +193,20 @@ def _input() -> dict[str, object]:
     }
 
 
+def _seal_receipt(
+    contract: str, state: str, subject: dict[str, object]
+) -> dict[str, object]:
+    subject_digest = canonical_digest(subject)
+    receipt = {
+        "contract": contract,
+        "state": state,
+        "subject": subject,
+        "subject_digest": subject_digest,
+    }
+    receipt["receipt_digest"] = canonical_digest(receipt)
+    return receipt
+
+
 def test_verifies_only_complete_exact_zero_variance_evidence() -> None:
     result = build_native_migration_verification(_input())
 
@@ -111,13 +220,9 @@ def test_verifies_only_complete_exact_zero_variance_evidence() -> None:
 
 def test_nonzero_or_unexplained_control_never_verifies() -> None:
     value = _input()
-    controls = value["controls"]
-    assert isinstance(controls, list)
-    control = controls[0]
-    assert isinstance(control, dict)
-    control["native_total"] = "101.00"
-    control["variance"] = "1.00"
-    control["unexplained_variance"] = "1.00"
+    report = value["report_receipts"][0]
+    report["subject"]["report_manifest"]["native_total"] = "101.00"
+    report["subject"]["report_manifest"]["unexplained_variance"] = "1.00"
     _reseal(value)
 
     result = build_native_migration_verification(value)
@@ -136,6 +241,9 @@ def test_missing_family_and_unexplained_hold_never_verify() -> None:
     assert isinstance(family, dict)
     family["explained_hold_count"] = 0
     family["unexplained_hold_count"] = 1
+    family["verified_existing_bound_count"] = 0
+    family["held_count"] = 1
+    family["record_dispositions"][1]["disposition"] = "HELD"
     _reseal(value)
 
     result = build_native_migration_verification(value)
@@ -180,16 +288,63 @@ def test_reviewer_must_be_independent_and_attest_exact_subject() -> None:
 
 def test_decimal_numbers_must_not_arrive_as_binary_floats() -> None:
     value = _input()
-    controls = value["controls"]
-    assert isinstance(controls, list)
-    control = controls[0]
-    assert isinstance(control, dict)
-    control["native_total"] = 100.0
+    report = value["report_receipts"][0]
+    report["subject"]["report_manifest"]["native_total"] = 100.0
+    _reseal(value)
     with pytest.raises(NativeMigrationVerificationError, match="native_total_invalid"):
         build_native_migration_verification(value)
 
 
 def _reseal(value: dict[str, object]) -> None:
+    reports = value["report_receipts"]
+    assert isinstance(reports, list)
+    for report in reports:
+        subject = report["subject"]
+        manifest = subject["report_manifest"]
+        source_manifest = subject["source_manifest"]
+        subject["report_checksum"] = canonical_digest(manifest)
+        subject["source_evidence_digest"] = canonical_digest(source_manifest)
+        _reseal_receipt(report)
+    controls = value["controls"]
+    assert isinstance(controls, list)
+    reports_by_id = {report["subject"]["control_id"]: report for report in reports}
+    for control in controls:
+        control["report_receipt_digest"] = reports_by_id[control["control_id"]][
+            "receipt_digest"
+        ]
+    families = value["family_dispositions"]
+    assert isinstance(families, list)
+    for family in families:
+        records = sorted(
+            family["record_dispositions"], key=lambda row: row["record_key"]
+        )
+        family["disposition_digest"] = canonical_digest(records)
+    family_digests = {row["family_id"]: row["disposition_digest"] for row in families}
+    scope = value["scope"]
+    authorities = value["authority_receipts"]
+    admission = authorities["admission_completion"]
+    _reseal_receipt(admission)
+    scope["admission_completion_receipt_digest"] = admission["receipt_digest"]
+    readiness = authorities["family_readiness"]
+    readiness["subject"]["admission_completion_receipt_digest"] = admission[
+        "receipt_digest"
+    ]
+    readiness["subject"]["family_disposition_digests"] = family_digests
+    _reseal_receipt(readiness)
+    plan = authorities["native_application_plan"]
+    plan["subject"]["family_readiness_receipt_digest"] = readiness["receipt_digest"]
+    plan["subject"]["family_disposition_digests"] = family_digests
+    _reseal_receipt(plan)
+    execution = authorities["native_application_execution"]
+    execution["subject"]["native_application_plan_receipt_digest"] = plan[
+        "receipt_digest"
+    ]
+    execution["subject"]["family_disposition_digests"] = family_digests
+    _reseal_receipt(execution)
+    _reseal_top(value)
+
+
+def _reseal_top(value: dict[str, object]) -> None:
     subject = {
         key: value[key]
         for key in (
@@ -197,13 +352,16 @@ def _reseal(value: dict[str, object]) -> None:
             "state",
             "scope",
             "authentication",
+            "authority_receipts",
+            "report_receipts",
             "required_families",
             "controls",
             "family_dispositions",
         )
     }
     subject["controls"] = sorted(
-        subject["controls"], key=lambda item: item["control_id"]  # type: ignore[index]
+        subject["controls"],
+        key=lambda item: item["control_id"],  # type: ignore[index]
     )
     subject["family_dispositions"] = sorted(
         subject["family_dispositions"],  # type: ignore[arg-type]
@@ -226,6 +384,18 @@ def _reseal(value: dict[str, object]) -> None:
     }
     review["reviewer_attestation_digest"] = canonical_digest(
         review_without_attestation | {"subject_digest": digest}
+    )
+
+
+def _reseal_receipt(receipt: dict[str, object]) -> None:
+    receipt["subject_digest"] = canonical_digest(receipt["subject"])
+    receipt["receipt_digest"] = canonical_digest(
+        {
+            "contract": receipt["contract"],
+            "state": receipt["state"],
+            "subject": receipt["subject"],
+            "subject_digest": receipt["subject_digest"],
+        }
     )
 
 
@@ -262,7 +432,6 @@ def test_secure_cli_writes_owner_only_idempotent_receipt(tmp_path: Path) -> None
     ("section", "field", "replacement", "issue"),
     [
         ("controls", "quality_state", "UNKNOWN", "report_not_complete_reconciled"),
-        ("controls", "branch_id", "other", "branch_mismatch"),
         ("controls", "currency", "GBP", "currency_mismatch"),
         ("controls", "cutoff", "2026-11-18", "cutoff_mismatch"),
         ("controls", None, None, "required_control_missing"),
@@ -298,7 +467,11 @@ def test_incomplete_proof_cannot_claim_zero(
 ) -> None:
     value = _input()
     target = value[section]
-    if field is None:
+    if section == "controls" and field is not None:
+        report = value["report_receipts"][0]
+        row = report["subject"]["report_manifest"]
+        row[field] = replacement
+    elif field is None:
         assert isinstance(target, list)
         target.pop()
     else:
@@ -363,6 +536,131 @@ def test_empty_population_cannot_prove_a_migration() -> None:
     assert "source_population_empty" in receipt["issues"]
     assert receipt["disposition_complete"] is False
     assert receipt["zero_unexplained_variance"] is False
+
+
+def test_all_held_population_can_never_verify_migration() -> None:
+    value = _input()
+    families = value["family_dispositions"]
+    assert isinstance(families, list)
+    for family in families:
+        family["native_applied_count"] = 0
+        family["verified_existing_bound_count"] = 0
+        family["held_count"] = family["source_count"]
+        family["explained_hold_count"] = family["source_count"]
+        for record in family["record_dispositions"]:
+            record["disposition"] = "HELD"
+    _reseal(value)
+
+    receipt = build_native_migration_verification(value)
+
+    assert receipt["state"] == "REVIEW_REQUIRED"
+    assert any("native_application_incomplete" in issue for issue in receipt["issues"])
+    assert receipt["zero_unexplained_variance"] is False
+
+
+def test_arbitrary_report_checksum_is_rejected_even_when_receipt_is_resealed() -> None:
+    value = _input()
+    report = value["report_receipts"][0]
+    report["subject"]["report_checksum"] = "9" * 64
+    _reseal_receipt(report)
+    value["controls"][0]["report_receipt_digest"] = report["receipt_digest"]
+    _reseal_top(value)
+
+    with pytest.raises(
+        NativeMigrationVerificationError, match="report_manifest_checksum_mismatch"
+    ):
+        build_native_migration_verification(value)
+
+
+def test_changed_source_bytes_are_rejected_against_pinned_manifest() -> None:
+    value = _input()
+    report = value["report_receipts"][0]
+    report["subject"]["source_bytes_b64"] = base64.b64encode(b"changed").decode()
+    _reseal_receipt(report)
+    value["controls"][0]["report_receipt_digest"] = report["receipt_digest"]
+    _reseal_top(value)
+
+    with pytest.raises(
+        NativeMigrationVerificationError, match="source_bytes_digest_mismatch"
+    ):
+        build_native_migration_verification(value)
+
+
+def test_missing_native_application_execution_receipt_is_rejected() -> None:
+    value = _input()
+    del value["authority_receipts"]["native_application_execution"]
+    _reseal_top(value)
+
+    with pytest.raises(
+        NativeMigrationVerificationError,
+        match="native_application_execution_receipt_invalid",
+    ):
+        build_native_migration_verification(value)
+
+
+def test_cross_family_count_drift_never_verifies() -> None:
+    value = _input()
+    family = value["family_dispositions"][0]
+    family["native_applied_count"] = 2
+    family["verified_existing_bound_count"] = 0
+    _reseal(value)
+
+    receipt = build_native_migration_verification(value)
+
+    assert receipt["state"] == "REVIEW_REQUIRED"
+    assert any("native_applied_count_mismatch" in issue for issue in receipt["issues"])
+
+
+def test_non_admissible_records_require_exact_approved_policy() -> None:
+    value = _input()
+    family = value["family_dispositions"][0]
+    family["verified_existing_bound_count"] = 0
+    family["approved_non_admissible_count"] = 1
+    family["record_dispositions"][1]["disposition"] = "APPROVED_NON_ADMISSIBLE"
+    _reseal(value)
+
+    with pytest.raises(
+        NativeMigrationVerificationError, match="non_admissible_policy_receipt_invalid"
+    ):
+        build_native_migration_verification(value)
+
+
+def test_explicit_non_admissible_family_requires_and_accepts_exact_policy() -> None:
+    value = _input()
+    family = value["family_dispositions"][0]
+    family["native_applied_count"] = 0
+    family["verified_existing_bound_count"] = 0
+    family["approved_non_admissible_count"] = 2
+    for record in family["record_dispositions"]:
+        record["disposition"] = "APPROVED_NON_ADMISSIBLE"
+    family["non_admissible_policy"] = _seal_receipt(
+        "twelvehats.qbo-non-admissible-policy.v1",
+        "APPROVED",
+        {
+            "family_id": family["family_id"],
+            "approved_record_keys": sorted(
+                record["record_key"] for record in family["record_dispositions"]
+            ),
+            "reason_code": "SOURCE_FAMILY_HAS_NO_NATIVE_ACCOUNTING_EFFECT",
+        },
+    )
+    _reseal(value)
+
+    receipt = build_native_migration_verification(value)
+
+    assert receipt["state"] == "NATIVE_MIGRATION_VERIFIED"
+
+
+def test_report_scope_drift_is_rejected_before_verification() -> None:
+    value = _input()
+    report = value["report_receipts"][0]
+    report["subject"]["report_manifest"]["branch_id"] = "other"
+    _reseal(value)
+
+    with pytest.raises(
+        NativeMigrationVerificationError, match="report_branch_id_mismatch"
+    ):
+        build_native_migration_verification(value)
 
 
 def test_required_families_cover_supported_evidence() -> None:
