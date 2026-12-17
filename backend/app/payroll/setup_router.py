@@ -439,7 +439,7 @@ async def employee_readiness(
         )
     except (PayrollAuthorityError, PayrollConflictError) as error:
         raise HTTPException(
-            409, "Payroll readiness evidence is unavailable."
+            409, f"Payroll readiness evidence is unavailable: {error}"
         ) from error
     time_snapshot = await session.scalar(
         select(PayrollTimeInputRecord)
