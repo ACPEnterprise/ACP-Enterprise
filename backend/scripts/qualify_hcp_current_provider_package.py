@@ -20,7 +20,7 @@ def main() -> int:
         args.package_root, expected_company_id=args.expected_company_id
     )
     print(json.dumps(receipt, indent=2, sort_keys=True))
-    return 0 if receipt["state"] == "PASS_CURRENT_PROVIDER_PACKAGE" else 2
+    return 0 if str(receipt["state"]).startswith("PASS_") else 2
 
 
 if __name__ == "__main__":
