@@ -91,6 +91,29 @@ Exact runtime dependency:
 4. Run the authenticated accountant workflow; the repository-pinned
    backend/frontend qualification is complete locally.
 
+## Protected runtime state observed on 2026-12-16
+
+The preserved All County preview backend/frontend are healthy on their existing
+ports. Its deployed QBO source-evidence endpoint is read-only and exposes the
+sealed `qbo-production-20261119T235000Z` archive, custody manifest
+`f6640c0d531eaa8a822e82f697b3aaead65c8ae7b52a3c527e9616642c4d4f4a`, and
+snapshot digest
+`dc682d25fa20327ee0c7663835a99f61feefdc93e1161466a5f0528c37d998ed`.
+The deployed image does not yet include the successor cross-source route or
+mount the HCP source packet. The route implementation therefore requires the
+explicit `HCP_SOURCE4_PROVIDER_COMPANY_ID` binding before it can run; the HCP
+provider namespace and ACP Company UUID are different identities. A local
+read-only proof against both preserved evidence lanes returned
+`PASS_WITH_DISCLOSED_EXCEPTIONS`, four named exceptions, and zero external
+mutations. This is implementation proof, not protected-runtime acceptance.
+
+The deterministic post-change checks passed: focused reconciliation/router
+tests `6 passed`, core/platform/configuration checks `38 passed`, Ruff, compose
+interpolation, and `git diff --check`. The broader host-only migration sweep
+was not a valid full-suite run because 21 database-backed tests and one setup
+test require the Docker service hostname `postgres`, which is unavailable from
+the host shell; no runtime was started or changed to mask that dependency.
+
 ## Background ownership and shutdown
 
 This session owns no active qualification executor, Docker project, container,

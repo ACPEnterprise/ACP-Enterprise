@@ -71,19 +71,32 @@ async def test_financial_reconciliation_returns_read_only_cross_source_receipt(
         "/protected/qbo",
     )
     monkeypatch.setattr(
-        product_router,
-        "build_reconciliation",
-        lambda **_: {
+        product_router.settings,
+        "hcp_source4_provider_company_id",
+        UUID("f8b460b4-e08c-4437-abc0-f8fd17ad8966"),
+    )
+    monkeypatch.setattr(
+        product_router.settings,
+        "qbo_production_acp_company_id",
+        UUID("3ddf07ce-0f44-4b67-a40f-fb0ec41bb7cd"),
+    )
+
+    def fake_build_reconciliation(**kwargs: object) -> dict[str, object]:
+        assert kwargs["expected_company_id"] == "f8b460b4-e08c-4437-abc0-f8fd17ad8966"
+        return {
             "contract": "all-county-hcp-qbo-financial-reconciliation/v1",
             "state": "PASS_WITH_DISCLOSED_EXCEPTIONS",
             "external_mutations": 0,
             "mutation_authority": "none",
-        },
+        }
+
+    monkeypatch.setattr(
+        product_router,
+        "build_reconciliation",
+        fake_build_reconciliation,
     )
     context = SimpleNamespace(
-        company=SimpleNamespace(
-            id=UUID("f8b460b4-e08c-4437-abc0-f8fd17ad8966")
-        )
+        company=SimpleNamespace(id=UUID("3ddf07ce-0f44-4b67-a40f-fb0ec41bb7cd"))
     )
 
     response = await product_router.hcp_qbo_financial_reconciliation(context)  # type: ignore[arg-type]
@@ -93,3 +106,40 @@ async def test_financial_reconciliation_returns_read_only_cross_source_receipt(
     assert response.headers["cache-control"] == "private, no-store"
     assert payload["state"] == "PASS_WITH_DISCLOSED_EXCEPTIONS"
     assert payload["external_mutations"] == 0
+
+
+@pytest.mark.asyncio
+async def test_financial_reconciliation_requires_explicit_provider_identity_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        product_router.settings,
+        "hcp_source4_evidence_root",
+        "/protected/hcp",
+    )
+    monkeypatch.setattr(
+        product_router.settings,
+        "qbo_manual_archive_root",
+        "/protected/qbo",
+    )
+    monkeypatch.setattr(
+        product_router.settings, "hcp_source4_provider_company_id", None
+    )
+    build_called = False
+
+    def fail_if_called(**_: object) -> dict[str, object]:
+        nonlocal build_called
+        build_called = True
+        return {}
+
+    monkeypatch.setattr(product_router, "build_reconciliation", fail_if_called)
+    context = SimpleNamespace(
+        company=SimpleNamespace(
+            id=UUID("3ddf07ce-0f44-4b67-a40f-fb0ec41bb7cd")
+        )
+    )
+
+    response = await product_router.hcp_qbo_financial_reconciliation(context)  # type: ignore[arg-type]
+
+    assert response.status_code == 404
+    assert not build_called

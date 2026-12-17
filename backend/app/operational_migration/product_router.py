@@ -101,7 +101,15 @@ async def hcp_qbo_financial_reconciliation(
     context: ReconciliationRead,
 ) -> JSONResponse:
     """Read the exact HCP/QBO exception seam without admitting Accounting facts."""
-    if not settings.hcp_source4_evidence_root or not settings.qbo_manual_archive_root:
+    if (
+        not settings.hcp_source4_evidence_root
+        or not settings.qbo_manual_archive_root
+        or settings.hcp_source4_provider_company_id is None
+        or (
+            settings.qbo_production_acp_company_id is not None
+            and settings.qbo_production_acp_company_id != context.company.id
+        )
+    ):
         return _history_unavailable()
     try:
         result = build_reconciliation(
@@ -109,7 +117,7 @@ async def hcp_qbo_financial_reconciliation(
             qbo_register_path=(
                 Path(settings.qbo_manual_archive_root) / "reconciliation-register.json"
             ),
-            expected_company_id=str(context.company.id),
+            expected_company_id=str(settings.hcp_source4_provider_company_id),
         )
     except (OSError, TypeError, ValueError, json.JSONDecodeError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
