@@ -206,48 +206,20 @@ async def test_period_reopen_approval_requires_finance_approval_permission() -> 
 
 
 @pytest.mark.asyncio
-async def test_period_close_replaces_browser_assertions_with_server_readiness(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import app.accounting.router as accounting_router
-
-    period_id = uuid4()
-    company_id = uuid4()
-    period = SimpleNamespace(id=period_id)
-    readiness = SimpleNamespace(evidence_digest="b" * 64, overall_readiness="READY")
-    result = SimpleNamespace(
-        id=period_id,
-        company_id=company_id,
-        name="May 2026",
-        start_date=date(2026, 5, 1),
-        end_date=date(2026, 5, 31),
-        status="closed",
-        version=3,
-    )
-    close = AsyncMock(return_value=result)
-    monkeypatch.setattr(
-        accounting_router, "_read_period", AsyncMock(return_value=period)
-    )
-    monkeypatch.setattr(
-        accounting_router.accounting_close_control_service,
-        "readiness",
-        AsyncMock(return_value=readiness),
-    )
-    monkeypatch.setattr(accounting_router.accounting_service, "close_period", close)
-    context = SimpleNamespace(
-        company=SimpleNamespace(id=company_id),
-        has_permission=lambda _permission: True,
-    )
+async def test_browser_assertions_cannot_replace_missing_readiness_digest() -> None:
     request = PeriodTransitionRequest(
         expected_version=2,
         reason="Accountant approved",
-        readiness_digest="b" * 64,
         evidence_digest="a" * 64,
-        controls_reconciled=False,
+        controls_reconciled=True,
     )
-
-    await close_period(period_id, request, context, SimpleNamespace())
-
-    sent = close.await_args.kwargs["data"]
-    assert sent.controls_reconciled is True
-    assert sent.evidence_digest == "b" * 64
+    with pytest.raises(HTTPException) as error:
+        await close_period(
+            uuid4(),
+            request,
+            PermissionContext(
+                AccountingPermission.PERIOD_MANAGE, AccountingPermission.FINANCE_APPROVE
+            ),  # type: ignore[arg-type]
+            object(),  # type: ignore[arg-type]
+        )
+    assert error.value.status_code == 409

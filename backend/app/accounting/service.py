@@ -902,10 +902,10 @@ class AccountingService:
         period_id: UUID,
         data: PeriodTransitionRequest,
     ) -> AccountingPeriod:
-        if not data.controls_reconciled or data.evidence_digest is None:
-            raise AccountingValidation(
-                "Control-account reconciliation evidence is required"
-            )
+        from app.accounting.close_controls import accounting_close_control_service
+
+        if data.readiness_digest is None:
+            raise AccountingConflict("Current canonical period-close readiness is required")
         async with session.begin():
             period = await self._locked_period(
                 session, context.company.id, period_id, data.expected_version
@@ -928,8 +928,20 @@ class AccountingService:
                 raise AccountingConflict(
                     "Close requester and Finance approver must be distinct"
                 )
+            # Read the same locked period that will be closed. Browser-supplied
+            # reconciliation assertions cannot replace canonical evidence.
+            readiness = await accounting_close_control_service.readiness(
+                session, context=context, period=period
+            )
+            if (
+                readiness.overall_readiness != "READY"
+                or readiness.evidence_digest != data.readiness_digest
+            ):
+                raise AccountingConflict(
+                    "Current canonical period-close readiness is required"
+                )
             request.approved_by_user_id = context.user.id
-            request.evidence_digest = data.evidence_digest
+            request.evidence_digest = readiness.evidence_digest
             debits, credits = await self.repository.trial_balance(
                 session, context.company.id, through=period.end_date
             )

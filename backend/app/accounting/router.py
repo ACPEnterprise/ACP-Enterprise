@@ -784,30 +784,10 @@ async def close_period(
                 "Period close requires period management and Finance approval."
             )
         )
-    period = await _read_period(session, context, period_id)
-    readiness = await accounting_close_control_service.readiness(
-        session, context=context, period=period
-    )
-    if (
-        data.readiness_digest is None
-        or data.readiness_digest != readiness.evidence_digest
-        or readiness.overall_readiness != "READY"
-    ):
-        raise translate(
-            AccountingConflict("Current canonical period-close readiness is required")
-        )
     try:
         return PeriodResponse.model_validate(
             await accounting_service.close_period(
-                session,
-                context=context,
-                period_id=period_id,
-                data=data.model_copy(
-                    update={
-                        "controls_reconciled": True,
-                        "evidence_digest": readiness.evidence_digest,
-                    }
-                ),
+                session, context=context, period_id=period_id, data=data
             )
         )
     except (AccountingNotFound, AccountingConflict, AccountingValidation) as error:

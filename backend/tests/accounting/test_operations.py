@@ -1,6 +1,7 @@
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -339,6 +340,7 @@ async def test_operation_replay_scope_and_validation_fail_closed(
 @pytest.mark.asyncio
 async def test_database_backed_first_native_close_and_later_correction_pass(
     accounting_fixture,
+    monkeypatch,
 ) -> None:
     factory, company, branch, contexts, period, accounts = accounting_fixture
     operations = AccountingOperationService()
@@ -471,6 +473,16 @@ async def test_database_backed_first_native_close_and_later_correction_pass(
                 reason="Native acceptance reconciliation complete",
             ),
         )
+
+    async def synthetic_readiness(session, *, context, period):
+        assert session.in_transaction()
+        assert period.status == "closing"
+        return SimpleNamespace(overall_readiness="READY", evidence_digest="8" * 64)
+
+    monkeypatch.setattr(
+        "app.accounting.close_controls.accounting_close_control_service.readiness",
+        synthetic_readiness,
+    )
     async with factory() as session:
         closed = await ledger.close_period(
             session,
@@ -479,8 +491,7 @@ async def test_database_backed_first_native_close_and_later_correction_pass(
             data=PeriodTransitionRequest(
                 expected_version=closing.version,
                 reason="Independent Finance close acceptance",
-                controls_reconciled=True,
-                evidence_digest="8" * 64,
+                readiness_digest="8" * 64,
             ),
         )
     assert closed.status == "closed"
@@ -553,3 +564,70 @@ async def test_database_backed_first_native_close_and_later_correction_pass(
     assert current.total_debits == current.total_credits == Decimal("75.2500")
     assert updated.total_assets == Decimal("376.2500")
     assert updated.total_assets == updated.liabilities_equity_and_current_earnings
+
+
+@pytest.mark.asyncio
+async def test_period_close_replaces_browser_assertions_with_server_readiness(
+    monkeypatch: pytest.MonkeyPatch,
+    accounting_fixture,
+) -> None:
+    from app.accounting.models import AccountingPeriod, PeriodTransition
+    from app.accounting.router import close_period
+    from app.accounting.service import accounting_service
+    from fastapi import HTTPException
+
+    factory, _, _, contexts, period, _ = accounting_fixture
+    async with factory() as session:
+        closing = await accounting_service.begin_close(
+            session,
+            context=contexts[0],
+            period_id=period.id,
+            data=PeriodTransitionRequest(
+                expected_version=period.version, reason="Close fixture"
+            ),
+        )
+    context = contexts[1]
+    context.has_permission = lambda _permission: True
+    request = PeriodTransitionRequest(
+        expected_version=closing.version,
+        reason="Accountant approved",
+        readiness_digest="b" * 64,
+        evidence_digest="a" * 64,
+        controls_reconciled=True,
+    )
+    readiness = AsyncMock()
+    monkeypatch.setattr(
+        "app.accounting.close_controls.accounting_close_control_service.readiness",
+        readiness,
+    )
+    for state, digest in (("BLOCKED", "b" * 64), ("READY", "c" * 64)):
+        readiness.return_value = SimpleNamespace(
+            overall_readiness=state, evidence_digest=digest
+        )
+        async with factory() as session:
+            with pytest.raises(HTTPException) as error:
+                await close_period(period.id, request, context, session)
+            assert error.value.status_code == 409
+            assert (await session.get(AccountingPeriod, period.id)).status == "closing"
+
+    readiness.return_value = SimpleNamespace(
+        overall_readiness="READY", evidence_digest="b" * 64
+    )
+    async with factory() as session:
+        result = await close_period(
+            period.id,
+            request.model_copy(update={"controls_reconciled": False}),
+            context,
+            session,
+        )
+        assert result.status == "closed"
+        assert not session.in_transaction()
+    async with factory() as session:
+        transition = await session.scalar(
+            select(PeriodTransition).where(
+                PeriodTransition.period_id == period.id,
+                PeriodTransition.to_status == "closing",
+            )
+        )
+        assert transition.evidence_digest == "b" * 64
+        assert transition.approved_by_user_id == context.user.id
