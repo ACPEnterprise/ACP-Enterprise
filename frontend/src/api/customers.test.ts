@@ -140,6 +140,34 @@ describe("customer response normalization", () => {
     );
   });
 
+  it("isolates foreign contact evidence while keeping unrelated customer results visible", async () => {
+    const row = { ...customerResponse, company_id: "ours" };
+    vi.spyOn(apiClient, "get").mockResolvedValue({ data: {
+      items: [row, { ...row, id: "second", primary_phone: null, preferred_contact: {
+        customer_id: "foreign", mobile_phone: "private", email: "private",
+      } }, null, { ...row, id: "other", company_id: "foreign" },
+      { ...row, id: "archived", archived_at: "2026-01-01" }, { ...row, id: "dup" }, { ...row, id: "dup" }],
+      page: 2, page_size: 20, total_count: 58, total_pages: 3,
+    } } as never);
+    const result = await searchCustomers({ page: 2, page_size: 20 }, "ours");
+    expect(result.items.map(item => item.id)).toEqual(["customer-1", "second"]);
+    expect(result.items[1]).toMatchObject({ preferred_contact_withheld: true, primary_phone: "", email: null });
+    expect(JSON.stringify(result)).not.toContain("private");
+    expect(result).toMatchObject({ withheld: 5, page: 2, total_count: 58, total_pages: 3 });
+  });
+
+  it("preserves exact archived match evidence and excludes current records from archived searches", async () => {
+    const archived = { ...customerResponse, id: "prior", archived_at: "2026-01-01",
+      matching_locations: [{ id: "site", customer_id: "prior", active: false, address_line_1: "12 Oak" }],
+      matching_contacts: [{ id: "contact", customer_id: "prior", first_name: "Jess" }] };
+    vi.spyOn(apiClient, "get").mockResolvedValue({ data: { items: [customerResponse, archived] } } as never);
+    const result = await searchCustomers({ record_state: "archived", page: 1, page_size: 20 });
+    expect(result.withheld).toBe(1);
+    expect(result.items).toHaveLength(1);
+    expect(result.items[0].matching_locations?.[0]).toMatchObject({ customer_id: "prior", active: false, address_line_1: "12 Oak" });
+    expect(result.items[0].matching_contacts?.[0]).toMatchObject({ customer_id: "prior", first_name: "Jess" });
+  });
+
   it("keeps matching addresses scoped and distinct from the primary site", async () => {
     const site = { customer_id: customerResponse.id, address_line_1: "1 Lake", id: "site" };
     vi.spyOn(apiClient, "get").mockResolvedValue({

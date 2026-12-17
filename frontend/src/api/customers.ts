@@ -1,3 +1,4 @@
+import { searchRows } from "./searchRows";
 import { apiClient } from "./client";
 import type {
   ConsentChannel,
@@ -185,7 +186,11 @@ function matchingChannels(value: unknown): string[] {
 function normalizeCustomerSummary(
   customer: CustomerSummaryResponse,
 ): CustomerSummary {
-  const contact = preferredContact(customer);
+  // Keep a conflicting pointer out of roster channels. Detail reads and
+  // write confirmations still enforce the full ownership contract.
+  const preferred = recordValue(customer.preferred_contact);
+  const conflict = preferred?.customer_id !== undefined && preferred.customer_id !== customer.id;
+  const contact = conflict ? null : preferredContact(customer);
   const name = customerDisplayName(customer);
   const primary = recordValue(customer.primary_location);
   const matching = recordArray(customer.matching_locations)
@@ -195,6 +200,7 @@ function normalizeCustomerSummary(
     id: stringValue(customer.id),
     customer_number: stringValue(customer.customer_number),
     display_name: name,
+    ...(conflict && { preferred_contact_withheld: true }),
     customer_type: stringValue(
       customer.customer_type,
       "residential",
@@ -232,14 +238,27 @@ function normalizeCustomerSummary(
 }
 
 export async function searchCustomers(
-  criteria: CustomerSearchCriteria,
+  criteria: CustomerSearchCriteria, companyId?: string,
 ): Promise<CustomerSearchResponse> {
   const response = await apiClient.get<
-    Omit<CustomerSearchResponse, "items"> & { items: CustomerSummaryResponse[] }
+    Omit<CustomerSearchResponse, "items"> & { items: (CustomerSummaryResponse & { id: string })[] }
   >("/api/v1/customers/search", { params: criteria });
+  const page = response.data;
+  if (!Array.isArray(page?.items) || page.items.length > criteria.page_size
+    || (page.page !== undefined && page.page !== criteria.page)
+    || (page.page_size !== undefined && page.page_size !== criteria.page_size)) {
+    throw new Error("Unexpected customer search page");
+  }
+  const checked = searchRows(page.items, row => {
+    if (!/^[a-zA-Z0-9_-]+$/.test(row.id) || (companyId && row.company_id !== companyId)) return false;
+    const archived = row.archived_at != null;
+    if (archived && (typeof row.archived_at !== "string" || !Number.isFinite(Date.parse(row.archived_at)))) return false;
+    return criteria.record_state === "all" || archived === (criteria.record_state === "archived");
+  });
   return {
-    ...response.data,
-    items: response.data.items.map(normalizeCustomerSummary),
+    ...page,
+    withheld: checked.withheld,
+    items: checked.items.map(normalizeCustomerSummary),
   };
 }
 

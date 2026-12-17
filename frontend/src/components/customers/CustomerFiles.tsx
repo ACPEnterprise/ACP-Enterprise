@@ -1,4 +1,4 @@
-import { searchRows, validFileCounts } from "./searchRows";
+import { searchRows, validFileCounts } from "../../api/searchRows";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 

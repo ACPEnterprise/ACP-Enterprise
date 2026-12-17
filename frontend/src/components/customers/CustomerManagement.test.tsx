@@ -1,5 +1,5 @@
 import { createHash, webcrypto } from "node:crypto";
-import { render as rtlRender, screen } from "@testing-library/react";
+import { render as rtlRender, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
@@ -901,7 +901,7 @@ describe("CustomerManagement", () => {
     } } as never);
     await user.click(screen.getByRole("button", { name: "Review archived activity" }));
     expect(screen.getByText(/Record archived/)).toBeVisible();
-    expect(customerHooks.useCustomerTimeline).toHaveBeenCalledWith(id, 1, 25);
+    expect(customerHooks.useCustomerTimeline).toHaveBeenCalledWith(id, 1, 25, "");
     expect(screen.getByLabelText("First name")).toHaveValue("New");
     expect(create).not.toHaveBeenCalled();
     vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({ data: {
@@ -987,16 +987,37 @@ describe("CustomerManagement", () => {
     expect(create.mock.calls[2][0].request_id).not.toBe(command.request_id);
   });
 
+  it("pages past an entirely withheld roster without treating the page as empty", async () => {
+    const user = userEvent.setup();
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({
+      data: { items: [], withheld: 20, page: 1, total_count: 21, total_pages: 2, page_size: 20 },
+    } as never);
+    render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+    expect(screen.getByText(/20 results were withheld/)).toBeVisible();
+    expect(screen.queryByText("This roster page is no longer available.")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Next" }));
+    expect(customerHooks.useCustomerSearch).toHaveBeenLastCalledWith(expect.objectContaining({ page: 2 }));
+  });
+
   it("keeps archived activity accessible and gates restoration without opening hidden detail", async () => {
     const user = userEvent.setup();
     const restore = vi.fn();
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({
       data: { items: [{ id: "prior", customer_number: "CUS-1", display_name: "Archived Name", updated_at: "2026-01-02T12:00:00Z", archived_at: "2026-01-01",
-        matching_channels: ["secondary_phone"], matching_contacts: [{ id: "old", first_name: "Alex", matching_channels: ["office_phone"] }],
+        matching_channels: ["secondary_phone"], matching_contacts: [
+          { id: "old", customer_id: "prior", first_name: "Alex", matching_channels: ["office_phone"] },
+          { id: "name", customer_id: "prior", first_name: "Taylor", title: "Caretaker", active: false },
+          { id: "wrong", customer_id: "other", first_name: "Foreign contact" },
+        ],
+        primary_location: { id: "home", customer_id: "prior", address_line_1: "10 Main" },
+        matching_locations: [
+          { id: "former", customer_id: "prior", active: false, address_line_1: "22 Hill", address_line_2: "Unit 2" },
+          { id: "wrong", customer_id: "other", address_line_1: "Foreign address" },
+        ],
       }], page: 1, total_count: 1, total_pages: 1, page_size: 20 },
     } as never);
     vi.mocked(customerHooks.useCustomerTimeline).mockReturnValue({
-      data: { items: [{ id: "one", timestamp: "2026-01-01", summary: "Archive recorded" }], total_count: 26, total_pages: 2 },
+      data: { items: [{ id: "one", timestamp: "2026-01-01", summary: "Archive recorded", actor: { display_name: "Jordan" } }], total_count: 26, total_pages: 2 },
     } as never);
     vi.mocked(customerHooks.useCustomerMutations).mockReturnValue({
       create: mutation, duplicateCheck: mutation, restore: { ...mutation, mutate: restore },
@@ -1008,9 +1029,17 @@ describe("CustomerManagement", () => {
     await user.click(screen.getByRole("button", { name: "View activity" }));
     expect(screen.getByText(/Archive recorded/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Next activity" }));
-    expect(customerHooks.useCustomerTimeline).toHaveBeenLastCalledWith("prior", 2, 25);
+    expect(customerHooks.useCustomerTimeline).toHaveBeenLastCalledWith("prior", 2, 25, "");
+    expect(screen.getByText(/Archive recorded.*Jordan/)).toBeVisible();
+    await user.selectOptions(screen.getByLabelText("Archived activity type"), "customer");
+    expect(customerHooks.useCustomerTimeline).toHaveBeenLastCalledWith("prior", 1, 25, "customer");
+    expect(screen.getByText(/Taylor.*Caretaker.*Inactive/)).toBeVisible();
+    expect(screen.getByText("Inactive location · 22 Hill, Unit 2")).toBeVisible();
+    expect(screen.getByText("Directory location · 10 Main")).toBeVisible();
+    expect(screen.queryByText(/Foreign/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Restore customer" }));
     expect(restore).not.toHaveBeenCalled();
+    expect(within(screen.getByRole("dialog")).getByText("Inactive location · 22 Hill, Unit 2")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Confirm restore" }));
     expect(restore).toHaveBeenCalledOnce();
     view.unmount();

@@ -66,6 +66,7 @@ export interface CustomerInput {
   internal_notes: string | null;
 }
 export interface CustomerSummary extends CustomerInput {
+  preferred_contact_withheld?: boolean;
   id: string;
   customer_number?: string;
   display_name?: string;
@@ -94,6 +95,7 @@ export interface CustomerSearchCriteria {
 }
 
 export interface CustomerSearchResponse {
+  withheld?: number;
   items: CustomerSummary[];
   page: number;
   page_size: number;

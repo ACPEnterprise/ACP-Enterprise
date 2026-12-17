@@ -186,6 +186,10 @@ class CustomerTimelineService:
         payload = CustomerTimelineService._safe_metadata(event.payload)
         if event.event_type == "customer.created":
             return "Customer created"
+        if event.event_type == "customer.archived":
+            return "Customer archived"
+        if event.event_type == "customer.restored":
+            return "Customer restored"
         if event.event_type == "customer.updated":
             return "Customer updated"
         if event.event_type == "customer.status_changed":

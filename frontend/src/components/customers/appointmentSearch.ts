@@ -1,4 +1,4 @@
-import { searchRows } from "./searchRows";
+import { searchRows } from "../../api/searchRows";
 import { apiClient } from "../../api/client";
 
 export const statuses = ["draft", "scheduled", "confirmed", "completed", "cancelled", "no_show"];

@@ -1,5 +1,5 @@
 import { SearchWarning } from "./SearchWarning";
-import { searchRows, validFileCounts } from "./searchRows";
+import { searchRows, validFileCounts } from "../../api/searchRows";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";

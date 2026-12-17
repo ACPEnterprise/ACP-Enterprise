@@ -1,3 +1,4 @@
+import { ArchivedCustomerIdentity } from "./ArchivedCustomerIdentity";
 import { useState } from "react";
 import { getOperatorApiError } from "../../api/errors";
 import type { useCustomerMutations } from "../../hooks/useCustomers";
@@ -38,6 +39,7 @@ export function CustomerLifecycleDialog({ customer, restoring, mutation, close, 
       mutation.mutate(original.updated_at, { onSuccess: confirmed, onError: setError });
     }}>
     <p className="break-words font-semibold">{name} · {original.customer_number || original.id}</p>
+    {restoring && <div className="max-h-56 overflow-auto"><ArchivedCustomerIdentity customer={original} /></div>}
     {Boolean(error) && <Alert variant="danger" title={restoring ? "Restore failed" : "Archive failed"}>
       {getOperatorApiError(error, "Customer").message} Check the directory before retrying.
     </Alert>}

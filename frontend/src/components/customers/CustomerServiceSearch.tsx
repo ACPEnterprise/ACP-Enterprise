@@ -1,5 +1,5 @@
 import { SearchWarning } from "./SearchWarning";
-import { searchRows } from "./searchRows";
+import { searchRows } from "../../api/searchRows";
 import { appointmentKeys } from "../../hooks/useScheduling";
 import { AppointmentMatch } from "./AppointmentHistory";
 import { searchAppointments, type Visit } from "./appointmentSearch";

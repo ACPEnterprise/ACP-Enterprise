@@ -2,6 +2,7 @@
 
 import sqlite3
 from contextlib import closing
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import get_args
 from unittest.mock import AsyncMock
@@ -277,3 +278,19 @@ async def test_directory_returns_only_matching_sites_without_changing_primary():
             assert excluded.json()["total_count"] == 0
             invalid = await client.get(path, params={"location_query": "x" * 301})
             assert invalid.status_code == 422
+
+            customer.archived_at = datetime.now(UTC)
+            db.commit()
+            assert (await client.get(path, params=params)).json()["items"] == []
+            review = await client.get(path, params={
+                "record_state": "archived", "query": "Smith", "location_query": "pump house",
+            })
+            assert review.status_code == 200, review.text
+            (archived,) = review.json()["items"]
+            assert archived["id"] == str(customer.id) and archived["company_id"] == str(company)
+            assert archived["archived_at"] and archived["updated_at"]
+            assert archived["primary_location"]["nickname"] == "Home"
+            assert [site["active"] for site in archived["matching_locations"]] == [True, False]
+            assert [contact["first_name"] for contact in archived["matching_contacts"]] == ["Jess", "Lee"]
+            assert all(contact["customer_id"] == archived["id"] for contact in archived["matching_contacts"])
+            assert "do not project" not in review.text and "private contact note" not in review.text

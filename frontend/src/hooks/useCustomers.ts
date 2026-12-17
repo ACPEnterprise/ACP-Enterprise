@@ -37,9 +37,10 @@ export function useCustomerSearch(
   enabled = true,
 ) {
   const scope = useCustomerScope();
+  const companyId = useAuth().activeCompany?.id;
   return useQuery({
     queryKey: ["customers", "search", criteria, scope],
-    queryFn: () => searchCustomers(criteria),
+    queryFn: () => searchCustomers(criteria, companyId),
     enabled,
   });
 }

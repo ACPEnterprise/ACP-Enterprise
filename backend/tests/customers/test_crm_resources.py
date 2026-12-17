@@ -1324,6 +1324,10 @@ async def test_customer_lifecycle_versions(fixture):
         assert archived.json()["archived"] and archived.json()["customer_id"] == str(f.first)
         assert archived.json()["company_id"] == str(f.context.company.id)
         assert (await client.post(path + "/archive", params=original)).json() == archived.json()
+        activity = await client.get(path + "/timeline", params={"entity_type": "customer"})
+        assert activity.status_code == 200, activity.text
+        (event,) = activity.json()["items"]
+        assert event["summary"] == "Customer archived" and event["customer_id"] == str(f.first)
         assert (await client.post(path + "/restore", params=original)).status_code == 409
         assert (await client.get(file_path, params=f.params)).status_code == 404
         # SQLite returns a naive UTC value after the session expires on commit.
@@ -1332,6 +1336,8 @@ async def test_customer_lifecycle_versions(fixture):
         assert restored.status_code == 200, restored.text
         assert not restored.json()["archived"] and restored.json()["archived_at"] is None
         assert (await client.post(path + "/restore", params=current)).json() == restored.json()
+        activity = await client.get(path + "/timeline", params={"entity_type": "customer"})
+        assert [e["summary"] for e in activity.json()["items"]] == ["Customer restored", "Customer archived"]
         assert (await client.post(path + "/archive", params=original)).status_code == 409
         assert (await client.get(file_path, params=f.params)).content == PDF
         f.permissions.remove(CustomerPermission.MANAGE)
