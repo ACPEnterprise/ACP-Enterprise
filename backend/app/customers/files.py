@@ -154,6 +154,12 @@ def has_location():
     ).exists()
 
 
+def _file_search_uuid(term: str) -> UUID | None:
+    if re.fullmatch(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", term):
+        return UUID(term)
+    return None
+
+
 def apply_file_filters(query, filename, category, without_location, *, matching_job=None):
     if without_location:
         query = query.where(~has_location())
@@ -167,8 +173,8 @@ def apply_file_filters(query, filename, category, without_location, *, matching_
             exact.append(matching_job.is_not(None))
         if re.fullmatch("[a-fA-F0-9]{8}", term):
             exact.append(files.c.id.cast(String).startswith(term.lower()))
-        elif re.fullmatch(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", term):
-            exact.append(files.c.id == UUID(term))
+        elif file_id := _file_search_uuid(term):
+            exact.append(files.c.id == file_id)
         # Rank before pagination. A caption mentioning an ID must not bury the actual file.
         rank = case(
             *((condition, 0) for condition in exact),
@@ -246,7 +252,8 @@ async def search_files(
     )
     matching_job = None
     number = filename.strip().upper()
-    if re.fullmatch(r"JOB-[0-9]{6,}", number) and context.has_permission(JobPermission.READ):
+    job_id = _file_search_uuid(number)
+    if (job_id or re.fullmatch(r"JOB-[0-9]{6,}", number)) and context.has_permission(JobPermission.READ):
         jobs = Job.__table__
         matching_job = (
             select(jobs.c.id)
@@ -257,7 +264,7 @@ async def search_files(
             .where(
                 job_links.c.file_id == files.c.id, job_links.c.company_id == files.c.company_id,
                 job_links.c.branch_id == files.c.branch_id, job_links.c.customer_id == files.c.customer_id,
-                jobs.c.job_number == number,
+                jobs.c.id == job_id if job_id else jobs.c.job_number == number,
             )
             .correlate(files).scalar_subquery()
         )

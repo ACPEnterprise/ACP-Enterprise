@@ -745,13 +745,17 @@ async def test_files_without_location(fixture):
         })).status_code == 403
 
 
+def enable_site_search(f):
+    f.conn.connection.create_function("concat_ws", -1, lambda sep, *xs: sep.join(x for x in xs if x))
+    for column in ("nickname", "address_line_1", "address_line_2", "city", "state", "postal_code", "normalized_address"):
+        f.conn.exec_driver_sql(f"ALTER TABLE service_locations ADD COLUMN {column} TEXT")
+
+
 @pytest.mark.asyncio
 async def test_branch_file_location_search(fixture):
     f = fixture
     primary, second, unrelated = [add_site(f, f.first) for _ in range(3)]
-    f.conn.connection.create_function("concat_ws", -1, lambda sep, *xs: sep.join(x for x in xs if x))
-    for column in ("nickname", "address_line_1", "address_line_2", "city", "state", "postal_code", "normalized_address"):
-        f.conn.exec_driver_sql(f"ALTER TABLE service_locations ADD COLUMN {column} TEXT")
+    enable_site_search(f)
     for site, number, name in [(primary, 14, "Pump"), (second, 19, "Depot"), (unrelated, 42, "Office")]:
         f.conn.exec_driver_sql(
             "UPDATE service_locations SET nickname=?,address_line_1=?,address_line_2='Unit 2',"
@@ -1001,6 +1005,8 @@ async def test_archive_file(fixture):
 async def test_job_file_links(fixture):
     f = fixture
     site = add_site(f, f.first)
+    enable_site_search(f)
+    f.conn.exec_driver_sql("UPDATE service_locations SET nickname='Depot'")
     company, branch = f.context.company.id, f.context.active_branch.id
     ids = [uuid4() for _ in range(5)]
     f.conn.exec_driver_sql("CREATE TABLE jobs (id, company_id, branch_id, customer_id, job_number)")
@@ -1044,6 +1050,10 @@ async def test_job_file_links(fixture):
         search = {**f.params, "filename": "job-000001", "category": "documents"}
         (hit,) = (await client.get("/files/search", params=search)).json()["items"]
         assert hit["id"] == item["id"] and hit["matching_job_id"] == job
+        by_id = {**search, "filename": job.upper()}
+        assert (await client.get("/files/search", params=by_id)).json()["items"] == [hit]
+        for key in [sibling, *invalid]:
+            assert not (await client.get("/files/search", params={**search, "filename": key})).json()["items"]
         assert not (await client.get("/files/search", params={**search, "filename": "JOB-000002"})).json()["items"]
         path = f.url + "/" + item["id"]
         association = path + "/jobs/" + sibling
@@ -1057,6 +1067,10 @@ async def test_job_file_links(fixture):
             linked = await client.put(association, params=f.params)
             assert linked.json()["linked_job_id"] == sibling
         assert (await client.get(f.url, params=other)).json()["items"] == [linked.json()]
+        sibling_search = {**search, "filename": sibling.replace("-", ""), "location": site}
+        (second_hit,) = (await client.get("/files/search", params=sibling_search)).json()["items"]
+        assert second_hit["id"] == item["id"] and second_hit["matching_job_id"] == sibling
+        assert second_hit["matching_location_ids"] == [site]
         f.permissions.remove(CustomerPermission.MANAGE)
         assert (await client.delete(association, params=f.params)).status_code == 403
         assert (await client.get(f.url, params=other)).json()["job_id"] == sibling
@@ -1073,9 +1087,13 @@ async def test_job_file_links(fixture):
             assert archived_matches.status_code == 200 and archived_matches.json()["archived_only"]
             if not version:
                 assert archived_matches.json()["items"] == [hit]
+                by_id_archive = {**by_id, "archived_only": True}
+                assert (await client.get("/files/search", params=by_id_archive)).json()["items"] == [hit]
+                assert not (await client.get("/files/search", params=by_id)).json()["items"]
                 assert (await client.get(path, params=f.params)).status_code == 404
                 f.permissions.remove(JobPermission.READ)
                 assert not (await client.get("/files/search", params=directory)).json()["items"]
+                assert not (await client.get("/files/search", params=by_id_archive)).json()["items"]
                 f.permissions.add(JobPermission.READ)
                 assert (await client.put(association, params=f.params)).status_code == 404
             else:
@@ -1084,6 +1102,8 @@ async def test_job_file_links(fixture):
         for _ in range(2):
             assert (await client.delete(association, params=f.params)).status_code == 200
         assert not (await client.get(f.url, params=other)).json()["items"]
+        assert not (await client.get("/files/search", params=sibling_search)).json()["items"]
+        assert (await client.get("/files/search", params=by_id)).json()["items"] == [hit]
         assert (await client.get(f.url, params=only)).json()["items"][0]["location_ids"] == [site]
         assert (await client.get(path, params=f.params)).content == PDF
         f.permissions.remove(JobPermission.READ)

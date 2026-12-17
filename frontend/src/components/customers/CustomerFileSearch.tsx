@@ -57,6 +57,13 @@ function validFileMatch(item: Match, location: string) {
       .every(value => typeof value === "string" && value.trim());
 }
 
+function matchesJob(term: string, id: string) {
+  if (typeof id !== "string") return false;
+  if (/^JOB-[0-9]{6,}$/i.test(term)) return /^[a-zA-Z0-9_-]+$/.test(id);
+  return /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
+    && [id, id.replaceAll("-", "")].includes(term.toLowerCase());
+}
+
 function locationLinks(row: Saved) {
   const ids = row.matching_location_ids;
   if (!Array.isArray(ids) || ids.length !== row.matching_locations?.length
@@ -75,7 +82,7 @@ function SavedResults({ archivedOnly, items, location, rosterKey, refresh, term 
     return <li className="border-t border-stroke py-3" key={row.id}>
     <Link className="break-all font-medium text-action-primary underline" state={{ rosterKey }}
       to={customerFilePath(row.customer_id, row.id, archivedOnly, selectedSite)}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
-    {row.matching_job_id && <p><Link className="text-sm text-action-primary underline" state={{ rosterKey }}
+    {row.matching_job_id && <p><Link className="break-all text-sm text-action-primary underline" state={{ rosterKey }}
       to={customerFileJobPath(row.matching_job_id, row.customer_id, row.id, archivedOnly, selectedSite)}>Open linked job {term.toUpperCase()}</Link></p>}
     {row.caption && <p className="break-words text-sm">{row.caption}</p>}
     {location && row.matching_locations?.map((label, index) => (
@@ -200,7 +207,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
     && Boolean((canManage && archivedInput) || unavailableInput || mode !== "all" || customerInput.trim() || input.trim() || siteInput.trim() || typeInput || missingInput)
     && [customerInput, siteInput].every(value => !value.trim() || !!value.replaceAll(",", "").trim());
   const native = useQuery({
-    queryKey: ["customer-file-directory", scope, branch, customer, term, location, saved, category, withoutLocation, archivedOnly],
+    queryKey: ["customer-file-directory", scope, branch, customer, term, location, saved, category, withoutLocation, archivedOnly, canReadJobs],
     enabled: savedEnabled,
     refetchOnMount: "always",
     retry: false,
@@ -214,8 +221,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
       });
       if (!valid(data, customer) || (data.archived_only ?? false) !== archivedOnly) throw new Error("Invalid branch file list");
       const checked = searchRows(data.items, row => validFileMatch(row, location) && !(row.branch_id !== branch
-        || (row.matching_job_id !== undefined && (!canReadJobs || !/^JOB-[0-9]{6,}$/i.test(term)
-          || typeof row.matching_job_id !== "string" || !/^[a-zA-Z0-9_-]+$/.test(row.matching_job_id)))
+        || (row.matching_job_id !== undefined && (!canReadJobs || !matchesJob(term, row.matching_job_id)))
         || !/^[a-zA-Z0-9_-]+$/.test(row.id) || !/^[a-zA-Z0-9_-]+$/.test(row.customer_id)
         || (row.caption !== undefined && typeof row.caption !== "string")
         || (location && (row.has_location !== true || !locationLinks(row).length))
@@ -257,7 +263,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
   return <Card className="space-y-3 p-ui-4">
     <h3 className="font-semibold">Find a customer file</h3>
     <p className="text-sm">Search by customer name, number, ID, phone, email, filename, saved caption, file ID, linked service address or location nickname. You can also browse by file type.
-      {canReadJobs && " Enter an exact job number such as JOB-000123 to find saved files linked to that job. Imported files use the address on the original job. You can enter a file ID or job number in the filename field."}</p>
+      {canReadJobs && " Enter a job ID or an exact job number such as JOB-000123 to find saved files linked to that job. Imported files use the address on the original job. You can enter a file ID or job number in the filename field."}</p>
     <form className="flex flex-wrap gap-2" onSubmit={event => {
       event.preventDefault();
       if (!canSearch) return;
