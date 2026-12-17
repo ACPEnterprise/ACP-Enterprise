@@ -1,0 +1,64 @@
+{
+  "schema": "twelvehats.accounting-isolated-qualification/v1",
+  "date": "2026-12-16",
+  "checkpoint_ancestor": "5614f08097be8f1901abc64ca2ff69283cd3d34f",
+  "candidate_sha": "00ab8b70cf4461db89f5b3c32fe905fb7c3b1724",
+  "status": "ISOLATED_TESTS_PASSED_WITH_ARCHIVE_SKIPS",
+  "operational_acceptance": "NOT_DEMONSTRATED",
+  "preflight": "READ_ONLY_PREFLIGHT_PASS",
+  "versions": {
+    "node": "v24.22.3",
+    "python": "Python 3.12.14",
+    "postgresql": "16.15"
+  },
+  "backend": {
+    "tested_commit": "00ab8b70cf4461db89f5b3c32fe905fb7c3b1724",
+    "identical_backend_tree": "cbb48c9c2a55ad6a83718948e71b3d670277fa2e",
+    "database": "Fresh disposable database on a private Unix socket with TCP disabled. Server stopped after the run.",
+    "migration_head": "b0d2f4h6j8l0",
+    "upgrades_from_empty": 254,
+    "command_from_backend": "python -m pytest -q -rs --tb=short tests/accounting tests/accounts_payable tests/financial_reporting tests/qbo_source tests/release/test_native_accounting_candidate_runner.py tests/platform/test_authorization_service.py::test_accessible_companies_router_uses_authenticated_identity tests/accounting_contract tests/accounting_migration tests/inventory tests/invoicing tests/payments tests/purchasing tests/core/test_banking_production_config.py tests/release/test_accounting_operational_acceptance_harness.py",
+    "passed": 1218,
+    "skipped": 11,
+    "warnings": 13,
+    "skip_reason": "Sealed laptop custody package unavailable",
+    "diagnostics": [
+      "Starlette test client deprecation",
+      "Numbers version warning",
+      "SQLAlchemy transaction already deassociated in invoicing and merchant tests"
+    ]
+  },
+  "frontend": {
+    "tested_commit": "4f723f2625438bd5e6c876a6dfb3185b74e0db73",
+    "identical_frontend_tree": "5ef3adc836cfbf648040d8cc4a2068efa84c0779",
+    "commands_from_frontend": [
+      "node node_modules/typescript/bin/tsc -b",
+      "node node_modules/vitest/vitest.mjs run --maxWorkers=1 accounting AccountsPayable Banking FinancialReport FinancialDetail Invoice PaymentDetail Purchasing QboCutover QboMigration tests/real-browser-workflow-contract.test.mjs",
+      "node node_modules/vite/bin/vite.js build --outDir <disposable-output>"
+    ],
+    "typescript": "PASS",
+    "vite_build": "PASS",
+    "build_warning": "AccessAgreementRoute is imported statically and dynamically.",
+    "files_passed": 35,
+    "tests_passed": 172,
+    "authenticated_rendered_browser_run": false
+  },
+  "local_log_sha256": {
+    "preflight12.json": "17064162359de28be351024c7d26a41d4456d39691d6fe689322fee2f5a44a9e",
+    "preflight13.json": "0f39d575f844e953a95c292f86c0cb4a853b209719f6959d300b7ce9edb3107f",
+    "migrations11.log": "8fcaa683738ed49d5dee8185676ab6648967770388323126277d123c09af337c",
+    "exact-tests11.log": "8e197c60b958f1e8918495d69928d0465ff868289aec4b96c979d49bfb385585",
+    "frontend-tests11.log": "c578098631400eec15ec57429f6828627b819da7b82f759a19feed3ed3c35b81",
+    "build11.log": "ba88a34347412a3a6ebfb2a39a92264c3f65c841cbda4eedaccecb6663ca35e2"
+  },
+  "external_mutations": 0,
+  "deployment": false,
+  "protected_migration_executed": false,
+  "zero_unexplained_variance_demonstrated": false,
+  "outstanding": [
+    "Exact-candidate authorization, isolated credentials, and application receipt for authenticated rendered workflows, persistence and independent reproduction.",
+    "Independently reviewed raw exports, mapped report pins and protected source-to-native control comparisons.",
+    "The mapped ledger and financial report comparison was exercised with synthetic inputs only. Independent reconciliation in protected custody remains outstanding.",
+    "Intelligence owns historical investigation. See all-county-accounting-final-acceptance.v1.json for the unresolved receivables bridge and pending bank feed."
+  ]
+}
