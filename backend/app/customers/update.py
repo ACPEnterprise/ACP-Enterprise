@@ -4,7 +4,11 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.customers.detail import CustomerDetailService, customer_detail_service
-from app.customers.errors import CustomerNotFoundError, CustomerStatusTransitionError
+from app.customers.errors import (
+    CustomerNotFoundError,
+    CustomerStatusTransitionError,
+    check_edit_version,
+)
 from app.customers.models import Customer
 from app.customers.normalization import (
     normalize_email,
@@ -42,10 +46,12 @@ class CustomerUpdateService:
         context: AuthorizationContext,
         customer_id: UUID,
         data: CustomerUpdateRequest,
+        expected_updated_at: datetime | None = None,
     ) -> CustomerDetailResponse:
         async with session.begin():
             await self.stage_update(
-                session, context=context, customer_id=customer_id, data=data
+                session, context=context, customer_id=customer_id, data=data,
+                expected_updated_at=expected_updated_at,
             )
 
         return await self._detail_service.get_detail(
@@ -59,6 +65,7 @@ class CustomerUpdateService:
         context: AuthorizationContext,
         customer_id: UUID,
         data: CustomerUpdateRequest,
+        expected_updated_at: datetime | None = None,
     ) -> Customer:
         """Apply the normal update invariants in the caller's active transaction."""
         requested = {
@@ -74,6 +81,8 @@ class CustomerUpdateService:
         if customer is None:
             raise CustomerNotFoundError(customer_id)
 
+        if expected_updated_at is not None:
+            check_edit_version(customer.updated_at, expected_updated_at)
         previous_status = customer.status
         requested_status = requested.get("status")
         if isinstance(requested_status, str):

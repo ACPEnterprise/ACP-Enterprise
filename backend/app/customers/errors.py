@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from uuid import UUID
 
 
@@ -35,3 +36,15 @@ class CustomerDuplicateReviewRequired(CustomerError):
 
 class CustomerNoteConflict(CustomerError):
     """One request identity cannot describe two different notes."""
+
+
+class CustomerEditConflict(CustomerError):
+    """The locked record has changed since the editor opened."""
+
+
+def check_edit_version(current: datetime, expected: datetime) -> None:
+    # SQLite fixture timestamps are naive UTC. Production stores timestamptz.
+    if current.tzinfo is None:
+        current = current.replace(tzinfo=timezone.utc)
+    if current != expected:
+        raise CustomerEditConflict()

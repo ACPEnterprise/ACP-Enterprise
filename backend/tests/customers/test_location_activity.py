@@ -138,6 +138,9 @@ def test_timeline_isolates_malformed_change_metadata():
 @pytest.mark.asyncio
 @pytest.mark.parametrize("kind", ["contact", "service_location"])
 async def test_switch_records_both_sides_without_repeating_events(monkeypatch, kind):
+    from datetime import UTC, datetime
+
+    from app.customers.errors import CustomerEditConflict
     from app.customers.schemas import ContactCreate, ContactUpdate
     from app.customers.timeline import customer_timeline_service
     from app.events.models import BusinessEvent
@@ -170,7 +173,11 @@ async def test_switch_records_both_sides_without_repeating_events(monkeypatch, k
         params = {"location_id": selected.id, "data": ServiceLocationUpdate(is_primary=True)}
         field = "is_primary"
 
-    await change(session, context=context, customer_id=customer_id, **params)
+    version = selected.updated_at = datetime(2025, 1, 1, tzinfo=UTC)
+    await change(session, context=context, customer_id=customer_id, expected_updated_at=version, **params)
+    assert selected.updated_at != version
+    with pytest.raises(CustomerEditConflict):
+        await change(session, context=context, customer_id=customer_id, expected_updated_at=version, **params)
     assert not getattr(old, field) and getattr(selected, field)
     session.scalars.return_value = SimpleNamespace(all=lambda: [selected])
     await change(session, context=context, customer_id=customer_id, **params)
@@ -247,3 +254,76 @@ async def test_location_timeline_http_pages(monkeypatch, kind):
             assert missing.json()["total_count"] == 0
             principal.has_permission = lambda _: False
             assert (await client.get(url, params=params)).status_code == 403
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("kind", ["customer", "contact", "location"])
+async def test_stale_edit_rejected_before_mutation(monkeypatch, kind):
+    from datetime import UTC, datetime
+
+    from app.customers.router import router
+    from app.database.session import get_database_session
+    from app.platform.permissions.dependencies import get_authorization_context
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    app = FastAPI()
+    app.include_router(router)
+    customer_id, child_id = uuid4(), uuid4()
+    latest = datetime(2026, 12, 1, 10, 0, 0, 123456, tzinfo=UTC)
+    owner = SimpleNamespace(id=customer_id, status="active", updated_at=latest, notes="Latest")
+    child = SimpleNamespace(id=child_id, archived_at=None, updated_at=latest, active=True,
+                            notes="Latest", property_notes="Latest")
+    context = SimpleNamespace(company=SimpleNamespace(id=uuid4()), has_permission=lambda _: True)
+    events = []
+    session = SimpleNamespace(begin=nullcontext, add=events.append, flush=AsyncMock())
+    app.dependency_overrides[get_database_session] = lambda: session
+    app.dependency_overrides[get_authorization_context] = lambda: context
+    locked = AsyncMock(return_value=owner)
+    monkeypatch.setattr(CustomerRepository, "get", locked)
+    url = f"/api/v1/customers/{customer_id}"
+    if kind != "customer":
+        locked = AsyncMock(return_value=child)
+        monkeypatch.setattr(CustomerRepository, "get_" + kind, locked)
+        url += f"/{kind}s/{child_id}"
+    field = "property_notes" if kind == "location" else "notes"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://offline") as client:
+        for version in ("2026-12-01T10:00:00.123455Z", "2026-12-01T05:00:00.123455-05:00"):
+            response = await client.patch(url, params={"expected_updated_at": version}, json={field: "Draft"})
+            assert response.status_code == 409, response.text
+            assert "changed while you were editing" in response.json()["detail"]["message"]
+            assert "Latest" not in response.text and "Draft" not in response.text
+            assert locked.await_args.kwargs["for_update"] is True
+        invalid = await client.patch(url, params={"expected_updated_at": "2026-12-01T10:00:00"}, json={field: "Draft"})
+        assert invalid.status_code == 422
+        assert owner.notes == child.notes == child.property_notes == "Latest"
+        assert not events
+        session.flush.assert_not_awaited()
+        locked.return_value = None
+        missing = await client.patch(url, params={"expected_updated_at": latest.isoformat()}, json={field: "Draft"})
+        assert missing.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_customer_version_check_preserves_microseconds_and_business_events(monkeypatch):
+    from datetime import datetime
+
+    from app.customers.errors import CustomerEditConflict
+    from app.customers.schemas import CustomerUpdateRequest
+    from app.customers.update import customer_update_service
+    from app.events.models import BusinessEvent
+
+    version = datetime.fromisoformat("2026-01-01T05:00:00.123456-05:00")
+    customer = SimpleNamespace(id=uuid4(), status="active", notes="Original",
+                               updated_at=datetime.fromisoformat("2026-01-01T10:00:00.123456+00:00"))
+    context = SimpleNamespace(company=SimpleNamespace(id=uuid4()), active_branch=None, user=SimpleNamespace(id=uuid4()))
+    monkeypatch.setattr(CustomerRepository, "get", AsyncMock(return_value=customer))
+    events = []
+    session = SimpleNamespace(add=events.append)
+    params = {"context": context, "customer_id": customer.id, "expected_updated_at": version}
+    await customer_update_service.stage_update(session, data=CustomerUpdateRequest(notes="First"), **params)
+    with pytest.raises(CustomerEditConflict):
+        await customer_update_service.stage_update(session, data=CustomerUpdateRequest(notes="Second"), **params)
+    assert customer.notes == "First" and customer.updated_at != version
+    (event,) = [row for row in events if isinstance(row, BusinessEvent)]
+    assert event.payload["changed_fields"] == ["notes"]

@@ -5,7 +5,11 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.customers.errors import CustomerChildNotFoundError, CustomerNotFoundError
+from app.customers.errors import (
+    CustomerChildNotFoundError,
+    CustomerNotFoundError,
+    check_edit_version,
+)
 from app.customers.models import (
     Customer,
     CustomerBillingAddress,
@@ -564,6 +568,7 @@ class CustomerService:
         customer_id: UUID,
         contact_id: UUID,
         data: ContactUpdate,
+        expected_updated_at: datetime | None = None,
     ) -> CustomerContact:
         changes = data.model_dump(exclude_unset=True)
         if changes.get("active") is False and "is_preferred" not in changes:
@@ -579,6 +584,8 @@ class CustomerService:
             )
             if contact is None or contact.archived_at is not None:
                 raise CustomerChildNotFoundError("Contact", contact_id)
+            if expected_updated_at is not None:
+                check_edit_version(contact.updated_at, expected_updated_at)
             # ContactUpdate validates individual edits. Require a valid complete
             # record before restoring access or changing who represents the customer.
             reactivating = changes.get("active") and not contact.active
@@ -758,6 +765,7 @@ class CustomerService:
         customer_id: UUID,
         location_id: UUID,
         data: ServiceLocationUpdate,
+        expected_updated_at: datetime | None = None,
     ) -> ServiceLocation:
         changes = data.model_dump(exclude_unset=True)
         async with session.begin():
@@ -771,6 +779,8 @@ class CustomerService:
             )
             if location is None or location.archived_at is not None:
                 raise CustomerChildNotFoundError("Service Location", location_id)
+            if expected_updated_at is not None:
+                check_edit_version(location.updated_at, expected_updated_at)
             # PATCH validates supplied fields. A stored legacy value must not
             # prevent correcting a different field or retiring the location.
             active = changes.get("active", location.active)

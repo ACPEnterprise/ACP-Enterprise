@@ -2,7 +2,7 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response, status
-from pydantic import ValidationError
+from pydantic import AwareDatetime, ValidationError
 from sqlalchemy import func, literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,6 +10,7 @@ from app.customers.appointment_history import router as appointment_history_rout
 from app.customers.detail import customer_detail_service
 from app.customers.errors import (
     CustomerDuplicateReviewRequired,
+    CustomerEditConflict,
     CustomerError,
     CustomerNoteConflict,
     CustomerStatusTransitionError,
@@ -106,10 +107,12 @@ def not_found(error: CustomerError) -> HTTPException:
 
 
 def update_error(error: CustomerError) -> HTTPException:
-    if isinstance(error, CustomerStatusTransitionError):
+    if isinstance(error, (CustomerStatusTransitionError, CustomerEditConflict)):
         failure = SafeFailure(
             FailureCode.RESOURCE_STATE_CONFLICT,
-            "The requested Customer status transition is not allowed.",
+            "This record changed while you were editing. Review the latest version before saving."
+            if isinstance(error, CustomerEditConflict)
+            else "The requested Customer status transition is not allowed.",
             ClientRecovery.RETRY_AFTER_REFRESH,
             current_correlation_id(),
         )
@@ -453,10 +456,12 @@ async def update_customer(
     data: CustomerUpdateRequest,
     context: CustomerManageContext,
     session: DatabaseSession,
+    expected_updated_at: AwareDatetime | None = None,
 ) -> CustomerDetailResponse:
     try:
         return await customer_update_service.update(
-            session, context=context, customer_id=customer_id, data=data
+            session, context=context, customer_id=customer_id, data=data,
+            expected_updated_at=expected_updated_at,
         )
     except CustomerError as error:
         raise update_error(error) from error
@@ -564,6 +569,7 @@ async def update_contact(
     data: ContactUpdate,
     context: CustomerManageContext,
     session: DatabaseSession,
+    expected_updated_at: AwareDatetime | None = None,
 ) -> ContactResponse:
     try:
         record = await customer_service.update_contact(
@@ -572,6 +578,7 @@ async def update_contact(
             customer_id=customer_id,
             contact_id=contact_id,
             data=data,
+            expected_updated_at=expected_updated_at,
         )
     except ValidationError as error:
         raise HTTPException(
@@ -579,7 +586,7 @@ async def update_contact(
             detail="Check the contact fields and active status before saving.",
         ) from error
     except CustomerError as error:
-        raise not_found(error) from error
+        raise update_error(error) from error
     return ContactResponse.model_validate(record)
 
 
@@ -642,6 +649,7 @@ async def update_location(
     data: ServiceLocationUpdate,
     context: CustomerManageContext,
     session: DatabaseSession,
+    expected_updated_at: AwareDatetime | None = None,
 ) -> ServiceLocationResponse:
     try:
         record = await customer_service.update_location(
@@ -650,6 +658,7 @@ async def update_location(
             customer_id=customer_id,
             location_id=location_id,
             data=data,
+            expected_updated_at=expected_updated_at,
         )
     except ValidationError as error:
         raise HTTPException(
@@ -657,7 +666,7 @@ async def update_location(
             detail="Check the location fields and active status before saving.",
         ) from error
     except CustomerError as error:
-        raise not_found(error) from error
+        raise update_error(error) from error
     return ServiceLocationResponse.model_validate(record)
 
 

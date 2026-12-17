@@ -309,6 +309,24 @@ describe("customer response normalization", () => {
     expect(updated).toMatchObject({ nickname: "Rear", gate_access_instructions: "Ring bell", gate_code: null });
   });
 
+  it("preserves the entire edit timestamp without sending it as a business field", async () => {
+    const patch = vi.spyOn(apiClient, "patch")
+      .mockResolvedValueOnce({ data: { ...customerResponse, contacts: [], locations: [] } } as never)
+      .mockResolvedValueOnce({ data: { id: "site", customer_id: "customer-1" } } as never)
+      .mockResolvedValueOnce({ data: { id: "person", customer_id: "customer-1" } } as never);
+    const version = { expected_updated_at: "2026-01-01T12:00:00.123456+00:00" };
+    await updateCustomer("customer-1", { ...version, is_vip: true });
+    await updateCustomerProperty("customer-1", "site", { ...version, nickname: "Depot" });
+    await updateCustomerContact("customer-1", "person", { ...version, notes: "Ring" });
+    const url = "/api/v1/customers/customer-1";
+    const query = "?expected_updated_at=2026-01-01T12%3A00%3A00.123456%2B00%3A00";
+    expect(patch.mock.calls).toEqual([
+      [url + query, { is_vip: true }],
+      [url + "/locations/site" + query, { nickname: "Depot" }],
+      [url + "/contacts/person" + query, { notes: "Ring" }],
+    ]);
+  });
+
   it("maps launch customer edits to the expanded authoritative update contract", async () => {
     const patch = vi.spyOn(apiClient, "patch").mockResolvedValue({
       data: { ...customerResponse, properties: [], contacts: [], notes: [] },

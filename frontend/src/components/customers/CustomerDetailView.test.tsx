@@ -98,6 +98,62 @@ describe("CustomerDetailView", () => {
     } as never);
   });
 
+  it("preserves an open draft across refresh and requires review against the new version", async () => {
+    const user = userEvent.setup();
+    const update = vi.fn();
+    const hooks = vi.mocked(customerHooks.useCustomerMutations);
+    hooks.mockReturnValue({ ...hooks(customer.id), update: mutation(update) } as never);
+    const view = () => <MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>;
+    const { rerender } = render(view());
+    await user.click(screen.getByRole("button", { name: "Edit" }));
+    await user.type(screen.getByLabelText("Notes for your team"), " draft");
+    const latest = { ...customer, updated_at: "2026-01-02T00:00:00.000001Z", internal_notes: "Other edit", is_vip: true };
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({ data: latest } as never);
+    rerender(view());
+    expect(screen.getByLabelText("Notes for your team")).toHaveValue("Authoritative customer context draft");
+    await user.click(screen.getByText("Save customer"));
+    expect(update).not.toHaveBeenCalled();
+    expect(screen.getByText("Current · Other edit")).toBeVisible();
+    expect(screen.getByText("Your edit · Authoritative customer context draft")).toBeVisible();
+    await user.click(screen.getByText("Keep editing"));
+    await user.type(screen.getByLabelText("Notes for your team"), " revised");
+    await user.click(screen.getByText("Save customer"));
+    await user.click(screen.getByText("Apply reviewed changes"));
+    expect(update).toHaveBeenCalledWith({
+      expected_updated_at: latest.updated_at, internal_notes: "Authoritative customer context draft revised",
+    }, expect.anything());
+  });
+
+  it("refreshes a rejected contact edit and preserves the draft for a reviewed retry", async () => {
+    const user = userEvent.setup();
+    const update = vi.fn().mockImplementationOnce((_, options) => options.onError({ response: { status: 409 } }));
+    const hooks = vi.mocked(customerHooks.useCustomerMutations);
+    hooks.mockReturnValue({ ...hooks(customer.id), updateContact: mutation(update) } as never);
+    const refetch = vi.fn();
+    const contact = { customer_id: customer.id, id: "lead", first_name: "Jess", last_name: "Smith",
+      title: null, relationship_or_role: null, notes: "Call first", active: true, updated_at: customer.updated_at,
+      phone: null, office_phone: "7275550125", email: null, is_preferred: false, can_approve_work: false };
+    const detail = vi.mocked(customerHooks.useCustomerDetail);
+    detail.mockReturnValue({ data: { ...customer, contacts: [contact] }, refetch } as never);
+    const view = () => <CustomerDetailView customerId={customer.id} onBack={vi.fn()} />;
+    const { rerender } = render(view());
+    await user.click(screen.getByText("Edit contact"));
+    await user.type(screen.getByLabelText("Contact notes"), " tomorrow");
+    await user.click(screen.getByText("Save contact"));
+    expect(refetch).toHaveBeenCalledOnce();
+    const latest = { ...contact, updated_at: "2026-01-05T12:00:00Z", notes: "Text only", title: "Manager" };
+    detail.mockReturnValue({ data: { ...customer, contacts: [latest] }, refetch } as never);
+    rerender(view());
+    expect(screen.getByLabelText("Contact notes")).toHaveValue("Call first tomorrow");
+    await user.click(screen.getByText("Save contact"));
+    expect(screen.getByText("Current · Text only")).toBeVisible();
+    expect(update).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByText("Apply reviewed changes"));
+    expect(update).toHaveBeenLastCalledWith({
+      contactId: "lead", input: { expected_updated_at: latest.updated_at, notes: "Call first tomorrow" },
+    }, expect.anything());
+  });
+
   it("discards the prior draft and rejects mismatched detail after navigation", async () => {
     const user = userEvent.setup();
     const view = (id: string) => <MemoryRouter><CustomerDetailView customerId={id} onBack={vi.fn()} /></MemoryRouter>;
@@ -179,7 +235,7 @@ describe("CustomerDetailView", () => {
     expect(screen.getByDisplayValue("Prospect")).toBeVisible();
     await user.type(screen.getByLabelText("Notes for your team"), " updated");
     await user.click(screen.getByRole("button", { name: "Save customer" }));
-    expect(update).toHaveBeenCalledWith({ internal_notes: "Authoritative customer context updated" }, expect.anything());
+    expect(update).toHaveBeenCalledWith({ expected_updated_at: customer.updated_at, internal_notes: "Authoritative customer context updated" }, expect.anything());
   });
 
   it.each(["invalid address", null])("edits a record with preferred email %s and compares only usable channels", async email => {
@@ -207,7 +263,7 @@ describe("CustomerDetailView", () => {
     const save = screen.getByRole("button", { name: "Save customer" });
     await user.click(screen.getByLabelText("VIP customer"));
     await user.click(save);
-    expect(update).toHaveBeenCalledWith({ is_vip: true }, expect.anything());
+    expect(update).toHaveBeenCalledWith({ expected_updated_at: customer.updated_at, is_vip: true }, expect.anything());
     await user.selectOptions(screen.getByLabelText("Preferred contact"), "sms");
     await user.click(save);
     expect(screen.getByText(/Enter 7 to 15 digits for the primary phone/)).toBeVisible();
@@ -216,14 +272,14 @@ describe("CustomerDetailView", () => {
     await user.type(screen.getByLabelText("Primary phone"), "7275550100");
     await user.click(save);
     expect(update).toHaveBeenLastCalledWith({
-      is_vip: true, primary_phone: "7275550100", preferred_contact_method: "sms",
+      expected_updated_at: customer.updated_at, is_vip: true, primary_phone: "7275550100", preferred_contact_method: "sms",
     }, expect.anything());
   });
 
   it("opens the exact contact and saves only the edited notes", async () => {
     const updateContact = vi.fn();
     const contact = { customer_id: customer.id, id: "lead", first_name: "Jess", last_name: "Smith",
-      title: "Site lead", relationship_or_role: "Tenant", notes: "Call first", active: true,
+      updated_at: customer.updated_at, title: "Site lead", relationship_or_role: "Tenant", notes: "Call first", active: true,
       phone: null, office_phone: "7275550125", email: null, is_preferred: false, can_approve_work: false };
     vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
       data: { ...customer, contacts: [contact] },
@@ -241,14 +297,14 @@ describe("CustomerDetailView", () => {
     expect(screen.getByLabelText("Job title")).toHaveValue("Site lead");
     await userEvent.type(screen.getByLabelText("Contact notes"), " after noon");
     await userEvent.click(screen.getByRole("button", { name: "Save contact" }));
-    expect(updateContact).toHaveBeenCalledWith({ contactId: "lead", input: { notes: "Call first after noon" } }, expect.anything());
+    expect(updateContact).toHaveBeenCalledWith({ contactId: "lead", input: { expected_updated_at: customer.updated_at, notes: "Call first after noon" } }, expect.anything());
   });
 
   it("repairs a contact in stages while retaining untouched flagged fields and allowing revocation", async () => {
     const user = userEvent.setup();
     const updateContact = vi.fn();
     const contact = { customer_id: customer.id, id: "lead", first_name: "Jess", last_name: null,
-      title: "  Site lead  ", relationship_or_role: "Tenant", notes: "Call first", active: true,
+      updated_at: customer.updated_at, title: "  Site lead  ", relationship_or_role: "Tenant", notes: "Call first", active: true,
       phone: "ext 12", office_phone: null, email: "old address", is_preferred: false, can_approve_work: true,
       review_fields: ["email", "last_name", "mobile_phone"] };
     vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
@@ -262,7 +318,7 @@ describe("CustomerDetailView", () => {
     await user.type(screen.getByLabelText("Contact notes"), " after noon");
     await user.click(save);
     expect(updateContact).toHaveBeenCalledWith({
-      contactId: "lead", input: { notes: "Call first after noon" },
+      contactId: "lead", input: { expected_updated_at: customer.updated_at, notes: "Call first after noon" },
     }, expect.anything());
     await user.click(screen.getByLabelText("Preferred contact"));
     await user.click(save);
@@ -271,7 +327,7 @@ describe("CustomerDetailView", () => {
     await user.click(screen.getByLabelText("Authorized to approve work"));
     await user.click(save);
     expect(updateContact).toHaveBeenLastCalledWith({
-      contactId: "lead", input: { notes: "Call first after noon", active: false, can_approve_work: false },
+      contactId: "lead", input: { expected_updated_at: customer.updated_at, notes: "Call first after noon", active: false, can_approve_work: false },
     }, expect.anything());
     await user.clear(screen.getByLabelText("Mobile phone"));
     await user.type(screen.getByLabelText("Mobile phone"), "123");
@@ -280,7 +336,7 @@ describe("CustomerDetailView", () => {
     await user.type(screen.getByLabelText("Mobile phone"), "4567");
     await user.click(save);
     expect(updateContact).toHaveBeenLastCalledWith({
-      contactId: "lead", input: { notes: "Call first after noon", active: false, can_approve_work: false, phone: "1234567" },
+      contactId: "lead", input: { expected_updated_at: customer.updated_at, notes: "Call first after noon", active: false, can_approve_work: false, phone: "1234567" },
     }, expect.anything());
   });
 
@@ -475,7 +531,7 @@ describe("CustomerDetailView", () => {
     vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
       data: { ...customer, properties: [{
         id: "site", customer_id: customer.id, active: true, is_primary: false,
-        country: "??", gps_latitude: 0, gps_longitude: -82.455,
+        updated_at: customer.updated_at, country: "??", gps_latitude: 0, gps_longitude: -82.455,
         nickname: "Pump house", gate_code: "0421", gate_access_instructions: "Ring bell",
         water_shutoff_location: "Behind shed", property_notes: "Use rear parking",
         address_line_1: "10 Main", address_line_2: null, city: "Tampa", state: "FL",
@@ -498,7 +554,7 @@ describe("CustomerDetailView", () => {
     await user.type(screen.getByLabelText("Location nickname"), " A");
     await user.click(screen.getByRole("button", { name: "Save property" }));
     expect(update).toHaveBeenCalledWith({
-      propertyId: "site", input: { nickname: "Pump house A", gate_code: null, country: "US", gps_longitude: null },
+      propertyId: "site", input: { expected_updated_at: customer.updated_at, nickname: "Pump house A", gate_code: null, country: "US", gps_longitude: null },
     }, expect.anything());
   });
 

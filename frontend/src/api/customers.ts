@@ -443,12 +443,19 @@ export async function createCustomer(
   };
 }
 
+type VersionedEdit<T> = Partial<T> & { expected_updated_at?: string };
+
+function editVersion(input: { expected_updated_at?: string }) {
+  // Preserve the server's microseconds and explicit UTC offset.
+  return input.expected_updated_at ? "?expected_updated_at=" + encodeURIComponent(input.expected_updated_at) : "";
+}
+
 export async function updateCustomer(
   customerId: string,
-  input: Partial<CustomerInput>,
+  input: VersionedEdit<CustomerInput>,
 ): Promise<CustomerDetail> {
   const response = await apiClient.patch<CustomerDetailResponse>(
-    `/api/v1/customers/${customerId}`,
+    `/api/v1/customers/${customerId}` + editVersion(input),
     customerUpdatePayload(input),
   );
   return normalizeCustomerDetail(response.data, customerId);
@@ -517,10 +524,10 @@ export async function addCustomerProperty(
 export async function updateCustomerProperty(
   customerId: string,
   propertyId: string,
-  input: Partial<CustomerPropertyInput>,
+  input: VersionedEdit<CustomerPropertyInput>,
 ): Promise<CustomerProperty> {
   const response = await apiClient.patch<CustomerResponseRecord>(
-    `/api/v1/customers/${customerId}/locations/${propertyId}`,
+    `/api/v1/customers/${customerId}/locations/${propertyId}` + editVersion(input),
     propertyPayload(input),
   );
   confirmChild(response.data, customerId, propertyId);
@@ -544,10 +551,10 @@ export async function addCustomerContact(
 export async function updateCustomerContact(
   customerId: string,
   contactId: string,
-  input: Partial<CustomerContactInput>,
+  input: VersionedEdit<CustomerContactInput>,
 ): Promise<CustomerContact> {
   const response = await apiClient.patch<CustomerResponseRecord>(
-    `/api/v1/customers/${customerId}/contacts/${contactId}`,
+    `/api/v1/customers/${customerId}/contacts/${contactId}` + editVersion(input),
     contactPayload(input),
   );
   confirmChild(response.data, customerId, contactId);

@@ -16,6 +16,8 @@ import {
   validCustomerPhone,
   serviceLocationsForWork,
   type CustomerInput,
+  type CustomerContactInput,
+  type CustomerPropertyInput,
   type CustomerContact,
   type CustomerProperty,
   type DuplicateMatch,
@@ -94,7 +96,12 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
   }
   const timeline = useCustomerTimeline(customerId, timelinePage, 25, timelineFilter);
   const canReadCommunications = useHasPermission("COMPANY_COMMUNICATIONS_READ");
-  const [isEditingCustomer, setIsEditingCustomer] = useState(false);
+  const [editingCustomer, setEditingCustomer] = useState<typeof detail.data>();
+  const [review, setReview] = useState<{
+    label: string;
+    fields: { name: string; current: string; proposed: string }[];
+    apply: () => void;
+  }>();
   const [editingProperty, setEditingProperty] = useState<CustomerProperty | "new" | null>(null);
   const [editingContact, setEditingContact] = useState<CustomerContact | "new" | null>(null);
   const [noteBody, setNoteBody] = useState("");
@@ -156,21 +163,80 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
     return latest.decision === "granted" ? "Recipient and recorded preference available" : "Consent withdrawn";
   };
 
-  const saveCustomer = (input: CustomerInput) => {
-    const changes = changedFields<CustomerInput>(customer, input);
-    const changed = (key: keyof CustomerInput) => input[key] !== customer[key];
-    // The API derives display_name from the complete identity when a name changes.
-    if (changed("first_name") || changed("last_name") || changed("business_name")) {
-      changes.first_name = input.first_name;
-      changes.last_name = input.last_name;
-      changes.business_name = input.business_name;
-    }
-    if (!Object.keys(changes).length) {
-      setIsEditingCustomer(false);
+  function editError(error: unknown) {
+    setActionError(error);
+    if ((error as { response?: { status?: number } })?.response?.status === 409) void detail.refetch();
+  }
+
+  function saveEdit<T extends object>(
+    label: string, original: T & { updated_at: string }, latest: T & { updated_at: string },
+    input: T, save: (changes: Partial<T> & { expected_updated_at?: string }) => void, close: () => void,
+  ) {
+    const changes = changedFields<T>(original, input);
+    const keys = (Object.keys(changes) as (keyof T)[]).filter(key => changes[key] !== latest[key]);
+    if (!keys.length) {
+      close();
       return;
     }
-    mutations.update.mutate(changes, { onSuccess: () => setIsEditingCustomer(false) });
-  };
+    const apply = () => {
+      setReview(undefined);
+      setActionError(null);
+      save({ ...changes, ...(latest.updated_at && { expected_updated_at: latest.updated_at }) });
+    };
+    if (original.updated_at === latest.updated_at) {
+      apply();
+      return;
+    }
+    const show = (value: unknown) => value == null || value === "" ? "Empty" : String(value);
+    setReview({ label, apply, fields: keys.map(key => ({
+      name: String(key).replaceAll("_", " "), current: show(latest[key]), proposed: show(changes[key]),
+    })) });
+  }
+
+  function saveCustomer(input: CustomerInput) {
+    if (!editingCustomer) return;
+    const close = () => setEditingCustomer(undefined);
+    saveEdit<CustomerInput>("Customer", editingCustomer, customer, input, changes => {
+      // Derive the complete display identity using the latest untouched names.
+      if ("first_name" in changes || "last_name" in changes || "business_name" in changes) {
+        const merged = { ...customer, ...changes };
+        changes.first_name = merged.first_name;
+        changes.last_name = merged.last_name;
+        changes.business_name = merged.business_name;
+      }
+      mutations.update.mutate(changes, { onSuccess: close, onError: editError });
+    }, close);
+  }
+
+  const latestProperty = editingProperty && editingProperty !== "new" && customer.properties.find(row =>
+    row.id === editingProperty.id && row.customer_id === customer.id && !row.archived_at);
+  function saveProperty(input: CustomerPropertyInput) {
+    setActionError(null);
+    const close = () => setEditingProperty(null);
+    if (!editingProperty) return;
+    if (editingProperty === "new") {
+      mutations.addProperty.mutate(input, { onSuccess: close, onError: setActionError });
+      return;
+    }
+    if (!latestProperty) return;
+    saveEdit<CustomerPropertyInput>("Service location", editingProperty, latestProperty, input,
+      changes => mutations.updateProperty.mutate({ propertyId: latestProperty.id, input: changes }, { onSuccess: close, onError: editError }), close);
+  }
+
+  const latestContact = editingContact && editingContact !== "new" && customer.contacts.find(row =>
+    row.id === editingContact.id && row.customer_id === customer.id && !row.archived_at);
+  function saveContact(input: CustomerContactInput) {
+    setActionError(null);
+    const close = () => setEditingContact(null);
+    if (!editingContact) return;
+    if (editingContact === "new") {
+      mutations.addContact.mutate(input, { onSuccess: close, onError: setActionError });
+      return;
+    }
+    if (!latestContact) return;
+    saveEdit<CustomerContactInput>("Contact", editingContact, latestContact, input,
+      changes => mutations.updateContact.mutate({ contactId: latestContact.id, input: changes }, { onSuccess: close, onError: editError }), close);
+  }
 
   const addNote = (event: FormEvent) => {
     event.preventDefault();
@@ -213,7 +279,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
           </div>
           {canManage && (!archived ? (
             <div className="grid w-full gap-3 sm:flex sm:w-auto">
-              <Button type="button" variant="outline" onClick={() => setIsEditingCustomer(true)} leadingIcon={<Edit3 size={16} />}>Edit</Button>
+              <Button type="button" variant="outline" disabled={!!editingCustomer} onClick={() => setEditingCustomer(customer)} leadingIcon={<Edit3 size={16} />}>Edit</Button>
               <Button
                 type="button"
                 variant="destructive"
@@ -233,14 +299,14 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
         </div>
         {focusContext && !customer.internal_notes && <p role="status">The selected internal context is unavailable.</p>}
         {customer.internal_notes && <div id="internal-context" tabIndex={-1} ref={focusContext ? focusRecord : undefined} className="mt-5 whitespace-pre-wrap break-words rounded-xl border border-slate-800 bg-slate-950/60 p-4 text-sm text-content-secondary"><p className="mb-1 text-xs font-semibold uppercase tracking-wide text-content-muted">Internal context</p>{customer.internal_notes}</div>}
-        {canManage && !archived && isEditingCustomer && (
+        {canManage && !archived && editingCustomer && (
           <div className="mt-6 border-t border-slate-800 pt-6">
             <CustomerForm
-              key={customer.updated_at}
-              customer={customer}
+              key={editingCustomer.updated_at}
+              customer={editingCustomer}
               isSaving={mutations.update.isPending}
               error={mutations.update.error}
-              onCancel={() => setIsEditingCustomer(false)}
+              onCancel={() => setEditingCustomer(undefined)}
               onSubmit={saveCustomer}
             />
           </div>
@@ -384,7 +450,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
       {!confirmArchive && Boolean(actionError) && <Alert variant="danger" title="Customer update failed">{getOperatorApiError(actionError, "Customer").message}</Alert>}
 
       <Card className="p-ui-4 sm:p-ui-6">
-        <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm text-action-primary">Service locations</p><h3 className="mt-1 text-xl font-semibold">Where we do the work</h3></div>{canManage && !archived && <Button type="button" onClick={() => setEditingProperty("new")} leadingIcon={<Plus size={16} />}>Add service location</Button>}</div>
+        <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm text-action-primary">Service locations</p><h3 className="mt-1 text-xl font-semibold">Where we do the work</h3></div>{canManage && !archived && <Button type="button" disabled={!!editingProperty} onClick={() => setEditingProperty("new")} leadingIcon={<Plus size={16} />}>Add service location</Button>}</div>
         {customer.properties.length === 0 && editingProperty === null && <p className="mt-5 rounded-xl border border-dashed border-stroke p-5 text-sm text-content-muted">Add the address where service will take place before creating an estimate or job.</p>}
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {customer.properties.map((property) => (
@@ -415,7 +481,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
                 </details>
               )}
               {(property.active === false || property.archived_at) && <p>Inactive service location</p>}
-              {canManage && !archived && !property.archived_at && <button type="button" onClick={() => setEditingProperty(property)} className="mt-3 text-sm text-action-primary">Edit property</button>}
+              {canManage && !archived && !property.archived_at && <button type="button" disabled={!!editingProperty} onClick={() => setEditingProperty(property)} className="mt-3 text-sm text-action-primary">Edit property</button>}
               {canReadJobs && <Link className="mt-3 ml-4 inline-block text-sm font-semibold text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/jobs?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>View Jobs for this Location</Link>}
               {canManageEstimates && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/estimates?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}&returnTo=${encodeURIComponent(customerLocationPath(customer.id, property.id))}`}>Create Estimate for this Location</Link>}
               {canManageJobs && customer.status === "active" && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/jobs?create=1&customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>Create Job for this Location</Link>}
@@ -423,11 +489,13 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
             </article>
           ))}
         </div>
-        {canManage && !archived && editingProperty && <PropertyForm key={editingProperty === "new" ? "new" : editingProperty.id} property={editingProperty === "new" ? undefined : editingProperty} isSaving={mutations.addProperty.isPending || mutations.updateProperty.isPending} onCancel={() => setEditingProperty(null)} onSubmit={(input) => { setActionError(null); if (editingProperty === "new") mutations.addProperty.mutate(input, { onSuccess: () => setEditingProperty(null), onError: setActionError }); else mutations.updateProperty.mutate({ propertyId: editingProperty.id, input: changedFields(editingProperty, input) }, { onSuccess: () => setEditingProperty(null), onError: setActionError }); }} />}
+        {canManage && !archived && editingProperty && editingProperty !== "new" && !latestProperty &&
+          <Alert variant="warning" title="Draft cannot be saved">This service location is no longer available. Copy any needed text before cancelling.</Alert>}
+        {canManage && !archived && editingProperty && <PropertyForm key={editingProperty === "new" ? "new" : editingProperty.id} property={editingProperty === "new" ? undefined : editingProperty} isSaving={mutations.addProperty.isPending || mutations.updateProperty.isPending} onCancel={() => setEditingProperty(null)} onSubmit={saveProperty} />}
       </Card>
 
       <Card className="p-ui-4 sm:p-ui-6">
-        <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm text-action-primary">Customer relationships</p><h3 className="mt-1 text-xl font-semibold">Contacts</h3></div>{canManage && !archived && <Button type="button" onClick={() => setEditingContact("new")} leadingIcon={<Plus size={16} />}>Add contact</Button>}</div>
+        <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm text-action-primary">Customer relationships</p><h3 className="mt-1 text-xl font-semibold">Contacts</h3></div>{canManage && !archived && <Button type="button" disabled={!!editingContact} onClick={() => setEditingContact("new")} leadingIcon={<Plus size={16} />}>Add contact</Button>}</div>
         {customer.contacts.length === 0 && editingContact === null && <p className="mt-5 rounded-xl border border-dashed border-stroke p-5 text-sm text-content-muted">No additional Contacts are linked to this Customer. The Customer's own optional contact fields remain separate.</p>}
         <div className="mt-5 grid gap-3 md:grid-cols-2">
           {customer.contacts.map((contact) => (
@@ -443,11 +511,13 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
                 onClick={() => showActivity("contact:" + contact.id)}>View contact activity</Button>}
               {contact.notes && <p className="mt-2 whitespace-pre-wrap break-words text-sm">{contact.notes}</p>}
               <div className="mt-3 flex flex-wrap gap-2 text-xs">{(contact.active === false || contact.archived_at) && <span>Inactive contact</span>}{contact.active !== false && !contact.archived_at && !contact.review_fields?.length && contact.is_preferred && <span className="rounded-full bg-blue-950 px-2 py-1 text-blue-300">Preferred</span>}{contact.active !== false && !contact.archived_at && !contact.review_fields?.length && contact.can_approve_work && <span className="rounded-full bg-emerald-950 px-2 py-1 text-emerald-300">May approve work</span>}</div>
-              {canManage && !archived && !contact.archived_at && <button type="button" onClick={() => setEditingContact(contact)} className="mt-3 text-sm text-action-primary">Edit contact</button>}
+              {canManage && !archived && !contact.archived_at && <button type="button" disabled={!!editingContact} onClick={() => setEditingContact(contact)} className="mt-3 text-sm text-action-primary">Edit contact</button>}
             </article>
           ))}
         </div>
-        {canManage && !archived && editingContact && <ContactForm key={editingContact === "new" ? "new" : editingContact.id} contact={editingContact === "new" ? undefined : editingContact} isSaving={mutations.addContact.isPending || mutations.updateContact.isPending} onCancel={() => setEditingContact(null)} onSubmit={(input) => { setActionError(null); if (editingContact === "new") mutations.addContact.mutate(input, { onSuccess: () => setEditingContact(null), onError: setActionError }); else mutations.updateContact.mutate({ contactId: editingContact.id, input: changedFields(editingContact, input) }, { onSuccess: () => setEditingContact(null), onError: setActionError }); }} />}
+        {canManage && !archived && editingContact && editingContact !== "new" && !latestContact &&
+          <Alert variant="warning" title="Draft cannot be saved">This contact is no longer available. Copy any needed text before cancelling.</Alert>}
+        {canManage && !archived && editingContact && <ContactForm key={editingContact === "new" ? "new" : editingContact.id} contact={editingContact === "new" ? undefined : editingContact} isSaving={mutations.addContact.isPending || mutations.updateContact.isPending} onCancel={() => setEditingContact(null)} onSubmit={saveContact} />}
       </Card>
 
       <Card className="p-ui-4 sm:p-ui-6">
@@ -459,6 +529,19 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, focusContex
         <CustomerNoteHistory key={JSON.stringify([routeKey, selectedNote])} customerId={customer.id}
           onActivity={id => showActivity("customer_note:" + id)} notes={customer.notes} selectedId={selectedNote} focusSelection={savedNote?.route !== routeKey} />
       </Card>
+      {canManage && !archived && review && <ConfirmationDialog
+        title={review.label + " changed while you were editing"}
+        description="Review your edits against the latest saved values. Other fields will keep their current values."
+        confirmLabel="Apply reviewed changes" cancelLabel="Keep editing"
+        onCancel={() => setReview(undefined)} onConfirm={review.apply}>
+        <dl className="max-h-64 space-y-3 overflow-auto break-words">
+          {review.fields.map(field => <div key={field.name}>
+            <dt className="font-semibold capitalize">{field.name}</dt>
+            <dd className="whitespace-pre-wrap">Current · {field.current}</dd>
+            <dd className="whitespace-pre-wrap">Your edit · {field.proposed}</dd>
+          </div>)}
+        </dl>
+      </ConfirmationDialog>}
       {canManage && confirmArchive && (
         <ConfirmationDialog
           title="Archive this customer?"
