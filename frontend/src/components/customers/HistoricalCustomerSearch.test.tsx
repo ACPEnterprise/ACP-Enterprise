@@ -4,6 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ImportedEstimateHistory } from "./ImportedEstimateHistory";
 import { HistoricalCustomerSearch } from "./HistoricalCustomerSearch";
 
 const searchHook = vi.fn();
@@ -26,6 +27,75 @@ describe("HistoricalCustomerSearch", () => {
     authState.sessionId = "session-1";
     searchHook.mockReturnValue({ isLoading: false, isError: false, data: undefined });
     historyHook.mockReturnValue({ isLoading: false, isError: false, data: undefined });
+  });
+
+  it("opens only the selected historical customer's estimates without job or full history access", async () => {
+    hasPermission.mockImplementation(code => ["COMPANY_CUSTOMER_READ", "COMPANY_ESTIMATE_READ"].includes(code));
+    const pin = "a".repeat(64);
+    searchHook.mockReturnValue({ data: { source_manifest_sha256: pin, match_count: 1,
+      items: [{ source_customer_id: "source", display_name: "West" }] } });
+    const data = {
+      contract: "hcp-customer-estimates/v1", branch_id: "branch-1", mutation_authority: "none",
+      source_manifest_sha256: pin, source_customer_id: "source", withheld: 0,
+      items: [{ id: "est", customer_id: "source", number: "221", options: [{ notes: ["Current note"] }],
+        earlier: { id: "est", customer_id: "foreign", cutoff: "2025-01-01", options: [{ notes: ["Hidden note"] }] } }],
+    };
+    const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data: { ...data, source_manifest_sha256: "b".repeat(64) } } as never)
+      .mockResolvedValueOnce({ data } as never);
+    const client = new QueryClient();
+    const view = () => <QueryClientProvider client={client}><HistoricalCustomerSearch query="West" /></QueryClientProvider>;
+    try {
+      const screenView = render(view());
+      fireEvent.click(screen.getByRole("button", { name: /West/ }));
+      expect(await screen.findByText("Imported estimate history unavailable")).toBeVisible();
+      expect(screen.queryByText(/Current note/)).toBeNull();
+      fireEvent.click(screen.getByText("Retry estimate history"));
+      fireEvent.click(await screen.findByText(/Estimate 221/));
+      expect(screen.getByText("Estimate history is incomplete")).toBeVisible();
+      expect(screen.getByText("Option note · Current note")).toBeVisible();
+      expect(screen.queryByText(/Hidden note/)).toBeNull();
+      expect(get).toHaveBeenLastCalledWith("/api/v1/migration/source-history/estimates",
+        expect.objectContaining({ params: { source_customer_id: "source", expected_pin: pin } }));
+      expect(historyHook).toHaveBeenLastCalledWith(null);
+      hasPermission.mockImplementation(code => code === "COMPANY_CUSTOMER_READ");
+      screenView.rerender(view());
+      expect(screen.queryByText(/Current note/)).toBeNull();
+      expect(screen.getByText(/limited to directory information/)).toBeVisible();
+    } finally { get.mockRestore(); }
+  });
+
+  it("loads native estimate history on demand, filters earlier notes and separates disputed rows", async () => {
+    const row = { id: "last", number: "73", customer_id: "owner", address: "10 Maple", options: [] };
+    const data = {
+      contract: "hcp-customer-estimates/v1", native_customer_id: "native", mutation_authority: "none",
+      branch_id: "branch-1", source_manifest_sha256: "a".repeat(64), source_customer_id: "owner", withheld: 1,
+      items: [
+        ...Array.from({ length: 10 }, (_, i) => ({ ...row, id: "early" + i, number: String(i) })),
+        { ...row, earlier: { ...row, cutoff: "2025-12-01", options: [{ name: "Valve", notes: ["Café entrance"] }] } },
+        { ...row, customer_id: "other", id: "foreign", number: "Private" },
+      ],
+    };
+    const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data: { ...data, native_customer_id: "other" } } as never)
+      .mockResolvedValueOnce({ data } as never);
+    try {
+      render(<QueryClientProvider client={new QueryClient()}><ImportedEstimateHistory customerId="native" /></QueryClientProvider>);
+      expect(get).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("View imported estimates"));
+      fireEvent.click(await screen.findByText("Retry estimate history"));
+      expect(await screen.findByText("1–10 of 11 imported estimates")).toBeVisible();
+      expect(get).toHaveBeenLastCalledWith("/api/v1/migration/source-history/estimates",
+        expect.objectContaining({ params: { customer_id: "native" } }));
+      fireEvent.click(screen.getByText("More imported estimates"));
+      expect(screen.getByText("11–11 of 11 imported estimates")).toBeVisible();
+      expect(screen.queryByText(/Private/)).toBeNull();
+      fireEvent.change(screen.getByLabelText("Filter imported estimates"), { target: { value: "cafe valve" } });
+      expect(screen.getByText("1–1 of 1 imported estimates")).toBeVisible();
+      fireEvent.click(screen.getByText(/Estimate 73/));
+      expect(screen.getByText("Earlier estimate 73 · Source cutoff 2025-12-01")).toBeVisible();
+      expect(screen.getByText("Option note · Café entrance")).toBeVisible();
+      expect(screen.getByText(/withheld for reconciliation · 2/)).toBeVisible();
+      expect(get).toHaveBeenCalledTimes(2);
+    } finally { get.mockRestore(); }
   });
 
   it("opens the exact job for an unnamed customer and removes the match on loss of job access", async () => {

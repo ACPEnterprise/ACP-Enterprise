@@ -674,7 +674,26 @@ async def test_history_http_journey_with_scoped_permissions(
             assert (await client.post(lookup, json={"term": "one"})).status_code == 403
             estimates = "/api/v1/migration/source-history/estimates/search"
             assert (await client.post(estimates, json={"term": "est"})).status_code == 403
+            customer_estimates = "/api/v1/migration/source-history/estimates"
+            native_params = {"customer_id": str(native)}
+            assert (await client.get(customer_estimates, params=native_params)).status_code == 403
             grants.add(EstimatePermission.READ)
+            details = await client.get(customer_estimates, params=native_params)
+            assert details.status_code == 200 and details.headers["cache-control"] == "private, no-store"
+            record = details.json()
+            assert record["native_customer_id"] == str(native) and record["source_customer_id"] == "known"
+            assert record["withheld"] == 0 and len(record["items"]) == 2
+            est = next(row for row in record["items"] if row["id"] == "est")
+            assert est["options"] == [] and est["earlier"]["options"][0]["notes"] == ["Original terms"]
+            assert "Previous private scope" not in details.text and "amount_cents" not in details.text
+            previous = {"source_customer_id": "previous", "expected_pin": record["source_manifest_sha256"]}
+            held = await client.get(customer_estimates, params=previous)
+            assert held.json()["items"] == [] and held.json()["withheld"] == 1
+            assert "Previous private scope" not in held.text and "native_customer_id" not in held.json()
+            for params in ({**previous, **native_params}, {"source_customer_id": "previous"}, {}):
+                assert (await client.get(customer_estimates, params=params)).status_code == 422
+            stale = await client.get(customer_estimates, params={**previous, "expected_pin": "0" * 64})
+            assert stale.status_code == 503 and "Original terms" not in stale.text
             matches = await client.post(estimates, json={"term": "est"})
             assert matches.headers["cache-control"] == "private, no-store"
             (hit,) = matches.json()["items"]

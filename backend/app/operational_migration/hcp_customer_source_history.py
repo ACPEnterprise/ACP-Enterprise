@@ -3547,6 +3547,72 @@ def _estimate_service_options(estimate: Mapping[str, Any]) -> list[dict[str, Any
     ]
 
 
+def _operational_estimate(row: Mapping[str, Any]) -> dict[str, Any]:
+    """Limit the customer estimate workspace to service information."""
+    def label(value):
+        return (str(value).strip() or None) if type(value) in (str, int) else None
+
+    site = row.get("source_location") or {}
+    return {
+        "id": row["source_id"],
+        "customer_id": row["source_customer_id"],
+        "number": label(row.get("number")),
+        "status": label(row.get("status")),
+        "created_at": label(row.get("created_at")),
+        "updated_at": label(row.get("updated_at")),
+        "location_id": row.get("source_location_id"),
+        "address": ", ".join(filter(None, (
+            site.get("address"), site.get("address_line_2"), site.get("city"),
+            site.get("state"), site.get("postal_code"),
+        ))) or None,
+        "options": _estimate_service_options({
+            "options": [{**option, "id": option.get("source_id")} for option in row["options"]]
+        }),
+    }
+
+
+def project_estimate_history(
+    root: Path, *, source_customer_id: str, expected_company_id: str,
+    expected_branch_id: str, expected_pin: str | None = None,
+) -> dict[str, Any]:
+    pin, indexes = _directory_indexes(root, expected_company_id)
+    raw, manifest = read_history_manifest(root)
+    if not expected_company_id or not expected_branch_id or not source_customer_id or (
+        hashlib.sha256(raw).hexdigest() != pin or manifest.get("branch_id") != expected_branch_id
+        or (expected_pin is not None and expected_pin != pin)
+    ):
+        raise HcpCustomerSourceHistoryError("estimate_history_scope_mismatch")
+    customers = indexes["customers"].get(source_customer_id, ())
+    if len(customers) != 1 or customers[0]["id"] != source_customer_id:
+        raise HcpCustomerSourceHistoryError("exact_source_customer_unavailable")
+    held = indexes["held_estimate_counts"].get(source_customer_id)
+    withheld = held[0]["count"] if held else 0
+    items = {}
+    for row in _project_estimates(indexes["estimates"].get(source_customer_id, ())):
+        if row["source_customer_id"] != source_customer_id:
+            withheld += 1
+            continue
+        items[row["source_id"]] = _operational_estimate(row)
+    for version in indexes["earlier_estimate_versions"].get(source_customer_id, ()):
+        prior = version.get("estimate")
+        item = items.get(version["source_id"])
+        if (
+            version["disposition"] != "EARLIER_CHANGED_VERSION"
+            or version["source_customer_id"] != source_customer_id
+            or item is None or not prior or prior["source_customer_id"] != source_customer_id
+            or prior["source_id"] != item["id"]
+        ):
+            withheld += 1
+            continue
+        item["earlier"] = {**_operational_estimate(prior), "cutoff": version["source_cutoff"]}
+    return {
+        "contract": "hcp-customer-estimates/v1", "mutation_authority": "none",
+        "source_manifest_sha256": pin, "branch_id": expected_branch_id,
+        "source_customer_id": source_customer_id, **_missing_profile_notice(customers[0]),
+        "items": list(items.values()), "withheld": withheld,
+    }
+
+
 def search_historical_estimates(
     root: Path, *, term: str, page: int, expected_company_id: str, expected_branch_id: str,
     customer_query: str = "", location_query: str = "", selected: str | None = None,

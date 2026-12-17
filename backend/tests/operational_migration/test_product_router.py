@@ -129,6 +129,7 @@ async def test_all_historical_source_endpoints_deny_wrong_active_branch(
     customer_id = UUID("00000000-0000-0000-0000-000000000004")
 
     responses = (
+        await product_router.hcp_estimate_history(denied, denied, SimpleNamespace(), customer_id=customer_id),
         await product_router.hcp_estimate_search(
             denied, denied, product_router.ImportedEstimateLookup(term="permit"), SimpleNamespace()
         ),
@@ -158,7 +159,7 @@ async def test_all_historical_source_endpoints_deny_wrong_active_branch(
             denied,  # type: ignore[arg-type]
         ),
     )
-    assert [response.status_code for response in responses] == [403] * 7
+    assert [response.status_code for response in responses] == [403] * 8
 
 
 @pytest.mark.asyncio

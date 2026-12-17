@@ -1,3 +1,4 @@
+import { ImportedEstimateHistory } from "./ImportedEstimateHistory";
 import { contactMatchText } from "./contactMatchText";
 import { historicalLabels } from "./historicalSearchText";
 import { ImportedServiceHistory } from "./ImportedServiceHistory";
@@ -37,7 +38,7 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
   const canReadPayments = useHasPermission("COMPANY_PAYMENT_READ");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const full = canReadEstimates && canReadInvoices && canReadPayments;
-  const canOpenHistory = full || canReadJobs;
+  const canOpenHistory = canReadEstimates || canReadJobs;
   const [input, setInput] = useState("");
   const [localQuery, setLocalQuery] = useState("");
   const [localOffset, setLocalOffset] = useState(0);
@@ -153,7 +154,7 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
                     onClick={() => setSelection(selectedSourceId === item.source_customer_id
                       ? null : { id: item.source_customer_id, full, manifest: results.source_manifest_sha256 })}>
                     {item.native_customer_id ? <>
-                      {selectedSourceId === item.source_customer_id ? "Close" : "Open"} {full ? "imported history" : "imported service history"}{" "}
+                      {selectedSourceId === item.source_customer_id ? "Close" : "Open"} {full ? "imported history" : canReadJobs ? "imported service history" : "imported estimates"}{" "}
                       <span className="sr-only">for {item.display_name} · HCP ID {item.source_customer_id}</span>
                     </> : resultLabel(item)}
                   </button>
@@ -177,7 +178,9 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
       {results && selection && !selectedSourceId && <Alert variant="warning" action={<Button onClick={() => setSelection(null)}>Dismiss</Button>}>
         The directory changed. Select a customer again to open their history.
       </Alert>}
-      {selectedSourceId && (!full || (canReadJobs && history.isError)) && results && <ImportedServiceHistory sourceId={selectedSourceId} manifest={results.source_manifest_sha256} />}
+      {selectedSourceId && canReadEstimates && (!full || history.isError) && results &&
+        <ImportedEstimateHistory sourceId={selectedSourceId} manifest={results.source_manifest_sha256} initiallyOpen={!canReadJobs && !full} />}
+      {selectedSourceId && canReadJobs && (!full || history.isError) && results && <ImportedServiceHistory sourceId={selectedSourceId} manifest={results.source_manifest_sha256} />}
       {full && selectedSourceId && history.isLoading && <div className="mt-4"><Spinner label="Loading customer service history" /></div>}
       {full && selectedSourceId && history.isError && <div className="mt-4"><Alert variant="warning" action={<Button onClick={() => void history.refetch()}>Retry selected history</Button>}>The selected customer history is unavailable. No missing information was inferred.</Alert></div>}
       {full && !history.isError && history.data && selectedSourceId && (

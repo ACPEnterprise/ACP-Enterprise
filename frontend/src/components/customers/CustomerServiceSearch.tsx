@@ -1,3 +1,5 @@
+import { EstimateOptions } from "./EstimateOptions";
+import { type EstimateOption, validEstimateOptions } from "./validateEstimateOptions";
 import { SearchWarning } from "./SearchWarning";
 import { searchRows } from "../../api/searchRows";
 import { appointmentKeys } from "../../hooks/useScheduling";
@@ -38,9 +40,6 @@ const noteLabels = {
 const importedEstimatesUrl = "/api/v1/migration/source-history/estimates/search";
 const importedNotesUrl = "/api/v1/migration/source-history/notes/search";
 
-type EstimateOption = {
-  id?: string; name?: string; status?: string; approval_status?: string; notes: string[];
-};
 type Match = NativeBinding & {
   estimate_number?: string | null; status?: string | null; source_location_id?: string | null;
   options?: EstimateOption[];
@@ -112,9 +111,7 @@ function ImportedEstimate({ row, state, pin, branch, scope }: {
       if (data.branch_id !== branch || data.source_manifest_sha256 !== pin || data.items?.length !== 1
         || selected?.id !== row.id || selected.customer_id !== row.customer_id
         || selected.estimate_number !== row.estimate_number || selected.source_location_id !== row.source_location_id
-        || !Array.isArray(selected.options) || !selected.options.every(option =>
-          Array.isArray(option?.notes) && option.notes.every(nonempty)
-          && [option.id, option.name, option.status, option.approval_status].every(value => value === undefined || nonempty(value)))) {
+        || !validEstimateOptions(selected.options)) {
         throw new Error("Unexpected imported estimate");
       }
       return selected.options;
@@ -128,13 +125,7 @@ function ImportedEstimate({ row, state, pin, branch, scope }: {
   return <section aria-label="Imported estimate details" className="space-y-2 rounded border border-stroke p-3">
     <p className="text-sm">Read-only Housecall Pro estimate · {row.id} · Customer {row.customer_id}</p>
     {row.source_location_id && <p>Source location · {row.source_location_id}</p>}
-    {!detail.data.length && <p>No option details available in the source.</p>}
-    {detail.data.map((option, index) => <div key={index} className="border-t border-stroke py-2">
-      <p className="font-medium">{option.name || "Option " + (index + 1)}{option.id && " · " + option.id}</p>
-      {option.status && <p>Option status · {option.status}</p>}
-      {option.approval_status && <p>Approval · {option.approval_status}</p>}
-      {option.notes.map((note, i) => <p key={i} className="whitespace-pre-wrap">Option note · {note}</p>)}
-    </div>)}
+    <EstimateOptions options={detail.data} />
   </section>;
 }
 

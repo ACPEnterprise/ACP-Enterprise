@@ -40,6 +40,7 @@ from app.qbo_source.runtime import (
 from .hcp_customer_source_history import (
     HcpCustomerSourceHistoryError,
     project_customer_source_history,
+    project_estimate_history,
     project_service_history,
     read_history_manifest,
     search_customer_source_history,
@@ -593,6 +594,44 @@ async def hcp_customer_history_by_source(
         )
     except (OSError, ValueError, HcpCustomerSourceHistoryError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
+
+
+@router.get("/source-history/estimates")
+async def hcp_estimate_history(
+    context: CustomerRead, estimate_context: EstimateRead, session: DatabaseSession,
+    customer_id: UUID | None = None,
+    source_customer_id: Annotated[str | None, Query(min_length=1)] = None,
+    expected_pin: Annotated[str | None, Query(pattern="^[0-9a-f]{64}$")] = None,
+) -> JSONResponse:
+    if (customer_id is None) == (source_customer_id is None) or (
+        source_customer_id is not None and expected_pin is None
+    ):
+        return _history_unavailable(status.HTTP_422_UNPROCESSABLE_CONTENT)
+    if not settings.hcp_source4_evidence_root:
+        return _history_unavailable()
+    root = Path(settings.hcp_source4_evidence_root)
+    try:
+        branch = _history_source_branch(root, context, estimate_context)
+    except (OSError, ValueError, TypeError, PermissionError) as error:
+        return _history_scope_response(error)
+    if customer_id is not None:
+        identity = await _native_history_identity(customer_id, context, branch, session)
+        if isinstance(identity, JSONResponse):
+            return identity
+        source_customer_id = identity
+    if not source_customer_id:
+        return _history_unavailable()
+    try:
+        result = await run_in_threadpool(
+            project_estimate_history, root, source_customer_id=source_customer_id,
+            expected_company_id=str(context.company.id), expected_branch_id=str(branch),
+            expected_pin=expected_pin,
+        )
+    except (OSError, ValueError, TypeError):
+        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    if customer_id is not None:
+        result["native_customer_id"] = str(customer_id)
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
 
