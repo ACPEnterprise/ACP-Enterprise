@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-17T14:22:21Z",
+  "generated_at": "2026-12-17T14:31:46Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "d7c90508fc897010c5460d4f2fab9949d772a0a539a2f03eb047d1fc64252677",
@@ -454,6 +454,48 @@
     },
     {
       "sequence": 8,
+      "assignment": "OM2-CRM-SYNTHETIC-QUALIFICATION-2F17BDE7",
+      "assignment_id": "OM2-CRM-SYNTHETIC-QUALIFICATION-2F17BDE7",
+      "owner": "OM2_ENTERPRISE",
+      "executor_thread": "01a28142-8152-7e30-b1ea-35ebb1415aa0",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "HEAVY",
+      "status": "QUEUED_STRICTLY_AFTER_FB56F534_QUALIFICATION_AND_CLEANUP_RECEIPTS",
+      "candidate": "2f17bde73fda2c8ad655dc58b546d815687014fb",
+      "predecessor_candidate": "fb56f53450112ea5dae5db0520998d3434d6d76c",
+      "branch": "work/moab-customer-01a27f4d",
+      "compose_project": "om2crm_q_2f17bde7",
+      "expected_migration_head": "e27a30c16bd9",
+      "registration_authority": "OWNER_DIRECTIVE_RELAYED_2026-12-17_SEQUENTIAL_FOLLOWUP_ONLY",
+      "integration_owner": "LAPTOP_MASTER",
+      "qualification_boundary": "isolated synthetic CRM PostgreSQL, Redis, migrations and one authenticated browser worker only; no protected custody, integration, production deployment or reviewer authority",
+      "dependencies": [
+        "published exact-SHA qualification receipt for fb56f53450112ea5dae5db0520998d3434d6d76c",
+        "published cleanup receipt proving om2crm_q_fb56f534 services and disposable volumes stopped without touching payroll",
+        "OM2 Enterprise slot-return acknowledgement after the predecessor cleanup",
+        "clean exact candidate 2f17bde73fda2c8ad655dc58b546d815687014fb with migration head e27a30c16bd9"
+      ],
+      "preflight": [
+        "do not start while om2crm_q_fb56f534 is active or its cleanup receipt is missing",
+        "verify no other heavyweight compose project is active and preserve payroll services",
+        "record CPU, memory and disk availability and abort if one-heavyweight capacity is unavailable",
+        "use disposable synthetic identities and no protected credentials"
+      ],
+      "acceptance": [
+        "clean migration to e27a30c16bd9 on disposable PostgreSQL",
+        "confirmed predecessor failures are corrected without regression",
+        "CRM backend, tenant-isolation and authenticated browser workflows pass",
+        "immutable exact-SHA qualification receipt is published for Laptop Reviewer"
+      ],
+      "return_procedure": [
+        "stop and remove only compose project om2crm_q_2f17bde7 and its disposable volumes",
+        "do not stop, recreate or mutate preserved payroll or accounting services",
+        "publish exact qualification and cleanup receipts",
+        "notify OM2 Enterprise and Accounting that the heavyweight slot is released"
+      ]
+    },
+    {
+      "sequence": 9,
       "assignment": "OM2-ENTERPRISE-SUCCESSOR-INTEGRATION-01",
       "owner": "OM2_ENTERPRISE",
       "weight": "HEAVY",
