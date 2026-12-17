@@ -173,7 +173,7 @@ try {
         void command("Network.getResponseBody", { requestId: message.params.requestId }).then((value) => {
           try {
             const parsed = JSON.parse(value.body);
-            if (response.status === 201 && new URL(response.url).pathname === "/api/v1/identity-onboarding") onboardingResponse = parsed;
+            if (new URL(response.url).pathname === "/api/v1/identity-onboarding") onboardingResponse = { ...parsed, __status: response.status };
           } catch { /* response may be opaque or already consumed */ }
         }).catch(() => undefined);
       }
@@ -193,8 +193,8 @@ try {
   await setInput("Email", employeeEmail);
   await clickText("Send an activation invitation instead of setting a temporary password");
   await clickText("Create Employee & Send Invite");
-  await eventually(async () => { if (!(await bodyText()).includes("Employee created and invited")) throw new Error("invitation create result did not render"); });
-  await eventually(async () => { if (!onboardingResponse?.employee_id) throw new Error("onboarding response was not observed"); });
+  await eventually(async () => { if (!(await bodyText()).includes("Employee created and invited")) throw new Error(`invitation create result did not render (${JSON.stringify(onboardingResponse ?? {})})`); });
+  await eventually(async () => { if (!onboardingResponse?.employee_id) throw new Error(`onboarding response was not observed (${JSON.stringify(onboardingResponse ?? {})})`); });
   employeeId = onboardingResponse.employee_id;
   onboardingId = onboardingResponse.id;
   record("rendered_employee_creation", "PASS", { employee_id: employeeId });
