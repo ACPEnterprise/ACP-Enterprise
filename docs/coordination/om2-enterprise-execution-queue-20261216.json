@@ -1864,6 +1864,21 @@
       "weight": "HEAVY",
       "status": "WAITING_PREDECESSORS",
       "candidate": "989e89d08046083067fc345862a124b8ba5557bb",
+      "accounting_department_handoff": {
+        "path": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/7eb467f5-completion.md",
+        "sha256": "35e50ae8dc33a0203cdbee08c1b8efa94cc10fce270a14ac4e7b4beed6e344aa",
+        "accounting_candidate": "7eb467f5f14095a0583f11d0aa1f357d63511660",
+        "migration_head": "i7k9m1o3q5s7",
+        "development_status": "no known local implementation defect remains after the weighted-loss successor and complete/tied cash-flow campaign",
+        "departmental_acceptance": "OPEN",
+        "remaining_gates": [
+          "Laptop Reviewer independent source restore and operator reproduction",
+          "Laptop Master protected QuickBooks and bank parity with zero unexplained variance",
+          "Finance decisions for protected exceptions including the AR bridge and unlinked payments",
+          "Laptop Master integrated successor reservation and final authenticated regression"
+        ],
+        "timing_note": "local estimates are provisional execution ranges only and provide no defensible protected cutover date"
+      },
       "dependencies": [
         "accepted HCP and QBO reconciliation receipts",
         "Laptop Master successor reservation",
