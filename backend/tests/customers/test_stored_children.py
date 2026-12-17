@@ -236,3 +236,76 @@ async def test_preference_survives_notes_and_switches_atomically(
         with db.begin():
             assert db.get(Customer, customer_id).primary_contact_id is None
             assert not db.get(CustomerContact, new).is_preferred
+
+
+@pytest.mark.asyncio
+async def test_contact_patch_preserves_flagged_fields_until_individually_corrected(monkeypatch):
+    from app.customers.service import customer_service
+
+    company, owner, primary, second = (uuid4() for _ in range(4))
+    engine = create_engine("sqlite://")
+    with engine.begin() as conn:
+        for model in (Customer, CustomerContact):
+            columns = ", ".join(f'"{col.name}"' for col in model.__table__.columns)
+            conn.exec_driver_sql(f'CREATE TABLE "{model.__tablename__}" ({columns})')
+    events = Mock()
+    monkeypatch.setattr(customer_service, "_stage_event", events)
+    with Session(engine, expire_on_commit=False) as db:
+        with db.begin():
+            db.add_all([
+                Customer(id=owner, company_id=company, customer_type="residential",
+                         customer_number="CUS-1", display_name="Test", normalized_name="test",
+                         primary_contact_id=primary),
+                CustomerContact(id=primary, customer_id=owner, first_name="A", last_name="West",
+                                is_preferred=True, active=True, email="a@example.org"),
+                CustomerContact(id=second, customer_id=owner, first_name="B", last_name="",
+                                active=True, mobile_phone="ext 12", email="old address",
+                                can_approve_work=True, title="  Lead  "),
+            ])
+
+        @asynccontextmanager
+        async def transaction():
+            with db.begin():
+                yield
+
+        session = SimpleNamespace(
+            begin=transaction, scalar=AsyncMock(side_effect=db.scalar),
+            scalars=AsyncMock(side_effect=db.scalars), flush=AsyncMock(side_effect=db.flush),
+        )
+        app = FastAPI()
+        app.include_router(router)
+        app.dependency_overrides[get_database_session] = lambda: session
+        context = SimpleNamespace(company=SimpleNamespace(id=company), has_permission=lambda _: True)
+        app.dependency_overrides[get_authorization_context] = lambda: context
+        path = f"/api/v1/customers/{owner}/contacts/{second}"
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://offline") as client:
+            saved = await client.patch(path, json={"notes": " Ring bell "})
+            assert saved.status_code == 200, saved.text
+            assert saved.json()["notes"] == "Ring bell" and saved.json()["title"] == "  Lead  "
+            assert saved.json()["review_fields"] == ["email", "last_name", "mobile_phone"]
+            assert events.call_args.kwargs["payload"]["changed_fields"] == ["notes"]
+            assert (await client.patch(path, json={"can_approve_work": False})).status_code == 200
+            for invalid in ({"email": "bad"}, {"mobile_phone": "123"}, {"last_name": " "},
+                            {"can_approve_work": True}, {"is_preferred": True}):
+                assert (await client.patch(path, json=invalid)).status_code == 422
+            assert (await client.patch(path, json={"active": False})).status_code == 200
+            assert (await client.patch(path, json={"active": True})).status_code == 422
+            corrected = await client.patch(path, json={"email": "B@example.org"})
+            assert corrected.json()["review_fields"] == ["last_name", "mobile_phone"]
+            assert corrected.json()["mobile_phone"] == "ext 12"
+            assert (await client.patch(path, json={"last_name": "West"})).status_code == 200
+            with db.begin():
+                assert db.get(Customer, owner).primary_contact_id == primary
+                assert db.get(CustomerContact, primary).is_preferred
+                assert not db.get(CustomerContact, second).can_approve_work
+            restored = await client.patch(path, json={
+                "mobile_phone": "(727) 555-0101", "active": True, "is_preferred": True,
+            })
+            assert restored.status_code == 200 and restored.json()["review_fields"] == []
+        db.expire_all()
+        repaired = db.get(CustomerContact, second)
+        assert repaired.normalized_mobile_phone == "+17275550101"
+        assert repaired.normalized_email == "b@example.org"
+        assert db.get(Customer, owner).primary_contact_id == second
+        assert not db.get(CustomerContact, primary).is_preferred
+    engine.dispose()

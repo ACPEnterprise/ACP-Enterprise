@@ -26,31 +26,49 @@ export function ContactForm({ contact, isSaving, onSubmit, onCancel }: ContactFo
   }));
   const [error, setError] = useState<string | null>(null);
   const update = <Key extends keyof CustomerContactInput>(key: Key, value: CustomerContactInput[Key]) => setForm((current) => ({ ...current, [key]: value }));
+  const validateAll = !contact || (contact.active === false && form.active === true)
+    || (!contact.is_preferred && form.is_preferred) || (!contact.can_approve_work && form.can_approve_work);
+  const changed = (key: keyof CustomerContactInput) => (form[key] ?? "") !== (contact?.[key] ?? "");
+  const validate = (key: keyof CustomerContactInput) => validateAll || changed(key);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (isSaving) return;
-    if (!form.first_name.trim() || !form.last_name?.trim()) {
+    if ((validate("first_name") && !form.first_name.trim()) || (validate("last_name") && !form.last_name?.trim())) {
       setError("Enter the contact’s first and last name.");
       return;
     }
-    if (form.active && !form.phone?.trim() && !form.office_phone?.trim() && !form.email?.trim()) {
+    if (form.active && (validateAll || changed("phone") || changed("office_phone") || changed("email"))
+      && !form.phone?.trim() && !form.office_phone?.trim() && !form.email?.trim()) {
       setError("A contact requires a phone number or email address.");
       return;
     }
-    setError(null);
-    for (const phone of [form.phone, form.office_phone]) {
-      if (phone?.trim() && !/^\d{7,15}$/.test(phone.replace(/\D/g, ""))) {
+    for (const field of ["phone", "office_phone"] as const) {
+      const phone = form[field];
+      if (validate(field) && phone?.trim() && !/^\d{7,15}$/.test(phone.replace(/\D/g, ""))) {
         setError("Enter 7 to 15 digits for each phone number.");
         return;
       }
     }
-    onSubmit({ ...form, title: form.title?.trim() || null, notes: form.notes?.trim() || null, first_name: form.first_name.trim(), office_phone: form.office_phone?.trim() || null, last_name: form.last_name?.trim() || null, relationship_or_role: form.relationship_or_role?.trim() || null, phone: form.phone?.trim() || null, email: form.email?.trim() || null });
+    if (validate("email") && form.email?.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) {
+      setError("Enter a valid email address.");
+      return;
+    }
+    setError(null);
+    const text = (field: "title" | "notes" | "last_name" | "office_phone" | "relationship_or_role" | "phone" | "email") =>
+      contact && !changed(field) ? contact[field] ?? null : form[field]?.trim() || null;
+    onSubmit({
+      ...form, first_name: changed("first_name") ? form.first_name.trim() : form.first_name,
+      last_name: text("last_name"), title: text("title"), notes: text("notes"),
+      office_phone: text("office_phone"), relationship_or_role: text("relationship_or_role"),
+      phone: text("phone"), email: text("email"),
+    });
   };
   return (
-    <form onSubmit={submit} className="mt-4 rounded-xl border border-stroke bg-surface-subtle p-4">
+    <form noValidate={!validate("email")} onSubmit={submit} className="mt-4 rounded-xl border border-stroke bg-surface-subtle p-4">
       <div className="grid gap-4 md:grid-cols-2">
-        <label className="text-sm text-content-secondary">First name<input maxLength={100} className={inputClass} required value={form.first_name} onChange={(event) => update("first_name", event.target.value)} /></label>
-        <label className="text-sm text-content-secondary">Last name<input maxLength={100} className={inputClass} required value={form.last_name ?? ""} onChange={(event) => update("last_name", event.target.value)} /></label>
+        <label className="text-sm text-content-secondary">First name<input maxLength={100} className={inputClass} required={validate("first_name")} value={form.first_name} onChange={(event) => update("first_name", event.target.value)} /></label>
+        <label className="text-sm text-content-secondary">Last name<input maxLength={100} className={inputClass} required={validate("last_name")} value={form.last_name ?? ""} onChange={(event) => update("last_name", event.target.value)} /></label>
         <label className="text-sm text-content-secondary">Job title<input className={inputClass} maxLength={150} value={form.title ?? ""} onChange={event => update("title", event.target.value)} /></label>
         <label className="text-sm text-content-secondary">Relationship or role<input maxLength={100} className={inputClass} value={form.relationship_or_role ?? ""} onChange={(event) => update("relationship_or_role", event.target.value)} /></label>
         <label className="text-sm text-content-secondary">Office phone<input maxLength={30} className={inputClass} type="tel" value={form.office_phone ?? ""} onChange={(event) => update("office_phone", event.target.value)} /></label>

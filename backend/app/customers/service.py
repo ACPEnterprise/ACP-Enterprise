@@ -579,21 +579,23 @@ class CustomerService:
             )
             if contact is None or contact.archived_at is not None:
                 raise CustomerChildNotFoundError("Contact", contact_id)
-            candidate = ContactCreate(
-                **{
+            # ContactUpdate validates individual edits. Require a valid complete
+            # record before restoring access or changing who represents the customer.
+            reactivating = changes.get("active") and not contact.active
+            if reactivating:
+                changes.setdefault("is_preferred", False)
+            if reactivating or changes.get("is_preferred") or changes.get("can_approve_work"):
+                ContactCreate.model_validate({
                     field: changes.get(field, getattr(contact, field))
                     for field in ContactCreate.model_fields
-                }
-            )
-            validated = candidate.model_dump()
+                })
             if changes.get("is_preferred"):
                 await self._clear_preferred_contacts(
                     session, context=context, customer_id=customer.id, exclude_id=contact.id
                 )
             changed_fields: list[str] = []
             was_active = contact.active
-            for field in changes:
-                value = validated[field]
+            for field, value in changes.items():
                 if getattr(contact, field) != value:
                     setattr(contact, field, value)
                     changed_fields.append(field)

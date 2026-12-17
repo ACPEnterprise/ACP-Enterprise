@@ -199,6 +199,46 @@ describe("CustomerDetailView", () => {
     expect(updateContact).toHaveBeenCalledWith({ contactId: "lead", input: { notes: "Call first after noon" } }, expect.anything());
   });
 
+  it("repairs a contact in stages while retaining untouched flagged fields and allowing revocation", async () => {
+    const user = userEvent.setup();
+    const updateContact = vi.fn();
+    const contact = { customer_id: customer.id, id: "lead", first_name: "Jess", last_name: null,
+      title: "  Site lead  ", relationship_or_role: "Tenant", notes: "Call first", active: true,
+      phone: "ext 12", office_phone: null, email: "old address", is_preferred: false, can_approve_work: true,
+      review_fields: ["email", "last_name", "mobile_phone"] };
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({
+      data: { ...customer, contacts: [contact] },
+    } as never);
+    const hooks = vi.mocked(customerHooks.useCustomerMutations);
+    hooks.mockReturnValue({ ...hooks(customer.id), updateContact: mutation(updateContact) } as never);
+    render(<CustomerDetailView customerId={customer.id} onBack={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Edit contact" }));
+    const save = screen.getByRole("button", { name: "Save contact" });
+    await user.type(screen.getByLabelText("Contact notes"), " after noon");
+    await user.click(save);
+    expect(updateContact).toHaveBeenCalledWith({
+      contactId: "lead", input: { notes: "Call first after noon" },
+    }, expect.anything());
+    await user.click(screen.getByLabelText("Preferred contact"));
+    await user.click(save);
+    expect(updateContact).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByLabelText("Active contact"));
+    await user.click(screen.getByLabelText("Authorized to approve work"));
+    await user.click(save);
+    expect(updateContact).toHaveBeenLastCalledWith({
+      contactId: "lead", input: { notes: "Call first after noon", active: false, can_approve_work: false },
+    }, expect.anything());
+    await user.clear(screen.getByLabelText("Mobile phone"));
+    await user.type(screen.getByLabelText("Mobile phone"), "123");
+    await user.click(save);
+    expect(updateContact).toHaveBeenCalledTimes(2);
+    await user.type(screen.getByLabelText("Mobile phone"), "4567");
+    await user.click(save);
+    expect(updateContact).toHaveBeenLastCalledWith({
+      contactId: "lead", input: { notes: "Call first after noon", active: false, can_approve_work: false, phone: "1234567" },
+    }, expect.anything());
+  });
+
   it("keeps flagged contact and site evidence readable without offering the incomplete site for work", () => {
     permissions.add("COMPANY_JOB_READ");
     permissions.add("COMPANY_JOB_MANAGE");
