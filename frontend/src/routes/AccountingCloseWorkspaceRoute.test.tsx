@@ -133,6 +133,7 @@ describe("AccountingCloseWorkspaceRoute", () => {
         payroll_readiness: "BLOCKED",
         report_comparison_readiness: "BLOCKED",
         accountant_review_blocker_count: 1,
+        accountant_review_blocker_references: ["qbo_application:review-1"],
         required_approvals: ["FINANCE_APPROVE"],
         blockers: [
           {
@@ -222,6 +223,8 @@ describe("AccountingCloseWorkspaceRoute", () => {
   it("unifies canonical review items and normal workspace handoffs", () => {
     renderRoute();
     expect(screen.getByText("Invoice INV-101")).toBeVisible();
+    expect(screen.getByText("Blocks this close").closest("tr")).toHaveTextContent("Invoice INV-101");
+    expect(screen.getByText("Review only").closest("tr")).toHaveTextContent("September opening package");
     expect(screen.getByText("September opening package")).toBeVisible();
     expect(
       screen.getAllByRole("link", { name: /Open governed workflow/i })[0],

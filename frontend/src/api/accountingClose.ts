@@ -107,6 +107,7 @@ export interface PeriodCloseReadiness {
   payroll_readiness: string;
   report_comparison_readiness: string;
   accountant_review_blocker_count: number;
+  accountant_review_blocker_references?: string[];
   required_approvals: string[];
   blockers: CloseBlocker[];
   overall_readiness: "READY" | "BLOCKED";

@@ -42,7 +42,10 @@ from app.payroll.models import (
 )
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import AccountingPermission
-from app.qbo_source.application_models import QboNativeReviewItem
+from app.qbo_source.application_models import (
+    QboNativeApplicationRecord,
+    QboNativeReviewItem,
+)
 from app.qbo_source.control_report_projection import (
     project_registered_general_ledger_period,
 )
@@ -204,6 +207,7 @@ class PeriodCloseReadiness(ControlModel):
     payroll_readiness: str
     report_comparison_readiness: str
     accountant_review_blocker_count: int
+    accountant_review_blocker_references: tuple[str, ...]
     required_approvals: tuple[str, ...]
     blockers: tuple[CloseBlocker, ...]
     overall_readiness: str
@@ -1170,18 +1174,24 @@ class AccountingCloseControlService:
         return tuple(results)
 
     async def review_queue(
-        self, session: AsyncSession, *, context: AuthorizationContext
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        period: AccountingPeriod | None = None,
+        opening_id: UUID | None = None,
     ) -> AccountantReviewProjection:
+        """The investigation queue spans history. Only scoped items gate close."""
         items: list[AccountantReviewItem] = []
-        opening = tuple(
-            (
-                await session.scalars(
-                    select(OpeningControlException).where(
-                        OpeningControlException.company_id == context.company.id
-                    )
-                )
-            ).all()
+        opening_query = select(OpeningControlException).where(
+            OpeningControlException.company_id == context.company.id,
+            OpeningControlException.disposition != "MATCHED",
         )
+        if period is not None:
+            opening_query = opening_query.where(
+                OpeningControlException.package_id == opening_id
+            )
+        opening = (await session.scalars(opening_query)).all()
         for opening_row in opening:
             items.append(
                 AccountantReviewItem(
@@ -1198,16 +1208,27 @@ class AccountingCloseControlService:
                     action_path=f"/accounting/close?opening={opening_row.package_id}",
                 )
             )
-        qbo = tuple(
-            (
-                await session.scalars(
-                    select(QboNativeReviewItem).where(
-                        QboNativeReviewItem.company_id == context.company.id,
-                        QboNativeReviewItem.state == "OPEN",
-                    )
-                )
-            ).all()
+        review_query = select(QboNativeReviewItem).where(
+            QboNativeReviewItem.company_id == context.company.id,
+            QboNativeReviewItem.state == "OPEN",
         )
+        if period is not None:
+            # Acquisition date does not establish the affected accounting period.
+            # Retain undated cases in Intelligence. Explicit period holds and
+            # opening/report ties are checked independently below.
+            review_query = review_query.join(
+                QboNativeApplicationRecord,
+                QboNativeApplicationRecord.id
+                == QboNativeReviewItem.application_record_id,
+            ).where(
+                QboNativeApplicationRecord.company_id == context.company.id,
+                QboNativeApplicationRecord.superseded_at.is_(None),
+                QboNativeApplicationRecord.disposition == "QUARANTINED",
+                QboNativeReviewItem.source_date.between(
+                    period.start_date.isoformat(), period.end_date.isoformat()
+                ),
+            )
+        qbo = (await session.scalars(review_query)).all()
         for qbo_row in qbo:
             items.append(
                 AccountantReviewItem(
@@ -1218,7 +1239,10 @@ class AccountingCloseControlService:
                     review_requirement=qbo_row.exact_conflict,
                     display_identity=qbo_row.reference_number
                     or qbo_row.provider_record_id,
-                    provenance=(str(qbo_row.application_record_id),),
+                    provenance=(
+                        str(qbo_row.application_record_id),
+                        qbo_row.source_date or "undated",
+                    ),
                     source_lifecycle=qbo_row.state,
                     action_path="/accounting/qbo-review",
                 )
@@ -1246,18 +1270,25 @@ class AccountingCloseControlService:
         period: AccountingPeriod,
     ) -> PeriodCloseReadiness:
         comparisons = await self.comparisons(session, context=context, period=period)
-        queue = await self.review_queue(session, context=context)
         opening = await session.scalar(
             select(OpeningControlPackage)
             .where(
                 OpeningControlPackage.company_id == context.company.id,
                 OpeningControlPackage.cutoff_at
-                <= datetime.combine(
-                    period.end_date, datetime.max.time(), tzinfo=timezone.utc
-                ),
+                <= _close_cutoff(period, context.company.timezone),
             )
-            .order_by(OpeningControlPackage.cutoff_at.desc())
+            .order_by(
+                OpeningControlPackage.cutoff_at.desc(),
+                OpeningControlPackage.created_at.desc(),
+                OpeningControlPackage.id.desc(),
+            )
             .limit(1)
+        )
+        queue = await self.review_queue(
+            session,
+            context=context,
+            period=period,
+            opening_id=opening.id if opening else None,
         )
         blockers: list[CloseBlocker] = []
         governed_close_exceptions = await self._period_close_exceptions(
@@ -1429,6 +1460,9 @@ class AccountingCloseControlService:
             if all(item.review_state == "MATCHED" for item in comparisons)
             else "NOT_READY",
             accountant_review_blocker_count=len(queue.items),
+            accountant_review_blocker_references=tuple(
+                f"{item.source_domain}:{item.source_reference}" for item in queue.items
+            ),
             required_approvals=("FINANCE_APPROVE",),
             blockers=tuple(blockers),
             overall_readiness="READY" if not blockers else "BLOCKED",

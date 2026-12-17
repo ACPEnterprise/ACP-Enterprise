@@ -95,8 +95,18 @@ export function CanonicalAccountantClose({
     );
   }
 
+  const currentReadiness =
+    !readiness.isError && readiness.data?.period_id === selected.id
+      ? readiness.data
+      : undefined;
+  const blockerReferences = currentReadiness?.accountant_review_blocker_references;
+  const blockers = blockerReferences &&
+    blockerReferences.length === currentReadiness?.accountant_review_blocker_count
+    ? new Set(blockerReferences)
+    : null;
+
   const closeAllowed =
-    readiness.data?.overall_readiness === "READY" &&
+    currentReadiness?.overall_readiness === "READY" &&
     selected.status === "closing" &&
     canManagePeriods &&
     canApprove;
@@ -146,8 +156,8 @@ export function CanonicalAccountantClose({
         <CardHeader>
           <CardTitle>Accountant review</CardTitle>
           <CardDescription>
-            Each item keeps the lifecycle and governed action of its owning
-            domain.
+            Intelligence investigates historical discrepancies. The period column
+            shows which review items currently block the selected close.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -172,6 +182,7 @@ export function CanonicalAccountantClose({
                     <th>Category</th>
                     <th>Record</th>
                     <th>Requirement</th>
+                    <th>Selected period</th>
                     <th>Source status</th>
                     <th>Evidence</th>
                     <th>Next action</th>
@@ -187,6 +198,13 @@ export function CanonicalAccountantClose({
                       <td>{words(item.category)}</td>
                       <td>{item.display_identity}</td>
                       <td>{item.review_requirement}</td>
+                      <td>
+                        {!blockers
+                          ? "Scope unavailable"
+                          : blockers.has(`${item.source_domain}:${item.source_reference}`)
+                            ? "Blocks this close"
+                            : "Review only"}
+                      </td>
                       <td>
                         {words(item.source_lifecycle)} · {words(item.state)}
                       </td>
@@ -229,7 +247,7 @@ export function CanonicalAccountantClose({
         <CardContent className="space-y-4">
           {readiness.isLoading ? (
             <Spinner label="Refreshing period close readiness" />
-          ) : readiness.isError || !readiness.data ? (
+          ) : !currentReadiness || !readiness.data ? (
             <Alert variant="danger">
               Close readiness is unavailable. The period cannot be closed.
             </Alert>

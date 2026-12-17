@@ -248,9 +248,13 @@ async def test_period_is_ready_only_from_complete_server_owned_controls(
     empty = SimpleNamespace(all=list)
     session.scalars.side_effect = [empty, empty, empty]
     session.scalar.return_value = SimpleNamespace(
-        status="APPLIED", evidence_digest="c" * 64
+        id=UUID("44444444-4444-4444-8444-444444444444"),
+        status="APPLIED",
+        evidence_digest="c" * 64,
     )
-    context = SimpleNamespace(company=SimpleNamespace(id=COMPANY_ID))
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=COMPANY_ID, timezone="America/New_York")
+    )
     monkeypatch.setattr(
         "app.accounting.close_controls.financial_reporting_repository.context",
         AsyncMock(return_value=SimpleNamespace(currency="USD")),
@@ -278,7 +282,9 @@ async def test_period_close_digest_binds_payroll_currency_and_lifecycle(
         status="closing",
         version=4,
     )
-    context = SimpleNamespace(company=SimpleNamespace(id=COMPANY_ID))
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=COMPANY_ID, timezone="America/New_York")
+    )
 
     async def readiness(
         *,
@@ -435,7 +441,9 @@ async def test_missing_server_evidence_remains_blocking(
     empty = SimpleNamespace(all=list)
     session.scalars.side_effect = [empty, empty, empty]
     session.scalar.return_value = None
-    context = SimpleNamespace(company=SimpleNamespace(id=COMPANY_ID))
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=COMPANY_ID, timezone="America/New_York")
+    )
     monkeypatch.setattr(
         "app.accounting.close_controls.financial_reporting_repository.context",
         AsyncMock(return_value=None),
@@ -798,7 +806,9 @@ async def test_payroll_close_requires_terminal_run_and_posted_accrual() -> None:
     session.execute.return_value = SimpleNamespace(
         one_or_none=lambda: (posting, journal, approval)
     )
-    context = SimpleNamespace(company=SimpleNamespace(id=COMPANY_ID))
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=COMPANY_ID, timezone="America/New_York")
+    )
     period = SimpleNamespace(
         id=period_id,
         start_date=date(2026, 5, 1),
@@ -884,7 +894,9 @@ async def test_payroll_close_rejects_posted_journal_reversal() -> None:
     session.execute.return_value = SimpleNamespace(
         one_or_none=lambda: (posting, journal, approval)
     )
-    context = SimpleNamespace(company=SimpleNamespace(id=COMPANY_ID))
+    context = SimpleNamespace(
+        company=SimpleNamespace(id=COMPANY_ID, timezone="America/New_York")
+    )
     period = SimpleNamespace(
         id=period_id,
         start_date=date(2026, 5, 1),
@@ -981,7 +993,7 @@ async def test_payroll_close_rejects_mismatched_journal_evidence(
     state, reference = await NativePayrollCloseEvidenceProvider().readiness(
         session,
         context=SimpleNamespace(  # type: ignore[arg-type]
-            company=SimpleNamespace(id=COMPANY_ID)
+            company=SimpleNamespace(id=COMPANY_ID, timezone="America/New_York")
         ),
         period=period,  # type: ignore[arg-type]
     )
