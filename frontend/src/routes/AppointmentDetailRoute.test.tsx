@@ -297,6 +297,17 @@ describe("AppointmentDetailRoute", () => {
       "/jobs/job-1?returnTo=%2Fscheduling%3Fdate%3D2026-08-13%26view%3Dmonth",
     );
   });
+  it.each([
+    ["customer-1", "Back to Customer", "/customers/customer-1"],
+    ["customer-2", "Back to Scheduling", "/scheduling"],
+  ])("checks the appointment owner for a return to %s", (id, label, href) => {
+    vi.mocked(useJobForAppointment).mockReturnValue({
+      isLoading: false, isError: false, data: { items: [] },
+    } as never);
+    renderRoute(`/appointments/appointment-1?returnTo=%2Fcustomers%2F${id}`);
+    expect(screen.getByRole("link", { name: label })).toHaveAttribute("href", href);
+  });
+
   it("rejects a foreign return URL", () => {
     vi.mocked(useJobForAppointment).mockReturnValue({
       isLoading: false,

@@ -38,13 +38,6 @@ const timestamp = (value: string | null) =>
 export function AppointmentDetailRoute() {
   const { appointmentId } = useParams();
   const [searchParams] = useSearchParams();
-  const returnTo = schedulingReturnPath(searchParams.get("returnTo"));
-  const relatedJobPath = (jobId: string) =>
-    searchParams.has("returnTo")
-      ? withSchedulingReturn(jobDetailPath(jobId), returnTo)
-      : jobDetailPath(jobId);
-  const contextPath = (path: string) =>
-    searchParams.has("returnTo") ? withSchedulingReturn(path, returnTo) : path;
   const canRead = useHasPermission("COMPANY_SCHEDULING_READ");
   const canManage = useHasPermission("COMPANY_SCHEDULING_MANAGE");
   const canReadJobs = useHasPermission("COMPANY_JOB_READ");
@@ -107,6 +100,13 @@ export function AppointmentDetailRoute() {
       </Alert>
     );
   }
+  const requestedReturn = searchParams.get("returnTo");
+  const backToCustomer = canReadCustomers && requestedReturn === customerDetailPath(appointment.customer_id);
+  const returnTo = backToCustomer ? customerDetailPath(appointment.customer_id) : schedulingReturnPath(requestedReturn);
+  const relatedJobPath = (jobId: string) =>
+    requestedReturn ? withSchedulingReturn(jobDetailPath(jobId), returnTo) : jobDetailPath(jobId);
+  const contextPath = (path: string) =>
+    requestedReturn && !backToCustomer ? withSchedulingReturn(path, returnTo) : path;
   const relatedJob = relatedQuery.data?.items[0];
   const branch = activeCompany?.branches.find(
     (item) => item.id === appointment.branch_id,
@@ -147,7 +147,7 @@ export function AppointmentDetailRoute() {
         to={returnTo}
       >
         <ArrowLeft size={16} />
-        Back to Scheduling
+        {backToCustomer ? "Back to Customer" : "Back to Scheduling"}
       </Link>
       <header className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-3">

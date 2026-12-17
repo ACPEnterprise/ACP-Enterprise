@@ -27,6 +27,33 @@ describe("CustomerHistoryWorkspace", () => {
     expect(items.map((item) => item.kind)).toEqual(["payment", "invoice", "job", "appointment", "estimate"]);
   });
 
+  it("retains older records beyond 50 and sorts by instant across offsets", () => {
+    const events = Array.from({ length: 51 }, (_, index) => ({
+      ...appointment, id: String(index), appointment_number: String(index),
+      arrival_window_start_at: "2025-08-01T12:00:00Z",
+    }));
+    events[0].arrival_window_start_at = "2025-08-01T11:00:00-04:00";
+    events[1].arrival_window_start_at = "2025-08-01T14:00:00Z";
+    events[2].arrival_window_start_at = "missing";
+    const props = { ...baseProps, appointments: events, historicalJobs: [], estimates: [], invoices: [], payments: [] };
+    const items = buildCustomerHistoryItems(props);
+    expect(items).toHaveLength(51);
+    expect(items.slice(0, 2).map(item => item.id)).toEqual(["appointment:0", "appointment:1"]);
+    expect(items.at(-1)?.id).toBe("appointment:2");
+    render(<MemoryRouter><CustomerHistoryWorkspace {...props} /></MemoryRouter>);
+    const timeline = within(screen.getByRole("region", { name: "Activity timeline" }));
+    expect(timeline.getAllByRole("link")).toHaveLength(51);
+    expect(timeline.getByText("Date unavailable")).toBeVisible();
+    expect(timeline.getByText("Appointment 2")).toHaveAttribute("href", "/appointments/2?returnTo=%2Fcustomers%2Fcustomer-1");
+  });
+
+  it("distinguishes unavailable customer events from an empty page", () => {
+    render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} timelineUnavailable /></MemoryRouter>);
+    const timeline = within(screen.getByRole("region", { name: "Activity timeline" }));
+    expect(timeline.getByText(/Customer events are unavailable/)).toBeVisible();
+    expect(timeline.getByText("Appointment APT-1")).toBeVisible();
+  });
+
   it("presents overview, Location history, limitations, and context-preserving links", () => {
     render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} /></MemoryRouter>);
     expect(screen.getByRole("region", { name: "Customer history overview" })).toHaveTextContent("Jobs1");
@@ -56,7 +83,8 @@ describe("CustomerHistoryWorkspace", () => {
     render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} historicalJobs={[]} appointments={[]} estimates={[]} invoices={[]} payments={[]} unavailableDomains={["Jobs", "Invoices", "Payments"]} /></MemoryRouter>);
     const completeness = screen.getByRole("region", { name: "History completeness" });
     expect(within(completeness).getAllByText("UNAVAILABLE").length).toBeGreaterThanOrEqual(4);
-    expect(screen.getByText(/No activity is available in this customer record/)).toBeVisible();
+    expect(screen.getByText("Some activity could not be loaded.")).toBeVisible();
+    expect(screen.queryByText("No activity on the selected pages.")).toBeNull();
   });
 
   it("keeps location navigation usable while unrelated records load", () => {

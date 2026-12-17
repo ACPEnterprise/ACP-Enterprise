@@ -29,6 +29,11 @@ export interface CustomerHistoryItem {
 
 const amount = (currency: string, value: string) => `${currency} ${value}`;
 
+export function historyTime(value: string): number {
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : Number.NEGATIVE_INFINITY;
+}
+
 export function buildCustomerHistoryItems(props: CustomerHistorySources): CustomerHistoryItem[] {
   const returnTo = encodeURIComponent(`/customers/${props.customerId}`);
   const jobs = [...props.currentJobs, ...props.historicalJobs].map((job) => ({
@@ -45,7 +50,7 @@ export function buildCustomerHistoryItems(props: CustomerHistorySources): Custom
     occurredAt: item.arrival_window_start_at ?? item.updated_at,
     title: `Appointment ${item.appointment_number}`,
     detail: humanizeCommercialState(item.status),
-    href: `/appointments/${item.id}`,
+    href: `/appointments/${item.id}?returnTo=${returnTo}`,
     locationId: item.service_location_id,
     kind: "appointment" as const,
   }));
@@ -54,7 +59,7 @@ export function buildCustomerHistoryItems(props: CustomerHistorySources): Custom
     occurredAt: item.updated_at,
     title: `Estimate ${item.estimate_number}`,
     detail: `${humanizeCommercialState(item.status)} · ${amount(item.currency, item.total_amount)}`,
-    href: `/estimates?id=${item.id}`,
+    href: `/estimates?id=${item.id}&returnTo=${returnTo}`,
     locationId: item.service_location_id,
     kind: "estimate" as const,
   }));
@@ -86,6 +91,5 @@ export function buildCustomerHistoryItems(props: CustomerHistorySources): Custom
     kind: "activity" as const,
   }));
   return [...jobs, ...appointments, ...estimates, ...invoices, ...payments, ...activity]
-    .sort((left, right) => right.occurredAt.localeCompare(left.occurredAt) || left.id.localeCompare(right.id))
-    .slice(0, 50);
+    .sort((left, right) => historyTime(right.occurredAt) - historyTime(left.occurredAt) || left.id.localeCompare(right.id));
 }

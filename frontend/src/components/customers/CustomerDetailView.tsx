@@ -196,7 +196,8 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
       <CustomerOperationsPanel
         customerId={customerId}
         locations={customer.properties}
-        timelineEntries={timeline.data?.items ?? []}
+        timelineUnavailable={timeline.isError}
+        timelineEntries={timeline.isError ? [] : timeline.data?.items ?? []}
         timelinePage={timeline.data?.page ?? timelinePage}
         timelineTotalCount={timeline.data?.total_count}
         timelineTotalPages={timeline.data?.total_pages}

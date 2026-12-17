@@ -72,6 +72,7 @@ export function CustomerOperationsPanel({
   timelineTotalCount,
   timelineTotalPages,
   timelineLoading = false,
+  timelineUnavailable = false,
   timelineFetching = false,
   onPreviousTimelinePage,
   onNextTimelinePage,
@@ -83,6 +84,7 @@ export function CustomerOperationsPanel({
   timelineTotalCount?: number;
   timelineTotalPages?: number;
   timelineLoading?: boolean;
+  timelineUnavailable?: boolean;
   timelineFetching?: boolean;
   onPreviousTimelinePage?: () => void;
   onNextTimelinePage?: () => void;
@@ -195,6 +197,7 @@ export function CustomerOperationsPanel({
         timelineTotalCount={timelineTotalCount}
         timelineTotalPages={timelineTotalPages}
         timelineLoading={timelineLoading}
+        timelineUnavailable={timelineUnavailable}
         timelineFetching={timelineFetching}
         onPreviousTimelinePage={onPreviousTimelinePage}
         onNextTimelinePage={onNextTimelinePage}
@@ -224,7 +227,7 @@ export function CustomerOperationsPanel({
           <p className="mt-1 text-xs text-content-muted">{start} through {shiftDay(start, appointmentDays - 1)} UTC, plus unscheduled appointments.</p>
           <div className="mt-3 space-y-2">
             {(appointments.data?.items ?? []).map((item) => (
-              <Link key={item.id} to={`/appointments/${item.id}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm">
+              <Link key={item.id} to={`/appointments/${item.id}?returnTo=${encodeURIComponent(`/customers/${customerId}`)}`} className="flex flex-wrap justify-between gap-3 rounded-lg bg-surface-subtle p-3 text-sm">
                 <span>{item.appointment_number} · {item.arrival_window_start_at ? new Date(item.arrival_window_start_at).toLocaleString() : "Unscheduled"}</span>
                 <Badge variant="neutral">{item.status}</Badge>
               </Link>

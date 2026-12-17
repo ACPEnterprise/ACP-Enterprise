@@ -127,7 +127,7 @@ describe("CustomerOperationsPanel office workflow", () => {
     expect(screen.getByRole("link", { name: "Create Estimate" })).toHaveAttribute("href", "/estimates?customerId=customer-1&returnTo=%2Fcustomers%2Fcustomer-1");
     expect(screen.getByRole("link", { name: "Create Job" })).toHaveAttribute("href", "/jobs?create=1&customerId=customer-1");
     expect(screen.getByRole("link", { name: "Open Job to schedule" })).toHaveAttribute("href", "/jobs/job-current?returnTo=%2Fcustomers%2Fcustomer-1");
-    expect(screen.getAllByRole("link", { name: /APT-1/ }).every((item) => item.getAttribute("href") === "/appointments/appointment-1")).toBe(true);
+    expect(screen.getAllByRole("link", { name: /APT-1/ }).every((item) => item.getAttribute("href") === "/appointments/appointment-1?returnTo=%2Fcustomers%2Fcustomer-1")).toBe(true);
     expect(screen.getAllByRole("link", { name: /INV-1/ }).every((item) => item.getAttribute("href") === "/invoices/invoice-1")).toBe(true);
     expect(screen.getAllByRole("link", { name: /INV-PAID/ }).every((item) => item.getAttribute("href") === "/invoices/invoice-paid")).toBe(true);
     expect(screen.getByRole("link", { name: "Open Invoice / AR workspace" })).toHaveAttribute("href", "/invoices?customerId=customer-1");

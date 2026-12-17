@@ -10,7 +10,7 @@ import type { AppointmentDetail } from "../../types/scheduling";
 import type { CustomerTimelineEntry } from "../../types/customers";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
 import { Badge } from "../../ui";
-import { buildCustomerHistoryItems } from "./customerHistory";
+import { buildCustomerHistoryItems, historyTime } from "./customerHistory";
 
 type CompletenessState = "COMPLETE" | "PARTIAL" | "SOURCE_BACKED" | "NOT_ADMITTED" | "UNAVAILABLE";
 
@@ -33,6 +33,7 @@ interface CustomerHistoryWorkspaceProps {
   readonly timelineTotalCount?: number;
   readonly timelineTotalPages?: number;
   readonly timelineLoading?: boolean;
+  readonly timelineUnavailable?: boolean;
   readonly timelineFetching?: boolean;
   readonly onPreviousTimelinePage?: () => void;
   readonly onNextTimelinePage?: () => void;
@@ -49,7 +50,13 @@ function completeness(
   return <div className="rounded-lg border border-stroke p-3" key={label}><div className="flex flex-wrap items-center justify-between gap-2"><span className="font-medium">{label}</span><Badge variant={variant}>{state.replaceAll("_", " ")}</Badge></div><p className="mt-1 text-xs text-content-muted">{explanation}</p></div>;
 }
 
+function displayTime(value: string) {
+  const time = historyTime(value);
+  return Number.isFinite(time) ? new Date(time).toLocaleString() : "Date unavailable";
+}
+
 export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
+  const timelinePages = props.timelineTotalPages ?? 0;
   const source = props.sourceHistory;
   const references = source?.jobs
     .filter(job => job?.source_customer_id && job.source_customer_id === source.source_customer_id)
@@ -57,7 +64,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
   const available = references.filter(file => file && hasRecoveredMedia(file)).length;
   const allJobs = [...props.currentJobs, ...props.historicalJobs];
   const history = buildCustomerHistoryItems(props);
-  const latestJob = [...allJobs].sort((left, right) => right.updated_at.localeCompare(left.updated_at))[0];
+  const latestJob = [...allJobs].sort((left, right) => historyTime(right.updated_at) - historyTime(left.updated_at))[0];
   const sourceEvidence = props.evidence.filter((item) => item.source_system !== "acp_native");
   const unavailable = new Set(props.unavailableDomains);
   const loading = new Set(props.loadingDomains);
@@ -80,7 +87,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
         <div><dt className="text-content-muted">Invoices</dt><dd className="text-lg font-semibold">{visibleCount("Invoices", props.invoices.length)}</dd></div>
         <div><dt className="text-content-muted">Payments</dt><dd className="text-lg font-semibold">{visibleCount("Payments", props.payments.length)}</dd></div>
       </dl>
-      <p className="mt-3 text-sm text-content-muted">{latestJob ? <>Most recent job on these pages · <Link className="font-medium text-action-primary" to={`/jobs/${latestJob.id}?returnTo=${encodeURIComponent(`/customers/${props.customerId}`)}`}>{latestJob.job_number}</Link> · {new Date(latestJob.updated_at).toLocaleString()}</> : "No job is displayed on these pages."}</p>
+      <p className="mt-3 text-sm text-content-muted">{latestJob ? <>Most recent job on these pages · <Link className="font-medium text-action-primary" to={`/jobs/${latestJob.id}?returnTo=${encodeURIComponent(`/customers/${props.customerId}`)}`}>{latestJob.job_number}</Link> · {displayTime(latestJob.updated_at)}</> : "No job is displayed on these pages."}</p>
     </section>
 
     <section aria-label="History completeness" className="rounded-xl border border-stroke p-4">
@@ -114,12 +121,12 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
           const open = locationJobs.filter((item) => !terminalJobs.has(item.status));
           const historical = locationJobs.filter((item) => terminalJobs.has(item.status));
           const locationAppointments = props.appointments.filter((item) => item.service_location_id === location.id);
-          const latest = [...locationJobs].sort((left, right) => right.updated_at.localeCompare(left.updated_at))[0];
+          const latest = [...locationJobs].sort((left, right) => historyTime(right.updated_at) - historyTime(left.updated_at))[0];
           return <article className="rounded-lg bg-surface-subtle p-4" key={location.id}>
             <h5 className="font-medium">{location.address_line_1}</h5>
             <p className="text-sm text-content-muted">{location.address_line_2 ? `${location.address_line_2}, ` : ""}{location.city}, {location.state} {location.postal_code}</p>
             <p className="mt-2 text-sm">{unavailable.has("Jobs") ? "Jobs unavailable" : loading.has("Jobs") ? "Loading jobs…" : `${open.length} open · ${historical.length} closed`} · {unavailable.has("Appointments") ? "Appointments unavailable" : loading.has("Appointments") ? "Loading appointments…" : `${locationAppointments.length} Appointments`}</p>
-            <p className="mt-1 text-xs text-content-muted">{latest ? `Most recent job shown ${new Date(latest.updated_at).toLocaleString()}.` : "No jobs shown on these pages."}</p>
+            <p className="mt-1 text-xs text-content-muted">{latest ? `Most recent job shown ${displayTime(latest.updated_at)}.` : "No jobs shown on these pages."}</p>
             <Link className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-primary" to={`/jobs?customerId=${encodeURIComponent(props.customerId)}&locationId=${encodeURIComponent(location.id)}`}>View Location Jobs</Link>
           </article>;
         })}
@@ -129,13 +136,20 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
 
     <section aria-label="Activity timeline" className="rounded-xl border border-stroke p-4">
       <h4 className="font-semibold">Activity timeline</h4>
-      <p className="mt-1 text-xs text-content-muted">Migrated and TwelveHats activity appears together in chronological order.</p>
+      <p className="mt-1 text-xs text-content-muted">Showing the selected pages of related work and customer activity, newest first. Activity paging changes customer events only.</p>
       <ol className="mt-3 space-y-2">
-        {history.map((item) => <li className="rounded-lg bg-surface-subtle p-3 text-sm" id={item.kind === "activity" ? item.href.slice(1) : undefined} key={item.id}><div className="flex flex-wrap items-start justify-between gap-2">{item.kind === "activity" ? <span className="font-medium text-content">{item.title}</span> : <Link className="font-medium text-action-primary" to={item.href}>{item.title}</Link>}<time className="text-xs text-content-muted" dateTime={item.occurredAt}>{new Date(item.occurredAt).toLocaleString()}</time></div><p className="mt-1 text-content-muted">{item.detail}</p></li>)}
-        {history.length === 0 && <li className="text-sm text-content-muted">No activity is available in this customer record.</li>}
+        {history.map((item) => <li className="rounded-lg bg-surface-subtle p-3 text-sm" id={item.kind === "activity" ? item.href.slice(1) : undefined} key={item.id}><div className="flex flex-wrap items-start justify-between gap-2">{item.kind === "activity" ? <span className="font-medium text-content">{item.title}</span> : <Link className="font-medium text-action-primary" to={item.href}>{item.title}</Link>}{Number.isFinite(historyTime(item.occurredAt))
+          ? <time className="text-xs text-content-muted" dateTime={item.occurredAt}>{new Date(item.occurredAt).toLocaleString()}</time>
+          : <span className="text-xs text-content-muted">Date unavailable</span>}</div><p className="mt-1 text-content-muted">{item.detail}</p></li>)}
+        {history.length === 0 && !props.timelineLoading && !loading.size && !props.timelineUnavailable && (
+          <li className="text-sm text-content-muted">
+            {unavailable.size ? "Some activity could not be loaded." : "No activity on the selected pages."}
+          </li>
+        )}
       </ol>
+      {props.timelineUnavailable && <p role="status">Customer events are unavailable. Related work is shown separately.</p>}
       {props.timelineLoading && <p className="mt-3 text-sm text-content-muted">Loading customer activity…</p>}
-      {props.timelineTotalPages && props.timelineTotalPages > 1 && <div className="mt-4 flex flex-col gap-3 border-t border-stroke pt-4 text-sm sm:flex-row sm:items-center sm:justify-between"><span className="text-content-muted">Activity page {props.timelinePage ?? 1} of {props.timelineTotalPages}</span><div className="grid grid-cols-2 gap-2"><button type="button" className="min-h-11 rounded-lg border border-stroke-strong px-3 font-medium" disabled={(props.timelinePage ?? 1) <= 1 || props.timelineFetching} onClick={props.onPreviousTimelinePage}>Previous activity</button><button type="button" className="min-h-11 rounded-lg border border-stroke-strong px-3 font-medium" disabled={(props.timelinePage ?? 1) >= props.timelineTotalPages || props.timelineFetching} onClick={props.onNextTimelinePage}>Next activity</button></div></div>}
+      {timelinePages > 1 && <div className="mt-4 flex flex-col gap-3 border-t border-stroke pt-4 text-sm sm:flex-row sm:items-center sm:justify-between"><span className="text-content-muted">Activity page {props.timelinePage ?? 1} of {timelinePages}</span><div className="grid grid-cols-2 gap-2"><button type="button" className="min-h-11 rounded-lg border border-stroke-strong px-3 font-medium" disabled={(props.timelinePage ?? 1) <= 1 || props.timelineFetching} onClick={props.onPreviousTimelinePage}>Previous activity</button><button type="button" className="min-h-11 rounded-lg border border-stroke-strong px-3 font-medium" disabled={(props.timelinePage ?? 1) >= timelinePages || props.timelineFetching} onClick={props.onNextTimelinePage}>Next activity</button></div></div>}
     </section>
   </div>;
 }
