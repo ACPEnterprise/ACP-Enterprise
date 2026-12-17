@@ -575,7 +575,15 @@ export function CustomerJobFiles<T extends Pick<HistoryJob, "source_id" | "numbe
   </section>;
 }
 
-export function HeldJobNotice({ count }: { count?: number }) {
+export function HeldJobNotice({ count, incomplete }: { count?: number; incomplete?: number }) {
+  return <>
+    {!!incomplete && Number.isSafeInteger(incomplete) && incomplete > 0 &&
+      <p role="status">{incomplete === 1 ? "One imported job has" : incomplete + " imported jobs have"} incomplete notes or assignment records. Verified details remain available.</p>}
+    <DisputedJobs count={count} />
+  </>;
+}
+
+function DisputedJobs({ count }: { count?: number }) {
   if (!count || !Number.isSafeInteger(count) || count < 1) return null;
   return <Alert variant="warning" title="Imported jobs need reconciliation">
     {count === 1 ? "One job is" : `${count} jobs are`} withheld because the source records disagree or lack identifying information.
@@ -838,7 +846,7 @@ export function HcpHistoryDetails({
       </div>
 
       {!!historicalLabels(history.customer_tags).length && <p>Customer tags · {historicalLabels(history.customer_tags).join(", ")}</p>}
-      <HeldJobNotice count={history.held_job_count} />
+      <HeldJobNotice count={history.held_job_count} incomplete={history.incomplete_job_count} />
       {Boolean(history.held_estimate_count) && <p role="status" className="text-sm">
         {history.held_estimate_count === 1 ? "One historical estimate is" : `${history.held_estimate_count} historical estimates are`} withheld for reconciliation. Other records remain available.
       </p>}
@@ -1037,7 +1045,7 @@ export function HcpHistoryDetails({
       {(history.held_earlier_job_versions ?? []).length > 0 && (
         <section aria-label="Held earlier Job relationships" className="mt-5 rounded-lg border border-status-warning bg-surface p-3">
           <h5 className="font-medium">Held earlier Job relationships</h5>
-          <p className="mt-1 text-sm text-content-muted">{history.held_earlier_job_versions!.length} earlier Job version(s) have a changed Customer parent. Narrative, activity, assignment, and identity details are withheld.</p>
+          <p className="mt-1 text-sm text-content-muted">{history.held_earlier_job_versions!.length} earlier job version(s) have a changed or unverified customer link. Narrative, activity, assignment, and identity details are withheld for reconciliation.</p>
           <ul className="mt-2 space-y-2 text-xs text-content-muted">{history.held_earlier_job_versions!.map((job, index) => <li className="break-all" key={`${job.source_body_sha256}-${index}`}><strong>{job.disposition}</strong> · Earlier source cutoff: {appointmentTimestamp(job.source_cutoff)} · Earlier source manifest: {job.source_manifest_sha256} · Original source manifest: {job.original_source_manifest_sha256} · {job.authority}</li>)}</ul>
         </section>
       )}

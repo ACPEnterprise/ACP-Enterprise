@@ -42,6 +42,7 @@ type EarlierVisit = {
 type ServiceJob = {
   earlier_appointments?: EarlierVisit[];
   incompleteEarlier?: boolean;
+  invalidRevision?: boolean;
   earlierOnly?: boolean;
   earlier?: EarlierService;
   tags?: string[];
@@ -65,6 +66,7 @@ type ServiceJob = {
 };
 type JobFile = ServiceJob["attachments"][number];
 type ServiceHistory = {
+  partialRecords?: boolean;
   customer_evidence_disposition?: string;
   customer_tags?: string[];
   contract: "hcp-service-history/v1";
@@ -77,6 +79,7 @@ type ServiceHistory = {
   jobs: ServiceJob[];
   attachment_index_unavailable: boolean;
   held_job_count?: number;
+  incomplete_job_count?: number;
   held_location_count?: number;
 };
 type FileTarget = {
@@ -112,6 +115,58 @@ function date(value?: string | null) {
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : new Date(value).toLocaleString();
 }
 
+function textFields(values: unknown[]) {
+  return values.every(value => value == null || typeof value === "string");
+}
+
+function readableSite(site: Location) {
+  return !!site && typeof site === "object" && !Array.isArray(site)
+    && textFields([site.source_id, site.street, site.unit, site.city, site.state, site.postal_code])
+    && (site.source_id == null || (!!site.source_id && site.source_id.trim() === site.source_id));
+}
+
+// Count every claim before checking details. A malformed duplicate still makes
+// the other claim ambiguous for an exact job, location, visit or file link.
+function uniqueClaims<T extends { source_id: string | null }>(rows: T[], allowMissing = false) {
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    if (typeof row?.source_id === "string") counts.set(row.source_id, (counts.get(row.source_id) ?? 0) + 1);
+  }
+  return rows.filter(row => row && (row.source_id == null ? allowMissing
+    : typeof row.source_id === "string" && !!row.source_id && row.source_id.trim() === row.source_id
+      && counts.get(row.source_id) === 1));
+}
+
+function readableHistory(data: ServiceHistory, scheduling: boolean): ServiceHistory {
+  const locations = uniqueClaims(data.locations, true).filter(readableSite);
+  const valid = uniqueClaims(data.jobs).filter(job =>
+    textFields([job.number, job.description, job.status, job.created_at, job.deleted_at, job.canceled_at])
+    && (job.address == null || readableSite(job.address)));
+  let partialRecords = locations.length !== data.locations.length || valid.length !== data.jobs.length;
+  const jobs = valid.map(job => {
+    const notes = historicalLabels(job.notes);
+    const attachments = Array.isArray(job.attachments) ? uniqueClaims(job.attachments, true).filter(file =>
+      textFields([file.source_id, file.file_name, file.file_type, file.status, file.conflict_reason, file.view_url])) : [];
+    const appointments = scheduling && Array.isArray(job.appointments) ? uniqueClaims(job.appointments).filter(visit =>
+      textFields([visit.start, visit.end, visit.service_start, visit.service_end])) : [];
+    const scheduleValid = textFields([job.scheduled_start, job.scheduled_end, job.appointment_evidence]);
+    const serviceTimes = job.service_times;
+    const timesValid = !serviceTimes || (typeof serviceTimes === "object" && !Array.isArray(serviceTimes)
+      && textFields(Object.values(serviceTimes)));
+    if (!Array.isArray(job.notes) || notes.length !== job.notes.length || !timesValid || (scheduling && !scheduleValid)
+      || (scheduling && job.appointments != null && (!Array.isArray(job.appointments)
+        || appointments.length !== job.appointments.length))) partialRecords = true;
+    return readableRevision({
+      ...job, notes, attachments, appointments, service_times: timesValid ? serviceTimes : undefined,
+      appointment_evidence: typeof job.appointment_evidence === "string" ? job.appointment_evidence : undefined,
+      scheduled_start: typeof job.scheduled_start === "string" ? job.scheduled_start : undefined,
+      scheduled_end: typeof job.scheduled_end === "string" ? job.scheduled_end : undefined,
+      filesMissing: !Array.isArray(job.attachments) || attachments.length !== job.attachments.length,
+    }, scheduling);
+  });
+  return { ...data, locations, jobs, partialRecords };
+}
+
 function readableRevision(job: ServiceJob, scheduling: boolean): ServiceJob {
   const prior = job.earlier;
   const validPrior = !prior || (typeof prior.cutoff === "string" && Number.isFinite(Date.parse(prior.cutoff))
@@ -122,11 +177,12 @@ function readableRevision(job: ServiceJob, scheduling: boolean): ServiceJob {
     && prior.service_times && typeof prior.service_times === "object"
     && Object.values(prior.service_times).every(value => value == null || typeof value === "string"));
   const earlier = scheduling ? job.earlier_appointments : undefined;
-  const visits = Array.isArray(earlier) ? earlier.filter(visit =>
-    typeof visit?.source_id === "string" && visit.source_id.trim() && typeof visit.prior_only === "boolean"
+  const visits = Array.isArray(earlier) ? uniqueClaims(earlier).filter(visit =>
+    typeof visit.prior_only === "boolean"
     && typeof visit.cutoff === "string" && Number.isFinite(Date.parse(visit.cutoff))
     && [visit.start, visit.end].every(value => value === null || (typeof value === "string" && Number.isFinite(Date.parse(value))))) : [];
   return { ...job, earlier: validPrior ? prior : undefined, earlier_appointments: visits,
+    invalidRevision: !validPrior,
     incompleteEarlier: !validPrior || (earlier !== undefined && (!Array.isArray(earlier) || visits.length !== earlier.length)) };
 }
 
@@ -134,6 +190,10 @@ function scopedJob(job: ServiceJob, selection: string): ServiceJob[] {
   if (!selection) return [job];
   const prior = job.earlier;
   const currentMatches = matchesHistoricalSite(selection, job.address?.source_id);
+  if (job.invalidRevision) {
+    // Without a readable revision the earlier visit cannot be assigned to this site.
+    return currentMatches ? [{ ...job, earlier_appointments: [] }] : [];
+  }
   if (!prior?.address_changed) return currentMatches ? [job] : [];
   const previousMatches = prior.address !== undefined && matchesHistoricalSite(selection, prior.address?.source_id);
   if (currentMatches) return previousMatches ? [job]
@@ -184,16 +244,17 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
         || !Array.isArray(data.locations) || !Array.isArray(data.jobs)) {
         throw new Error("Unexpected service history");
       }
-      const records = data.jobs.map(job => readableRevision(job, scheduling));
+      const history = readableHistory(data, scheduling);
+      const records = history.jobs;
       if (selection.sourceId && selection.locationId !== undefined) {
-        const locations = data.locations.filter(location => location?.source_id === selection.locationId);
+        const locations = history.locations.filter(location => location?.source_id === selection.locationId);
         if (!selection.locationId || locations.length !== 1) throw new Error("Imported location unavailable");
         // Retain unlinked work only for the separate customer-level view.
         const jobs = records.filter(job => job && (job.address?.source_id == null
           || job.address.source_id === selection.locationId || (job.earlier?.address_changed
             && job.earlier.address !== undefined && (job.earlier.address?.source_id == null
               || job.earlier.address.source_id === selection.locationId))));
-        return { ...data, locations, jobs };
+        return { ...history, locations, jobs };
       }
       if (selection.sourceId && selection.jobId) {
         const matching = records.filter(job => job?.source_id === selection.jobId);
@@ -206,9 +267,9 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
         } else if (selection.earlierCutoff && matching[0].earlier?.cutoff !== selection.earlierCutoff) {
           throw new Error("Imported job version unavailable");
         }
-        return { ...data, jobs: matching };
+        return { ...history, jobs: matching };
       }
-      return { ...data, jobs: records };
+      return history;
     },
   });
   if (!branch) return <p>Select a branch to view imported service history.</p>;
@@ -257,7 +318,6 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
   const jobDate = (job: ServiceJob) => (scheduling && (job.service_times?.scheduled_start || job.scheduled_start))
     || job.service_times?.completed_at || job.service_times?.started_at || job.created_at || "";
   const siteJobs = history.jobs.flatMap(job => scopedJob(job, selection))
-    .map(job => Array.isArray(job.attachments) ? job : { ...job, filesMissing: true, attachments: [] })
     .sort((a, b) => (Date.parse(jobDate(b)) || 0) - (Date.parse(jobDate(a)) || 0) || a.source_id.localeCompare(b.source_id));
   const partialFiles = siteJobs.some(job => job.filesMissing);
   const listedFiles = siteJobs.some(job => job.attachments.length);
@@ -303,7 +363,11 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
       <Alert variant="warning" title="Current customer profile missing from the import">
         These jobs reference this Housecall Pro customer ID. Confirm contact and location details before using them for new work.
       </Alert>}
-    <HeldJobNotice count={history.held_job_count} />
+    {history.partialRecords && <Alert variant="warning" title="Some imported service records are unavailable"
+      action={<Button onClick={refresh}>Retry service records</Button>}>
+      Some records were incomplete or had duplicate IDs. Search covers the available records.
+    </Alert>}
+    <HeldJobNotice count={history.held_job_count} incomplete={history.incomplete_job_count} />
     <HeldLocationNotice count={history.held_location_count} />
     {locationId ? <div className="space-y-1">
       {reviewingUnlinked
@@ -346,7 +410,7 @@ function ServiceList({ locationId, history, scheduling, refresh, filter, setFilt
       value={query} onChange={event => setFilter({ query: event.target.value, page: 0, site, manifest })} />
     <div className="flex flex-wrap items-center gap-2">
       <span role="status">{matches.length ? `${start + 1}–${Math.min(start + 10, matches.length)} of ${matches.length} imported jobs`
-        : terms.length || site ? "No imported jobs match." : locationId ? "No verified imported jobs reference this location ID." : history.held_job_count ? "No verified jobs to display." : "No jobs in this source record."}</span>
+        : terms.length || site ? "No imported jobs match." : locationId ? "No verified imported jobs reference this location ID." : history.held_job_count || history.partialRecords ? "No verified jobs to display." : "No jobs in this source record."}</span>
       {(query || (site && !locationId)) && <Button type="button" variant="ghost"
         onClick={() => setFilter({ query: "", site: reviewingUnlinked ? "missing" : "", page: 0, manifest })}>Clear imported job filters</Button>}
       {page > 0 && <Button onClick={() => setFilter({ query, site, manifest, page: page - 1 })}>Previous imported jobs</Button>}

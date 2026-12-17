@@ -2046,6 +2046,59 @@ def test_holds_moved_earlier_job_without_narrative_or_activity(tmp_path: Path) -
     assert not ({"description", "notes", "work_timestamps"} & set(held))
 
 
+@pytest.mark.parametrize("kind", ["missing_owner", "duplicate"])
+def test_disputed_current_job_never_revives_earlier_narrative(tmp_path: Path, kind: str) -> None:
+    root = _source(tmp_path)
+    _earlier_job_index(root)
+    page = root / "raw/jobs/page-0001.json"
+    data = json.loads(page.read_bytes())
+    job = data["jobs"][0]
+    if kind == "duplicate":
+        data["jobs"].append({**job, "customer": {"id": "other"}})
+    else:
+        del job["customer"]
+    page.write_text(json.dumps(data))
+    _seal_collection_pages(root, acquisition_completed_at="2026-10-03T00:00:00Z")
+    view = project_customer_source_history(root, source_customer_id="customer-1", isolate_record_conflicts=True)
+    assert view["earlier_job_versions"] == []
+    (held,) = view["held_earlier_job_versions"]
+    assert held["disposition"] == "HELD_DISPUTED_CURRENT_JOB"
+    assert held["current_source_customer_id"] is None
+    assert not ({"description", "notes", "work_timestamps", "assigned_employee_source_ids"} & set(held))
+
+
+@pytest.mark.parametrize("earlier", [True, False])
+def test_damaged_job_lists_do_not_hide_verified_work(tmp_path: Path, earlier: bool, monkeypatch) -> None:
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+    )
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from hcp_crm_exceptions import directory_conflicts
+
+    root = _source(tmp_path)
+    page = root / "raw/jobs/page-0001.json"
+    data = json.loads(page.read_bytes())
+    current = data["jobs"][0]
+    current["description"] = "Current repair"
+    old = {"id": current["id"], "customer": current["customer"], "description": "Earlier repair"}
+    damaged = old if earlier else current
+    damaged.update(notes={"text": "Private note"}, assigned_employees=42)
+    page.write_text(json.dumps(data))
+    _earlier_job_index(root, snapshot=old)
+    scope = {"expected_company_id": "company-1", "source_customer_id": "customer-1"}
+    full = project_customer_source_history(root, **scope, isolate_record_conflicts=True)
+    view = project_service_history(root, **scope, expected_branch_id="branch-1", scheduling=True, attachment_root=None)
+    assert full["incomplete_job_count"] == view["incomplete_job_count"] == 1
+    assert view["jobs"][0]["description"] == "Current repair"
+    assert view["jobs"][0]["earlier"]["description"] == "Earlier repair"
+    packet = directory_conflicts(root, "company-1")
+    prefix = "INVALID_EARLIER_JOB_" if earlier else "INVALID_JOB_"
+    assert packet["counts"] == {prefix + "NOTES": 1, prefix + "ASSIGNED_EMPLOYEES": 1}
+    assert all(not case["blocks_ordinary_crm"] for case in packet["cases"])
+    assert "Private note" not in json.dumps([packet, full, view])
+
+
 def test_rejects_duplicate_or_tampered_earlier_job_evidence(tmp_path: Path) -> None:
     root = _source(tmp_path)
     index_path, source_path, body = _earlier_job_index(root)
@@ -2904,7 +2957,7 @@ def test_service_projection_is_scoped_to_job_fields_and_optional_scheduling(tmp_
         project(branch="other")
 
 
-@pytest.mark.parametrize("kind", ["customer", "address", "listing", "detail", "missing"])
+@pytest.mark.parametrize("kind", ["customer", "address", "listing", "detail", "missing", "unowned", "null_owner"])
 def test_job_conflict_isolated_from_other_reads_and_exported(
     tmp_path: Path, monkeypatch, kind: str
 ) -> None:
@@ -2932,7 +2985,11 @@ def test_job_conflict_isolated_from_other_reads_and_exported(
         path.write_text(json.dumps(value))
         artifacts.append({"artifact": name, "sha256": hashlib.sha256(path.read_bytes()).hexdigest()})
 
-    if kind == "listing":
+    if kind == "unowned":
+        del contested["customer"]
+    elif kind == "null_owner":
+        contested["customer"] = None
+    elif kind == "listing":
         page["jobs"].append({**contested, "customer": {"id": "other"}})
     elif kind == "detail":
         seal("raw/job-details/first.json", contested)
@@ -2967,12 +3024,12 @@ def test_job_conflict_isolated_from_other_reads_and_exported(
     (custody / "attachment-custody-manifest.json").write_text(json.dumps(manifest))
     scope = {"expected_company_id": "company-1"}
     owner = {"source_customer_id": "customer-1", "attachment_root": custody}
-    with pytest.raises(HcpCustomerSourceHistoryError, match="missing_job_identity|conflicting_job"):
+    with pytest.raises(HcpCustomerSourceHistoryError, match="missing_job_identity|missing_job_customer_identity|conflicting_job"):
         project_customer_source_history(root, **owner, **scope)
     result = project_customer_source_history(root, **owner, **scope, isolate_record_conflicts=True)
     service = project_service_history(root, **owner, **scope, expected_branch_id="branch", scheduling=True)
     for view in (result, service):
-        assert view["held_job_count"] == 1
+        assert view.get("held_job_count", 0) == (0 if kind in ("unowned", "null_owner") else 1)
         assert [job["source_id"] for job in view["jobs"]] == ["job-1"]
         assert "Private" not in json.dumps(view) and "contested" not in json.dumps(view)
         assert "visit-good" in json.dumps(view)
@@ -2989,9 +3046,10 @@ def test_job_conflict_isolated_from_other_reads_and_exported(
         "listing": "CONFLICTING_JOB_IDENTITY", "detail": "CONFLICTING_JOB_DETAIL_IDENTITY",
         "customer": "CONFLICTING_JOB_CUSTOMER_IDENTITY", "address": "CONFLICTING_JOB_ADDRESS_IDENTITY",
         "missing": "MISSING_JOB_IDENTITY",
+        "unowned": "MISSING_JOB_CUSTOMER_IDENTITY", "null_owner": "MISSING_JOB_CUSTOMER_IDENTITY",
     }[kind]
     assert not case["blocks_ordinary_crm"] and case["authority"] == "REVIEW_ONLY"
-    assert len(case["evidence"]) == (1 if kind == "missing" else 2)
+    assert len(case["evidence"]) == (1 if kind in ("missing", "unowned", "null_owner") else 2)
     assert not any(token in json.dumps(packet) for token in ("Private", "contested", "customer-1"))
 
 

@@ -24,6 +24,7 @@ export type HcpCustomerSourceHistory = {
   attachment_index_unavailable?: boolean;
   customer_tags?: string[];
   held_job_count?: number;
+  incomplete_job_count?: number;
   held_location_count?: number;
   held_estimate_count?: number;
   earlier_contact?: HcpCustomerSourceHistory["historical_contact"];
@@ -216,7 +217,7 @@ export type HcpCustomerSourceHistory = {
     source_id: string;
     source_customer_id: string;
     current_source_customer_id: string | null;
-    disposition: "HELD_CUSTOMER_PARENT_CHANGED";
+    disposition: "HELD_CUSTOMER_PARENT_CHANGED" | "HELD_DISPUTED_CURRENT_JOB";
     source_cutoff: string;
     source_manifest_sha256: string;
     original_source_manifest_sha256: string;

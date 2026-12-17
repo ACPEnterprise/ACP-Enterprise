@@ -339,6 +339,7 @@ it("checks the exact earlier visit on open and searches one appointment at a tim
 });
 
 it("isolates broken revisions and keeps changed properties and scheduling data out of site search", async () => {
+  permissions.add("COMPANY_SCHEDULING_READ");
   const site = { source_id: "site", street: "Maple" };
   const job = { ...response.jobs[0], address: site, earlier_appointments: [earlierVisit] };
   get.mockResolvedValueOnce({ data: { ...response, locations: [site], jobs: [
@@ -390,4 +391,41 @@ it.each([false, true])("separates changed job identity and files by earlier site
   expect(screen.queryByText(/Visit 0|Maple.pdf|Appointment visit-0|Repair valve|Browse files across jobs/)).toBeNull();
   fireEvent.change(input, { target: { value: "Maple" } });
   expect(screen.getByText("No imported jobs match.")).toBeVisible();
+});
+
+it("keeps usable jobs searchable when other job identities, locations and child rows are damaged", async () => {
+  permissions.add("COMPANY_SCHEDULING_READ");
+  const good = { ...response.jobs[0], appointment_evidence: {}, notes: [null, "Repair valve"], attachments: [
+    { source_id: "broken", status: { private: "hidden" } },
+    { source_id: "photo", file_name: "valve.jpg", status: "UNRESOLVED" },
+  ], appointments: [null, ...response.jobs[0].appointments] };
+  const duplicate = { ...response.jobs[1], description: "Disputed narrative" };
+  get.mockResolvedValueOnce({ data: { ...response, incomplete_job_count: 1, locations: [null, { street: "Lake Drive" }], jobs: [
+    null, duplicate, { ...duplicate, number: null }, { ...response.jobs[2], number: {} }, good, response.jobs[3],
+  ] } });
+  render(<QueryClientProvider client={new QueryClient()}><ImportedServiceHistory sourceId="source" manifest={pin} /></QueryClientProvider>);
+  expect(await screen.findByText("1–2 of 2 imported jobs")).toBeVisible();
+  expect(screen.getByText(/One imported job has incomplete notes/)).toBeVisible();
+  expect(screen.getByText("Some imported service records are unavailable")).toBeVisible();
+  expect(screen.queryByText("Disputed narrative")).toBeNull();
+  expect(screen.getByText("Visit 3")).toBeVisible();
+  fireEvent.click(screen.getByText("Imported locations (1)"));
+  expect(screen.getByText("Lake Drive")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Find an imported service job"), { target: { value: "valve.jpg visit-0" } });
+  expect(screen.getByText("Job note · Repair valve")).toBeVisible();
+  expect(screen.getByText(/Appointment visit-0/)).toBeVisible();
+  expect(screen.queryByText("Visit 3")).toBeNull();
+  fireEvent.click(screen.getByText("Browse files across jobs"));
+  expect(within(screen.getByLabelText("Files across historical jobs")).getByText(/valve.jpg · UNRESOLVED/)).toBeVisible();
+});
+
+it("rejects an exact disputed job even if only one claim has readable details", async () => {
+  const job = response.jobs[0];
+  get.mockResolvedValueOnce({ data: { ...response, jobs: [job, { ...job, status: {} }, response.jobs[1]] } });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ImportedServiceHistory sourceId="source" manifest={pin} jobId={job.source_id} />
+  </QueryClientProvider>);
+  expect(await screen.findByText("Retry service history")).toBeVisible();
+  expect(screen.queryByText("Visit 0")).toBeNull();
+  expect(screen.queryByText("Visit 1")).toBeNull();
 });

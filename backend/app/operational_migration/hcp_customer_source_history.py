@@ -211,7 +211,30 @@ def _job_details(root: Path) -> list[dict[str, Any]]:
     return details
 
 
-def _job_records(root: Path, *, isolate: bool):
+def _readable_job_lists(
+    row: dict[str, Any], conflicts: dict[str, tuple[dict[str, str], ...]] | None,
+    incomplete: dict[str, set[str]], *, earlier: bool = False,
+    listing: dict[str, Any] | None = None, detail: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Keep the sealed row intact. Only omit malformed collections from display."""
+    prefix = "earlier_job" if earlier else "job"
+    replacements = {}
+    for field in ("notes", "assigned_employees"):
+        value = row.get(field)
+        if value is None or isinstance(value, list):
+            continue
+        reason = f"invalid_{prefix}_{field}"
+        if conflicts is None:
+            raise HcpCustomerSourceHistoryError(reason)
+        token = hashlib.sha256(f"{reason}:{row['id']}".encode()).hexdigest()
+        claim = detail if detail and field in detail else listing or row
+        conflicts[token] = ({"digest": _row_digest(claim), "reason": reason.upper()},)
+        incomplete.setdefault(row["customer"]["id"], set()).add(row["id"])
+        replacements[field] = []
+    return {**row, **replacements} if replacements else row
+
+
+def _job_records(root: Path, *, isolate: bool, incomplete: dict[str, set[str]]):
     """Resolve one exact job or hold all claims, including detail-only claims."""
     listings: dict[str, list[dict[str, Any]]] = {}
     expansions: dict[str, list[dict[str, Any]]] = {}
@@ -265,8 +288,8 @@ def _job_records(root: Path, *, isolate: bool):
         ):
             reason = "invalid_job_relationship"
         owner = merged.get("customer")
-        if reason is None and isinstance(owner, Mapping) and (
-            not isinstance(owner.get("id"), str) or not owner["id"].strip()
+        if reason is None and (
+            not isinstance(owner, Mapping) or not isinstance(owner.get("id"), str) or not owner["id"].strip()
         ):
             reason = "missing_job_customer_identity"
         if reason is not None:
@@ -284,8 +307,9 @@ def _job_records(root: Path, *, isolate: bool):
             continue
         if expanded:
             details[key] = detail
-        if listed or isinstance(owner, Mapping):
-            jobs[key] = merged
+        jobs[key] = _readable_job_lists(
+            merged, invalid if isolate else None, incomplete, listing=original, detail=detail,
+        )
     return jobs, details, held, affected, invalid
 
 
@@ -1378,6 +1402,9 @@ def _earlier_job_versions(
     active_manifest: Mapping[str, Any],
     active_manifest_sha256: str,
     jobs_by_id: Mapping[str, Mapping[str, Any]],
+    incomplete: dict[str, set[str]],
+    disputed_jobs: Collection[str] = (),
+    list_conflicts: dict[str, tuple[dict[str, str], ...]] | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
     """Return sealed narrative/activity versions without replacing current Jobs."""
     expected = active_manifest.get("earlier_job_snapshot_index_sha256")
@@ -1509,6 +1536,14 @@ def _earlier_job_versions(
             "active_source_manifest_sha256": active_manifest_sha256,
             "authority": "HCP_SOURCE_BACKED_EARLIER_JOB_VERSION_NOT_CURRENT",
         }
+        # A disputed current claim is not proof that the job only existed earlier.
+        if job_id in disputed_jobs:
+            held.setdefault(customer_id, []).append({
+                **evidence,
+                "current_source_customer_id": None,
+                "disposition": "HELD_DISPUTED_CURRENT_JOB",
+            })
+            continue
         if current is not None and current_customer != customer_id:
             held.setdefault(customer_id, []).append(
                 {
@@ -1518,6 +1553,7 @@ def _earlier_job_versions(
                 }
             )
             continue
+        row = _readable_job_lists(row, list_conflicts, incomplete, earlier=True)
         earlier_content = {
             "description": row.get("description"),
             "notes": row.get("notes") or [],
@@ -2758,7 +2794,10 @@ def _source_indexes(
     # this evidence read-only; a newly sealed package receives a new digest.
     root = Path(root_text)
     _validate_source_page_integrity(root, require_seal=require_page_seal)
-    jobs_by_id, details, held_jobs, affected, invalid_jobs = _job_records(root, isolate=isolate_record_conflicts)
+    incomplete: dict[str, set[str]] = {}
+    jobs_by_id, details, held_jobs, affected, invalid_jobs = _job_records(
+        root, isolate=isolate_record_conflicts, incomplete=incomplete,
+    )
     conflicts: dict[str, dict[str, dict[str, Any]]] = {}
     customers_by_id = {
         str(row["id"]): row
@@ -2817,6 +2856,8 @@ def _source_indexes(
         active_manifest=active_manifest,
         active_manifest_sha256=manifest_sha256,
         jobs_by_id=jobs_by_id,
+        incomplete=incomplete, disputed_jobs=held_jobs,
+        list_conflicts=invalid_jobs if isolate_record_conflicts else None,
     )
     prior_estimates = _earlier_estimate_versions(
         root, active_manifest, estimate_rows, held_estimates,
@@ -2896,6 +2937,7 @@ def _source_indexes(
             **invalid_jobs,
             **{hashlib.sha256(key.encode()).hexdigest(): rows for key, rows in held_jobs.items()},
         },
+        "incomplete_job_counts": {key: ({"count": len(ids)},) for key, ids in incomplete.items()},
         "held_job_counts": {key: ({"count": len(ids)},) for key, ids in affected.items()},
         "customer_conflicts": {
             hashlib.sha256(key.encode()).hexdigest(): tuple({"digest": pin} for pin in sorted(pins))
@@ -3416,9 +3458,11 @@ def _directory_indexes(root: Path, expected_company_id: str | None) -> tuple[
 
 
 def _held_service_notice(indexes, customer_id: str) -> dict[str, int]:
+    partial = indexes.get("incomplete_job_counts", {}).get(customer_id)
     rows = indexes["held_job_counts"].get(customer_id)
     sites = indexes["held_location_counts"].get(customer_id)
     return {
+        **({"incomplete_job_count": partial[0]["count"]} if partial else {}),
         **({"held_job_count": rows[0]["count"]} if rows else {}),
         **({"held_location_count": sites[0]["count"]} if sites else {}),
     }
