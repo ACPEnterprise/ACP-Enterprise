@@ -1879,6 +1879,20 @@
         ],
         "timing_note": "local estimates are provisional execution ranges only and provide no defensible protected cutover date"
       },
+      "accounting_private_transfer": {
+        "state": "READY_FOR_APPROVED_LOCAL_PRIVATE_RETRIEVAL_NO_RECIPIENT_ACKNOWLEDGEMENT_YET",
+        "archive_path": "/Users/michaelfouse/Development/om2-accounting-transfer-7eb467f5/accounting-7eb467f5.tar.gz",
+        "archive_sha256": "4f252db2bda14722d2a4293556367995051d539088e984beafc4d7a1c3e420e4",
+        "package_manifest_sha256": "9a1aaca83f30b115e57c1ecda27f74ef3067055b208e7c2429efbe2cd859b358",
+        "bundle_sha256": "817d1de53615e84d0a8e91d7c0192cd7a61cffe6f7174ab867e4dbc0cdb4dd32",
+        "restore_log_sha256": "1266c1b2336656608049e20d49228c2dde25bde12922efb000e3b1b47b3fe278",
+        "candidate": "7eb467f5f14095a0583f11d0aa1f357d63511660",
+        "tree": "bb25285a8027bdcc0e8e87d10e11790e96260dcd",
+        "required_base": "31f093d9ec6c5deb0b04d977348fdb467b7736b0",
+        "verification": "archive hash and package SHA256SUMS pass; git bundle verifies and clean restore reproduces candidate and tree; package includes 27 changed paths plus sealed successor evidence",
+        "recipients": ["LAPTOP_REVIEWER", "LAPTOP_MASTER"],
+        "claim_boundary": "local private handoff coordinate only; grants no independent acceptance, protected access, integration, deployment or runtime authority"
+      },
       "dependencies": [
         "accepted HCP and QBO reconciliation receipts",
         "Laptop Master successor reservation",
