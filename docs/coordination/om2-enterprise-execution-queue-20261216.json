@@ -1,6 +1,6 @@
 {
   "schema": "twelvehats.om2-enterprise-execution-queue/v1",
-  "generated_at": "2026-12-17T01:22:48Z",
+  "generated_at": "2026-12-17T14:22:21Z",
   "timestamp_correction": "Supersedes the future-dated 15:02:00Z value using the observed host UTC clock.",
   "coordinator": "OM2_ENTERPRISE",
   "latest_om2_reviewer_receipt_sha256": "d7c90508fc897010c5460d4f2fab9949d772a0a539a2f03eb047d1fc64252677",
@@ -44,11 +44,11 @@
     "memory_gib": 16,
     "disk_free_tib": 1.5,
     "heavyweight_limit": 1,
-    "heavyweight_launch_state": "ADMITTED_OM2B_PAYROLL_6X6_ONLY",
-    "last_observed_at": "2026-12-16T18:14:23Z",
-    "last_observed_load_average": [2.17, 1.71, 2.06],
+    "heavyweight_launch_state": "ADMITTED_OM2_CRM_FB56F534_ONLY_AFTER_EXECUTOR_DOCKER_PREFLIGHT",
+    "last_observed_at": "2026-12-17T14:22:21Z",
+    "last_observed_load_average": [2.67, 2.73, 3.53],
     "memory_admission_observation": "three sustained samples: free percentage 63->63->64; compressor pages 606879->614393->590273; swap-in delta fell from 22444 to 10241 pages; swapouts flat; throttled pages zero",
-    "docker_inspection_state": "NO_RUNNING_CONTAINERS_AFTER_REVERSIBLE_CHECKPOINT_PAUSE",
+    "docker_inspection_state": "COORDINATOR_DOCKER_API_PERMISSION_DENIED; CRM EXECUTOR MUST COMPLETE PROJECT-OWNERSHIP PREFLIGHT BEFORE LAUNCH",
     "light_lane_limit": 2,
     "test_worker_limit": 2,
     "reversibly_paused_compose_projects": [
@@ -343,13 +343,13 @@
       "execution_identity": "OM2B_ON_OM2_ENTERPRISE_IMAC19_1",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY",
-      "status": "6X6_CAMPAIGN_HELD_EXCLUSIVE_RUNTIME_OWNERSHIP_RESTORATION",
+      "status": "OWNER_REPORTED_6X6_PASS_SLOT_RELEASED_RUNTIME_PRESERVED_IDLE_PENDING_INDEPENDENT_RECEIPT_VERIFICATION",
       "automated_claims_blocked": true,
       "registration_authority": "OWNER_DIRECTIVE_2026-12-16",
       "integration_owner": "LAPTOP_MASTER",
       "independent_reviewer": "OM2_REVIEWER",
       "candidate": "8b7791d9c5ff7237423b3c242d7982e25e2e3062",
-      "published_successor": "75b292080e50eba33a770108317879958702a08e",
+      "published_successor": "52b79cb6021db9680772e0b01c0769a22c615a74",
       "exclusive_runtime_contract": {
         "branch": "work/om2b-moab-native-payroll-6x6-01",
         "compose_project": "om2b_payroll_815e010a",
@@ -366,10 +366,10 @@
       },
       "qualification_state": {
         "lightweight_executor_tests": "42/42 execution and qualification plus 32/32 calculation tests PASS at 82a1f009",
-        "runtime_cycles": "0/6",
-        "authenticated_browser_cycles": "0/6",
+        "runtime_cycles": "OWNER_REPORTED 6/6 PASS AT 52b79cb6021db9680772e0b01c0769a22c615a74; OBJECT NOT LOCALLY AVAILABLE AND NETWORK LOOKUP BLOCKED AT COORDINATION UPDATE",
+        "authenticated_browser_cycles": "OWNER_REPORTED COMPLETE; INDEPENDENT RECEIPT VERIFICATION STILL REQUIRED",
         "independent_successor_review": "57C33372 EXACT CLOSE PREFLIGHT REPRODUCED WITH 83 FOCUSED TESTS; missing read, approval and prohibited permissions are held, but effective least-privilege and distinct-user evidence remain open and five identity, lifecycle, replay and evidence controls remain failed under reviewer receipt fac7040f7e61121bd6272232d0576fb8d62e8d8d240bad694941a391148260c2",
-        "heavyweight_campaign": "DATABASE_REGRESSION_COMPLETE; RUNTIME 0/6"
+        "heavyweight_campaign": "OWNER_REPORTED COMPLETE; SLOT RELEASED; PAYROLL RUNTIME MUST REMAIN PRESERVED AND IDLE"
       },
       "dependencies": [
         "single-heavyweight capacity gate below six-core load with non-worsening memory pressure",
@@ -412,6 +412,48 @@
     },
     {
       "sequence": 7,
+      "assignment": "OM2-CRM-SYNTHETIC-QUALIFICATION-FB56F534",
+      "assignment_id": "OM2-CRM-SYNTHETIC-QUALIFICATION-FB56F534",
+      "owner": "OM2_ENTERPRISE",
+      "executor_thread": "01a28142-8152-7e30-b1ea-35ebb1415aa0",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "HEAVY",
+      "status": "ADMITTED_AFTER_EXECUTOR_PREFLIGHT",
+      "candidate": "fb56f53450112ea5dae5db0520998d3434d6d76c",
+      "branch": "work/moab-customer-01a27f4d",
+      "compose_project": "om2crm_q_fb56f534",
+      "registration_authority": "OWNER_DIRECTIVE_RELAYED_2026-12-17_AFTER_ACCOUNTING_AND_PAYROLL_RELEASE",
+      "integration_owner": "LAPTOP_MASTER",
+      "qualification_boundary": "isolated synthetic CRM PostgreSQL, Redis, migrations and one authenticated browser worker only; no protected custody, integration, production deployment or reviewer authority",
+      "preflight": [
+        "executor verifies exact candidate fb56f53450112ea5dae5db0520998d3434d6d76c and clean isolated worktree",
+        "executor verifies project om2crm_q_fb56f534 is isolated and no other heavyweight compose project is active",
+        "executor verifies payroll services are preserved and does not stop, recreate or mutate them",
+        "executor records CPU, memory and disk availability and aborts if one-heavyweight capacity is unavailable",
+        "executor uses disposable synthetic identities and no protected credentials"
+      ],
+      "acceptance": [
+        "clean migration to the candidate head on disposable PostgreSQL",
+        "CRM backend and tenant-isolation regression pass",
+        "authenticated rendered browser workflow passes with one browser worker",
+        "persistence after logout and login is demonstrated using synthetic records",
+        "immutable exact-SHA qualification receipt is published for Laptop Reviewer"
+      ],
+      "return_procedure": [
+        "stop and remove only compose project om2crm_q_fb56f534 and its disposable volumes",
+        "do not stop, recreate or mutate preserved payroll or accounting services",
+        "publish exact qualification and cleanup receipts",
+        "notify OM2 Enterprise and Accounting that the heavyweight slot is released"
+      ],
+      "stop_conditions": [
+        "another heavyweight project is active or ownership cannot be proven",
+        "protected customer data, production credentials or hosted All County mutation is required",
+        "candidate SHA, branch or migration graph differs from the reservation",
+        "Laptop Master publishes a conflicting reservation"
+      ]
+    },
+    {
+      "sequence": 8,
       "assignment": "OM2-ENTERPRISE-SUCCESSOR-INTEGRATION-01",
       "owner": "OM2_ENTERPRISE",
       "weight": "HEAVY",
