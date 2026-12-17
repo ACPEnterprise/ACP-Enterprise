@@ -4017,3 +4017,50 @@ def test_isolate_earlier_visit_rows(tmp_path, monkeypatch):
     assert packet["counts"]["MISSING_EARLIER_APPOINTMENT_IDENTITY"] == 1
     assert packet["counts"]["CONFLICTING_EARLIER_APPOINTMENT_PARENT"] == 1
     assert packet["counts"]["INVALID_EARLIER_APPOINTMENT_FIELDS"] == 1
+
+
+def test_current_visit_positions_preserve_counts_and_hide_bad_assignments(tmp_path, monkeypatch):
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+    )
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from hcp_crm_exceptions import directory_conflicts
+
+    root = _source(tmp_path)
+    _earlier_appointment_index(root)
+    path = root / "raw/appointments/job-job-1.json"
+    doc = json.loads(path.read_bytes())
+    doc["appointments"].extend([None, None, {"id": "private-id", "dispatched_employees_ids": 3}])
+    path.write_text(json.dumps(doc))
+    manifest = root / "current-source-manifest.json"
+    data = json.loads(manifest.read_bytes())
+    family = data["families"]["appointments"]
+    family["results"][0].update(count=4, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    package = root / "acquisition-package-manifest.json"
+    value = json.loads(package.read_bytes())
+
+    def seal(total):
+        family["object_count"] = total
+        manifest.write_text(json.dumps(data))
+        value["current_source_manifest_sha256"] = hashlib.sha256(manifest.read_bytes()).hexdigest()
+        package.write_text(json.dumps(value))
+
+    scope = {"source_customer_id": "customer-1", "expected_company_id": "company-1"}
+    seal(3)
+    with pytest.raises(HcpCustomerSourceHistoryError, match="appointment_count_mismatch"):
+        project_customer_source_history(root, **scope, isolate_record_conflicts=True)
+    seal(4)
+    with pytest.raises(HcpCustomerSourceHistoryError, match="invalid_appointments_page"):
+        project_customer_source_history(root, **scope)
+    view = project_customer_source_history(root, **scope, isolate_record_conflicts=True)
+    assert [row["source_id"] for row in view["appointments"]] == ["appointment-shared"]
+    assert len(view["earlier_appointment_versions"]) == 2
+    job = project_service_history(
+        root, **scope, expected_branch_id="branch-1", attachment_root=None, scheduling=True,
+    )["jobs"][0]
+    assert job["appointment_evidence"] == "HELD_INVALID_EVIDENCE"
+    packet = directory_conflicts(root, "company-1")
+    assert "private-id" not in json.dumps([packet, job, view])
+    assert packet["counts"]["MISSING_APPOINTMENT_IDENTITY"] == 2
+    assert packet["counts"]["INVALID_APPOINTMENT_FIELDS"] == 1

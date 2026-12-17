@@ -1922,6 +1922,18 @@ def _appointment_rows(
     result: list[dict[str, Any]] = []
     retrieval: dict[str, dict[str, Any]] = {}
 
+    def append_response(rows: list, job_id: str) -> None:
+        # Count every sealed position before identity resolution. Filtering here
+        # makes a malformed sibling look like an incomplete acquisition.
+        for position, row in enumerate(rows):
+            if not isinstance(row, dict):
+                if not isolate:
+                    raise HcpCustomerSourceHistoryError("invalid_appointments_page")
+                row = {"_invalid_position": position, "_invalid_digest": _row_digest({"row": row})}
+            elif not isolate and _invalid_visit_fields(row):
+                raise HcpCustomerSourceHistoryError("invalid_appointments_page")
+            result.append({**row, "_parent_job_id": job_id})
+
     def set_retrieval(
         job_id: str,
         *,
@@ -2175,11 +2187,7 @@ def _appointment_rows(
                 or artifact.get("requested_at"),
                 response_sha256=digest,
             )
-            result.extend(
-                {**row, "_parent_job_id": job_id}
-                for row in rows
-                if isinstance(row, dict)
-            )
+            append_response(rows, job_id)
         declared_records = manifest.get("appointment_record_count")
         declared_objects = manifest.get("object_count")
         declared_targets = manifest.get("target_job_count")
@@ -2291,11 +2299,7 @@ def _appointment_rows(
                 if isinstance(item, Mapping)
             )):
                 raise HcpCustomerSourceHistoryError("appointment_parent_evidence_missing")
-            result.extend(
-                {**item, "_parent_job_id": job_id}
-                for item in rows
-                if isinstance(item, dict)
-            )
+            append_response(rows, job_id)
             set_retrieval(
                 job_id,
                 disposition="AVAILABLE" if rows else "EMPTY_SUCCESS",
@@ -2327,11 +2331,7 @@ def _appointment_rows(
         rows = value.get("appointments")
         if not isinstance(rows, list):
             raise HcpCustomerSourceHistoryError("invalid_appointments_page")
-        result.extend(
-            {**row, "_parent_job_id": job_id}
-            for row in rows
-            if isinstance(row, dict)
-        )
+        append_response(rows, job_id)
         set_retrieval(
             job_id,
             disposition="AVAILABLE" if rows else "EMPTY_SUCCESS",
@@ -3645,7 +3645,7 @@ def project_service_history(
     if scheduling:
         held_visits = {
             item["source_job_id"]
-            for item in indexes["held_earlier_appointment_versions"].get(source_customer_id, ())
+            for item in indexes.get("held_earlier_appointment_versions", {}).get(source_customer_id, ())
             if item["disposition"] == "HELD_INVALID_EVIDENCE"
         }
         prior_visits = _earlier_service_visits(indexes, source_customer_id, pin)
