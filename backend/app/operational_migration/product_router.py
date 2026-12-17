@@ -626,6 +626,7 @@ async def hcp_file_search(
     job_context: JobRead,
     session: DatabaseSession,
     filename: Annotated[str, Query(max_length=180)] = "",
+    unavailable_only: bool = False,
     category: Literal["photos", "documents", "other"] | None = None,
     page: Annotated[int, Query(ge=1, le=100000)] = 1,
     verify_id: Annotated[str | None, Query(min_length=1)] = None,
@@ -647,6 +648,7 @@ async def hcp_file_search(
             search_historical_files, root, Path(settings.hcp_historical_attachment_root),
             customer_query=customer_query, verification_key=verification_key,
             filename=filename, category=category, page=page, verify_id=verify_id, location=location,
+            unavailable_only=unavailable_only,
             location_id=location_id, missing_location_id=missing_location_id,
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),
         )

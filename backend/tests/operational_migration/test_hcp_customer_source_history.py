@@ -3326,6 +3326,10 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
         "source_id": "doc", "job_id": "job-1", "customer_id": "customer-1",
         "content_sha256": hashlib.sha256(body).hexdigest(), "artifact": "test.bin",
         "status": "RECOVERED", "size_bytes": len(body), "file_name": "plan.pdf", "file_type": "application/pdf",
+    }, {
+        "source_id": "missing", "job_id": "job-1", "customer_id": "customer-1",
+        "status": "UNAVAILABLE", "file_name": "private/permit.pdf", "file_type": "application/pdf",
+        "unavailable_reason": "private reason",
     }], company_id=str(company))
     manifest["branch_id"] = str(branch)
     del manifest["digest"]
@@ -3373,7 +3377,8 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
         ):
             response = await client.get("/api/v1/migration/source-history/" + endpoint + "defer_files=true")
             assert response.status_code == 200
-            (file,) = response.json()["jobs"][0]["attachments"]
+            file, missing = response.json()["jobs"][0]["attachments"]
+            assert missing["status"] == "UNRESOLVED" and "verification_key" not in missing
             assert file["status"] == "VERIFICATION_PENDING"
             assert not file["body_available"] and file["view_url"] is None
             keys.add(file["verification_key"])
@@ -3384,6 +3389,18 @@ async def test_location_scoped_file_http_roundtrip(tmp_path, monkeypatch, site):
         assert (await client.get(path_to_file, params={"verification_key": key})).content == body
         assert reads == ["doc"]
         params["customer_query"] = "Richard"
+        absent = {**params, "unavailable_only": True, "category": "documents"}
+        missing_page = (await client.get(url, params=absent)).json()
+        assert missing_page["unavailable_only"] is True
+        (held,) = missing_page["items"]
+        assert held["id"] == "missing" and held["filename"] == "permit.pdf" and held["unavailable"]
+        assert held["source_location_id"] == site and held["job_id"] == "job-1"
+        assert not {"attachment", "sha256", "verification_key", "view_url"} & held.keys()
+        assert "private" not in json.dumps(missing_page)
+        assert (await client.get(url, params={**absent, "verify_id": "missing"})).status_code == 422
+        assert (await client.get(url, params={**absent, "customer_query": "Other"})).json()["items"] == []
+        assert (await client.get(url, params={**absent, "category": "photos"})).json()["items"] == []
+        assert reads == ["doc"]
         rejected = await client.get(url, params={**params, "customer_query": "Other", "verify_id": "doc"})
         assert rejected.json()["items"] == [] and reads == ["doc"]
         listing = await client.get(url, params=params)
@@ -3488,6 +3505,10 @@ def test_disputed_file_details_never_cross_customer_history(tmp_path, monkeypatc
         assert any(f["file_name"] == "missing.pdf" and not f["body_available"] for f in files)
     results = search_historical_files(root, custody, filename=".pdf", **scope, expected_branch_id="branch")
     assert [f["id"] for f in results["items"]] == ["good"]
+    held = search_historical_files(root, custody, filename="", **scope, expected_branch_id="branch",
+                                   unavailable_only=True)
+    assert {f["id"] for f in held["items"]} == {"bad-size", "bad-path", "missing"}
+    assert "private" not in json.dumps(held)
     packet = attachment_conflicts(root, "company", custody, hashlib.sha256(path.read_bytes()).hexdigest())
     assert len(packet["cases"]) == 11 and "private" not in json.dumps(packet)
     assert packet["counts"]["ATTACHMENT_ID_MISSING"] == 2

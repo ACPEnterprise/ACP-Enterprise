@@ -16,9 +16,9 @@ import { hasRecoveredMedia, validMediaDigest } from "./recoveredMedia";
 type Attachment = HcpCustomerSourceHistory["jobs"][number]["attachments"][number];
 type Match = { matching_locations?: string[]; id: string; customer_id: string; display_name: string; filename: string };
 type Saved = Match & { caption?: string; media_type?: string; has_location?: boolean; branch_id: string; customer_number: string; created_at: string; size_bytes: number };
-type Imported = Match & NativeBinding & { source_location_id?: string | null; job_address?: string; job_id: string; job_number?: string | null; category?: Category; sha256: string; verification_key?: string; attachment?: Attachment };
+type Imported = Match & NativeBinding & { source_location_id?: string | null; job_address?: string; job_id: string; job_number?: string | null; category?: Category; unavailable?: boolean; sha256?: string; verification_key?: string; attachment?: Attachment };
 type Page<T> = { customer_query?: string; items: T[]; has_more: boolean };
-type Archive = Page<Imported> & { source_manifest_sha256: string; branch_id: string };
+type Archive = Page<Imported> & { unavailable_only?: boolean; source_manifest_sha256: string; branch_id: string };
 const categories = { "": "All file types", photos: "Photos", documents: "PDF documents", other: "Other imported files" };
 type Category = keyof typeof categories;
 type SiteMode = "all" | "exact" | "missing";
@@ -30,7 +30,7 @@ function siteParams({ siteMode, siteId }: SourceSite) {
 }
 
 export type FileSearchState = SourceSite & {
-  customer: string; location: string; term: string; saved: number; imported: number; category: Category; withoutLocation: boolean;
+  customer: string; location: string; term: string; saved: number; imported: number; category: Category; withoutLocation: boolean; unavailableOnly: boolean;
 };
 type Props = {
   state: FileSearchState | null;
@@ -40,7 +40,7 @@ type Props = {
 };
 
 const archiveUrl = "/api/v1/migration/source-history/files/search";
-const empty: FileSearchState = { customer: "", siteMode: "all", siteId: "", location: "", term: "", saved: 1, imported: 1, category: "", withoutLocation: false };
+const empty: FileSearchState = { customer: "", siteMode: "all", siteId: "", location: "", term: "", saved: 1, imported: 1, category: "", withoutLocation: false, unavailableOnly: false };
 
 function valid(page: Page<Match>, location: string, customer: string) {
   return (page?.customer_query ?? "") === customer && Array.isArray(page?.items) && page.items.length <= 20 && typeof page.has_more === "boolean"
@@ -61,7 +61,7 @@ function ImportedFile({ refresh, customer, match, pin, branch, term, scope, rost
 }) {
   const [showJob, setShowJob] = useState(false);
   const [requested, setRequested] = useState(false);
-  const bound = validMediaDigest(match.verification_key) && validMediaDigest(match.sha256);
+  const bound = !match.unavailable && validMediaDigest(match.verification_key) && validMediaDigest(match.sha256);
   const identity = JSON.stringify([scope, pin, match.verification_key, customer, site.siteMode, site.siteId, match.source_location_id, match.job_address, location, match.matching_locations, match.customer_id, match.job_id, match.id, match.sha256, match.filename, match.category, match.job_number]);
   const verify = useQuery({
     queryKey: ["verify-imported-file", identity, term, category],
@@ -101,7 +101,8 @@ function ImportedFile({ refresh, customer, match, pin, branch, term, scope, rost
       </Button>
     </div>
     {showJob && <ImportedServiceHistory sourceId={match.customer_id} jobId={match.job_id} manifest={pin} />}
-    {!bound ? <Alert variant="warning" title="File verification details unavailable">
+    {match.unavailable ? <p className="text-sm">File unavailable in the import. The original job is still accessible.</p>
+      : !bound ? <Alert variant="warning" title="File verification details unavailable">
       <Button type="button" onClick={refresh}>Refresh imported results</Button>
     </Alert> : !requested ? <Button type="button" variant="outline" onClick={() => setRequested(true)}>Verify imported file</Button>
       : verify.isFetching ? <Spinner label="Verifying imported file" />
@@ -133,16 +134,17 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
   const [siteInput, setSiteInput] = useState(state?.location ?? "");
   const [input, setInput] = useState(state?.term ?? "");
   const [typeInput, setTypeInput] = useState<Category>(state?.category ?? "");
+  const [unavailableInput, setUnavailableInput] = useState(state?.unavailableOnly ?? false);
   const [missingInput, setMissingInput] = useState(state?.withoutLocation ?? false);
   const [mode, setMode] = useState<SiteMode>(state?.siteMode ?? "all");
   const [idInput, setIdInput] = useState(state?.siteId ?? "");
-  const { customer, term, location, saved, imported, category, withoutLocation, siteMode, siteId } = state ?? empty;
-  const enabled = Boolean(canRead && branch && (customer || term || location || category || withoutLocation || siteMode !== "all"));
-  const savedEnabled = enabled && siteMode === "all" && category !== "other";
+  const { customer, term, location, saved, imported, category, withoutLocation, unavailableOnly, siteMode, siteId } = state ?? empty;
+  const enabled = Boolean(canRead && branch && (customer || term || location || category || withoutLocation || unavailableOnly || siteMode !== "all"));
+  const savedEnabled = enabled && !unavailableOnly && siteMode === "all" && category !== "other";
   const importedEnabled = enabled && canReadJobs && !withoutLocation;
   const exactId = mode === "exact" ? idInput.trim() : "";
   const canSearch = (mode !== "exact" || !!exactId)
-    && Boolean(mode !== "all" || customerInput.trim() || input.trim() || siteInput.trim() || typeInput || missingInput)
+    && Boolean(unavailableInput || mode !== "all" || customerInput.trim() || input.trim() || siteInput.trim() || typeInput || missingInput)
     && [customerInput, siteInput].every(value => !value.trim() || !!value.replaceAll(",", "").trim());
   const native = useQuery({
     queryKey: ["customer-file-directory", scope, branch, customer, term, location, saved, category, withoutLocation],
@@ -170,15 +172,18 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
     },
   });
   const archive = useQuery({
-    queryKey: ["imported-file-directory", scope, branch, customer, term, location, imported, category, siteMode, siteId],
+    queryKey: ["imported-file-directory", scope, branch, customer, term, location, imported, category, siteMode, siteId, unavailableOnly],
     enabled: importedEnabled,
     retry: false,
     queryFn: async ({ signal }) => {
       const { data } = await apiClient.get<Archive>(archiveUrl, {
-        params: { ...siteParams({ siteMode, siteId }), customer_query: customer || undefined, filename: term || undefined, location: location || undefined, category: category || undefined, page: imported }, signal,
+        params: { ...(unavailableOnly && { unavailable_only: true }), ...siteParams({ siteMode, siteId }), customer_query: customer || undefined, filename: term || undefined, location: location || undefined, category: category || undefined, page: imported }, signal,
       });
       if (!valid(data, location, customer) || data.branch_id !== branch || !/^[a-f0-9]{64}$/.test(data.source_manifest_sha256)
-        || data.items.some(row => (location && row.matching_locations?.length !== 1)
+        || (data.unavailable_only ?? false) !== unavailableOnly
+        || data.items.some(row => (row.unavailable ?? false) !== unavailableOnly
+          || (unavailableOnly && (row.verification_key !== undefined || row.sha256 !== undefined || row.attachment !== undefined))
+          || (location && row.matching_locations?.length !== 1)
           || (category && row.category !== category)
           || (row.job_address !== undefined && typeof row.job_address !== "string")
           || (location && row.job_address !== undefined && row.job_address !== row.matching_locations?.[0])
@@ -201,11 +206,11 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
     <form className="flex flex-wrap gap-2" onSubmit={event => {
       event.preventDefault();
       if (!canSearch) return;
-      if (customerInput.trim() === customer && input.trim() === term && siteInput.trim() === location && typeInput === category && missingInput === withoutLocation && mode === siteMode && exactId === siteId) {
+      if (customerInput.trim() === customer && input.trim() === term && siteInput.trim() === location && typeInput === category && missingInput === withoutLocation && unavailableInput === unavailableOnly && mode === siteMode && exactId === siteId) {
         if (savedEnabled && saved === 1) void native.refetch();
         if (importedEnabled && imported === 1) void archive.refetch();
       }
-      change({ ...empty, customer: customerInput.trim(), siteMode: mode, siteId: exactId, location: siteInput.trim(), term: input.trim(), category: typeInput, withoutLocation: missingInput });
+      change({ ...empty, customer: customerInput.trim(), siteMode: mode, siteId: exactId, location: siteInput.trim(), term: input.trim(), category: typeInput, withoutLocation: missingInput, unavailableOnly: unavailableInput });
     }}>
       <Input placeholder="Customer name, phone, email or ID" aria-label="File customer" value={customerInput}
         maxLength={300} onChange={event => setCustomerInput(event.target.value)} />
@@ -220,6 +225,10 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
         {Object.entries(categories).map(([key, label]) => (key !== "other" || canReadJobs) && <option key={key} value={key}>{label}</option>)}
       </select>
       {canReadJobs && <>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" disabled={missingInput} checked={unavailableInput} onChange={event => setUnavailableInput(event.target.checked)} />
+          Unavailable imported files only
+        </label>
         <select aria-label="Imported file location" disabled={missingInput} value={mode}
           className="rounded border border-stroke bg-surface p-2" onChange={event => setMode(event.target.value as SiteMode)}>
           <option value="all">Any location ID</option>
@@ -230,11 +239,11 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
           value={idInput} maxLength={300} onChange={event => setIdInput(event.target.value)} />}
       </>}
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" disabled={mode !== "all" || typeInput === "other" || !!siteInput.trim()} checked={missingInput} onChange={event => setMissingInput(event.target.checked)} />
+        <input type="checkbox" disabled={unavailableInput || mode !== "all" || typeInput === "other" || !!siteInput.trim()} checked={missingInput} onChange={event => setMissingInput(event.target.checked)} />
         No linked location
       </label>
       <Button type="submit" disabled={!canSearch}>Find files</Button>
-      <Button type="button" variant="ghost" onClick={() => { setCustomerInput(""); setInput(""); setMode("all"); setIdInput(""); setSiteInput(""); setMissingInput(false); setTypeInput(""); change(null); }}>Close file search</Button>
+      <Button type="button" variant="ghost" onClick={() => { setCustomerInput(""); setInput(""); setMode("all"); setIdInput(""); setSiteInput(""); setMissingInput(false); setUnavailableInput(false); setTypeInput(""); change(null); }}>Close file search</Button>
     </form>
     {savedEnabled && <>
       <h4 className="break-all font-medium">Saved customer files{customer && ` for “${customer}”`}{term && ` matching “${term}”`}{location && ` at “${location}”`}{category && ` · ${categories[category]}`}{withoutLocation && " · No linked location"}</h4>
@@ -257,7 +266,8 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
       </>}
     </>}
     {importedEnabled && <>
-        <h4 className="break-all font-medium">Imported job files{customer && ` for “${customer}”`}{siteMode === "exact" && " · HCP location " + siteId}{siteMode === "missing" && " · No location ID in source"}{term && ` matching “${term}”`}{location && ` at “${location}”`}{category && ` · ${categories[category]}`}</h4>
+        <h4 className="break-all font-medium">{unavailableOnly ? "Unavailable imported files" : "Imported job files"}{customer && ` for “${customer}”`}{siteMode === "exact" && " · HCP location " + siteId}{siteMode === "missing" && " · No location ID in source"}{term && ` matching “${term}”`}{location && ` at “${location}”`}{category && ` · ${categories[category]}`}</h4>
+        {unavailableOnly && <p className="text-sm">Includes files marked unavailable in the import with a confirmed parent job. This search does not check stored file contents.</p>}
         {archive.isFetching ? <Spinner label="Finding imported files" /> : archive.isError || !archive.data ?
           <Alert variant="warning" title="Imported file search unavailable">
             <Button type="button" onClick={() => void archive.refetch()}>Retry imported file search</Button>

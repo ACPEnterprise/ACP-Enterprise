@@ -445,6 +445,47 @@ describe("CustomerManagement", () => {
     } finally { get.mockRestore(); }
   });
 
+  it("pages unavailable imported files without attempting downloads or hiding subsequent saved searches", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async (url, config) => {
+      if (url === "/api/v1/customers/files/search") return { data: { items: [], has_more: false } } as never;
+      const { page, unavailable_only } = config?.params as { page: number; unavailable_only?: boolean };
+      return { data: { branch_id: "branch", source_manifest_sha256: "f".repeat(64),
+        has_more: page === 1, unavailable_only,
+        items: [{ id: "id-" + page, filename: "permit-" + page + ".pdf", unavailable: true,
+          customer_id: "source", display_name: "Sample", job_id: "job" }],
+      } } as never;
+    });
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.click(screen.getByLabelText("Unavailable imported files only"));
+      expect(screen.getByLabelText("No linked location")).toBeDisabled();
+      await user.click(screen.getByText("Find files"));
+      await user.click(await screen.findByText("More imported files"));
+      expect(await screen.findByText("permit-2.pdf")).toBeVisible();
+      expect(screen.getByText("View parent job")).toBeVisible();
+      expect(screen.queryByText("Verify imported file")).toBeNull();
+      expect(get).toHaveBeenCalledTimes(2);
+      for (const [url, config] of get.mock.calls) {
+        expect(url).toBe("/api/v1/migration/source-history/files/search");
+        expect(config?.params).toMatchObject({ unavailable_only: true });
+        expect(config?.params).not.toHaveProperty("verify_id");
+      }
+      await user.click(screen.getByLabelText("Unavailable imported files only"));
+      await user.type(screen.getByLabelText("Branch file name"), "permit");
+      await user.click(screen.getByText("Find files"));
+      expect(await screen.findByText("No matching saved files on this page.")).toBeVisible();
+      expect(await screen.findByText("Imported file search unavailable")).toBeVisible();
+      expect(screen.queryByText("permit-2.pdf")).toBeNull();
+    } finally {
+      get.mockRestore();
+    }
+  });
+
   it("browses imported files by type without a name and rechecks the selected category", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     permissions.add("COMPANY_JOB_READ");

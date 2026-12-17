@@ -2324,6 +2324,7 @@ def _validated_attachment_index(
     *,
     source_manifest: Mapping[str, Any],
     metadata_only: bool = False,
+    unavailable_only: bool = False,
     defer_files: bool = False,
     verification_key: str | None = None,
     requested_jobs: set[str] | None = None,
@@ -2387,7 +2388,7 @@ def _validated_attachment_index(
         manifests.append(value)
         if is_custody_manifest:
             custody_manifest_indexes.add(len(manifests) - 1)
-    if custody_pin is not None and not custody_manifest_indexes:
+    if (custody_pin is not None or metadata_only) and not custody_manifest_indexes:
         raise HcpCustomerSourceHistoryError("attachment_custody_manifest_missing")
     if not manifests:
         return {}, {}
@@ -2538,7 +2539,11 @@ def _validated_attachment_index(
         custody_candidates = custody_rows.get(source_id, [])
         custody_item = custody_candidates[0] if len(custody_candidates) == 1 else None
         body = None
-        if metadata_only and (conflict is not None or custody_item is None):
+        # Directory searches only list scoped custody declarations with an
+        # unambiguous owner. Held relationships never become searchable.
+        if metadata_only and (
+            custody_item is None or source_id in disputed or (conflict is not None) != unavailable_only
+        ):
             continue
         # A history listing can advertise a verification action, never availability.
         # Bind that action to the exact source generation, job, owner and declarations.
@@ -3633,7 +3638,7 @@ def search_historical_files(
     expected_branch_id: str, page: int = 1, verify_id: str | None = None,
     category: str | None = None, location: str = "", customer_query: str = "",
     location_id: str | None = None, missing_location_id: bool = False,
-    verification_key: str | None = None,
+    verification_key: str | None = None, unavailable_only: bool = False,
 ) -> dict[str, Any]:
     """Find sealed declarations first, then verify just the operator's selection."""
     customer_query = customer_query.strip()
@@ -3642,7 +3647,10 @@ def search_historical_files(
     site_term = _directory_text(location)
     site_terms = set(address_search_terms(location))
     if (
-        (not term and (filename.strip() or not (customer_term or category or site_term or location_id or missing_location_id)))
+        (unavailable_only and (verify_id is not None or verification_key is not None))
+        or (not term and (filename.strip() or not (
+            customer_term or category or site_term or location_id or missing_location_id or unavailable_only
+        )))
         or (verification_key is not None and (not verify_id or not _valid_attachment_digest(verification_key)))
         or (customer_query and not customer_term) or len(customer_query) > 300
         or (location_id is not None and (
@@ -3687,7 +3695,7 @@ def search_historical_files(
     by_job, _ = _validated_attachment_index(
         root, custody, jobs, source_manifest=manifest, expected_company_id=expected_company_id,
         requested_jobs=set(selected_sites), requested_id=verify_id, verification_key=verification_key,
-        metadata_only=verify_id is None, allow_unreadable_files=True,
+        metadata_only=verify_id is None, unavailable_only=unavailable_only, allow_unreadable_files=True,
     )
     matches = []
     for job_id, rows in by_job.items():
@@ -3701,7 +3709,7 @@ def search_historical_files(
         number = _job_number(jobs[job_id])
         job_match = term in _directory_text(job_id) or term in _directory_text(number or "")
         for row in rows:
-            if row["conflict_reason"] or not row.get("verification_key"):
+            if not unavailable_only and (row["conflict_reason"] or not row.get("verification_key")):
                 continue
             name = (row["file_name"] or "").replace(chr(92), "/").split("/")[-1].strip()
             if name in ("", ".", ".."):
@@ -3720,7 +3728,9 @@ def search_historical_files(
                 **({"matching_locations": [site]} if site_term else {}),
                 "customer_id": customer_id,
                 "display_name": _historical_contact(customers[0])["display_name"],
-                "sha256": row["content_sha256"], "verification_key": row["verification_key"],
+                **({"unavailable": True} if unavailable_only else {
+                    "sha256": row["content_sha256"], "verification_key": row["verification_key"],
+                }),
                 **({"attachment": {**row, "file_name": name}} if verify_id is not None else {}),
             })
     matches.sort(key=lambda row: (_directory_text(row["filename"]), row["id"]))
@@ -3728,6 +3738,7 @@ def search_historical_files(
     return {
         **({"customer_query": customer_query} if customer_term else {}),
         "source_manifest_sha256": pin, "branch_id": expected_branch_id,
+        **({"unavailable_only": True} if unavailable_only else {}),
         "items": matches[offset:offset + 20], "has_more": len(matches) > offset + 20,
     }
 
