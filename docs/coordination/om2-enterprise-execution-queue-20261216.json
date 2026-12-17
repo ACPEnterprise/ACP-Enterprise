@@ -791,7 +791,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "BOUNDED_DATABASE",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "BOUNDED_OPERATIONAL_PASS_SLOT_RELEASED_RECEIPTS_VERIFIED_SOURCE_VERIFIER_BLOCKED_ON_MISSING_BASE",
       "candidate": "e71a21e78f78f832b6b18f1a3180182f80df6c3a",
       "predecessor_candidate": "31f093d9ec6c5deb0b04d977348fdb467b7736b0",
       "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_ACCOUNTING_SLOT_RETURN",
@@ -816,6 +816,15 @@
         "control, replay, tenant and failure-path checks pass",
         "exact-SHA qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/e71a21e7",
+        "manifest_sha256": "585956dbeb3c6b358f2357b3a313358465be743efaf462dd61ece525bbce2088",
+        "manifest_verification": "all files listed by SHA256SUMS pass",
+        "result": "synthetic PostgreSQL 16.15 valuation PASS at 400.00 and 500.00 with zero variance; replay, conflict HTTP 409 and cross-company and cross-branch denial pass",
+        "cleanup": "campaign process stopped and database and private socket directory removed; no TCP or Compose used",
+        "independent_source_verifier": "BLOCKED: verify-source.py requires base 1a20e1284e4f5df348783b1f83a98ac159bfdb8b, which is absent from the referenced local ACP-Enterprise repository; candidate handoff must not receive independent source-reproduction credit until the base is retrievable or a corrected verifier is resealed",
+        "prior_receipts": "31f093d9 evidence unchanged"
+      },
       "return_procedure": [
         "stop only the reserved Unix-socket PostgreSQL process",
         "remove only the fresh disposable database and campaign-owned socket artifacts",
