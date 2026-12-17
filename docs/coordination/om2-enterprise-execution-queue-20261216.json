@@ -1155,6 +1155,20 @@
         "database": "fresh disposable synthetic database",
         "concurrency": "sole authenticated accounting executor"
       },
+      "redis_dependency_preparation": {
+        "state": "AUTHORIZED_DEPENDENCY_ONLY_NO_RUNTIME_STARTED",
+        "version": "7.4.12",
+        "local_search": "no Redis 7.4.12 source archive or redis-server binary found under the accounting workspace, /private/tmp or /tmp",
+        "authorized_source": "official Redis 7.4.12 release source only",
+        "requirements": [
+          "retrieve source without credentials, payment or provider activation",
+          "verify the archive against the official published checksum or signed release evidence before extraction",
+          "build in a new campaign-owned private directory and record archive, source and redis-server SHA-256 values",
+          "do not start Redis, PostgreSQL, API, UI or browser until dependency evidence is sealed",
+          "later bind campaign Redis to a private Unix socket or loopback only, with no shared state"
+        ],
+        "prohibitions": "no package pin weakening, shared Redis, nonofficial mirror, nonloopback listener, credential use or additional expenditure"
+      },
       "preflight": [
         "verify exact clean candidate 57ce58823d500069663615751a7cc320449e941d and migration head h6j8l0n2p4r6",
         "verify no accounting campaign, browser, API, UI or reserved listener remains active",
