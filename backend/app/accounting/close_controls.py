@@ -25,6 +25,7 @@ from app.accounting.banking_operator import (
 )
 from app.accounting.errors import AccountingConflict, AccountingNotFound
 from app.accounting.models import (
+    AccountingOperation,
     AccountingOperationalException,
     AccountingPeriod,
     BankAccount,
@@ -454,6 +455,15 @@ class CanonicalCloseReportEvidenceProvider:
                         evidence_reference=f"native-account:{row.account_id}",
                     )
                     for row in rows
+                )
+                + (
+                    ReportLine(
+                        identity="current_earnings",
+                        label="Current earnings",
+                        amount=report_bs.current_earnings,
+                        classification="current_earnings",
+                        evidence_reference=f"native-balance-sheet:{report_bs.manifest.checksum}",
+                    ),
                 ),
             )
         if family is ReportFamily.GENERAL_LEDGER:
@@ -492,11 +502,171 @@ class CanonicalCloseReportEvidenceProvider:
             return await self._native_aging(
                 session, context=context, family=family, period=period, common=common
             )
+        if family is ReportFamily.JOB_COSTING:
+            return await self._native_job_costs(
+                session, context=context, period=period, common=common
+            )
         if family is ReportFamily.CASH_FLOW:
             return await self._native_cash_flow(
                 session, context=context, period=period, common=common
             )
         return None
+
+    async def _native_job_costs(
+        self,
+        session: AsyncSession,
+        *,
+        context: AuthorizationContext,
+        period: AccountingPeriod,
+        common: dict[str, object],
+    ) -> CanonicalReportEvidence | None:
+        if (
+            not context.membership.has_all_branch_access
+            or not context.has_permission(AccountingPermission.REPORT_READ)
+            or not context.authorized_branch_ids
+        ):
+            return None
+        ledger = await self.financial_service.general_ledger(
+            session,
+            context=context,
+            start_date=period.start_date,
+            end_date=period.end_date,
+            period_id=period.id,
+        )
+        # Include previous periods' original costs when a reversal posts now.
+        company_id = context.company.id
+        reversed_ids = select(Journal.reversal_of_id).where(
+            Journal.company_id == company_id,
+            Journal.period_id == period.id,
+            Journal.status == "posted",
+            Journal.reversal_of_id.is_not(None),
+        )
+        originals = (
+            await session.execute(
+                select(Journal, AccountingOperation)
+                .outerjoin(
+                    AccountingOperation,
+                    and_(
+                        AccountingOperation.company_id == Journal.company_id,
+                        AccountingOperation.journal_id == Journal.id,
+                        AccountingOperation.kind == "job_cost",
+                    ),
+                )
+                .where(
+                    Journal.company_id == company_id,
+                    Journal.source_type == "job_cost",
+                    Journal.status == "posted",
+                    (Journal.period_id == period.id) | Journal.id.in_(reversed_ids),
+                )
+            )
+        ).all()
+        costs: dict[UUID, AccountingOperation] = {}
+        for journal, operation in originals:
+            if (
+                operation is None
+                or journal.id in costs
+                or operation.reference != journal.source_identity
+                or operation.amount != journal.total_debits
+                or operation.amount != journal.total_credits
+                or operation.currency != journal.currency
+                or operation.currency != ledger.manifest.currency
+                or operation.effective_date != journal.effective_date
+            ):
+                return None
+            costs[journal.id] = operation
+
+        registered = await session.scalars(
+            select(AccountingOperation.id).where(
+                AccountingOperation.company_id == company_id,
+                AccountingOperation.kind == "job_cost",
+                AccountingOperation.effective_date.between(
+                    period.start_date, period.end_date
+                ),
+            )
+        )
+        if set(registered) != {
+            cost.id
+            for cost in costs.values()
+            if period.start_date <= cost.effective_date <= period.end_date
+        }:
+            return None
+
+        movements: dict[UUID, tuple[UUID, bool, Decimal, Decimal]] = {}
+        for row in ledger.rows:
+            original = row.reversal_of_id or row.journal_id
+            if original not in costs:
+                if row.source_type == "job_cost":
+                    return None
+                continue
+            reverse = row.reversal_of_id is not None
+            _, _, debit, credit = movements.get(
+                row.journal_id, (original, reverse, Decimal(0), Decimal(0))
+            )
+            movements[row.journal_id] = (
+                original,
+                reverse,
+                debit + row.debit,
+                credit + row.credit,
+            )
+        if set(costs) != {item[0] for item in movements.values()}:
+            return None
+
+        lines: list[ReportLine] = []
+        for journal_id, (original, reverse, debit, credit) in sorted(movements.items()):
+            cost = costs[original]
+            job = cost.payload.get("job_id")
+            category = cost.payload.get("cost_category")
+            if (
+                debit != credit
+                or debit != cost.amount
+                or debit <= 0
+                or not isinstance(job, str)
+                or not job.strip()
+                or not isinstance(category, str)
+                or not category.strip()
+            ):
+                return None
+            lines.append(
+                ReportLine(
+                    identity=f"{'reversal' if reverse else 'cost'}:{cost.reference}",
+                    label=job,
+                    classification=category,
+                    amount=-debit if reverse else debit,
+                    evidence_reference=f"native-operation:{cost.id}:journal:{journal_id}",
+                )
+            )
+        if not lines:
+            lines.append(
+                ReportLine(
+                    identity="empty:job_cost",
+                    label="No job costs",
+                    amount=Decimal(0),
+                    classification="empty",
+                    evidence_reference=f"native-ledger:{ledger.manifest.checksum}",
+                )
+            )
+        semantics = "posted-job-cost-operations/v1"
+        digest = _digest(
+            {
+                "ledger": ledger.manifest.checksum,
+                "semantics": semantics,
+                "lines": [line.model_dump(mode="json") for line in lines],
+            }
+        )
+        return CanonicalReportEvidence(
+            **common,
+            currency=ledger.manifest.currency,
+            manifest_digest=digest,
+            provenance=(
+                f"native-job-cost:{digest}",
+                f"native-ledger:{ledger.manifest.checksum}",
+            ),
+            total=sum(
+                (line.amount for line in lines if line.amount is not None), Decimal(0)
+            ),
+            lines=tuple(lines),
+            job_cost_semantics_version=semantics,
+        )
 
     async def _native_aging(
         self,
@@ -1037,6 +1207,34 @@ def _digest(value: object) -> str:
 
 
 def _detail_ties(report: CanonicalReportEvidence) -> bool:
+    if report.family == ReportFamily.BALANCE_SHEET:
+        assets = obligations = Decimal(0)
+        for line in report.lines:
+            if line.amount is None:
+                return False
+            if line.classification == "asset":
+                assets += line.amount
+            elif line.classification in {"liability", "equity", "current_earnings"}:
+                obligations += line.amount
+            else:
+                return False
+        return assets == obligations == report.total and any(
+            line.identity == line.classification == "current_earnings"
+            for line in report.lines
+        )
+    if report.family in {
+        ReportFamily.JOB_COSTING,
+        ReportFamily.PROFIT_AND_LOSS,
+        ReportFamily.CASH_FLOW,
+    }:
+        return (
+            all(line.amount is not None for line in report.lines)
+            and sum(
+                (line.amount for line in report.lines if line.amount is not None),
+                Decimal(0),
+            )
+            == report.total
+        )
     if report.family in {ReportFamily.AR_AGING, ReportFamily.AP_AGING}:
         total = Decimal(0)
         for line in report.lines:
@@ -1159,6 +1357,7 @@ def compare_reports(
                         and a.debit == q.debit
                         and a.credit == q.credit
                         and a.classification == q.classification
+                        and (family != ReportFamily.JOB_COSTING or a.label == q.label)
                         else "DIFFERENCE"
                     ),
                 )
@@ -1372,7 +1571,10 @@ class AccountingCloseControlService:
         ):
             try:
                 journal = await opening_control_service.verified_posted_journal(
-                    session, opening, opening.applied_journal_id, through=period.end_date
+                    session,
+                    opening,
+                    opening.applied_journal_id,
+                    through=period.end_date,
                 )
                 opening_ready = journal.effective_date <= period.end_date
             except (AccountingConflict, AccountingNotFound):
@@ -1519,9 +1721,7 @@ class AccountingCloseControlService:
             lifecycle_status=period.status,
             accounting_basis="accrual",
             currency=currency,
-            opening_equity_readiness="READY"
-            if opening_ready
-            else "NOT_READY",
+            opening_equity_readiness="READY" if opening_ready else "NOT_READY",
             trial_balance_readiness=next(
                 item.review_state
                 for item in comparisons
@@ -1581,7 +1781,7 @@ accounting_close_control_service = AccountingCloseControlService(
             Path(settings.qbo_production_evidence_root)
             if settings.qbo_production_evidence_root
             else None
-        )
+        ),
     ),
     payroll_provider=NativePayrollCloseEvidenceProvider(),
 )

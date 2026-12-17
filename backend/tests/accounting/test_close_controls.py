@@ -209,11 +209,51 @@ def balanced_ledger(family: ReportFamily, authority: str) -> CanonicalReportEvid
     )
 
 
+def balanced_sheet(authority: str) -> CanonicalReportEvidence:
+    return evidence(
+        ReportFamily.BALANCE_SHEET,
+        authority=authority,
+        lines=(
+            ReportLine(
+                identity="1000",
+                label="Cash",
+                classification="asset",
+                amount=Decimal(100),
+                evidence_reference=f"{authority}:1000",
+            ),
+            ReportLine(
+                identity="current_earnings",
+                label="Current earnings",
+                classification="current_earnings",
+                amount=Decimal(100),
+                evidence_reference=f"{authority}:earnings",
+            ),
+        ),
+    )
+
+
+def test_matching_but_incomplete_balance_sheets_do_not_prove_close():
+    sheet = balanced_sheet("ACP")
+    family = ReportFamily.BALANCE_SHEET
+    assert (
+        compare_reports(family, sheet, balanced_sheet("QBO")).review_state == "MATCHED"
+    )
+    asset, earnings = sheet.lines
+    for lines in (
+        (asset,),
+        (asset, earnings.model_copy(update={"amount": Decimal(99)})),
+    ):
+        broken = sheet.model_copy(update={"lines": lines})
+        assert compare_reports(family, broken, broken).review_state == "REVIEW_REQUIRED"
+
+
 class MatchingReportProvider:
     async def evidence(self, session, *, context, family, period):
         del session, context, period
         if family in {ReportFamily.GENERAL_LEDGER, ReportFamily.TRIAL_BALANCE}:
             return balanced_ledger(family, "ACP"), balanced_ledger(family, "QBO")
+        if family == ReportFamily.BALANCE_SHEET:
+            return balanced_sheet("ACP"), balanced_sheet("QBO")
         return evidence(family, authority="ACP"), evidence(family, authority="QBO")
 
 
