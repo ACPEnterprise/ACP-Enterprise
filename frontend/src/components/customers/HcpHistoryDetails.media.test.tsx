@@ -263,4 +263,25 @@ describe("RecoveredAttachment source evidence integrity", () => {
     expect(await screen.findByText("Download Warranty.pdf")).toBeVisible();
     expect(get.mock.calls.every(([url]) => url === recovered.view_url)).toBe(true);
   });
+
+  it("filters identical historical addresses by source location ID and keeps jobs without IDs available", () => {
+    const history = {
+      source_customer_id: "owner", source_manifest_sha256: "pin", counts: {},
+      appointments: [], estimates: [], invoices: [],
+      locations: ["a", "b"].map(source_id => ({ source_id, address: "Oak Street" })),
+      jobs: ["a", "b", null].map((source_location_id, index) => ({
+        source_id: "job-" + index, source_customer_id: "owner", number: "J-" + index, source_location_id,
+      })),
+    } as unknown as HcpCustomerSourceHistory;
+    render(<HcpHistoryDetails history={history} compact />);
+    const site = screen.getByLabelText("Historical service location");
+    fireEvent.change(site, { target: { value: "id:b" } });
+    expect(screen.getByText("Job J-1")).toBeVisible();
+    expect(screen.queryByText("Job J-0")).toBeNull();
+    fireEvent.change(site, { target: { value: "missing" } });
+    expect(screen.getByText("Job J-2")).toBeVisible();
+    expect(screen.queryByText("Job J-1")).toBeNull();
+    fireEvent.click(screen.getByText("Clear job filter"));
+    expect(screen.getByText("Job J-0")).toBeVisible();
+  });
 });

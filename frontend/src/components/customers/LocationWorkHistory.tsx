@@ -1,0 +1,104 @@
+import { useState } from "react";
+import { Link } from "react-router";
+
+import { useHasPermission } from "../../auth";
+import { useCustomerRosterState } from "../../hooks/useCustomerRosterState";
+import { useEstimates } from "../../hooks/useEstimates";
+import { useJobs } from "../../hooks/useJobs";
+import { useAppointments } from "../../hooks/useScheduling";
+import { customerLocationPath } from "../../routing/paths";
+import { Alert, Button } from "../../ui";
+
+type Site = { customerId: string; locationId: string };
+type Domain = "Jobs" | "Appointments" | "Estimates";
+const pageSize = 10;
+
+function dayOffset(day: string, days: number) {
+  const date = new Date(day + "T00:00:00Z");
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function LocationWorkHistory(props: Site) {
+  const jobs = useHasPermission("COMPANY_JOB_READ");
+  const visits = useHasPermission("COMPANY_SCHEDULING_READ");
+  const estimates = useHasPermission("COMPANY_ESTIMATE_READ");
+  const [open, setOpen] = useState(false);
+  const domains: Domain[] = [];
+  if (jobs) domains.push("Jobs");
+  if (visits) domains.push("Appointments");
+  if (estimates) domains.push("Estimates");
+  if (!domains.length) return null;
+  return <div className="mt-3">
+    <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
+      {open ? "Hide location history" : "Show location history"}
+    </Button>
+    {open && <LocationPages {...props} domains={domains} key={JSON.stringify([props.customerId, props.locationId, domains])} />}
+  </div>;
+}
+
+function LocationPages({ customerId, locationId, domains }: Site & { domains: Domain[] }) {
+  const roster = useCustomerRosterState();
+  const [domain, setDomain] = useState(domains[0]);
+  const [page, setPage] = useState(1);
+  const [start, setStart] = useState(() => dayOffset(new Date().toISOString().slice(0, 10), -45));
+  const range = (day: string) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < "0001-01-01" || day > "9999-10-01") return;
+    setStart(day);
+    setPage(1);
+  };
+  const params = { customerId, serviceLocationId: locationId, page, pageSize };
+  const jobs = useJobs({ ...params, sortField: "updated_at", sortDirection: "desc" }, domain === "Jobs");
+  const visits = useAppointments({
+    ...params, startAt: start + "T00:00:00.000Z", endAt: dayOffset(start, 91) + "T00:00:00.000Z",
+    includeUnscheduled: true,
+  }, domain === "Appointments");
+  const estimates = useEstimates(undefined, customerId, domain === "Estimates", pageSize, (page - 1) * pageSize, locationId);
+  const active = { Jobs: jobs, Appointments: visits, Estimates: estimates }[domain];
+  const total = domain === "Estimates" ? estimates.data?.total
+    : domain === "Jobs" ? jobs.data?.total_count : visits.data?.total_count;
+  const back = encodeURIComponent(customerLocationPath(customerId, locationId));
+  const mismatch = active.data?.items.some(row =>
+    row.customer_id !== customerId || row.service_location_id !== locationId);
+  const failed = active.isError || mismatch;
+  return <section aria-label="Work at this location" className="mt-3 space-y-3 text-sm">
+    <div className="flex flex-wrap gap-2">{domains.map(name =>
+      <Button key={name} type="button" aria-pressed={domain === name} variant={domain === name ? "primary" : "outline"}
+        onClick={() => { setDomain(name); setPage(1); }}>{name}</Button>)}</div>
+    {domain === "Appointments" && <>
+      <div className="flex flex-wrap items-center gap-2">
+        <Button type="button" variant="ghost" disabled={start < "0001-04-02"}
+          onClick={() => range(dayOffset(start, -91))}>Earlier dates</Button>
+        <input type="date" aria-label="Location appointment start" min="0001-01-01" max="9999-10-01"
+          value={start} onChange={event => range(event.target.value)} />
+        <Button type="button" variant="ghost" disabled={start > "9999-07-02"}
+          onClick={() => range(dayOffset(start, 91))}>Later dates</Button>
+      </div>
+      <p>{start} through {dayOffset(start, 90)} UTC, plus unscheduled appointments.</p>
+    </>}
+    {failed ? <Alert variant="warning" action={<Button type="button" onClick={() => void active.refetch()}>Retry location history</Button>}>
+      {domain} unavailable for this location.
+    </Alert> : !active.data ? <p role="status">Loading location history…</p> : <>
+      <p role="status">{total} {domain.toLowerCase()} at this location · Page {page}</p>
+      <ul className="divide-y divide-stroke">
+        {domain === "Jobs" && jobs.data?.items.map(job => <li key={job.id}>
+          <Link className="block py-3 text-action-primary" state={roster} to={`/jobs/${job.id}?returnTo=${back}`}>
+            {job.job_number} · {job.status.replaceAll("_", " ")} · {new Date(job.updated_at).toLocaleDateString()}
+          </Link></li>)}
+        {domain === "Appointments" && visits.data?.items.map(visit => <li key={visit.id}>
+          <Link className="block py-3 text-action-primary" state={roster} to={`/appointments/${visit.id}?returnTo=${back}`}>
+            {visit.appointment_number} · {visit.arrival_window_start_at ? new Date(visit.arrival_window_start_at).toLocaleString() : "Unscheduled"} · {visit.status}
+          </Link></li>)}
+        {domain === "Estimates" && estimates.data?.items.map(item => <li key={item.id}>
+          <Link className="block break-words py-3 text-action-primary" state={roster} to={`/estimates?id=${item.id}&returnTo=${back}`}>
+            {item.estimate_number} · {item.proposal_title} · {item.status}
+          </Link></li>)}
+      </ul>
+    </>}
+    {(page > 1 || (!failed && (total ?? 0) > pageSize)) && <div className="flex flex-wrap gap-2">
+      <Button type="button" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous location records</Button>
+      <Button type="button" variant="outline" disabled={failed || page * pageSize >= (total ?? 0)}
+        onClick={() => setPage(page + 1)}>More location records</Button>
+    </div>}
+  </section>;
+}

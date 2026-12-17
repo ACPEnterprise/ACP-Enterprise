@@ -20,6 +20,7 @@ import { isActiveDispatchAssignment } from "../components/dispatch/dispatchOpera
 import {
   customerDetailPath,
   customerLocationPath,
+  customerReturnPath,
   jobDetailPath,
   schedulingReturnPath,
   withSchedulingReturn,
@@ -103,8 +104,9 @@ export function AppointmentDetailRoute() {
     );
   }
   const requestedReturn = searchParams.get("returnTo");
-  const backToCustomer = canReadCustomers && requestedReturn === customerDetailPath(appointment.customer_id);
-  const returnTo = backToCustomer ? customerDetailPath(appointment.customer_id) : schedulingReturnPath(requestedReturn);
+  const backToCustomer = canReadCustomers
+    ? customerReturnPath(requestedReturn, appointment.customer_id, appointment.service_location_id) : null;
+  const returnTo = backToCustomer ?? schedulingReturnPath(requestedReturn);
   const relatedJobPath = (jobId: string) =>
     requestedReturn ? withSchedulingReturn(jobDetailPath(jobId), returnTo) : jobDetailPath(jobId);
   const contextPath = (path: string) =>

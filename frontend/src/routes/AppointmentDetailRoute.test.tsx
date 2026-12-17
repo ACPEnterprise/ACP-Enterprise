@@ -300,6 +300,8 @@ describe("AppointmentDetailRoute", () => {
   it.each([
     ["customer-1", "Back to Customer", "/customers/customer-1"],
     ["customer-2", "Back to Scheduling", "/scheduling"],
+    ["customer-1%23service-location-location-1", "Back to Customer", "/customers/customer-1#service-location-location-1"],
+    ["customer-1%23service-location-other", "Back to Customer", "/customers/customer-1"],
   ])("checks the appointment owner for a return to %s", (id, label, href) => {
     vi.mocked(useJobForAppointment).mockReturnValue({
       isLoading: false, isError: false, data: { items: [] },

@@ -3,8 +3,8 @@ import * as api from "../api/estimates";
 
 export const estimateKeys = {
   all: ["estimates"] as const,
-  list: (status?: string, customerId?: string, limit = 25, offset = 0) =>
-    ["estimates", "list", status ?? "all", customerId ?? "all", limit, offset] as const,
+  list: (status?: string, customerId?: string, limit = 25, offset = 0, serviceLocationId?: string) =>
+    ["estimates", "list", status ?? "all", customerId ?? "all", limit, offset, serviceLocationId ?? "all"] as const,
   detail: (id: string) => ["estimates", id] as const,
 };
 
@@ -14,10 +14,13 @@ export function useEstimates(
   enabled = true,
   limit = 25,
   offset = 0,
+  serviceLocationId?: string,
 ) {
   return useQuery({
-    queryKey: estimateKeys.list(status, customerId, limit, offset),
-    queryFn: () => api.listEstimates(status, customerId, limit, offset),
+    queryKey: estimateKeys.list(status, customerId, limit, offset, serviceLocationId),
+    queryFn: () => serviceLocationId
+      ? api.listEstimates(status, customerId, limit, offset, serviceLocationId)
+      : api.listEstimates(status, customerId, limit, offset),
     enabled,
   });
 }

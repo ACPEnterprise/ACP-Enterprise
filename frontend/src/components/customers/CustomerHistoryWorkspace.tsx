@@ -119,7 +119,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
 
     <section aria-label="Service Location history" className="rounded-xl border border-stroke p-4">
       <h4 className="font-semibold">Service Location history</h4>
-      <p className="mt-1 text-sm text-content-muted">Counts cover the pages and dates shown. Open location jobs for the full list.</p>
+      <p className="mt-1 text-sm text-content-muted">Counts cover the pages and dates shown. Open a location to browse its jobs, appointments and estimates by page.</p>
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
         {props.locations.map((location) => {
           const locationJobs = allJobs.filter((item) => item.service_location_id === location.id);
@@ -132,6 +132,8 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
             <p className="text-sm text-content-muted">{location.address_line_2 ? `${location.address_line_2}, ` : ""}{location.city}, {location.state} {location.postal_code}</p>
             <p className="mt-2 text-sm">{props.partialJobs ? `${locationJobs.length} jobs shown · partial` : unavailable.has("Jobs") ? "Jobs unavailable" : loading.has("Jobs") ? "Loading jobs…" : `${open.length} open · ${historical.length} closed`} · {unavailable.has("Appointments") ? "Appointments unavailable" : loading.has("Appointments") ? "Loading appointments…" : `${locationAppointments.length} Appointments`}</p>
             <p className="mt-1 text-xs text-content-muted">{latest ? `Most recent job shown ${displayTime(latest.updated_at)}.` : "No jobs shown on these pages."}</p>
+            {location.customer_id === props.customerId && <Link className="mr-4 mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-primary"
+              state={route.state} to={{ search: route.search, hash: `#service-location-${location.id}` }}>Open location</Link>}
             <Link className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-primary" state={rosterState} to={`/jobs?customerId=${encodeURIComponent(props.customerId)}&locationId=${encodeURIComponent(location.id)}`}>View Location Jobs</Link>
           </article>;
         })}

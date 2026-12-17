@@ -1,3 +1,4 @@
+import { LocationWorkHistory } from "./LocationWorkHistory";
 import { useState, type FormEvent } from "react";
 import { ArrowLeft, Edit3, MapPin, Plus, RotateCcw, Star, UserRound } from "lucide-react";
 import { customerDetailPath, customerLocationPath } from "../../routing/paths";
@@ -386,6 +387,7 @@ function CustomerRecord({ customerId, locationId, contactId, noteId, routeKey = 
               {canReadJobs && <Link className="mt-3 ml-4 inline-block text-sm font-semibold text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/jobs?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>View Jobs for this Location</Link>}
               {canManageEstimates && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/estimates?customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}&returnTo=${encodeURIComponent(customerLocationPath(customer.id, property.id))}`}>Create Estimate for this Location</Link>}
               {canManageJobs && customer.status === "active" && workLocations.has(property) && <Link className="mt-3 ml-4 inline-block text-sm text-action-primary" state={rosterKey ? { rosterKey } : undefined} to={`/jobs?create=1&customerId=${encodeURIComponent(customer.id)}&locationId=${encodeURIComponent(property.id)}`}>Create Job for this Location</Link>}
+              {property.customer_id === customerId && <LocationWorkHistory customerId={customerId} locationId={property.id} />}
             </article>
           ))}
         </div>

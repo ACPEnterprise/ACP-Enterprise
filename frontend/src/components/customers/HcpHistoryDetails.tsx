@@ -643,6 +643,7 @@ export function HcpHistoryDetails({
   readonly refreshing?: boolean;
 }) {
   const [filter, setFilter] = useState("");
+  const [locationFilter, setLocationFilter] = useState("");
   const [browseFiles, setBrowseFiles] = useState(false);
   const focusJob = useRef<string | null>(null);
   const belongsToCustomer = (row: { source_customer_id: string }) =>
@@ -682,7 +683,15 @@ export function HcpHistoryDetails({
   // Resolve ownership and relationships against the full history before
   // filtering. A hidden job must never turn its children into orphan records.
   const terms = filter.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const matchingJobs = terms.length === 0 ? jobs : jobs.filter(job => {
+  // Historical addresses may be shared or corrected. Match the provider identity only.
+  const sites = new Map<string, string>();
+  for (const job of jobs) {
+    const id = job.source_location_id;
+    if (id && !sites.has(id)) sites.set(id, sourceLocationLabel(history, id, job.source_location));
+  }
+  const siteJobs = locationFilter ? jobs.filter(job => locationFilter === "missing"
+    ? !job.source_location_id : job.source_location_id === locationFilter.slice(3)) : jobs;
+  const matchingJobs = terms.length === 0 ? siteJobs : siteJobs.filter(job => {
     const text = [
       job.number, job.source_id, jobDate(job), job.description,
       sourceLocationLabel(history, job.source_location_id, job.source_location),
@@ -716,7 +725,10 @@ export function HcpHistoryDetails({
         key={JSON.stringify([history.source_customer_id, history.source_manifest_sha256])}
         showJob={id => {
           focusJob.current = id;
-          if (!matchingJobs.some(job => job.source_id === id)) setFilter("");
+          if (!matchingJobs.some(job => job.source_id === id)) {
+            setFilter("");
+            setLocationFilter("");
+          }
           setBrowseFiles(false);
         }} />}
 
@@ -906,9 +918,19 @@ export function HcpHistoryDetails({
               <Input type="search" value={filter} onChange={event => setFilter(event.target.value)}
                 placeholder="Address, YYYY-MM-DD, note, file name, job, invoice or estimate number" />
             </label>
-            {filter && <div className="flex items-center gap-3">
+            {(sites.size > 0 || locationFilter) && <label className="block font-medium">
+              Historical service location
+              <select aria-label="Historical service location" value={locationFilter}
+                onChange={event => setLocationFilter(event.target.value)}
+                className="block min-h-11 w-full max-w-full rounded-lg border border-stroke bg-surface px-2 text-sm">
+                <option value="">All historical locations</option>
+                {Array.from(sites, ([id, label]) => <option key={id} value={`id:${id}`}>{label} · {id}</option>)}
+                {jobs.some(job => !job.source_location_id) && <option value="missing">No location ID in source</option>}
+              </select>
+            </label>}
+            {(filter || locationFilter) && <div className="flex items-center gap-3">
               <span role="status">{matchingJobs.length} of {jobs.length} historical jobs</span>
-              <Button type="button" variant="ghost" onClick={() => setFilter("")}>Clear job filter</Button>
+              <Button type="button" variant="ghost" onClick={() => { setFilter(""); setLocationFilter(""); }}>Clear job filter</Button>
             </div>}
           </div>
         )}

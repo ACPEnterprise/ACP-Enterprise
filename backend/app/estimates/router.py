@@ -111,6 +111,7 @@ async def list_estimates(
     context: ReadContext,
     session: DatabaseSession,
     customer_id: UUID | None = None,
+    service_location_id: UUID | None = None,
     status_filter: str | None = Query(default=None, alias="status"),
     limit: int = Query(default=100, ge=1, le=250),
     offset: int = Query(default=0, ge=0),
@@ -121,6 +122,7 @@ async def list_estimates(
         company_id=context.company.id,
         branch_ids=branch_ids,
         customer_id=customer_id,
+        service_location_id=service_location_id,
         status=status_filter,
         limit=limit,
         offset=offset,
@@ -130,6 +132,7 @@ async def list_estimates(
         company_id=context.company.id,
         branch_ids=branch_ids,
         customer_id=customer_id,
+        service_location_id=service_location_id,
         status=status_filter,
     )
     return EstimateList(items=items, total=total)

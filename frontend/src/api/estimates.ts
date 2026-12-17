@@ -20,17 +20,23 @@ export async function listEstimates(
   customerId?: string,
   limit = 25,
   offset = 0,
+  serviceLocationId?: string,
 ): Promise<EstimateList> {
-  return (
-    await apiClient.get<EstimateList>(root, {
-      params: {
-        status: status || undefined,
-        customer_id: customerId,
-        limit,
-        offset,
-      },
-    })
-  ).data;
+  const { data } = await apiClient.get<EstimateList>(root, {
+    params: {
+      status: status || undefined,
+      customer_id: customerId,
+      service_location_id: serviceLocationId,
+      limit,
+      offset,
+    },
+  });
+  if ((customerId || serviceLocationId) && !data.items.every(item =>
+    (!customerId || item.customer_id === customerId)
+    && (!serviceLocationId || item.service_location_id === serviceLocationId))) {
+    throw new Error("Estimate history ownership mismatch");
+  }
+  return data;
 }
 
 export async function createEstimate(

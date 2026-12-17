@@ -85,10 +85,13 @@ export async function listAppointments(
       page: query.page,
       page_size: query.pageSize,
       customer_id: query.customerId,
+      service_location_id: query.serviceLocationId,
       include_unscheduled: query.includeUnscheduled,
     },
   });
-  if (query.customerId && !data.items.every(item => item.customer_id === query.customerId)) {
+  if ((query.customerId || query.serviceLocationId) && !data.items.every(item =>
+    (!query.customerId || item.customer_id === query.customerId)
+    && (!query.serviceLocationId || item.service_location_id === query.serviceLocationId))) {
     throw new Error("Appointment history ownership mismatch");
   }
   return data;
