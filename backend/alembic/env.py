@@ -102,6 +102,9 @@ from app.qbo_source import application_models as qbo_application_models  # noqa:
 from app.qbo_source import (  # noqa: F401
     invoice_admission_models as qbo_invoice_admission_models,
 )
+from app.qbo_source import (  # noqa: F401
+    linked_payment_admission_models as qbo_linked_payment_admission_models,
+)
 from app.scheduling import models as scheduling_models  # noqa: F401
 from app.service_agreements import models as service_agreement_models  # noqa: F401
 from app.tax_policy import models as tax_policy_models  # noqa: F401

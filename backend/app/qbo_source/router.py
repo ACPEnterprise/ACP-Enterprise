@@ -72,6 +72,11 @@ from .historical_invoice_admission import (
     qbo_historical_invoice_admission_service,
 )
 from .intuit import IntuitAuthenticationError, IntuitError, IntuitProtocolError
+from .linked_payment_admission import (
+    QboHistoricalLinkedPaymentAdmissionError,
+    load_linked_payment_binding_receipt,
+    qbo_historical_linked_payment_admission_service,
+)
 from .manual_archive import (
     manual_archive_available,
     manual_archive_readiness,
@@ -155,6 +160,9 @@ NATIVE_REVIEW_PATH = f"{NATIVE_APPLICATION_PATH}/review-queue"
 HISTORICAL_INVOICE_ADMISSION_PATH = (
     f"{NATIVE_APPLICATION_PATH}/historical-invoice-evidence"
 )
+HISTORICAL_LINKED_PAYMENT_ADMISSION_PATH = (
+    f"{NATIVE_APPLICATION_PATH}/historical-linked-payment-evidence"
+)
 HISTORICAL_CATALOG_PATH = f"{ACCOUNTING_EVIDENCE_PATH}/historical/catalog"
 HISTORICAL_RECORDS_PATH = f"{ACCOUNTING_EVIDENCE_PATH}/historical/records"
 HISTORICAL_PAYROLL_PATH = f"{ACCOUNTING_EVIDENCE_PATH}/historical/payroll"
@@ -193,6 +201,18 @@ class QboHistoricalInvoiceAdmissionRequest(BaseModel):
     family_plan_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
     crosswalk_receipt_file_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     crosswalk_receipt_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+class QboHistoricalLinkedPaymentAdmissionRequest(BaseModel):
+    source_manifest_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    bounded_snapshot_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    admission_plan_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    admission_plan_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    family_plan_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    invoice_crosswalk_file_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    invoice_crosswalk_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+    payment_binding_file_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+    payment_binding_receipt_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
 
 
 def _phase_counts(payload: Mapping[str, object]) -> dict[str, int]:
@@ -768,6 +788,136 @@ async def admit_qbo_historical_invoice_evidence(
             "authority_digest": result.authority_digest,
             "native_invoice_mutation_performed": False,
             "ar_mutation_performed": False,
+            "accounting_posting_performed": False,
+            "notification_sent": False,
+            "qbo_write_performed": False,
+        },
+        headers={"Cache-Control": "private, no-store"},
+    )
+
+
+@router.post(
+    HISTORICAL_LINKED_PAYMENT_ADMISSION_PATH,
+    name="qbo-historical-linked-payment-evidence-admission",
+)
+async def admit_qbo_historical_linked_payment_evidence(
+    command: QboHistoricalLinkedPaymentAdmissionRequest,
+    authorization: _Reconcile,
+    factory: _ApplicationFactory,
+) -> JSONResponse:
+    """Bind exact linked-payment evidence without applying money or AR facts."""
+
+    if (
+        not settings.qbo_production_acp_company_id
+        or settings.qbo_production_acp_company_id != authorization.company.id
+        or not settings.qbo_production_evidence_root
+        or not settings.qbo_accounting_admission_root
+        or not settings.qbo_historical_invoice_crosswalk_receipt_sha256
+        or not settings.qbo_historical_linked_payment_receipt_sha256
+        or command.invoice_crosswalk_file_sha256
+        != settings.qbo_historical_invoice_crosswalk_receipt_sha256
+        or command.payment_binding_file_sha256
+        != settings.qbo_historical_linked_payment_receipt_sha256
+    ):
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={
+                "detail": "Sealed historical linked-payment evidence is unavailable."
+            },
+            headers={"Cache-Control": "private, no-store"},
+        )
+    try:
+        packet = latest_bounded_evidence(Path(settings.qbo_production_evidence_root))
+        if packet is None:
+            raise BoundedEvidenceError("bounded_source_unavailable")
+        authority = _admission_authority(
+            packet.manifest_sha256,
+            str(packet.manifest["bounded_snapshot_sha256"]),
+        )
+        if command != QboHistoricalLinkedPaymentAdmissionRequest(
+            source_manifest_sha256=authority.source_manifest_sha256,
+            bounded_snapshot_sha256=authority.bounded_snapshot_sha256,
+            admission_plan_sha256=authority.admission_plan_sha256,
+            admission_plan_digest=authority.admission_plan_digest,
+            family_plan_digest=authority.family_plan_digest,
+            invoice_crosswalk_file_sha256=(
+                settings.qbo_historical_invoice_crosswalk_receipt_sha256
+            ),
+            invoice_crosswalk_digest=command.invoice_crosswalk_digest,
+            payment_binding_file_sha256=(
+                settings.qbo_historical_linked_payment_receipt_sha256
+            ),
+            payment_binding_receipt_digest=command.payment_binding_receipt_digest,
+        ):
+            raise QboAdmissionAuthorityError(
+                "historical_linked_payment_command_digest_mismatch"
+            )
+        invoice_crosswalk = load_invoice_crosswalk_receipt(
+            Path(settings.qbo_accounting_admission_root)
+            / "invoice-crosswalk-receipt.json",
+            expected_sha256=command.invoice_crosswalk_file_sha256,
+        )
+        binding_receipt = load_linked_payment_binding_receipt(
+            Path(settings.qbo_accounting_admission_root)
+            / "linked-payment-binding-receipt.json",
+            expected_sha256=command.payment_binding_file_sha256,
+        )
+        if (
+            invoice_crosswalk.digest != command.invoice_crosswalk_digest
+            or binding_receipt.digest != command.payment_binding_receipt_digest
+        ):
+            raise QboAdmissionAuthorityError(
+                "historical_linked_payment_receipt_digest_mismatch"
+            )
+        result = await qbo_historical_linked_payment_admission_service.admit(
+            factory,
+            context=authorization,
+            authority=authority,
+            envelopes=load_bounded_envelopes(packet),
+            invoice_crosswalk=invoice_crosswalk,
+            binding_receipt=binding_receipt,
+        )
+        if not result.authorized:
+            raise QboAdmissionAuthorityError(
+                "historical_linked_payment_family_is_not_explicitly_authorized"
+            )
+    except (
+        KeyError,
+        OSError,
+        ValueError,
+        BoundedEvidenceError,
+        QboAdmissionAuthorityError,
+        QboHistoricalLinkedPaymentAdmissionError,
+    ):
+        return JSONResponse(
+            status_code=status.HTTP_409_CONFLICT,
+            content={
+                "detail": "Historical linked-payment evidence could not be admitted safely."
+            },
+            headers={"Cache-Control": "private, no-store"},
+        )
+    return JSONResponse(
+        content={
+            "classification": "QBO_HISTORICAL_LINKED_PAYMENT_EVIDENCE_PROCESSED",
+            "source_manifest_sha256": authority.source_manifest_sha256,
+            "bounded_snapshot_sha256": authority.bounded_snapshot_sha256,
+            "admission_plan_sha256": authority.admission_plan_sha256,
+            "family_plan_digest": authority.family_plan_digest,
+            "invoice_crosswalk_file_sha256": command.invoice_crosswalk_file_sha256,
+            "invoice_crosswalk_digest": command.invoice_crosswalk_digest,
+            "payment_binding_file_sha256": command.payment_binding_file_sha256,
+            "payment_binding_receipt_digest": (
+                command.payment_binding_receipt_digest
+            ),
+            "processed": result.processed,
+            "created": result.created,
+            "replayed": result.replayed,
+            "held": result.held,
+            "authority_digest": result.authority_digest,
+            "native_receipt_mutation_performed": False,
+            "ar_mutation_performed": False,
+            "cash_mutation_performed": False,
+            "bank_mutation_performed": False,
             "accounting_posting_performed": False,
             "notification_sent": False,
             "qbo_write_performed": False,
