@@ -24,6 +24,39 @@ describe("JobDetailRoute", () => {
     permissions = new Set(["COMPANY_JOB_READ", "COMPANY_JOB_EXECUTE"]);
     vi.clearAllMocks();
   });
+  it("opens exact imported job documents independently of the saved file panel and rechecks on reopen", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    vi.mocked(useJob).mockReturnValue({ data: job } as never);
+    const data = {
+      contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: job.branch_id,
+      native_job_id: job.id, native_job_number: job.job_number, native_customer_id: job.customer_id,
+      native_location_id: job.service_location_id, source_customer_id: "hcp", source_job_id: "repair",
+      source_location_id: "site", source_manifest_sha256: "a".repeat(64), locations: [],
+      jobs: [{ source_id: "repair", notes: ["Original notes"], address: { source_id: "site" },
+        attachments: [{ source_id: "plan", file_name: "original.pdf", body_available: false, status: "UNRESOLVED" }] }],
+    };
+    const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data } as never)
+      .mockRejectedValueOnce(new Error("Job link changed"));
+    try {
+      renderRoute();
+      expect(get).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByText("View imported history for JOB-000001"));
+      expect(await screen.findByText("Job note · Original notes")).toBeVisible();
+      fireEvent.click(screen.getByText("Job photos and documents (1)"));
+      expect(screen.getByText(/original.pdf/)).toBeVisible();
+      expect(get).toHaveBeenCalledWith("/api/v1/migration/source-history/service/jobs/job-1",
+        expect.objectContaining({ params: { customer_id: job.customer_id, location_id: job.service_location_id,
+          job_number: job.job_number } }));
+      fireEvent.click(screen.getByText("Hide imported history for JOB-000001"));
+      fireEvent.click(screen.getByText("View imported history for JOB-000001"));
+      expect(await screen.findByText("Retry service history")).toBeVisible();
+      expect(screen.queryByText(/Original notes|original.pdf/)).toBeNull();
+      expect(screen.getByText("Lifecycle controls")).toBeVisible();
+      expect(screen.getByText("Customer photos and documents")).toBeVisible();
+      expect(get).toHaveBeenCalledTimes(2);
+    } finally { get.mockRestore(); }
+  });
+
   it("loads only the job customer's branch files on demand and allows customer managers to upload", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     permissions.add("COMPANY_CUSTOMER_MANAGE");
@@ -134,6 +167,7 @@ describe("JobDetailRoute", () => {
     renderRoute();
     expect(screen.getByRole("heading", { name: "JOB-000001" })).toBeVisible();
     expect(screen.queryByText("Lifecycle controls")).not.toBeInTheDocument();
+    expect(screen.queryByText(/View imported history/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Ask LIA/ })).not.toBeInTheDocument();
   });
   it("shows contextual LIA only with Customer and Job read authority", () => {

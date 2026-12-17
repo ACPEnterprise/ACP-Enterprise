@@ -1,4 +1,5 @@
 import { apiClient } from "../api/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -64,7 +65,7 @@ function renderRoute(entry = "/appointments/appointment-1") {
       <Routes>
         <Route
           path="/appointments/:appointmentId"
-          element={<AppointmentDetailRoute />}
+          element={<QueryClientProvider client={new QueryClient()}><AppointmentDetailRoute /></QueryClientProvider>}
         />
       </Routes>
     </MemoryRouter>,
@@ -130,6 +131,36 @@ describe("AppointmentDetailRoute", () => {
       },
     } as never);
   });
+  it("binds imported job history to the appointment and withholds a mismatched response", async () => {
+    vi.mocked(useJobForAppointment).mockReturnValue({ data: { items: [relatedJob], total_count: 1 } } as never);
+    const data = {
+      contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: appointment.branch_id,
+      native_job_id: relatedJob.id, native_job_number: relatedJob.job_number, native_customer_id: appointment.customer_id,
+      native_location_id: appointment.service_location_id, source_customer_id: "hcp", source_job_id: "repair",
+      source_location_id: "site", source_manifest_sha256: "a".repeat(64), locations: [],
+      jobs: [{ source_id: "repair", notes: ["Imported repair"], address: { source_id: "site" }, attachments: [],
+        appointments: [{ source_id: "old-visit", start: "2026-01-01" }] }],
+    };
+    const get = vi.spyOn(apiClient, "get")
+      .mockResolvedValueOnce({ data: { ...data, native_appointment_id: "another" } } as never)
+      .mockResolvedValueOnce({ data: { ...data, native_appointment_id: appointment.id } } as never);
+    try {
+      renderRoute();
+      expect(get).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByText("View imported history for JOB-000001"));
+      expect(await screen.findByText("Retry service history")).toBeVisible();
+      expect(screen.queryByText(/Imported repair|old-visit/)).toBeNull();
+      expect(screen.getByRole("link", { name: "Open Job" })).toBeVisible();
+      expect(screen.getByRole("button", { name: "Cancel appointment" })).toBeVisible();
+      await userEvent.click(screen.getByText("Retry service history"));
+      expect(await screen.findByText("Job note · Imported repair")).toBeVisible();
+      expect(screen.getByText(/Appointment old-visit/)).toBeVisible();
+      expect(get).toHaveBeenCalledWith("/api/v1/migration/source-history/service/jobs/job-1",
+        expect.objectContaining({ params: { customer_id: appointment.customer_id, location_id: appointment.service_location_id,
+          appointment_id: appointment.id, job_number: relatedJob.job_number } }));
+    } finally { get.mockRestore(); }
+  });
+
   it("keeps customer files read-only for scheduling managers and retries without losing the appointment", async () => {
     vi.mocked(useJobForAppointment).mockReturnValue({ data: { items: [], total_count: 0 } } as never);
     const get = vi.spyOn(apiClient, "get").mockRejectedValueOnce(new Error("offline"))
@@ -372,6 +403,7 @@ describe("AppointmentDetailRoute", () => {
       } } as never);
       renderRoute();
       expect(screen.queryByText("JOB-000001")).toBeNull();
+      expect(screen.queryByText(/View imported history/)).toBeNull();
       expect(screen.queryByRole("button", { name: "Create Job" })).toBeNull();
       expect(screen.getByRole("link", { name: "Open Location" })).toBeVisible();
       await userEvent.click(screen.getByText("Retry related job"));

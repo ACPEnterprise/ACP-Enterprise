@@ -271,7 +271,8 @@ function AppointmentRecord({ appointmentId }: { appointmentId: string | undefine
         </Card>
       </div>
       {canReadCustomers && (!record || customer) && (
-        <WorkCustomerFiles work={appointment} location={location} />
+        <WorkCustomerFiles work={appointment} location={location}
+          appointmentJob={relatedQuery.isFetching || appointmentQuery.isFetching ? undefined : relatedJob} />
       )}
       {canCancel && (
         <Card className="p-ui-4 sm:p-ui-6">

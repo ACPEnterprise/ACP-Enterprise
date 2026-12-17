@@ -77,6 +77,7 @@ type ServiceHistory = {
   source_manifest_sha256: string;
   native_customer_id?: string;
   native_job_id?: string;
+  native_appointment_id?: string;
   native_job_number?: string;
   native_location_id?: string;
   source_job_id?: string;
@@ -109,7 +110,8 @@ function selectedFile(job: ServiceJob, target: FileTarget) {
     && file.content_sha256 === target.sha256 ? file : undefined;
 }
 
-type Selection = { savedJob?: { id: string; number: string; site: string }; customerId: string; sourceId?: never; manifest?: never } |
+export type SavedJob = { id: string; number: string; site: string; appointmentId?: string };
+type Selection = { savedJob?: SavedJob; customerId: string; sourceId?: never; manifest?: never } |
   { sourceId: string; manifest: string; jobId?: string; jobSite?: string | null; earlierCutoff?: string; earlierVisitId?: string; fileTarget?: FileTarget; customerId?: never; locationId?: string };
 type Unlinked = { contract: "hcp-customer-history-unlinked/v1"; native_customer_id: string; mutation_authority: "none" };
 
@@ -228,7 +230,7 @@ export function ImportedServiceHistory(props: Selection) {
   const jobs = useHasPermission("COMPANY_JOB_READ");
   const customers = useHasPermission("COMPANY_CUSTOMER_READ");
   const scheduling = useHasPermission("COMPANY_SCHEDULING_READ");
-  if (!jobs || !customers) return null;
+  if (!jobs || !customers || (props.customerId && props.savedJob?.appointmentId && !scheduling)) return null;
   return <HistoryBoundary key={JSON.stringify([scope, props, scheduling])}>
     <ServiceRecords selection={props} scope={scope} scheduling={scheduling} />
   </HistoryBoundary>;
@@ -243,11 +245,13 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
   const history = useQuery({
     queryKey: ["hcp-service-history", scope, selection, scheduling, branch],
     enabled: open && Boolean(branch),
+    ...(saved && { refetchOnMount: "always" as const, gcTime: 0 }),
     retry: false,
     queryFn: async ({ signal }) => {
       const service = "/api/v1/migration/source-history/service";
       const { data } = await apiClient.get<ServiceHistory | Unlinked>(saved ? service + "/jobs/" + encodeURIComponent(saved.id) : service, {
-        params: saved ? { customer_id: selection.customerId, location_id: saved.site, job_number: saved.number }
+        params: saved ? { customer_id: selection.customerId, location_id: saved.site, job_number: saved.number,
+          ...(saved.appointmentId && { appointment_id: saved.appointmentId }) }
           : { defer_files: true, ...(selection.customerId
           ? { customer_id: selection.customerId } : { source_customer_id: selection.sourceId }) },
         timeout: 90000, signal,
@@ -265,7 +269,8 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
       const history = readableHistory(data, scheduling);
       const records = history.jobs;
       if (saved) {
-        if (data.native_job_id !== saved.id || data.native_job_number !== saved.number
+        if (data.native_appointment_id !== saved.appointmentId
+          || data.native_job_id !== saved.id || data.native_job_number !== saved.number
           || data.native_location_id !== saved.site || data.jobs.length !== 1 || records.length !== 1
           || data.source_job_id !== records[0].source_id || typeof data.source_location_id !== "string"
           || !data.source_location_id.trim() || data.source_location_id !== records[0].address?.source_id) {

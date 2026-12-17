@@ -24,7 +24,7 @@ from app.customer_migration.models import (
 from app.customers.models import Customer, ServiceLocation
 from app.customers.schemas import CustomerServiceLookup
 from app.database.session import get_database_session
-from app.jobs.models import Job
+from app.jobs.models import Job, JobAppointmentLink
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import (
     AdministrationPermission,
@@ -41,6 +41,7 @@ from app.qbo_source.runtime import (
     get_production_oauth_runtime,
     get_sandbox_oauth_runtime,
 )
+from app.scheduling.models import Appointment
 
 from .hcp_customer_source_history import (
     HcpCustomerSourceHistoryError,
@@ -316,6 +317,7 @@ JobRead = Annotated[AuthorizationContext, Depends(require_permission(JobPermissi
 
 def _saved_job_binding(
     company: UUID, branch: UUID, customer: UUID, location: UUID, job: UUID, number: str,
+    appointment_id: UUID | None = None,
 ):
     """Require a reversible job and property binding under the eligible customer."""
     owner = CustomerSourceIdentity.__table__.c
@@ -336,7 +338,7 @@ def _saved_job_binding(
             ),
         ))
 
-    return _history_bindings(company, branch).add_columns(
+    query = _history_bindings(company, branch).add_columns(
         work.source_job_id, site.source_location_id,
     ).where(
         owner.customer_id == customer, ~_binding_conflict(company, branch),
@@ -354,7 +356,25 @@ def _saved_job_binding(
         address.archived_at.is_(None),
         ~ambiguous(JobSourceIdentity.__table__, "job_id", "source_job_id"),
         ~ambiguous(ServiceLocationSourceIdentity.__table__, "service_location_id", "source_location_id"),
-    ).limit(2)
+    )
+    if appointment_id is not None:
+        visit = Appointment.__table__.c
+        link = JobAppointmentLink.__table__.c
+        # Recheck the visit edge in the same statement as the saved job. A
+        # changed or disputed association must not open the former job.
+        scoped_link = (
+            link.company_id == company, link.branch_id == branch,
+            link.appointment_id == appointment_id,
+        )
+        query = query.where(
+            exists().where(
+                *scoped_link, link.job_id == job, visit.id == link.appointment_id,
+                visit.company_id == company, visit.branch_id == branch,
+                visit.customer_id == customer, visit.service_location_id == location,
+            ),
+            ~exists().where(*scoped_link, link.job_id != job),
+        )
+    return query.limit(2)
 
 
 @router.get("/source-history/service/jobs/{job_id}")
@@ -362,7 +382,10 @@ async def hcp_saved_job_history(
     job_id: UUID, customer_id: UUID, location_id: UUID,
     job_number: Annotated[str, Query(pattern=r"^JOB-[0-9]{6,20}$")],
     context: CustomerRead, job_context: JobRead, session: DatabaseSession,
+    appointment_id: UUID | None = None,
 ) -> JSONResponse:
+    if appointment_id is not None and not context.has_permission(SchedulingPermission.READ):
+        return _history_unavailable(status.HTTP_403_FORBIDDEN)
     if not settings.hcp_source4_evidence_root:
         return _history_unavailable()
     root = Path(settings.hcp_source4_evidence_root)
@@ -372,7 +395,7 @@ async def hcp_saved_job_history(
         return _history_scope_response(error)
     try:
         pairs = (await session.execute(_saved_job_binding(
-            context.company.id, branch, customer_id, location_id, job_id, job_number,
+            context.company.id, branch, customer_id, location_id, job_id, job_number, appointment_id,
         ))).all()
         if len(pairs) != 1:
             return _history_unavailable()
@@ -391,6 +414,7 @@ async def hcp_saved_job_history(
     except (OSError, ValueError, TypeError, SQLAlchemyError):
         return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
     result.update(
+        **({"native_appointment_id": str(appointment_id)} if appointment_id is not None else {}),
         native_customer_id=str(customer_id), native_job_id=str(job_id),
         native_location_id=str(location_id), native_job_number=job_number,
         source_job_id=source_job, source_location_id=source_location,

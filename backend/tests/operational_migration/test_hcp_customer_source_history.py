@@ -4290,6 +4290,14 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
         db.exec_driver_sql(f"INSERT INTO {bindings} VALUES (?,?,?,?,?,?,?,?,?)",
                            (job.hex, company.hex, branch.hex, owner.hex, source, "job-1", contact.hex, site.hex, place.hex))
 
+        appointment = uuid4()
+        db.exec_driver_sql("CREATE TABLE appointments (id,company_id,branch_id,customer_id,service_location_id)")
+        db.exec_driver_sql("INSERT INTO appointments VALUES (?,?,?,?,?)",
+                           (appointment.hex, company.hex, branch.hex, owner.hex, site.hex))
+        db.exec_driver_sql("CREATE TABLE job_appointment_links (company_id,branch_id,job_id,appointment_id)")
+        db.exec_driver_sql("INSERT INTO job_appointment_links VALUES (?,?,?,?)",
+                           (company.hex, branch.hex, job.hex, appointment.hex))
+
         class Session:
             async def execute(self, query):
                 return db.execute(query)
@@ -4311,7 +4319,29 @@ async def test_exact_saved_job_service_link(tmp_path, monkeypatch):
             (selected,) = view["jobs"]
             assert selected["description"] == "Original repair" and "appointments" not in selected
             assert "Private sibling" not in result.text
+            from_visit = {**params, "appointment_id": str(appointment)}
+            assert (await client.get(url, params=from_visit)).status_code == 403
+            assert "native_appointment_id" not in view
             grants.add(SchedulingPermission.READ)
+            linked = (await client.get(url, params=from_visit)).json()
+            assert linked["native_appointment_id"] == str(appointment)
+            assert linked["jobs"][0]["source_id"] == "job-1"
+            for sql in (
+                "UPDATE appointments SET customer_id='other'",
+                "UPDATE appointments SET service_location_id='other'",
+                "UPDATE appointments SET branch_id='other'",
+                "UPDATE appointments SET company_id='other'",
+                "UPDATE job_appointment_links SET job_id='other'",
+                "DELETE FROM job_appointment_links",
+                ("INSERT INTO job_appointment_links SELECT company_id,branch_id,'other',appointment_id "
+                 "FROM job_appointment_links"),
+            ):
+                with db.begin_nested() as transaction:
+                    db.exec_driver_sql(sql)
+                    denied = await client.get(url, params=from_visit)
+                    assert denied.status_code == 404 and "job-1" not in denied.text
+                    assert (await client.get(url, params=params)).status_code == 200
+                    transaction.rollback()
             assert "appointments" in (await client.get(url, params=params)).json()["jobs"][0]
             for change in ({"job_number": "JOB-001235"}, {"customer_id": str(other)}, {"location_id": str(other)}):
                 assert (await client.get(url, params={**params, **change})).status_code == 404
