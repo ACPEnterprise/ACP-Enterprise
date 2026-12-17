@@ -164,10 +164,14 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
                 {item.matching_sites.length > 0 && <MatchedSites
                   key={JSON.stringify([results.source_manifest_sha256, item.source_customer_id, item.matching_sites])}
                   manifest={results.source_manifest_sha256} sourceId={item.source_customer_id}
-                  sites={item.matching_sites} canReadJobs={canReadJobs} />}
-                {canReadJobs && item.matching_reference && <MatchedReference
+                  sites={item.matching_sites} canReadJobs={canReadJobs} canReadEstimates={canReadEstimates} />}
+                {item.matching_reference?.kind === "location" && (canReadJobs || canReadEstimates) && <MatchedSites
+                  key={JSON.stringify([results.source_manifest_sha256, item.source_customer_id, item.matching_reference.id])}
+                  manifest={results.source_manifest_sha256} sourceId={item.source_customer_id}
+                  sites={[item.matching_reference]} canReadJobs={canReadJobs} canReadEstimates={canReadEstimates} exact />}
+                {canReadJobs && item.matching_reference?.kind === "job" && <MatchedJob
                   key={JSON.stringify([results.source_manifest_sha256, item.source_customer_id, item.matching_reference.kind, item.matching_reference.id])}
-                  manifest={results.source_manifest_sha256} sourceId={item.source_customer_id} reference={item.matching_reference} />}
+                  manifest={results.source_manifest_sha256} sourceId={item.source_customer_id} jobId={item.matching_reference.id} />}
               </li>
             ))}
           </ul>}
@@ -184,8 +188,8 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
       {results && selection && !selectedSourceId && <Alert variant="warning" action={<Button onClick={() => setSelection(null)}>Dismiss</Button>}>
         The directory changed. Select a customer again to open their history.
       </Alert>}
-      {selectedSourceId && canReadEstimates && (!full || history.isError) && results &&
-        <ImportedEstimateHistory sourceId={selectedSourceId} manifest={results.source_manifest_sha256} initiallyOpen={!canReadJobs && !full} />}
+      {selectedSourceId && canReadEstimates && results &&
+        <ImportedEstimateHistory sourceId={selectedSourceId} manifest={results.source_manifest_sha256} propertySearch={full && !history.isError} initiallyOpen={!canReadJobs && !full} />}
       {selectedSourceId && canReadJobs && (!full || history.isError) && results && <ImportedServiceHistory sourceId={selectedSourceId} manifest={results.source_manifest_sha256} />}
       {full && selectedSourceId && history.isLoading && <div className="mt-4"><Spinner label="Loading customer service history" /></div>}
       {full && selectedSourceId && history.isError && <div className="mt-4"><Alert variant="warning" action={<Button onClick={() => void history.refetch()}>Retry selected history</Button>}>The selected customer history is unavailable. No missing information was inferred.</Alert></div>}
@@ -214,29 +218,38 @@ function validSites(rows: ListedSite[] | undefined) {
     && counts.get(row.id) === 1 && (row.address === null || typeof row.address === "string"));
 }
 
-function MatchedSites({ sites, sourceId, manifest, canReadJobs }: {
+function MatchedSites({ sites, sourceId, manifest, canReadJobs, canReadEstimates, exact }: {
+  canReadEstimates: boolean; exact?: boolean;
   sites: ListedSite[]; sourceId: string; manifest: string; canReadJobs: boolean;
 }) {
-  const [selected, setSelected] = useState<string>();
+  const [selected, setSelected] = useState<{ id: string; kind: "jobs" | "estimates" }>();
+  const jobSite = selected?.kind === "jobs" ? selected.id : undefined;
+  const estimateSite = selected?.kind === "estimates" ? selected.id : undefined;
   return <div className="mt-2 space-y-2">
     {sites.map(site => <div className="flex flex-wrap items-center gap-2 text-sm" key={site.id}>
-      <span className="break-all">{site.address || "Address unavailable"} · HCP location ID {site.id}</span>
-      {canReadJobs && <Button type="button" variant="outline" aria-expanded={selected === site.id}
-        aria-label={`${selected === site.id ? "Close" : "View"} location history for ${site.id}`}
-        onClick={() => setSelected(selected === site.id ? undefined : site.id)}>
-        {selected === site.id ? "Close" : "View"} location history
+      {!exact && <span className="break-all">{site.address || "Address unavailable"} · HCP location ID {site.id}</span>}
+      {canReadJobs && <Button type="button" variant="outline" aria-expanded={jobSite === site.id}
+        aria-label={exact ? undefined : `${jobSite === site.id ? "Close" : "View"} location history for ${site.id}`}
+        onClick={() => setSelected(jobSite === site.id ? undefined : { id: site.id, kind: "jobs" })}>
+        {jobSite === site.id ? "Close" : "View"} {exact ? "matched location history" : "location history"}
+      </Button>}
+      {canReadEstimates && <Button type="button" variant="outline" aria-expanded={estimateSite === site.id}
+        aria-label={`${estimateSite === site.id ? "Close" : "View"} estimates for ${site.id}`}
+        onClick={() => setSelected(estimateSite === site.id ? undefined : { id: site.id, kind: "estimates" })}>
+        {estimateSite === site.id ? "Close" : "View"} location estimates
       </Button>}
     </div>)}
-    {canReadJobs && selected && <ImportedServiceHistory sourceId={sourceId} manifest={manifest} locationId={selected} />}
+    {canReadJobs && jobSite && <ImportedServiceHistory sourceId={sourceId} manifest={manifest} locationId={jobSite} />}
+    {canReadEstimates && estimateSite && <ImportedEstimateHistory sourceId={sourceId} manifest={manifest} locationId={estimateSite} />}
   </div>;
 }
 
-function MatchedReference({ reference, ...props }: { sourceId: string; reference: { kind: "job" | "location"; id: string }; manifest: string }) {
+function MatchedJob(props: { sourceId: string; jobId: string; manifest: string }) {
   const [open, setOpen] = useState(false);
   return <>
     <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {open ? "Close" : "View"} matched {reference.kind === "job" ? "job" : "location history"}
+      {open ? "Close" : "View"} matched job
     </Button>
-    {open && <ImportedServiceHistory {...props} {...(reference.kind === "job" ? { jobId: reference.id } : { locationId: reference.id })} />}
+    {open && <ImportedServiceHistory {...props} />}
   </>;
 }

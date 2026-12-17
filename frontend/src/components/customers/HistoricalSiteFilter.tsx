@@ -1,6 +1,7 @@
 type Site = { id?: string | null; label: string };
 
-export function HistoricalSiteFilter({ sites, selection, select }: {
+export function HistoricalSiteFilter({ sites, selection, select, estimates = false }: {
+  estimates?: boolean;
   sites: Site[]; selection: string; select: (value: string) => void;
 }) {
   const labels = new Map<string, string>();
@@ -14,9 +15,10 @@ export function HistoricalSiteFilter({ sites, selection, select }: {
     labels.set(id, other && other !== label ? "Multiple recorded addresses" : label);
   }
   if (!labels.size && !selection) return null;
+  const title = estimates ? "Estimate location" : "Historical service location";
   return <label className="my-3 block text-sm font-medium">
-    Historical service location
-    <select aria-label="Historical service location" value={selection}
+    {title}
+    <select aria-label={title} value={selection}
       onChange={event => select(event.target.value)}
       className="block min-h-11 w-full max-w-full rounded-lg border border-stroke bg-surface px-2 text-sm">
       <option value="">All historical locations</option>
@@ -24,7 +26,8 @@ export function HistoricalSiteFilter({ sites, selection, select }: {
       {missing && <option value="missing">No location ID in source</option>}
     </select>
     <span className="text-xs font-normal text-content-muted">
-      Filters jobs and their files by the location ID recorded on each job.
+      {estimates ? "Filters each estimate version by its recorded HCP location ID."
+        : "Filters jobs and their files by the location ID recorded on each job."}
     </span>
   </label>;
 }

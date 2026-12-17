@@ -98,6 +98,66 @@ describe("HistoricalCustomerSearch", () => {
     } finally { get.mockRestore(); }
   });
 
+  it.each([false, true])("opens estimates at one matched location without job access (exact lookup %s)", async exact => {
+    hasPermission.mockImplementation(code => ["COMPANY_CUSTOMER_READ", "COMPANY_ESTIMATE_READ"].includes(code));
+    const pin = "b".repeat(64);
+    const site = { id: "Bay-A", address: "81 Bay St" };
+    const item = { source_customer_id: "owner", display_name: "Customer", ...(exact
+      ? { matching_reference: { ...site, kind: "location" } }
+      : { matching_sites: [site, { ...site, id: "Bay-B" }] }) };
+    searchHook.mockReturnValue({ data: { source_manifest_sha256: pin, match_count: 1, items: [item] } });
+    const row = { id: "est", customer_id: "owner", number: "73", location_id: site.id, address: site.address,
+      options: [{ notes: ["Original work"] }], earlier_cutoff: "2025-12-01" };
+    const data = { contract: "hcp-customer-estimates/v1", mutation_authority: "none", branch_id: "branch-1",
+      source_manifest_sha256: pin, source_customer_id: "owner", withheld: 0, location_id: site.id,
+      items: [row, { ...row, id: "other", location_id: "Bay-B", options: [{ notes: ["Other site"] }] }] };
+    const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data: { ...data, location_id: "Bay-B" } } as never)
+      .mockResolvedValueOnce({ data } as never);
+    try {
+      render(<QueryClientProvider client={new QueryClient()}>
+        <HistoricalCustomerSearch query={exact ? "Bay-A" : "81 Bay St"} />
+      </QueryClientProvider>);
+      expect(screen.queryByText(/View (matched )?location history/)).toBeNull();
+      expect(get).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "View estimates for Bay-A" }));
+      expect(await screen.findByText("Imported estimate history unavailable")).toBeVisible();
+      fireEvent.click(screen.getByText("Retry estimate history"));
+      fireEvent.click(await screen.findByText(/Earlier estimate 73/));
+      expect(screen.getByText("Earlier version · Source cutoff 2025-12-01")).toBeVisible();
+      expect(screen.getByText("Option note · Original work")).toBeVisible();
+      expect(screen.queryByText(/Other site/)).toBeNull();
+      expect(screen.getByText("Estimate history is incomplete")).toBeVisible();
+      expect(get).toHaveBeenLastCalledWith("/api/v1/migration/source-history/estimates",
+        expect.objectContaining({ params: { source_customer_id: "owner", expected_pin: pin, location_id: "Bay-A" } }));
+    } finally { get.mockRestore(); }
+  });
+
+  it("separates current, earlier and unassigned estimates before searching customer notes", async () => {
+    const row = { id: "est", customer_id: "owner", address: "81 Bay St", location_id: "Bay-B",
+      number: "74", options: [{ notes: ["Latest work"] }] };
+    const data = { contract: "hcp-customer-estimates/v1", native_customer_id: "native", mutation_authority: "none",
+      branch_id: "branch-1", source_manifest_sha256: "a".repeat(64), source_customer_id: "owner", withheld: 0,
+      items: [{ ...row, earlier: { ...row, number: "73", location_id: "Bay-A", cutoff: "2025-12-01",
+        options: [{ notes: ["Old scope"] }] } }, { ...row, id: "other", number: "75", location_id: null }] };
+    const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data } as never);
+    try {
+      render(<QueryClientProvider client={new QueryClient()}><ImportedEstimateHistory customerId="native" initiallyOpen /></QueryClientProvider>);
+      const select = await screen.findByLabelText("Estimate location");
+      fireEvent.change(select, { target: { value: "id:Bay-A" } });
+      fireEvent.click(screen.getByText(/Earlier estimate 73/));
+      expect(screen.getByText("Option note · Old scope")).toBeVisible();
+      expect(screen.queryByText(/Latest work|Estimate 74/)).toBeNull();
+      fireEvent.change(select, { target: { value: "id:Bay-B" } });
+      expect(screen.queryByText(/Old scope|Earlier version available/)).toBeNull();
+      fireEvent.change(screen.getByLabelText("Filter imported estimates"), { target: { value: "Old scope" } });
+      expect(screen.getByText("No matches in available estimates.")).toBeVisible();
+      fireEvent.change(screen.getByLabelText("Filter imported estimates"), { target: { value: "" } });
+      fireEvent.change(select, { target: { value: "missing" } });
+      expect(screen.getByText(/Estimate 75/)).toBeVisible();
+      expect(screen.queryByText(/Estimate 74/)).toBeNull();
+    } finally { get.mockRestore(); }
+  });
+
   it("opens the exact job for an unnamed customer and removes the match on loss of job access", async () => {
     const pin = "b".repeat(64);
     const item = { source_customer_id: "owner", display_name: "Name unavailable", primary_location: "9 Bay Lane",

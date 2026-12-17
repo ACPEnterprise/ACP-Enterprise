@@ -130,7 +130,11 @@ def estimate_signature(row: dict[str, Any]) -> tuple:
             option.get("approval_status"),
             notes,
         )
-    return (row.get("work_status"), options)
+    address = row.get("address")
+    site = tuple(address.get(key) for key in (
+        "id", "street", "address", "street_line_2", "city", "state", "zip", "postal_code",
+    )) if isinstance(address, dict) else None
+    return (row.get("work_status"), options, row.get("estimate_number"), site)
 
 
 def stage(

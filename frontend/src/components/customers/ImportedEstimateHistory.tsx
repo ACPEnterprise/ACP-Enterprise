@@ -7,19 +7,20 @@ import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { Alert, Button, Input, Spinner } from "../../ui";
 import { EstimateOptions } from "./EstimateOptions";
 import { HistoryBoundary } from "./HistoryBoundary";
-import { historicalSearchText } from "./historicalSearchText";
+import { HistoricalSiteFilter } from "./HistoricalSiteFilter";
+import { historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
 import { type EstimateOption, validEstimateOptions } from "./validateEstimateOptions";
 
-type Selection = { customerId: string; sourceId?: never; manifest?: never }
-  | { customerId?: never; sourceId: string; manifest: string };
+type Selection = { locationId?: never; customerId: string; sourceId?: never; manifest?: never }
+  | { locationId?: string; customerId?: never; sourceId: string; manifest: string };
 type Version = {
   id: string; customer_id: string; number: string | null; status: string | null;
   created_at: string | null; updated_at: string | null; address: string | null;
   location_id: string | null; options: EstimateOption[];
 };
-type Estimate = Version & { earlier?: Version & { cutoff: string } };
+type Estimate = Version & { earlier_cutoff?: string; earlier?: Version & { cutoff: string } };
 type History = {
-  contract: string; mutation_authority: string; native_customer_id?: string;
+  location_id?: string; contract: string; mutation_authority: string; native_customer_id?: string;
   source_customer_id: string; source_manifest_sha256: string; branch_id: string;
   customer_evidence_disposition?: string; withheld: number; items: Estimate[];
 };
@@ -28,7 +29,18 @@ function validVersion(row: Version, owner: string) {
   return row?.customer_id === owner && typeof row.id === "string" && !!row.id.trim()
     && [row.number, row.status, row.created_at, row.updated_at, row.address, row.location_id]
       .every(value => value == null || typeof value === "string")
+    && (row.location_id == null || (!!row.location_id && row.location_id.trim() === row.location_id))
     && validEstimateOptions(row.options);
+}
+
+function atSite(item: Estimate, site: string): Estimate[] {
+  if (!site) return [item];
+  const { earlier, ...current } = item;
+  const previous = earlier && matchesHistoricalSite(site, earlier.location_id) ? earlier : undefined;
+  if (matchesHistoricalSite(site, item.location_id)) return [{ ...current, earlier: previous }];
+  if (!previous) return [];
+  const { cutoff, ...version } = previous;
+  return [{ ...version, earlier_cutoff: cutoff }];
 }
 
 function estimateText(row: Version) {
@@ -36,7 +48,7 @@ function estimateText(row: Version) {
     ...row.options.flatMap(option => [option.id, option.name, option.status, option.approval_status, ...option.notes])].join(" "));
 }
 
-export function ImportedEstimateHistory(props: Selection & { initiallyOpen?: boolean }) {
+export function ImportedEstimateHistory({ initiallyOpen, propertySearch, ...props }: Selection & { initiallyOpen?: boolean; propertySearch?: boolean }) {
   const scope = useCustomerScope();
   const read = useHasPermission("COMPANY_CUSTOMER_READ");
   const estimates = useHasPermission("COMPANY_ESTIMATE_READ");
@@ -45,50 +57,57 @@ export function ImportedEstimateHistory(props: Selection & { initiallyOpen?: boo
   if (!read || !estimates) return null;
   if (!branch) return <p>Select a branch to view imported estimates.</p>;
   return <HistoryBoundary key={JSON.stringify([scope, branch, props])}>
-    <EstimateDisclosure selection={props} scope={scope} branch={branch} initiallyOpen={!!props.initiallyOpen} />
+    <EstimateDisclosure selection={props} scope={scope} branch={branch} propertySearch={propertySearch} initiallyOpen={!!initiallyOpen} />
   </HistoryBoundary>;
 }
 
 type Props = { selection: Selection; branch: string; scope: string };
 
-function EstimateDisclosure({ initiallyOpen, ...props }: Props & { initiallyOpen: boolean }) {
+function EstimateDisclosure({ initiallyOpen, propertySearch, ...props }: Props & { initiallyOpen: boolean; propertySearch?: boolean }) {
   const [open, setOpen] = useState(initiallyOpen);
   return <section aria-label="Imported customer estimates" className="my-4 space-y-3 rounded-xl border border-stroke p-4">
+    {props.selection.locationId ? <p className="break-all">Estimates at HCP location {props.selection.locationId}</p> :
     <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {open ? "Hide" : "View"} imported estimates
-    </Button>
-    {open && <EstimateList {...props} />}
+      {open ? "Hide" : "View"} {propertySearch ? "estimates by property" : "imported estimates"}
+    </Button>}
+    {(props.selection.locationId || open) && <EstimateList {...props} />}
   </section>;
 }
 
 function EstimateList({ selection, branch, scope }: Props) {
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(0);
+  const [site, setSite] = useState("");
   const history = useQuery({
     queryKey: ["imported-customer-estimates", scope, selection],
     retry: false, gcTime: 0,
     queryFn: async ({ signal }) => {
       const { data } = await apiClient.get<History>("/api/v1/migration/source-history/estimates", {
         params: selection.customerId ? { customer_id: selection.customerId }
-          : { source_customer_id: selection.sourceId, expected_pin: selection.manifest },
+          : { source_customer_id: selection.sourceId, expected_pin: selection.manifest,
+            ...(selection.locationId && { location_id: selection.locationId }) },
         signal, timeout: 90000,
       });
       if (data?.mutation_authority !== "none" || data.native_customer_id !== selection.customerId) {
         throw new Error("Unexpected estimate owner");
       }
       if (data.contract === "hcp-customer-history-unlinked/v1" && selection.customerId) return null;
-      if (data.contract !== "hcp-customer-estimates/v1" || data.branch_id !== branch
+      if (data.contract !== "hcp-customer-estimates/v1" || data.branch_id !== branch || data.location_id !== selection.locationId
         || typeof data.source_customer_id !== "string" || !data.source_customer_id.trim()
         || !/^[a-f0-9]{64}$/.test(data.source_manifest_sha256)
         || (selection.sourceId && (data.source_customer_id !== selection.sourceId || data.source_manifest_sha256 !== selection.manifest))
         || !Number.isSafeInteger(data.withheld) || data.withheld < 0 || !Array.isArray(data.items)) {
         throw new Error("Unexpected estimate scope");
       }
-      const checked = searchRows(data.items, row => validVersion(row, data.source_customer_id));
+      const valid = (row: Version) => validVersion(row, data.source_customer_id)
+        && (!selection.locationId || row.location_id === selection.locationId);
+      const validCutoff = (value: unknown) => typeof value === "string" && Number.isFinite(Date.parse(value));
+      const checked = searchRows(data.items, row => valid(row)
+        && (row.earlier_cutoff === undefined || (!!selection.locationId && !row.earlier && validCutoff(row.earlier_cutoff))));
       let withheld = checked.withheld + data.withheld;
       const items = checked.items.map(({ earlier, ...row }): Estimate => {
         if (!earlier) return row;
-        if (validVersion(earlier, data.source_customer_id) && earlier.id === row.id && typeof earlier.cutoff === "string" && earlier.cutoff.trim()) {
+        if (valid(earlier) && earlier.id === row.id && validCutoff(earlier.cutoff)) {
           return { ...row, earlier };
         }
         withheld++;
@@ -105,7 +124,9 @@ function EstimateList({ selection, branch, scope }: Props) {
   if (!history.data) return <p>No Housecall Pro estimates are linked to this customer in this branch.</p>;
   const { items, withheld, source_customer_id: owner } = history.data;
   const terms = historicalSearchText(query).trim().replace(/^#/, "").split(/\s+/).filter(Boolean);
-  const matches = items.filter(row => [row, row.earlier].some(version => {
+  const sites = items.flatMap(row => [row, ...(row.earlier ? [row.earlier] : [])])
+    .map(version => ({ id: version.location_id, label: version.address || "Address unavailable" }));
+  const matches = items.flatMap(row => atSite(row, site)).filter(row => [row, row.earlier].some(version => {
     if (!version) return false;
     const text = estimateText(version);
     return terms.every(term => text.includes(term));
@@ -119,18 +140,21 @@ function EstimateList({ selection, branch, scope }: Props) {
     {withheld > 0 && <Alert variant="warning" title="Estimate history is incomplete">
       Records or earlier versions withheld for reconciliation · {withheld}
     </Alert>}
+    {!selection.locationId && <HistoricalSiteFilter estimates sites={sites} selection={site}
+      select={value => { setSite(value); setPage(0); }} />}
     {items.length > 0 && <Input type="search" aria-label="Filter imported estimates" value={query}
       placeholder="Number, date, address, option or note" onChange={event => { setQuery(event.target.value); setPage(0); }} />}
     <div className="flex flex-wrap items-center gap-2">
       <span role="status">{matches.length ? `${start + 1}–${Math.min(matches.length, start + 10)} of ${matches.length} imported estimates`
-        : terms.length ? "No matches in available estimates." : withheld ? "No verified estimates to display." : "No estimates in this source record."}</span>
+        : terms.length || site ? "No matches in available estimates." : withheld ? "No verified estimates to display." : "No estimates in this source record."}</span>
       {start > 0 && <Button onClick={() => setPage(start / 10 - 1)}>Previous imported estimates</Button>}
       {start + 10 < matches.length && <Button onClick={() => setPage(start / 10 + 1)}>More imported estimates</Button>}
       <Button variant="ghost" onClick={() => void history.refetch()}>Refresh estimates</Button>
     </div>
-    {matches.slice(start, start + 10).map(row => <details key={row.id} className="break-words border-t border-stroke py-2">
-      <summary className="cursor-pointer">Estimate {row.number || row.id} · {row.status || "Status unavailable"}
+    {matches.slice(start, start + 10).map(row => <details key={JSON.stringify([row.id, site, row.earlier_cutoff])} className="break-words border-t border-stroke py-2">
+      <summary className="cursor-pointer">{row.earlier_cutoff ? "Earlier estimate" : "Estimate"} {row.number || row.id} · {row.status || "Status unavailable"}
         {row.address && " · " + row.address}{row.earlier && " · Earlier version available"}</summary>
+      {row.earlier_cutoff && <p>Earlier version · Source cutoff {row.earlier_cutoff}</p>}
       <EstimateVersion row={row} />
       {row.earlier && <div className="mt-3 border-l-2 border-stroke pl-3">
         <h5 className="font-medium">Earlier estimate {row.earlier.number || row.id} · Source cutoff {row.earlier.cutoff}</h5>

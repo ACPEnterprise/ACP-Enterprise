@@ -235,7 +235,7 @@ export function CustomerOperationsPanel({
       {historyUnavailable && (
         <Alert variant="warning" title="Older customer records unavailable" action={<Button onClick={() => void sourceHistory.refetch()}>Retry customer history</Button>}>The historical source could not be verified. Current customer records are still available.</Alert>
       )}
-      {canReadEstimates && (!canReadHistory || historyUnavailable) && <ImportedEstimateHistory customerId={customerId} />}
+      {canReadEstimates && source !== null && <ImportedEstimateHistory customerId={customerId} propertySearch={!!visibleHistory} />}
       {canReadJobs && (!canReadHistory || historyUnavailable) && <ImportedServiceHistory customerId={customerId} />}
       {visibleHistory && (
         <HistoryBoundary key={JSON.stringify([customerId, visibleHistory.source_customer_id, visibleHistory.source_manifest_sha256])}>

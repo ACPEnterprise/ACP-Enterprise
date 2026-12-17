@@ -1228,6 +1228,7 @@ it("opens archived directory links directly and checks the exact active file aft
   expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
   fireEvent.click(screen.getByText("Confirm restore"));
   expect(await screen.findByText("Restored yard.jpg to active files.")).toBeVisible();
+  expect(await screen.findByRole("button", { name: "View photo" })).toBeEnabled();
   expect(get.mock.calls[1][1]?.params).toMatchObject({ file_id: file.id, branch_id: "branch" });
   expect(get.mock.calls[1][1]?.params).not.toHaveProperty("archived_only");
 });

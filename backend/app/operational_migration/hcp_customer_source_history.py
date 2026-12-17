@@ -3704,7 +3704,7 @@ def _earlier_estimates_for_owner(indexes, owner: str, current_ids: set[str]):
 
 def project_estimate_history(
     root: Path, *, source_customer_id: str, expected_company_id: str,
-    expected_branch_id: str, expected_pin: str | None = None,
+    expected_branch_id: str, expected_pin: str | None = None, location_id: str | None = None,
 ) -> dict[str, Any]:
     pin, indexes = _directory_indexes(root, expected_company_id)
     raw, manifest = read_history_manifest(root)
@@ -3728,8 +3728,23 @@ def project_estimate_history(
     withheld += unavailable
     for key, (prior, cutoff) in earlier.items():
         items[key]["earlier"] = {**_operational_estimate(prior), "cutoff": cutoff}
+    if location_id is not None:
+        # Pair by verified owner and estimate before filtering. A revision may
+        # be the only version for this property, even at an identical address.
+        selected = {}
+        for key, row in items.items():
+            previous = row.pop("earlier", None)
+            if row["location_id"] == location_id:
+                if previous and previous["location_id"] == location_id:
+                    row["earlier"] = previous
+                selected[key] = row
+            elif previous and previous["location_id"] == location_id:
+                previous["earlier_cutoff"] = previous.pop("cutoff")
+                selected[key] = previous
+        items = selected
     return {
         "contract": "hcp-customer-estimates/v1", "mutation_authority": "none",
+        **({"location_id": location_id} if location_id is not None else {}),
         "source_manifest_sha256": pin, "branch_id": expected_branch_id,
         "source_customer_id": source_customer_id, **_missing_profile_notice(customers[0]),
         "items": list(items.values()), "withheld": withheld,

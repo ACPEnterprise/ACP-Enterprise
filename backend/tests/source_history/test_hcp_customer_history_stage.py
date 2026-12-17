@@ -72,6 +72,7 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             "estimates": [
                 {
                     "id": "est",
+                    "address": {"id": "Bay-A", "street": "81 Bay St"},
                     "customer": listed,
                     "company_id": "provider",
                     "options": [
@@ -163,7 +164,8 @@ def inputs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
         (
             "estimates",
             [
-                {"id": key, "customer": listed, "company_id": "provider"}
+                {"id": key, "customer": listed, "company_id": "provider",
+                 **({"address": {"id": "Bay-B", "street": "81 Bay St"}} if key == "est" else {})}
                 for key in ("est", "other")
             ],
         ),
@@ -696,6 +698,20 @@ async def test_history_http_journey_with_scoped_permissions(
             est = next(row for row in record["items"] if row["id"] == "est")
             assert est["options"] == [] and est["earlier"]["options"][0]["notes"] == ["Original terms"]
             assert "Previous private scope" not in details.text and "amount_cents" not in details.text
+            by_source = {"source_customer_id": "known", "expected_pin": record["source_manifest_sha256"]}
+            for identity in (by_source, native_params):
+                old_site = await client.get(customer_estimates, params={**identity, "location_id": "Bay-A"})
+                assert old_site.json()["location_id"] == "Bay-A" and "Bay-B" not in old_site.text
+                (prior_version,) = old_site.json()["items"]
+                assert prior_version["earlier_cutoff"] == est["earlier"]["cutoff"]
+                assert prior_version["location_id"] == "Bay-A" and "Original terms" in old_site.text
+                new_site = await client.get(customer_estimates, params={**identity, "location_id": "Bay-B"})
+                (current_version,) = new_site.json()["items"]
+                assert current_version["location_id"] == "Bay-B" and "earlier" not in current_version
+                assert "Original terms" not in new_site.text and "Bay-A" not in new_site.text
+                other = await client.get(customer_estimates, params={**identity, "location_id": "bay-a"})
+                assert other.json()["items"] == []
+                assert (await client.get(customer_estimates, params={**identity, "location_id": ""})).status_code == 422
             previous = {"source_customer_id": "previous", "expected_pin": record["source_manifest_sha256"]}
             held = await client.get(customer_estimates, params=previous)
             assert held.json()["items"] == [] and held.json()["withheld"] == 1
@@ -1255,3 +1271,15 @@ def test_estimate_search_separates_versions_and_locations(tmp_path, monkeypatch)
     earlier["source_customer_id"] = "other"
     assert not find("cafe")
     assert find("replacement")[0]["estimate_number"] == "302"
+
+@pytest.mark.parametrize("change", [
+    {"estimate_number": "91"},
+    {"address": {"id": "Bay-B", "street": "81 Bay St"}},
+    {"address": {"id": "Bay-A", "street": "81 Bay St", "street_line_2": "Unit 2"}},
+])
+def test_estimate_comparison_retains_number_and_service_property_changes(change):
+    row = {"estimate_number": "90", "address": {"id": "Bay-A", "street": "81 Bay St"}}
+    assert stage.estimate_signature(row) != stage.estimate_signature({**row, **change})
+    assert stage.estimate_signature(row) == stage.estimate_signature({
+        **row, "address": {**row["address"], "private_notes": "ignored"},
+    })
