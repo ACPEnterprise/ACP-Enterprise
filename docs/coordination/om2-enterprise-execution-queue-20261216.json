@@ -1484,6 +1484,65 @@
       ]
     },
     {
+      "sequence": 10.16,
+      "assignment": "OM2-ACCOUNTING-AUTHENTICATED-BANKING-OPERATOR-57CE5882",
+      "assignment_id": "OM2-ACCOUNTING-AUTHENTICATED-BANKING-OPERATOR-57CE5882",
+      "owner": "OM2_ENTERPRISE_ACCOUNTING",
+      "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "HEAVY_BOUNDED_BROWSER",
+      "status": "AUTHORIZED_NOT_STARTED",
+      "candidate": "57ce58823d500069663615751a7cc320449e941d",
+      "expected_migration_head": "h6j8l0n2p4r6",
+      "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_NONZERO_OPENING_DOCUMENTS_SLOT_RETURN",
+      "integration_owner": "LAPTOP_MASTER",
+      "qualification_boundary": "authenticated synthetic banking-operator campaign covering cash mapping and bank registration, synthetic CSV preview/import, check, deposit and transfer handling, review and reconciliation with persistence; may reuse prior authenticated history and card evidence by immutable reference only; no provider, protected data, real execution or deployment",
+      "runtime_contract": {
+        "postgres_version": "16",
+        "database_network": "private Unix socket only; no PostgreSQL TCP listener",
+        "application_network": "single same-origin loopback ephemeral port for native FastAPI and locally built SPA; no external connections",
+        "compose": false,
+        "workers": 1,
+        "browser": "one disposable headless browser",
+        "redis": "campaign-local Redis 7.4.12 only; no shared state",
+        "database": "fresh disposable synthetic database",
+        "source_files": "campaign-private synthetic CSV only",
+        "concurrency": "sole authenticated accounting executor"
+      },
+      "redis_dependency_preparation": {
+        "state": "AUTHORIZED_PRELAUNCH_ONLY",
+        "authorized_source": "official Redis 7.4.12 release archive used by 03ae60f9",
+        "expected_archive_sha256": "56588ee1648539556f2b6cf4e873e3734afbbe40fa952fec2fcd6b6d7dae2924",
+        "requirements": "retrieve without credentials or cost, verify official checksum before extraction, build privately, seal archive/source/binary SHA-256 evidence, and start no runtime until verification passes",
+        "prohibitions": "no shared Redis, nonofficial mirror, package-pin weakening, nonloopback listener or additional expenditure"
+      },
+      "preflight": [
+        "verify exact clean candidate 57ce58823d500069663615751a7cc320449e941d and migration head h6j8l0n2p4r6",
+        "verify prior accounting PostgreSQL, Redis, API/UI, browser, ports and temporary directory remain absent",
+        "verify official Redis dependency evidence and seal the synthetic CSV before runtime",
+        "verify all accounts, bank records, actors and transactions are synthetic and listeners are loopback only"
+      ],
+      "acceptance": [
+        "authenticated cash mapping and bank registration are tenant- and branch-scoped",
+        "synthetic CSV preview and import preserve evidence, prevent duplicates and reject changed rows or account binding",
+        "check, deposit and transfer records preserve distinct identities and transfer legs without double counting",
+        "review and reconciliation use distinct authorized actors, exact balances and governed evidence",
+        "rendered banking state, audit, GL ties and reconciliation persist across restart while foreign scope and logout are denied",
+        "exact serving-SHA application, browser, qualification and cleanup receipts are sealed for Laptop Reviewer"
+      ],
+      "return_procedure": [
+        "stop the campaign browser, FastAPI/SPA, Redis and PostgreSQL process",
+        "remove only the fresh disposable database, synthetic CSV, socket directory and campaign-owned artifacts",
+        "verify no loopback listeners remain and publish qualification and cleanup receipts"
+      ],
+      "stop_conditions": [
+        "candidate SHA or migration head differs from the reservation",
+        "non-loopback network, Compose, shared Redis, multiple browser workers or persistent shared service is required",
+        "provider activation, protected banking data, real transaction, financial execution or deployment is required",
+        "Laptop Master publishes a conflicting reservation"
+      ]
+    },
+    {
       "sequence": 11,
       "assignment": "OM2-ENTERPRISE-SUCCESSOR-INTEGRATION-01",
       "owner": "OM2_ENTERPRISE",
