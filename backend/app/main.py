@@ -114,6 +114,9 @@ from app.qbo_source.credit_refund_router import router as qbo_credit_refund_rout
 from app.qbo_source.deposit_transfer_router import (
     router as qbo_deposit_transfer_router,
 )
+from app.qbo_source.purchase_journal_router import (
+    router as qbo_purchase_journal_router,
+)
 from app.qbo_source.router import router as qbo_source_router
 from app.qbo_source.runtime import (
     initialize_production_runtime_storage,
@@ -268,6 +271,7 @@ app.include_router(worker_recovery_transport_router)
 app.include_router(qbo_source_router)
 app.include_router(qbo_credit_refund_router)
 app.include_router(qbo_deposit_transfer_router)
+app.include_router(qbo_purchase_journal_router)
 app.include_router(migration_product_router)
 app.include_router(migration_support_router)
 
