@@ -618,8 +618,10 @@ class FinancialReportingService:
             )
         return tuple(rows)
 
-    @staticmethod
-    def _detail_row(line: LedgerLineFact, running: Decimal) -> GeneralLedgerRow:
+    @classmethod
+    def _detail_row(
+        cls, line: LedgerLineFact, running: Decimal
+    ) -> GeneralLedgerRow:
         if (
             line.posted_at is None
             or line.approved_by_user_id is None
@@ -629,6 +631,7 @@ class FinancialReportingService:
         return GeneralLedgerRow(
             line_id=line.line_id,
             journal_id=line.journal_id,
+            journal_version=line.journal_version,
             ordinal=line.ordinal,
             account_id=line.account_id,
             account_code=line.account_code,
@@ -653,6 +656,7 @@ class FinancialReportingService:
             posting_rule_version=line.posting_rule_version,
             correlation_id=line.correlation_id,
             reversal_of_id=line.reversal_of_id,
+            canonical_evidence=cls._line_evidence(line),
         )
 
     @staticmethod

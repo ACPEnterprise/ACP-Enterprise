@@ -113,6 +113,7 @@ class IncomeStatementResult(ReportingModel):
 class GeneralLedgerRow(ReportingModel):
     line_id: UUID
     journal_id: UUID
+    journal_version: int
     ordinal: int
     account_id: UUID
     account_code: str
@@ -137,6 +138,7 @@ class GeneralLedgerRow(ReportingModel):
     posting_rule_version: str
     correlation_id: UUID
     reversal_of_id: UUID | None
+    canonical_evidence: dict[str, object]
 
 
 class GeneralLedgerResult(ReportingModel):

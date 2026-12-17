@@ -3,6 +3,8 @@ import { apiClient } from "./client";
 export interface ReportManifest {
   report_name: string;
   definition_version: string;
+  company_id: string;
+  branch_id: string | null;
   currency: string;
   accounting_basis: string;
   chart_version_id: string;
@@ -11,9 +13,12 @@ export interface ReportManifest {
   timezone: string;
   start_date: string | null;
   as_of_date: string;
+  period_id: string | null;
   period_status: string | null;
   ledger_cutoff: string;
   contributing_line_count: number;
+  generated_at: string;
+  requested_by_user_id: string;
   checksum: string;
 }
 
@@ -94,15 +99,32 @@ export interface IncomeStatement {
 export interface GeneralLedgerRow {
   line_id: string;
   journal_id: string;
+  journal_version: number;
+  ordinal: number;
+  account_id: string;
   account_code: string;
   account_name: string;
+  branch_id: string | null;
+  period_id: string;
+  period_name: string;
   effective_date: string;
+  posted_at: string;
+  journal_type: string;
+  journal_description: string;
+  line_description: string;
   debit: string;
   credit: string;
   running_balance: string;
+  prepared_by_user_id: string;
+  approved_by_user_id: string;
+  source_system: string;
   source_type: string;
   source_identity: string;
+  source_digest: string;
+  posting_rule_version: string;
+  correlation_id: string;
   reversal_of_id: string | null;
+  canonical_evidence: Record<string, unknown>;
 }
 
 export interface GeneralLedger {
@@ -155,4 +177,25 @@ export async function getFinancialReport(
       { params },
     )
   ).data;
+}
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, item]) => [key, canonicalize(item)]),
+    );
+  }
+  return value;
+}
+
+/**
+ * Produce deterministic evidence without parsing decimal strings through
+ * JavaScript Number. The report checksum and canonical per-line evidence stay
+ * byte-for-byte visible to an independent reviewer.
+ */
+export function financialReportEvidenceJson(report: FinancialReport): string {
+  return `${JSON.stringify(canonicalize(report), null, 2)}\n`;
 }

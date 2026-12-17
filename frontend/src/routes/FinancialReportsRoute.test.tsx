@@ -23,6 +23,40 @@ let allowed = false;
 let reportRows: Array<Record<string, string>> = [];
 let reportErrorStatus: number | null = null;
 let reportOverride: Record<string, unknown> | null = null;
+const manifestEvidence = {
+  company_id: "company-1",
+  branch_id: null,
+  chart_version_id: "chart-1",
+  chart_version: 7,
+  accounting_policy_versions: ["posting-v3"],
+  timezone: "America/New_York",
+  start_date: null,
+  as_of_date: "2026-12-16",
+  period_id: "period-1",
+  period_status: "open",
+  contributing_line_count: 1,
+  generated_at: "2026-12-16T15:00:00Z",
+  requested_by_user_id: "user-1",
+};
+const ledgerProvenance = (lineId: string, ordinal: number) => ({
+  journal_version: 4,
+  ordinal,
+  account_id: "account-1",
+  branch_id: "branch-1",
+  period_id: "period-1",
+  period_name: "December 2026",
+  posted_at: "2026-12-16T14:30:00Z",
+  journal_type: "standard",
+  journal_description: "Synthetic journal",
+  line_description: "Synthetic line",
+  prepared_by_user_id: "preparer-1",
+  approved_by_user_id: "approver-1",
+  source_system: "twelvehats",
+  source_digest: "c".repeat(64),
+  posting_rule_version: "posting-v3",
+  correlation_id: "correlation-1",
+  canonical_evidence: { line_id: lineId, line_version: { contract: "ledger-line-evidence/v1" } },
+});
 vi.mock("../auth", () => ({
   useHasPermission: () => allowed,
   useAuth: () => ({
@@ -48,6 +82,7 @@ vi.mock("../hooks/useFinancialReporting", () => ({
               definition_version: "acc-rpt-1.0",
               currency: "USD",
               accounting_basis: "accrual",
+              ...manifestEvidence,
               ledger_cutoff: "a".repeat(64),
               checksum: "b".repeat(64),
             },
@@ -172,6 +207,7 @@ describe("FinancialReportsRoute", () => {
         definition_version: "acc-rpt-1.1",
         currency: "USD",
         accounting_basis: "accrual",
+        ...manifestEvidence,
         ledger_cutoff: "a".repeat(64),
         checksum: "b".repeat(64),
       },
@@ -207,6 +243,7 @@ describe("FinancialReportsRoute", () => {
         definition_version: "acc-rpt-1.1",
         currency: "USD",
         accounting_basis: "accrual",
+        ...manifestEvidence,
         ledger_cutoff: "a".repeat(64),
         checksum: "b".repeat(64),
       },
@@ -240,6 +277,7 @@ describe("FinancialReportsRoute", () => {
         definition_version: "acc-rpt-1.1",
         currency: "USD",
         accounting_basis: "accrual",
+        ...manifestEvidence,
         ledger_cutoff: "a".repeat(64),
         checksum: "b".repeat(64),
       },
@@ -258,6 +296,7 @@ describe("FinancialReportsRoute", () => {
         {
           line_id: "line-1",
           journal_id: "journal-1",
+          ...ledgerProvenance("line-1", 1),
           account_code: "1100",
           account_name: "Synthetic receivable",
           effective_date: "2026-12-16",
@@ -271,6 +310,7 @@ describe("FinancialReportsRoute", () => {
         {
           line_id: "line-2",
           journal_id: "journal-2",
+          ...ledgerProvenance("line-2", 2),
           account_code: "1100",
           account_name: "Synthetic receivable",
           effective_date: "2026-12-16",
@@ -285,9 +325,33 @@ describe("FinancialReportsRoute", () => {
     };
     renderFinancialReports("/financial-reports?report=general-ledger&account=account-1&branch=branch-1");
     expect(screen.getByLabelText("Account for 1100 source fixture-1")).toHaveTextContent("1100 · Synthetic receivable");
-    expect(screen.getByLabelText("Source for 1100 source fixture-1")).toHaveTextContent("service_sale · fixture-1");
+    expect(screen.getByLabelText("Source for 1100 source fixture-1")).toHaveTextContent("twelvehats · service_sale · fixture-1");
     expect(screen.getByLabelText("Debit for 1100 source fixture-1")).toHaveTextContent("USD 125.25");
     expect(screen.getByLabelText("Credit for 1100 source fixture-1")).toHaveTextContent("USD 0.00");
+    fireEvent.click(screen.getAllByText("Canonical audit evidence")[0]);
+    expect(screen.getAllByText(/journal-1 · version 4/)[0]).toBeVisible();
+    expect(screen.getAllByText("preparer-1")[0]).toBeVisible();
+    expect(screen.getAllByText("approver-1")[0]).toBeVisible();
+    expect(screen.getAllByText("posting-v3")[0]).toBeVisible();
+    expect(screen.getAllByText("correlation-1")[0]).toBeVisible();
+  });
+
+  it("downloads deterministic canonical report evidence", () => {
+    allowed = true;
+    const createObjectURL = vi.fn(() => "blob:canonical-report");
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, "createObjectURL", { configurable: true, value: createObjectURL });
+    Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: revokeObjectURL });
+    let downloaded = "";
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function () {
+      downloaded = this.download;
+    });
+    renderFinancialReports();
+    fireEvent.click(screen.getByRole("button", { name: "Download canonical JSON evidence" }));
+    expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
+    expect(downloaded).toBe(`trial_balance-2026-12-16-${"b".repeat(12)}.json`);
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:canonical-report");
+    click.mockRestore();
   });
 
   it("honors the Chart of Accounts General Ledger drilldown", () => {

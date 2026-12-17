@@ -287,6 +287,13 @@ async def test_general_ledger_is_stable_and_ties_to_account_balance() -> None:
     assert result.total_credits == Decimal(40)
     assert result.ending_balance == Decimal(60)
     assert result.rows[-1].running_balance == Decimal(60)
+    source_line = next(
+        line
+        for line in service.repository.lines
+        if line.line_id == result.rows[-1].line_id
+    )
+    assert result.rows[-1].journal_version == source_line.journal_version
+    assert result.rows[-1].canonical_evidence == service._line_evidence(source_line)
 
 
 @pytest.mark.asyncio

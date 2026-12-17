@@ -5,6 +5,7 @@ import { useState } from "react";
 import {
   type BalanceSheet,
   type FinancialReport,
+  financialReportEvidenceJson,
   type GeneralLedger,
   type IncomeStatement,
   type ReportName,
@@ -31,6 +32,18 @@ import {
 
 const today = new Date().toISOString().slice(0, 10);
 const yearStart = `${today.slice(0, 4)}-01-01`;
+
+function downloadCanonicalEvidence(report: FinancialReport) {
+  const blob = new Blob([financialReportEvidenceJson(report)], {
+    type: "application/json;charset=utf-8",
+  });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = `${report.manifest.report_name}-${report.manifest.as_of_date}-${report.manifest.checksum.slice(0, 12)}.json`;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
 
 const isTrialBalance = (value: FinancialReport): value is TrialBalance =>
   value.manifest.report_name === "trial_balance";
@@ -201,7 +214,28 @@ function ReportBody({ report }: { report: FinancialReport }) {
               {row.account_code} · {row.account_name}
             </td>
             <td aria-label={`Source for ${row.account_code} source ${row.source_identity}`}>
-              {row.source_type} · {row.source_identity}
+              {row.source_system} · {row.source_type} · {row.source_identity}
+              <details className="mt-1 max-w-xl text-xs text-content-muted">
+                <summary className="cursor-pointer font-semibold text-action-primary">
+                  Canonical audit evidence
+                </summary>
+                <dl className="mt-2 grid grid-cols-[max-content_1fr] gap-x-2 gap-y-1 break-all">
+                  <dt>Line</dt><dd>{row.line_id} · ordinal {row.ordinal}</dd>
+                  <dt>Account ID</dt><dd>{row.account_id}</dd>
+                  <dt>Journal</dt><dd>{row.journal_id} · version {row.journal_version} · {row.journal_type}</dd>
+                  <dt>Period</dt><dd>{row.period_name} · {row.period_id}</dd>
+                  <dt>Branch</dt><dd>{row.branch_id ?? "Company unassigned"}</dd>
+                  <dt>Posted</dt><dd>{row.posted_at}</dd>
+                  <dt>Prepared by</dt><dd>{row.prepared_by_user_id}</dd>
+                  <dt>Approved by</dt><dd>{row.approved_by_user_id}</dd>
+                  <dt>Posting rule</dt><dd>{row.posting_rule_version}</dd>
+                  <dt>Source digest</dt><dd>{row.source_digest}</dd>
+                  <dt>Correlation</dt><dd>{row.correlation_id}</dd>
+                  <dt>Journal description</dt><dd>{row.journal_description || "None"}</dd>
+                  <dt>Line description</dt><dd>{row.line_description || "None"}</dd>
+                  <dt>Reversal of</dt><dd>{row.reversal_of_id ?? "Not a reversal"}</dd>
+                </dl>
+              </details>
             </td>
             <td aria-label={`Debit for ${row.account_code} source ${row.source_identity}`}>{formatAmount(row.debit, report.manifest.currency)}</td>
             <td aria-label={`Credit for ${row.account_code} source ${row.source_identity}`}>{formatAmount(row.credit, report.manifest.currency)}</td>
@@ -399,6 +433,10 @@ export function FinancialReportsRoute() {
                 Choose a start date on or before the end date. No financial report was requested.
               </p>
             ) : null}
+            <p className="mt-3 text-xs text-content-muted">
+              Default date inputs are based on UTC. Generated evidence is labeled
+              with the authoritative report timezone.
+            </p>
             {effectiveRequest.report === "general-ledger" &&
             effectiveRequest.accountId ? (
               <p className="mt-3 text-sm text-content-muted">
@@ -456,6 +494,18 @@ export function FinancialReportsRoute() {
               </CardDescription>
             </CardHeader>
             <CardContent>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <p className="text-sm text-content-muted">
+                  Report timezone: {report.data.manifest.timezone} · generated {report.data.manifest.generated_at}
+                </p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => downloadCanonicalEvidence(report.data!)}
+                >
+                  Download canonical JSON evidence
+                </Button>
+              </div>
               <div className="mb-5 grid gap-2 text-sm sm:grid-cols-5">
                 <span>Integrity: {report.data.quality.integrity}</span>
                 <span>Complete: {report.data.quality.completeness}</span>
@@ -468,10 +518,18 @@ export function FinancialReportsRoute() {
               <div className="overflow-x-auto">
                 <ReportBody report={report.data} />
               </div>
-              <p className="mt-5 break-all text-xs text-content-muted">
-                Definition {report.data.manifest.definition_version} · checksum{" "}
-                {report.data.manifest.checksum}
-              </p>
+              <div className="mt-5 space-y-1 break-all text-xs text-content-muted">
+                <p>
+                  Definition {report.data.manifest.definition_version} · checksum{" "}
+                  {report.data.manifest.checksum}
+                </p>
+                <p>
+                  Ledger cutoff {report.data.manifest.ledger_cutoff} · chart {report.data.manifest.chart_version_id} v{report.data.manifest.chart_version}
+                </p>
+                <p>
+                  Accounting policies {report.data.manifest.accounting_policy_versions.join(", ") || "No contributing policy version"} · contributing lines {report.data.manifest.contributing_line_count}
+                </p>
+              </div>
             </CardContent>
           </Card>
         ) : null}
