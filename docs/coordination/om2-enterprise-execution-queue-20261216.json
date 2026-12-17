@@ -961,7 +961,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "BOUNDED_DATABASE",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "FAIL_AT_RETURN_REVIEW_SLOT_RELEASED_RECEIPT_AND_CLEANUP_VERIFIED_SUPERSEDED",
       "candidate": "933fa3fea27ac526b8ea3a5eeffecad7ae278925",
       "predecessor_candidate": "2e053ff522058c188e399ea639b2cbdcd2f04bfc",
       "expected_migration_head": "h6j8l0n2p4r6",
@@ -989,6 +989,63 @@
         "posted COGS reversal is an exact debit and credit inverse of the original journal and binds the matching inventory return and receipt",
         "replay preserves one reversal economic event",
         "GL and job-cost balances return to zero after reversal",
+        "exact-SHA qualification and cleanup receipts are sealed for Laptop Reviewer"
+      ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/933fa3fe",
+        "manifest_sha256": "9779d58e6623b867af43265f2ad335be5a3e1e147eae49192aaac2b2498a5e28",
+        "manifest_verification": "all files listed by SHA256SUMS pass",
+        "result": "FAIL: inventory return event used dispatch-time current clock rather than reversal occurred_at; exact timestamp comparison correctly refused the reversal and no inverse journal posted",
+        "cleanup": "test exited and PostgreSQL process, disposable database and /tmp/acreturn.RPwe3O were removed; no TCP or Compose used",
+        "superseded_by": "8c7d267e786e65598edcf90aee942c2f46730f74"
+      },
+      "return_procedure": [
+        "rollback all synthetic fixture state and stop only the reserved Unix-socket PostgreSQL process",
+        "remove only the fresh disposable database and campaign-owned socket artifacts",
+        "publish qualification and cleanup receipts and notify OM2 Enterprise of slot return"
+      ],
+      "stop_conditions": [
+        "candidate SHA or migration head differs from the reservation",
+        "TCP, Compose, API, UI runtime, browser, shared persistent service or more than one worker is required",
+        "protected data, external provider access, non-rollback financial state or deployment is required",
+        "Laptop Master publishes a conflicting reservation"
+      ]
+    },
+    {
+      "sequence": 10.9,
+      "assignment": "OM2-ACCOUNTING-POSTED-COGS-REVERSAL-8C7D267E",
+      "assignment_id": "OM2-ACCOUNTING-POSTED-COGS-REVERSAL-8C7D267E",
+      "owner": "OM2_ENTERPRISE_ACCOUNTING",
+      "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
+      "machine": "OM2_ENTERPRISE_IMAC19_1",
+      "weight": "BOUNDED_DATABASE",
+      "status": "AUTHORIZED_NOT_STARTED",
+      "candidate": "8c7d267e786e65598edcf90aee942c2f46730f74",
+      "predecessor_candidate": "933fa3fea27ac526b8ea3a5eeffecad7ae278925",
+      "expected_migration_head": "h6j8l0n2p4r6",
+      "registration_authority": "OM2_ENTERPRISE_CORRECTIVE_SUCCESSOR_AFTER_VERIFIED_933FA3FE_FAILURE_AND_SLOT_RETURN",
+      "integration_owner": "LAPTOP_MASTER",
+      "qualification_boundary": "one corrected rollback-only synthetic posted COGS reversal lifecycle; requires reversal occurred_at binding through inventory return, exact matching evidence and all denial, replay, close, GL and job controls from a0927773; no protected data, deployment, provider access or real financial action",
+      "runtime_contract": {
+        "postgres_version": "16",
+        "network": "private Unix socket only; no TCP listener",
+        "compose": false,
+        "workers": 1,
+        "database": "fresh disposable synthetic database",
+        "transactions": "rollback-scoped synthetic fixture with three distinct test actors",
+        "concurrency": "sole bounded accounting executor; no API, UI runtime, browser, Redis or heavyweight campaign"
+      },
+      "preflight": [
+        "verify exact clean candidate 8c7d267e786e65598edcf90aee942c2f46730f74 and migration head h6j8l0n2p4r6",
+        "verify the 933fa3fe process, database and /tmp/acreturn.RPwe3O remain absent",
+        "verify PostgreSQL binds only a new private Unix socket and owns a fresh disposable database",
+        "verify the regression asserts inventory event timestamp equals reversal occurred_at before journal finalization"
+      ],
+      "acceptance": [
+        "all denial, replay and close-gate controls from OM2-ACCOUNTING-POSTED-COGS-REVERSAL-933FA3FE pass",
+        "inventory return event is bound to the exact reversal occurred_at timestamp",
+        "posted reversal is the exact economic inverse of the original journal and binds the matching inventory return and source receipt",
+        "GL and job-cost balances return to zero, then outer rollback leaves no synthetic state",
         "exact-SHA qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
       "return_procedure": [
