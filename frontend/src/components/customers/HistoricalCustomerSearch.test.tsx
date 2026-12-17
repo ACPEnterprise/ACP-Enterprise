@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { HistoricalCustomerSearch } from "./HistoricalCustomerSearch";
@@ -7,7 +8,8 @@ const searchHook = vi.fn();
 const historyHook = vi.fn();
 const authState = { activeCompany: { id: "company-1", default_branch_id: "branch-1", branches: [] }, sessionId: "session-1" };
 
-vi.mock("../../auth", () => ({ useAuth: () => authState }));
+const hasPermission = vi.fn();
+vi.mock("../../auth", () => ({ useAuth: () => authState, useHasPermission: (code: string) => hasPermission(code) }));
 
 vi.mock("../../hooks/useHcpSourceHistory", () => ({
   useHcpHistoricalCustomerSearch: (query: string, offset: number) => searchHook(query, offset),
@@ -16,6 +18,7 @@ vi.mock("../../hooks/useHcpSourceHistory", () => ({
 
 describe("HistoricalCustomerSearch", () => {
   beforeEach(() => {
+    hasPermission.mockReturnValue(true);
     authState.activeCompany.id = "company-1";
     authState.activeCompany.default_branch_id = "branch-1";
     authState.sessionId = "session-1";
@@ -401,5 +404,26 @@ describe("HistoricalCustomerSearch", () => {
   it("explains the one-character history search limit", () => {
     render(<HistoricalCustomerSearch query="A" />);
     expect(screen.getByRole("status")).toHaveTextContent(/at least two characters/);
+  });
+
+  it("opens the exact matched source separately from the native record and drops detail on access loss", () => {
+    searchHook.mockReturnValue({ data: {
+      source_manifest_sha256: "pin", match_count: 1, items: [{
+        source_customer_id: "matched", native_customer_id: "native", display_name: "Alex",
+        matching_locations: [{ kind: "job", label: "7 Side Street" }],
+      }],
+    } });
+    const page = () => <MemoryRouter><HistoricalCustomerSearch query="Side"
+      nativeItems={[{ id: "native" } as import("../../types/customers").CustomerSummary]} /></MemoryRouter>;
+    const view = render(page());
+    expect(screen.getByRole("link", { name: /Alex/ })).toHaveAttribute("href", "/customers/native");
+    fireEvent.click(screen.getByRole("button", { name: /Open imported history for Alex/ }));
+    expect(historyHook).toHaveBeenLastCalledWith("matched");
+    hasPermission.mockImplementation(code => code !== "COMPANY_INVOICE_READ");
+    view.rerender(page());
+    expect(historyHook).toHaveBeenLastCalledWith(null);
+    expect(screen.queryByRole("button", { name: /imported history for Alex/ })).toBeNull();
+    expect(screen.getByText(/limited to directory information/)).toBeVisible();
+    expect(screen.getByRole("link", { name: /Alex/ })).toBeVisible();
   });
 });

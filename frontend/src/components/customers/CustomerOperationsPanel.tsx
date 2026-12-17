@@ -135,7 +135,7 @@ export function CustomerOperationsPanel({
   const canReadHistory = canReadEstimates && canReadInvoices && canReadPayments;
   const sourceHistory = useHcpCustomerSourceHistory(customerId, canReadHistory);
   const source = canReadHistory && !sourceHistory.isError ? sourceHistory.data : undefined;
-  const visibleHistory = source?.counts && Array.isArray(source.jobs) ? source : undefined;
+  const visibleHistory = source?.native_customer_id === customerId && source.counts && Array.isArray(source.jobs) ? source : undefined;
   const historyUnavailable = canReadHistory && (sourceHistory.isError || (source != null && !visibleHistory));
   // HCP history is optional source evidence.  It must not gate the native
   // Customer-to-cash workspace when that provider projection is unavailable.
@@ -215,6 +215,7 @@ export function CustomerOperationsPanel({
         onNextTimelinePage={onNextTimelinePage}
       />
       {canReadHistory && sourceHistory.isLoading && <Spinner label="Loading historical records" />}
+      {source === null && <p className="text-sm text-content-muted">No Housecall Pro history is linked to this customer in this branch.</p>}
       {historyUnavailable && (
         <Alert variant="warning" title="Older customer records unavailable" action={<Button onClick={() => void sourceHistory.refetch()}>Retry customer history</Button>}>The historical source could not be verified. Current customer records are still available.</Alert>
       )}

@@ -3,6 +3,7 @@ import { Search } from "lucide-react";
 import { Link } from "react-router";
 
 import { useHcpCustomerSourceHistoryBySource, useHcpHistoricalCustomerSearch } from "../../hooks/useHcpSourceHistory";
+import { useHasPermission } from "../../auth";
 import { useCustomerScope } from "../../hooks/useCustomerScope";
 import type { CustomerSummary } from "../../types/customers";
 import { Alert, Badge, Button, EmptyState, Input, Spinner } from "../../ui";
@@ -26,6 +27,10 @@ export function HistoricalCustomerSearch(props: HistorySearchProps) {
 }
 
 function HistorySearch({ pagination, rosterKey, nativeItems = [], query: controlledQuery }: HistorySearchProps) {
+  const canReadEstimates = useHasPermission("COMPANY_ESTIMATE_READ");
+  const canReadInvoices = useHasPermission("COMPANY_INVOICE_READ");
+  const canReadPayments = useHasPermission("COMPANY_PAYMENT_READ");
+  const canOpenHistory = canReadEstimates && canReadInvoices && canReadPayments;
   const [input, setInput] = useState("");
   const [localQuery, setLocalQuery] = useState("");
   const [localOffset, setLocalOffset] = useState(0);
@@ -52,8 +57,8 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
   const sourceItems = (results?.items ?? []).filter(
     (item) => !item.native_customer_id || !nativeIds.has(item.native_customer_id) || Boolean(item.matching_locations?.length),
   );
-  const selectedSourceId = selection && selection.manifest === results?.source_manifest_sha256
-    && sourceItems.some(item => !item.native_customer_id && item.source_customer_id === selection.id)
+  const selectedSourceId = canOpenHistory && selection && selection.manifest === results?.source_manifest_sha256
+    && sourceItems.some(item => item.source_customer_id === selection.id)
     ? selection.id : null;
   const history = useHcpCustomerSourceHistoryBySource(selectedSourceId);
   const standalone = controlledQuery === undefined;
@@ -90,7 +95,7 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
         <Search className="mt-1 shrink-0 text-action-primary" size={20} />
         <div>
           <h3 className="font-semibold">Customers and service history</h3>
-          <p className="mt-1 text-sm text-content-muted">Search the complete customer directory. Open any customer to review service history, invoices, payments, notes, photographs, and documents.</p>
+          <p className="mt-1 text-sm text-content-muted">Search service history by name, contact information, service address, customer number, or Housecall Pro ID.</p>
           {standalone && <span className="sr-only">Older history is view-only</span>}
         </div>
       </div>
@@ -111,6 +116,7 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
       {search.isError && <div className="mt-4"><Alert variant="warning" title="Some customer history is unavailable" action={<Button onClick={() => void search.refetch()}>Retry history search</Button>}>The source-backed history could not be loaded. Available customer records remain visible above.</Alert></div>}
       {results && (sourceItems.length > 0 || results.limited || offset > 0) && (
         <div className="mt-4">
+          {!canOpenHistory && sourceItems.length > 0 && <p className="mb-2 text-sm text-content-muted">Your access is limited to directory information for imported records.</p>}
           {sourceItems.length === 0 ? <p className="text-sm text-content-muted">No additional customers on this page.</p> : <ul className="divide-y divide-stroke rounded-lg border border-stroke">
             {sourceItems.map((item) => (
               <li className="p-3" key={item.source_customer_id}>
@@ -118,11 +124,15 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
                   <Link state={{ rosterKey }} className="block min-h-11 text-left" to={`/customers/${item.native_customer_id}`}>
                     {resultLabel(item)}
                   </Link>
-                ) : (
-                  <button className="block min-h-11 w-full text-left" type="button" aria-pressed={selectedSourceId === item.source_customer_id}
+                ) : !canOpenHistory && resultLabel(item)}
+                {canOpenHistory && (
+                  <button className={item.native_customer_id ? "block min-h-11 text-sm text-action-primary" : "block min-h-11 w-full text-left"} type="button" aria-pressed={selectedSourceId === item.source_customer_id}
                     onClick={() => setSelection(selectedSourceId === item.source_customer_id
                       ? null : { id: item.source_customer_id, manifest: results.source_manifest_sha256 })}>
-                    {resultLabel(item)}
+                    {item.native_customer_id ? <>
+                      {selectedSourceId === item.source_customer_id ? "Close" : "Open"} imported history{" "}
+                      <span className="sr-only">for {item.display_name} · HCP ID {item.source_customer_id}</span>
+                    </> : resultLabel(item)}
                   </button>
                 )}
               </li>

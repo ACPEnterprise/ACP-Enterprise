@@ -285,6 +285,33 @@ async def hcp_customer_source_history(
             )
         ).all()
     )
+    if not source_ids:
+        # A suppressed legacy link is a conflict, even when no binding survived
+        # the successor filter. Only an active customer without a link is empty.
+        native = Customer.__table__
+        bindings = CustomerSourceIdentity.__table__
+        unlinked = await session.scalar(
+            select(native.c.id).where(
+                native.c.id == customer_id,
+                native.c.company_id == context.company.id,
+                native.c.archived_at.is_(None),
+                ~exists().where(
+                    bindings.c.company_id == context.company.id,
+                    bindings.c.branch_id == source_branch_id,
+                    bindings.c.customer_id == native.c.id,
+                    bindings.c.source_system.in_(("housecall_pro", "housecall_pro_source4")),
+                ),
+            )
+        )
+        if unlinked == customer_id:
+            return JSONResponse(
+                content={
+                    "contract": "hcp-customer-history-unlinked/v1",
+                    "native_customer_id": str(customer_id),
+                    "mutation_authority": "none",
+                },
+                headers={"Cache-Control": "private, no-store"},
+            )
     if len(source_ids) != 1:
         return JSONResponse(
             status_code=status.HTTP_409_CONFLICT,
@@ -310,6 +337,9 @@ async def hcp_customer_source_history(
             content={"detail": "Historical source evidence is unavailable."},
             headers={"Cache-Control": "private, no-store"},
         )
+    if result.get("source_customer_id") not in source_ids:
+        return _history_unavailable(status.HTTP_503_SERVICE_UNAVAILABLE)
+    result = {**result, "native_customer_id": str(customer_id)}
     return JSONResponse(content=result, headers={"Cache-Control": "private, no-store"})
 
 

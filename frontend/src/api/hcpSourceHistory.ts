@@ -4,13 +4,24 @@ import type { HcpCustomerSourceHistory, HcpHistoricalCustomerSearch } from "../t
 // Cold reads verify sealed pages and the selected customer's media digests.
 const historyTimeout = 90_000;
 
+type NativeHistoryResponse = { native_customer_id: string } & (
+  HcpCustomerSourceHistory | { contract: "hcp-customer-history-unlinked/v1"; mutation_authority: "none" }
+);
+
 export async function getHcpCustomerSourceHistory(customerId: string, signal?: AbortSignal) {
-  return (
-    await apiClient.get<HcpCustomerSourceHistory>(
-      `/api/v1/migration/source-history/customers/${encodeURIComponent(customerId)}`,
-      { signal, timeout: historyTimeout },
-    )
-  ).data;
+  const { data } = await apiClient.get<NativeHistoryResponse>(
+    `/api/v1/migration/source-history/customers/${encodeURIComponent(customerId)}`,
+    { signal, timeout: historyTimeout },
+  );
+  if (data?.native_customer_id !== customerId || data.mutation_authority !== "none") {
+    throw new Error("Customer history could not be verified.");
+  }
+  if (data.contract === "hcp-customer-history-unlinked/v1") return null;
+  if (data.contract !== "hcp-customer-source-history/v3" || !data.source_customer_id
+    || !/^[a-f0-9]{64}$/.test(data.source_manifest_sha256)) {
+    throw new Error("Customer history is incomplete.");
+  }
+  return data;
 }
 
 export async function searchHcpHistoricalCustomers(query: string, offset = 0, signal?: AbortSignal) {

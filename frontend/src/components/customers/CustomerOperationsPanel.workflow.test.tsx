@@ -74,11 +74,30 @@ describe("CustomerOperationsPanel office workflow", () => {
     expect(refetch).toHaveBeenCalledOnce();
   });
 
+  it("distinguishes a verified unlinked customer from a failed history read", () => {
+    vi.mocked(sourceHistoryHooks.useHcpCustomerSourceHistory).mockReturnValue(query(null) as never);
+    render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
+    expect(screen.getByText(/No Housecall Pro history is linked/)).toBeVisible();
+    expect(screen.queryByText("Older customer records unavailable")).toBeNull();
+    expect(screen.getByRole("link", { name: "Create Job" })).toBeVisible();
+  });
+
+  it("withholds another customer's cached history even when its shape is valid", () => {
+    vi.mocked(sourceHistoryHooks.useHcpCustomerSourceHistory).mockReturnValue(query({
+      native_customer_id: "customer-2", source_customer_id: "source", counts: {}, jobs: [],
+      historical_contact: { display_name: "Wrong contact" },
+    }) as never);
+    render(<MemoryRouter><CustomerOperationsPanel customerId="customer-1" locations={[]} /></MemoryRouter>);
+    expect(screen.getByText("Older customer records unavailable")).toBeVisible();
+    expect(screen.queryByText("Wrong contact")).toBeNull();
+    expect(screen.queryByText("Source record counts")).toBeNull();
+  });
+
   it("keeps service history visible and lets the operator retry a failed media index", () => {
     const refetch = vi.fn();
     vi.mocked(sourceHistoryHooks.useHcpCustomerSourceHistory).mockReturnValue({
       ...query({
-        source_customer_id: "source", attachment_index_unavailable: true,
+        native_customer_id: "customer-1", source_customer_id: "source", attachment_index_unavailable: true,
         counts: { locations: 0, jobs: 1, appointments: 0, estimates: 0, invoices: 0, payments: 0, refunds: 0 },
         jobs: [{ source_id: "job", source_customer_id: "source", number: "J-300", attachments: [] }],
         locations: [], estimates: [], appointments: [], invoices: [],
@@ -95,6 +114,7 @@ describe("CustomerOperationsPanel office workflow", () => {
   it("keeps source provenance secondary without promoting it into customer workflow", () => {
     vi.mocked(sourceHistoryHooks.useHcpCustomerSourceHistory).mockReturnValue(query({
       contract: "hcp-customer-source-history/v3",
+      native_customer_id: "customer-1",
       authority: "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
       accepted_as_acp_accounting: false,
       mutation_authority: "none",

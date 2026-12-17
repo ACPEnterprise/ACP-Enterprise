@@ -45,3 +45,28 @@ it("aborts obsolete reads on selection, scope change and unmount", () => {
   expect(aborted().every(Boolean)).toBe(true);
   client.clear();
 });
+
+it("accepts only exact native history and explicit customer-scoped unlinked responses", async () => {
+  const { getHcpCustomerSourceHistory } = await import("../api/hcpSourceHistory");
+  const get = vi.mocked(apiClient.get);
+  const unlinked = {
+    contract: "hcp-customer-history-unlinked/v1", native_customer_id: "one", mutation_authority: "none",
+  };
+  const linked = {
+    ...unlinked, contract: "hcp-customer-source-history/v3", source_customer_id: "matched",
+    source_manifest_sha256: "a".repeat(64),
+  };
+  get.mockResolvedValueOnce({ data: unlinked });
+  await expect(getHcpCustomerSourceHistory("one")).resolves.toBeNull();
+  get.mockResolvedValueOnce({ data: linked });
+  await expect(getHcpCustomerSourceHistory("one")).resolves.toEqual(linked);
+  for (const data of [
+    { ...linked, native_customer_id: "two" }, { ...unlinked, native_customer_id: "two" },
+    { ...linked, source_manifest_sha256: "" }, { ...linked, source_customer_id: "" },
+  ]) {
+    get.mockResolvedValueOnce({ data });
+    await expect(getHcpCustomerSourceHistory("one")).rejects.toThrow(/Customer history/);
+  }
+  get.mockRejectedValueOnce(new Error("conflict"));
+  await expect(getHcpCustomerSourceHistory("one")).rejects.toThrow("conflict");
+});

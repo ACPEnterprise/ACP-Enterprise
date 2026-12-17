@@ -154,3 +154,106 @@ async def test_all_historical_source_endpoints_deny_wrong_active_branch(
         ),
     )
     assert [response.status_code for response in responses] == [403, 403, 403, 403]
+
+
+@pytest.mark.asyncio
+async def test_native_history_binding_outcomes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from sqlalchemy import create_engine
+
+    from backend.tests.operational_migration.test_hcp_customer_source_history import (
+        _seal_collection_pages,
+        _source,
+    )
+
+    root = _source(tmp_path / "source")
+    page = root / "raw/customers/page-0001.json"
+    rows = json.loads(page.read_bytes())
+    rows["customers"][0]["addresses"] = [{"street": "New address"}]
+    page.write_text(json.dumps(rows))
+    _seal_collection_pages(root)
+    manifest = root / "acquisition-package-manifest.json"
+    package = json.loads(manifest.read_bytes())
+    package.update(company_id=str(COMPANY_ID), branch_id=str(SOURCE_BRANCH_ID))
+    manifest.write_text(json.dumps(package))
+    monkeypatch.setattr(product_router.settings, "hcp_source4_evidence_root", str(root))
+    monkeypatch.setattr(product_router.settings, "hcp_historical_attachment_root", None)
+    context = _history_context(authorized=(SOURCE_BRANCH_ID,), active=SOURCE_BRANCH_ID)
+    engine = create_engine("sqlite://")
+    with engine.begin() as db:
+        db.exec_driver_sql("CREATE TABLE customers (id TEXT, company_id TEXT, archived_at TEXT)")
+        db.exec_driver_sql(
+            "CREATE TABLE customer_source_identities (customer_id TEXT, company_id TEXT, "
+            "branch_id TEXT, source_system TEXT, source_customer_id TEXT)"
+        )
+        fresh, prior, active, archived, foreign = (UUID(int=i) for i in range(11, 16))
+        for customer in (fresh, prior, active, archived, foreign):
+            db.exec_driver_sql(
+                "INSERT INTO customers VALUES (?, ?, ?)",
+                (customer.hex, (OTHER_BRANCH_ID if customer == foreign else COMPANY_ID).hex,
+                 "2026-01-01" if customer == archived else None),
+            )
+        for customer, system in [(prior, "housecall_pro"), (active, "housecall_pro_source4")]:
+            db.exec_driver_sql(
+                "INSERT INTO customer_source_identities VALUES (?, ?, ?, ?, ?)",
+                (customer.hex, COMPANY_ID.hex, SOURCE_BRANCH_ID.hex, system, "customer-1"),
+            )
+
+        class Session:
+            async def execute(self, statement):
+                return db.execute(statement)
+
+            async def scalar(self, statement):
+                return db.scalar(statement)
+
+            async def scalars(self, statement):
+                return db.scalars(statement)
+
+        async def read(customer):
+            return await product_router.hcp_customer_source_history(
+                customer, context, context, context, context, Session()
+            )
+
+        response = await read(fresh)
+        assert response.status_code == 200
+        assert json.loads(response.body) == {
+            "contract": "hcp-customer-history-unlinked/v1",
+            "native_customer_id": str(fresh),
+            "mutation_authority": "none",
+        }
+        assert response.headers["Cache-Control"] == "private, no-store"
+        for customer in (prior, archived, foreign, UUID(int=100)):
+            assert (await read(customer)).status_code == 409
+
+        for can_read_jobs in (False, True):
+            context.has_permission = lambda code, allowed=can_read_jobs: (
+                allowed and code == "COMPANY_JOB_READ"
+            )
+            search = await product_router.hcp_historical_customer_search(
+                context, Session(), query="123 Main",
+            )
+            assert search.status_code == 200
+            directory = json.loads(search.body)
+            item, = directory["items"]
+            assert item["native_customer_id"] == str(active)
+            assert item["source_customer_id"] == "customer-1"
+            assert ("matching_locations" in item) == can_read_jobs
+
+        response = await read(active)
+        assert response.status_code == 200
+        linked = json.loads(response.body)
+        assert linked.pop("native_customer_id") == str(active)
+        assert linked["source_customer_id"] == "customer-1"
+        assert linked["source_manifest_sha256"] == directory["source_manifest_sha256"]
+        assert linked["jobs"][0]["source_id"] == "job-1"
+        direct = await product_router.hcp_customer_history_by_source(
+            "customer-1", context, context, context, context,
+        )
+        assert json.loads(direct.body) == linked
+        monkeypatch.setattr(
+            product_router, "project_customer_source_history",
+            lambda root, **kwargs: {"source_customer_id": "wrong"},
+        )
+        response = await read(active)
+        assert response.status_code == 503
+        assert b"wrong" not in response.body
+    engine.dispose()
