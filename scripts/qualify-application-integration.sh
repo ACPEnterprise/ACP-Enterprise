@@ -159,13 +159,14 @@ if [[ "${SYNTHETIC_DEMO_ACCEPTANCE:-false}" == "true" ]]; then
       --volume "$ROOT_DIR/docs/legal/TwelveHats_NDA_v1.0_Approved_Source.md:/app/docs/legal/TwelveHats_NDA_v1.0_Approved_Source.md:ro" \
       backend python -m scripts.seed_synthetic_demo_acceptance
   })"
-  if ! jq -e '.status == "PASS"' >/dev/null <<<"$demo_seed_output"; then
+  demo_seed_json="$(printf '%s\n' "$demo_seed_output" | awk '/^\{/{line=$0} END{print line}')"
+  if ! jq -e '.status == "PASS"' >/dev/null <<<"$demo_seed_json"; then
     echo "synthetic Demo acceptance fixture did not PASS" >&2
     echo "$demo_seed_output" >&2
     exit 1
   fi
-  demo_company_id="$(jq -r '.demo_company_id' <<<"$demo_seed_output")"
-  foreign_company_id="$(jq -r '.foreign_company_id' <<<"$demo_seed_output")"
+  demo_company_id="$(jq -r '.demo_company_id' <<<"$demo_seed_json")"
+  foreign_company_id="$(jq -r '.foreign_company_id' <<<"$demo_seed_json")"
   if [[ ! "$demo_company_id" =~ ^[0-9a-f-]{36}$ || ! "$foreign_company_id" =~ ^[0-9a-f-]{36}$ ]]; then
     echo "synthetic Demo acceptance fixture returned invalid tenant identities" >&2
     exit 1
