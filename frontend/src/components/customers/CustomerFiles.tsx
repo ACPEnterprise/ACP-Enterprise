@@ -19,6 +19,7 @@ type CustomerFile = {
   size_bytes: number;
   created_at: string;
   sha256: string;
+  linked_job_id?: string;
   location_ids?: string[];
 };
 type CaptionEditor = { file: CustomerFile; draft: string; conflict?: boolean };
@@ -35,8 +36,8 @@ type UploadResult = {
   saved?: CustomerFile;
   archivedId?: string;
 };
-type Page = { items: CustomerFile[]; has_more: boolean; location_id?: string; location_active?: boolean };
-type PendingFile = { file: File; site: string; review?: boolean; uploadName?: string };
+type Page = { job_id?: string; job_only?: boolean; items: CustomerFile[]; has_more: boolean; location_id?: string; location_active?: boolean };
+type PendingFile = { jobId?: string; file: File; site: string; review?: boolean; uploadName?: string };
 const pendingName = (item: PendingFile) => item.uploadName ?? item.file.name;
 export type FileSite = {
   id: string;
@@ -49,7 +50,7 @@ export type FileSite = {
   active?: boolean;
   archived_at?: string | null;
 };
-type Props = { customerId: string; canManage: boolean; sites?: FileSite[]; initialSite?: string; initialFile?: string };
+type Props = { jobId?: string; customerId: string; canManage: boolean; sites?: FileSite[]; initialSite?: string; initialFile?: string };
 
 function siteName(site: FileSite) {
   return [site.nickname, site.address_line_1, site.address_line_2, site.city, site.state, site.postal_code]
@@ -143,7 +144,7 @@ function VerifiedFile({ file, url, close }: Verified & { close: () => void }) {
 }
 
 type DirectoryFile = Pick<CustomerFile, "id" | "customer_id" | "branch_id" | "filename" | "caption" | "size_bytes" | "created_at">
-  & { media_type?: string; has_location?: boolean; matching_locations?: string[]; matching_location_ids?: string[] };
+  & { matching_job_id?: string; media_type?: string; has_location?: boolean; matching_locations?: string[]; matching_location_ids?: string[] };
 
 export function SavedFilePreview({ match, close, refresh }: {
   match: DirectoryFile; close: () => void; refresh: () => void;
@@ -158,12 +159,15 @@ export function SavedFilePreview({ match, close, refresh }: {
       // Branch search deliberately omits the digest. Recheck this one active
       // customer file before requesting bytes and never cache its body.
       const { data } = await apiClient.get<Page>(`/api/v1/customers/${encodeURIComponent(match.customer_id)}/files`, {
-        params: { branch_id: match.branch_id, file_id: match.id, page: 1 }, signal,
+        params: { branch_id: match.branch_id, file_id: match.id, page: 1,
+          ...(match.matching_job_id && { job_id: match.matching_job_id, job_only: true }) }, signal,
       });
       if (signal.aborted) return;
       const file = data?.items?.[0];
       const matchedSites = match.matching_location_ids ?? [];
       if (!file || !Array.isArray(data.items) || data.items.length !== 1 || data.has_more !== false
+        || (match.matching_job_id && (data.job_id !== match.matching_job_id || data.job_only !== true
+          || file.linked_job_id !== match.matching_job_id))
         || !validFile(file) || file.archived !== false || file.id !== match.id
         || file.customer_id !== match.customer_id || file.branch_id !== match.branch_id
         || file.filename !== match.filename || file.size_bytes !== match.size_bytes
@@ -201,7 +205,7 @@ export function CustomerFiles(props: Props) {
   const scope = useCustomerScope();
   const { activeCompany } = useAuth();
   const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
-  return branch ? <BranchFiles key={JSON.stringify([scope, props.customerId, props.canManage])} {...props} branch={branch} />
+  return branch ? <BranchFiles key={JSON.stringify([scope, props.customerId, props.jobId, props.canManage])} {...props} branch={branch} />
     : <p>Select a branch to access customer files.</p>;
 }
 
@@ -226,8 +230,11 @@ function MoveFileLink({ file, source, sites, busy, move }: {
   </div>;
 }
 
-function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], initialSite, initialFile }: Props & { branch: string }) {
+function BranchFiles({ customerId, jobId, canManage, branch, sites: knownSites = [], initialSite, initialFile }: Props & { branch: string }) {
   const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
+  const [jobMode, setJobMode] = useState("customer");
+  const linkedJob = jobMode === "customer" ? undefined : jobId;
+  const jobOnly = jobMode === "linked";
   const [locationFilter, setLocationFilter] = useState(initialSite ?? "");
   const withoutLocation = locationFilter === "without-location";
   const site = withoutLocation ? "" : locationFilter;
@@ -268,12 +275,16 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void apiClient.get<Page>(url, { params: { ...(archived ? { archived_only: true } : {}), branch_id: branch, page, file_id: exactFile, location_id: site || undefined, without_location: withoutLocation || undefined, filename: filename || undefined, category: category || undefined }, signal }).then(({ data }) => {
+    void apiClient.get<Page>(url, { params: { ...(linkedJob && { job_id: linkedJob, job_only: jobOnly }), ...(archived ? { archived_only: true } : {}), branch_id: branch, page, file_id: exactFile, location_id: site || undefined, without_location: withoutLocation || undefined, filename: filename || undefined, category: category || undefined }, signal }).then(({ data }) => {
       if (signal.aborted) return;
       if (!Array.isArray(data?.items) || typeof data.has_more !== "boolean" || !data.items.every(file => file?.customer_id === customerId && file.branch_id === branch)) {
         setEditor(undefined);
         setUploads([]);
         throw new Error();
+      }
+      if (linkedJob && (data.job_id !== linkedJob || data.job_only !== jobOnly
+        || data.items.some(file => (jobOnly || file.linked_job_id !== undefined) && file.linked_job_id !== linkedJob))) {
+        throw new Error("File job unavailable");
       }
       if (data.items.some(file => archived ? file.archived !== true : file.archived !== undefined && file.archived !== false)) {
         throw new Error("Wrong archive state");
@@ -301,7 +312,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
       setResult(data);
     }).catch(error => {
       if (signal.aborted) return;
-      if (site && error?.response?.status === 404) {
+      if (site && !linkedJob && error?.response?.status === 404) {
         // Keep retry destinations private until the customer-level read succeeds.
         setInactive(ids => [...new Set([...ids, site])]);
         setResult(undefined);
@@ -317,7 +328,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
       setFailed(true);
     });
     return () => controller.abort();
-  }, [url, customerId, branch, page, filename, category, site, withoutLocation, exactFile, archived, revision]);
+  }, [url, customerId, branch, page, filename, category, site, withoutLocation, exactFile, archived, revision, linkedJob, jobOnly]);
 
   function loadFiles(nextPage = page, nextFilename = filename, notice = "") {
     setConfirmFile(undefined);
@@ -335,6 +346,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
   if ((routeSite !== initialSite || routeFile !== initialFile) && !busy) {
     setEditor(undefined);
     setArchived(false);
+    setJobMode("customer");
     setRouteFile(initialFile);
     setExactFile(initialFile);
     setCategory("");
@@ -436,7 +448,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
           const hash = await digest(buffer);
           if (signal.aborted) return;
           const response = await apiClient.post<CustomerFile>(url, file, {
-            params: { branch_id: branch, location_id: destination || undefined }, signal, timeout: 90000,
+            params: { branch_id: branch, location_id: destination || undefined, ...(pending.jobId && { job_id: pending.jobId }) }, signal, timeout: 90000,
             headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(name), "X-Content-SHA256": hash },
           });
           if (signal.aborted) return;
@@ -449,12 +461,12 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
             setMessage("Could not confirm the customer and branch. Uploads stopped. Refresh files before retrying.");
             return;
           }
-          if (!validFile(saved) || (destination && !saved.location_ids?.includes(destination)) || saved.size_bytes !== file.size || saved.sha256 !== hash
+          if (!validFile(saved) || saved.linked_job_id !== pending.jobId || (destination && !saved.location_ids?.includes(destination)) || saved.size_bytes !== file.size || saved.sha256 !== hash
             || (response.status === 201 && pending.uploadName && saved.filename !== name)
             || (response.status !== 200 && response.status !== 201)) throw new Error();
           const receipt = response.status === 201 ? `Saved ${saved.filename}.` : `Already saved as ${saved.filename}.`;
-          outcomes.push({ name, saved, outcome: destination
-            ? `${receipt} Linked to ${siteLabels.get(destination) ?? "the original location"}.` : receipt });
+          const locationReceipt = destination ? ` Linked to ${siteLabels.get(destination) ?? "the original location"}.` : "";
+          outcomes.push({ name, saved, outcome: receipt + locationReceipt + (pending.jobId ? " Linked to this job." : "") });
           savedCount++;
         } catch (error) {
           if (signal.aborted) return;
@@ -549,6 +561,32 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
     }, { onStop: () => loadFiles(page, filename, "Caption change interrupted. Check the current caption before retrying.") });
   }
 
+  function changeJobLink(file: CustomerFile) {
+    if (!linkedJob || !canManage || archived || busy) return;
+    const adding = !file.linked_job_id;
+    const path = url + "/" + encodeURIComponent(file.id) + "/jobs/" + encodeURIComponent(linkedJob);
+    const unconfirmed = () => loadFiles(page, filename, "Job link change unconfirmed. Check the refreshed list.");
+    void transfer(async signal => {
+      const config = { params: { branch_id: branch }, signal };
+      try {
+        const { data } = adding ? await apiClient.put<CustomerFile>(path, undefined, config)
+          : await apiClient.delete<CustomerFile>(path, config);
+        if (signal.aborted) return;
+        if (data?.id !== file.id || data.customer_id !== customerId || data.branch_id !== branch
+          || data.sha256 !== file.sha256 || data.linked_job_id !== (adding ? linkedJob : undefined)) {
+          unconfirmed();
+          return;
+        }
+        loadFiles(jobOnly && result?.items.length === 1 ? 1 : page, filename,
+          adding ? "File linked to this job." : "Job link removed. The customer file and its location links are unchanged.");
+      } catch (error) {
+        if (signal.aborted) return;
+        if ([401, 403].includes((error as { response?: { status: number } })?.response?.status ?? 0)) throw error;
+        unconfirmed();
+      }
+    }, { onStop: unconfirmed });
+  }
+
   function changeSite(file: CustomerFile, location: FileSite, add: boolean, from?: FileSite) {
     if (!canManage || busy || !result || (add && !writable(location))) return;
     void transfer(async signal => {
@@ -621,7 +659,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
             }}>{archived ? "Active files" : "Archived files"}</Button>}
           {!archived && !exactFile && canManage && canUpload && <>
             <input ref={picker} type="file" multiple hidden disabled={busy || !result} aria-label="Choose customer file" accept="image/jpeg,image/png,image/webp,application/pdf"
-              onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ""; upload(files.map(file => ({ file, site }))); }} />
+              onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ""; upload(files.map(file => ({ file, jobId: linkedJob, site }))); }} />
             <Button type="button" disabled={busy || !result} onClick={() => picker.current?.click()}>Add photo or document</Button>
           </>}
         </div>
@@ -635,7 +673,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
           aria-label="Choose files to check before upload" onChange={event => {
             const files = Array.from(event.target.files ?? []);
             event.target.value = "";
-            upload(files.map(file => ({ file, site, review: true })));
+            upload(files.map(file => ({ file, jobId: linkedJob, site, review: true })));
           }} />
       </details>}
       {exactFile ? <div className="mt-3">
@@ -645,6 +683,25 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
           loadFiles(1, "");
         }}>{archived ? "Show all archived files" : "Show all customer files"}</Button>
       </div> : <>
+      {jobId && <div className="mt-3 space-y-1 text-sm">
+        <label>Job file view
+          <select value={jobMode} disabled={busy || !!editor} className="mt-1 block w-full rounded-lg border border-stroke bg-surface p-2"
+            onChange={event => {
+              setJobMode(event.target.value);
+              setLocationFilter(event.target.value === "customer" ? initialSite ?? "" : "");
+              setCategory("");
+              setInput("");
+              loadFiles(1, "");
+            }}>
+            <option value="customer">Customer files</option>
+            <option value="linked">Only files linked to this job</option>
+            {canManage && <option value="manage">Manage job links across customer files</option>}
+          </select>
+        </label>
+        {!archived && canManage && <p>{linkedJob
+          ? "Uploads here also link to this job. Customer file access stays the same."
+          : "Choose a job view above to link files to this job."}</p>}
+      </div>}
       {(sites.length > 0 || locationFilter) && <label className="mt-3 block text-sm">
         File location
         <select className="mt-1 block w-full rounded-lg border border-stroke bg-surface p-2"
@@ -652,7 +709,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
             setLocationFilter(event.target.value);
             loadFiles(1, input.trim());
           }}>
-          <option value="">All customer files</option>
+          <option value="">{jobOnly ? "All locations and unlinked files" : "All customer files"}</option>
           <option value="without-location">No linked location</option>
           {site && !selected && <option value={site}>Location unavailable</option>}
           {sites.map(item => <option key={item.id} value={item.id}>
@@ -722,6 +779,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
             {archivedId && <Button type="button" variant="ghost" disabled={busy || !!editor}
               onClick={() => {
                 setArchived(true);
+                setJobMode("customer");
                 setExactFile(archivedId);
                 setLocationFilter("");
                 setCategory("");
@@ -737,6 +795,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
                 onClick={() => setEditor({ file: saved, draft: saved.caption ?? "" })}>
                 {saved.caption ? "Edit caption" : "Add caption"}
               </Button>}
+            {retry?.jobId && <span> · Retry will link to this job</span>}
             {retry?.site && <span> · Retry location {siteLabels.get(retry.site) ?? "unavailable"}</span>}
             {retry && (retry.site || sites.some(writable)) && <label className="mt-1 block">
               Retry destination
@@ -789,7 +848,7 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
       </section>}
       {failed ? <p role="alert">Could not load customer files. Refresh files to try again.</p> : !result ? <p>Loading files…</p> :
         <>
-          {!result.items.length && <p className="mt-3">{exactFile ? "The selected file is unavailable for this customer." : page > 1 ? "No more files." : category || locationFilter ? "No files match these filters." : filename ? "No files match this name." : archived ? "No archived files." : "No files saved here yet."}</p>}
+          {!result.items.length && <p className="mt-3">{exactFile ? "The selected file is unavailable for this customer." : page > 1 ? "No more files." : category || locationFilter ? "No files match these filters." : filename ? "No files match this name." : jobOnly ? "No matching files linked to this job." : archived ? "No archived files." : "No files saved here yet."}</p>}
           {result.items.some(file => !validFile(file)) && <p role="alert">Some file details could not be verified. Refresh files to try again.</p>}
           {result.items.filter(validFile).map(file => <div key={file.id} className="mt-3 border-t border-stroke pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -799,6 +858,12 @@ function BranchFiles({ customerId, canManage, branch, sites: knownSites = [], in
                 {file.media_type === "application/pdf" ? "View PDF" : "View photo"}
               </Button>}
             </div>
+            {linkedJob && <div className="flex flex-wrap items-center gap-2 text-sm">
+              <span>{file.linked_job_id ? "Linked to this job" : "Not linked to this job"}</span>
+              {canManage && !archived && <Button type="button" variant="outline" disabled={busy || !!editor}
+                aria-label={file.linked_job_id ? "Unlink " + file.filename + " from this job" : "Link " + file.filename + " to this job"}
+                onClick={() => changeJobLink(file)}>{file.linked_job_id ? "Remove job link" : "Link to this job"}</Button>}
+            </div>}
             {hasCaptionMetadata(file) && file.caption && <p className="break-words">{file.caption}</p>}
             {!archived && canManage && hasCaptionMetadata(file) && <Button type="button" variant="ghost"
               aria-label={(file.caption ? "Edit caption for " : "Add caption for ") + file.filename}

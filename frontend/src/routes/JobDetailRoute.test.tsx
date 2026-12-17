@@ -61,6 +61,46 @@ describe("JobDetailRoute", () => {
       vi.unstubAllGlobals();
     }
   });
+  it("links an existing customer file to the job, filters, then removes only that link", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_CUSTOMER_MANAGE");
+    vi.mocked(useJob).mockReturnValue({ data: job } as never);
+    const file = { id: "doc", customer_id: job.customer_id, branch_id: job.branch_id, location_ids: ["location-1"],
+      filename: "plan.pdf", media_type: "application/pdf", size_bytes: 3, sha256: "c".repeat(64) };
+    let linked = false;
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async (_, config) => {
+      const { job_id, job_only } = config?.params as { job_id?: string; job_only?: boolean };
+      const items = job_only && !linked ? [] : [{ ...file, ...(job_id && linked && { linked_job_id: job_id }) }];
+      return { data: { items, has_more: false, job_id, job_only } } as never;
+    });
+    const put = vi.spyOn(apiClient, "put").mockImplementation(async () => {
+      linked = true;
+      return { data: { ...file, linked_job_id: job.id } } as never;
+    });
+    const remove = vi.spyOn(apiClient, "delete").mockImplementation(async () => {
+      linked = false;
+      return { data: file } as never;
+    });
+    try {
+      renderRoute();
+      fireEvent.click(screen.getByText("Customer photos and documents"));
+      const view = await screen.findByLabelText("Job file view");
+      fireEvent.change(view, { target: { value: "manage" } });
+      fireEvent.click(await screen.findByText("Link to this job"));
+      expect(await screen.findByText("Linked to this job")).toBeVisible();
+      const path = "/api/v1/customers/customer-1/files/doc/jobs/job-1";
+      expect(put).toHaveBeenCalledWith(path, undefined, expect.objectContaining({ params: { branch_id: job.branch_id } }));
+      fireEvent.change(view, { target: { value: "linked" } });
+      fireEvent.click(await screen.findByText("Remove job link"));
+      expect(await screen.findByText("No matching files linked to this job.")).toBeVisible();
+      expect(remove).toHaveBeenCalledWith(path, expect.objectContaining({ params: { branch_id: job.branch_id } }));
+      expect(get.mock.calls.at(-1)?.[1]?.params).toMatchObject({ job_only: true, job_id: job.id, location_id: undefined });
+      fireEvent.change(view, { target: { value: "customer" } });
+      expect(await screen.findByText("plan.pdf")).toBeVisible();
+      expect(screen.getByLabelText("File location")).toHaveValue("location-1");
+    } finally { get.mockRestore(); put.mockRestore(); remove.mockRestore(); }
+  });
+
   it.each([{ service_location_id: "other" }, { company_id: "other" }, { branch_id: "other" }, { customer_id: "other" }, { id: "other" }])(
     "withholds files when the job context differs %j", override => {
       permissions.add("COMPANY_CUSTOMER_READ");

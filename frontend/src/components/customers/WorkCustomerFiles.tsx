@@ -12,9 +12,10 @@ type CustomerWork = {
   service_location_id: string | null;
 };
 
-export function WorkCustomerFiles({ work, location }: { work: CustomerWork; location?: FileSite }) {
+export function WorkCustomerFiles({ work, location, forJob }: { forJob?: boolean; work: CustomerWork; location?: FileSite }) {
   const { activeCompany } = useAuth();
   const scope = useCustomerScope();
+  const canReadJobs = useHasPermission("COMPANY_JOB_READ");
   const canRead = useHasPermission("COMPANY_CUSTOMER_READ");
   const canManage = useHasPermission("COMPANY_CUSTOMER_MANAGE");
   if (!canRead || !work.customer_id || !activeCompany?.id || work.company_id !== activeCompany.id) return null;
@@ -23,12 +24,13 @@ export function WorkCustomerFiles({ work, location }: { work: CustomerWork; loca
     return <p className="text-sm text-content-muted print:hidden">Customer files are available in the branch assigned to this work.</p>;
   }
   return <FileDisclosure key={JSON.stringify([scope, work.id, work.customer_id, canManage])}
+    jobId={forJob && canReadJobs ? work.id : undefined}
     siteId={work.service_location_id ?? undefined}
     site={location && location.id === work.service_location_id ? location : undefined}
     customerId={work.customer_id} canManage={canManage} />;
 }
 
-function FileDisclosure({ customerId, canManage, siteId, site }: { customerId: string; siteId?: string; canManage: boolean; site?: FileSite }) {
+function FileDisclosure({ customerId, canManage, siteId, site, jobId }: { jobId?: string; customerId: string; siteId?: string; canManage: boolean; site?: FileSite }) {
   // Keep transfers and retry selections alive if the operator collapses the panel.
   const [started, setStarted] = useState(false);
   return (
@@ -41,7 +43,7 @@ function FileDisclosure({ customerId, canManage, siteId, site }: { customerId: s
           : "This work has no service location. Files belong to the customer in this branch."}
         {canManage && (siteId ? " Check File location before uploading." : " Uploads are saved to the customer only.")}
       </p>
-      {started && <CustomerFiles customerId={customerId} canManage={canManage} initialSite={siteId} sites={site ? [site] : []} />}
+      {started && <CustomerFiles jobId={jobId} customerId={customerId} canManage={canManage} initialSite={siteId} sites={site ? [site] : []} />}
     </details>
   );
 }

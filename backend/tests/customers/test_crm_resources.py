@@ -5,10 +5,18 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from app.customers.files import LIMIT, archives, captions, files, links, router
+from app.customers.files import (
+    LIMIT,
+    archives,
+    captions,
+    files,
+    job_links,
+    links,
+    router,
+)
 from app.customers.models import Customer, CustomerContact
 from app.database.session import get_database_session
-from app.platform.permissions.codes import CustomerPermission
+from app.platform.permissions.codes import CustomerPermission, JobPermission
 from app.platform.permissions.dependencies import get_authorization_context
 from fastapi import FastAPI
 from sqlalchemy import create_engine, update
@@ -270,10 +278,17 @@ def test_postgres_migration_offline():
         )
         assert archive_migration["down_revision"] == caption_migration["revision"]
         archive_migration["upgrade"]()
+        job_migration = run_path(str(path.with_name("e27a30c16bd9_customer_file_jobs.py")))
+        assert job_migration["down_revision"] == archive_migration["revision"]
+        job_migration["upgrade"]()
+        job_migration["downgrade"]()
         archive_migration["downgrade"]()
         caption_migration["downgrade"]()
         location_migration["downgrade"]()
     sql = out.getvalue()
+    assert "ALTER TABLE customer_file_jobs FORCE ROW LEVEL SECURITY" in sql
+    assert "REFERENCES jobs (company_id, branch_id, id)" in sql
+    assert sql.index("IF EXISTS (SELECT 1 FROM customer_file_jobs)") < sql.index("DROP TABLE customer_file_jobs")
     assert "ALTER TABLE customer_file_locations FORCE ROW LEVEL SECURITY" in sql
     assert "REFERENCES service_locations (id, customer_id)" in sql
     assert "REFERENCES customer_files (company_id, branch_id, customer_id, id)" in sql
@@ -285,8 +300,8 @@ def test_postgres_migration_offline():
     assert "DROP TABLE customer_file_locations" in sql
     assert "DROP TABLE customer_files" not in sql
     assert "FORCE ROW LEVEL SECURITY" in sql
-    assert sql.count("acp_rls_branch_allowed(branch_id)") == 8
-    assert sql.count("company_id = acp_rls_company_id()") == 8
+    assert sql.count("acp_rls_branch_allowed(branch_id)") == 10
+    assert sql.count("company_id = acp_rls_company_id()") == 10
     assert "content BYTEA NOT NULL" in sql
     assert (
         "FOREIGN KEY(company_id, customer_id) REFERENCES customers (company_id, id)"
@@ -917,3 +932,87 @@ async def test_archive_file(fixture):
         f.conn.commit()
         assert (await change(False, 3)).status_code == 409
         assert (await client.get(path, params=f.params)).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_job_file_links(fixture):
+    f = fixture
+    site = add_site(f, f.first)
+    company, branch = f.context.company.id, f.context.active_branch.id
+    ids = [uuid4() for _ in range(5)]
+    f.conn.exec_driver_sql("CREATE TABLE jobs (id, company_id, branch_id, customer_id, job_number)")
+    job_links.create(f.conn)
+    for i, key in enumerate(ids):
+        f.conn.exec_driver_sql("INSERT INTO jobs VALUES (?,?,?,?,?)", (
+            key.hex, (uuid4() if i == 2 else company).hex, (uuid4() if i == 3 else branch).hex,
+            (f.second if i == 4 else f.first).hex, f"JOB-{i+1:06d}",
+        ))
+    f.conn.commit()
+    job, sibling, *invalid = map(str, ids)
+    params = {**f.params, "job_id": job}
+    only = {**params, "job_only": True}
+    async with f.client as client:
+        assert (await client.get(f.url, params=only)).status_code == 403
+        assert (await client.post(f.url, params=params, headers=headers(), content=PDF)).status_code == 403
+        f.permissions.add(JobPermission.READ)
+        assert (await client.get(f.url, params={**f.params, "job_only": True})).status_code == 422
+        for wrong in invalid:
+            denied = {**params, "job_id": wrong}
+            assert (await client.get(f.url, params=denied)).status_code == 404
+            assert (await client.post(f.url, params=denied, headers=headers(), content=PDF)).status_code == 404
+        assert not (await client.get(f.url, params=f.params)).json()["items"]
+        from sqlalchemy.exc import IntegrityError
+
+        f.conn.exec_driver_sql(
+            "CREATE TRIGGER reject_job BEFORE INSERT ON customer_file_jobs BEGIN SELECT RAISE(ABORT, 'failed'); END"
+        )
+        f.conn.commit()
+        with pytest.raises(IntegrityError):
+            await client.post(f.url, params={**params, "location_id": site}, headers=headers(), content=PDF)
+        assert not (await client.get(f.url, params=f.params)).json()["items"]
+        assert f.conn.exec_driver_sql("SELECT count(*) FROM customer_file_locations").scalar() == 0
+        f.conn.exec_driver_sql("DROP TRIGGER reject_job")
+        f.conn.commit()
+        for expected in (201, 200):
+            saved = await client.post(f.url, params={**params, "location_id": site}, headers=headers(), content=PDF)
+            assert saved.status_code == expected, saved.text
+            item = saved.json()
+            assert item["linked_job_id"] == job and item["location_ids"] == [site]
+        search = {**f.params, "filename": "job-000001", "category": "documents"}
+        (hit,) = (await client.get("/files/search", params=search)).json()["items"]
+        assert hit["id"] == item["id"] and hit["matching_job_id"] == job
+        assert not (await client.get("/files/search", params={**search, "filename": "JOB-000002"})).json()["items"]
+        path = f.url + "/" + item["id"]
+        association = path + "/jobs/" + sibling
+        assert "linked_job_id" not in (await client.get(f.url, params=f.params)).json()["items"][0]
+        assert (await client.get(f.url, params=only)).json()["items"] == [item]
+        other = {**only, "job_id": sibling, "location_id": site}
+        assert not (await client.get(f.url, params=other)).json()["items"]
+        for wrong in invalid:
+            assert (await client.put(path + "/jobs/" + wrong, params=f.params)).status_code == 404
+        for _ in range(2):
+            linked = await client.put(association, params=f.params)
+            assert linked.json()["linked_job_id"] == sibling
+        assert (await client.get(f.url, params=other)).json()["items"] == [linked.json()]
+        f.permissions.remove(CustomerPermission.MANAGE)
+        assert (await client.delete(association, params=f.params)).status_code == 403
+        assert (await client.get(f.url, params=other)).json()["job_id"] == sibling
+        f.permissions.add(CustomerPermission.MANAGE)
+        for version in (0, 1):
+            changed = await client.put(path + "/archive", params=f.params, json={
+                "version": version, "sha256": item["sha256"], "archived": not version,
+            })
+            assert changed.status_code == 200
+            assert bool((await client.get(f.url, params=other)).json()["items"]) == bool(version)
+            if not version:
+                assert (await client.put(association, params=f.params)).status_code == 404
+        for _ in range(2):
+            assert (await client.delete(association, params=f.params)).status_code == 200
+        assert not (await client.get(f.url, params=other)).json()["items"]
+        assert (await client.get(f.url, params=only)).json()["items"][0]["location_ids"] == [site]
+        assert (await client.get(path, params=f.params)).content == PDF
+        f.permissions.remove(JobPermission.READ)
+        assert not (await client.get("/files/search", params=search)).json()["items"]
+        assert (await client.put(association, params=f.params)).status_code == 403
+        assert (await client.get(f.url, params=only)).status_code == 403
+        assert (await client.get(path, params=f.params)).content == PDF

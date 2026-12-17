@@ -17,14 +17,16 @@ from app.customers.models import (
     CustomerFile,
     CustomerFileArchive,
     CustomerFileCaption,
+    CustomerFileJob,
     CustomerFileLocation,
     ServiceLocation,
     utc_now,
 )
 from app.customers.repository import customer_identity_match, location_match
 from app.database.session import get_database_session
+from app.jobs.models import Job
 from app.platform.permissions.authorization import AuthorizationContext
-from app.platform.permissions.codes import CustomerPermission
+from app.platform.permissions.codes import CustomerPermission, JobPermission
 from app.platform.permissions.dependencies import require_permission
 
 router = APIRouter()
@@ -41,6 +43,7 @@ PRIVATE = {
 }
 files = CustomerFile.__table__
 links = CustomerFileLocation.__table__
+job_links = CustomerFileJob.__table__
 captions = CustomerFileCaption.__table__
 archives = CustomerFileArchive.__table__
 archive_join = (
@@ -79,9 +82,12 @@ class FileInfo(BaseModel):
 
 class LocatedFile(FileInfo):
     location_ids: tuple[UUID, ...]
+    linked_job_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class FilePage(BaseModel):
+    job_id: UUID | None = None
+    job_only: bool | None = None
     location_id: UUID | None = None
     location_active: bool | None = None
     items: list[LocatedFile]
@@ -111,6 +117,7 @@ def scope(context: AuthorizationContext, customer_id: UUID, branch_id: UUID):
 
 
 class FileMatch(BaseModel):
+    matching_job_id: UUID | None = Field(default=None, exclude_if=lambda value: value is None)
     id: UUID
     customer_id: UUID
     branch_id: UUID
@@ -141,7 +148,7 @@ def has_location():
     ).exists()
 
 
-def apply_file_filters(query, filename, category, without_location):
+def apply_file_filters(query, filename, category, without_location, *, matching_job=None):
     if without_location:
         query = query.where(~has_location())
     if term := filename.strip():
@@ -149,6 +156,8 @@ def apply_file_filters(query, filename, category, without_location):
             files.c.filename.icontains(term, autoescape=True),
             captions.c.caption.icontains(term, autoescape=True),
         ]
+        if matching_job is not None:
+            matches.append(matching_job.is_not(None))
         if re.fullmatch("[a-fA-F0-9]{8}", term):
             matches.append(files.c.id.cast(String).startswith(term.lower()))
         elif re.fullmatch(r"[a-fA-F0-9]{32}|[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}", term):
@@ -216,7 +225,25 @@ async def search_files(
         .limit(PAGE + 1)
         .offset((page - 1) * PAGE)
     )
-    query = apply_file_filters(query, filename, category, without_location)
+    matching_job = None
+    number = filename.strip().upper()
+    if re.fullmatch(r"JOB-[0-9]{6,}", number) and context.has_permission(JobPermission.READ):
+        jobs = Job.__table__
+        matching_job = (
+            select(jobs.c.id)
+            .join_from(job_links, jobs, (job_links.c.job_id == jobs.c.id)
+                       & (job_links.c.company_id == jobs.c.company_id)
+                       & (job_links.c.branch_id == jobs.c.branch_id)
+                       & (job_links.c.customer_id == jobs.c.customer_id))
+            .where(
+                job_links.c.file_id == files.c.id, job_links.c.company_id == files.c.company_id,
+                job_links.c.branch_id == files.c.branch_id, job_links.c.customer_id == files.c.customer_id,
+                jobs.c.job_number == number,
+            )
+            .correlate(files).scalar_subquery()
+        )
+        query = query.add_columns(matching_job.label("matching_job_id"))
+    query = apply_file_filters(query, filename, category, without_location, matching_job=matching_job)
     if customer_query:
         query = query.where(customer_identity_match(customer_query))
     if location:
@@ -340,7 +367,22 @@ async def require_site(db, owner, location_id, *, adding=False):
     return available
 
 
-async def located_files(db, owner, items: list[FileInfo]) -> list[LocatedFile]:
+async def require_job(db, context, owner, job_id, *, lock=False):
+    if not context.has_permission(JobPermission.READ):
+        raise HTTPException(403, "Job access required.")
+    query = select(Job.__table__.c.id).filter_by(**owner, id=job_id)
+    if await db.scalar(query.with_for_update() if lock else query) is None:
+        raise HTTPException(404, "Job unavailable.")
+
+
+async def add_job_link(db, owner, file_id, job_id, user_id):
+    # The caller holds the customer lock, including during duplicate uploads.
+    key = dict(owner, file_id=file_id, job_id=job_id)
+    if await db.scalar(select(job_links.c.file_id).filter_by(**key)) is None:
+        await db.execute(insert(job_links).values(**key, author_user_id=user_id))
+
+
+async def located_files(db, owner, items: list[FileInfo], *, job_id=None) -> list[LocatedFile]:
     if not items:
         return []
     by_file: dict[UUID, list[UUID]] = {item.id: [] for item in items}
@@ -352,8 +394,17 @@ async def located_files(db, owner, items: list[FileInfo]) -> list[LocatedFile]:
     )
     for row in (await db.execute(query)).all():
         by_file[row.file_id].append(row.location_id)
+    linked = set()
+    if job_id is not None:
+        selected = select(job_links.c.file_id).filter_by(**owner, job_id=job_id).where(
+            job_links.c.file_id.in_(list(by_file))
+        )
+        linked = set((await db.execute(selected)).scalars())
     return [
-        LocatedFile(**item.model_dump(), location_ids=tuple(by_file[item.id]))
+        LocatedFile(
+            **item.model_dump(), location_ids=tuple(by_file[item.id]),
+            linked_job_id=job_id if item.id in linked else None,
+        )
         for item in items
     ]
 
@@ -544,6 +595,31 @@ async def change_location(
         return (await located_files(db, owner, [file]))[0]
 
 
+@router.put(
+    "/{customer_id}/files/{file_id}/jobs/{job_id}",
+    dependencies=[Depends(require_permission(CustomerPermission.MANAGE))],
+)
+@router.delete(
+    "/{customer_id}/files/{file_id}/jobs/{job_id}",
+    dependencies=[Depends(require_permission(CustomerPermission.MANAGE))],
+)
+async def change_job_link(
+    customer_id: UUID, branch_id: UUID, file_id: UUID, job_id: UUID,
+    context: Reader, db: Database, request: Request, response: Response,
+) -> LocatedFile:
+    owner = scope(context, customer_id, branch_id)
+    response.headers.update(PRIVATE)
+    async with db.begin():
+        await require_customer(db, owner, lock=True)
+        await require_job(db, context, owner, job_id, lock=True)
+        file = await require_file(db, owner, file_id)
+        if request.method == "PUT":
+            await add_job_link(db, owner, file_id, job_id, context.user.id)
+        else:
+            await db.execute(delete(job_links).filter_by(**owner, file_id=file_id, job_id=job_id))
+        return (await located_files(db, owner, [file], job_id=job_id))[0]
+
+
 @router.get("/{customer_id}/files", response_model_exclude_none=True)
 async def list_files(
     customer_id: UUID,
@@ -558,6 +634,8 @@ async def list_files(
     file_id: UUID | None = None,
     without_location: bool = False,
     archived_only: bool = False,
+    job_id: UUID | None = None,
+    job_only: bool = False,
 ) -> FilePage:
     owner = scope(context, customer_id, branch_id)
     if archived_only and not context.has_permission(CustomerPermission.MANAGE):
@@ -569,6 +647,12 @@ async def list_files(
         .limit(PAGE + 1)
         .offset((page - 1) * PAGE)
     )
+    if job_only and job_id is None:
+        raise HTTPException(422, "Choose a job.")
+    if job_id is not None:
+        await require_job(db, context, owner, job_id)
+        if job_only:
+            query = query.where(files.c.id.in_(select(job_links.c.file_id).filter_by(**owner, job_id=job_id)))
     if file_id is not None:
         query = query.where(files.c.id == file_id)
     location_active = None
@@ -588,10 +672,11 @@ async def list_files(
     # The anti-join already established the link state at this read snapshot.
     items = (
         [LocatedFile(**item.model_dump(), location_ids=()) for item in metadata]
-        if without_location else await located_files(db, owner, metadata)
+        if without_location and job_id is None else await located_files(db, owner, metadata, job_id=job_id)
     )
     return FilePage(
         items=items, has_more=len(rows) > PAGE,
+        job_id=job_id, job_only=job_only if job_id is not None else None,
         location_id=location_id, location_active=location_active,
     )
 
@@ -610,6 +695,7 @@ async def upload_file(
     x_file_name: Annotated[str, Header()],
     x_content_sha256: Annotated[str, Header()],
     location_id: UUID | None = None,
+    job_id: UUID | None = None,
 ) -> LocatedFile:
     owner = scope(context, customer_id, branch_id)
     if request.headers.get("content-type") != "application/octet-stream":
@@ -636,6 +722,8 @@ async def upload_file(
     response.headers.update(PRIVATE)
     async with db.begin():
         await require_customer(db, owner, lock=True)
+        if job_id is not None:
+            await require_job(db, context, owner, job_id, lock=True)
         if location_id is not None:
             await require_site(db, owner, location_id, adding=True)
         previous = (
@@ -664,7 +752,9 @@ async def upload_file(
             item = verified(result.one())
         if location_id is not None:
             await add_link(db, owner, item.id, location_id, context.user.id)
-        return (await located_files(db, owner, [item]))[0]
+        if job_id is not None:
+            await add_job_link(db, owner, item.id, job_id, context.user.id)
+        return (await located_files(db, owner, [item], job_id=job_id))[0]
 
 
 @router.get("/{customer_id}/files/{file_id}", response_class=Response)

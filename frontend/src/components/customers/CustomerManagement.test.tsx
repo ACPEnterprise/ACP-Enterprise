@@ -414,6 +414,37 @@ describe("CustomerManagement", () => {
     } finally { get.mockRestore(); }
   });
 
+  it("opens a saved file's linked job and rechecks the job link before downloading", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_JOB_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const row = { branch_id: "branch", customer_id: "customer", customer_number: "CUS-123456", display_name: "Sample",
+      id: "doc", matching_job_id: "job-1", filename: "permit.pdf", caption: "", media_type: "application/pdf",
+      has_location: false, size_bytes: 3, created_at: "2026-01-01T12:00:00Z" };
+    const get = vi.spyOn(apiClient, "get").mockImplementation(async url => {
+      if (url === "/api/v1/customers/files/search") return { data: { items: [row], has_more: false } } as never;
+      if (url === "/api/v1/customers/customer/files") return { data: {
+        job_id: "job-1", job_only: true, items: [{ ...row, archived: false, location_ids: [], sha256: "b".repeat(64),
+          linked_job_id: "another" }], has_more: false,
+      } } as never;
+      throw new Error();
+    });
+    try {
+      render(<MemoryRouter><CustomerManagement /></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer file"));
+      await user.type(screen.getByLabelText("Branch file name"), "job-000123");
+      await user.click(screen.getByText("Find files"));
+      expect(await screen.findByText("Open linked job JOB-000123")).toHaveAttribute("href", "/jobs/job-1");
+      await user.click(screen.getByRole("button", { name: /Open saved file permit/ }));
+      expect(await screen.findByText(/saved file changed/)).toBeVisible();
+      expect(get).toHaveBeenCalledWith("/api/v1/customers/customer/files", expect.objectContaining({
+        params: { branch_id: "branch", file_id: "doc", page: 1, job_id: "job-1", job_only: true },
+      }));
+      expect(get.mock.calls.some(([url]) => url.endsWith("/files/doc"))).toBe(false);
+    } finally { get.mockRestore(); }
+  });
+
   it("checks the exact saved file and digest in place and releases it on result changes", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);

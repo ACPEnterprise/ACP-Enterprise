@@ -920,3 +920,38 @@ it("cancels a saved file during body verification without allocating a URL", asy
   await webcrypto.subtle.digest("SHA-256", new Uint8Array());
   expect(URL.createObjectURL).not.toHaveBeenCalled();
 });
+
+it("keeps a failed job upload bound to its job when retried from the customer list", async () => {
+  const get = vi.mocked(apiClient.get).mockResolvedValue({ data: { items: [], has_more: false } });
+  get.mockResolvedValueOnce({ data: { items: [], has_more: false } })
+    .mockResolvedValueOnce({ data: { job_id: "job", job_only: true, items: [], has_more: false } });
+  const send = vi.mocked(apiClient.post).mockResolvedValueOnce({ status: 201, data: { ...file, linked_job_id: "other" } })
+    .mockResolvedValueOnce({ status: 200, data: { ...file, linked_job_id: "job" } });
+  render(<CustomerFiles customerId="customer" canManage jobId="job" />);
+  await screen.findByText("No files saved here yet.");
+  const view = screen.getByLabelText("Job file view");
+  fireEvent.change(view, { target: { value: "linked" } });
+  await screen.findByText("No matching files linked to this job.");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [photo("abc")] } });
+  expect(await screen.findByText(/Retry will link to this job/)).toBeVisible();
+  fireEvent.change(view, { target: { value: "customer" } });
+  fireEvent.click(await screen.findByText("Retry unverified files"));
+  expect(await screen.findByText("Already saved as yard.jpg. Linked to this job.")).toBeVisible();
+  expect(send).toHaveBeenCalledTimes(2);
+  for (const call of send.mock.calls) expect(call[2]?.params).toMatchObject({ job_id: "job", branch_id: "branch" });
+});
+
+it("withholds another job's files and restores ordinary customer browsing after a failed job read", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce(page)
+    .mockResolvedValueOnce({ data: { ...page.data, job_id: "job", job_only: true, items: [{ ...file, linked_job_id: "other" }] } })
+    .mockResolvedValueOnce(page);
+  render(<CustomerFiles customerId="customer" canManage={false} jobId="job" />);
+  await screen.findByText("yard.jpg");
+  const view = screen.getByLabelText("Job file view");
+  expect(screen.queryByText("Manage job links across customer files")).toBeNull();
+  fireEvent.change(view, { target: { value: "linked" } });
+  expect(await screen.findByRole("alert")).toHaveTextContent("Could not load customer files");
+  expect(screen.queryByText("yard.jpg")).toBeNull();
+  fireEvent.change(view, { target: { value: "customer" } });
+  expect(await screen.findByText("yard.jpg")).toBeVisible();
+});

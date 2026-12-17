@@ -4,7 +4,7 @@ import { Link } from "react-router";
 
 import { apiClient } from "../../api/client";
 import { useAuth, useHasPermission } from "../../auth";
-import { customerDetailPath } from "../../routing/paths";
+import { customerDetailPath, jobDetailPath } from "../../routing/paths";
 import type { HcpCustomerSourceHistory } from "../../types/hcpSourceHistory";
 import { Alert, Button, Card, Input, Spinner } from "../../ui";
 import { NativeCustomerLink } from "./NativeCustomerLink";
@@ -17,7 +17,7 @@ import { hasRecoveredMedia, validMediaDigest } from "./recoveredMedia";
 
 type Attachment = HcpCustomerSourceHistory["jobs"][number]["attachments"][number];
 type Match = { matching_locations?: string[]; id: string; customer_id: string; display_name: string; filename: string };
-type Saved = Match & { matching_location_ids?: string[]; caption?: string; media_type?: string; has_location?: boolean; branch_id: string; customer_number: string; created_at: string; size_bytes: number };
+type Saved = Match & { matching_job_id?: string; matching_location_ids?: string[]; caption?: string; media_type?: string; has_location?: boolean; branch_id: string; customer_number: string; created_at: string; size_bytes: number };
 type Imported = Match & NativeBinding & { source_location_id?: string | null; job_address?: string; job_id: string; job_number?: string | null; category?: Category; unavailable?: boolean; sha256?: string; verification_key?: string; attachment?: Attachment };
 type Page<T> = { customer_query?: string; items: T[]; has_more: boolean };
 type Archive = Page<Imported> & { unavailable_only?: boolean; source_manifest_sha256: string; branch_id: string };
@@ -52,13 +52,15 @@ function valid(page: Page<Match>, location: string, customer: string) {
       .every(value => typeof value === "string" && value.trim()));
 }
 
-function SavedResults({ items, location, rosterKey, refresh }: {
-  items: Saved[]; location: string; rosterKey: string; refresh: () => void;
+function SavedResults({ items, location, rosterKey, refresh, term }: {
+  items: Saved[]; term: string; location: string; rosterKey: string; refresh: () => void;
 }) {
   const [selected, select] = useState<string>();
   return <ul>{items.map(row => <li className="border-t border-stroke py-3" key={row.id}>
     <Link className="break-all font-medium text-action-primary underline" state={{ rosterKey }}
       to={customerDetailPath(row.customer_id) + "#file-" + row.id}>{row.filename} · {row.display_name} · {row.customer_number}</Link>
+    {row.matching_job_id && <p><Link className="text-sm text-action-primary underline" state={{ rosterKey }}
+      to={jobDetailPath(row.matching_job_id)}>Open linked job {term.toUpperCase()}</Link></p>}
     {row.caption && <p className="break-words text-sm">{row.caption}</p>}
     {location && row.matching_locations?.map((label, index) => (
       <p key={index} className="break-words text-sm">Linked location · {label}</p>
@@ -183,6 +185,8 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
         }, signal,
       });
       if (!valid(data, location, customer) || data.items.some(row => row.branch_id !== branch
+        || (row.matching_job_id !== undefined && (!canReadJobs || !/^JOB-[0-9]{6,}$/i.test(term)
+          || typeof row.matching_job_id !== "string" || !/^[a-zA-Z0-9_-]+$/.test(row.matching_job_id)))
         || !/^[a-zA-Z0-9_-]+$/.test(row.id) || !/^[a-zA-Z0-9_-]+$/.test(row.customer_id)
         || (row.caption !== undefined && typeof row.caption !== "string")
         || (location && row.has_location !== true)
@@ -226,7 +230,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
   return <Card className="space-y-3 p-ui-4">
     <h3 className="font-semibold">Find a customer file</h3>
     <p className="text-sm">Search by customer name, number, ID, phone, email, filename, saved caption, file ID, linked service address or location nickname. You can also browse by file type.
-      {canReadJobs && " Imported files use the address on the original job. You can enter a file ID or job number in the filename field."}</p>
+      {canReadJobs && " Enter an exact job number such as JOB-000123 to find saved files linked to that job. Imported files use the address on the original job. You can enter a file ID or job number in the filename field."}</p>
     <form className="flex flex-wrap gap-2" onSubmit={event => {
       event.preventDefault();
       if (!canSearch) return;
@@ -276,7 +280,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
           <Button type="button" onClick={() => void native.refetch()}>Retry saved file search</Button>
         </Alert> : <>
         {!native.data.items.length && <p>No matching saved files on this page.</p>}
-        <SavedResults items={native.data.items} rosterKey={rosterKey} location={location} refresh={() => void native.refetch()} />
+        <SavedResults term={term} items={native.data.items} rosterKey={rosterKey} location={location} refresh={() => void native.refetch()} />
         <Paging page={saved} label="saved files" more={native.data.has_more} change={next => change({ ...state, saved: next })} />
       </>}
     </>}
