@@ -15,8 +15,10 @@ from app.customers.models import (
 )
 from app.customers.normalization import (
     address_search_terms,
+    address_term_options,
     given_name_first,
     normalize_search_text,
+    starts_with_address_number,
 )
 from app.customers.schemas import (
     CustomerRecordState,
@@ -30,8 +32,15 @@ from app.platform.users.models import User
 
 def location_match(query: str):
     raw = query.strip()
+    numbered = starts_with_address_number(raw)
+
+    def contains(column, term):
+        if numbered:
+            return (literal(" ") + column).icontains(" " + term, autoescape=True)
+        return column.icontains(term, autoescape=True)
+
     locations = [
-        column.icontains(raw, autoescape=True)
+        contains(column, raw)
         for column in (
             ServiceLocation.nickname,
             ServiceLocation.address,
@@ -42,17 +51,28 @@ def location_match(query: str):
     ]
     normalized = normalize_search_text(raw)
     if normalized and not any(char in raw for char in "%_@"):
-        locations.append(
-            ServiceLocation.normalized_address.contains(normalized, autoescape=True)
-        )
+        locations.append(contains(ServiceLocation.normalized_address, normalized))
     if " " in raw:
-        locations.append(
-            func.concat_ws(" ", ServiceLocation.address, ServiceLocation.city)
-            .icontains(" ".join(raw.replace(",", " ").split()) or raw, autoescape=True)
-        )
+        locations.append(contains(
+            func.concat_ws(" ", ServiceLocation.address, ServiceLocation.city),
+            " ".join(raw.replace(",", " ").split()) or raw,
+        ))
     if terms := address_search_terms(raw):
         padded = literal(" ") + ServiceLocation.normalized_address + literal(" ")
-        locations.append(and_(*(padded.contains(f" {term} ") for term in terms)))
+        street = literal(" ") + func.replace(func.lower(ServiceLocation.address), ".", " ") + literal(" ")
+
+        def matches_token(term):
+            options = address_term_options(term)
+            literal_match = padded.contains(f" {term} ")
+            if len(options) == 1:
+                return literal_match
+            # Never expand a city token such as St in St Petersburg into Street.
+            suffix_match = or_(*(street.contains(f" {option} ") for option in options))
+            if numbered and term == terms[-1]:
+                return suffix_match
+            return or_(literal_match, suffix_match)
+
+        locations.append(and_(*(matches_token(term) for term in terms)))
     return or_(*locations)
 
 

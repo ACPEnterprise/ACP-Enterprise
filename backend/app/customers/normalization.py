@@ -54,6 +54,29 @@ def given_name_first(query: str) -> str | None:
     return f"{given} {family}"
 
 
+# Equivalents apply only to search tokens. Keep stored addresses, identity
+# matching and duplicate detection independent of postal abbreviations.
+_STREET_SUFFIXES = {
+    token: pair
+    for pair in (
+        ("avenue", "ave"), ("boulevard", "blvd"), ("circle", "cir"),
+        ("court", "ct"), ("drive", "dr"), ("highway", "hwy"), ("lane", "ln"),
+        ("parkway", "pkwy"), ("place", "pl"), ("road", "rd"), ("square", "sq"),
+        ("street", "st"), ("terrace", "ter"), ("trail", "trl"),
+    )
+    for token in pair
+}
+
+
+def address_term_options(term: str) -> tuple[str, ...]:
+    return _STREET_SUFFIXES.get(term, (term,))
+
+
+def starts_with_address_number(query: str) -> bool:
+    """Keep a multi-part address from matching inside a longer house number."""
+    return bool(query and query[0].isdecimal() and any(char.isalpha() for char in query))
+
+
 def address_search_terms(query: str) -> tuple[str, ...]:
     """Allow omitted address components while keeping all terms on one site."""
     if any(char in query for char in "%_@") or not any(char.isalpha() for char in query):

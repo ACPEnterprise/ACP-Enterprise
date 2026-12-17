@@ -3124,6 +3124,8 @@ def test_imported_file_discovery_without_names(tmp_path, monkeypatch, location_i
     assert {item["id"] for item in search(category="other")} == {"unknown", "other"}
     assert search("letter")[0]["filename"] == "plan.PDF"
     assert len(search(location="123 Main Clearwater")) == 6
+    assert len(search(location="123 Main Street")) == 6
+    assert not search(location="23 Main St")
     for customer in ("Richard", "customer-1", "richard@example.test"):
         assert len(search(customer_query=customer)) == 6
     assert not search("plan", customer_query="123 Main", verify_id="letter")
@@ -3709,6 +3711,9 @@ def test_job_address_filter_precedes_paging_and_ignores_other_sites(tmp_path):
     last = search("123 Main Clearwater", 2)
     assert first["has_more"] and not last["has_more"]
     assert [row["id"] for row in first["items"] + last["items"]] == [f"job-{i:03}" for i in range(21, 42)]
+    assert not search("23 Main")["items"]
+    assert not search("9 Oak St")["items"]
+    assert search("123 Main Street Clearwater") == first
     assert not search("123 Main Largo")["items"]
     assert not search("99 Oak Clearwater")["items"]
 
@@ -3721,6 +3726,7 @@ def test_directory_exact_reference_for_unnamed_customer_keeps_job_and_site_scope
         {"id": "loc-A", "street": "9 Bay Lane", "city": "Tampa"},
         {"id": "loc-B", "street": "5 Pine Way", "city": "Tampa"},
         {"id": "loc-blank"},
+        {"id": "loc-C", "street": "612 Birch Ct.", "city": "St Petersburg"},
     ]}
     path.write_text(json.dumps(data))
 
@@ -3731,7 +3737,11 @@ def test_directory_exact_reference_for_unnamed_customer_keeps_job_and_site_scope
 
     for term in ("loc-a", "loc-", "job-1", "location-1"):
         assert not search(term)
+    assert not search("loc-C", "612 Birch Street")
+    assert not search("loc-C", "612 Birch St")
+    assert search("loc-C", "612 Birch Court St Petersburg")
     assert not search("loc-A", "Pine")
+    assert search("loc-A", "9 Bay Ln") == search("loc-A", "9 Bay Lane")
     (customer,) = search(" loc-A ", "Bay")
     assert customer["display_name"] == "Name unavailable"
     assert customer["matching_reference"] == {"kind": "location", "id": "loc-A", "address": "9 Bay Lane, Tampa"}

@@ -40,6 +40,15 @@ from sqlalchemy.orm import Session
         ("555 Lake Bay City", []),
         ("Largo Lake", [2]),
         ("55 Lake Largo", []),
+        ("55 Lake Rd", []),
+        ("55 Lake", []),
+        ("555 Lake Road", [2]),
+        ("555 Lake Road, Largo", [2]),
+        ("89 Bay Dr, Unit 4", [2]),
+        ("89 Bay Dr Largo", []),
+        ("612 Birch Street", []),
+        ("612 Birch St", []),
+        ("612 Birch Court St Petersburg", [2]),
         ("Lake % Largo", []),
         ("555 Lake Rd, Largo", [2]),
         ("555 Missing Street", []),
@@ -71,6 +80,7 @@ def test_matches(query, ids):
           (3,2,'A_1','María','Chen','maria chen','dispatch1@example.org','+17275550123','8135550456');
         INSERT INTO service_locations VALUES (2,'555 Lake Rd',NULL,'Largo',NULL,'555 lake rd largo','Pump House');
         INSERT INTO service_locations VALUES (2,'89 Bay Drive','Unit 4','Bay City',NULL,'89 bay drive unit 4 bay city','Office');
+        INSERT INTO service_locations VALUES (2,'612 Birch Ct.',NULL,'St Petersburg',NULL,'612 birch ct st petersburg','Depot');
         INSERT INTO customer_contacts (customer_id,normalized_office_phone,email) VALUES (2,'+17275559876','secondary@example.org');
         UPDATE customers SET secondary_phone='(321) 555-0987',normalized_secondary_phone='' WHERE id=2;
         UPDATE customer_contacts SET phone='+1 (850) 555.9870' WHERE customer_id=2;

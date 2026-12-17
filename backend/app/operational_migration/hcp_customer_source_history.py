@@ -15,7 +15,9 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.customers.normalization import (
     address_search_terms,
+    address_term_options,
     normalize_search_text,
+    starts_with_address_number,
 )
 
 CONTRACT: Final = "hcp-customer-source-history/v3"
@@ -2962,12 +2964,32 @@ def _directory_address(address: Mapping[str, Any], *, include_unit: bool = True)
 def _matches_directory_site(
     normalized: str, terms: set[str], label: str, address: Mapping[str, Any]
 ) -> bool:
-    if normalized in label or (terms and terms.issubset(normalize_search_text(label).split())):
+    numbered = starts_with_address_number(normalized)
+
+    def contains(text: str) -> bool:
+        return " " + normalized in " " + text if numbered else normalized in text
+
+    if contains(label):
         return True
+    if terms:
+        words = set(normalize_search_text(label).split())
+        if terms.issubset(words) and not numbered:
+            return True
+        street = address.get("street") or address.get("address")
+        street_words = set(normalize_search_text(street).split()) if isinstance(street, str) else set()
+        last = normalize_search_text(normalized).split()[-1] if numbered else None
+        for term in terms:
+            options = address_term_options(term)
+            if term in words and (term != last or len(options) == 1):
+                continue
+            if len(options) == 1 or street_words.isdisjoint(options):
+                break
+        else:
+            return True
     # Street and city can repeat words. Keep both occurrences when skipping a unit.
-    return bool(address.get("street_line_2")) and normalized in _directory_text(
+    return bool(address.get("street_line_2")) and contains(_directory_text(
         _directory_address(address, include_unit=False)
-    )
+    ))
 
 
 def _phone_digits(value: str) -> str:
