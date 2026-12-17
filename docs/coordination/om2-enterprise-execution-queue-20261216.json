@@ -1352,7 +1352,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY_BOUNDED_BROWSER",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "AUTHENTICATED_OPENING_CONTROLS_PASS_RESTART_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER_PROTECTED_PARITY_AND_NONZERO_DOCUMENTS",
       "candidate": "57ce58823d500069663615751a7cc320449e941d",
       "expected_migration_head": "h6j8l0n2p4r6",
       "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_SOURCE_GOVERNANCE_SLOT_RETURN",
@@ -1391,6 +1391,16 @@
         "replay, restart persistence and logout denial pass",
         "exact serving-SHA application, browser, qualification and cleanup receipts are sealed for Laptop Reviewer"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/57ce5882-opening",
+        "manifest_sha256": "c09dd131a93c8fa1d0c3f4685bfa92e9bdd440f5fd6984fd6fdefe7c3ee0015e",
+        "manifest_verification": "all files listed by SHA256SUMS pass and sealed Python 3.12 verifier reports one applied package, one posted opening, four exact movements, zero difference and verified roles, isolation, replay, audit and restart",
+        "candidate": "57ce58823d500069663615751a7cc320449e941d",
+        "result": "native synthetic builder and preview are balanced; changed digest and duplicate post return 409 and foreign scopes return 403; three actors submit, independently approve, prepare, approve, post and link one opening package; four ledger lines produce 15.0000 cash debit and 15.0000 equity credit with zero difference and empty AR/AP tied",
+        "restart_and_logout": "package, journal, links, controls, actors, audit and rendered GL/trial-balance checksums persist across PostgreSQL/API restart; sign-out denies subsequent access",
+        "cleanup": "PostgreSQL, Redis, FastAPI/SPA and browser stopped; loopback ports 54952 and 55082 absent; /tmp/acopen.Sh7hDb, private package and credentials removed",
+        "claim_boundary": "synthetic opening controls only; protected opening parity, nonzero open-document coverage, independent Laptop Reviewer execution, deployment and real financial action remain open"
+      },
       "return_procedure": [
         "stop the campaign browser, FastAPI/SPA, Redis and PostgreSQL process",
         "remove only the fresh disposable database, private evidence root, socket directory and campaign-owned artifacts",
