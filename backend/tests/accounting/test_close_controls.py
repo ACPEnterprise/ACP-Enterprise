@@ -180,9 +180,40 @@ def test_operator_routes_are_read_only_server_owned_projections() -> None:
     assert methods["/api/v1/accounting/periods/{period_id}/close-readiness"] == {"GET"}
 
 
+def balanced_ledger(family: ReportFamily, authority: str) -> CanonicalReportEvidence:
+    amount = Decimal("100.00")
+    return evidence(
+        family,
+        authority=authority,
+        total=Decimal(0),
+        total_debits=amount,
+        total_credits=amount,
+        lines=(
+            ReportLine(
+                identity="1000",
+                label="Cash",
+                amount=amount,
+                debit=amount,
+                credit=0,
+                evidence_reference=f"{authority}:1000",
+            ),
+            ReportLine(
+                identity="4000",
+                label="Revenue",
+                amount=-amount,
+                debit=0,
+                credit=amount,
+                evidence_reference=f"{authority}:4000",
+            ),
+        ),
+    )
+
+
 class MatchingReportProvider:
     async def evidence(self, session, *, context, family, period):
         del session, context, period
+        if family in {ReportFamily.GENERAL_LEDGER, ReportFamily.TRIAL_BALANCE}:
+            return balanced_ledger(family, "ACP"), balanced_ledger(family, "QBO")
         return evidence(family, authority="ACP"), evidence(family, authority="QBO")
 
 
@@ -289,19 +320,24 @@ async def test_period_close_digest_binds_payroll_currency_and_lifecycle(
 
     assert baseline.overall_readiness == "READY"
     assert changed_blocker_evidence.overall_readiness == "BLOCKED"
-    assert len(
-        {
-            baseline.evidence_digest,
-            changed_payroll.evidence_digest,
-            changed_currency.evidence_digest,
-            changed_lifecycle.evidence_digest,
-            changed_blocker_evidence.evidence_digest,
-        }
-    ) == 5
+    assert (
+        len(
+            {
+                baseline.evidence_digest,
+                changed_payroll.evidence_digest,
+                changed_currency.evidence_digest,
+                changed_lifecycle.evidence_digest,
+                changed_blocker_evidence.evidence_digest,
+            }
+        )
+        == 5
+    )
 
 
 @pytest.mark.asyncio
-async def test_period_close_exception_query_is_bound_to_exact_company_and_period() -> None:
+async def test_period_close_exception_query_is_bound_to_exact_company_and_period() -> (
+    None
+):
     company_id = UUID("77777777-7777-4777-8777-777777777777")
     period_id = UUID("88888888-8888-4888-8888-888888888888")
     captured: list[object] = []
@@ -962,4 +998,54 @@ def test_production_close_service_uses_native_fail_closed_adapters() -> None:
     assert isinstance(
         accounting_close_control_service.payroll_provider,
         NativePayrollCloseEvidenceProvider,
+    )
+
+
+@pytest.mark.parametrize(
+    "family", [ReportFamily.TRIAL_BALANCE, ReportFamily.GENERAL_LEDGER]
+)
+def test_net_zero_cannot_hide_ledger_variance(family):
+    native = balanced_ledger(family, "ACP")
+    source = balanced_ledger(family, "QBO")
+    baseline = compare_reports(family, native, source)
+    assert baseline.review_state == "MATCHED"
+    for update in (
+        {"total_credits": Decimal("100.01")},
+        {"total_debits": Decimal(101), "total_credits": Decimal(101)},
+        {"lines": ()},
+        {"lines": (source.lines[0], source.lines[0], source.lines[1])},
+        {
+            "lines": (
+                source.lines[0].model_copy(update={"classification": "expense"}),
+                source.lines[1],
+            )
+        },
+    ):
+        changed = source.model_copy(update=update)
+        result = compare_reports(family, native, changed)
+        assert result.review_state == "REVIEW_REQUIRED"
+        assert result.evidence_digest != baseline.evidence_digest
+        if "lines" not in update:
+            # The same corrupted rollup on both sides must still fail the detail tie.
+            assert (
+                compare_reports(
+                    family, native.model_copy(update=update), changed
+                ).review_state
+                == "REVIEW_REQUIRED"
+            )
+
+
+def test_duplicate_identifiers_and_wrong_family_do_not_collapse_into_a_match():
+    family = ReportFamily.PROFIT_AND_LOSS
+    native = evidence(family, authority="ACP")
+    source = evidence(family, authority="QBO")
+    duplicate = source.lines[0].model_copy(update={"amount": Decimal("12.34")})
+    result = compare_reports(
+        family, native, source.model_copy(update={"lines": (duplicate, *source.lines)})
+    )
+    assert result.non_comparable_reasons == ("QBO_AMBIGUOUS_LINE_IDENTITY",)
+    assert result.difference is None
+    assert (
+        compare_reports(ReportFamily.CASH_FLOW, native, source).state
+        == ComparisonState.NOT_COMPARABLE
     )

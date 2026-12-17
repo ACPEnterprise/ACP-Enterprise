@@ -856,6 +856,25 @@ def _digest(value: object) -> str:
     ).hexdigest()
 
 
+def _ledger_ties(report: CanonicalReportEvidence) -> bool:
+    if report.family not in {ReportFamily.TRIAL_BALANCE, ReportFamily.GENERAL_LEDGER}:
+        return True
+    if report.total != 0 or report.total_debits != report.total_credits:
+        return False
+    debit = credit = net = Decimal(0)
+    for line in report.lines:
+        if line.debit is None or line.credit is None or line.amount is None:
+            return False
+        if report.family is ReportFamily.GENERAL_LEDGER and (
+            line.amount != line.debit - line.credit or (line.debit and line.credit)
+        ):
+            return False
+        debit += line.debit
+        credit += line.credit
+        net += line.amount
+    return debit == report.total_debits and credit == report.total_credits and net == 0
+
+
 def compare_reports(
     family: ReportFamily,
     acp: CanonicalReportEvidence | None,
@@ -867,8 +886,13 @@ def compare_reports(
     if qbo is None or not qbo.available:
         reasons.append("QBO_REPORT_UNAVAILABLE")
     if acp and qbo and acp.available and qbo.available:
+        if acp.family != family or qbo.family != family:
+            reasons.append("REPORT_FAMILY_MISMATCH")
+        for side, report in (("ACP", acp), ("QBO", qbo)):
+            keys = [line.identity.strip() for line in report.lines]
+            if len(keys) != len(set(keys)) or not all(keys):
+                reasons.append(f"{side}_AMBIGUOUS_LINE_IDENTITY")
         dimensions = (
-            ("REPORT_FAMILY_MISMATCH", acp.family, qbo.family),
             (
                 "LEGAL_COMPANY_MISMATCH",
                 acp.legal_company_identity,
@@ -891,11 +915,13 @@ def compare_reports(
         )
         reasons.extend(code for code, left, right in dimensions if left != right)
         if family in {ReportFamily.AR_AGING, ReportFamily.AP_AGING} and (
-            acp.bucket_semantics_version != qbo.bucket_semantics_version
+            not acp.bucket_semantics_version
+            or acp.bucket_semantics_version != qbo.bucket_semantics_version
         ):
             reasons.append("AGING_BUCKET_SEMANTICS_MISMATCH")
         if family is ReportFamily.JOB_COSTING and (
-            acp.job_cost_semantics_version != qbo.job_cost_semantics_version
+            not acp.job_cost_semantics_version
+            or acp.job_cost_semantics_version != qbo.job_cost_semantics_version
         ):
             reasons.append("JOB_COST_SEMANTICS_MISMATCH")
     state = (
@@ -945,6 +971,7 @@ def compare_reports(
                         if amount_difference == 0
                         and a.debit == q.debit
                         and a.credit == q.credit
+                        and a.classification == q.classification
                         else "DIFFERENCE"
                     ),
                 )
@@ -952,8 +979,8 @@ def compare_reports(
         lines = tuple(rows)
     payload = {
         "family": family.value,
-        "acp_manifest": acp.manifest_digest if acp else None,
-        "qbo_manifest": qbo.manifest_digest if qbo else None,
+        "acp": acp.model_dump(mode="json") if acp else None,
+        "qbo": qbo.model_dump(mode="json") if qbo else None,
         "state": state.value,
         "reasons": reasons,
     }
@@ -987,6 +1014,13 @@ def compare_reports(
         review_state="MATCHED"
         if state is ComparisonState.COMPARABLE
         and difference == 0
+        and acp is not None
+        and qbo is not None
+        and bool(lines)
+        and acp.total_debits == qbo.total_debits
+        and acp.total_credits == qbo.total_credits
+        and _ledger_ties(acp)
+        and _ledger_ties(qbo)
         and all(row.disposition == "MATCHED" for row in lines)
         else "REVIEW_REQUIRED",
         evidence_digest=_digest(payload),
