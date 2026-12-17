@@ -43,6 +43,58 @@ export interface QboFamilyDisposition {
   safe_majority_applied_percentage: number;
 }
 
+export interface QboAdmissionRunPhase {
+  phase_name: string;
+  phase_order: number;
+  attempt: number;
+  state: "STARTED" | "COMPLETED" | "FAILED";
+  result_counts: Record<string, number> | null;
+  result_digest: string | null;
+  reason_digest: string | null;
+  recorded_at: string;
+}
+
+export interface QboVerificationControl {
+  control_id: string;
+  state: "PINNED_AUTHENTICATED" | "REVIEW_REQUIRED";
+  source_total: string | null;
+  native_total: string | null;
+  variance: string | null;
+  currency: string | null;
+  report_checksum: string | null;
+}
+
+export interface QboAdmissionRun {
+  id: string;
+  branch_id: string;
+  source_run_id: string;
+  source_manifest_sha256: string;
+  package_digest: string;
+  authority_digest: string;
+  status: string;
+  created_at: string;
+  completed_at: string | null;
+  completion_receipt_digest: string | null;
+  phase_graph_version: number;
+  disposition_state: string;
+  native_verification: {
+    phase_graph_version: number;
+    state: "NATIVE_MIGRATION_VERIFIED" | "REVIEW_REQUIRED";
+    receipt_digest: string | null;
+    reason?: string;
+    missing_phases?: string[];
+    controls?: QboVerificationControl[];
+    reviewer?: {
+      state: "ATTESTED" | "REVIEW_REQUIRED";
+      reviewer_id: string | null;
+      attestation_digest: string | null;
+    };
+  };
+  independent_phase_commits: true;
+  rollback_performed: false;
+  phases: QboAdmissionRunPhase[];
+}
+
 export interface QboApplicationLedger {
   source_evidence: QboSourceEvidenceReadiness;
   transaction_family_readiness?: {
@@ -72,6 +124,7 @@ export interface QboApplicationLedger {
   };
   families: QboFamilyDisposition[];
   last_execution: { total_dispositions: number; last_applied_at: string | null };
+  admission_run?: QboAdmissionRun | null;
   qbo_write_performed: false;
   accounting_posting_performed: false;
 }

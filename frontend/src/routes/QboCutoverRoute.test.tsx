@@ -131,6 +131,42 @@ describe("QboCutoverRoute", () => {
         },
         families: [],
         last_execution: { total_dispositions: 0, last_applied_at: null },
+        admission_run: {
+          id: "run-1",
+          branch_id: "branch-1",
+          source_run_id: "source-run-1",
+          source_manifest_sha256: "m".repeat(64),
+          package_digest: "p".repeat(64),
+          authority_digest: "a".repeat(64),
+          status: "COMPLETED",
+          created_at: "2026-10-01T12:00:00Z",
+          completed_at: "2026-10-01T13:00:00Z",
+          completion_receipt_digest: "c".repeat(64),
+          phase_graph_version: 1,
+          disposition_state: "DISPOSITION_PACKAGE_READY",
+          native_verification: {
+            phase_graph_version: 2,
+            state: "REVIEW_REQUIRED",
+            receipt_digest: null,
+            missing_phases: [
+              "native_application_execution",
+              "authenticated_native_readback",
+              "post_admission_verification",
+            ],
+          },
+          independent_phase_commits: true,
+          rollback_performed: false,
+          phases: Array.from({ length: 12 }, (_, index) => ({
+            phase_name: `phase_${index + 1}`,
+            phase_order: index + 1,
+            attempt: 1,
+            state: index === 11 ? "FAILED" : "COMPLETED",
+            result_counts: index === 11 ? null : { processed: index + 1 },
+            result_digest: index === 11 ? null : String(index).padStart(64, "0"),
+            reason_digest: index === 11 ? "f".repeat(64) : null,
+            recorded_at: "2026-10-01T12:30:00Z",
+          })),
+        },
         qbo_write_performed: false,
         accounting_posting_performed: false,
       },
@@ -167,9 +203,9 @@ describe("QboCutoverRoute", () => {
     } as unknown as ReturnType<typeof applicationHooks.useQboReviewQueue>);
   });
 
-  const renderRoute = () =>
+  const renderRoute = (entry = "/accounting/quickbooks-cutover") =>
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[entry]}>
         <QboCutoverRoute />
       </MemoryRouter>,
     );
@@ -243,5 +279,48 @@ describe("QboCutoverRoute", () => {
     expect(
       screen.getByText(/reconciliation permission is required/i),
     ).toBeVisible();
+  });
+
+  it("shows read-only migration checkpoints, exact receipts, holds, and missing verification evidence", () => {
+    renderRoute("/accounting/quickbooks-cutover?section=migration");
+    expect(
+      screen.getByRole("heading", { name: "Governed migration identity" }),
+    ).toBeVisible();
+    expect(screen.getByText("run-1")).toBeVisible();
+    expect(screen.getByText("p".repeat(64))).toBeVisible();
+    expect(screen.getByText(/Browser execution is disabled/i)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /execute|post/i })).not.toBeInTheDocument();
+    expect(screen.getByText("Page 1 of 2 · 12 phase fact(s)")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Next phases" }));
+    expect(screen.getByText("Page 2 of 2 · 12 phase fact(s)")).toBeVisible();
+    expect(screen.getByText(/Native application execution/i)).toBeVisible();
+    expect(screen.getByText(/Authenticated native readback/i)).toBeVisible();
+    expect(
+      screen.getByText(/No zero variance is inferred/i),
+    ).toBeVisible();
+    expect(
+      screen.getAllByText("Unavailable", { selector: "dd" }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.queryByText(/authorization_value|bearer ey|client secret|access token/i),
+    ).not.toBeInTheDocument();
+  });
+
+  it("persists family and phase filters in the route query", () => {
+    const first = renderRoute(
+      "/accounting/quickbooks-cutover?section=source&familyState=EVIDENCE_ADMISSION_READY",
+    );
+    expect(
+      screen.getByLabelText("Transaction family readiness filter"),
+    ).toHaveValue("EVIDENCE_ADMISSION_READY");
+    first.unmount();
+    renderRoute(
+      "/accounting/quickbooks-cutover?section=migration&phaseState=FAILED",
+    );
+    expect(screen.getByLabelText("Migration phase state filter")).toHaveValue(
+      "FAILED",
+    );
+    expect(screen.getByText("Phase 12")).toBeVisible();
+    expect(screen.queryByText("Phase 1")).not.toBeInTheDocument();
   });
 });

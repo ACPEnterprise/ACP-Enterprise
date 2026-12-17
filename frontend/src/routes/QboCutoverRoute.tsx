@@ -1,5 +1,4 @@
-import { useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 
 import { useHasPermission } from "../auth";
 import type {
@@ -7,6 +6,7 @@ import type {
   QboAmount,
 } from "../api/qboAccountingEvidence";
 import type {
+  QboAdmissionRun,
   QboApplicationLedger,
   QboReviewItem,
   QboSourceEvidenceReadiness,
@@ -33,6 +33,7 @@ import {
 
 type Section =
   | "source"
+  | "migration"
   | "opening"
   | "ar"
   | "ap"
@@ -43,6 +44,7 @@ type Section =
 
 const sections: readonly [Section, string][] = [
   ["source", "Source"],
+  ["migration", "Migration Control"],
   ["opening", "Opening Balances"],
   ["ar", "A/R"],
   ["ap", "A/P"],
@@ -51,6 +53,7 @@ const sections: readonly [Section, string][] = [
   ["reports", "Report Parity"],
   ["exceptions", "Exceptions"],
 ];
+const sectionValues = new Set<Section>(sections.map(([value]) => value));
 const label = (value: string) =>
   value
     .replaceAll("_", " ")
@@ -77,7 +80,23 @@ export function QboCutoverRoute() {
     reportDate,
     canRead && Boolean(reportDate),
   );
-  const [section, setSection] = useState<Section>("source");
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedSection = searchParams.get("section") as Section | null;
+  const section =
+    requestedSection && sectionValues.has(requestedSection)
+      ? requestedSection
+      : "source";
+  const phaseState = searchParams.get("phaseState") ?? "all";
+  const familyState = searchParams.get("familyState") ?? "all";
+  const phasePage = Math.max(1, Number(searchParams.get("phasePage") ?? "1") || 1);
+  const updateFilter = (name: string, value: string | null) => {
+    const next = new URLSearchParams(searchParams);
+    if (value === null || value === "all" || (name === "phasePage" && value === "1"))
+      next.delete(name);
+    else next.set(name, value);
+    if (name !== "phasePage") next.delete("phasePage");
+    setSearchParams(next);
+  };
 
   if (!canRead)
     return (
@@ -156,7 +175,7 @@ export function QboCutoverRoute() {
           <Button
             key={value}
             variant={section === value ? "primary" : "secondary"}
-            onClick={() => setSection(value)}
+            onClick={() => updateFilter("section", value)}
           >
             {text}
           </Button>
@@ -167,6 +186,21 @@ export function QboCutoverRoute() {
           source={source}
           custody={custody}
           transactionReadiness={ledger.data.transaction_family_readiness}
+          familyState={familyState}
+          onFamilyStateChange={(value) => updateFilter("familyState", value)}
+        />
+      )}
+      {section === "migration" && (
+        <MigrationControlReview
+          run={ledger.data.admission_run ?? null}
+          readiness={ledger.data.transaction_family_readiness}
+          populationAuthorityDigest={custody.population_authority_digest}
+          phaseState={phaseState}
+          phasePage={phasePage}
+          onPhaseStateChange={(value) => updateFilter("phaseState", value)}
+          onPhasePageChange={(value) =>
+            updateFilter("phasePage", String(value))
+          }
         />
       )}
       {section === "opening" && <OpeningReview accounts={source.accounts} />}
@@ -251,11 +285,20 @@ function SourceReview({
   source,
   custody,
   transactionReadiness,
+  familyState,
+  onFamilyStateChange,
 }: {
   source: QboAccountingEvidenceWorkspace;
   custody: QboSourceEvidenceReadiness;
   transactionReadiness: QboApplicationLedger["transaction_family_readiness"];
+  familyState: string;
+  onFamilyStateChange: (value: string) => void;
 }) {
+  const families =
+    transactionReadiness?.families.filter(
+      (family) =>
+        familyState === "all" || family.readiness_state === familyState,
+    ) ?? [];
   return (
     <Card>
       <CardHeader>
@@ -300,14 +343,31 @@ function SourceReview({
           />
         </dl>
         <div>
-          <h3 className="font-semibold">Transaction evidence progression</h3>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <h3 className="font-semibold">Transaction evidence progression</h3>
+            <label className="text-sm">
+              Readiness filter
+              <select
+                aria-label="Transaction family readiness filter"
+                className="ml-2 rounded border border-stroke bg-surface px-2 py-1"
+                value={familyState}
+                onChange={(event) => onFamilyStateChange(event.target.value)}
+              >
+                <option value="all">All</option>
+                <option value="HOLD">Hold</option>
+                <option value="EVIDENCE_ADMISSION_READY">Evidence ready</option>
+                <option value="NATIVE_APPLICATION_READY">Application ready</option>
+                <option value="NATIVE_APPLICATION_VERIFIED">Verified</option>
+              </select>
+            </label>
+          </div>
           <p className="mt-1 text-sm text-content-muted">
             Exact receipt and dependency digests only; this grants no native
             mutation or posting authority.
           </p>
-          {transactionReadiness?.families.length ? (
+          {families.length ? (
             <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-              {transactionReadiness.families.map((family) => (
+              {families.map((family) => (
                 <li
                   className="rounded border border-stroke p-3"
                   key={family.family}
@@ -356,6 +416,248 @@ function SourceReview({
         </details>
       </CardContent>
     </Card>
+  );
+}
+
+function MigrationControlReview({
+  run,
+  readiness,
+  populationAuthorityDigest,
+  phaseState,
+  phasePage,
+  onPhaseStateChange,
+  onPhasePageChange,
+}: {
+  run: QboAdmissionRun | null;
+  readiness: QboApplicationLedger["transaction_family_readiness"];
+  populationAuthorityDigest: string | undefined;
+  phaseState: string;
+  phasePage: number;
+  onPhaseStateChange: (value: string) => void;
+  onPhasePageChange: (value: number) => void;
+}) {
+  const pageSize = 10;
+  const phases =
+    run?.phases.filter(
+      (phase) => phaseState === "all" || phase.state === phaseState,
+    ) ?? [];
+  const pageCount = Math.max(1, Math.ceil(phases.length / pageSize));
+  const currentPage = Math.min(phasePage, pageCount);
+  const page = phases.slice(
+    (currentPage - 1) * pageSize,
+    currentPage * pageSize,
+  );
+  const verification = run?.native_verification;
+  const controls = verification?.controls ?? [];
+  const reviewer = verification?.reviewer;
+  const familyHoldCount =
+    readiness?.families.reduce(
+      (total, family) => total + (family.state_counts.HOLD ?? 0),
+      0,
+    ) ?? 0;
+
+  if (!run)
+    return (
+      <Alert variant="warning" title="Migration run evidence unavailable">
+        No tenant- and Branch-scoped admission run is available. The browser
+        cannot infer a plan, execution, readback, reviewer, or zero-variance
+        result.
+      </Alert>
+    );
+
+  return (
+    <div className="space-y-4">
+      <Alert variant="warning" title="Browser execution is disabled">
+        Native application requires the separately reviewed, owner-only CLI,
+        exact disposable-environment authorization, and approved service
+        adapters. This page is read-only and cannot execute or post Accounting.
+      </Alert>
+      <Card>
+        <CardHeader>
+          <CardTitle>Governed migration identity</CardTitle>
+          <CardDescription>
+            Exact tenant-scoped receipts. Full digests are shown for independent
+            verification; credentials and source bytes are never returned.
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
+          <dl className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            <Fact name="Run" value={run.id} />
+            <Fact name="Branch" value={run.branch_id} />
+            <Fact name="Source run" value={run.source_run_id} />
+            <Fact name="Package digest" value={run.package_digest} />
+            <Fact name="Authority digest" value={run.authority_digest} />
+            <Fact
+              name="Population authority"
+              value={populationAuthorityDigest ?? "Unavailable"}
+            />
+            <Fact
+              name="Candidate SHA"
+              value="Unavailable in current ledger readback"
+            />
+            <Fact name="Disposition" value={label(run.disposition_state)} />
+            <Fact
+              name="Phase graph"
+              value={`Version ${run.native_verification.phase_graph_version}`}
+            />
+          </dl>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Phase checkpoints</CardTitle>
+          <CardDescription>
+            Independently committed phase facts. A later failure does not imply
+            rollback of earlier phases.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <label className="text-sm">
+            Phase state
+            <select
+              aria-label="Migration phase state filter"
+              className="ml-2 rounded border border-stroke bg-surface px-2 py-1"
+              value={phaseState}
+              onChange={(event) => onPhaseStateChange(event.target.value)}
+            >
+              <option value="all">All</option>
+              <option value="STARTED">Started</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="FAILED">Failed</option>
+            </select>
+          </label>
+          {page.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[64rem] text-left text-sm">
+                <thead>
+                  <tr>
+                    <th>Order</th>
+                    <th>Phase</th>
+                    <th>State</th>
+                    <th>Attempt</th>
+                    <th>Counts</th>
+                    <th>Result / reason digest</th>
+                    <th>Recorded</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {page.map((phase) => (
+                    <tr
+                      className="border-t border-stroke align-top"
+                      key={`${phase.phase_name}-${phase.attempt}-${phase.recorded_at}`}
+                    >
+                      <td>{phase.phase_order}</td>
+                      <td>{label(phase.phase_name)}</td>
+                      <td><Badge>{label(phase.state)}</Badge></td>
+                      <td>{phase.attempt}</td>
+                      <td className="break-all">
+                        {phase.result_counts
+                          ? Object.entries(phase.result_counts)
+                              .map(([name, count]) => `${label(name)}: ${count}`)
+                              .join(" · ")
+                          : "Unavailable"}
+                      </td>
+                      <td className="max-w-xs break-all text-xs">
+                        {phase.result_digest ?? phase.reason_digest ?? "Unavailable"}
+                      </td>
+                      <td>{when(phase.recorded_at)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Alert variant="warning">No phase evidence matches this filter.</Alert>
+          )}
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <Button
+              variant="secondary"
+              disabled={currentPage === 1}
+              onClick={() => onPhasePageChange(currentPage - 1)}
+            >
+              Previous phases
+            </Button>
+            <span>Page {currentPage} of {pageCount} · {phases.length} phase fact(s)</span>
+            <Button
+              variant="secondary"
+              disabled={currentPage === pageCount}
+              onClick={() => onPhasePageChange(currentPage + 1)}
+            >
+              Next phases
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
+      <Card>
+        <CardHeader>
+          <CardTitle>Readback and zero-variance verification</CardTitle>
+          <CardDescription>
+            Authenticated readback, report controls, and independent reviewer
+            evidence must all be present before migration is verified.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant={
+                verification?.state === "NATIVE_MIGRATION_VERIFIED"
+                  ? "success"
+                  : "warning"
+              }
+            >
+              {label(verification?.state ?? "REVIEW_REQUIRED")}
+            </Badge>
+            <span className="text-sm text-content-muted">
+              {verification?.reason
+                ? label(verification.reason)
+                : verification?.receipt_digest
+                  ? `Receipt ${verification.receipt_digest}`
+                  : "Verification receipt unavailable"}
+            </span>
+          </div>
+          {verification?.missing_phases?.length ? (
+            <Alert variant="warning" title="Missing governed phases">
+              {verification.missing_phases.map(label).join(" · ")}
+            </Alert>
+          ) : null}
+          {controls.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[52rem] text-left text-sm">
+                <thead><tr><th>Control</th><th>State</th><th>Source</th><th>Native</th><th>Variance</th><th>Checksum</th></tr></thead>
+                <tbody>
+                  {controls.map((control) => (
+                    <tr className="border-t border-stroke" key={control.control_id}>
+                      <td>{label(control.control_id)}</td>
+                      <td>{label(control.state)}</td>
+                      <td>{control.source_total ?? "Unavailable"} {control.currency ?? ""}</td>
+                      <td>{control.native_total ?? "Unavailable"} {control.currency ?? ""}</td>
+                      <td>{control.variance ?? "Unavailable"}</td>
+                      <td className="max-w-xs break-all text-xs">{control.report_checksum ?? "Unavailable"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <Alert variant="warning">
+              Detailed report-control totals are not exposed by this ledger
+              response. No zero variance is inferred.
+            </Alert>
+          )}
+          <dl className="grid gap-3 sm:grid-cols-3">
+            <Fact name="Family holds" value={String(familyHoldCount)} />
+            <Fact
+              name="Independent reviewer"
+              value={reviewer ? label(reviewer.state) : "Unavailable"}
+            />
+            <Fact
+              name="Reviewer attestation"
+              value={reviewer?.attestation_digest ?? "Unavailable"}
+            />
+          </dl>
+        </CardContent>
+      </Card>
+    </div>
   );
 }
 
