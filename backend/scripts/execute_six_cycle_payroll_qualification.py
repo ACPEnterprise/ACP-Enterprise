@@ -283,12 +283,20 @@ class RuntimeQualificationProbe(HttpEnvironmentQualificationProbe):
                 str(output),
                 f"cycle-{cycle}",
                 env=environment,
-                stdout=asyncio.subprocess.DEVNULL,
+                stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
             )
-            await process.communicate()
+            stdout, stderr = await process.communicate()
             if process.returncode != 0:
-                raise RuntimeError("authenticated browser control failed")
+                diagnostics = " ".join(
+                    part.decode("utf-8", errors="replace").strip()
+                    for part in (stdout or b"", stderr or b"")
+                    if part.strip()
+                )
+                raise RuntimeError(
+                    "authenticated browser control failed"
+                    + (f": {diagnostics[-2000:]}" if diagnostics else "")
+                )
             result = json.loads(output.read_text(encoding="utf-8"))
             observations = result.get("payroll_cycle_observations")
             if not isinstance(observations, list) or len(observations) != 1:
