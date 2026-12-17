@@ -64,6 +64,9 @@ services:
       REDIS_URL: redis://redis:6379/0
       REDIS_REQUIRED_FOR_READINESS: "true"
       SALES_DEMO_ENABLED: ${SYNTHETIC_DEMO_ACCEPTANCE:-false}
+      ACCEPTANCE_OWNER_EMAIL: ${ACCEPTANCE_OWNER_EMAIL:-acceptance-owner@example.invalid}
+      SYNTHETIC_DEMO_OWNER_EMAIL: ${SYNTHETIC_DEMO_OWNER_EMAIL:-}
+      SYNTHETIC_DEMO_OWNER_PASSWORD: ${SYNTHETIC_DEMO_OWNER_PASSWORD:-}
       ACCESS_TOKEN_KEYS: '{"acceptance":"acceptance-disposable-signing-key-32-bytes-long"}'
       ACCESS_TOKEN_ACTIVE_KID: acceptance
       SECURITY_TOKEN_HMAC_KEY: acceptance-disposable-security-hmac-key-32-bytes
