@@ -25,6 +25,12 @@ The archive and restore prompts refresh the job list for staff with job access. 
 
 A job link organizes a customer file. The file stays visible to customer readers in the branch. Managing links requires customer management and job read access. Archive and restore apply to the file across all of its links.
 
+## Find file activity
+
+In the customer timeline, choose **Photos and documents**. Select an event to open the file in the current branch. When an active lookup has no result, managers can check for that exact file in the archive. Use the file ID prefix to distinguish similar entries.
+
+The timeline records new uploads, caption edits, job and location link changes, archives and restores. It omits filenames, captions, linked record IDs and file contents. Job link events require job access. Repeated requests that leave the file unchanged add no events. Older uploads and imported evidence do not acquire an invented activity history.
+
 ## Integrated qualification
 
 Use an authorized test branch and disposable customer. Keep customer content and credentials out of logs.
@@ -36,6 +42,7 @@ Use an authorized test branch and disposable customer. Keep customer content and
 5. Restore as a manager. Verify the exact digest, caption, and both original links. Confirm that a stale archive request from before the restore fails and a different branch cannot retrieve the file.
 6. Link the file to two jobs at the same property. Confirm both filtered lists and exact job-number searches. Remove one link and verify the other list and property links survive. Open the linked job from the file and check that **Back to Customer** restores the active file. Repeat after archive and restore. Check that a different customer or branch cannot link the file and a customer-only reader sees no job relationship.
 7. In two sessions, start an archive in one and change a job link in the other. Confirm the original request receives a conflict and the file remains available on the new job. Repeat for a location move and a caption change. Reconfirm using the refreshed details.
+8. Check the file activity filter in the assigned branch after upload, an unchanged retry, a caption edit, linking, archiving and restoring. Confirm a reader without job access cannot see job changes and another branch sees none of these events. Verify that a failed upload leaves no timeline entry.
 
 The API's `archive_version` covers visibility, caption and link changes. Use the version from the current file response. A single operation increments it once even when a duplicate upload links two destinations. An unchanged retry leaves the version alone. The archive table may contain active files that have never been hidden.
 

@@ -16,6 +16,7 @@ from app.customers.files import (
 )
 from app.customers.models import Customer, CustomerContact
 from app.database.session import get_database_session
+from app.events.models import BusinessEvent
 from app.platform.permissions.codes import CustomerPermission, JobPermission
 from app.platform.permissions.dependencies import get_authorization_context
 from fastapi import FastAPI
@@ -33,6 +34,9 @@ class Offline:
     async def begin(self):
         with self.session.begin():
             yield
+
+    def add(self, record):
+        self.session.add(record)
 
     async def execute(self, query):
         return self.session.execute(query)
@@ -56,7 +60,10 @@ def fixture():
     )
     app = FastAPI()
     from app.customers.payment_activity import router as activity
+    from app.customers.router import router as customer_router
+    from app.platform.users.models import User
 
+    app.include_router(customer_router)
     app.include_router(activity)
     app.include_router(router)
 
@@ -70,7 +77,7 @@ def fixture():
     app.dependency_overrides[get_database_session] = db
     app.dependency_overrides[get_authorization_context] = auth
     with engine.begin() as conn:
-        for model in (Customer, CustomerContact):
+        for model in (Customer, CustomerContact, BusinessEvent, User):
             columns = ", ".join(f'"{col.name}"' for col in model.__table__.columns)
             conn.exec_driver_sql(f'CREATE TABLE "{model.__tablename__}" ({columns})')
         conn.connection.create_function("concat_ws", -1, lambda sep, *xs: sep.join(x for x in xs if x))
@@ -1135,3 +1142,79 @@ async def test_archive_stale_links(fixture):
         accepted = await archive(7)
         assert accepted.status_code == 200 and accepted.json()["archive_version"] == 8
         assert (await archive(7)).json() == accepted.json()
+
+
+@pytest.mark.asyncio
+async def test_customer_file_activity(fixture):
+    from sqlalchemy.exc import IntegrityError
+
+    f = fixture
+    site, destination = [add_site(f, f.first) for _ in range(2)]
+    job = uuid4()
+    f.conn.exec_driver_sql("CREATE TABLE jobs (id, company_id, branch_id, customer_id, job_number)")
+    f.conn.exec_driver_sql("INSERT INTO jobs VALUES (?,?,?,?,?)", (
+        job.hex, f.context.company.id.hex, f.context.active_branch.id.hex, f.first.hex, "JOB-000042",
+    ))
+    f.conn.exec_driver_sql('INSERT INTO users (id, display_name) VALUES (?,?)', (f.context.user.id.hex, "File operator"))
+    job_links.create(f.conn)
+    f.conn.commit()
+    f.permissions.add(JobPermission.READ)
+    async with f.client as client:
+        async def timeline(customer=f.first, **params):
+            response = await client.get(f"/api/v1/customers/{customer}/timeline", params=params)
+            assert response.status_code == 200, response.text
+            return response.json()
+
+        for status in (201, 200):
+            response = await client.post(f.url, params={
+                **f.params, "location_id": site, "job_id": str(job),
+            }, headers=headers(), content=PDF)
+            assert response.status_code == status, response.text
+        item = response.json()
+        path = f.url + "/" + item["id"]
+        assert (await timeline())["total_count"] == 3
+        for _ in range(2):
+            assert (await client.put(path + "/caption", params=f.params, json={
+                "caption": "Private description", "version": 0, "sha256": item["sha256"],
+            })).status_code == 200
+            assert (await client.put(path + "/locations/" + site + "/move", params=f.params, json={
+                "destination_id": destination,
+            })).status_code == 200
+        for _ in range(2):
+            assert (await client.delete(path + "/locations/" + destination, params=f.params)).status_code == 200
+            assert (await client.delete(path + "/jobs/" + str(job), params=f.params)).status_code == 200
+        for archive, version in [(True, 4), (False, 5)]:
+            for _ in range(2):
+                assert (await client.put(path + "/archive", params=f.params, json={
+                    "version": version, "sha256": item["sha256"], "archived": archive,
+                })).status_code == 200
+        history = await timeline(entity_type="customer_file")
+        assert history["total_count"] == 9
+        assert [row["summary"] for row in history["items"]] == [
+            "Customer file restored", "Customer file archived", "File removed from a job",
+            "File removed from a service location", "File moved between service locations",
+            "File caption updated", "File linked to a job", "File linked to a service location", "Customer file uploaded",
+        ]
+        for row in history["items"]:
+            assert row["entity"] == {"type": "customer_file", "id": item["id"]}
+            assert row["metadata"] == {"customer_id": str(f.first)}
+            assert row["branch_id"] == f.params["branch_id"]
+            assert row["actor"]["display_name"] == "File operator"
+        for private in ("Private description", item["filename"], item["sha256"], site, str(job)):
+            assert private not in str(history)
+        assert (await timeline(f.second))["total_count"] == 0
+        f.permissions.remove(JobPermission.READ)
+        limited = await timeline(entity_type="customer_file", page_size=2, page=2)
+        assert limited["total_count"] == 7
+        assert [row["summary"] for row in limited["items"]] == [
+            "File removed from a service location", "File moved between service locations",
+        ]
+        assert (await timeline())["total_count"] == 7
+        f.conn.exec_driver_sql(
+            "CREATE TRIGGER reject_activity BEFORE INSERT ON business_events BEGIN SELECT RAISE(ABORT, 'failed'); END"
+        )
+        f.conn.commit()
+        with pytest.raises(IntegrityError):
+            await client.put(path + "/locations/" + site, params=f.params)
+        (unchanged,) = (await client.get(f.url, params=f.params)).json()["items"]
+        assert unchanged["location_ids"] == [] and unchanged["archive_version"] == 6

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { QueryClientContext } from "@tanstack/react-query";
+import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { apiClient } from "../../api/client";
 import { useAuth } from "../../auth";
@@ -233,6 +234,7 @@ function MoveFileLink({ file, source, sites, busy, move }: {
 
 function BranchFiles({ customerId, jobId, canReadJobs, canManage, branch, sites: knownSites = [], initialSite, initialFile }: Props & { branch: string }) {
   const url = `/api/v1/customers/${encodeURIComponent(customerId)}/files`;
+  const client = useContext(QueryClientContext);
   const [jobMode, setJobMode] = useState("customer");
   const linkedJob = jobMode === "customer" ? undefined : jobId;
   const jobOnly = jobMode === "linked";
@@ -360,12 +362,16 @@ function BranchFiles({ customerId, jobId, canReadJobs, canManage, branch, sites:
   async function transfer(action: (signal: AbortSignal) => Promise<void>, options: { onStop?: () => void; downloadId?: string; locationChange?: boolean }) {
     if (operation.current) return;
     const controller = new AbortController();
+    const refreshActivity = () => {
+      if (!options.downloadId) void client?.invalidateQueries({ queryKey: ["customer-timeline", customerId] });
+    };
     operation.current = {
       controller,
       stop: () => {
         controller.abort();
         operation.current = null;
         setBusy(false);
+        refreshActivity();
         if (options.onStop) options.onStop();
         else setMessage("Download stopped.");
       },
@@ -404,6 +410,7 @@ function BranchFiles({ customerId, jobId, canReadJobs, canManage, branch, sites:
         : "Could not verify the transfer. Refresh files before retrying.");
     } finally {
       if (operation.current?.controller === controller) {
+        refreshActivity();
         operation.current = null;
         setBusy(false);
       }
@@ -681,7 +688,11 @@ function BranchFiles({ customerId, jobId, canReadJobs, canManage, branch, sites:
           }} />
       </details>}
       {exactFile ? <div className="mt-3">
-        <p>{archived ? "Showing the archived file matching your upload." : "Showing the file selected in the directory."}</p>
+        <p>{archived ? "Selected archived file" : "Selected customer file"} · {exactFile.slice(0, 8)}</p>
+        {canManage && result?.items.length === 0 && <Button type="button" variant="outline" disabled={busy}
+          onClick={() => { setArchived(!archived); loadFiles(1, ""); }}>
+          {archived ? "Check active files for this file" : "Check archived files for this file"}
+        </Button>}
         <Button type="button" disabled={busy} variant="outline" onClick={() => {
           setExactFile(undefined);
           loadFiles(1, "");

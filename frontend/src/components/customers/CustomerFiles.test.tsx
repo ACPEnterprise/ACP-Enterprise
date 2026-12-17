@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router";
 import { createHash, webcrypto } from "node:crypto";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -1053,4 +1054,31 @@ it("requires a new confirmation with refreshed file details after a concurrent c
   fireEvent.click(screen.getByText("Confirm archive"));
   expect(await screen.findByText("Archived yard.jpg.")).toBeVisible();
   expect(put.mock.calls[1][1]).toEqual({ archived: true, version: 4, sha256: file.sha256 });
+});
+
+it("checks the exact archived file from activity and refreshes the timeline on restore", async () => {
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce({ data: { items: [archivedFile], has_more: false } }).mockResolvedValueOnce(empty);
+  vi.mocked(apiClient.put).mockResolvedValueOnce({ data: { ...activeFile, archive_version: 2 } });
+  const client = new QueryClient();
+  const invalidate = vi.spyOn(client, "invalidateQueries");
+  render(<QueryClientProvider client={client}>
+    <CustomerFiles customerId="customer" canManage initialFile={file.id} />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByText("Check archived files for this file"));
+  fireEvent.click(await screen.findByLabelText("Restore yard.jpg"));
+  expect(get.mock.calls[1][1]?.params).toMatchObject({ file_id: file.id, archived_only: true, branch_id: "branch" });
+  expect(invalidate).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText("Confirm restore"));
+  expect(await screen.findByText("Restored yard.jpg to active files.")).toBeVisible();
+  expect(invalidate).toHaveBeenCalledWith({ queryKey: ["customer-timeline", "customer"] });
+  client.clear();
+});
+
+it("keeps archive lookup private when a reader opens an unavailable activity file", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce(empty);
+  render(<CustomerFiles customerId="customer" canManage={false} initialFile={file.id} />);
+  expect(await screen.findByText("The selected file is unavailable for this customer.")).toBeVisible();
+  expect(screen.queryByText("Check archived files for this file")).toBeNull();
+  expect(apiClient.get).toHaveBeenCalledOnce();
 });

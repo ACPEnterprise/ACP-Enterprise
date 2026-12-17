@@ -30,17 +30,18 @@ describe("CustomerHistoryWorkspace", () => {
   });
 
   it("links only this customer's activity to exact records and retains the return path", () => {
-    const entries = ["customer_note", "contact", "service_location", "other"].map((type, index) => ({
+    const entries = ["customer_note", "contact", "service_location", "customer_file", "other"].map((type, index) => ({
       id: `event-${index}`, timestamp: "2026-12-09T12:00:00Z", event_type: type, summary: type,
       entity: { type, id: `record-${index}` }, actor: null, metadata: {}, branch_id: null, company_id: "company",
-      customer_id: index === 3 ? "foreign" : baseProps.customerId, correlation_id: "corr",
+      customer_id: index === 4 ? "foreign" : baseProps.customerId, correlation_id: "corr",
     }));
     const path = "/customers/customer-1?returnTo=%2Fscheduling";
     render(<MemoryRouter initialEntries={[path]}><CustomerHistoryWorkspace {...baseProps} timelineEntries={entries} /></MemoryRouter>);
     const timeline = within(screen.getByRole("region", { name: "Activity timeline" }));
-    for (const [index, fragment] of ["note", "contact", "service-location"].entries()) {
+    for (const [index, fragment] of ["note", "contact", "service-location", "file"].entries()) {
       expect(timeline.getByRole("link", { name: entries[index].summary })).toHaveAttribute("href", `${path}#${fragment}-record-${index}`);
     }
+    expect(timeline.getByText(/File record-3/)).toBeVisible();
     expect(timeline.queryByText("other")).toBeNull();
   });
 
@@ -108,6 +109,8 @@ describe("CustomerHistoryWorkspace", () => {
     expect(timeline.getByLabelText("Activity type")).toHaveValue("site:location-1");
     await userEvent.selectOptions(timeline.getByLabelText("Activity type"), "customer_note");
     expect(change).toHaveBeenCalledWith("customer_note");
+    await userEvent.selectOptions(timeline.getByLabelText("Activity type"), "customer_file");
+    expect(change).toHaveBeenCalledWith("customer_file");
   });
 
   it("distinguishes pending verification from withheld files on the overview", () => {

@@ -29,6 +29,7 @@ export interface CustomerHistoryItem {
 }
 
 function activityTarget(type: string, id: string) {
+  if (type === "customer_file") return `#file-${id}`;
   if (type === "customer_note") return `#note-${id}`;
   if (type === "contact") return `#contact-${id}`;
   if (type === "service_location") return `#service-location-${id}`;
@@ -103,7 +104,8 @@ export function buildCustomerHistoryItems(props: CustomerHistorySources): Custom
     id: `activity:${item.id}`,
     occurredAt: item.timestamp,
     title: item.summary,
-    detail: activityDetail(item),
+    detail: item.entity.type === "customer_file" && item.entity.id
+      ? `${activityDetail(item)} · File ${item.entity.id.slice(0, 8)}` : activityDetail(item),
     href: item.entity.id ? `#activity-${item.id}` : "#customer-activity",
     locationId: item.entity.type === "service_location" ? item.entity.id : null,
     kind: "activity" as const,

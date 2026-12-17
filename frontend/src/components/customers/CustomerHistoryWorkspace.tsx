@@ -159,6 +159,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
           <option value="">All activity</option>
           <option value="customer">Customer record changes</option>
           <option value="contact">Contact changes</option>
+          <option value="customer_file">Photos and documents</option>
           <option value="customer_note">Internal notes</option>
           <option value="service_location">All service location changes</option>
           {ownedSites.map(site => <option key={site.id} value={"site:" + site.id}>
@@ -170,6 +171,9 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
         {props.timelineUnavailable ? "Filtered activity unavailable." : props.timelineLoading ? "Finding activity…" :
           `${props.timelineTotalCount ?? history.length} matching customer events. Select All activity to include related work.`}
       </p> : <p className="mt-1 text-xs text-content-muted">Showing the selected pages of related work and customer activity, newest first. Activity paging changes customer events only.</p>}
+      {activityFilter === "customer_file" && <p className="text-sm text-content-muted">
+        File activity starts when tracking was enabled. Check Photos &amp; attachments for earlier files.
+      </p>}
       <ol className="mt-3 space-y-2">
         {history.map((item) => <li className="rounded-lg bg-surface-subtle p-3 text-sm" id={item.kind === "activity" ? item.href.slice(1) : undefined} key={item.id}><div className="flex flex-wrap items-start justify-between gap-2">{item.target
           ? <Link className="font-medium text-action-primary underline" state={route.state}

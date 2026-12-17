@@ -72,7 +72,7 @@ def test_timeline_scope_and_location_before_paging():
     company, first, second, owner, other, site = (uuid4() for _ in range(6))
     context = SimpleNamespace(
         company=SimpleNamespace(id=company), active_branch=SimpleNamespace(id=first),
-        authorized_branch_ids={first, second},
+        authorized_branch_ids={first, second}, has_permission=lambda _: False,
     )
     with create_engine("sqlite://").begin() as db:
         db.exec_driver_sql(
@@ -105,7 +105,12 @@ def test_timeline_scope_and_location_before_paging():
         assert read() == ["3", "4", "5", "8", "9"]
         assert read("contact") == ["3"]
         assert read("service_location", site, 1, 1) == ["9"]
+        record("file", "customer_file", uuid4())
+        record("wrong", "customer_file", uuid4(), branch=second)
+        record("unscoped", "customer_file", uuid4(), branch=None)
+        assert read("customer_file") == ["file"]
         context.active_branch = None
+        assert read("customer_file") == []
         assert read("service_location", site) == ["5", "6", "9"]
         context.authorized_branch_ids = set()
         assert read() == ["3"]

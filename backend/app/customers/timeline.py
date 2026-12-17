@@ -16,10 +16,23 @@ from app.customers.schemas import (
     TimelineEntity,
 )
 from app.events.models import BusinessEvent
+from app.events.types import EventType
 from app.platform.permissions.authorization import AuthorizationContext
+from app.platform.permissions.codes import JobPermission
 from app.platform.users.models import User
 
-TimelineKind = Literal["customer", "contact", "service_location", "customer_note"]
+TimelineKind = Literal["customer", "contact", "service_location", "customer_note", "customer_file"]
+FILE_ACTIVITY = {
+    EventType.CUSTOMER_FILE_UPLOADED.value: "Customer file uploaded",
+    EventType.CUSTOMER_FILE_CAPTION_UPDATED.value: "File caption updated",
+    EventType.CUSTOMER_FILE_LOCATION_LINKED.value: "File linked to a service location",
+    EventType.CUSTOMER_FILE_LOCATION_UNLINKED.value: "File removed from a service location",
+    EventType.CUSTOMER_FILE_LOCATION_MOVED.value: "File moved between service locations",
+    EventType.CUSTOMER_FILE_JOB_LINKED.value: "File linked to a job",
+    EventType.CUSTOMER_FILE_JOB_UNLINKED.value: "File removed from a job",
+    EventType.CUSTOMER_FILE_ARCHIVED.value: "Customer file archived",
+    EventType.CUSTOMER_FILE_RESTORED.value: "Customer file restored",
+}
 CHANGE_FIELDS = frozenset(
     field for schema in (CustomerUpdateRequest, ContactUpdate, ServiceLocationUpdate)
     for field in schema.model_fields
@@ -56,6 +69,17 @@ def _event_filter(context, customer_id, entity_type, location_id):
             & (BusinessEvent.payload["customer_id"].astext == str(customer_id)),
         ),
     ]
+    # Customer files belong to a single branch. Never treat an unscoped
+    # file event as company-wide activity, including on an unfiltered page.
+    clauses.append(or_(
+        BusinessEvent.entity_type != "customer_file",
+        BusinessEvent.branch_id.in_(branches if len(branches) == 1 else ())
+        & BusinessEvent.entity_id.is_not(None),
+    ))
+    if not context.has_permission(JobPermission.READ):
+        clauses.append(BusinessEvent.event_type.not_in((
+            EventType.CUSTOMER_FILE_JOB_LINKED.value, EventType.CUSTOMER_FILE_JOB_UNLINKED.value,
+        )))
     if entity_type:
         clauses.append(BusinessEvent.entity_type == entity_type)
     if location_id is not None:
@@ -189,6 +213,8 @@ class CustomerTimelineService:
             return "Service Location updated"
         if event.event_type == "service_location.deactivated":
             return "Service Location deactivated"
+        if event.entity_type == "customer_file":
+            return FILE_ACTIVITY.get(event.event_type, "Customer file updated")
         if event.event_type == "customer.note_added":
             return "Internal note added"
         if event.event_type == "customer.consent_recorded":

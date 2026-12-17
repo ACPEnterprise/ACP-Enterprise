@@ -24,6 +24,9 @@ from app.customers.models import (
 )
 from app.customers.repository import customer_identity_match, location_match
 from app.database.session import get_database_session
+from app.events.schemas import BusinessEventCreate
+from app.events.service import BusinessEventService
+from app.events.types import EventType
 from app.jobs.models import Job
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.permissions.codes import CustomerPermission, JobPermission
@@ -443,6 +446,16 @@ async def require_file(db, owner, file_id, *, include_archived=False) -> FileInf
     return FileInfo.model_validate(row)
 
 
+def stage_file_activity(db, context, file: FileInfo, event_type: EventType) -> None:
+    # Never copy user-supplied file names, captions, bytes or linked job
+    # identifiers into the shared event stream.
+    BusinessEventService.stage(db, BusinessEventCreate(
+        event_type=event_type, entity_type="customer_file", entity_id=file.id,
+        company_id=context.company.id, branch_id=file.branch_id, user_id=context.user.id,
+        payload={"customer_id": str(file.customer_id)},
+    ))
+
+
 async def advance_archive_version(db, owner, file: FileInfo, user_id, *, archived: bool | None = None) -> FileInfo:
     """Invalidate an earlier archive decision whenever its subject changes.
 
@@ -491,6 +504,9 @@ async def change_archive(
                 # A restore must never republish a damaged upload.
                 verified((await db.execute(select(files).filter_by(**owner, id=file_id))).one())
             current = await advance_archive_version(db, owner, current, context.user.id, archived=change.archived)
+            stage_file_activity(db, context, current, (
+                EventType.CUSTOMER_FILE_ARCHIVED if change.archived else EventType.CUSTOMER_FILE_RESTORED
+            ))
         return (await located_files(db, owner, [current]))[0]
 
 
@@ -538,6 +554,7 @@ async def change_caption(
         else:
             await db.execute(insert(captions).values(**key, **values))
         await advance_archive_version(db, owner, current, context.user.id)
+        stage_file_activity(db, context, current, EventType.CUSTOMER_FILE_CAPTION_UPDATED)
         return await require_file(db, owner, file_id)
 
 
@@ -573,6 +590,7 @@ async def move_location(
             delete(links).filter_by(**owner, file_id=file_id, location_id=location_id)
         )
         file = await advance_archive_version(db, owner, file, context.user.id)
+        stage_file_activity(db, context, file, EventType.CUSTOMER_FILE_LOCATION_MOVED)
         return (await located_files(db, owner, [file]))[0]
 
 
@@ -609,6 +627,9 @@ async def change_location(
             )
         if changed:
             file = await advance_archive_version(db, owner, file, context.user.id)
+            stage_file_activity(db, context, file, (
+                EventType.CUSTOMER_FILE_LOCATION_LINKED if adding else EventType.CUSTOMER_FILE_LOCATION_UNLINKED
+            ))
         return (await located_files(db, owner, [file]))[0]
 
 
@@ -695,6 +716,9 @@ async def change_job_link(
             )
         if changed:
             file = await advance_archive_version(db, owner, file, context.user.id)
+            stage_file_activity(db, context, file, (
+                EventType.CUSTOMER_FILE_JOB_LINKED if request.method == "PUT" else EventType.CUSTOMER_FILE_JOB_UNLINKED
+            ))
         return (await located_files(db, owner, [file], job_id=job_id))[0]
 
 
@@ -832,6 +856,12 @@ async def upload_file(
         job_added = job_id is not None and await add_job_link(db, owner, item.id, job_id, context.user.id)
         if previous is not None and (site_added or job_added):
             item = await advance_archive_version(db, owner, item, context.user.id)
+        if previous is None:
+            stage_file_activity(db, context, item, EventType.CUSTOMER_FILE_UPLOADED)
+        if site_added:
+            stage_file_activity(db, context, item, EventType.CUSTOMER_FILE_LOCATION_LINKED)
+        if job_added:
+            stage_file_activity(db, context, item, EventType.CUSTOMER_FILE_JOB_LINKED)
         return (await located_files(db, owner, [item], job_id=job_id))[0]
 
 
