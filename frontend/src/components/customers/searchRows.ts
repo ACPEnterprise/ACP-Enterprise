@@ -12,3 +12,9 @@ export function searchRows<T extends { id: string }>(
   const items = rows.filter(row => row && typeof row.id === "string" && counts.get(key(row)) === 1 && valid(row));
   return { items, withheld: rows.length - items.length };
 }
+
+// A server can omit unreadable file metadata without changing page offsets.
+export function validFileCounts(page: { items: unknown[]; withheld?: number }) {
+  const count = page.withheld === undefined ? 0 : page.withheld;
+  return Number.isSafeInteger(count) && count >= 0 && page.items.length + count <= 20;
+}

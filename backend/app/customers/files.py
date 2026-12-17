@@ -8,7 +8,7 @@ from urllib.parse import quote, unquote
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import String, delete, func, insert, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -95,6 +95,7 @@ class FilePage(BaseModel):
     location_active: bool | None = None
     items: list[LocatedFile]
     has_more: bool
+    withheld: int = Field(default=0, ge=0, le=PAGE, exclude_if=lambda count: count == 0)
 
 
 def require_branch(context: AuthorizationContext, branch_id: UUID):
@@ -140,6 +141,7 @@ class FileMatches(BaseModel):
     customer_query: str = ""
     items: list[FileMatch]
     has_more: bool
+    withheld: int = Field(default=0, ge=0, le=PAGE, exclude_if=lambda count: count == 0)
 
 
 def has_location():
@@ -206,6 +208,7 @@ async def search_files(
             customers.c.customer_number,
             customers.c.display_name,
             files.c.filename,
+            files.c.sha256,
             caption_text,
             files.c.created_at,
             files.c.size_bytes,
@@ -285,22 +288,37 @@ async def search_files(
             )
             .order_by(page_files.c.created_at.desc(), page_files.c.id.desc(), matches.c.site_id)
         )
-    found: dict[UUID, FileMatch] = {}
+    # Preserve the database page boundaries, including files with multiple
+    # matching sites. An invalid row still consumes one file position.
+    found: dict[UUID, FileMatch | None] = {}
     for row in (await db.execute(query)).mappings():
         if row["id"] not in found:
-            found[row["id"]] = FileMatch.model_validate(row)
+            if len(found) == PAGE:
+                found[row["id"]] = None
+                break
+            try:
+                found[row["id"]] = FileMatch.model_validate(row) if usable_metadata(row) else None
+            except ValidationError:
+                found[row["id"]] = None
+        match = found[row["id"]]
+        if match is None:
+            continue
         if location:
             label = ", ".join(
                 row[key] for key in ("nickname", "address_line_1", "address_line_2", "city", "state", "postal_code")
                 if row[key]
             )
-            found[row["id"]].matching_locations.append(label)
-            found[row["id"]].matching_location_ids.append(row["site_id"])
+            match.matching_locations.append(label)
+            match.matching_location_ids.append(row["site_id"])
     response.headers.update(PRIVATE)
-    return FileMatches(customer_query=customer_query, items=list(found.values())[:PAGE], has_more=len(found) > PAGE)
+    items = [item for item in found.values() if item is not None]
+    return FileMatches(
+        customer_query=customer_query, items=items, has_more=len(found) > PAGE,
+        withheld=min(PAGE, len(found)) - len(items),
+    )
 
 
-def kind(name: str, data: bytes):
+def filename_type(name: str):
     if (
         not 1 <= len(name) <= 180
         or not name.isprintable()
@@ -309,28 +327,48 @@ def kind(name: str, data: bytes):
         or any(ch in name for ch in '/\\:*?"<>|')
     ):
         return None
-    ext = name.lower().rpartition(".")[2]
+    return {
+        "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
+        "webp": "image/webp", "pdf": "application/pdf",
+    }.get(name.lower().rpartition(".")[2])
+
+
+def usable_metadata(row):
+    # Directory reads must not load bodies. Full verification still runs on download.
+    return (
+        isinstance(row["filename"], str)
+        and filename_type(row["filename"]) == row["media_type"]
+        and row["media_type"] is not None
+        and isinstance(row["sha256"], str)
+        and re.fullmatch(r"[a-f0-9]{64}", row["sha256"]) is not None
+        and isinstance(row["size_bytes"], int)
+        and 0 < row["size_bytes"] <= LIMIT
+    )
+
+
+def kind(name: str, data: bytes):
+    media_type = filename_type(name)
     if (
-        ext in ("jpeg", "jpg")
+        media_type == "image/jpeg"
         and data.startswith(b"\xff\xd8\xff")
         and data.endswith(b"\xff\xd9")
     ):
         return "image/jpeg"
     if (
-        ext == "png"
+        media_type == "image/png"
         and data.startswith(b"\x89PNG\r\n\x1a\n")
         and data.endswith(b"\x00\x00\x00\x00IEND\xaeB`\x82")
     ):
         return "image/png"
     if (
-        ext == "webp"
+        media_type == "image/webp"
         and data.startswith(b"RIFF")
         and data[8:12] == b"WEBP"
         and int.from_bytes(data[4:8], "little") == len(data) - 8
         and data[12:16] in (b"VP8 ", b"VP8L", b"VP8X")
     ):
         return "image/webp"
-    if ext == "pdf" and data.startswith(b"%PDF-") and data.rstrip().endswith(b"%%EOF"):
+    if media_type == "application/pdf" and data.startswith(b"%PDF-") and data.rstrip().endswith(b"%%EOF"):
         return "application/pdf"
     return None
 
@@ -770,14 +808,20 @@ async def list_files(
     query = apply_file_filters(query, filename, category, without_location)
     rows = (await db.execute(query)).mappings().all()
     response.headers.update(PRIVATE)
-    metadata = [FileInfo.model_validate(row) for row in rows[:PAGE]]
+    metadata = []
+    for row in rows[:PAGE]:
+        if usable_metadata(row):
+            try:
+                metadata.append(FileInfo.model_validate(row))
+            except ValidationError:
+                continue
     # The anti-join already established the link state at this read snapshot.
     items = (
         [LocatedFile(**item.model_dump(), location_ids=()) for item in metadata]
         if without_location and job_id is None else await located_files(db, owner, metadata, job_id=job_id)
     )
     return FilePage(
-        items=items, has_more=len(rows) > PAGE,
+        items=items, has_more=len(rows) > PAGE, withheld=min(len(rows), PAGE) - len(items),
         job_id=job_id, job_only=job_only if job_id is not None else None,
         location_id=location_id, location_active=location_active,
     )

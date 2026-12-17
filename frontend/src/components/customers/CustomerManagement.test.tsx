@@ -342,6 +342,7 @@ describe("CustomerManagement", () => {
       display_name: "Ada", filename: "plan.pdf", size_bytes: 123, created_at: "2026-01-01", job_id: "job" };
     const get = vi.spyOn(apiClient, "get").mockImplementation(async url => ({ data: {
       branch_id: "branch", has_more: false, source_manifest_sha256: "a".repeat(64),
+      withheld: url.startsWith("/api/v1/migration/") ? 0 : 2,
       items: url.startsWith("/api/v1/migration/")
         ? [{ ...row, filename: "old-plan.pdf" }, { ...row, id: "bad", filename: "lost.pdf", job_id: null }]
         : [row, { ...row, id: "foreign", filename: "wrong.pdf", branch_id: "other" }],
@@ -354,7 +355,8 @@ describe("CustomerManagement", () => {
       expect(await screen.findByText("old-plan.pdf")).toBeVisible();
       expect(screen.getByRole("link", { name: /plan.pdf.*Ada/ })).toHaveAttribute("href", "/customers/cust#file-plan");
       expect(screen.queryByText(/lost.pdf|wrong.pdf/)).toBeNull();
-      expect(screen.getAllByText(/1 result was withheld/)).toHaveLength(2);
+      expect(screen.getByText(/1 result was withheld/)).toBeVisible();
+      expect(screen.getByText(/3 results were withheld/)).toBeVisible();
       expect(screen.getAllByText("View parent job")).toHaveLength(1);
     } finally { get.mockRestore(); }
   });

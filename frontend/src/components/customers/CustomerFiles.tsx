@@ -1,3 +1,4 @@
+import { searchRows, validFileCounts } from "./searchRows";
 import { QueryClientContext } from "@tanstack/react-query";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
@@ -38,7 +39,7 @@ type UploadResult = {
   saved?: CustomerFile;
   archivedId?: string;
 };
-type Page = { job_id?: string; job_only?: boolean; items: CustomerFile[]; has_more: boolean; location_id?: string; location_active?: boolean };
+type Page = { withheld?: number; job_id?: string; job_only?: boolean; items: CustomerFile[]; has_more: boolean; location_id?: string; location_active?: boolean };
 type PendingFile = { jobId?: string; file: File; site: string; review?: boolean; uploadName?: string };
 const pendingName = (item: PendingFile) => item.uploadName ?? item.file.name;
 export type FileSite = {
@@ -70,7 +71,7 @@ function validFile(file: CustomerFile) {
     && typeof file.filename === "string" && !!file.filename.trim()
     && typeof file.media_type === "string" && /^(image\/(jpeg|png|webp)|application\/pdf)$/.test(file.media_type)
     && Number.isSafeInteger(file.size_bytes) && file.size_bytes > 0 && file.size_bytes <= limit
-    && /^[a-f0-9]{64}$/.test(file.sha256);
+    && typeof file.sha256 === "string" && /^[a-f0-9]{64}$/.test(file.sha256);
 }
 
 function fileDetails(file: CustomerFile) {
@@ -167,7 +168,7 @@ export function SavedFilePreview({ match, close, refresh }: {
       if (signal.aborted) return;
       const file = data?.items?.[0];
       const matchedSites = match.matching_location_ids ?? [];
-      if (!file || !Array.isArray(data.items) || data.items.length !== 1 || data.has_more !== false
+      if (!file || !Array.isArray(data.items) || data.items.length !== 1 || !validFileCounts(data) || data.has_more !== false || data.withheld
         || (match.matching_job_id && (data.job_id !== match.matching_job_id || data.job_only !== true
           || file.linked_job_id !== match.matching_job_id))
         || !validFile(file) || file.archived !== false || file.id !== match.id
@@ -258,7 +259,9 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
   const [category, setCategory] = useState("");
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
-  const [result, setResult] = useState<Page>();
+  const [listing, setResult] = useState<Page>();
+  const withheldOnly = Boolean(listing?.withheld && !listing.items.length);
+  const result = withheldOnly ? undefined : listing;
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [editor, setEditor] = useState<CaptionEditor>();
@@ -280,39 +283,39 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
     const { signal } = controller;
     void apiClient.get<Page>(url, { params: { ...(linkedJob && { job_id: linkedJob, job_only: jobOnly }), ...(archived ? { archived_only: true } : {}), branch_id: branch, page, file_id: exactFile, location_id: site || undefined, without_location: withoutLocation || undefined, filename: filename || undefined, category: category || undefined }, signal }).then(({ data }) => {
       if (signal.aborted) return;
-      if (!Array.isArray(data?.items) || typeof data.has_more !== "boolean" || !data.items.every(file => file?.customer_id === customerId && file.branch_id === branch)) {
+      if (!Array.isArray(data?.items) || typeof data.has_more !== "boolean" || !validFileCounts(data)) {
+        throw new Error("Unexpected file page");
+      }
+      // A different owner invalidates this mutable workspace. A malformed
+      // entry without an owner cannot independently authorize any action.
+      if (data.items.some(file => (file?.customer_id != null && file.customer_id !== customerId)
+        || (file?.branch_id != null && file.branch_id !== branch))) {
         setEditor(undefined);
         setUploads([]);
-        throw new Error();
+        throw new Error("File ownership mismatch");
       }
-      if (linkedJob && (data.job_id !== linkedJob || data.job_only !== jobOnly
-        || data.items.some(file => (jobOnly || file.linked_job_id !== undefined) && file.linked_job_id !== linkedJob))) {
+      if (linkedJob && (data.job_id !== linkedJob || data.job_only !== jobOnly)) {
         throw new Error("File job unavailable");
       }
-      if (data.items.some(file => archived ? file.archived !== true : file.archived !== undefined && file.archived !== false)) {
-        throw new Error("Wrong archive state");
-      }
-      if (exactFile && (data.has_more || data.items.length > 1 || data.items.some(item => item.id !== exactFile))) {
+      if (exactFile && (data.has_more || data.items.length + (data.withheld ?? 0) > 1
+        || data.items.some(item => item?.id !== exactFile))) {
         throw new Error("File identity unavailable");
-      }
-      if (withoutLocation && data.items.some(file => !Array.isArray(file.location_ids) || file.location_ids.length !== 0)) {
-        throw new Error("Unexpected file location");
       }
       if ((data.location_id !== undefined || data.location_active !== undefined) &&
         (!site || data.location_id !== site || typeof data.location_active !== "boolean")) {
         throw new Error("Unexpected service location");
       }
-      if (site && data.items.some(file => !Array.isArray(file.location_ids) || !file.location_ids.includes(site))) {
-        throw new Error("File location unavailable");
-      }
-      if (category && data.items.some(file => validFile(file) &&
-        (category === "documents") !== (file.media_type === "application/pdf"))) {
-        throw new Error("File category unavailable");
-      }
+      const checked = searchRows(data.items, file =>
+        file.customer_id === customerId && file.branch_id === branch && validFile(file)
+        && (!linkedJob || (!jobOnly && file.linked_job_id === undefined) || file.linked_job_id === linkedJob)
+        && (archived ? file.archived === true : file.archived === undefined || file.archived === false)
+        && (!withoutLocation || file.location_ids?.length === 0)
+        && (!site || file.location_ids?.includes(site) === true)
+        && (!category || (category === "documents") === (file.media_type === "application/pdf")));
       if (site && typeof data.location_active === "boolean") {
         setInactive(ids => data.location_active ? ids.filter(id => id !== site) : [...new Set([...ids, site])]);
       }
-      setResult(data);
+      setResult({ ...data, items: checked.items, withheld: checked.withheld + (data.withheld ?? 0) });
     }).catch(error => {
       if (signal.aborted) return;
       if (site && !linkedJob && error?.response?.status === 404) {
@@ -861,11 +864,12 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
           <Button type="button" variant="ghost" disabled={busy} onClick={() => setUploads([])}>Dismiss results</Button>
         </div>
       </section>}
-      {failed ? <p role="alert">Could not load customer files. Refresh files to try again.</p> : !result ? <p>Loading files…</p> :
+      {withheldOnly && listing ?
+        <p role="alert">Could not load customer files on this page. {listing.withheld} withheld. Refresh files to try again.</p> : failed ? <p role="alert">Could not load customer files. Refresh files to try again.</p> : !result ? <p>Loading files…</p> :
         <>
           {!result.items.length && <p className="mt-3">{exactFile ? "The selected file is unavailable for this customer." : page > 1 ? "No more files." : category || locationFilter ? "No files match these filters." : filename ? "No files match this name." : jobOnly ? "No matching files linked to this job." : archived ? "No archived files." : "No files saved here yet."}</p>}
-          {result.items.some(file => !validFile(file)) && <p role="alert">Some file details could not be verified. Refresh files to try again.</p>}
-          {result.items.filter(validFile).map(file => <div key={file.id} className="mt-3 border-t border-stroke pt-3">
+          {!!result.withheld && <p role="alert">Some file details could not be verified. {result.withheld} withheld. Refresh files to try again.</p>}
+          {result.items.map(file => <div key={file.id} className="mt-3 border-t border-stroke pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="min-w-0"><p className="break-all font-medium">{file.filename}</p>
                 <p className="text-sm text-content-muted">{fileDetails(file)}</p></div>
@@ -924,11 +928,12 @@ function BranchFiles({ onActivity, customerId, jobId, canReadJobs, canManage, br
               </details>
             )}
           </div>)}
-          <div className="mt-2 flex gap-3">
-            {page > 1 && <Button type="button" variant="outline" disabled={busy} onClick={() => loadFiles(page - 1)}>Previous files</Button>}
-            {result.has_more && <Button type="button" variant="outline" disabled={busy} onClick={() => loadFiles(page + 1)}>More files</Button>}
-          </div>
         </>}
+      {listing && (page > 1 || listing.has_more) &&
+        <div className="mt-2 flex gap-3">
+          {page > 1 && <Button type="button" variant="outline" disabled={busy} onClick={() => loadFiles(page - 1)}>Previous files</Button>}
+          {listing.has_more && <Button type="button" variant="outline" disabled={busy} onClick={() => loadFiles(page + 1)}>More files</Button>}
+        </div>}
     </section>
   </Card>;
 }

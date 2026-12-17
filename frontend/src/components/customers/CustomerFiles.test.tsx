@@ -1085,3 +1085,49 @@ it("keeps archive lookup private when a reader opens an unavailable activity fil
   expect(screen.queryByText("Check archived files for this file")).toBeNull();
   expect(apiClient.get).toHaveBeenCalledOnce();
 });
+
+it("keeps an unsent upload across withheld pages and verifies the original file on retry", async () => {
+  const get = vi.mocked(apiClient.get).mockResolvedValueOnce(empty)
+    .mockResolvedValueOnce({ data: { items: [null], withheld: 19, has_more: true } })
+    .mockResolvedValueOnce({ data: { items: [file], has_more: false } })
+    .mockResolvedValueOnce(page);
+  const send = vi.mocked(apiClient.post).mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce({ data: file, status: 201 });
+  render(<CustomerFiles customerId="customer" canManage />);
+  await screen.findByText("No files saved here yet.");
+  const original = photo("abc");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [original] } });
+  await screen.findByText("Retry unverified files");
+  fireEvent.click(screen.getByText("Refresh files"));
+  expect(await screen.findByRole("alert")).toHaveTextContent("20 withheld");
+  expect(screen.getByLabelText("Choose customer file")).toBeDisabled();
+  expect(screen.queryByText("Retry unverified files")).toBeNull();
+  fireEvent.click(screen.getByText("More files"));
+  fireEvent.click(await screen.findByText("Retry unverified files"));
+  expect(get.mock.calls[2][1]?.params).toMatchObject({ page: 2 });
+  expect(await screen.findByText("Saved yard.jpg.")).toBeVisible();
+  expect(send.mock.calls.map(call => call[1])).toEqual([original, original]);
+});
+
+it("isolates duplicate IDs, broken links and server omissions without disabling a verified site file", async () => {
+  const duplicate = { ...linked, id: "conflict", filename: "conflict.jpg" };
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: {
+    items: [linked, duplicate, { ...duplicate, sha256: "" }, { ...linked, id: "lost", location_ids: [] }],
+    location_id: "east", location_active: true, has_more: false, withheld: 2,
+  } }).mockResolvedValueOnce({ data: photo("abc") });
+  render(<CustomerFiles customerId="customer" sites={[east]} initialSite="east" canManage />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("5 withheld");
+  expect(screen.queryByText("conflict.jpg")).toBeNull();
+  expect(screen.getByLabelText("Choose customer file")).toBeEnabled();
+  fireEvent.click(screen.getByText("View photo"));
+  expect(await screen.findByRole("img")).toHaveAttribute("alt", "yard.jpg");
+});
+
+it("distinguishes an unreadable exact file from an absent file", async () => {
+  vi.mocked(apiClient.get).mockResolvedValueOnce({ data: { items: [], withheld: 1, has_more: false } });
+  render(<CustomerFiles customerId="customer" initialFile="photo" canManage />);
+  expect(await screen.findByRole("alert")).toHaveTextContent("1 withheld");
+  expect(screen.queryByText("Check archived files for this file")).toBeNull();
+  expect(screen.queryByText("The selected file is unavailable for this customer.")).toBeNull();
+  expect(screen.getByText("Show all customer files")).toBeEnabled();
+});

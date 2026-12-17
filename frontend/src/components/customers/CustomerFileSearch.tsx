@@ -1,5 +1,5 @@
 import { SearchWarning } from "./SearchWarning";
-import { searchRows } from "./searchRows";
+import { searchRows, validFileCounts } from "./searchRows";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
@@ -21,7 +21,7 @@ type Attachment = HcpCustomerSourceHistory["jobs"][number]["attachments"][number
 type Match = { matching_locations?: string[]; id: string; customer_id: string; display_name: string; filename: string };
 type Saved = Match & { matching_job_id?: string; matching_location_ids?: string[]; caption?: string; media_type?: string; has_location?: boolean; branch_id: string; customer_number: string; created_at: string; size_bytes: number };
 type Imported = Match & NativeBinding & { source_location_id?: string | null; job_address?: string; job_id: string; job_number?: string | null; category?: Category; unavailable?: boolean; sha256?: string; verification_key?: string; attachment?: Attachment };
-type Page<T> = { customer_query?: string; items: T[]; has_more: boolean };
+type Page<T> = { withheld?: number; customer_query?: string; items: T[]; has_more: boolean };
 type Archive = Page<Imported> & { unavailable_only?: boolean; source_manifest_sha256: string; branch_id: string };
 const categories = { "": "All file types", photos: "Photos", documents: "PDF documents", other: "Other imported files" };
 type Category = keyof typeof categories;
@@ -47,7 +47,7 @@ const archiveUrl = "/api/v1/migration/source-history/files/search";
 const empty: FileSearchState = { customer: "", siteMode: "all", siteId: "", location: "", term: "", saved: 1, imported: 1, category: "", withoutLocation: false, unavailableOnly: false };
 
 function valid(page: Page<Match>, customer: string) {
-  return (page?.customer_query ?? "") === customer && Array.isArray(page?.items) && page.items.length <= 20 && typeof page.has_more === "boolean";
+  return (page?.customer_query ?? "") === customer && Array.isArray(page?.items) && validFileCounts(page) && typeof page.has_more === "boolean";
 }
 
 function validFileMatch(item: Match, location: string) {
@@ -201,7 +201,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
         || (category === "photos" && !["image/png", "image/jpeg", "image/webp"].includes(row.media_type ?? ""))
         || typeof row.customer_number !== "string" || !Number.isSafeInteger(row.size_bytes) || row.size_bytes <= 0
         || typeof row.created_at !== "string" || !Number.isFinite(Date.parse(row.created_at))));
-      return { ...checked, has_more: data.has_more };
+      return { items: checked.items, withheld: checked.withheld + (data.withheld ?? 0), has_more: data.has_more };
     },
   });
   const archive = useQuery({
@@ -226,7 +226,7 @@ export function CustomerFileSearch({ state, change, rosterKey, scope }: Props) {
           || (siteMode === "missing" && row.source_location_id !== null)
           || (row.job_number != null && typeof row.job_number !== "string")
           || typeof row.job_id !== "string" || !row.job_id.trim()));
-      return { ...checked, has_more: data.has_more, source_manifest_sha256: data.source_manifest_sha256 };
+      return { items: checked.items, withheld: checked.withheld + (data.withheld ?? 0), has_more: data.has_more, source_manifest_sha256: data.source_manifest_sha256 };
     },
   });
   if (!canRead || !branch) return null;

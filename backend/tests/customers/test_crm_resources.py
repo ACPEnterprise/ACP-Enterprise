@@ -1218,3 +1218,39 @@ async def test_customer_file_activity(fixture):
             await client.put(path + "/locations/" + site, params=f.params)
         (unchanged,) = (await client.get(f.url, params=f.params)).json()["items"]
         assert unchanged["location_ids"] == [] and unchanged["archive_version"] == 6
+
+
+@pytest.mark.asyncio
+async def test_file_metadata_isolation(fixture):
+    from uuid import UUID
+
+    f = fixture
+    async with f.client as client:
+        saved = []
+        for i in range(21):
+            data = PDF.replace(b"fixture", str(i).encode())
+            result = await client.post(f.url, params=f.params, headers=headers(data), content=data)
+            assert result.status_code == 201
+            saved.append(result.json())
+        for index, change in ((1, {"sha256": "broken"}), (2, {"filename": "wrong.jpg"})):
+            f.conn.execute(update(files).where(files.c.id == UUID(saved[index]["id"])).values(**change))
+        f.conn.commit()
+        for url in (f.url, "/files/search"):
+            params = {**f.params, "category": "documents"}
+            page = await client.get(url, params=params)
+            assert page.status_code == 200 and "no-store" in page.headers["cache-control"]
+            assert page.json()["withheld"] == 2 and page.json()["has_more"]
+            assert [item["id"] for item in page.json()["items"]] == [item["id"] for item in reversed(saved[3:])]
+            assert "wrong.jpg" not in page.text and "broken" not in page.text
+            if url == "/files/search":
+                assert "sha256" not in page.text
+            older = (await client.get(url, params={**params, "page": 2})).json()
+            assert not older["has_more"] and "withheld" not in older
+            assert [item["id"] for item in older["items"]] == [saved[0]["id"]]
+        for item in saved[1:3]:
+            exact = await client.get(f.url, params={**f.params, "file_id": item["id"]})
+            assert exact.json() == {"items": [], "withheld": 1, "has_more": False}
+            assert (await client.get(f.url + "/" + item["id"], params=f.params)).status_code == 409
+        assert (await client.get(f.url + "/" + saved[0]["id"], params=f.params)).content == PDF.replace(b"fixture", b"0")
+        uploaded = await client.post(f.url, params=f.params, headers=headers(), content=PDF)
+        assert uploaded.status_code == 201
