@@ -109,6 +109,23 @@ describe("QboCutoverRoute", () => {
           total_source_records: 3,
           source_families: [],
         },
+        transaction_family_readiness: {
+          state: "HOLD_OR_PARTIAL_READINESS",
+          reason: null,
+          readiness_digest: "a".repeat(64),
+          native_financial_mutation_authority: "none",
+          families: [
+            {
+              family: "invoice",
+              source_count: 3,
+              readiness_state: "EVIDENCE_ADMISSION_READY",
+              state_counts: { EVIDENCE_ADMISSION_READY: 3 },
+              family_plan_disposition:
+                "HOLD_PENDING_NATIVE_TRANSACTION_CONTRACT",
+              family_readiness_digest: "b".repeat(64),
+            },
+          ],
+        },
         families: [],
         last_execution: { total_dispositions: 0, last_applied_at: null },
         qbo_write_performed: false,
@@ -162,6 +179,8 @@ describe("QboCutoverRoute", () => {
     expect(screen.getByText(/3 records acquired/i)).toBeVisible();
     expect(screen.getByText("2026-09-30")).toBeVisible();
     expect(screen.getByText("Opening control not admitted")).toBeVisible();
+    expect(screen.getByText("Evidence admission ready")).toBeVisible();
+    expect(screen.getByText(/receipt-bound summary b{12}/i)).toBeVisible();
     expect(
       screen.queryByText(/access token|client secret/i),
     ).not.toBeInTheDocument();

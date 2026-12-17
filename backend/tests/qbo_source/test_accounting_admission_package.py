@@ -346,6 +346,8 @@ def test_family_plan_separates_exact_bindings_from_contract_holds() -> None:
     assert by_family["invoice"]["disposition"] == (
         "HOLD_PENDING_NATIVE_TRANSACTION_CONTRACT"
     )
+    assert by_family["invoice"]["readiness_state"] == "HOLD"
+    assert by_family["invoice"]["native_application_authority"] == "none"
 
 
 def test_linked_payment_needs_no_unlinked_decision() -> None:

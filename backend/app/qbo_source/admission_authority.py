@@ -53,6 +53,8 @@ class QboFamilyAuthority:
     source_count: int
     disposition: str
     integrity_rule: str
+    readiness_state: str = "HOLD"
+    native_application_authority: str = "none"
 
 
 def _sha256(payload: bytes) -> str:
@@ -171,6 +173,10 @@ def _verify_plan(
         source_count = value.get("source_count")
         disposition = value.get("disposition")
         integrity_rule = value.get("integrity_rule")
+        readiness_state = value.get("readiness_state", "HOLD")
+        native_application_authority = value.get(
+            "native_application_authority", "none"
+        )
         if (
             not isinstance(family, str)
             or not family
@@ -182,6 +188,8 @@ def _verify_plan(
             or not disposition
             or not isinstance(integrity_rule, str)
             or not integrity_rule
+            or readiness_state != "HOLD"
+            or native_application_authority != "none"
         ):
             raise QboAdmissionAuthorityError("family_plan_content_invalid")
         identities.add(family)
@@ -191,6 +199,8 @@ def _verify_plan(
                 source_count=source_count,
                 disposition=disposition,
                 integrity_rule=integrity_rule,
+                readiness_state="HOLD",
+                native_application_authority="none",
             )
         )
     if sum(item.source_count for item in families) != plan.get("source_record_count"):

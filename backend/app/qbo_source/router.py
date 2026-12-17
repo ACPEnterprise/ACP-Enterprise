@@ -103,6 +103,9 @@ from .runtime import (
 )
 from .secrets import SandboxSecretStoreError
 from .source_report import project_aged_receivables, project_profit_and_loss
+from .transaction_family_readiness import (
+    load_transaction_family_readiness,
+)
 from .unapplied_receipt_admission import (
     QboUnappliedReceiptAdmissionError,
     qbo_unapplied_receipt_admission_service,
@@ -320,6 +323,46 @@ def _admission_authority(
         expected_source_manifest_sha256=source_manifest_sha256,
         expected_bounded_snapshot_sha256=bounded_snapshot_sha256,
     )
+
+
+def _transaction_family_readiness_summary(
+    source_readiness: Mapping[str, object],
+) -> dict[str, object]:
+    """Return secret-free readiness; absence is an explicit HOLD."""
+
+    manifest = source_readiness.get("source_manifest_sha256")
+    bounded = source_readiness.get("bounded_snapshot_sha256")
+    if (
+        not isinstance(manifest, str)
+        or not isinstance(bounded, str)
+        or not settings.qbo_accounting_admission_root
+    ):
+        return {
+            "state": "HOLD_OR_PARTIAL_READINESS",
+            "reason": "Exact transaction-family evidence manifest is unavailable.",
+            "families": [],
+            "native_financial_mutation_authority": "none",
+        }
+    try:
+        authority = _admission_authority(manifest, bounded)
+        path = Path(settings.qbo_accounting_admission_root) / (
+            "transaction-family-evidence-manifest.json"
+        )
+        register = load_transaction_family_readiness(path, authority=authority)
+    except (OSError, ValueError):
+        return {
+            "state": "HOLD_OR_PARTIAL_READINESS",
+            "reason": "Exact transaction-family readiness evidence is unavailable or invalid.",
+            "families": [],
+            "native_financial_mutation_authority": "none",
+        }
+    return {
+        "state": register["state"],
+        "reason": None,
+        "readiness_digest": register["readiness_digest"],
+        "families": register["families"],
+        "native_financial_mutation_authority": "none",
+    }
 
 
 def _sealed_evidence_readiness(
@@ -940,9 +983,13 @@ async def qbo_native_application_ledger(
     admission_run = await qbo_admission_run_ledger.latest_status(
         factory, context=authorization
     )
+    source_readiness = _sealed_evidence_readiness(authorization)
     return JSONResponse(
         content={
-            "source_evidence": _sealed_evidence_readiness(authorization),
+            "source_evidence": source_readiness,
+            "transaction_family_readiness": (
+                _transaction_family_readiness_summary(source_readiness)
+            ),
             "families": [_family_count_response(item) for item in counts],
             "last_execution": {
                 "total_dispositions": summary.total_dispositions,

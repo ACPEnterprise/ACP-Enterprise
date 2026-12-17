@@ -445,6 +445,12 @@ def build_family_admission_plan(
                 "source_count": count,
                 "disposition": disposition,
                 "integrity_rule": integrity_rule,
+                # The sealed source plan never infers that a transaction is
+                # ready merely because a family contract exists.  A separate,
+                # digest-bound readiness register must advance individual
+                # records from HOLD using exact dependency receipts.
+                "readiness_state": "HOLD",
+                "native_application_authority": "none",
             }
         )
     result: dict[str, object] = {

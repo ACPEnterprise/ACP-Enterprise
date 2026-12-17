@@ -7,6 +7,7 @@ import type {
   QboAmount,
 } from "../api/qboAccountingEvidence";
 import type {
+  QboApplicationLedger,
   QboReviewItem,
   QboSourceEvidenceReadiness,
 } from "../api/qboNativeApplication";
@@ -133,6 +134,19 @@ export function QboCutoverRoute() {
           state={source.bills.length ? "source available" : "incomplete"}
           detail="Control-to-subledger result required"
         />
+        <StatusCard
+          title="Transaction-family readiness"
+          state={
+            ledger.data.transaction_family_readiness?.state ===
+            "NATIVE_APPLICATION_VERIFIED"
+              ? "verified"
+              : "held"
+          }
+          detail={
+            ledger.data.transaction_family_readiness?.reason ??
+            `${ledger.data.transaction_family_readiness?.families.length ?? 0} exact family readiness summaries`
+          }
+        />
       </div>
       <nav
         aria-label="QuickBooks cutover sections"
@@ -149,7 +163,11 @@ export function QboCutoverRoute() {
         ))}
       </nav>
       {section === "source" && (
-        <SourceReview source={source} custody={custody} />
+        <SourceReview
+          source={source}
+          custody={custody}
+          transactionReadiness={ledger.data.transaction_family_readiness}
+        />
       )}
       {section === "opening" && <OpeningReview accounts={source.accounts} />}
       {section === "ar" && (
@@ -232,9 +250,11 @@ function StatusCard({
 function SourceReview({
   source,
   custody,
+  transactionReadiness,
 }: {
   source: QboAccountingEvidenceWorkspace;
   custody: QboSourceEvidenceReadiness;
+  transactionReadiness: QboApplicationLedger["transaction_family_readiness"];
 }) {
   return (
     <Card>
@@ -279,6 +299,37 @@ function SourceReview({
             }
           />
         </dl>
+        <div>
+          <h3 className="font-semibold">Transaction evidence progression</h3>
+          <p className="mt-1 text-sm text-content-muted">
+            Exact receipt and dependency digests only; this grants no native
+            mutation or posting authority.
+          </p>
+          {transactionReadiness?.families.length ? (
+            <ul className="mt-3 grid gap-2 sm:grid-cols-2">
+              {transactionReadiness.families.map((family) => (
+                <li
+                  className="rounded border border-stroke p-3"
+                  key={family.family}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span>{label(family.family)}</span>
+                    <Badge>{label(family.readiness_state)}</Badge>
+                  </div>
+                  <p className="mt-1 text-xs text-content-muted">
+                    {family.source_count} source record(s) · receipt-bound
+                    summary {family.family_readiness_digest.slice(0, 12)}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <Alert variant="warning">
+              Exact family receipt evidence is unavailable. Every transaction
+              family remains held.
+            </Alert>
+          )}
+        </div>
         {source.limitations.length ? (
           <Alert variant="warning" title="Unresolved source gaps">
             <ul className="list-disc pl-5">

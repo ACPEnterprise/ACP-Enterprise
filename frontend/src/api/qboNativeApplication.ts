@@ -45,6 +45,24 @@ export interface QboFamilyDisposition {
 
 export interface QboApplicationLedger {
   source_evidence: QboSourceEvidenceReadiness;
+  transaction_family_readiness?: {
+    state: "HOLD_OR_PARTIAL_READINESS" | "NATIVE_APPLICATION_VERIFIED";
+    reason: string | null;
+    readiness_digest?: string;
+    native_financial_mutation_authority: "none";
+    families: {
+      family: string;
+      source_count: number;
+      readiness_state:
+        | "HOLD"
+        | "EVIDENCE_ADMISSION_READY"
+        | "NATIVE_APPLICATION_READY"
+        | "NATIVE_APPLICATION_VERIFIED";
+      state_counts: Record<string, number>;
+      family_plan_disposition: string;
+      family_readiness_digest: string;
+    }[];
+  };
   families: QboFamilyDisposition[];
   last_execution: { total_dispositions: number; last_applied_at: string | null };
   qbo_write_performed: false;
