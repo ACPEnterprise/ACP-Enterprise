@@ -319,7 +319,7 @@ it("checks the exact earlier visit on open and searches one appointment at a tim
   permissions.add("COMPANY_SCHEDULING_READ");
   const job = { ...response.jobs[0], appointments: [
     { source_id: "first", start: "2026-06-01" }, { source_id: "second", start: "2026-06-02" },
-  ], earlier_appointments: [earlierVisit, { ...earlierVisit, source_id: "historic-2", prior_only: false, start: "2026-03-02" }] };
+  ], incomplete_earlier_visits: true, earlier_appointments: [earlierVisit, { ...earlierVisit, source_id: "historic-2", prior_only: false, start: "2026-03-02" }] };
   get.mockResolvedValueOnce({ data: { ...response, jobs: [{ ...job, earlier_appointments: [job.earlier_appointments[1]] }] } })
     .mockResolvedValueOnce({ data: { ...response, jobs: [job] } });
   render(<QueryClientProvider client={new QueryClient()}>
@@ -328,6 +328,7 @@ it("checks the exact earlier visit on open and searches one appointment at a tim
   fireEvent.click(await screen.findByText("Retry service history"));
   expect(await screen.findByText("Earlier appointment historic-1 · Earlier import only")).toBeVisible();
   expect(screen.getByText("Earlier appointment historic-2 · Earlier version")).toBeVisible();
+  expect(screen.getByText(/Some earlier details/)).toBeVisible();
   expect(screen.getByText("2026-03-01 21:00:00 UTC-05:00")).toBeVisible();
   const input = screen.getByLabelText("Find an imported service job");
   for (const value of ["historic-1 2026-03-02", "historic-1 2026-06-02", "first 2026-06-02"]) {

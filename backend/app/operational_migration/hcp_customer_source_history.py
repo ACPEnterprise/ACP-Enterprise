@@ -6,6 +6,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Collection, Mapping
 from datetime import datetime
 from functools import lru_cache
@@ -517,6 +518,17 @@ def _earlier_customer_snapshots(
     return result
 
 
+def _invalid_visit_fields(row: Mapping[str, Any]) -> bool:
+    employees = row.get("dispatched_employees_ids")
+    return any(
+        row.get(key) is not None and not isinstance(row[key], str)
+        for key in ("start_time", "start_date", "end_time")
+    ) or (employees is not None and (
+        not isinstance(employees, list)
+        or any(not isinstance(item, str) or not item.strip() for item in employees)
+    ))
+
+
 def _earlier_appointment_versions(
     root: Path,
     *,
@@ -525,6 +537,7 @@ def _earlier_appointment_versions(
     jobs_by_id: Mapping[str, Mapping[str, Any]],
     current_appointments: list[dict[str, Any]],
     disputed_visits: Collection[str] = (),
+    visit_conflicts: dict | None = None,
 ) -> tuple[dict[str, list[dict[str, Any]]], dict[str, list[dict[str, Any]]]]:
     """Load explicitly sealed prior Visit versions without making them current.
 
@@ -664,7 +677,8 @@ def _earlier_appointment_versions(
     current_by_id = {str(row["id"]): row for row in current_appointments}
     earlier_by_customer: dict[str, list[dict[str, Any]]] = {}
     held_by_customer: dict[str, list[dict[str, Any]]] = {}
-    seen_appointment_ids: set[str] = set()
+    frequencies: Counter[str] = Counter()
+    batches = []
     seen_response_keys: set[tuple[str, str, str, str, int]] = set()
     earlier_root = root / "raw" / "earlier-appointment-snapshots"
     for entry in index["entries"]:
@@ -700,6 +714,18 @@ def _earlier_appointment_versions(
             raise HcpCustomerSourceHistoryError(
                 "earlier_appointment_snapshot_layout_invalid"
             )
+        batches.append((job_id, customer_id, response_sha256, rows))
+        frequencies.update(
+            row["id"] for row in rows
+            if isinstance(row, Mapping) and isinstance(row.get("id"), str)
+        )
+    if set(manifest_response_keys) != seen_response_keys:
+        raise HcpCustomerSourceHistoryError(
+            "earlier_appointment_snapshot_membership_mismatch"
+        )
+
+    # Validate identities across every sealed response before releasing any version.
+    for job_id, customer_id, response_sha256, rows in batches:
         current_job = jobs_by_id.get(job_id)
         current_customer_id = (
             (current_job.get("customer") or {}).get("id")
@@ -707,23 +733,27 @@ def _earlier_appointment_versions(
             else None
         )
         stable_edge = current_job is not None and current_customer_id == customer_id
-        for row in rows:
-            if not isinstance(row, Mapping):
-                raise HcpCustomerSourceHistoryError(
-                    "earlier_appointment_snapshot_layout_invalid"
-                )
-            appointment_id = row.get("id")
-            if (
-                not isinstance(appointment_id, str)
-                or not appointment_id
-                or appointment_id in seen_appointment_ids
-                or row.get("job_id") not in (None, job_id)
-                or row.get("customer_id") not in (None, customer_id)
-            ):
-                raise HcpCustomerSourceHistoryError(
-                    "earlier_appointment_snapshot_identity_invalid"
-                )
-            seen_appointment_ids.add(appointment_id)
+        for position, row in enumerate(rows):
+            appointment_id = row.get("id") if isinstance(row, Mapping) else None
+            reason = None
+            if not isinstance(appointment_id, str) or not appointment_id.strip():
+                reason = "MISSING_EARLIER_APPOINTMENT_IDENTITY"
+            elif frequencies[appointment_id] > 1:
+                reason = "CONFLICTING_EARLIER_APPOINTMENT_IDENTITY"
+            elif row.get("job_id") not in (None, job_id) or row.get("customer_id") not in (None, customer_id):
+                reason = "CONFLICTING_EARLIER_APPOINTMENT_PARENT"
+            elif _invalid_visit_fields(row):
+                reason = "INVALID_EARLIER_APPOINTMENT_FIELDS"
+            if reason:
+                if visit_conflicts is None:
+                    raise HcpCustomerSourceHistoryError(
+                        "earlier_appointment_snapshot_layout_invalid"
+                        if not isinstance(row, Mapping) or reason == "INVALID_EARLIER_APPOINTMENT_FIELDS"
+                        else "earlier_appointment_snapshot_identity_invalid"
+                    )
+                token = _row_digest({"earlier_response": response_sha256, "job": job_id, "position": position})
+                visit_conflicts[token] = ({"reason": reason, "digest": _row_digest({"row": row})},)
+                appointment_id = None
             evidence = {
                 "source_id": appointment_id,
                 "source_job_id": job_id,
@@ -739,6 +769,12 @@ def _earlier_appointment_versions(
                     "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT"
                 ),
             }
+            if reason:
+                held_by_customer.setdefault(customer_id, []).append({
+                    **evidence, "current_source_customer_id": None, "current_source_job_id": None,
+                    "disposition": "HELD_INVALID_EVIDENCE",
+                })
+                continue
             current = current_by_id.get(appointment_id)
             current_parent_job_id = (
                 current.get("_parent_job_id") if current is not None else None
@@ -796,10 +832,6 @@ def _earlier_appointment_versions(
                     ),
                 }
             )
-    if set(manifest_response_keys) != seen_response_keys:
-        raise HcpCustomerSourceHistoryError(
-            "earlier_appointment_snapshot_membership_mismatch"
-        )
     return earlier_by_customer, held_by_customer
 
 
@@ -2334,6 +2366,8 @@ def _resolve_visits(rows, jobs, retrieval):
             reason = "CONFLICTING_APPOINTMENT_IDENTITY"
         elif first.get("job_id") not in (None, parent) or first.get("customer_id") not in (None, owner):
             reason = "CONFLICTING_APPOINTMENT_PARENT"
+        elif _invalid_visit_fields(first):
+            reason = "INVALID_APPOINTMENT_FIELDS"
         elif parent not in jobs:
             # The Job hold already covers this visit. Do not expose prior versions.
             disputed.add(identity)
@@ -2868,6 +2902,7 @@ def _source_indexes(
         jobs_by_id=jobs_by_id,
         current_appointments=appointment_rows,
         disputed_visits=disputed_visits,
+        visit_conflicts=visit_conflicts if isolate_record_conflicts else None,
     )
     earlier_jobs_by_customer, held_earlier_jobs_by_customer = _earlier_job_versions(
         root,
@@ -3608,6 +3643,11 @@ def project_service_history(
 
     appointments: dict[str, list[dict[str, str | None]]] = {}
     if scheduling:
+        held_visits = {
+            item["source_job_id"]
+            for item in indexes["held_earlier_appointment_versions"].get(source_customer_id, ())
+            if item["disposition"] == "HELD_INVALID_EVIDENCE"
+        }
         prior_visits = _earlier_service_visits(indexes, source_customer_id, pin)
         for visit in indexes["appointments"].get(source_customer_id, ()):
             parent = visit.get("_parent_job_id")
@@ -3664,6 +3704,8 @@ def project_service_history(
             for visit in appointments.get(key, []):
                 visit["service_start"] = _service_time(visit["start"], zone)
                 visit["service_end"] = _service_time(visit["end"], zone)
+            if key in held_visits:
+                row["incomplete_earlier_visits"] = True
             if key in prior_visits:
                 row["earlier_appointments"] = prior_visits[key]
             retrieval = indexes["appointment_retrieval"].get(key, ())

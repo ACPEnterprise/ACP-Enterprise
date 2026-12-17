@@ -19,6 +19,8 @@ else:
 source = export.source
 require = source.require
 REASONS = {
+    "MISSING_APPOINTMENT_IDENTITY",
+    "CONFLICTING_APPOINTMENT_IDENTITY",
     "APPOINTMENT_CUSTOMER_UNVERIFIED",
     "APPOINTMENT_LOOKUP_FAILED",
     "APPOINTMENT_PARENT_CHANGED",
@@ -222,12 +224,16 @@ def build(old, current, packet, pin, *, selected_case=None, include_current_work
             rows = document["appointments"]
         else:
             rows = document[family]
-        for index, row in enumerate(rows):
-            ref = resolver.ref(acquisition, family, row["id"], artifact, row)
+        refs = (
+            (ref for _, ref in resolver.visit_refs(acquisition, artifact, rows))
+            if family == "appointment"
+            else (resolver.ref(acquisition, family, row["id"], artifact, row) for row in rows)
+        )
+        for index, ref in enumerate(refs):
             identity = export.digest(ref)
             if identity in selected:
                 if include_current_work and family in ("customers", "unlisted"):
-                    providers.add(row["company_id"])
+                    providers.add(rows[index]["company_id"])
                 require(identity not in positions, "ambiguous evidence")
                 positions[identity] = {
                     **ref,

@@ -41,6 +41,7 @@ type EarlierVisit = {
 };
 type ServiceJob = {
   earlier_appointments?: EarlierVisit[];
+  incomplete_earlier_visits?: boolean;
   incompleteEarlier?: boolean;
   invalidRevision?: boolean;
   earlierOnly?: boolean;
@@ -183,7 +184,7 @@ function readableRevision(job: ServiceJob, scheduling: boolean): ServiceJob {
     && [visit.start, visit.end].every(value => value === null || (typeof value === "string" && Number.isFinite(Date.parse(value))))) : [];
   return { ...job, earlier: validPrior ? prior : undefined, earlier_appointments: visits,
     invalidRevision: !validPrior,
-    incompleteEarlier: !validPrior || (earlier !== undefined && (!Array.isArray(earlier) || visits.length !== earlier.length)) };
+    incompleteEarlier: !validPrior || (scheduling && job.incomplete_earlier_visits === true) || (earlier !== undefined && (!Array.isArray(earlier) || visits.length !== earlier.length)) };
 }
 
 function scopedJob(job: ServiceJob, selection: string): ServiceJob[] {

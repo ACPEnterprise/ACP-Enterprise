@@ -170,12 +170,12 @@ export type HcpCustomerSourceHistory = {
     authority: "HCP_SOURCE_BACKED_EARLIER_APPOINTMENT_VERSION_NOT_CURRENT";
   }>;
   held_earlier_appointment_versions?: Array<{
-    source_id: string;
+    source_id: string | null;
     source_job_id: string;
     source_customer_id: string;
     current_source_customer_id: string | null;
     current_source_job_id: string | null;
-    disposition: "HELD_JOB_PARENT_CHANGED" | "HELD_CUSTOMER_PARENT_CHANGED" | "HELD_CONFLICTING_VISIT";
+    disposition: "HELD_JOB_PARENT_CHANGED" | "HELD_CUSTOMER_PARENT_CHANGED" | "HELD_CONFLICTING_VISIT" | "HELD_INVALID_EVIDENCE";
     source_cutoff: string;
     source_manifest_sha256: string;
     original_source_manifest_sha256: string;

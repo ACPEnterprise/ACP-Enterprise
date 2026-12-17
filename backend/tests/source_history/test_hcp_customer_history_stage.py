@@ -1521,3 +1521,29 @@ def test_unassigned_earlier_work_is_locatable_without_inheriting_current_links(
                 index.build(old, current, path, pin, selected_case=case["case_id"])
             other = next(case for case in packet["cases"] if case["reason"] == "CONTACT_CHANGED")
             assert other["case_id"] in index.build(old, current, path, pin, selected_case=other["case_id"])["cases"]
+
+
+def test_visit_case_positions_preserve_duplicate_and_missing_ids(case_index_source, tmp_path, monkeypatch):
+    index, old, current, _, _ = case_index_source
+    manifest = old / "acquisition-package-manifest.json"
+    data = json.loads(manifest.read_bytes())
+    visits = old / "relationship-appointments-manifest.json"
+    doc = json.loads(visits.read_bytes())
+    first = doc["artifacts"][0]
+    path = old / "raw/job-appointments-2023-plus" / (first["job_identity_sha256"] + ".json")
+    first["response_sha256"] = put(path, {"appointments": [
+        None, {"id": "sensitive-id"}, {"id": "sensitive-id"}, {"id": []},
+    ]})
+    data["appointments_manifest_sha256"] = put(visits, doc)
+    monkeypatch.setattr(stage, "EARLIER", put(manifest, data))
+    monkeypatch.setitem(stage.EXPECTED, "earlier_visits", 4)
+    packet = index.export.build(old, current)
+    target = tmp_path / "visit-cases.json"
+    pin = index.export.publish(packet, target)
+    positions = index.build(old, current, target, pin)
+    assert "sensitive-id" not in json.dumps([packet, positions])
+    rows = [ref["row"] for ref in positions["references"].values() if ref["record_type"] == "appointment"]
+    assert sorted(rows) == [0, 1, 2, 3]
+    reasons = [case["reason"] for case in packet["cases"]]
+    assert reasons.count("MISSING_APPOINTMENT_IDENTITY") == 2
+    assert reasons.count("CONFLICTING_APPOINTMENT_IDENTITY") == 1

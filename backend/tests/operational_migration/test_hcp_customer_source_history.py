@@ -3960,3 +3960,60 @@ def test_directory_ranks_exact_site_and_customer_ahead_of_text_before_paging(tmp
         page = search_customer_source_history(root, limit=1, **filters)
         assert page["limited"] and page["items"][0]["source_customer_id"] == "customer-1"
         assert search_customer_source_history(root, limit=1, offset=1, **filters)["items"][0]["source_customer_id"] != "customer-1"
+
+
+def test_isolate_earlier_visit_rows(tmp_path, monkeypatch):
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+        search_historical_jobs,
+    )
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from hcp_crm_exceptions import directory_conflicts
+
+    root = _source(tmp_path)
+    index_path, source_path, response_path = _earlier_appointment_index(root)
+    response = json.loads(response_path.read_text())
+    visits = response["appointments"]
+    visits.extend([
+        {**visits[0], "start_time": "private-date"}, None,
+        {"id": "private-owner", "customer_id": "private-customer"},
+        {"id": "private-assignment", "dispatched_employees_ids": 7},
+    ])
+    response_path.write_text(json.dumps(response))
+    index = json.loads(index_path.read_text())
+    source = json.loads(source_path.read_text())
+    for entry in (source["responses"][0], index["entries"][0]):
+        entry.update(count=len(visits), response_sha256=hashlib.sha256(response_path.read_bytes()).hexdigest())
+    source_path.write_text(json.dumps(source))
+    index["earlier_source_manifest_sha256"] = hashlib.sha256(source_path.read_bytes()).hexdigest()
+    index_path.write_text(json.dumps(index))
+    package = root / "acquisition-package-manifest.json"
+    value = json.loads(package.read_text())
+    value["earlier_appointment_snapshot_index_sha256"] = hashlib.sha256(index_path.read_bytes()).hexdigest()
+    package.write_text(json.dumps(value))
+
+    scope = {"expected_company_id": "company-1", "expected_branch_id": "branch-1"}
+    view = project_customer_source_history(
+        root, source_customer_id="customer-1", isolate_record_conflicts=True, expected_company_id="company-1",
+    )
+    held = view["held_earlier_appointment_versions"]
+    assert len(held) == 5 and all(item["source_id"] is None for item in held)
+    assert "private-" not in json.dumps(view)
+    for scheduling in (True, False):
+        job = project_service_history(
+            root, source_customer_id="customer-1", scheduling=scheduling, attachment_root=None, **scope,
+        )["jobs"][0]
+        assert ("incomplete_earlier_visits" in job) == scheduling
+        if scheduling:
+            assert [item["source_id"] for item in job["earlier_appointments"]] == ["appointment-shared"]
+            assert job["appointments"][0]["source_id"] == "appointment-shared"
+    for term in ("appointment-prior-only", "private-owner", "private-assignment"):
+        assert not search_historical_jobs(root, term=term, scheduling=True, page=1, **scope)["items"]
+    assert search_historical_jobs(root, term="appointment-shared 2026-08-02", scheduling=True, page=1, **scope)["items"]
+    packet = directory_conflicts(root, "company-1")
+    assert "private-" not in json.dumps(packet)
+    assert packet["counts"]["CONFLICTING_EARLIER_APPOINTMENT_IDENTITY"] == 2
+    assert packet["counts"]["MISSING_EARLIER_APPOINTMENT_IDENTITY"] == 1
+    assert packet["counts"]["CONFLICTING_EARLIER_APPOINTMENT_PARENT"] == 1
+    assert packet["counts"]["INVALID_EARLIER_APPOINTMENT_FIELDS"] == 1

@@ -1025,8 +1025,8 @@ export function HcpHistoryDetails({
       {(history.held_earlier_appointment_versions ?? []).length > 0 && (
         <section aria-label="Held earlier appointment relationships" className="mt-5 rounded-lg border border-status-warning bg-surface p-3">
           <h5 className="font-medium">Held earlier appointment relationships</h5>
-          <p className="mt-1 text-sm text-content-muted">{history.held_earlier_appointment_versions!.length} earlier appointment version(s) have a disputed identity or a changed Customer or Job parent. Schedule and unrelated current identities are withheld.</p>
-          <ul className="mt-2 space-y-2 text-xs text-content-muted">{history.held_earlier_appointment_versions!.map((appointment) => <li className="break-all" key={`${appointment.source_id}-${appointment.source_response_sha256}`}><strong>{appointment.disposition}</strong> · Earlier source cutoff: {appointmentTimestamp(appointment.source_cutoff)} · Earlier source manifest: {appointment.source_manifest_sha256} · Original source manifest: {appointment.original_source_manifest_sha256} · Response: {appointment.source_response_sha256} · {appointment.authority}</li>)}</ul>
+          <p className="mt-1 text-sm text-content-muted">{history.held_earlier_appointment_versions!.length} earlier appointment version(s) have incomplete evidence, a disputed identity or a changed Customer or Job parent. Schedule and unrelated current identities are withheld.</p>
+          <ul className="mt-2 space-y-2 text-xs text-content-muted">{history.held_earlier_appointment_versions!.map((appointment, index) => <li className="break-all" key={`${index}-${appointment.source_response_sha256}`}><strong>{appointment.disposition}</strong> · Earlier source cutoff: {appointmentTimestamp(appointment.source_cutoff)} · Earlier source manifest: {appointment.source_manifest_sha256} · Original source manifest: {appointment.original_source_manifest_sha256} · Response: {appointment.source_response_sha256} · {appointment.authority}</li>)}</ul>
         </section>
       )}
 

@@ -27,7 +27,7 @@ class Exceptions:
         self.candidates = defaultdict(set)
         self.owners = {}
         self.invoices = {}
-        self.visits = {}
+        self.visits = defaultdict(list)
         self.jobs = {}
         self.customers = {}
         self.lookup = []
@@ -43,6 +43,20 @@ class Exceptions:
             "acquisition_sha256": acquisition,
             "artifact_sha256": page,
         }
+
+    def visit_refs(self, acquisition, page, rows):
+        # Use a positional identity only where the provider key cannot locate one row.
+        keys = [
+            row["id"] if isinstance(row, dict) and isinstance(row.get("id"), str)
+            and row["id"].strip() else None
+            for row in rows
+        ]
+        counts = Counter(keys)
+        for position, (key, row) in enumerate(zip(keys, rows, strict=True)):
+            ref = self.ref(acquisition, "appointment", key or "", page, row)
+            if key is None or counts[key] > 1:
+                ref["record_id"] = digest(["appointment", page, position])
+            yield key, ref
 
     def add(self, code, refs, **facts):
         refs = sorted(
@@ -104,10 +118,8 @@ class Exceptions:
             self.lookup.append(row)
             return
         if family == "visits":
-            for visit in row["appointments"]:
-                key = visit["id"]
-                ref = self.ref(acq, "appointment", key, pin, visit)
-                self.visits[acq, key] = (row["job_id"], ref)
+            for key, ref in self.visit_refs(acq, pin, row["appointments"]):
+                self.visits[acq, key].append((row["job_id"], ref))
             return
         key = row["id"]
         ref = self.ref(acq, family, key, pin, row)
@@ -250,21 +262,29 @@ class Exceptions:
                         "INVOICE_PARENT_CHANGED",
                         [ref, later, parent[1]] + ([current[1]] if current else []),
                     )
-        for (acq, key), (job, ref) in self.visits.items():
+        for (acq, key), claims in self.visits.items():
+            if key is None:
+                for _, ref in claims:
+                    self.add("MISSING_APPOINTMENT_IDENTITY", [ref])
+            elif len(claims) > 1:
+                self.add("CONFLICTING_APPOINTMENT_IDENTITY", [ref for _, ref in claims])
             if acq != old:
                 continue
-            earlier = self.owners[old, "jobs", job]
-            current = self.owners.get((new, "jobs", job))
-            later = self.visits.get((new, key))
-            if earlier[0] is None:
-                self.add("APPOINTMENT_CUSTOMER_UNVERIFIED", [ref, earlier[1]])
-            elif not current or earlier[0] != current[0] or (later and later[0] != job):
-                self.add(
-                    "APPOINTMENT_PARENT_CHANGED",
-                    [ref, earlier[1]]
-                    + ([current[1]] if current else [])
-                    + ([later[1]] if later else []),
-                )
+            later = self.visits.get((new, key), [])
+            for job, ref in claims:
+                earlier = self.owners[old, "jobs", job]
+                current = self.owners.get((new, "jobs", job))
+                if earlier[0] is None:
+                    self.add("APPOINTMENT_CUSTOMER_UNVERIFIED", [ref, earlier[1]])
+                elif key is not None and len(claims) == 1 and len(later) <= 1 and (
+                    not current or earlier[0] != current[0] or (later and later[0][0] != job)
+                ):
+                    self.add(
+                        "APPOINTMENT_PARENT_CHANGED",
+                        [ref, earlier[1]]
+                        + ([current[1]] if current else [])
+                        + ([later[0][1]] if later else []),
+                    )
         for item in self.lookup:
             self.add(
                 "APPOINTMENT_LOOKUP_FAILED",
