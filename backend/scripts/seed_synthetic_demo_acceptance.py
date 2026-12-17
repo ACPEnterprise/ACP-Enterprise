@@ -23,11 +23,20 @@ from app import main as application_model_registry  # noqa: F401
 from app.access_agreements.models import AccessAgreementDocument
 from app.access_agreements.service import SALES_DEMO_AGREEMENT_CODE
 from app.core.config import settings
-from app.database.session import AsyncSessionFactory, engine
+from app.database.session import (
+    AsyncSessionFactory,
+    apply_database_tenant_context,
+    engine,
+)
+from app.database.tenant_context import (
+    clear_database_tenant_context,
+    set_database_tenant_context,
+)
 from app.demo.enrichment import demo_enrichment_service
 from app.demo.service import PRESERVED_DEMO_COMPANY_ID, sales_demo_service
 from app.platform.auth.passwords import PasswordService
 from app.platform.company.membership_models import Membership
+from app.platform.company.models import Company
 from app.platform.permissions.authorization import AuthorizationContext
 from app.platform.users.models import UserCredential
 from app.platform.users.models import User
@@ -113,6 +122,16 @@ async def execute() -> dict[str, object]:
         )
         if bootstrap_user is None:
             raise RuntimeError("the disposable bootstrap identity was not found")
+        foreign_company = await session.scalar(
+            select(Company).where(
+                Company.code
+                == os.environ.get("ACCEPTANCE_COMPANY_CODE", "ACCEPTANCE").upper()
+            )
+        )
+        if foreign_company is None:
+            raise RuntimeError("the disposable bootstrap company was not found")
+        set_database_tenant_context(foreign_company.id)
+        await apply_database_tenant_context(session)
         foreign_membership = await session.scalar(
             select(Membership).where(
                 Membership.user_id == bootstrap_user.id,
@@ -132,6 +151,8 @@ async def execute() -> dict[str, object]:
     if agreement.get("status") != "published":
         raise RuntimeError("the mandatory Sales Demo agreement was not published")
 
+    clear_database_tenant_context()
+    set_database_tenant_context(PRESERVED_DEMO_COMPANY_ID)
     async with AsyncSessionFactory() as session:
         existing_demo = await session.scalar(
             select(User).where(User.normalized_email == demo_email)
@@ -218,6 +239,7 @@ async def main() -> None:
     try:
         print(json.dumps(await execute(), sort_keys=True))
     finally:
+        clear_database_tenant_context()
         await engine.dispose()
 
 
