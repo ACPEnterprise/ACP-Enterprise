@@ -18,6 +18,7 @@ type CompletenessState = "COMPLETE" | "PARTIAL" | "SOURCE_BACKED" | "NOT_ADMITTE
 interface CustomerHistoryWorkspaceProps {
   readonly customerId: string;
   readonly locations: readonly CustomerProperty[];
+  readonly canReadJobs: boolean;
   readonly partialJobs?: boolean;
   readonly currentJobs: readonly JobListItem[];
   readonly historicalJobs: readonly JobListItem[];
@@ -90,7 +91,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
       <h4 className="font-semibold">Customer history overview</h4>
       <p className="mt-1 text-xs text-content-muted">Counts reflect the pages shown below. Use the page and date controls to review more history.</p>
       <dl className="mt-3 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4 lg:grid-cols-7">
-        <div><dt className="text-content-muted">Locations</dt><dd className="text-lg font-semibold">{props.locations.length}</dd></div>
+        <div><dt className="text-content-muted">Locations</dt><dd className="text-lg font-semibold">{ownedSites.length}</dd></div>
         <div><dt className="text-content-muted">Jobs</dt><dd className="text-lg font-semibold">{props.partialJobs ? `${allJobs.length} shown · partial` : visibleCount("Jobs", allJobs.length)}</dd></div>
         <div><dt className="text-content-muted">Appointments</dt><dd className="text-lg font-semibold">{visibleCount("Appointments", props.appointments.length)}</dd></div>
         <div><dt className="text-content-muted">Estimates</dt><dd className="text-lg font-semibold">{visibleCount("Estimates", props.estimates.length)}</dd></div>
@@ -129,7 +130,7 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
       <h4 className="font-semibold">Service Location history</h4>
       <p className="mt-1 text-sm text-content-muted">Counts cover the pages and dates shown. Open a location to browse its jobs, appointments and estimates by page.</p>
       <div className="mt-3 grid gap-3 lg:grid-cols-2">
-        {props.locations.map((location) => {
+        {ownedSites.map((location) => {
           const locationJobs = allJobs.filter((item) => item.service_location_id === location.id);
           const open = locationJobs.filter((item) => !terminalJobs.has(item.status));
           const historical = locationJobs.filter((item) => terminalJobs.has(item.status));
@@ -140,12 +141,12 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
             <p className="text-sm text-content-muted">{location.address_line_2 ? `${location.address_line_2}, ` : ""}{location.city}, {location.state} {location.postal_code}</p>
             <p className="mt-2 text-sm">{props.partialJobs ? `${locationJobs.length} jobs shown · partial` : unavailable.has("Jobs") ? "Jobs unavailable" : loading.has("Jobs") ? "Loading jobs…" : `${open.length} open · ${historical.length} closed`} · {unavailable.has("Appointments") ? "Appointments unavailable" : loading.has("Appointments") ? "Loading appointments…" : `${locationAppointments.length} Appointments`}</p>
             <p className="mt-1 text-xs text-content-muted">{latest ? `Most recent job shown ${displayTime(latest.updated_at)}.` : "No jobs shown on these pages."}</p>
-            {location.customer_id === props.customerId && <Link className="mr-4 mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-primary"
-              state={route.state} to={{ search: route.search, hash: `#service-location-${location.id}` }}>Open location</Link>}
-            <Link className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-primary" state={rosterState} to={`/jobs?customerId=${encodeURIComponent(props.customerId)}&locationId=${encodeURIComponent(location.id)}`}>View Location Jobs</Link>
+            <Link className="mr-4 mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-primary"
+              state={route.state} to={{ search: route.search, hash: `#service-location-${location.id}` }}>Open location</Link>
+            {props.canReadJobs && <Link className="mt-3 inline-flex min-h-11 items-center text-sm font-medium text-action-primary" state={rosterState} to={`/jobs?customerId=${encodeURIComponent(props.customerId)}&locationId=${encodeURIComponent(location.id)}`}>View Location Jobs</Link>}
           </article>;
         })}
-        {props.locations.length === 0 && <p className="text-sm text-content-muted">No Service Locations are available in this customer record.</p>}
+        {ownedSites.length === 0 && <p className="text-sm text-content-muted">No Service Locations are available in this customer record.</p>}
       </div>
     </section>
 

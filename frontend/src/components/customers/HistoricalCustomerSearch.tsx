@@ -158,9 +158,9 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
                     </> : resultLabel(item)}
                   </button>
                 )}
-                {item.matching_reference?.kind === "job" && <MatchedJob
-                  key={JSON.stringify([results.source_manifest_sha256, item.source_customer_id, item.matching_reference.id])}
-                  manifest={results.source_manifest_sha256} sourceId={item.source_customer_id} jobId={item.matching_reference.id} />}
+                {canReadJobs && item.matching_reference && <MatchedReference
+                  key={JSON.stringify([results.source_manifest_sha256, item.source_customer_id, item.matching_reference.kind, item.matching_reference.id])}
+                  manifest={results.source_manifest_sha256} sourceId={item.source_customer_id} reference={item.matching_reference} />}
               </li>
             ))}
           </ul>}
@@ -193,12 +193,12 @@ function HistorySearch({ pagination, rosterKey, nativeItems = [], query: control
   );
 }
 
-function MatchedJob(props: { sourceId: string; jobId: string; manifest: string }) {
+function MatchedReference({ reference, ...props }: { sourceId: string; reference: { kind: "job" | "location"; id: string }; manifest: string }) {
   const [open, setOpen] = useState(false);
   return <>
     <Button type="button" variant="outline" aria-expanded={open} onClick={() => setOpen(!open)}>
-      {open ? "Close" : "View"} matched job
+      {open ? "Close" : "View"} matched {reference.kind === "job" ? "job" : "location history"}
     </Button>
-    {open && <ImportedServiceHistory {...props} />}
+    {open && <ImportedServiceHistory {...props} {...(reference.kind === "job" ? { jobId: reference.id } : { locationId: reference.id })} />}
   </>;
 }

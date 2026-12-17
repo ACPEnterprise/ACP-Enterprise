@@ -61,6 +61,40 @@ describe("HistoricalCustomerSearch", () => {
     }
   });
 
+  it("keeps matched property jobs scoped through filtering and permission changes", async () => {
+    const pin = "a".repeat(64);
+    const item = { source_customer_id: "owner", display_name: "Owner",
+      matching_reference: { kind: "location", id: "site-12", address: "10 Main" } };
+    searchHook.mockReturnValue({ data: { source_manifest_sha256: pin, match_count: 1, items: [item] } });
+    const get = vi.spyOn(apiClient, "get").mockResolvedValueOnce({ data: {
+      contract: "hcp-service-history/v1", mutation_authority: "none", branch_id: "branch-1",
+      source_customer_id: "owner", source_manifest_sha256: pin,
+      locations: [{ source_id: "site-12", street: "10 Main" }, { source_id: "other", street: "Other address" }],
+      jobs: ["site-12", "other", null].map((id, i) => ({ source_id: "job-" + i,
+        address: { source_id: id, street: i ? "10 Main" : "Old street" },
+        description: "Visit " + i, notes: [], attachments: [] })),
+    } } as never);
+    const client = new QueryClient();
+    const view = () => <QueryClientProvider client={client}><HistoricalCustomerSearch query="site-12" /></QueryClientProvider>;
+    try {
+      const result = render(view());
+      fireEvent.click(screen.getByText("View matched location history"));
+      expect(await screen.findByText("Visit 0")).toBeVisible();
+      expect(screen.getByText("Old street")).toBeVisible();
+      fireEvent.change(screen.getByLabelText("Find an imported service job"), { target: { value: "missing" } });
+      fireEvent.click(screen.getByText("Clear imported job filters"));
+      expect(screen.getByText("Visit 0")).toBeVisible();
+      expect(screen.queryByText(/Other address|Visit [12]/)).toBeNull();
+      hasPermission.mockImplementation(code => code === "COMPANY_CUSTOMER_READ");
+      result.rerender(view());
+      expect(screen.queryByText(/matched location history|Visit 0/)).toBeNull();
+      expect(screen.getByText(/Matched HCP location ID/)).toBeVisible();
+    } finally {
+      get.mockRestore();
+      client.clear();
+    }
+  });
+
   it("drops a selected source customer synchronously when tenant scope changes", () => {
     searchHook.mockReturnValue({
       isLoading: false,

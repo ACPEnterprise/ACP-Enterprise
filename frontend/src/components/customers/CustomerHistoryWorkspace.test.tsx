@@ -15,6 +15,7 @@ const invoice = { id: "invoice-1", branch_id: "branch-1", customer_id: "customer
 const payment = { id: "payment-1", branch_id: "branch-1", customer_id: "customer-1", intent_id: "intent-1", currency: "USD", status: "settled", captured_amount: "125.00", available_amount: "0.00", applied_amount: "125.00", refunded_amount: "10.00", disputed_amount: "0.00", version: 1, captured_at: "2026-09-03T00:00:00Z" } as const;
 
 const baseProps = {
+  canReadJobs: true,
   customerId: "customer-1",
   locations: [{ id: "location-1", customer_id: "customer-1", address_line_1: "10 Main Street", address_line_2: null, city: "Raleigh", state: "NC", postal_code: "27601", property_type: "single_family", gate_access_instructions: null, water_shutoff_location: null, sewer_septic: null, property_notes: null, is_primary: true, created_at: "2026-01-01T00:00:00Z", updated_at: "2026-09-01T00:00:00Z", archived_at: null }] as const,
   currentJobs: [], historicalJobs: [job], appointments: [appointment], estimates: [estimate], invoices: [invoice], payments: [payment], evidence: [], unavailableDomains: [],
@@ -140,6 +141,16 @@ describe("CustomerHistoryWorkspace", () => {
     expect(within(completeness).getAllByText("UNAVAILABLE").length).toBeGreaterThanOrEqual(4);
     expect(screen.getByText("Some activity could not be loaded.")).toBeVisible();
     expect(screen.queryByText("No activity on the selected pages.")).toBeNull();
+  });
+
+  it("counts only owned properties and preserves location access without job navigation", () => {
+    const foreign = { ...baseProps.locations[0], id: "other-site", customer_id: "other", address_line_1: "Unrelated address" };
+    render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} locations={[foreign, ...baseProps.locations]}
+      canReadJobs={false} historicalJobs={[]} unavailableDomains={["Jobs"]} /></MemoryRouter>);
+    expect(screen.getByRole("region", { name: "Customer history overview" })).toHaveTextContent("Locations1");
+    expect(screen.queryByText("Unrelated address")).toBeNull();
+    expect(screen.getByRole("link", { name: "Open location" })).toHaveAttribute("href", "/#service-location-location-1");
+    expect(screen.queryByRole("link", { name: "View Location Jobs" })).toBeNull();
   });
 
   it("keeps location navigation usable while unrelated records load", () => {

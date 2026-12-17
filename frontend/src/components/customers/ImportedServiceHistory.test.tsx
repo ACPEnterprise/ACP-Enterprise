@@ -206,3 +206,16 @@ it("keeps a selected file bound to its declaration and leaves sibling files acce
   expect(screen.queryByText(/permit.pdf/)).toBeNull();
   expect(get).toHaveBeenCalledTimes(2);
 });
+
+it("withholds ambiguous location history and never broadens an empty match on retry", async () => {
+  const site = { source_id: "site", street: "Maple" };
+  get.mockResolvedValueOnce({ data: { ...response, locations: [site, site] } })
+    .mockResolvedValueOnce({ data: { ...response, locations: [site] } });
+  render(<QueryClientProvider client={new QueryClient()}>
+    <ImportedServiceHistory sourceId="source" manifest={pin} locationId="site" />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByText("Retry service history"));
+  expect(await screen.findByText("No verified imported jobs reference this location ID.")).toBeVisible();
+  expect(screen.getByText("Matched location · site · Maple")).toBeVisible();
+  expect(screen.queryByText(/Visit 0|No jobs in this source record/)).toBeNull();
+});

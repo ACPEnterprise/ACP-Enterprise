@@ -74,7 +74,7 @@ function selectedFile(job: ServiceJob, target: FileTarget) {
 }
 
 type Selection = { customerId: string; sourceId?: never; manifest?: never } |
-  { sourceId: string; manifest: string; jobId?: string; fileTarget?: FileTarget; customerId?: never };
+  { sourceId: string; manifest: string; jobId?: string; fileTarget?: FileTarget; customerId?: never; locationId?: string };
 type Unlinked = { contract: "hcp-customer-history-unlinked/v1"; native_customer_id: string; mutation_authority: "none" };
 
 function address(location: Location | null) {
@@ -123,8 +123,14 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
         || !Array.isArray(data.locations) || !Array.isArray(data.jobs)) {
         throw new Error("Unexpected service history");
       }
+      if (selection.sourceId && selection.locationId !== undefined) {
+        const locations = data.locations.filter(location => location?.source_id === selection.locationId);
+        if (!selection.locationId || locations.length !== 1) throw new Error("Imported location unavailable");
+        const jobs = data.jobs.filter(job => job?.address?.source_id === selection.locationId);
+        return { ...data, locations, jobs };
+      }
       if (selection.sourceId && selection.jobId) {
-        const matching = data.jobs.filter(job => job.source_id === selection.jobId);
+        const matching = data.jobs.filter(job => job?.source_id === selection.jobId);
         if (matching.length !== 1) throw new Error("Imported job unavailable");
         return { ...data, jobs: matching };
       }
@@ -144,14 +150,16 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
         </Alert>
       : history.data === null ? <p>No Housecall Pro history is linked to this customer in this branch.</p>
       : <ServiceList key={history.data.source_manifest_sha256} history={history.data}
+          locationId={selection.sourceId ? selection.locationId : undefined}
           target={selection.sourceId && selection.jobId ? selection.fileTarget : undefined}
           filter={filter} setFilter={setFilter} scheduling={scheduling} refresh={() => void history.refetch()} />)}
   </section>;
 }
 
 type Filter = { query: string; page: number; site: string; manifest: string };
-function ServiceList({ history, scheduling, refresh, filter, setFilter, target }: {
+function ServiceList({ locationId, history, scheduling, refresh, filter, setFilter, target }: {
   target?: FileTarget;
+  locationId?: string;
   history: ServiceHistory; scheduling: boolean; refresh: () => void;
   filter: Filter; setFilter: (next: Filter) => void;
 }) {
@@ -183,9 +191,10 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter, target }
     {!!historicalLabels(history.customer_tags).length && <p>Customer tags · {historicalLabels(history.customer_tags).join(", ")}</p>}
     <HeldJobNotice count={history.held_job_count} />
     <HeldLocationNotice count={history.held_location_count} />
-    <HistoricalSiteFilter sites={sites} selection={site}
-      select={value => setFilter({ query, page: 0, site: value, manifest })} />
-    {history.locations.length > 0 && <details>
+    {locationId ? <p className="font-medium">Matched location · {locationId} · {address(history.locations[0])}</p>
+      : <HistoricalSiteFilter sites={sites} selection={site}
+      select={value => setFilter({ query, page: 0, site: value, manifest })} />}
+    {!locationId && history.locations.length > 0 && <details>
       <summary className="cursor-pointer">Imported locations ({history.locations.length})</summary>
       <ul>{history.locations.map((site, i) => <li key={i}>{address(site)}</li>)}</ul>
     </details>}
@@ -197,7 +206,7 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter, target }
       value={query} onChange={event => setFilter({ query: event.target.value, page: 0, site, manifest })} />
     <div className="flex flex-wrap items-center gap-2">
       <span role="status">{matches.length ? `${start + 1}–${Math.min(start + 10, matches.length)} of ${matches.length} imported jobs`
-        : terms.length || site ? "No imported jobs match." : history.held_job_count ? "No verified jobs to display." : "No jobs in this source record."}</span>
+        : terms.length || site ? "No imported jobs match." : locationId ? "No verified imported jobs reference this location ID." : history.held_job_count ? "No verified jobs to display." : "No jobs in this source record."}</span>
       {(query || site) && <Button type="button" variant="ghost"
         onClick={() => setFilter({ query: "", site: "", page: 0, manifest })}>Clear imported job filters</Button>}
       {page > 0 && <Button onClick={() => setFilter({ query, site, manifest, page: page - 1 })}>Previous imported jobs</Button>}

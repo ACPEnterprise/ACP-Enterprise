@@ -191,6 +191,7 @@ export function CustomerOperationsPanel({
       {queries.some((query) => query.isError) && <Alert className="mt-4" variant="warning" title="Related work is partial">One or more owning domains are unavailable. Customer identity remains usable, but do not treat missing sections or amounts as complete.</Alert>}
       {historyNeedsReconciliation && <Alert className="mt-4" variant="information" title="Historical activity is not ready">Historical data is still being imported/reconciled.</Alert>}
       <CustomerHistoryWorkspace
+        canReadJobs={canReadJobs}
         appointmentWindow={`${start} through ${shiftDay(start, appointmentDays - 1)} UTC`}
         loadingDomains={[
           ...(canReadJobs && (currentJobs.isLoading || historicalJobs.isLoading) ? ["Jobs"] : []),
