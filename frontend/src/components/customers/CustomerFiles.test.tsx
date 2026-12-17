@@ -477,6 +477,7 @@ it.each(["stale", "disappeared", "old-link-retained"])("refreshes after an uncon
   fireEvent.change(screen.getByLabelText(/Move yard.jpg from 12 Elm/), { target: { value: "west" } });
   fireEvent.click(screen.getByRole("button", { name: /Move yard.jpg from 12 Elm.*to 90 Pine/ }));
   expect(await screen.findByText(/The file location changed|Location change unconfirmed/)).toBeVisible();
+  expect(await screen.findByText(reason === "disappeared" ? "No files saved here yet." : "No files match these filters.")).toBeVisible();
   expect(screen.getByLabelText("File location")).toHaveValue(reason === "disappeared" ? "" : "east");
   expect(screen.queryByText(/Moved yard.jpg/)).toBeNull();
   expect(apiClient.get).toHaveBeenCalledTimes(2);

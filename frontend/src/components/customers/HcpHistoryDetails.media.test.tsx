@@ -269,6 +269,33 @@ describe("RecoveredAttachment source evidence integrity", () => {
     expect(get.mock.calls.every(([url]) => url === recovered.view_url)).toBe(true);
   });
 
+  it("keeps the historical file browser on the selected property when opening a job", () => {
+    const history = {
+      source_customer_id: "owner", source_manifest_sha256: "pin", counts: {}, held_location_count: 2,
+      appointments: [], estimates: [], invoices: [],
+      locations: ["a", "b"].map(source_id => ({ source_id, address: "Oak Street" })),
+      jobs: ["a", "b", null].map((source_location_id, index) => ({
+        source_id: "job-" + index, source_customer_id: "owner", number: "J-" + index, source_location_id,
+        attachments: [{ source_id: "file-" + index, file_name: "file-" + index + ".jpg", status: "HELD", body_available: false }],
+      })),
+    } as unknown as HcpCustomerSourceHistory;
+    render(<HcpHistoryDetails history={history} compact />);
+    expect(screen.getByText(/2 imported locations are withheld/)).toBeVisible();
+    fireEvent.click(screen.getByText("Browse files across jobs"));
+    const site = screen.getByLabelText("Historical service location");
+    fireEvent.change(site, { target: { value: "missing" } });
+    expect(screen.getByText("View job J-2")).toBeVisible();
+    expect(screen.queryByText("View job J-0")).toBeNull();
+    fireEvent.change(site, { target: { value: "id:b" } });
+    fireEvent.change(screen.getByLabelText("Filter historical jobs"), { target: { value: "unrelated" } });
+    expect(screen.getByText("1–1 of 1 historical files")).toBeVisible();
+    expect(screen.queryByText("View job J-2")).toBeNull();
+    fireEvent.click(screen.getByText("View job J-1"));
+    expect(site).toHaveValue("id:b");
+    expect(screen.getByText("Job J-1").closest("article")).toHaveFocus();
+    expect(screen.queryByText("Job J-0")).toBeNull();
+  });
+
   it("filters identical historical addresses by source location ID and keeps jobs without IDs available", () => {
     const history = {
       source_customer_id: "owner", source_manifest_sha256: "pin", counts: {},

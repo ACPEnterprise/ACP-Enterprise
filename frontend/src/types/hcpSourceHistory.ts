@@ -24,6 +24,7 @@ export type HcpCustomerSourceHistory = {
   attachment_index_unavailable?: boolean;
   customer_tags?: string[];
   held_job_count?: number;
+  held_location_count?: number;
   held_estimate_count?: number;
   earlier_contact?: HcpCustomerSourceHistory["historical_contact"];
   historical_contact?: {

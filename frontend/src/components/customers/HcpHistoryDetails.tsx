@@ -1,4 +1,5 @@
-import { historicalLabels, historicalSearchText } from "./historicalSearchText";
+import { HistoricalSiteFilter, HeldLocationNotice } from "./HistoricalSiteFilter";
+import { historicalLabels, historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
 import { serviceTime } from "./serviceTime";
 import { hasRecoveredMedia } from "./recoveredMedia";
 import { useEffect, useRef, useState } from "react";
@@ -110,7 +111,8 @@ function locationLabel(
   sourceLocationId: string | null,
 ) {
   if (!sourceLocationId) return "Held relationship: source Location unavailable";
-  const location = history.locations.find((item) => item.source_id === sourceLocationId);
+  const matches = history.locations.filter(item => item.source_id === sourceLocationId);
+  const location = matches.length === 1 ? matches[0] : null;
   if (!location) return "Held relationship: source Location unavailable";
   return [location.address, location.address_line_2, location.city, location.state, location.postal_code]
     .filter(Boolean)
@@ -488,7 +490,7 @@ function CustomerJobFiles({ jobs, history, showJob }: {
     const location = sourceLocationLabel(history, job.source_location_id, job.source_location);
     const date = jobDate(job);
     return job.attachments.flatMap((file, index) => {
-      const text = [job.source_id, job.number, location, date, fileText(file)].join(" ").toLowerCase();
+      const text = [job.source_id, job.number, job.source_location_id, location, date, fileText(file)].join(" ").toLowerCase();
       if (!words.every(word => text.includes(word))) return [];
       const media = typeof file?.file_type === "string" ? file.file_type.trim().toLowerCase() : "";
       const photo = media.startsWith("image/") || ((!media || media === "application/octet-stream")
@@ -695,17 +697,15 @@ export function HcpHistoryDetails({
   // filtering. A hidden job must never turn its children into orphan records.
   const terms = historicalSearchText(filter).split(/\s+/).filter(Boolean);
   // Historical addresses may be shared or corrected. Match the provider identity only.
-  const sites = new Map<string, string>();
-  for (const job of jobs) {
-    const id = job.source_location_id;
-    if (id && !sites.has(id)) sites.set(id, sourceLocationLabel(history, id, job.source_location));
-  }
-  const siteJobs = locationFilter ? jobs.filter(job => locationFilter === "missing"
-    ? !job.source_location_id : job.source_location_id === locationFilter.slice(3)) : jobs;
+  const sites = jobs.map(job => ({
+    id: job.source_location_id,
+    label: sourceLocationLabel(history, job.source_location_id, job.source_location),
+  }));
+  const siteJobs = jobs.filter(job => matchesHistoricalSite(locationFilter, job.source_location_id));
   const matchingJobs = terms.length === 0 ? siteJobs : siteJobs.filter(job => {
     const text = historicalSearchText([
       ...historicalLabels(job.assigned_employee_names), ...historicalLabels(job.tags),
-      job.number, job.source_id, jobDate(job), job.description, job.status,
+      job.number, job.source_id, job.source_location_id, jobDate(job), job.description, job.status,
       ...Object.values(job.service_times ?? {}),
       ...history.appointments.filter(visit => visit.source_job_id === job.source_id)
         .flatMap(visit => [visit.source_id, visit.service_start ?? visit.scheduled_start, visit.service_end ?? visit.scheduled_end]),
@@ -737,18 +737,17 @@ export function HcpHistoryDetails({
       {Boolean(history.held_estimate_count) && <p role="status" className="text-sm">
         {history.held_estimate_count === 1 ? "One historical estimate is" : `${history.held_estimate_count} historical estimates are`} withheld for reconciliation. Other records remain available.
       </p>}
+      <HeldLocationNotice count={history.held_location_count} />
+      <HistoricalSiteFilter sites={sites} selection={locationFilter} select={setLocationFilter} />
       {hasFiles && <Button type="button" variant="outline" aria-expanded={browseFiles}
         onClick={() => setBrowseFiles(!browseFiles)}>
         {browseFiles ? "Show files with each job" : "Browse files across jobs"}
       </Button>}
-      {browseFiles && hasFiles && <CustomerJobFiles jobs={jobs} history={history}
-        key={JSON.stringify([history.source_customer_id, history.source_manifest_sha256])}
+      {browseFiles && hasFiles && <CustomerJobFiles jobs={siteJobs} history={history}
+        key={JSON.stringify([history.source_customer_id, history.source_manifest_sha256, locationFilter])}
         showJob={id => {
           focusJob.current = id;
-          if (!matchingJobs.some(job => job.source_id === id)) {
-            setFilter("");
-            setLocationFilter("");
-          }
+          if (!matchingJobs.some(job => job.source_id === id)) setFilter("");
           setBrowseFiles(false);
         }} />}
 
@@ -938,16 +937,6 @@ export function HcpHistoryDetails({
               <Input type="search" value={filter} onChange={event => setFilter(event.target.value)}
                 placeholder="Address, date, note, tag, technician, file, job, invoice or estimate" />
             </label>
-            {(sites.size > 0 || locationFilter) && <label className="block font-medium">
-              Historical service location
-              <select aria-label="Historical service location" value={locationFilter}
-                onChange={event => setLocationFilter(event.target.value)}
-                className="block min-h-11 w-full max-w-full rounded-lg border border-stroke bg-surface px-2 text-sm">
-                <option value="">All historical locations</option>
-                {Array.from(sites, ([id, label]) => <option key={id} value={`id:${id}`}>{label} · {id}</option>)}
-                {jobs.some(job => !job.source_location_id) && <option value="missing">No location ID in source</option>}
-              </select>
-            </label>}
             {(filter || locationFilter) && <div className="flex items-center gap-3">
               <span role="status">{matchingJobs.length} of {jobs.length} historical jobs</span>
               <Button type="button" variant="ghost" onClick={() => { setFilter(""); setLocationFilter(""); }}>Clear job filter</Button>

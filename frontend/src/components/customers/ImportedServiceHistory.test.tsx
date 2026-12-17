@@ -126,3 +126,37 @@ it.each([true, false])("uses the service day for work and permission-scoped visi
     expect(screen.getByText("No imported jobs match.")).toBeVisible();
   }
 });
+
+it("filters imported service records by the exact location across pages, text search and retries", async () => {
+  const jobs = response.jobs.map((job, index) => ({ ...job,
+    address: { street: "Maple", source_id: index === 0 ? null : "a" },
+  }));
+  jobs.push({ ...jobs[1], source_id: "job-b", number: "B", description: "Other unit",
+    address: { street: "Maple", source_id: "b" } });
+  jobs.push({ ...jobs[2], source_id: "job-old", number: "OLD", description: "Prior address",
+    address: { street: "Old street", source_id: "a" } });
+  const data = { ...response, native_customer_id: "native", jobs, held_location_count: 1, attachment_index_unavailable: true };
+  get.mockResolvedValueOnce({ data }).mockResolvedValueOnce({ data: { ...data, attachment_index_unavailable: false } });
+  render(<QueryClientProvider client={new QueryClient()}><ImportedServiceHistory customerId="native" /></QueryClientProvider>);
+  fireEvent.click(screen.getByText("View imported service history"));
+  const filter = await screen.findByLabelText("Historical service location");
+  expect(screen.getByText(/One imported location is withheld/)).toBeVisible();
+  expect(screen.getByRole("option", { name: "Multiple recorded addresses · a" })).toBeVisible();
+  fireEvent.change(filter, { target: { value: "id:a" } });
+  expect(screen.queryByText("Other unit")).toBeNull();
+  expect(screen.getByText("1–10 of 11 imported jobs")).toBeVisible();
+  fireEvent.click(screen.getByText("More imported jobs"));
+  expect(screen.getByText("11–11 of 11 imported jobs")).toBeVisible();
+  fireEvent.change(filter, { target: { value: "id:b" } });
+  expect(screen.getByText("Other unit")).toBeVisible();
+  fireEvent.change(screen.getByRole("searchbox"), { target: { value: "valve" } });
+  expect(screen.getByText("No imported jobs match.")).toBeVisible();
+  fireEvent.change(filter, { target: { value: "missing" } });
+  expect(screen.getByText("Visit 0")).toBeVisible();
+  fireEvent.click(screen.getByText("Retry imported files"));
+  await waitFor(() => expect(screen.queryByText("Imported file list unavailable")).toBeNull());
+  expect(await screen.findByLabelText("Historical service location")).toHaveValue("missing");
+  expect(screen.getByRole("searchbox")).toHaveValue("valve");
+  fireEvent.click(screen.getByText("Clear imported job filters"));
+  expect(screen.getByText("1–10 of 13 imported jobs")).toBeVisible();
+});

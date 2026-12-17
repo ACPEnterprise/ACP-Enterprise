@@ -526,7 +526,9 @@ def test_intelligence_exception_export_is_stable_private_and_separate(
             ],
         })
     cases = {case["reason"]: case for case in gaps.finish()}
-    assert set(cases) == {"JOB_ADDRESS_INCOMPLETE", "CUSTOMER_ADDRESS_INCOMPLETE"}
+    assert set(cases) == {"JOB_ADDRESS_INCOMPLETE", "CUSTOMER_ADDRESS_INCOMPLETE", "JOB_LOCATION_ID_MISSING"}
+    assert len(cases["JOB_LOCATION_ID_MISSING"]["evidence"]) == 2
+    assert cases["JOB_LOCATION_ID_MISSING"]["facts"] == {}
     assert cases["JOB_ADDRESS_INCOMPLETE"]["facts"] == {"missing": ["street", "city"]}
     assert cases["CUSTOMER_ADDRESS_INCOMPLETE"]["facts"] == {
         "missing": ["city"], "location_sha256": stage.sha(b"private-site"),

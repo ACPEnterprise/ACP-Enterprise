@@ -1,4 +1,5 @@
-import { historicalLabels, historicalSearchText } from "./historicalSearchText";
+import { HistoricalSiteFilter, HeldLocationNotice } from "./HistoricalSiteFilter";
+import { historicalLabels, historicalSearchText, matchesHistoricalSite } from "./historicalSearchText";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
@@ -50,6 +51,7 @@ type ServiceHistory = {
   jobs: ServiceJob[];
   attachment_index_unavailable: boolean;
   held_job_count?: number;
+  held_location_count?: number;
 };
 type Selection = { customerId: string; sourceId?: never; manifest?: never } |
   { sourceId: string; manifest: string; jobId?: string; customerId?: never };
@@ -79,7 +81,7 @@ export function ImportedServiceHistory(props: Selection) {
 function ServiceRecords({ selection, scope, scheduling }: { selection: Selection; scope: string; scheduling: boolean }) {
   const { activeCompany } = useAuth();
   const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
-  const [filter, setFilter] = useState({ query: "", page: 0 });
+  const [filter, setFilter] = useState({ query: "", page: 0, site: "", manifest: "" });
   const [open, setOpen] = useState(Boolean(selection.sourceId));
   const history = useQuery({
     queryKey: ["hcp-service-history", scope, selection, scheduling],
@@ -125,17 +127,21 @@ function ServiceRecords({ selection, scope, scheduling }: { selection: Selection
   </section>;
 }
 
-type Filter = { query: string; page: number };
+type Filter = { query: string; page: number; site: string; manifest: string };
 function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
   history: ServiceHistory; scheduling: boolean; refresh: () => void;
   filter: Filter; setFilter: (next: Filter) => void;
 }) {
   const { query } = filter;
+  const manifest = history.source_manifest_sha256;
+  const site = filter.manifest === manifest ? filter.site : "";
+  const sites = history.jobs.map(job => ({ id: job.address?.source_id, label: address(job.address) }));
   const terms = historicalSearchText(query).split(/\s+/).filter(Boolean);
   const matches = history.jobs.filter(job => {
+    if (!matchesHistoricalSite(site, job.address?.source_id)) return false;
     const text = historicalSearchText([
       ...historicalLabels(job.tags), ...(scheduling ? historicalLabels(job.assigned_employee_names) : []),
-      job.source_id, job.number, job.description, job.status, job.created_at, address(job.address), ...job.notes,
+      job.source_id, job.number, job.description, job.status, job.created_at, job.address?.source_id, address(job.address), ...job.notes,
       job.service_times?.on_my_way_at, job.service_times?.started_at, job.service_times?.completed_at,
       ...job.attachments.map(file => file.file_name || file.source_id),
       ...(scheduling ? [job.service_times?.scheduled_start ?? job.scheduled_start, job.service_times?.scheduled_end ?? job.scheduled_end,
@@ -153,6 +159,9 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
     <p className="text-sm text-content-muted">Read-only jobs and locations from Housecall Pro. Some historical records may be missing.</p>
     {!!historicalLabels(history.customer_tags).length && <p>Customer tags · {historicalLabels(history.customer_tags).join(", ")}</p>}
     <HeldJobNotice count={history.held_job_count} />
+    <HeldLocationNotice count={history.held_location_count} />
+    <HistoricalSiteFilter sites={sites} selection={site}
+      select={value => setFilter({ query, page: 0, site: value, manifest })} />
     {history.locations.length > 0 && <details>
       <summary className="cursor-pointer">Imported locations ({history.locations.length})</summary>
       <ul>{history.locations.map((site, i) => <li key={i}>{address(site)}</li>)}</ul>
@@ -160,12 +169,14 @@ function ServiceList({ history, scheduling, refresh, filter, setFilter }: {
     {history.attachment_index_unavailable && <Alert variant="warning" title="Imported file list unavailable"
       action={<Button onClick={refresh}>Retry imported files</Button>}>Service records are still available.</Alert>}
     <Input type="search" aria-label="Find an imported service job" placeholder={scheduling ? "Job, address, date, note, file, tag or technician" : "Job, address, date, note, file or tag"}
-      value={query} onChange={event => setFilter({ query: event.target.value, page: 0 })} />
+      value={query} onChange={event => setFilter({ query: event.target.value, page: 0, site, manifest })} />
     <div className="flex flex-wrap items-center gap-2">
       <span role="status">{matches.length ? `${start + 1}–${Math.min(start + 10, matches.length)} of ${matches.length} imported jobs`
-        : terms.length ? "No imported jobs match." : history.held_job_count ? "No verified jobs to display." : "No jobs in this source record."}</span>
-      {page > 0 && <Button onClick={() => setFilter({ query, page: page - 1 })}>Previous imported jobs</Button>}
-      {start + 10 < matches.length && <Button onClick={() => setFilter({ query, page: page + 1 })}>More imported jobs</Button>}
+        : terms.length || site ? "No imported jobs match." : history.held_job_count ? "No verified jobs to display." : "No jobs in this source record."}</span>
+      {(query || site) && <Button type="button" variant="ghost"
+        onClick={() => setFilter({ query: "", site: "", page: 0, manifest })}>Clear imported job filters</Button>}
+      {page > 0 && <Button onClick={() => setFilter({ query, site, manifest, page: page - 1 })}>Previous imported jobs</Button>}
+      {start + 10 < matches.length && <Button onClick={() => setFilter({ query, site, manifest, page: page + 1 })}>More imported jobs</Button>}
     </div>
     {matches.slice(start, start + 10).map(job => <article key={job.source_id} className="space-y-2 break-words border-t border-stroke py-3">
       <h5 className="font-medium">Job {job.number || job.source_id} · {job.status || "Status unavailable"}</h5>

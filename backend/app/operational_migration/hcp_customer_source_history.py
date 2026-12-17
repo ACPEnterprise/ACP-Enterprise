@@ -478,7 +478,7 @@ def _earlier_customer_snapshots(
                     for key in _ADDRESS_FIELDS
                     if type(address.get(key)) in (str, int)
                 }
-                for address in exact[0].get("addresses") or []
+                for address in _address_rows(exact[0])
                 if isinstance(address, Mapping)
             ],
             "source_manifest_sha256": index["earlier_source_manifest_sha256"],
@@ -936,6 +936,87 @@ def _project_invoices(
     return invoice_items, payment_count, refund_count
 
 
+def _address_rows(customer):
+    rows = customer.get("addresses")
+    return rows if isinstance(rows, list) else []
+
+
+def _site_id(address):
+    value = address.get("id") if isinstance(address, Mapping) else None
+    return value if isinstance(value, str) and value and value == value.strip() else None
+
+
+def _site_snapshot(address):
+    if not isinstance(address, Mapping):
+        return None
+
+    def field(key):
+        value = address.get(key)
+        return (str(value).strip() or None) if type(value) in (str, int) else None
+
+    return {
+        "source_id": _site_id(address),
+        "address": field("street") or field("address"),
+        "address_line_2": field("street_line_2"),
+        "city": field("city"),
+        "state": field("state"),
+        "postal_code": field("zip") or field("postal_code"),
+        "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
+    }
+
+
+def _resolve_listed_sites(customers):
+    """Keep only unambiguous directory claims. Never replace job snapshots."""
+    claims = {}
+    held = {}
+    owners = {}
+    retained = {}
+
+    def hold(token, reason, entries):
+        digests = set()
+        for customer_id, address in entries:
+            owners.setdefault(customer_id, set()).add(token)
+            digests.add(_row_digest({"owner": customer_id, "address": address}))
+        held[token] = tuple({"reason": reason, "digest": pin} for pin in sorted(digests))
+
+    for customer_id, customer in customers.items():
+        rows = customer.get("addresses")
+        if rows is not None and not isinstance(rows, list):
+            token = _row_digest({"owner": customer_id, "invalid_list": rows})
+            hold(token, "INVALID_LOCATION_LIST", [(customer_id, rows)])
+        for address in _address_rows(customer):
+            key = _site_id(address)
+            if key:
+                claims.setdefault(key, []).append((customer_id, address))
+            elif not isinstance(address, Mapping) or address.get("id") not in (None, ""):
+                token = _row_digest({"owner": customer_id, "invalid_location": address})
+                hold(token, "INVALID_LOCATION_IDENTITY", [(customer_id, address)])
+
+    accepted = set()
+    for key, entries in claims.items():
+        token = hashlib.sha256(key.encode()).hexdigest()
+        if len({owner for owner, _ in entries}) > 1:
+            hold(token, "LOCATION_MULTIPLE_CUSTOMERS", entries)
+        elif len({_row_digest(_site_snapshot(row)) for _, row in entries}) > 1:
+            hold(token, "CONFLICTING_LOCATION_ADDRESS", entries)
+        else:
+            accepted.add(key)
+
+    for customer_id, customer in customers.items():
+        addresses = []
+        for address in _address_rows(customer):
+            if not isinstance(address, Mapping):
+                continue
+            key = _site_id(address)
+            if key in accepted:
+                accepted.remove(key)
+            elif address.get("id") not in (None, ""):
+                continue
+            addresses.append(address)
+        retained[customer_id] = {**customer, "addresses": addresses}
+    return retained, held, {key: ({"count": len(ids)},) for key, ids in owners.items()}
+
+
 def _project_estimates(estimates: tuple[dict[str, Any], ...]) -> list[dict[str, Any]]:
     estimate_items = []
     for estimate in sorted(estimates, key=lambda row: str(row.get("id"))):
@@ -949,24 +1030,8 @@ def _project_estimates(estimates: tuple[dict[str, Any], ...]) -> list[dict[str, 
                 "status": estimate.get("work_status"),
                 "created_at": estimate.get("created_at"),
                 "updated_at": estimate.get("updated_at"),
-                "source_location_id": (estimate.get("address") or {}).get("id"),
-                "source_location": (
-                    {
-                        "source_id": (estimate.get("address") or {}).get("id"),
-                        "address": (estimate.get("address") or {}).get("street")
-                        or (estimate.get("address") or {}).get("address"),
-                        "address_line_2": (estimate.get("address") or {}).get(
-                            "street_line_2"
-                        ),
-                        "city": (estimate.get("address") or {}).get("city"),
-                        "state": (estimate.get("address") or {}).get("state"),
-                        "postal_code": (estimate.get("address") or {}).get("zip")
-                        or (estimate.get("address") or {}).get("postal_code"),
-                        "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
-                    }
-                    if isinstance(estimate.get("address"), Mapping)
-                    else None
-                ),
+                "source_location_id": _site_id(estimate.get("address")),
+                "source_location": _site_snapshot(estimate.get("address")),
                 "options": [
                     {
                         "source_id": option.get("id"),
@@ -2729,11 +2794,14 @@ def _source_indexes(
         )
         if isinstance(customer_id, str):
             invoices_by_customer.setdefault(customer_id, []).append(invoice)
+    directory, location_conflicts, location_counts = _resolve_listed_sites(customers_by_id)
     return {
+        "location_conflicts": location_conflicts,
+        "held_location_counts": location_counts,
         "earlier_estimate_versions": prior_estimates,
         "earlier_invoice_versions": _earlier_invoice_versions(root, active_manifest, jobs_by_id, invoice_rows),
         "held_appointment_attempts": held_attempts,
-        "customers": {key: (value,) for key, value in customers_by_id.items() if key not in conflicts},
+        "customers": {key: (value,) for key, value in directory.items() if key not in conflicts},
         "estimate_conflicts": held_estimates,
         "held_estimate_counts": {key: ({"count": len(ids)},) for key, ids in estimate_owners.items()},
         "visit_conflicts": visit_conflicts,
@@ -3041,23 +3109,13 @@ def project_customer_source_history(
     )
 
     location_items = [
-        {
-            "source_id": item.get("id"),
-            "address": item.get("street") or item.get("address"),
-            "address_line_2": item.get("street_line_2"),
-            "city": item.get("city"),
-            "state": item.get("state"),
-            "postal_code": item.get("zip") or item.get("postal_code"),
-            "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
-        }
-        for item in customer.get("addresses") or []
-        if isinstance(item, Mapping) and item.get("id")
+        _site_snapshot(item) for item in _address_rows(customer) if _site_id(item)
     ]
     job_items = [
         {
             "source_id": job.get("id"),
             "source_customer_id": (job.get("customer") or {}).get("id"),
-            "source_location_id": (job.get("address") or {}).get("id"),
+            "source_location_id": _site_id(job.get("address")),
             "number": _job_number(job),
             "service_times": _service_times(job, scheduling=True),
             "tags": _source_tags(job),
@@ -3072,23 +3130,7 @@ def project_customer_source_history(
             or job.get("end_time"),
             "service_date": _job_schedule(job).get("scheduled_start")
             or job.get("start_time"),
-            "source_location": (
-                {
-                    "source_id": (job.get("address") or {}).get("id"),
-                    "address": (job.get("address") or {}).get("street")
-                    or (job.get("address") or {}).get("address"),
-                    "address_line_2": (job.get("address") or {}).get(
-                        "street_line_2"
-                    ),
-                    "city": (job.get("address") or {}).get("city"),
-                    "state": (job.get("address") or {}).get("state"),
-                    "postal_code": (job.get("address") or {}).get("zip")
-                    or (job.get("address") or {}).get("postal_code"),
-                    "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
-                }
-                if isinstance(job.get("address"), Mapping)
-                else None
-            ),
+            "source_location": _site_snapshot(job.get("address")),
             "description": job.get("description"),
             "notes": [
                 {
@@ -3150,7 +3192,7 @@ def project_customer_source_history(
 
     return {
         "contract": CONTRACT,
-        **_held_job_notice(indexes, source_customer_id),
+        **_held_service_notice(indexes, source_customer_id),
         **({"held_estimate_count": held_estimates[0]["count"]} if held_estimates else {}),
         **({"attachment_index_unavailable": True} if media_unavailable else {}),
         "authority": "HCP_SOURCE_BACKED_OPERATIONAL_HISTORY",
@@ -3238,9 +3280,13 @@ def _directory_indexes(root: Path, expected_company_id: str | None) -> tuple[
     return hashlib.sha256(manifest_bytes).hexdigest(), indexes
 
 
-def _held_job_notice(indexes, customer_id: str) -> dict[str, int]:
+def _held_service_notice(indexes, customer_id: str) -> dict[str, int]:
     rows = indexes["held_job_counts"].get(customer_id)
-    return {"held_job_count": rows[0]["count"]} if rows else {}
+    sites = indexes["held_location_counts"].get(customer_id)
+    return {
+        **({"held_job_count": rows[0]["count"]} if rows else {}),
+        **({"held_location_count": sites[0]["count"]} if sites else {}),
+    }
 
 
 def project_service_history(
@@ -3278,7 +3324,7 @@ def project_service_history(
         if not isinstance(value, Mapping):
             return None
         return {
-            "source_id": label(value.get("id")),
+            "source_id": _site_id(value),
             "street": label(value.get("street")) or label(value.get("address")),
             "unit": label(value.get("street_line_2")),
             "city": label(value.get("city")), "state": label(value.get("state")),
@@ -3347,7 +3393,7 @@ def project_service_history(
     locations = customer.get("addresses")
     return {
         "contract": "hcp-service-history/v1", "mutation_authority": "none",
-        **_held_job_notice(indexes, source_customer_id),
+        **_held_service_notice(indexes, source_customer_id),
         "branch_id": expected_branch_id, "source_customer_id": source_customer_id,
         "source_manifest_sha256": pin, "attachment_index_unavailable": unavailable,
         "customer_tags": _source_tags(customer),
@@ -3595,7 +3641,7 @@ def directory_conflict_evidence(root: Path, *, expected_company_id: str):
 
     return (
         pin, evidence("customer_conflicts"), evidence("job_conflicts"),
-        evidence("visit_conflicts"), evidence("estimate_conflicts"),
+        evidence("visit_conflicts"), evidence("estimate_conflicts"), evidence("location_conflicts"),
     )
 
 
@@ -3661,7 +3707,7 @@ def search_customer_source_history(
         customer = customer_rows[0]
         addresses = [
             address
-            for address in customer.get("addresses") or []
+            for address in _address_rows(customer)
             if isinstance(address, Mapping)
         ]
         earlier_snapshot = customer.get("_earlier_snapshot")

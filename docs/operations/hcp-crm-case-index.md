@@ -31,6 +31,8 @@ The command prints the output digest and counts. Compare the digest with the han
 | Earlier appointment | `relationship-appointments-manifest.json` → `artifacts[manifest_entry]` | `document.appointments[row]` |
 | Current appointment | `current-source-manifest.json` → `families.appointments.results[manifest_entry]` | `document.appointments[row]` |
 
+For `JOB_LOCATION_ID_MISSING`, check the address snapshot on each referenced job. The case groups observations of the same job across acquisitions. A street match alone cannot establish the service location ID. The job and its files remain available in customer history, including under **No location ID in source** when the customer also has jobs with location IDs.
+
 For a failed appointment lookup, `failed_lookups[case_id].manifest_entry` points to the earlier appointment manifest. Its original response digest and any retry digest were checked against the job identity and the recorded failure. The associated job reference is separate. A missing request timestamp stays null. A failed response cannot establish that a job had no appointments.
 
 If verification fails, preserve the source and the existing packet. Check the supplied pins and isolate the affected case using a single-case lookup. Keep the case open for the source owner. Keep the index and packet private because their hashes and positions can link records across acquisitions.

@@ -3191,3 +3191,55 @@ def test_directory_personal_name_order_and_partial_sites_stay_scoped(tmp_path: P
         assert hidden["items"] == [] and not hidden["match_count"]
     (job,) = search_customer_source_history(root, query="123 Main Clearwater", include_job_addresses=True)["items"]
     assert job["matching_locations"][0]["kind"] == "job"
+
+
+def test_directory_withholds_only_disputed_location_claims(tmp_path, monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "scripts"))
+    from app.operational_migration.hcp_customer_source_history import (
+        project_service_history,
+    )
+    from hcp_crm_exceptions import directory_conflicts
+
+    root = _source(tmp_path)
+    path = root / "raw/customers/page-0001.json"
+    data = json.loads(path.read_bytes())
+    safe = {"id": "good", "street": "7 Oak", "zip": 12345}
+    data["customers"][0]["addresses"].extend([
+        safe, dict(safe),
+        {"id": "location-1", "street": "Conflicting Street"},
+        {"id": "shared", "street": "Disputed Street"},
+        {"id": ["private"], "street": "Broken Street"},
+    ])
+    data["customers"].extend([
+        {"id": "second", "addresses": [{"id": "shared", "street": "Foreign Street"}]},
+        {"id": "broken", "addresses": 123},
+    ])
+    path.write_text(json.dumps(data))
+    _seal_collection_pages(root)
+    _bind_company(root)
+    manifest = root / "acquisition-package-manifest.json"
+    manifest.write_text(json.dumps({**json.loads(manifest.read_bytes()), "branch_id": "branch"}))
+    scope = {"expected_company_id": "company-1"}
+    for term in ("Conflicting Street", "Foreign Street", "Disputed Street", "Broken Street"):
+        assert not search_customer_source_history(root, query=term, **scope)["items"]
+    hit, = search_customer_source_history(root, query="7 Oak", **scope)["items"]
+    assert hit["primary_location"] == "7 Oak, 12345"
+    for customer, count in (("second", 1), ("broken", 1), ("customer-1", 3)):
+        result = project_customer_source_history(root, source_customer_id=customer, **scope)
+        assert result["held_location_count"] == count
+    assert [row["source_id"] for row in result["locations"]] == ["good"]
+    assert result["jobs"][0]["source_location"]["address"] == "123 Main St"
+    service = project_service_history(
+        root, source_customer_id="customer-1", expected_branch_id="branch", **scope,
+        scheduling=False, attachment_root=None,
+    )
+    assert service["held_location_count"] == 3
+    assert [row["source_id"] for row in service["locations"]] == ["good"]
+    assert service["jobs"][0]["address"]["street"] == "123 Main St"
+    packet = directory_conflicts(root, "company-1")
+    assert packet["counts"] == {
+        "INVALID_LOCATION_LIST": 1, "INVALID_LOCATION_IDENTITY": 1,
+        "LOCATION_MULTIPLE_CUSTOMERS": 1, "CONFLICTING_LOCATION_ADDRESS": 1,
+    }
+    assert all(not case["blocks_ordinary_crm"] for case in packet["cases"])
+    assert all(token not in json.dumps(packet) for token in ("shared", "Street", "customer-1", "private"))

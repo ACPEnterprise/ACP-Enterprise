@@ -32,6 +32,7 @@ class Exceptions:
         self.customers = {}
         self.lookup = []
         self.addresses = defaultdict(dict)
+        self.missing_job_sites = defaultdict(list)
 
     def ref(self, acquisition, kind, key, page, row):
         return {
@@ -102,8 +103,10 @@ class Exceptions:
             if now and family == "jobs":
                 self.address_gap("JOB_ADDRESS_INCOMPLETE", address, ref)
             loc = address.get("id")
-            if loc:
+            if isinstance(loc, str) and loc and loc == loc.strip():
                 self.addresses[acq, loc].setdefault(owner, ref)
+            elif family == "jobs":
+                self.missing_job_sites[key].append(ref)
         elif family == "invoices":
             self.invoices[acq, key] = (row["job_id"], ref)
         elif family in ("customers", "unlisted"):
@@ -122,13 +125,15 @@ class Exceptions:
                 "phone",
             )
             self.contacts[acq, key] = {k: row[k] for k in fields if row.get(k)}
-            for address in row.get("addresses") or []:
+            addresses = row.get("addresses")
+            for address in addresses if isinstance(addresses, list) else []:
                 if not isinstance(address, dict):
                     continue
                 if now:
                     self.address_gap("CUSTOMER_ADDRESS_INCOMPLETE", address, ref)
-                if address.get("id"):
-                    self.addresses[acq, address["id"]].setdefault(key, ref)
+                loc = address.get("id")
+                if isinstance(loc, str) and loc and loc == loc.strip():
+                    self.addresses[acq, loc].setdefault(key, ref)
             if now:
                 # Provider company_name is shared across the whole HCP account.
                 if row.get("company_id") and not any(
@@ -175,6 +180,8 @@ class Exceptions:
                     [self.customers[new, i] for i in ids],
                     channel=channel,
                 )
+        for refs in self.missing_job_sites.values():
+            self.add("JOB_LOCATION_ID_MISSING", refs)
         for (acq, location), claims in self.addresses.items():
             if len(claims) > 1:
                 self.add(
@@ -279,12 +286,12 @@ def directory_conflicts(root, company_id):
         directory_conflict_evidence,
     )
 
-    pin, conflicts, jobs, visits, estimates = directory_conflict_evidence(
+    pin, conflicts, jobs, visits, estimates, locations = directory_conflict_evidence(
         root, expected_company_id=company_id
     )
     queue = Exceptions()
     for family, records in (
-        ("customers", conflicts), ("jobs", jobs), ("appointments", visits), ("estimates", estimates),
+        ("customers", conflicts), ("locations", locations), ("jobs", jobs), ("appointments", visits), ("estimates", estimates),
     ):
         for identity, rows in records.items():
             queue.add(rows[0].get("reason", "CONFLICTING_CUSTOMER_PAYLOAD"), [
