@@ -75,7 +75,10 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
   const [actionError, setActionError] = useState<unknown>(null);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [consentChannel, setConsentChannel] = useState<"sms" | "email">("sms");
-  const [duplicateMatches, setDuplicateMatches] = useState<DuplicateMatch[] | null>(null);
+  const [comparison, setComparison] = useState<{
+    record: typeof detail.data;
+    matches: DuplicateMatch[];
+  } | null>(null);
 
   if (detail.isLoading) {
     return <Card className="p-ui-5 text-content-muted">Loading customer…</Card>;
@@ -99,6 +102,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
     return <Alert variant="danger">The returned record does not match the requested customer.</Alert>;
   }
   const archived = Boolean(customer.archived_at);
+  const duplicateMatches = comparison?.record === customer ? comparison.matches : null;
   const locations = serviceLocationsForWork(customer, customerId);
   const workLocations = new Set(locations);
   const readiness = (channel: "sms" | "email", recipient: string | null) => {
@@ -170,7 +174,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
                 type="button"
                 variant="destructive"
                 disabled={mutations.archive.isPending}
-                onClick={() => setConfirmArchive(true)}
+                onClick={() => { setActionError(null); setConfirmArchive(true); }}
               >Archive</Button>
             </div>
           ) : (
@@ -213,6 +217,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
         timelineTotalPages={timeline.data?.total_pages}
         timelineLoading={timeline.isLoading}
         timelineFetching={timeline.isFetching}
+        onRetryTimeline={() => void timeline.refetch()}
         onPreviousTimelinePage={() => setTimelinePage((value) => Math.max(1, value - 1))}
         onNextTimelinePage={() => setTimelinePage((value) => value + 1)}
       />
@@ -229,7 +234,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
           disabled={mutations.duplicateCheck.isPending}
           onClick={() => {
             const primaryProperty = locations.find((item) => item.is_primary) ?? locations[0];
-            setDuplicateMatches(null);
+            setComparison(null);
             mutations.duplicateCheck.mutate({
               first_name: customer.first_name,
               last_name: customer.last_name,
@@ -243,11 +248,15 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
               state: primaryProperty?.state,
               postal_code: primaryProperty?.postal_code,
             }, {
-              onSuccess: (matches) => setDuplicateMatches(matches.filter((match) => match.id !== customer.id)),
-              onError: setActionError,
+              onSuccess: (matches) => setComparison({
+                record: customer, matches: matches.filter((match) => match.id !== customer.id),
+              }),
             });
           }}
         >{mutations.duplicateCheck.isPending ? "Checking…" : "Check for possible duplicates"}</Button>
+        {mutations.duplicateCheck.isError && <Alert variant="danger" title="Duplicate check failed">
+          {getOperatorApiError(mutations.duplicateCheck.error, "Customer").message}
+        </Alert>}
         {duplicateMatches !== null && duplicateMatches.length === 0 && <p className="mt-4 text-sm text-content-muted">No other candidate records matched the accepted comparison evidence.</p>}
         <div className="mt-4 space-y-3">
           {(duplicateMatches ?? []).map((match) => (
@@ -308,7 +317,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
         </div>
       </Card>
 
-      {Boolean(actionError) && <Alert variant="danger" title="Customer update failed">{getOperatorApiError(actionError, "Customer").message}</Alert>}
+      {!confirmArchive && Boolean(actionError) && <Alert variant="danger" title="Customer update failed">{getOperatorApiError(actionError, "Customer").message}</Alert>}
 
       <Card className="p-ui-4 sm:p-ui-6">
         <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:items-center sm:justify-between"><div><p className="text-sm text-action-primary">Service locations</p><h3 className="mt-1 text-xl font-semibold">Where we do the work</h3></div>{canManage && !archived && <Button type="button" onClick={() => setEditingProperty("new")} leadingIcon={<Plus size={16} />}>Add service location</Button>}</div>
@@ -368,7 +377,7 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
           confirmLabel="Archive customer"
           destructive
           pending={mutations.archive.isPending}
-          onCancel={() => setConfirmArchive(false)}
+          onCancel={() => { setActionError(null); setConfirmArchive(false); }}
           onConfirm={() => {
             setActionError(null);
             mutations.archive.mutate(undefined, {
@@ -378,6 +387,9 @@ function CustomerRecord({ customerId, onBack }: CustomerDetailViewProps) {
           }}
         >
           <p className="break-words font-semibold">{displayName(customer)}</p>
+          {Boolean(actionError) && <Alert variant="danger" title="Archive failed">
+            {getOperatorApiError(actionError, "Customer").message}
+          </Alert>}
         </ConfirmationDialog>
       )}
     </div>

@@ -74,6 +74,7 @@ export function CustomerOperationsPanel({
   timelineLoading = false,
   timelineUnavailable = false,
   timelineFetching = false,
+  onRetryTimeline,
   onPreviousTimelinePage,
   onNextTimelinePage,
 }: {
@@ -86,6 +87,7 @@ export function CustomerOperationsPanel({
   timelineLoading?: boolean;
   timelineUnavailable?: boolean;
   timelineFetching?: boolean;
+  onRetryTimeline?: () => void;
   onPreviousTimelinePage?: () => void;
   onNextTimelinePage?: () => void;
 }) {
@@ -199,6 +201,7 @@ export function CustomerOperationsPanel({
         timelineLoading={timelineLoading}
         timelineUnavailable={timelineUnavailable}
         timelineFetching={timelineFetching}
+        onRetryTimeline={onRetryTimeline}
         onPreviousTimelinePage={onPreviousTimelinePage}
         onNextTimelinePage={onNextTimelinePage}
       />

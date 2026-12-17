@@ -35,6 +35,7 @@ interface CustomerHistoryWorkspaceProps {
   readonly timelineLoading?: boolean;
   readonly timelineUnavailable?: boolean;
   readonly timelineFetching?: boolean;
+  readonly onRetryTimeline?: () => void;
   readonly onPreviousTimelinePage?: () => void;
   readonly onNextTimelinePage?: () => void;
 }
@@ -147,7 +148,19 @@ export function CustomerHistoryWorkspace(props: CustomerHistoryWorkspaceProps) {
           </li>
         )}
       </ol>
-      {props.timelineUnavailable && <p role="status">Customer events are unavailable. Related work is shown separately.</p>}
+      {props.timelineUnavailable && (
+        <div className="mt-3 space-y-2">
+          <p role="status">Customer events are unavailable. Related work is shown separately.</p>
+          {props.onRetryTimeline && (
+            <button type="button" className="min-h-11 rounded-lg border border-stroke-strong px-3"
+              disabled={props.timelineFetching} onClick={props.onRetryTimeline}>Retry customer activity</button>
+          )}
+          {timelinePages <= 1 && (props.timelinePage ?? 1) > 1 && (
+            <button type="button" className="min-h-11 rounded-lg border border-stroke-strong px-3"
+              disabled={props.timelineFetching} onClick={props.onPreviousTimelinePage}>Previous activity</button>
+          )}
+        </div>
+      )}
       {props.timelineLoading && <p className="mt-3 text-sm text-content-muted">Loading customer activity…</p>}
       {timelinePages > 1 && <div className="mt-4 flex flex-col gap-3 border-t border-stroke pt-4 text-sm sm:flex-row sm:items-center sm:justify-between"><span className="text-content-muted">Activity page {props.timelinePage ?? 1} of {timelinePages}</span><div className="grid grid-cols-2 gap-2"><button type="button" className="min-h-11 rounded-lg border border-stroke-strong px-3 font-medium" disabled={(props.timelinePage ?? 1) <= 1 || props.timelineFetching} onClick={props.onPreviousTimelinePage}>Previous activity</button><button type="button" className="min-h-11 rounded-lg border border-stroke-strong px-3 font-medium" disabled={(props.timelinePage ?? 1) >= timelinePages || props.timelineFetching} onClick={props.onNextTimelinePage}>Next activity</button></div></div>}
     </section>

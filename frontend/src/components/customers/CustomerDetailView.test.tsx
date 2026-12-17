@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -185,7 +185,7 @@ describe("CustomerDetailView", () => {
   });
 
   it("uses the shared accessible confirmation before archiving", async () => {
-    const archive = vi.fn();
+    const archive = vi.fn((_input, options) => options.onError(new Error("private canary")));
     vi.mocked(customerHooks.useCustomerMutations).mockReturnValue({
       archive: mutation(archive),
       restore: mutation(),
@@ -212,6 +212,8 @@ describe("CustomerDetailView", () => {
       screen.getByRole("button", { name: "Archive customer" }),
     );
     expect(archive).toHaveBeenCalledOnce();
+    expect(within(screen.getByRole("dialog")).getByText("Archive failed")).toBeVisible();
+    expect(screen.queryByText(/private canary/)).toBeNull();
   });
 
   it("classifies a backend failure and retries only when safe", async () => {
@@ -457,7 +459,7 @@ describe("CustomerDetailView", () => {
       updateContact: mutation(),
     } as never);
 
-    render(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
+    const { rerender } = render(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
     expect(screen.getByText("Secondary phone · 555-0199")).toBeVisible();
     expect(screen.getByText("Preferred contact · email")).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Check for possible duplicates" }));
@@ -468,6 +470,9 @@ describe("CustomerDetailView", () => {
     expect(screen.getByText("matching normalized email")).toBeInTheDocument();
     expect(screen.getByText(/Customer consolidation authority is not available/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /merge/i })).not.toBeInTheDocument();
+    vi.mocked(customerHooks.useCustomerDetail).mockReturnValue({ data: customer } as never);
+    rerender(<MemoryRouter><CustomerDetailView customerId={customer.id} onBack={vi.fn()} /></MemoryRouter>);
+    expect(screen.queryByRole("link", { name: /CUS-002/ })).toBeNull();
   });
 
   it("shows customer evidence to read-only users without mutation controls", () => {

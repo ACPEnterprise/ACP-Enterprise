@@ -1,6 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
-import { describe, expect, it } from "vitest";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 
 import { CustomerHistoryWorkspace } from "./CustomerHistoryWorkspace";
 import { buildCustomerHistoryItems } from "./customerHistory";
@@ -47,10 +48,17 @@ describe("CustomerHistoryWorkspace", () => {
     expect(timeline.getByText("Appointment 2")).toHaveAttribute("href", "/appointments/2?returnTo=%2Fcustomers%2Fcustomer-1");
   });
 
-  it("distinguishes unavailable customer events from an empty page", () => {
-    render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} timelineUnavailable /></MemoryRouter>);
+  it("distinguishes unavailable customer events from an empty page", async () => {
+    const retry = vi.fn();
+    const previous = vi.fn();
+    render(<MemoryRouter><CustomerHistoryWorkspace {...baseProps} timelineUnavailable timelinePage={2}
+      timelineTotalPages={undefined} onRetryTimeline={retry} onPreviousTimelinePage={previous} /></MemoryRouter>);
     const timeline = within(screen.getByRole("region", { name: "Activity timeline" }));
     expect(timeline.getByText(/Customer events are unavailable/)).toBeVisible();
+    await userEvent.click(timeline.getByRole("button", { name: "Retry customer activity" }));
+    await userEvent.click(timeline.getByRole("button", { name: "Previous activity" }));
+    expect(retry).toHaveBeenCalledOnce();
+    expect(previous).toHaveBeenCalledOnce();
     expect(timeline.getByText("Appointment APT-1")).toBeVisible();
   });
 
