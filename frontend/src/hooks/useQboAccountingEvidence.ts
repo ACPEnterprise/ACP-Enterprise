@@ -1,5 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
+  getHcpQboFinancialReconciliation,
   getQboAccountingEvidence,
   getQboHistoricalCatalog,
   getQboHistoricalReport,
@@ -30,6 +31,14 @@ export const useQboAccountingEvidence = (
   useQuery({
     queryKey: ["accounting", "source-evidence", "qbo", basis],
     queryFn: () => getQboAccountingEvidence(basis),
+    enabled,
+    retry: false,
+  });
+
+export const useHcpQboFinancialReconciliation = (enabled = true) =>
+  useQuery({
+    queryKey: ["accounting", "source-evidence", "hcp-qbo-reconciliation"],
+    queryFn: getHcpQboFinancialReconciliation,
     enabled,
     retry: false,
   });

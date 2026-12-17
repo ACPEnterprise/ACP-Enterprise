@@ -114,6 +114,60 @@ export interface QboPaymentCrosswalk {
     classification: string;
   }>;
 }
+export interface HcpQboFinancialReconciliation {
+  contract: "all-county-hcp-qbo-financial-reconciliation/v1";
+  state:
+    | "PASS_WITH_DISCLOSED_EXCEPTIONS"
+    | "BLOCKED_HCP_SOURCE"
+    | "BLOCKED_QBO_REGISTER"
+    | string;
+  hcp_qualification: {
+    state: string;
+    manifest_sha256?: string;
+    errors?: string[];
+    limitations?: string[];
+  };
+  hcp_counts?: {
+    invoice_count: number;
+    invoice_statuses: Record<string, number>;
+    amount_total: string;
+    due_amount_total: string;
+    imported_qbo_payment_count: number;
+    refund_count: number;
+    refunds_missing_provider_identity: number;
+  };
+  qbo_counts?: {
+    invoice_count: number;
+    payment_count: number;
+    payment_total: string;
+    unapplied_amount: string;
+    unlinked_payment_count: number;
+    unlinked_payment_total: string;
+    invoice_open_balance: string;
+  };
+  comparability?: {
+    same_cutoff_proven: boolean;
+    hcp_snapshot_cutoff: string | null;
+    qbo_cutoff: string | null;
+    reason: string;
+  };
+  exceptions?: Array<{
+    id: string;
+    classification: string;
+    count_difference?: number;
+    difference?: string;
+    hcp_imported_qbo_payment_count?: number;
+    qbo_payment_record_count?: number;
+    hcp_refunds_missing_provider_identity?: number;
+    qbo_unlinked_payment_count?: number;
+    qbo_unlinked_payment_total?: string;
+    resolution: string;
+  }>;
+  accepted_as_acp_accounting?: false;
+  mutation_authority: "none";
+  external_mutations: 0;
+  digest?: string;
+}
 export interface QboPaymentEvidence {
   source_id: string;
   transaction_date: string | null;
@@ -224,6 +278,14 @@ export async function getQboAccountingEvidence(
     await apiClient.get<QboAccountingEvidenceWorkspace>(
       "/api/v1/accounting/source-evidence/qbo",
       { params: { basis } },
+    )
+  ).data;
+}
+
+export async function getHcpQboFinancialReconciliation(): Promise<HcpQboFinancialReconciliation> {
+  return (
+    await apiClient.get<HcpQboFinancialReconciliation>(
+      "/api/v1/migration/source-history/financial-reconciliation",
     )
   ).data;
 }
