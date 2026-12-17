@@ -108,10 +108,19 @@ def test_command_plan_binds_read_only_browser_and_targeted_suites(
     )
     assert "tests/accounting" in plan[0]
     assert "tests/qbo_source" in plan[0]
-    assert plan[1][1:3] == (
-        "--test",
-        "frontend/tests/real-browser-workflow-contract.test.mjs",
+    assert plan[1] == (
+        "node",
+        "frontend/node_modules/vitest/vitest.mjs",
+        "run",
+        "--root",
+        "frontend",
+        "--maxWorkers=1",
+        "tests/real-browser-workflow-contract.test.mjs",
     )
+    with pytest.raises(MODULE.QualificationFailure, match="browser contract"):
+        MODULE.qualification_manifest(
+            (plan[0], ("node", "--test", plan[1][-1]), plan[2])
+        )
     assert plan[2][-1] == "accounting"
     manifest = MODULE.qualification_manifest(plan)
     assert not manifest["governed_mutation_workflow"]

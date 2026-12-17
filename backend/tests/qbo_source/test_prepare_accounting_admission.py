@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from backend.scripts import (
+from scripts import (
     prepare_all_county_accounting_admission as admission,
 )
 

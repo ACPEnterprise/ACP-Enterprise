@@ -60,6 +60,14 @@ REQUIRED_BACKEND_TARGETS = (
     "tests/financial_reporting",
     "tests/qbo_source",
 )
+BROWSER_CONTRACT_ARGS = (
+    "frontend/node_modules/vitest/vitest.mjs",
+    "run",
+    "--root",
+    "frontend",
+    "--maxWorkers=1",
+    "tests/real-browser-workflow-contract.test.mjs",
+)
 REQUIRED_ACCEPTANCE_CONTROLS = (
     "authenticated_rendered_browser",
     "exact_candidate_runtime",
@@ -255,11 +263,7 @@ def command_plan(
             "tests/financial_reporting",
             "tests/qbo_source",
         ),
-        (
-            node,
-            "--test",
-            "frontend/tests/real-browser-workflow-contract.test.mjs",
-        ),
+        (node, *BROWSER_CONTRACT_ARGS),
         (
             node,
             "frontend/tests/real-browser-workflow.mjs",
@@ -282,8 +286,7 @@ def qualification_manifest(
         "qualification command set omits an Accounting suite",
     )
     require(
-        tuple(plan[1][1:3])
-        == ("--test", "frontend/tests/real-browser-workflow-contract.test.mjs"),
+        tuple(plan[1][1:]) == BROWSER_CONTRACT_ARGS,
         "browser contract command conflicts",
     )
     require(
