@@ -3490,12 +3490,15 @@ def search_historical_customer_notes(
 
 def search_historical_jobs(
     root: Path, *, scheduling: bool = False, term: str, page: int, expected_company_id: str, expected_branch_id: str,
-    customer_query: str = "",
+    customer_query: str = "", location_query: str = "",
 ) -> dict[str, Any]:
     """Locate a service record without reading attachments or disclosing note bodies."""
     needle = _directory_text(term)
+    site_term = _directory_text(location_query)
+    site_terms = set(address_search_terms(location_query))
     if (
-        (not needle and (term.strip() or not _directory_text(customer_query)))
+        (not needle and (term.strip() or not (_directory_text(customer_query) or site_term)))
+        or (location_query.strip() and not site_term) or len(location_query) > 300
         or len(customer_query) > 300 or len(term) > 200 or not 1 <= page <= 100000
     ):
         raise HcpCustomerSourceHistoryError("invalid_service_search")
@@ -3536,6 +3539,8 @@ def search_historical_jobs(
         number = _job_number(job)
         address = job.get("address")
         site = _directory_address(address) if isinstance(address, Mapping) else ""
+        if site_term and (not site or not _matches_directory_site(site_term, site_terms, _directory_text(site), address)):
+            continue
         times = _service_times(job, scheduling=scheduling)
         values = [key, number, job.get("description"), site, job.get("work_status") or job.get("status")]
         values.extend(value[:10] for value in times.values())

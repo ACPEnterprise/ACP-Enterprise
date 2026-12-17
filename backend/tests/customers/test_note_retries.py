@@ -138,7 +138,9 @@ async def test_find_customer_by_note():
             for removed in (False, True):
                 parent = {"customer_id": customer, "archived_at": datetime.now(UTC) if removed else None}
                 db.add(CustomerContact(**parent, notes="Context private", mobile_phone="(727) 555-0101"))
-                db.add(ServiceLocation(**parent, property_notes="Context private"))
+                db.add(ServiceLocation(**parent, property_notes="Context private", nickname="Depot",
+                                       address="12 Main", address_line_2="Unit 2", city="Largo"))
+                db.add(ServiceLocation(**parent, property_notes="Different", nickname="Home", address="34 Oak"))
             for _ in range(count):
                 key = uuid4()
                 if count == 21:
@@ -164,6 +166,13 @@ async def test_find_customer_by_note():
                 result = await client.post(path, json={"customer_query": customer_query})
                 assert result.json()["has_more"] and "private" not in result.text
             assert not (await client.post(path, json={"customer_query": "Other", "term": "context"})).json()["items"]
+            site = {"term": "context", "customer_query": "7275550101", "location_query": "12 Main Largo"}
+            result = await client.post(path, json=site)
+            assert "private" not in result.text
+            (row,) = result.json()["items"]
+            assert row["kind"] == "location" and row["address"].startswith("Depot, 12 Main, Unit 2, Largo")
+            assert not (await client.post(path, json={**site, "location_query": "Home"})).json()["items"]
+            assert len((await client.post(path, json={"location_query": "Unit 2"})).json()["items"]) == 1
             matches = await client.post(path, json={"term": "context", "customer_query": "7275550101"})
             assert "private" not in matches.text
             results = matches.json()["items"]

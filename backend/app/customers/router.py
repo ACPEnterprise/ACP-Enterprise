@@ -25,7 +25,11 @@ from app.customers.models import (
     ServiceLocation,
 )
 from app.customers.payment_activity import router as activity_router
-from app.customers.repository import customer_identity_match, matching_channels
+from app.customers.repository import (
+    customer_identity_match,
+    location_match,
+    matching_channels,
+)
 from app.customers.schemas import (
     ConsentChannel,
     ContactCreate,
@@ -319,7 +323,7 @@ async def find_customer_jobs(
         session, context=context,
         query=JobSearchQuery(
             branch_id=query.branch_id, page=query.page, page_size=20,
-            search_text=query.term or None, customer_query=query.customer_query,
+            search_text=query.term or None, customer_query=query.customer_query, location_query=query.location_query,
         ),
     )
     return {
@@ -350,32 +354,40 @@ async def find_customer_notes(
         return column.icontains(query.term, autoescape=True) if query.term else func.trim(column) != ""
 
     fields = (Customer.customer_number, Customer.display_name)
-    entries = union_all(
-        select(
-            CustomerNote.id, CustomerNote.customer_id, CustomerNote.created_at,
-            *fields, literal("note").label("kind"),
-        ).join(Customer, Customer.id == CustomerNote.customer_id).where(
-            *scope, matches(CustomerNote.body),
-        ),
-        select(
-            Customer.id, Customer.id.label("customer_id"), Customer.updated_at,
-            *fields, literal("context"),
-        ).where(*scope, matches(Customer.notes)),
-        select(
-            CustomerContact.id, CustomerContact.customer_id, CustomerContact.updated_at,
-            *fields, literal("contact"),
-        ).join(Customer, Customer.id == CustomerContact.customer_id).where(
-            *scope, CustomerContact.archived_at.is_(None),
-            matches(CustomerContact.notes),
-        ),
-        select(
-            ServiceLocation.id, ServiceLocation.customer_id, ServiceLocation.updated_at,
-            *fields, literal("location"),
-        ).join(Customer, Customer.id == ServiceLocation.customer_id).where(
-            *scope, ServiceLocation.archived_at.is_(None),
-            matches(ServiceLocation.property_notes),
-        ),
-    ).subquery()
+    properties = select(
+        ServiceLocation.id, ServiceLocation.customer_id, ServiceLocation.updated_at.label("created_at"),
+        *fields, literal("location").label("kind"),
+        func.concat_ws(
+            ", ", ServiceLocation.nickname, ServiceLocation.address, ServiceLocation.address_line_2,
+            ServiceLocation.city, ServiceLocation.state, ServiceLocation.postal_code,
+        ).label("address"),
+    ).join(Customer, Customer.id == ServiceLocation.customer_id).where(
+        *scope, ServiceLocation.archived_at.is_(None), matches(ServiceLocation.property_notes),
+    )
+    # A customer or contact note is not evidence of work at any one property.
+    if query.location_query:
+        entries = properties.where(location_match(query.location_query)).subquery()
+    else:
+        entries = union_all(
+            select(
+                CustomerNote.id, CustomerNote.customer_id, CustomerNote.created_at,
+                *fields, literal("note").label("kind"), literal(None).label("address"),
+            ).join(Customer, Customer.id == CustomerNote.customer_id).where(
+                *scope, matches(CustomerNote.body),
+            ),
+            select(
+                Customer.id, Customer.id.label("customer_id"), Customer.updated_at,
+                *fields, literal("context"), literal(None),
+            ).where(*scope, matches(Customer.notes)),
+            select(
+                CustomerContact.id, CustomerContact.customer_id, CustomerContact.updated_at,
+                *fields, literal("contact"), literal(None),
+            ).join(Customer, Customer.id == CustomerContact.customer_id).where(
+                *scope, CustomerContact.archived_at.is_(None),
+                matches(CustomerContact.notes),
+            ),
+            properties,
+        ).subquery()
     rows = (await session.execute(
         select(entries)
         .order_by(entries.c.created_at.desc(), entries.c.id.desc(), entries.c.kind)

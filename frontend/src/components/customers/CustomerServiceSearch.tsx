@@ -22,7 +22,7 @@ const sources = {
   archiveNotes: "Imported customer notes",
 };
 type Source = keyof typeof sources;
-export type ServiceSearchState = { source: Source; term: string; customer: string; page: number };
+export type ServiceSearchState = { source: Source; term: string; customer: string; location: string; page: number };
 type Props = {
   state: ServiceSearchState | null;
   change: (state: ServiceSearchState | null) => void;
@@ -88,8 +88,8 @@ function ImportedNote({ row, state, pin, branch, scope }: {
   </div>;
 }
 
-function criteria({ term, page, customer }: ServiceSearchState) {
-  return { term, page, ...(customer && { customer_query: customer }) };
+function criteria({ term, page, customer, location }: ServiceSearchState) {
+  return { term, page, ...(customer && { customer_query: customer }), ...(location && { location_query: location }) };
 }
 
 async function search(state: ServiceSearchState, branch: string | undefined, signal: AbortSignal) {
@@ -115,6 +115,8 @@ async function search(state: ServiceSearchState, branch: string | undefined, sig
   const validId = source === "imported" || source === "archiveNotes" ? nonempty : nativeId;
   if (!Array.isArray(results.items) || results.items.length > 20 || typeof results.has_more !== "boolean"
     || results.items.some(row => !validId(row.id) || !validId(row.customer_id) || !nonempty(row.display_name)
+      || (state.location && (source === "notes" && row.kind !== "location"
+        || !nonempty(source === "imported" ? row.service_address : row.address)))
       || (source === "archiveNotes" && (row.customer_id !== row.id || row.content !== undefined))
       || (source === "notes" && ((row.kind !== undefined && !Object.hasOwn(noteLabels, row.kind))
         || !nonempty(row.customer_number) || !Number.isFinite(Date.parse(row.created_at ?? ""))))
@@ -135,16 +137,18 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
   const payments = useHasPermission("COMPANY_PAYMENT_READ");
   const history = estimates && invoices && payments;
   const [draft, setDraft] = useState(state?.term ?? "");
+  const [locationInput, setLocationInput] = useState(state?.location ?? "");
   const [customerInput, setCustomerInput] = useState(state?.customer ?? "");
   const [selected, setSelected] = useState("");
   const source = state?.source ?? "notes";
   const readable = { notes: true, archiveNotes: history, jobs, imported: jobs, appointments: scheduling };
   const allowed = customers && readable[source] && (source === "notes" || Boolean(branch));
+  const location = source === "archiveNotes" ? "" : locationInput.trim();
   const customer = customerInput.trim();
   const term = draft.trim();
-  const searchable = allowed && Boolean(customer || term)
-    && [customer, term].every(value => !value || !!value.replaceAll(",", "").trim());
-  const submitted = Boolean(state?.term || state?.customer);
+  const searchable = allowed && Boolean(customer || term || location)
+    && [customer, term, location].every(value => !value || !!value.replaceAll(",", "").trim());
+  const submitted = Boolean(state?.term || state?.customer || state?.location);
   const results = useQuery({
     queryKey: source === "appointments"
       ? [...appointmentKeys.lists(), "customer-service-search", scope, state]
@@ -159,11 +163,12 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
     setSelected("");
     setDraft(next?.term ?? "");
     setCustomerInput(next?.customer ?? "");
+    setLocationInput(next?.location ?? "");
     change(next);
   };
   return <Card className="space-y-3 p-ui-4">
     <Button variant="outline" aria-expanded={Boolean(state)}
-      onClick={() => reset(state ? null : { source: jobs && branch ? "jobs" : scheduling && branch ? "appointments" : "notes", term: "", customer: "", page: 1 })}>
+      onClick={() => reset(state ? null : { source: jobs && branch ? "jobs" : scheduling && branch ? "appointments" : "notes", term: "", customer: "", location: "", page: 1 })}>
       {state ? "Close service search" : scheduling && branch
         ? jobs ? "Find a customer by job, appointment or note" : "Find a customer by appointment or note"
         : jobs ? "Find a customer by job or note" : "Find a customer by note"}
@@ -172,27 +177,32 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
       <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
         event.preventDefault();
         if (searchable) {
-          if (state.page === 1 && state.term === term && state.customer === customer) void results.refetch();
-          reset({ source, term, customer, page: 1 });
+          if (state.page === 1 && state.term === term && state.customer === customer && state.location === location) void results.refetch();
+          reset({ source, term, customer, location, page: 1 });
         }
       }}>
         <select aria-label="Search records" value={source} className="rounded border border-stroke bg-surface p-2"
           onChange={event => {
             setSelected("");
-            change({ source: event.target.value as Source, term: "", customer: "", page: 1 });
+            change({ source: event.target.value as Source, term: "", customer: "", location: "", page: 1 });
           }}>
           {Object.entries(sources).map(([value, label]) => readable[value as Source]
             && <option key={value} value={value}>{label}</option>)}
         </select>
         <Input type="search" aria-label="Service customer" value={customerInput} maxLength={300}
           placeholder="Customer name, phone, email or ID" onChange={event => setCustomerInput(event.target.value)} />
+        {source !== "archiveNotes" && <Input type="search" aria-label="Service record location" value={locationInput}
+          maxLength={300} placeholder={source === "imported" ? "Original job address" : "Service address or nickname"}
+          onChange={event => setLocationInput(event.target.value)} />}
         <Input type="search" aria-label={source === "appointments" ? "Appointment search" : "Job or note text"} value={draft} maxLength={200}
           placeholder={source === "appointments" ? "Appointment number, customer or address" : source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, address, date, note, tag or technician" : "Job, address, date, note or tag"}
           onChange={event => setDraft(event.target.value)} />
         <Button type="submit" disabled={!searchable}>Find records</Button>
       </form>
+      {source === "notes" && location && <p className="text-xs text-content-muted">An address limits results to property notes.</p>}
+      {source === "archiveNotes" && <p className="text-xs text-content-muted">Imported customer notes apply to the whole customer. Search imported jobs for notes at a specific address.</p>}
       {!allowed ? <p>Select a branch to search these records.</p> : submitted && <>
-        <p className="break-words text-sm">{sources[source]}{state.customer && ` for “${state.customer}”`}{state.term && ` matching “${state.term}”`} · Page {state.page}</p>
+        <p className="break-words text-sm">{sources[source]}{state.customer && ` for “${state.customer}”`}{state.location && ` at “${state.location}”`}{state.term && ` matching “${state.term}”`} · Page {state.page}</p>
         {results.isFetching ? <Spinner label="Finding service records" />
           : results.isError || !results.data ? <Alert variant="warning" title="Service search unavailable"
             action={<Button onClick={() => void results.refetch()}>Retry service search</Button>}>Other searches remain available.</Alert>
@@ -203,7 +213,7 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
               return <li key={JSON.stringify([row.kind, row.id])} className="space-y-2 break-words border-t border-stroke py-3">
                 {source === "appointments" && row.visit ? <AppointmentMatch directory visit={row.visit} roster={{ rosterKey }} />
                   : source === "notes" ? <Link className="underline" state={{ rosterKey }} to={notePath(row)}>
-                  {row.display_name} · {row.customer_number} · {noteLabels[row.kind ?? "note"]} · {new Date(row.created_at!).toLocaleString()}
+                  {row.display_name} · {row.customer_number} · {noteLabels[row.kind ?? "note"]}{row.kind === "location" && row.address && ` · ${row.address}`} · {new Date(row.created_at!).toLocaleString()}
                 </Link> : source === "archiveNotes" ? <>
                   <div className="flex flex-wrap items-center gap-3">
                     <Button variant="outline" aria-expanded={selected === row.id}

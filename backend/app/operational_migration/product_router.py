@@ -505,6 +505,7 @@ async def _attach_native_links(
 
 
 class ImportedNoteLookup(CustomerServiceLookup):
+    location_query: Literal[""] = ""
     selected: str | None = None
     expected_pin: str | None = None
 
@@ -609,6 +610,7 @@ async def hcp_job_search(
     try:
         result = await run_in_threadpool(
             search_historical_jobs, root, term=query.term, page=query.page, customer_query=query.customer_query,
+            location_query=query.location_query,
             scheduling=context.has_permission(SchedulingPermission.READ),
             expected_company_id=str(context.company.id), expected_branch_id=str(branch),
         )

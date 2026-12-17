@@ -28,6 +28,7 @@ class AppointmentSearch(BaseModel):
     branch_id: UUID | None = None
     customer_id: UUID | None = None
     service_location_id: UUID | None = None
+    location_query: str = Field(default="", max_length=300, pattern=r"^[^\x00]*$")
     customer_query: str = Field(default="", max_length=300, pattern=r"^[^\x00]*$")
     term: str = Field(default="", max_length=200, pattern=r"^[^\x00]*$")
     status: AppointmentStatus | Literal["unscheduled"] | None = None
@@ -57,7 +58,7 @@ async def search_appointments(
     if query.customer_id:
         filters.append(Appointment.customer_id == query.customer_id)
     else:
-        if not query.branch_id or not (query.term or query.customer_query) or query.service_location_id:
+        if not query.branch_id or not (query.term or query.customer_query or query.location_query) or query.service_location_id:
             raise HTTPException(422, "Select a customer or search within a branch.")
         filters.append(Customer.archived_at.is_(None))
     if query.service_location_id:
@@ -71,6 +72,10 @@ async def search_appointments(
         )
     elif query.status:
         filters.append(Appointment.status == query.status)
+    if query.location_query:
+        if not query.location_query.replace(",", "").strip():
+            raise HTTPException(422, "Enter a service address.")
+        filters.append(location_match(query.location_query))
     if query.customer_query:
         filters.append(customer_identity_match(query.customer_query))
     if term := query.term:

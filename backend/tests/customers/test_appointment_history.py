@@ -127,6 +127,12 @@ async def test_missing_site_ownership(history):
 
 @pytest.mark.asyncio
 async def test_directory(history):
+    params = {"branch_id": history.branch, "location_query": "12 Oak Boston"}
+    assert (await history.search(**params)).json()["has_more"]
+    last = (await history.search(**params, customer_query="Ada", page=2)).json()
+    assert [item["appointment_number"] for item in last["items"]] == ["APT-000000"]
+    assert not (await history.search(**params, term="APT-000021")).json()["items"]
+    assert not (await history.search(branch_id=history.branch, location_query="Private")).json()["items"]
     for term in ("Ada", "(727) 555-0101"):
         result = await history.search(branch_id=history.branch, customer_query=term)
         assert result.json()["has_more"]

@@ -308,6 +308,9 @@ async def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
     from app.platform.permissions.dependencies import get_authorization_context
     from fastapi import FastAPI
 
+    site.nickname = "Shop"
+    site.address_line_2 = "Suite 4"
+    db.add(ServiceLocation(customer_id=customer.id, nickname="Other site", address="99 Oak"))
     db.add(CustomerContact(customer_id=customer.id, mobile_phone="7275550101"))
     db.flush()
     permissions = {JobPermission.READ, CustomerPermission.READ}
@@ -322,6 +325,11 @@ async def test_job_lookup_matches_literal_description_and_scoped_visits(sites):
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
         url = "/api/v1/customers/jobs/search"
         params = {"branch_id": str(branch), "customer_query": "(727) 555-0101"}
+        matched = await client.post(url, json={"branch_id": str(branch), "location_query": "Shop"})
+        assert matched.json()["items"][0]["address"].startswith("Shop, 12 Maple St, Suite 4, Tampa")
+        for value in ("99 Oak", "Valve", "Other site"):
+            assert not (await client.post(url, json={**params, "location_query": value})).json()["items"]
+        params["location_query"] = "12 Maple St Tampa"
         for term in ("", "valve_%"):
             response = await client.post(url, json={**params, "term": term})
             assert response.status_code == 200, response.text

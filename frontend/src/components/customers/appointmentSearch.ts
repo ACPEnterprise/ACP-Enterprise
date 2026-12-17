@@ -8,7 +8,7 @@ export type Visit = {
   arrival_window_start_at: string | null; arrival_window_end_at: string | null;
 };
 type Search = {
-  term: string; customer_query?: string; page: number; branch_id?: string; customer_id?: string;
+  term: string; customer_query?: string; location_query?: string; page: number; branch_id?: string; customer_id?: string;
   service_location_id?: string; status?: string;
 };
 type Page = { items: Visit[]; page: number; has_more: boolean };

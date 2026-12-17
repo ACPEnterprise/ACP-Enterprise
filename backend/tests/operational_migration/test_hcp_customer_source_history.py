@@ -2709,6 +2709,17 @@ def test_service_projection_is_scoped_to_job_fields_and_optional_scheduling(tmp_
             term=term, page=page,
         )
 
+    for address in ("123 Main Clearwater", "Suite 100", "Main 33755"):
+        match = search_historical_jobs(
+            root, expected_company_id="company", expected_branch_id="branch", term="valve",
+            customer_query="Richard", location_query=address, page=1,
+        )
+        assert match["items"][0]["id"] == "job-1"
+    for address in ("Replace valve", "J-17", "Suite 999"):
+        assert not search_historical_jobs(
+            root, expected_company_id="company", expected_branch_id="branch", term="",
+            location_query=address, page=1,
+        )["items"]
     for term in ("j-17", "replace VALVE", "shut off water"):
         hits = lookup(term)
         assert hits["source_manifest_sha256"] == project()["source_manifest_sha256"]
@@ -3537,3 +3548,41 @@ def test_directory_site_filters_before_count_and_page(tmp_path: Path) -> None:
         (row,) = page["items"]
         assert row["source_customer_id"] == f"customer-{name}"
         assert len(row["matching_locations"]) == 2
+
+
+def test_job_address_filter_precedes_paging_and_ignores_other_sites(tmp_path):
+    from app.operational_migration.hcp_customer_source_history import (
+        search_historical_jobs,
+    )
+
+    root = _source(tmp_path)
+    page = root / "raw/jobs/page-0001.json"
+    original = json.loads(page.read_bytes())["jobs"][0]
+    rows = [
+        {
+            **original,
+            "id": f"job-{i:03}",
+            "description": "Valve at 123 Main St",
+            "address": {"street": "99 Oak St", "city": "Largo"} if i < 21 else original["address"],
+        }
+        for i in range(42)
+    ]
+    page.write_text(json.dumps({"jobs": rows}))
+    _seal_collection_pages(root)
+    path = root / "acquisition-package-manifest.json"
+    path.write_text(json.dumps({
+        **json.loads(path.read_bytes()), "company_id": "company", "branch_id": "branch",
+    }))
+
+    def search(location, page=1):
+        return search_historical_jobs(
+            root, term="Valve", customer_query="Richard", location_query=location, page=page,
+            expected_company_id="company", expected_branch_id="branch",
+        )
+
+    first = search("123 Main Clearwater")
+    last = search("123 Main Clearwater", 2)
+    assert first["has_more"] and not last["has_more"]
+    assert [row["id"] for row in first["items"] + last["items"]] == [f"job-{i:03}" for i in range(21, 42)]
+    assert not search("123 Main Largo")["items"]
+    assert not search("99 Oak Clearwater")["items"]

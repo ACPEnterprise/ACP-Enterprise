@@ -61,6 +61,7 @@ class JobSearchQuery:
     sort_field: JobSortField = JobSortField.UPDATED_AT
     sort_direction: SortDirection = SortDirection.DESC
     customer_query: str = ""
+    location_query: str = ""
 
 
 @dataclass(frozen=True)

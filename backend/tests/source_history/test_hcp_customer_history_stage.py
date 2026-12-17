@@ -674,6 +674,7 @@ async def test_history_http_journey_with_scoped_permissions(
             assert (await client.post(lookup, json={"term": "one"})).status_code == 403
             grants.add(JobPermission.READ)
             by_phone = {"customer_query": "(727) 555-0199"}
+            assert not (await client.post(lookup, json={**by_phone, "location_query": "unrelated"})).json()["items"]
             filtered = await client.post(lookup, json=by_phone)
             assert {row["id"] for row in filtered.json()["items"]} == {"one", "three"}
             assert not (await client.post(lookup, json={**by_phone, "term": "two"})).json()["items"]
@@ -719,6 +720,7 @@ async def test_history_http_journey_with_scoped_permissions(
                     PaymentPermission.READ,
                 }
             )
+            assert (await client.post(notes, json={**by_phone, "location_query": "Main"})).status_code == 422
             result = await client.post(notes, json=by_phone)
             assert result.headers["cache-control"] == "private, no-store"
             assert "stairwell" not in result.text
