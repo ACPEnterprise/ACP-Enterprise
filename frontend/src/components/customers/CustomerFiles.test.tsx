@@ -11,8 +11,8 @@ const file = { id: "photo", customer_id: "customer", branch_id: "branch", filena
   media_type: "image/jpeg", size_bytes: 3, created_at: "2026-01-01T00:00:00Z",
   sha256: createHash("sha256").update("abc").digest("hex") };
 const page = { data: { items: [file], has_more: false } };
-function photo(text: string) {
-  const body = new File([text], "yard.jpg", { type: "image/jpeg" });
+function photo(text: string, name = "yard.jpg", type = "image/jpeg") {
+  const body = new File([text], name, { type });
   Object.defineProperty(body, "arrayBuffer", { value: async () => new TextEncoder().encode(text).buffer });
   return body;
 }
@@ -89,4 +89,69 @@ it("searches all file pages, resets pagination and clears an empty match", async
   fireEvent.click(screen.getByText("Clear file search"));
   expect(await screen.findByText("yard.jpg")).toBeVisible();
   expect(screen.getByLabelText("File name")).toHaveValue("");
+});
+
+it("processes a mixed selection in order and retries only the unverified transfer", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue(page);
+  const content = "%PDF-1.4\n%%EOF";
+  const document = { ...file, id: "permit", filename: "site permit.pdf", media_type: "application/pdf",
+    size_bytes: content.length, sha256: createHash("sha256").update(content).digest("hex") };
+  const post = vi.mocked(apiClient.post)
+    .mockRejectedValueOnce({ response: { status: 415 } })
+    .mockRejectedValueOnce({ response: { status: 503 } })
+    .mockResolvedValueOnce({ status: 201, data: document })
+    .mockResolvedValueOnce({ status: 200, data: file });
+  render(<CustomerFiles customerId="customer" canManage />);
+  await screen.findByText("yard.jpg");
+  const picker = screen.getByLabelText("Choose customer file");
+  expect(picker).toHaveAttribute("multiple");
+  const retry = photo("abc");
+  const valid = photo(content, document.filename, document.media_type);
+  const invalid = photo("bad");
+  fireEvent.change(picker, { target: { files: [new File([], "empty.pdf"), invalid, retry, valid] } });
+  expect(await screen.findByText("Saved site permit.pdf.")).toBeVisible();
+  expect(screen.getByText(/non-empty/)).toBeVisible();
+  expect(screen.getByText(/Check the file name/)).toBeVisible();
+  expect(post.mock.calls.map(call => call[1])).toEqual([invalid, retry, valid]);
+  expect(post.mock.calls[2][2]?.headers).toMatchObject({
+    "X-Content-SHA256": document.sha256, "X-File-Name": "site%20permit.pdf",
+  });
+  const button = screen.getByRole("button", { name: "Retry unverified files" });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+  expect(await screen.findByText("Already saved as yard.jpg.")).toBeVisible();
+  expect(screen.getByText("Saved site permit.pdf.")).toBeVisible();
+  expect(post).toHaveBeenCalledTimes(4);
+  expect(post.mock.calls[3][1]).toBe(retry);
+  expect(screen.queryByText("Retry unverified files")).toBeNull();
+  fireEvent.click(screen.getByText("Dismiss results"));
+  expect(screen.queryByLabelText("Upload results")).toBeNull();
+});
+
+it.each(["denied", "wrong branch"])("halts the remaining files on %s", async reason => {
+  vi.mocked(apiClient.get).mockResolvedValue(page);
+  const post = vi.mocked(apiClient.post);
+  if (reason === "denied") post.mockRejectedValueOnce({ response: { status: 403 } });
+  else post.mockResolvedValueOnce({ status: 201, data: { ...file, branch_id: "other" } });
+  render(<CustomerFiles customerId="customer" canManage />);
+  await screen.findByText("yard.jpg");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [photo("abc"), photo("def")] } });
+  await screen.findByRole("alert");
+  expect(post).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText("yard.jpg")).toBeNull();
+  expect(screen.queryByLabelText("Upload results")).toBeNull();
+});
+
+it("aborts a pending batch and clears the picker when write access changes", async () => {
+  vi.mocked(apiClient.get).mockResolvedValue(page);
+  const post = vi.mocked(apiClient.post).mockImplementationOnce(() => new Promise(() => {}));
+  const view = render(<CustomerFiles customerId="customer" canManage />);
+  await screen.findByText("yard.jpg");
+  fireEvent.change(screen.getByLabelText("Choose customer file"), { target: { files: [photo("abc"), photo("def")] } });
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  const signal = post.mock.calls[0][2]?.signal;
+  view.rerender(<CustomerFiles customerId="customer" canManage={false} />);
+  expect(signal?.aborted).toBe(true);
+  expect(screen.queryByLabelText("Choose customer file")).toBeNull();
+  await screen.findByText("yard.jpg");
 });

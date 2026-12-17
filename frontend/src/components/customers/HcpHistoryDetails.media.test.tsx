@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { apiClient } from "../../api/client";
@@ -69,6 +69,33 @@ describe("RecoveredAttachment source evidence integrity", () => {
     });
     Object.defineProperty(URL, "createObjectURL", { configurable: true, value: vi.fn() });
     Object.defineProperty(URL, "revokeObjectURL", { configurable: true, value: vi.fn() });
+  });
+
+  it("releases offscreen bytes and verifies a fresh response when returning", async () => {
+    let intersect!: (visible: boolean) => void;
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(callback: IntersectionObserverCallback) {
+        intersect = visible => callback([{ isIntersecting: visible } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+      }
+      observe() {}
+      disconnect() {}
+    });
+    const body = bytes(1, 2, 3);
+    const record = await attachment(body);
+    get.mockResolvedValueOnce({ data: body } as never)
+      .mockResolvedValueOnce({ data: bytes(3, 2, 1) } as never);
+    vi.mocked(URL.createObjectURL).mockReturnValue("blob:first");
+    render(<RecoveredAttachment attachment={record} scopeIdentity="manifest:customer:job" />);
+    expect(get).not.toHaveBeenCalled();
+    act(() => intersect(true));
+    expect(await screen.findByRole("link")).toHaveAttribute("href", "blob:first");
+    act(() => intersect(false));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:first");
+    expect(screen.queryByRole("link")).toBeNull();
+    act(() => intersect(true));
+    expect(await screen.findByText(/could not be opened/)).toBeVisible();
+    expect(get).toHaveBeenCalledTimes(2);
+    expect(URL.createObjectURL).toHaveBeenCalledTimes(1);
   });
 
   it("retries an interrupted transfer and rechecks bytes before enabling download", async () => {

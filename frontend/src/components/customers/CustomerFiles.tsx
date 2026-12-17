@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { apiClient } from "../../api/client";
 import { useAuth } from "../../auth";
+import { useCustomerScope } from "../../hooks/useCustomerScope";
 import { Button, Card, Input } from "../../ui";
 
 type CustomerFile = {
@@ -14,6 +15,11 @@ type CustomerFile = {
   created_at: string;
   sha256: string;
 };
+type UploadResult = {
+  name: string;
+  outcome: string;
+  retry?: File;
+};
 type Page = { items: CustomerFile[]; has_more: boolean };
 type Props = { customerId: string; canManage: boolean };
 const limit = 10 * 1024 * 1024;
@@ -24,9 +30,10 @@ async function digest(file: Blob) {
 }
 
 export function CustomerFiles(props: Props) {
+  const scope = useCustomerScope();
   const { activeCompany } = useAuth();
   const branch = activeCompany?.default_branch_id ?? activeCompany?.branches?.[0]?.id;
-  return branch ? <BranchFiles key={JSON.stringify([props.customerId, branch])} {...props} branch={branch} />
+  return branch ? <BranchFiles key={JSON.stringify([scope, props.customerId, props.canManage])} {...props} branch={branch} />
     : <p>Select a branch to access customer files.</p>;
 }
 
@@ -39,6 +46,7 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
   const [result, setResult] = useState<Page>();
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [uploads, setUploads] = useState<UploadResult[]>([]);
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState<{ url: string; file: CustomerFile }>();
   const operation = useRef<AbortController | null>(null);
@@ -81,6 +89,7 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
       const status = (error as { response?: { status: number } })?.response?.status;
       if (status === 401 || status === 403 || status === 404) {
         setResult(undefined);
+        setUploads([]);
         setFailed(true);
       }
       setMessage(status === 415 ? "Check the file name and format. Choose a JPEG, PNG, WebP or PDF."
@@ -92,24 +101,62 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
     }
   }
 
-  function upload(file: File) {
-    if (!canManage) return;
-    if (!file.size || file.size > limit || !/\.(png|jpe?g|webp|pdf)$/i.test(file.name)) {
-      setMessage("Choose a non-empty JPEG, PNG, WebP or PDF up to 10 MiB.");
-      return;
-    }
+  function upload(selection: File[], previous: UploadResult[] = []) {
+    if (!canManage || !result || !selection.length || operation.current) return;
+    const outcomes = previous.filter(item => !item.retry);
+    const files = selection.filter(({ name, size }) => {
+      if (size && size <= limit && /\.(png|jpe?g|webp|pdf)$/i.test(name)) return true;
+      outcomes.push({ name, outcome: "Choose a non-empty JPEG, PNG, WebP or PDF up to 10 MiB." });
+      return false;
+    });
+    setUploads([...outcomes]);
+    if (!files.length) return;
     void transfer(async signal => {
-      const hash = await digest(file);
-      if (signal.aborted) return;
-      const response = await apiClient.post<CustomerFile>(url, file, {
-        params: { branch_id: branch }, signal, timeout: 90000,
-        headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(file.name), "X-Content-SHA256": hash },
-      });
-      if (signal.aborted) return;
-      const saved = response.data;
-      if (saved.customer_id !== customerId || saved.branch_id !== branch || saved.size_bytes !== file.size || saved.sha256 !== hash) throw new Error();
-      setInput("");
-      loadFiles(1, "", response.status === 201 ? `Saved ${saved.filename}.` : `Already saved as ${saved.filename}.`);
+      let savedCount = 0;
+      for (const [index, file] of files.entries()) {
+        if (signal.aborted) return;
+        setMessage(`Checking file ${index + 1} of ${files.length}…`);
+        const name = file.name;
+        try {
+          const hash = await digest(file);
+          if (signal.aborted) return;
+          const response = await apiClient.post<CustomerFile>(url, file, {
+            params: { branch_id: branch }, signal, timeout: 90000,
+            headers: { "Content-Type": "application/octet-stream", "X-File-Name": encodeURIComponent(name), "X-Content-SHA256": hash },
+          });
+          if (signal.aborted) return;
+          const saved = response.data;
+          if (saved?.customer_id !== customerId || saved.branch_id !== branch) {
+            setResult(undefined);
+            setFailed(true);
+            setUploads([]);
+            setMessage("Could not confirm the customer and branch. Uploads stopped. Refresh files before retrying.");
+            return;
+          }
+          if (!saved.id || !saved.filename || saved.size_bytes !== file.size || saved.sha256 !== hash
+            || (response.status !== 200 && response.status !== 201)) throw new Error();
+          outcomes.push({ name, outcome: response.status === 201 ? `Saved ${saved.filename}.` : `Already saved as ${saved.filename}.` });
+          savedCount++;
+        } catch (error) {
+          if (signal.aborted) return;
+          const status = (error as { response?: { status: number } })?.response?.status;
+          if (status === 401 || status === 403 || status === 404) throw error;
+          if (status === 415 || status === 413) {
+            outcomes.push({ name, outcome: "Check the file name, size and format. Choose a JPEG, PNG, WebP or PDF up to 10 MiB." });
+          } else if (status === 409) {
+            outcomes.push({ name, outcome: "File integrity check failed. This file cannot be opened." });
+          } else {
+            outcomes.push({ name, outcome: "Could not verify the transfer.", retry: file });
+          }
+        }
+        setUploads([...outcomes]);
+      }
+      if (savedCount) {
+        setInput("");
+        loadFiles(1, "");
+      } else {
+        setMessage("");
+      }
     });
   }
 
@@ -135,13 +182,13 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" disabled={busy} onClick={() => loadFiles()}>Refresh files</Button>
           {canManage && <>
-            <input ref={picker} type="file" hidden aria-label="Choose customer file" accept="image/jpeg,image/png,image/webp,application/pdf"
-              onChange={event => { const file = event.target.files?.[0]; event.target.value = ""; if (file) upload(file); }} />
+            <input ref={picker} type="file" multiple hidden disabled={busy || !result} aria-label="Choose customer file" accept="image/jpeg,image/png,image/webp,application/pdf"
+              onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ""; upload(files); }} />
             <Button type="button" disabled={busy || !result} onClick={() => picker.current?.click()}>Add photo or document</Button>
           </>}
         </div>
       </div>
-      <p className="mt-2 text-sm text-content-muted">Files saved for this customer at this branch. {canManage && "JPEG, PNG, WebP or PDF up to 10 MiB."}</p>
+      <p className="mt-2 text-sm text-content-muted">Files saved for this customer at this branch. {canManage && "Select one or more JPEG, PNG, WebP or PDF files up to 10 MiB each."}</p>
       <form className="my-3 flex flex-wrap gap-2" onSubmit={event => {
         event.preventDefault();
         if (busy) return;
@@ -155,7 +202,19 @@ function BranchFiles({ customerId, canManage, branch }: Props & { branch: string
           loadFiles(1, "");
         }}>Clear file search</Button>}
       </form>
-      <p role="status">{busy ? "Checking file…" : message}</p>
+      <p role="status">{message || (busy ? "Checking file…" : "")}</p>
+      {canManage && uploads.length > 0 && <section aria-label="Upload results" className="my-3 text-sm">
+        <ul className="max-h-56 space-y-1 overflow-auto">
+          {uploads.map(({ name, outcome }, index) => <li key={index} className="break-all">
+            <span>{name} · </span><span>{outcome}</span>
+          </li>)}
+        </ul>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {uploads.some(item => item.retry) && <Button type="button" variant="outline" disabled={busy || !result}
+            onClick={() => upload(uploads.flatMap(item => item.retry ? [item.retry] : []), uploads)}>Retry unverified files</Button>}
+          <Button type="button" variant="ghost" disabled={busy} onClick={() => setUploads([])}>Dismiss results</Button>
+        </div>
+      </section>}
       {failed ? <p role="alert">Could not load customer files. Refresh files to try again.</p> : !result ? <p>Loading files…</p> :
         <>
           {!result.items.length && <p className="mt-3">{page > 1 ? "No more files." : filename ? "No files match this name." : "No files saved here yet."}</p>}
