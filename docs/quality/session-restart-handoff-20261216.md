@@ -107,9 +107,10 @@ read-only proof against both preserved evidence lanes returned
 `PASS_WITH_DISCLOSED_EXCEPTIONS`, four named exceptions, and zero external
 mutations. This is implementation proof, not protected-runtime acceptance.
 
-The deterministic post-change checks passed: focused reconciliation/router
-tests `6 passed`, core/platform/configuration checks `38 passed`, Ruff, compose
-interpolation, and `git diff --check`. The broader host-only migration sweep
+The deterministic post-change checks passed: focused reconciliation/router,
+core, and platform/configuration checks `44 passed`, including startup with an
+unset optional HCP binding; Ruff, compose interpolation, and `git diff --check`
+also passed. The broader host-only migration sweep
 was not a valid full-suite run because 21 database-backed tests and one setup
 test require the Docker service hostname `postgres`, which is unavailable from
 the host shell; no runtime was started or changed to mask that dependency.
