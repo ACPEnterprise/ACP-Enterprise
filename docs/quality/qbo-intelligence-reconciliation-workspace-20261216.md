@@ -221,7 +221,7 @@ checks passed. These checks include the read-only historical catalog, report,
 record-search routes, and archive UI. No protected runtime was restarted or
 mutated.
 
-A direct Beacon/Luminary/LIA sweep passed `440` tests. Seven additional cases
+A direct Beacon/Luminary/LIA sweep passed `442` tests. Seven additional cases
 were unable to set up because the host shell cannot resolve the Docker service
 hostname `postgres`; they are environment setup errors, not assertion failures.
 

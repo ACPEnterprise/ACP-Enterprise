@@ -59,7 +59,7 @@ merge or deployment is authorized.
 - QBO Intelligence adapter regression: `48 passed, 7 skipped`, including
   digest-bound Beacon reuse, Luminary governed-exception output, and LIA
   permission-scoped evidence retrieval.
-- Direct Beacon/Luminary/LIA sweep: `440 passed`; seven database-backed setup
+- Direct Beacon/Luminary/LIA sweep: `442 passed`; seven database-backed setup
   cases remain host-environment errors because Docker service `postgres` is not
   resolvable from the host shell.
 - Clean successor frontend suite: `169 files, 784 tests passed`.

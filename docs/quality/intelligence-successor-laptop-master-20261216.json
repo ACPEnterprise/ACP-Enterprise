@@ -33,7 +33,7 @@
     "backend_focused_passed": 39,
     "backend_environment_skipped": 7,
     "qbo_intelligence_adapter_regression_passed": 48,
-    "direct_intelligence_passed": 440,
+    "direct_intelligence_passed": 442,
     "direct_intelligence_host_setup_errors": 7,
     "frontend_files_passed": 169,
     "frontend_tests_passed": 784,

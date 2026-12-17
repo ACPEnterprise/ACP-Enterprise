@@ -61,7 +61,7 @@ in Financial Reports and QuickBooks Cutover, while retaining mutation authority
 `none`.
 
 Clean successor continuation evidence: backend QBO/HCP/Beacon/Intelligence
-regression tests `48 passed, 7 skipped`; direct Beacon/Luminary/LIA sweep `440 passed` with seven host-only
+regression tests `48 passed, 7 skipped`; direct Beacon/Luminary/LIA sweep `442 passed` with seven host-only
 database setup errors; complete frontend suite `169 files / 784 tests passed`; the
 TypeScript/Vite build, Python compilation, and `git diff --check` also passed.
 The successor receipt verifier also accepted the current Master-side synthetic
