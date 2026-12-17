@@ -19,11 +19,12 @@ historical 73 unlinked-payment discrepancy, exposes recommended resolutions and
 human-judgment requirements, and cannot mutate payments, A/R, Accounting, or
 QuickBooks.
 
-Qualification completed for the intelligence surfaces: the exact pinned Python
-3.12 dependencies installed successfully, all migrations applied to a fresh
-disposable PostgreSQL instance, and the complete Beacon/Luminary/LIA test trees
-passed (`464 passed`). Frontend qualification also passed. The admitted QBO
-runtime register and authenticated browser acceptance remain pending.
+Qualification completed for the backend and intelligence surfaces: the exact
+pinned Python 3.12 dependencies installed successfully, all migrations applied
+to fresh disposable PostgreSQL and Redis services, and the complete backend
+suite passed (`4,263 passed, 19 skipped`). Frontend qualification also passed.
+The admitted QBO runtime register and authenticated browser acceptance remain
+pending.
 
 ## Outstanding work
 
@@ -68,8 +69,8 @@ as an exact-ID crosswalk exception (`+211`), 19 HCP refunds without provider
 identity, the QBO `$100,801.91` A/R bridge difference, and the 73 unlinked QBO
 payments totaling `$85,414.91`. It explicitly refuses to compare aggregate HCP
 and QBO rows without a shared cutoff and does not admit Accounting facts.
-The complete pinned Beacon/Luminary/LIA qualification passes (`464 passed`) in
-an isolated Python 3.12/PostgreSQL run. The disposable database was removed
+The complete pinned Beacon/Luminary/LIA qualification passes within the full
+backend result above. The disposable database and Redis service were removed
 after the run; no shared Docker project or application database was used.
 
 Exact runtime dependency:
@@ -79,8 +80,8 @@ Exact runtime dependency:
 2. Its `source_manifest_sha256` must match the selected bounded manifest.
 3. An accountant must classify the 77 items and certify the same-cutoff A/R
    bridge.
-4. Run the repository-pinned backend/frontend suites and authenticated
-   accountant workflow.
+4. Run the authenticated accountant workflow; the repository-pinned
+   backend/frontend qualification is complete locally.
 
 ## Background ownership and shutdown
 
