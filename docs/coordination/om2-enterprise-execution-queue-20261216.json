@@ -1421,7 +1421,7 @@
       "executor_thread": "01a28146-dcc5-7c42-8bb7-3d435eccd110",
       "machine": "OM2_ENTERPRISE_IMAC19_1",
       "weight": "HEAVY_BOUNDED_BROWSER",
-      "status": "AUTHORIZED_NOT_STARTED",
+      "status": "AUTHENTICATED_NONZERO_OPENING_DOCUMENTS_PASS_RESTART_AND_CLEANUP_VERIFIED_AWAITING_LAPTOP_REVIEWER_AND_PROTECTED_PARITY",
       "candidate": "57ce58823d500069663615751a7cc320449e941d",
       "expected_migration_head": "h6j8l0n2p4r6",
       "registration_authority": "OM2_ENTERPRISE_AFTER_VERIFIED_SYNTHETIC_OPENING_CONTROLS_SLOT_RETURN",
@@ -1460,6 +1460,17 @@
         "rendered and API readbacks tie to native GL, AR and AP before and after restart, while foreign scope is denied",
         "logout denies access and exact serving-SHA application, browser, qualification and cleanup receipts are sealed"
       ],
+      "qualification_receipt": {
+        "directory": "/Users/michaelfouse/Development/om2-accounting-receipts-20261217/57ce5882-opening-documents",
+        "manifest_sha256": "81f4371eebfb1ae776269216668236a35fdd806cba32aca0fd77138eb19fd26e",
+        "manifest_verification": "all files listed by SHA256SUMS pass and sealed Python 3.12 verifier reports one linked opening, eight movements, 365 per side, AR 250 and AP 100 with zero differences, duplicate denial, scope, actor separation, replay, audit and restart",
+        "candidate": "57ce58823d500069663615751a7cc320449e941d",
+        "result": "control-first setup issues INV-000001 for 250 and approves BILL-000001 for 100; opening journal has eight exact movements and GL/trial balance tie at 365 each side; each document remains open at full amount, is matched once and has zero control variance; duplicate direct posting and changed evidence are rejected",
+        "restart_and_logout": "balances, links, source documents and audit persist across PostgreSQL/API restart; cross-scope and restricted administration are denied and logout revokes access",
+        "diagnostic": "initial bill creation before payable-control assignment was refused and rolled back with no invoices, bills or journals",
+        "cleanup": "PostgreSQL, Redis, FastAPI/SPA and browser stopped; loopback ports 55391 and 55547 absent; /tmp/acdocs.FRL8yi and private credentials removed",
+        "claim_boundary": "synthetic nonzero opening-document qualification only; protected parity, independent Laptop Reviewer execution, deployment and real financial action remain open"
+      },
       "return_procedure": [
         "stop the campaign browser, FastAPI/SPA, Redis and PostgreSQL process",
         "remove only the fresh disposable database, private evidence root, socket directory and campaign-owned artifacts",
