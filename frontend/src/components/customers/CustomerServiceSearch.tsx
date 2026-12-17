@@ -1,3 +1,6 @@
+import { appointmentKeys } from "../../hooks/useScheduling";
+import { AppointmentMatch } from "./AppointmentHistory";
+import { searchAppointments, type Visit } from "./appointmentSearch";
 import { historicalLabels } from "./historicalSearchText";
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
@@ -15,6 +18,7 @@ import { ImportedServiceHistory } from "./ImportedServiceHistory";
 const sources = {
   notes: "Customer notes",
   jobs: "Saved jobs",
+  appointments: "Saved appointments",
   imported: "Imported jobs",
   archiveNotes: "Imported customer notes",
 };
@@ -32,6 +36,7 @@ const noteLabels = {
 const importedNotesUrl = "/api/v1/migration/source-history/notes/search";
 
 type Match = NativeBinding & {
+  visit?: Visit;
   kind?: keyof typeof noteLabels; content?: string;
   id: string; customer_id: string; display_name: string;
   customer_number?: string; created_at?: string; job_number?: string | null;
@@ -86,7 +91,10 @@ function ImportedNote({ row, state, pin, branch, scope }: {
 
 async function search({ source, term, page }: ServiceSearchState, branch: string | undefined, signal: AbortSignal) {
   let results: Results;
-  if (source === "jobs") {
+  if (source === "appointments") {
+    const data = await searchAppointments({ term, page, branch_id: branch }, signal);
+    results = { items: data.items.map(visit => ({ ...visit, visit })), has_more: data.has_more };
+  } else if (source === "jobs") {
     const data = await listJobs({ searchText: term, page, pageSize: 20, branchId: branch });
     if (data.page !== page || data.page_size !== 20 || !Number.isInteger(data.total_pages)
       || data.items.some(row => row.branch_id !== branch || !nativeId(row.service_location_id)
@@ -132,9 +140,12 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
   const [draft, setDraft] = useState(state?.term ?? "");
   const [selected, setSelected] = useState("");
   const source = state?.source ?? "notes";
-  const allowed = customers && (source === "notes" || (Boolean(branch) && (source === "archiveNotes" ? history : jobs)));
+  const readable = { notes: true, archiveNotes: history, jobs, imported: jobs, appointments: scheduling };
+  const allowed = customers && readable[source] && (source === "notes" || Boolean(branch));
   const results = useQuery({
-    queryKey: ["customer-service-search", scope, state],
+    queryKey: source === "appointments"
+      ? [...appointmentKeys.lists(), "customer-service-search", scope, state]
+      : ["customer-service-search", scope, state],
     enabled: allowed && Boolean(state?.term),
     queryFn: ({ signal }) => search(state!, branch, signal),
     retry: false,
@@ -148,8 +159,10 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
   };
   return <Card className="space-y-3 p-ui-4">
     <Button variant="outline" aria-expanded={Boolean(state)}
-      onClick={() => reset(state ? null : { source: jobs && branch ? "jobs" : "notes", term: "", page: 1 })}>
-      {state ? "Close service search" : jobs ? "Find a customer by job or note" : "Find a customer by note"}
+      onClick={() => reset(state ? null : { source: jobs && branch ? "jobs" : scheduling && branch ? "appointments" : "notes", term: "", page: 1 })}>
+      {state ? "Close service search" : scheduling && branch
+        ? jobs ? "Find a customer by job, appointment or note" : "Find a customer by appointment or note"
+        : jobs ? "Find a customer by job or note" : "Find a customer by note"}
     </Button>
     {state && <>
       <form className="flex flex-wrap items-center gap-2" onSubmit={event => {
@@ -164,11 +177,11 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
             setSelected("");
             change({ source: event.target.value as Source, term: "", page: 1 });
           }}>
-          {Object.entries(sources).map(([value, label]) => (value === "archiveNotes" ? history : value === "notes" || jobs)
+          {Object.entries(sources).map(([value, label]) => readable[value as Source]
             && <option key={value} value={value}>{label}</option>)}
         </select>
-        <Input type="search" aria-label="Job or note text" value={draft} maxLength={200}
-          placeholder={source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, address, date, note, tag or technician" : "Job, address, date, note or tag"}
+        <Input type="search" aria-label={source === "appointments" ? "Appointment search" : "Job or note text"} value={draft} maxLength={200}
+          placeholder={source === "appointments" ? "Appointment number, customer or address" : source === "notes" || source === "archiveNotes" ? "Text in a customer note" : source === "jobs" ? "Job, appointment, problem or description" : scheduling ? "Job, address, date, note, tag or technician" : "Job, address, date, note or tag"}
           onChange={event => setDraft(event.target.value)} />
         <Button type="submit" disabled={!allowed || !draft.trim()}>Find records</Button>
       </form>
@@ -182,7 +195,8 @@ export function CustomerServiceSearch({ state, change, scope, rosterKey }: Props
             <ul>{results.data.items.map(row => {
               const site = customerLocationPath(row.customer_id, row.site ?? "");
               return <li key={JSON.stringify([row.kind, row.id])} className="space-y-2 break-words border-t border-stroke py-3">
-                {source === "notes" ? <Link className="underline" state={{ rosterKey }} to={notePath(row)}>
+                {source === "appointments" && row.visit ? <AppointmentMatch directory visit={row.visit} roster={{ rosterKey }} />
+                  : source === "notes" ? <Link className="underline" state={{ rosterKey }} to={notePath(row)}>
                   {row.display_name} · {row.customer_number} · {noteLabels[row.kind ?? "note"]} · {new Date(row.created_at!).toLocaleString()}
                 </Link> : source === "archiveNotes" ? <>
                   <div className="flex flex-wrap items-center gap-3">

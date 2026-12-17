@@ -290,6 +290,13 @@ describe("CustomerOperationsPanel office workflow", () => {
     expect(latest()).toEqual(first);
     fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "2024-02-29" } });
     expect(latest().startAt).toBe("2024-02-29T00:00:00.000Z");
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "9999-12-31" } });
+    expect(latest().startAt).toBe("2024-02-29T00:00:00.000Z");
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "9999-10-01" } });
+    expect(latest().endAt).toBe("9999-12-31T00:00:00.000Z");
+    expect(screen.getByRole("button", { name: "Later dates" })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("Start date"), { target: { value: "0001-01-01" } });
+    expect(screen.getByRole("button", { name: "Earlier dates" })).toBeDisabled();
     view.rerender(<MemoryRouter><CustomerOperationsPanel customerId="customer-2" locations={[]} /></MemoryRouter>);
     expect(latest()).toEqual({ ...first, customerId: "customer-2" });
   });

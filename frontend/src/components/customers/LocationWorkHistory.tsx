@@ -1,3 +1,4 @@
+import { AppointmentHistory } from "./AppointmentHistory";
 import { useState } from "react";
 import { Link } from "react-router";
 
@@ -66,6 +67,7 @@ function LocationPages({ customerId, locationId, domains }: Site & { domains: Do
       <Button key={name} type="button" aria-pressed={domain === name} variant={domain === name ? "primary" : "outline"}
         onClick={() => { setDomain(name); setPage(1); }}>{name}</Button>)}</div>
     {domain === "Appointments" && <>
+      <AppointmentHistory customerId={customerId} locationId={locationId} />
       <div className="flex flex-wrap items-center gap-2">
         <Button type="button" variant="ghost" disabled={start < "0001-04-02"}
           onClick={() => range(dayOffset(start, -91))}>Earlier dates</Button>

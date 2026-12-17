@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from sqlalchemy import literal, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.customers.appointment_history import router as appointment_history_router
 from app.customers.detail import customer_detail_service
 from app.customers.errors import (
     CustomerDuplicateReviewRequired,
@@ -69,6 +70,7 @@ from app.platform.reliability.correlation import current_correlation_id
 from app.platform.reliability.failures import ClientRecovery, FailureCode, SafeFailure
 
 router = APIRouter(prefix="/api/v1/customers", tags=["Customers"])
+router.include_router(appointment_history_router)
 router.include_router(files_router)
 router.include_router(activity_router)
 DatabaseSession = Annotated[AsyncSession, Depends(get_database_session)]

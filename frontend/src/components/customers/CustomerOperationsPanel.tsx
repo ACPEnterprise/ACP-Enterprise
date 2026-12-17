@@ -1,3 +1,4 @@
+import { AppointmentHistory } from "./AppointmentHistory";
 import { ImportedServiceHistory } from "./ImportedServiceHistory";
 import { useCustomerRosterState } from "../../hooks/useCustomerRosterState";
 import { useState } from "react";
@@ -113,7 +114,10 @@ export function CustomerOperationsPanel({
   const [calendar, setCalendar] = useState({ customerId, start: "", page: 1 });
   const start = calendar.customerId === customerId && calendar.start ? calendar.start : shiftDay(asOf, -45);
   const appointmentPage = calendar.customerId === customerId ? calendar.page : 1;
-  const openWindow = (day: string, page = 1) => setCalendar({ customerId, start: day, page });
+  const openWindow = (day: string, page = 1) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < "0001-01-01" || day > "9999-10-01") return;
+    setCalendar({ customerId, start: day, page });
+  };
   const appointments = useAppointments(
     {
       startAt: start + "T00:00:00.000Z",
@@ -239,12 +243,13 @@ export function CustomerOperationsPanel({
           <PageControls label="historical jobs" page={pages.historical} more={(historyPage?.total_count ?? 0) > pages.historical * 25} change={changePage("historical")} />
         </section>}
         {canReadScheduling && <section className="rounded-xl border border-stroke p-4"><div className="flex flex-wrap items-center justify-between gap-2"><h4 className="font-semibold">Appointments</h4><Link to="/scheduling" className="text-xs text-action-primary">Open Scheduling</Link></div>
+          <AppointmentHistory customerId={customerId} />
           <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
-            <button type="button" className="min-h-11 text-action-primary" onClick={() => openWindow(shiftDay(start, -appointmentDays))}>Earlier dates</button>
-            <label>Start date <input type="date" className="min-h-11 rounded border border-stroke px-2" value={start}
+            <button type="button" className="min-h-11 text-action-primary" disabled={start < "0001-04-02"} onClick={() => openWindow(shiftDay(start, -appointmentDays))}>Earlier dates</button>
+            <label>Start date <input type="date" min="0001-01-01" max="9999-10-01" className="min-h-11 rounded border border-stroke px-2" value={start}
               onChange={(event) => { if (event.target.value) openWindow(event.target.value); }} /></label>
             <button type="button" className="min-h-11 text-action-primary" onClick={() => openWindow(shiftDay(asOf, -45))}>Today</button>
-            <button type="button" className="min-h-11 text-action-primary" onClick={() => openWindow(shiftDay(start, appointmentDays))}>Later dates</button>
+            <button type="button" className="min-h-11 text-action-primary" disabled={start > "9999-07-02"} onClick={() => openWindow(shiftDay(start, appointmentDays))}>Later dates</button>
           </div>
           <p className="mt-1 text-xs text-content-muted">{start} through {shiftDay(start, appointmentDays - 1)} UTC, plus unscheduled appointments.</p>
           <div className="mt-3 space-y-2">

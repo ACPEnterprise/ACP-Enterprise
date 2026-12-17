@@ -87,6 +87,39 @@ describe("CustomerManagement", () => {
     );
   });
 
+  it("finds appointments without job access and restores the directory from the property", async () => {
+    permissions.add("COMPANY_CUSTOMER_READ");
+    permissions.add("COMPANY_SCHEDULING_READ");
+    vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
+    const user = userEvent.setup();
+    const post = vi.spyOn(apiClient, "post").mockResolvedValue({ data: {
+      page: 1, has_more: false, items: [{
+        id: "v2", appointment_number: "APT-000002", customer_id: "customer", customer_number: "CUS-2",
+        display_name: "Ada", branch_id: "branch", service_location_id: "s2", address: "12 Oak",
+        status: "draft", arrival_window_start_at: null, arrival_window_end_at: null,
+      }],
+    } } as never);
+    try {
+      render(<MemoryRouter initialEntries={["/customers"]}><Routes>
+        <Route path="/customers" element={<CustomerManagement />} />
+        <Route path="/customers/:customerId" element={<CustomerDetailRoute />} />
+      </Routes></MemoryRouter>);
+      await user.click(screen.getByText("Find a customer by appointment or note"));
+      expect(screen.queryByText("Saved jobs")).toBeNull();
+      await user.type(screen.getByLabelText("Appointment search"), "APT-000002");
+      await user.click(screen.getByText("Find records"));
+      expect(await screen.findByText("APT-000002")).toHaveAttribute("href", "/appointments/v2?returnTo=%2Fcustomers%2Fcustomer%23service-location-s2");
+      expect(post).toHaveBeenCalledWith("/api/v1/customers/appointments/search",
+        { branch_id: "branch", term: "APT-000002", page: 1 }, expect.anything());
+      await user.click(screen.getByText(/Ada.*CUS-2.*12 Oak/));
+      const back = screen.getByText("Return to results");
+      expect(back).toHaveAttribute("data-site", "s2");
+      await user.click(back);
+      expect(screen.getByLabelText("Appointment search")).toHaveValue("APT-000002");
+      expect(await screen.findByText("Unscheduled · draft")).toBeVisible();
+    } finally { post.mockRestore(); }
+  });
+
   it("finds the exact note and restores results without job access", async () => {
     permissions.add("COMPANY_CUSTOMER_READ");
     vi.mocked(customerHooks.useCustomerSearch).mockReturnValue({ isLoading: false } as never);
